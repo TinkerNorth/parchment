@@ -68,11 +68,12 @@ class ActivityPayload:
     destroy: Event
 
 
-def records(lines, *, utc=False):
+def records(lines, *, utc=False, line_numbers=None):
+    numbered = enumerate(lines, 1) if line_numbers is None else zip(line_numbers, lines, strict=True)
     pattern = UTC_THREADTIME if utc else THREADTIME
     previous = None
-    for number, line in enumerate(lines, 1):
-        if number == 2 and line.removesuffix("\n") == "--------- beginning of events":
+    for position, (number, line) in enumerate(numbered, 1):
+        if position == 2 and line.removesuffix("\n") == "--------- beginning of events":
             continue
         match = pattern.fullmatch(line.removesuffix("\n"))
         if not match:
@@ -221,10 +222,11 @@ def activity_payload(rows, forced, actual, server, token, task, *, utc=False):
     return ActivityPayload(body, killed_pid, first, destroy)
 
 
-def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *, processes=None, clocks=None):
+def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *,
+                     processes=None, clocks=None, line_numbers=None):
     replies = iter(starts)
     utc = clocks is not None
-    stream = records(events, utc=utc)
+    stream = records(events, utc=utc, line_numbers=line_numbers)
     nonces, tokens = set(), set()
     server = previous = window = None
     if clocks is not None:

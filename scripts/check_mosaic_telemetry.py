@@ -121,7 +121,7 @@ def telemetry_runs(lines, *, only_renderer=None):
                 raise ValueError("expected a frame within capacity or a final summary")
             run.append(row)
         except ValueError as error:
-            raise ValueError(f"line {number}: {error}") from error
+            raise ValueError(f"telemetry line {number}: {error}") from error
     if run:
         raise ValueError("missing final summary")
     try:
