@@ -9,10 +9,11 @@ plugins {
     alias(libs.plugins.ktlint)
 }
 
-val runtimeScopes = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath")
+val appRuntimeScopes = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath")
+val lockedScopes = appRuntimeScopes + "debugAndroidTestRuntimeClasspath"
 dependencyLocking { lockMode = LockMode.STRICT }
 configurations.configureEach {
-    if (name in runtimeScopes) resolutionStrategy.activateDependencyLocking()
+    if (name in lockedScopes) resolutionStrategy.activateDependencyLocking()
 }
 
 android {
@@ -21,6 +22,7 @@ android {
     defaultConfig {
         applicationId = "mobi.parchment.starter"
         minSdk = 24
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk =
             shared.versions.targetSdk
                 .get()
@@ -57,6 +59,8 @@ ktlint {
 dependencies {
     implementation(project(":parchment-compose"))
     implementation(libs.activity)
+    androidTestImplementation(shared.androidx.test.ext.junit)
+    androidTestImplementation(shared.androidx.test.runner)
 }
 
 // Runtime locks omit project dependencies and cannot catch a new direct
@@ -74,6 +78,7 @@ val checkStarterInputs =
                 "kotlinBuildToolsApiClasspath" to compiler,
                 "kotlinCompilerClasspath" to compiler,
                 "kotlinCompilerPluginClasspathDebug" to plugin,
+                "kotlinCompilerPluginClasspathDebugAndroidTest" to plugin,
                 "kotlinCompilerPluginClasspathRelease" to plugin,
             )
         val activity = "androidx.activity:activity:${libs.versions.activity.get()}"
@@ -92,7 +97,7 @@ val checkStarterInputs =
                 "junit:",
                 "org.robolectric:",
             )
-        val appScopes = runtimeScopes + listOf("debugCompileClasspath", "releaseCompileClasspath")
+        val appScopes = appRuntimeScopes + listOf("debugCompileClasspath", "releaseCompileClasspath")
         for (scope in appScopes + compilers.keys) {
             val configuration = configurations.named(scope)
             doLast {

@@ -36,7 +36,11 @@ ANNOTATION_ALIAS_RE = re.compile(
     rf"|\btypealias\s+(?:`[^`\n]+`|\w+)\s*=\s*(?:{_ANNOTATION_PATTERN})\b",
     re.MULTILINE,
 )
-PROJECTS = {"library": ("library", (0, 1)), "compose": ("examples/compose", (0,))}
+PROJECTS = {
+    "library": ("library", (0, 1)),
+    "compose": ("examples/compose", (0,)),
+    "starter": ("examples/compose/starter", (0,)),
+}
 
 
 @dataclass(frozen=True)

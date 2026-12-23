@@ -26,6 +26,10 @@ opens directly into a shelf of 40 prints. It uses a Kotlin `BaseAdapter`
 inside Compose. Android CI checks the app dependencies, inspects the APK
 and [starts the launcher](../scripts/check_starter_launch.py) on API 35.
 The first screen must show **Print shelf** and **Print 01** together.
+The [device tests](../examples/compose/README.md#verify-the-reading-position)
+recreate the Activity with Print 18 partly visible and Print 19 selected.
+They also measure all 40 labels at twice their usual size. With linear
+font scaling, a fixed width had clipped the numbers on short screens.
 
 The [six isolated builds](https://parchment.tinkernorth.com/next/guides/compose/#check-the-kotlin-libraries)
 compile the [Compose hosts](../compose/README.md#verify-the-private-android-consumer)
@@ -138,7 +142,9 @@ leaving a partially attached row.
 
 ## Order of work
 
-Next, add edits to the Kotlin starter. Verify the visible card
+Next, check that Shift+Tab can leave a shelf after scrolling and that
+keyboard focus stays visible at a clipped edge. Then add edits to the
+Kotlin starter. Verify the visible card
 and its pixel offset after a data change, rotation and a trip away from
 the shelf. Show how to discard the saved position when removing a shelf.
 
