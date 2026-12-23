@@ -69,18 +69,26 @@ public final class PatternTileBridge extends AdapterViewManager {
      */
     public View bindOverlappingTile(
             final ViewGroup host, final int position, final int widthSpec, final int heightSpec) {
-        beginSceneBindings();
+        return bind(this, host, position, widthSpec, heightSpec);
+    }
+
+    private static View bind(
+            final AdapterViewManager views,
+            final ViewGroup host,
+            final int position,
+            final int widthSpec,
+            final int heightSpec) {
+        views.beginSceneBindings();
         try {
-            return getView(
-                    host,
-                    position,
-                    widthSpec,
-                    heightSpec,
-                    host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
+            if (views instanceof PatternTileBridge
+                    && host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
+                return views.getView(host, position, widthSpec, heightSpec, true);
+            }
+            return views.getView(host, position, widthSpec, heightSpec);
         } catch (final StaleSceneBinding changed) {
             return null;
         } finally {
-            endSceneBindings();
+            views.endSceneBindings();
         }
     }
 
@@ -125,11 +133,8 @@ public final class PatternTileBridge extends AdapterViewManager {
         final AdapterViewManager views = layout.getAdapterViewManager();
         final ViewGroup host = layout.mViewGroup;
         final boolean pattern = views instanceof PatternTileBridge;
-        final boolean defer = pattern && host.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        final View view =
-                defer
-                        ? views.getView(host, position, widthSpec, heightSpec, true)
-                        : views.getView(host, position, widthSpec, heightSpec);
+        final View view = bind(views, host, position, widthSpec, heightSpec);
+        if (view == null) return null;
         if (layout.isViewportPassValid(generation, clearCount)) {
             layout.attachViewportView(view, position, index);
         }

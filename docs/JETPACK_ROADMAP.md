@@ -140,6 +140,10 @@ first shown after a distant jump needs one measurement. A direction change
 adds one and scrolling within the section adds none. The
 [sparse grid checks](../library/src/test/java/mobi/parchment/widget/adapterview/PatternViewportTest.java)
 verify that a jump to tile 1,000 binds only the three landing tiles.
+[Four more tests](../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
+clear the data or remove the adapter while the grid binds a destination
+tile. The pattern recycler and a plain recycler both leave an empty grid
+with no pending request.
 
 With negative spacing the foreground grid binds complete groups. The
 [overlap tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternOverlapDirectionInstrumentedTest.java)

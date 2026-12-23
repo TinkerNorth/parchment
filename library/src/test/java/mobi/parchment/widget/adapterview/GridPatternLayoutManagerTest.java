@@ -13,6 +13,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
@@ -20,6 +21,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinit
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManagerAttributes;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -88,6 +90,111 @@ public class GridPatternLayoutManagerTest {
                     new GridPatternGroupDefinition(true, gridPatternItemDefinitions);
             listLayoutManager.addGridPatternGroupDefinition(gridPatternGroupDefinition);
         }
+    }
+
+    @Test
+    public void removingTheAdapterDuringASparseRevealLeavesTheViewportEmpty() {
+        final GridPatternView<BaseAdapter> grid = sparseGrid(new ClearingRows(true));
+        grid.scrollToPosition(30);
+        layoutGrid(grid);
+
+        assertThat(grid.getAdapter()).isNull();
+        assertThat(grid.getChildCount()).isZero();
+        assertThat(grid.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void emptyingTheAdapterDuringASparseOffsetPlacementDiscardsThePendingTile() {
+        final ClearingRows rows = new ClearingRows(false);
+        final GridPatternView<BaseAdapter> grid = sparseGrid(rows);
+        grid.scrollToPositionWithOffset(30, 39);
+        layoutGrid(grid);
+
+        assertThat(rows.getCount()).isZero();
+        assertThat(grid.getChildCount()).isZero();
+        assertThat(grid.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void clearingTheDataDuringAPlainRecyclerBindLeavesNoTile() {
+        assertEmptyAfterBinding(new ClearingRows(false));
+    }
+
+    @Test
+    public void removingTheAdapterDuringAPlainRecyclerBindLeavesNoTile() {
+        assertEmptyAfterBinding(new RemovingRows(listLayoutManager));
+    }
+
+    private void assertEmptyAfterBinding(final TestAdapter rows) {
+        adapterViewManager.setAdapter(rows);
+        final LayoutManager<?> layout = listLayoutManager;
+        layout.requestReveal(30, null);
+        doLayout();
+
+        assertThat(adapterViewManager.getAdapterCount()).isZero();
+        assertThat(mViewGroup.mViews).isEmpty();
+        assertThat(layout.hasPendingReveal()).isFalse();
+        assertThat(listLayoutManager.getDrawnCellCount()).isZero();
+        doLayout();
+        assertThat(mViewGroup.mViews).isEmpty();
+    }
+
+    private static final class RemovingRows extends TestAdapter {
+        private final GridPatternLayoutManager mManager;
+
+        RemovingRows(final GridPatternLayoutManager manager) {
+            super(VIEW_SIZE);
+            mManager = manager;
+            setAdapterSize(50);
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final View tile = super.getView(position, convert, parent);
+            if (position == 30) mManager.replaceAdapter(null);
+            return tile;
+        }
+    }
+
+    private static final class ClearingRows extends TestAdapter {
+        private final boolean mRemoveAdapter;
+
+        ClearingRows(final boolean removeAdapter) {
+            super(VIEW_SIZE);
+            mRemoveAdapter = removeAdapter;
+            setAdapterSize(50);
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final View tile = super.getView(position, convert, parent);
+            if (position == 30) {
+                if (mRemoveAdapter) ((GridPatternView<?>) parent).setAdapter(null);
+                else setAdapterSize(0);
+            }
+            return tile;
+        }
+    }
+
+    private static GridPatternView<BaseAdapter> sparseGrid(final BaseAdapter rows) {
+        final Context context = ApplicationProvider.getApplicationContext();
+        final GridPatternView<BaseAdapter> grid = new GridPatternView<>(context);
+        grid.addGridPatternGroupDefinition(
+                Arrays.asList(
+                        new GridPatternItemDefinition(0, 0, 1, 2),
+                        new GridPatternItemDefinition(12, 1, 1, 1)));
+        grid.setPadding(0, 20, 0, 30);
+        grid.setAdapter(rows);
+        layoutGrid(grid);
+        return grid;
+    }
+
+    private static void layoutGrid(final View grid) {
+        final int spec =
+                View.MeasureSpec.makeMeasureSpec(VIEW_GROUP_SIZE, View.MeasureSpec.EXACTLY);
+        grid.forceLayout();
+        grid.measure(spec, spec);
+        grid.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
     }
 
     @Test
