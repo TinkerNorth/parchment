@@ -324,6 +324,11 @@ tools fail the run unless `--allow-missing` is explicit. Install Python 3.11
 or later with PyYAML, gitleaks, and OSV-Scanner. The versions used by CI
 are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml).
 
+The host tests for the [mosaic clock sampler](checks/mosaic-trial/README.md#rebuild-the-optional-clock-sampler)
+need a C17 compiler named `cc`, POSIX headers and a 64-bit `time_t`.
+They use scripted clocks and a test log sink. Only the optional Android
+sampler build uses the NDK.
+
 After the Compose and starter device tests, API 35 shard 0 installs the starter on its emulator,
 resolves the launcher intent and checks that a cold start shows **Print 01**.
 To run just this check, add the SDK's `cmdline-tools/latest/bin` to `PATH`,
