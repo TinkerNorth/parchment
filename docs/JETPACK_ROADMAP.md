@@ -191,8 +191,14 @@ builds separately from the private mosaic trial APK. The host checks use
 scripted clocks to catch failed readings and rejected log writes.
 The [clock check](../checks/mosaic-trial/README.md#check-device-clocks-against-shell-markers)
 compares UTC markers, process starts and frame times for each launch.
-Next, verify that one continuous reader captured the planned session
-and that interrupted captures stay out of performance results.
+The [recording check](../checks/mosaic-trial/README.md#check-a-continuous-recording)
+matches the original stream to the plan and reader journal. A 48-launch
+emulator recording passed this check but had no frame report for the
+return movement on launch 34. The combined check rejected it and accepted
+a separate 48-launch rehearsal on the API 35 emulator.
+Next, check that the recorded interval leaves time for the Android
+launch command and the app’s wait for frame reports. Verify display
+mode, power and thermal conditions before interpreting frame times.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

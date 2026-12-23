@@ -359,6 +359,11 @@ on the selected device. Stop if that path is already in use.
 4. After capture, verify the remote digest again. Keep this second
    check with setup and cleanup records, separate from `clocks.jsonl`.
 
+The standalone command below expects no events between one launch’s
+end marker and the next begin marker. For a journaled session, use the
+[combined recording check](#check-a-continuous-recording) to validate
+events between launches. Keep the original `events.log` intact.
+
 From the repository root, check the original files for that square.
 
 ```sh
@@ -384,6 +389,41 @@ entire recorded centisecond and counts only suspend time already required
 by the begin sample or an earlier one. Later suspend may follow the drain.
 Missing frame coverage still invalidates a launch. This check alone
 cannot establish continuous recording, display rate or observer cost.
+
+## Check a continuous recording
+
+Before starting a clocked session, use the [recording protocol](recording.md)
+to freeze the plan, nonces and reader command. Keep their digest in an
+independent file `PIN` **before dispatch**. Journal one live reader for
+the entire plan, including primers. Keep failed attempts intact.
+
+From the repository root, check the private session directory `DIR` with
+the original sampler and the separately recorded device property.
+
+```sh
+python3 -B scripts/check_mosaic_recording.py --serial "$SERIAL" \
+    --session "$SESSION" --squares "$SQUARES" --hz "$HZ" \
+    --sampler "$SAMPLER" --frozen-sha256 "$(cat "$PIN")" \
+    --processes "$DEVICE_ID" "$DIR" "$DIR"
+```
+
+The first `DIR` holds the process records. The final argument names the
+recording, here in the same directory. The checker compares the journal
+and saved extract with the raw stream, then passes the original marker
+intervals to the Activity, process, clock and telemetry checks. Review
+unrelated events retained between launches for possible interference.
+
+For a recording diagnostic alone, omit `--processes "$DEVICE_ID" "$DIR"`
+and keep the final directory argument. This can succeed with missing
+frames. Reject the session if any full check fails. Neither mode proves
+binary provenance, rules out losses before logcat or establishes speed
+or parity.
+
+On the API 35 emulator the combined check passed one 48-launch rehearsal
+scheduled for 60 Hz. An earlier recording had all 48 intervals but
+lacked a frame report for the return move in launch 34. The combined check
+rejected it. Continuous display verification and paired physical runs
+at 60 Hz and 120 Hz are still pending.
 
 ## Capture a scripted navigation pass
 
