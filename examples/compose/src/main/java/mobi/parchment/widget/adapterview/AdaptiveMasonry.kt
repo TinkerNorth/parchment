@@ -34,7 +34,9 @@ internal class AdaptiveMasonry(
 ) : LazyLayoutMeasurePolicy {
     private var items by mutableStateOf(items)
     private var viewport: MasonryViewport? = null
-    private var anchor: MosaicAnchor? = null
+    private var firstVisible: MosaicAnchor? = null
+    private var resizeAnchor: MosaicAnchor? = null
+    private var measuredOffset = 0L
     private var restore = false
     private var extent = 0
     val scroll = SpatialScroll(::constrain)
@@ -63,7 +65,9 @@ internal class AdaptiveMasonry(
         position: Int,
         edge: Int,
     ) {
-        scroll.jump(checkNotNull(viewport).offsetFor(position, edge, extent))
+        val target = checkNotNull(viewport).offsetFor(position, edge, extent)
+        resizeAnchor = null
+        scroll.jump(target)
     }
 
     /** The unchanged prefix may be reused without consulting the new snapshot. */
@@ -73,8 +77,9 @@ internal class AdaptiveMasonry(
     ) {
         viewport?.replace(next, firstChanged)
         items = next
+        resizeAnchor = null
         if (next.itemCount == 0) {
-            anchor = null
+            firstVisible = null
             scroll.update(0L)
         }
         restore = true
@@ -84,23 +89,22 @@ internal class AdaptiveMasonry(
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
         require(constraints.hasBoundedWidth && constraints.hasBoundedHeight) { "Masonry needs bounded dimensions" }
         val width = constraints.maxWidth
+        val previous = viewport
+        val resized = previous?.width != width || extent != constraints.maxHeight
+        if (measuredOffset != scroll.offset) moved(previous, resized)
         extent = constraints.maxHeight
         if (width == 0 || extent == 0) {
             viewport = null
             scroll.update(0L)
+            measuredOffset = scroll.offset
             return layout(width, extent) {}
         }
-        val previous = viewport
         val window = if (previous?.width == width) previous else MasonryViewport(width, minimumLane, gap, items)
         viewport = window
-        if (previous !== window || restore) {
-            scroll.update(restoredOffset(window))
-            restore = false
-        } else {
-            scroll.update()
-        }
+        updateScroll(window, resized)
+        measuredOffset = scroll.offset
         val visible = window.visible(scroll.offset, extent)
-        anchor = visible.firstOrNull()?.let { MosaicAnchor(items.idAt(it.position), it.position, it.top) }
+        firstVisible = (visible.firstOrNull() ?: window.gapTile(scroll.offset))?.anchor()
         val children =
             visible.map { tile ->
                 compose(tile.position).single().measure(Constraints.fixed(tile.width, tile.height))
@@ -113,9 +117,30 @@ internal class AdaptiveMasonry(
         }
     }
 
-    private fun restoredOffset(window: MasonryViewport): Long {
-        val saved = anchor ?: return scroll.offset
-        val position = checkNotNull(saved.positionIn(items))
-        return window.offsetFor(position, saved.edgeFromPadding, extent)
+    private fun moved(
+        previous: MasonryViewport?,
+        resized: Boolean,
+    ) {
+        resizeAnchor = null
+        if (resized && !restore && previous != null) {
+            firstVisible = previous.leadingTile(scroll.offset, extent)?.anchor()
+        }
+    }
+
+    private fun MasonryTile.anchor() = MosaicAnchor(items.idAt(position), position, top)
+
+    private fun updateScroll(
+        window: MasonryViewport,
+        resized: Boolean,
+    ) {
+        val saved = resizeAnchor ?: firstVisible
+        if (saved != null && (resized || restore)) {
+            val position = checkNotNull(saved.positionIn(items))
+            scroll.update(window.offsetFor(position, saved.edgeFromPadding, extent))
+            if (!restore) resizeAnchor = saved
+        } else {
+            scroll.update()
+        }
+        restore = false
     }
 }

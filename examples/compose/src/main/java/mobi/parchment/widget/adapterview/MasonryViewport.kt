@@ -68,19 +68,43 @@ internal class MasonryViewport(
         extent: Int,
     ): List<MasonryTile> {
         if (extent <= 0) return emptyList()
+        val count = collect(offset, extent)
+        return List(count) { slot -> tile(index.visiblePosition(slot), offset) }
+    }
+
+    fun leadingTile(
+        offset: Long,
+        extent: Int,
+    ): MasonryTile? {
+        if (collect(offset, extent) == 0) return gapTile(offset)
+        return tile(index.visiblePosition(0), offset)
+    }
+
+    private fun collect(
+        offset: Long,
+        extent: Int,
+    ): Int {
         val end = offset.coerceAtMost(Long.MAX_VALUE - extent) + extent
-        val count = index.collectVisible(offset, end, album.itemCount)
-        return List(count) { slot ->
-            val position = index.visiblePosition(slot)
-            val top = index.top(position)
-            MasonryTile(
-                position,
-                index.lane(position),
-                index.left(position),
-                (top - offset).toInt(),
-                index.width(position),
-                (index.bottom(position) - top).toInt(),
-            )
-        }
+        return index.collectVisible(offset, end, album.itemCount)
+    }
+
+    fun gapTile(offset: Long): MasonryTile? {
+        val position = index.gapAnchor(offset, album.itemCount)
+        return if (position < 0) null else tile(position, offset)
+    }
+
+    private fun tile(
+        position: Int,
+        offset: Long,
+    ): MasonryTile {
+        val top = index.top(position)
+        return MasonryTile(
+            position,
+            index.lane(position),
+            index.left(position),
+            (top - offset).toInt(),
+            index.width(position),
+            (index.bottom(position) - top).toInt(),
+        )
     }
 }
