@@ -146,6 +146,27 @@ function entries(page) {
         );
         return [entry, ...sectionEntries];
     }
+    if (path === "next/guides/compose/") {
+        const starter = page.outline.find(({ id }) => id === "launch-the-kotlin-shelf");
+        return [
+            entry,
+            {
+                version,
+                path: path + "#" + starter.id,
+                kind: entry.kind,
+                title: starter.name,
+                group: title,
+                aliases: [
+                    "Kotlin starter",
+                    "Compose starter",
+                    "Print shelf",
+                    "StarterActivity",
+                    "StarterActivityTest",
+                    "Add print",
+                ],
+            },
+        ];
+    }
     if (!members) return [entry];
     return [
         entry,

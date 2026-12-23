@@ -2,7 +2,7 @@
 
 This version previews Parchment changes in source. For a published dependency, [add Parchment {{stable}} to an app](/guides/start/) or [keep an existing RecyclerView](/guides/bridge/).
 
-Building a Compose screen? [Compare Views, AndroidView and native Compose examples](/next/guides/compose/).
+Building a Compose screen? To try the starter, stop after `git checkout --detach` below. [Launch the Kotlin shelf](/next/guides/compose/#launch-the-kotlin-shelf) or [compare Views, AndroidView and native Compose examples](/next/guides/compose/).
 
 ## Run the matching app
 

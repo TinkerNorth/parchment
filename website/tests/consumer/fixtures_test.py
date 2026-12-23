@@ -18,6 +18,12 @@ if _SCRIPT_DIR not in sys.path:
 import check
 import fixtures
 
+COMPOSE_STARTER = """./gradlew -p examples/compose :starter:assembleDebug
+adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
+adb shell am start -W -n mobi.parchment.starter/.StarterActivity"""
+SAMPLE_LAUNCH = """./gradlew -PparchmentUsbArtwork=true :sample:assembleDebug
+adb install -r sample/build/outputs/apk/debug/sample-debug.apk
+adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity"""
 CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
@@ -104,12 +110,14 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 58)):
+        for cases, count in ((stable, 62), (preview, 59)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(60, len(preview.blocks))
+        self.assertEqual(61, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(8, len(preview.keys_of_kind("command")))
+        self.assertEqual(9, len(preview.keys_of_kind("command")))
+        self.assertNotIn("compose_starter", stable.blocks)
+        self.assertEqual(COMPOSE_STARTER, preview.command("compose_starter"))
         self.assertNotIn("verify_companions", stable.blocks)
         self.assertEqual("python3 -B scripts/verify_compose_consumer.py", preview.command("verify_companions"))
         self.assertNotIn("carousel_host", stable.blocks)
@@ -124,20 +132,37 @@ class CasesKindEnforcementTest(unittest.TestCase):
         self.assertEqual(manifest["artifacts"], meta["artifacts"])
 
 
+def pinned_android_tests(project, source):
+    with patch.object(sys, "path", [str(fixtures.ROOT / "scripts"), *sys.path]):
+        from android_reports import expected_tests
+
+    ref = fixtures.load_manifest()["next"]["commit"]
+    with tempfile.TemporaryDirectory() as directory:
+        text = fixtures.git_show(ref, f"{project}/{source}")
+        fixtures.put(Path(directory) / source, text)
+        return expected_tests(Path(directory))
+
+
+class StarterActivityTest(unittest.TestCase):
+    def test_pinned_starter_checks_edits_and_permanent_removal(self):
+        source = "src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt"
+        active = pinned_android_tests("examples/compose/starter", source)
+        for test in (
+            "prependingShiftsBothPositionsAndSurvivesRecreation",
+            "hidingKeepsTheAdapterAndRecreationWhileHiddenKeepsTheReading",
+            "removingTheShelfDiscardsTheEditAndReadingPosition",
+        ):
+            with self.subTest(test=test):
+                self.assertIn(f"mobi.parchment.starter.StarterActivityTest#{test}", active)
+
+
 class ComposeDeviceCommandChecks:
     @property
     def source(self):
         return f"src/androidTest/java/mobi/parchment/compose/{self.test_class}.kt"
 
     def test_pinned_class_selects_three_active_device_tests(self):
-        with patch.object(sys, "path", [str(fixtures.ROOT / "scripts"), *sys.path]):
-            from android_reports import expected_tests
-
-        ref = fixtures.load_manifest()["next"]["commit"]
-        with tempfile.TemporaryDirectory() as directory:
-            source = fixtures.git_show(ref, "examples/compose/" + self.source)
-            fixtures.put(Path(directory) / self.source, source)
-            names = expected_tests(Path(directory))
+        names = pinned_android_tests("examples/compose", self.source)
         self.assertEqual(3, len(names), names)
         self.assertTrue(all(name.startswith(f"mobi.parchment.compose.{self.test_class}#") for name in names), names)
 
@@ -185,14 +210,90 @@ class ShellCommandValidationTest(unittest.TestCase):
         fixtures.shell_commands(self.stable, False, self.meta)
         fixtures.shell_commands(self.preview, True, self.meta)
 
-    def test_companion_verifier_must_be_a_file_at_the_pinned_revision(self):
+    def test_starter_rejects_changed_flags_formatting_and_extra_commands(self):
         ref = self.meta["next"]["ref"]
-        command = "python3 -B scripts/verify_compose_consumer.py"
-        for kind in (None, "tree"):
-            with self.subTest(kind=kind), patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
-                with self.assertRaisesRegex(ValueError, "expected git blob"):
-                    fixtures.validate_shell_command("verify_companions", command, ref)
-                lookup.assert_called_once_with(f"{ref}:scripts/verify_compose_consumer.py")
+        for script in (
+            COMPOSE_STARTER.replace(" -W", ""),
+            COMPOSE_STARTER.replace(" -r", ""),
+            COMPOSE_STARTER.replace(" -p", "  -p"),
+            COMPOSE_STARTER + "\necho done",
+        ):
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "Review the shell commands"):
+                fixtures.validate_shell_command("compose_starter", script, ref)
+
+    def test_preview_rejects_the_sample_launcher_or_a_missing_starter_root(self):
+        for script in (SAMPLE_LAUNCH, COMPOSE_STARTER.replace("-p examples/compose ", "")):
+            with self.subTest(script=script):
+                self.preview.blocks["compose_starter"]["source"] = script
+                with self.assertRaisesRegex(ValueError, "Review the shell commands for compose_starter"):
+                    fixtures.shell_commands(self.preview, True, self.meta)
+
+    def test_starter_requires_the_activity_source_in_the_installed_module(self):
+        ref = self.meta["next"]["ref"]
+        path = "examples/compose/starter/src/main/java/mobi/parchment/starter/StarterActivity"
+        lookup = fixtures.git_object_type
+
+        def without_activity(spec):
+            if spec == f"{ref}:{path}.kt":
+                return None
+            return lookup(spec)
+
+        with patch.object(fixtures, "git_object_type", side_effect=without_activity):
+            with self.assertRaisesRegex(ValueError, f"activity source {path}"):
+                fixtures.validate_shell_command("compose_starter", COMPOSE_STARTER, ref)
+
+    def test_launcher_checks_build_install_and_start_independently_of_exact_text(self):
+        ref = self.meta["next"]["ref"]
+        for script, other in ((COMPOSE_STARTER, SAMPLE_LAUNCH), (SAMPLE_LAUNCH, COMPOSE_STARTER)):
+            build, install, _ = script.splitlines()
+            _, other_install, other_start = other.splitlines()
+            with self.subTest(build=build):
+                fixtures.validate_shell_command("launcher", script, ref)
+                with self.assertRaisesRegex(ValueError, "applicationId"):
+                    fixtures.validate_shell_command("launcher", "\n".join([build, install, other_start]), ref)
+                with self.assertRaisesRegex(ValueError, "adb install"):
+                    fixtures.validate_shell_command("launcher", "\n".join([build, other_install, other_start]), ref)
+
+    def test_launcher_rejects_missing_or_ambiguous_module(self):
+        ref = self.meta["next"]["ref"]
+        build, install, start = COMPOSE_STARTER.splitlines()
+        sample_build, sample_install, sample_start = SAMPLE_LAUNCH.splitlines()
+        for script, error in (
+            (COMPOSE_STARTER.replace("-p examples/compose ", ""), "starter/build.gradle.kts"),
+            (COMPOSE_STARTER.replace(":starter:", ":sample:"), "examples/compose/sample/build.gradle.kts"),
+            (COMPOSE_STARTER.replace(":starter:", ""), "module"),
+            (COMPOSE_STARTER.replace(":starter:", ":nested:starter:"), "module:task"),
+            (COMPOSE_STARTER.replace("-p ", "-p examples/compose -p "), "-p"),
+            (COMPOSE_STARTER.replace("/build/outputs/apk/", "/outputs/apk/"), "adb install"),
+            (f"{sample_build}\n{COMPOSE_STARTER}", "module"),
+            (f"{sample_build} :library:assembleDebug\n{sample_install}\n{sample_start}", "module"),
+            (f"{build}\n{install} {install.split()[-1]}\n{start}", "adb install"),
+            (f"{build}\n{install}\n{install}\n{start}", "adb install"),
+            (f"{build}\n{install}", "adb start"),
+            (f"{COMPOSE_STARTER}\n{start}", "adb start"),
+            (f"{COMPOSE_STARTER} -n {sample_start.split()[-1]}", "component"),
+            (COMPOSE_STARTER.replace(" -n ", " "), "component"),
+            (COMPOSE_STARTER.replace("starter/.StarterActivity", "starter"), "component"),
+            (f"{install}\n{start}", "module"),
+            (f"{build}\n{start}", "adb install"),
+            (start, "adb install"),
+        ):
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, error):
+                fixtures.validate_shell_command("launcher", script, ref)
+
+    def test_preview_commands_require_files_at_the_pinned_revision(self):
+        ref = self.meta["next"]["ref"]
+        for key, source in (
+            ("verify_companions", "scripts/verify_compose_consumer.py"),
+            ("compose_starter", "examples/compose/README.md"),
+        ):
+            command = self.preview.command(key)
+            for kind in (None, "tree"):
+                with self.subTest(key=key, kind=kind):
+                    with patch.object(fixtures, "git_object_type", return_value=kind) as lookup:
+                        with self.assertRaisesRegex(ValueError, "expected git blob"):
+                            fixtures.validate_shell_command(key, command, ref)
+                        lookup.assert_called_once_with(f"{ref}:{source}")
 
     def test_companion_command_rejects_wrong_targets_and_arguments(self):
         for script in (
@@ -234,16 +335,10 @@ class ShellCommandValidationTest(unittest.TestCase):
     def test_rejects_nonexistent_activity_and_wrong_application_id(self):
         ref = self.meta["stable"]["ref"]
         with self.assertRaisesRegex(ValueError, "not declared"):
-            fixtures.validate_shell_command(
-                "usb",
-                "adb shell am start -n mobi.parchment.sample/mobi.parchment.GhostActivity",
-                ref,
-            )
+            fixtures.validate_shell_command("usb", SAMPLE_LAUNCH.replace("MenuActivity", "GhostActivity"), ref)
         with self.assertRaisesRegex(ValueError, "applicationId"):
             fixtures.validate_shell_command(
-                "usb",
-                "adb shell am start -n com.wrong.sample/mobi.parchment.MenuActivity",
-                ref,
+                "usb", SAMPLE_LAUNCH.replace("mobi.parchment.sample/", "com.wrong.sample/"), ref
             )
 
     def test_rejects_wrong_git_checkout_ref(self):

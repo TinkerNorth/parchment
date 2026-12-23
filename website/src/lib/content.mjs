@@ -27,7 +27,8 @@ const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { 
 const md = new MarkdownIt({ html: false });
 const carouselScreen = "/screens/compose-carousel-focus.png";
 const masonryScreen = "/screens/compose-masonry.png";
-const galleryScreens = new Set([carouselScreen, masonryScreen]);
+const starterScreen = "/screens/compose-starter.png";
+const galleryScreens = new Set([carouselScreen, masonryScreen, starterScreen]);
 const escape = md.utils.escapeHtml;
 const code = (language, example) =>
     `<div class="block"><div><span>${escape(language || "Code")}</span><button type="button" class="copy" hidden>Copy</button></div><pre tabindex="0"><code>${escape(example.trimEnd())}</code></pre></div>`;
@@ -258,6 +259,30 @@ Expect six Android library builds. Each row runs once with Gradle module metadat
 With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../coroutines/README.md#compile-a-plain-android-consumer) resolves Kotlin standard library 2.2.10. The other two configurations resolve 2.4.21. Only the [Compose builds](../../compose/README.md#verify-the-private-android-consumer) require Compose UI.
 
 The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.
+
+## Launch the Kotlin shelf
+
+Try one Android adapter in Compose. The [starter](./README.md#launch-the-kotlin-shelf) needs JDK 21, Android SDK platforms 37 and 37.1, and \`adb\` on your path. Connect one device or emulator running API 24 or later. Follow the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app) through \`git checkout --detach\`. From the repository root, run these commands.
+
+\`\`\`sh
+./gradlew -p examples/compose :starter:assembleDebug
+adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
+adb shell am start -W -n mobi.parchment.starter/.StarterActivity
+\`\`\`
+
+On a fresh install, **Print shelf** opens with 40 prints. Swipe sideways to browse. With a keyboard, press Tab until a print has a white outline, then use the left and right arrow keys. If you can’t see the buttons, scroll the panel above the prints.
+
+![The Print shelf screen shows 40 prints. Add print and Hide shelf sit above teal Print 01 and rust Print 02.](${starterScreen})
+
+1. Swipe left across the prints until **Print 01** is out of view. Note the print at the left edge, then choose **Add print**. The count rises to **41 prints** and the same print stays in place. The new **Print 00** is at the start.
+2. Rotate the device. Choose **Hide shelf**, then **Show shelf**. You return to the same print.
+3. Hide the shelf again. Choose **Remove shelf**, then **New shelf**. You start at **Print 01** with the original 40 prints.
+
+In [StarterActivity](./starter/src/main/java/mobi/parchment/starter/StarterActivity.kt), \`getItemId\` returns the print number even when its position changes. The adapter declares these stable IDs with \`hasStableIds()\`. Keep \`remember\` for the adapter and \`rememberShelfStateStore()\` above the visibility check. Edit the same adapter and call \`notifyDataSetChanged()\`.
+
+The store saves your place by \`shelfId\`. Save the edit separately with \`rememberSaveable\` so the recreated activity can rebuild the same list. Call \`state.forget(PRINT_SHELF_ID)\` when removing the hidden shelf permanently and clear the saved edit separately.
+
+The [starter build](./starter/build.gradle.kts) uses the Compose wrapper from this checkout. The [layout](./starter/src/main/res/layout/starter_screen.xml) lets the controls scroll separately. The [device test](./starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt) checks that **Print 18** keeps 24 px clipped on the left and **Print 19** stays selected. [Run the reading position checks](./README.md#verify-the-reading-position) on a disposable emulator.
 
 ## Use an Android carousel in Compose
 

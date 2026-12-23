@@ -16,7 +16,15 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 58;
+const nextBlocksWithoutViewport = 59;
+const starterCommand = {
+    language: "sh",
+    source: [
+        "./gradlew -p examples/compose :starter:assembleDebug",
+        "adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+        "adb shell am start -W -n mobi.parchment.starter/.StarterActivity",
+    ].join("\n"),
+};
 const carouselHostCommand = {
     language: "sh",
     source:
@@ -154,7 +162,13 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
-    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 8);
+    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 9);
+    assert.deepEqual(next.compose_starter, {
+        path: "next/guides/compose/",
+        kind: "command",
+        ...starterCommand,
+    });
+    assert.ok(!Object.hasOwn(stable, "compose_starter"));
     assert.deepEqual(next.carousel_host, {
         path: "next/guides/compose/",
         kind: "command",
@@ -170,18 +184,22 @@ test("the checkout keeps preview commands separate from the original shelf and d
         language: "sh",
         source: "python3 -B scripts/verify_compose_consumer.py",
     });
-    assert.deepEqual(shelf.snippets[1], carouselHostCommand);
-    assert.deepEqual(shelf.snippets[2], {
+    assert.deepEqual(shelf.snippets[1], starterCommand);
+    assert.deepEqual(shelf.snippets[2], carouselHostCommand);
+    assert.deepEqual(shelf.snippets[3], {
         language: "sh",
         source:
             "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\\n" +
             "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     });
     assert.deepEqual(
-        shelf.snippets.slice(3),
+        shelf.snippets.slice(4),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
-    assert.doesNotMatch(shelf.html, /Run the gallery|Repeating groups in a lazy list|adb install/);
+    assert.doesNotMatch(
+        shelf.html,
+        /Run the gallery|Repeating groups in a lazy list|adb install .*androidTest/,
+    );
     assert.ok(shelf.html.includes(`href="${repo}/tree/HEAD/examples/compose#run-the-gallery"`));
     assert.ok(
         shelf.html.includes(
@@ -294,6 +312,63 @@ test("Next lists the six isolated builds against the pinned Kotlin and Android t
             () =>
                 guideLink(`../../${path}/README.md#missing`, "examples/compose/README.md", nextRef),
             /README section/,
+        );
+    }
+});
+
+test("Next launches the pinned Kotlin starter before the gallery exercises", () => {
+    const anchor = "launch-the-kotlin-shelf";
+    const start = guides.find((page) => page.path === "next/guides/start/").html;
+    assert.ok(start.includes(`href="/next/guides/compose/#${anchor}"`));
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const [section, following] = preview
+        .split(`<h2 id="${anchor}">Launch the Kotlin shelf</h2>`)[1]
+        .split("<h2");
+    assert.match(following, /^ id="use-an-android-carousel-in-compose"/);
+    const starter = `${repo}/blob/${nextRef}/examples/compose/starter`;
+    for (const link of [
+        "/next/guides/start/#run-the-matching-app",
+        `${repo}/tree/${nextRef}/examples/compose#${anchor}`,
+        `${repo}/tree/${nextRef}/examples/compose#verify-the-reading-position`,
+        `${starter}/build.gradle.kts`,
+        `${starter}/src/main/java/mobi/parchment/starter/StarterActivity.kt`,
+        `${starter}/src/main/res/layout/starter_screen.xml`,
+        `${starter}/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt`,
+    ]) {
+        assert.ok(section.includes(`href="${link}"`), link);
+    }
+    const readme = execFileSync("git", ["show", `${nextRef}:examples/compose/README.md`], {
+        encoding: "utf8",
+    });
+    const launch = readme
+        .split(/^## /m)
+        .find((part) => part.startsWith("Launch the Kotlin shelf\n"));
+    assert.ok(launch?.includes("```sh\n" + starterCommand.source + "\n```"));
+    assert.ok(section.includes(`<code>${starterCommand.source}</code>`));
+    assertGalleryScreen(
+        section,
+        "screens/compose-starter.png",
+        "ce72871ac42c0043eddf30d753e3c16e372289b487a28a93faa99575b7d34e03",
+    );
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /JDK 21.*Android SDK platforms 37 and 37\.1.*adb.*API 24/);
+    assert.match(
+        text,
+        /On a fresh install, Print shelf.*40 prints.*white outline.*scroll the panel.*Print 01.*Add print.*41 prints.*Print 00.*Rotate/,
+    );
+    assert.match(
+        text,
+        /Hide shelf.*Show shelf.*Remove shelf.*New shelf.*Print 01.*Print 18.*24 px.*Print 19/,
+    );
+    assert.match(
+        text,
+        /getItemId.*hasStableIds.*notifyDataSetChanged.*rememberSaveable.*state\.forget/,
+    );
+    for (const path of ["guides/start/", "guides/compose/"]) {
+        const published = guides.find((page) => page.path === path).html;
+        assert.doesNotMatch(
+            published,
+            /launch-the-kotlin-shelf|StarterActivity|:starter:assembleDebug|compose-starter/,
         );
     }
 });

@@ -22,12 +22,16 @@ ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
 DEV_MAVEN_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
 COMPANION_VERIFIER = "scripts/verify_compose_consumer.py"
 VERIFY_COMPANIONS = f"python3 -B {COMPANION_VERIFIER}"
+COMPOSE_STARTER = """./gradlew -p examples/compose :starter:assembleDebug
+adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
+adb shell am start -W -n mobi.parchment.starter/.StarterActivity"""
 CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 PINNED_COMMANDS = {
     "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
+    "compose_starter": (COMPOSE_STARTER, "examples/compose/README.md"),
     "carousel_host": (
         CAROUSEL_HOST,
         "examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt",
@@ -188,7 +192,6 @@ def preview_bridge_coordinate(preview_version, artifacts=None):
 
 def _verify_gradle_command(key, tokens, ref):
     project_dir = None
-    modules = []
     properties = []
     tasks = []
     index = 1
@@ -197,6 +200,8 @@ def _verify_gradle_command(key, tokens, ref):
         if token == "-p":
             if index + 1 >= len(tokens):
                 raise ValueError(f"{key}: missing directory after -p")
+            if project_dir is not None:
+                raise ValueError(f"{key}: ambiguous Gradle project, repeated -p")
             project_dir = tokens[index + 1]
             index += 2
             continue
@@ -204,43 +209,70 @@ def _verify_gradle_command(key, tokens, ref):
             prop_name = token[2:].split("=", 1)[0]
             properties.append(prop_name)
         elif token.startswith(":"):
-            parts = token.split(":")
-            if len(parts) >= 3 and parts[1]:
-                modules.append(parts[1])
-                tasks.append(parts[-1])
+            match = re.fullmatch(r":([\w.-]+):([\w-]+)", token)
+            if not match:
+                raise ValueError(f"{key}: expected :module:task, found {token!r}")
+            tasks.append(match.groups())
         elif not token.startswith("-"):
-            tasks.append(token)
+            tasks.append((None, token))
         index += 1
 
     if project_dir is not None:
         require_git_object(f"{ref}:{project_dir}", "tree", f"{key} (-p)")
         require_git_object(f"{ref}:{project_dir}/build.gradle.kts", "blob", f"{key} (-p)")
         require_git_object(f"{ref}:{project_dir}/settings.gradle.kts", "blob", f"{key} (-p)")
-        if "connectedDebugAndroidTest" in tasks:
-            require_git_object(f"{ref}:{project_dir}/src/androidTest", "tree", f"{key} (androidTest)")
 
-    for module in modules:
-        require_git_object(f"{ref}:{module}/build.gradle.kts", "blob", f"{key} (module :{module})")
+    prefix = f"{project_dir}/" if project_dir else ""
+    candidates = []
+    assembled = []
+    for module, task in tasks:
+        directory = prefix + (f"{module}/" if module else "")
+        build = directory + "build.gradle.kts"
+        candidates.append(build)
+        if module:
+            require_git_object(f"{ref}:{build}", "blob", f"{key} (module :{module})")
+        if task == "connectedDebugAndroidTest":
+            require_git_object(f"{ref}:{directory}src/androidTest", "tree", f"{key} (androidTest)")
+        if task == "assembleDebug":
+            if not module:
+                raise ValueError(f"{key}: assembleDebug needs an explicit module")
+            assembled.append(prefix + module)
 
+    if not candidates:
+        candidates.append(prefix + "build.gradle.kts")
     for prop_name in properties:
         if prop_name == "VERSION_NAME":
-            gradle_props = git_show(ref, "gradle.properties")
+            gradle_props = git_show(ref, prefix + "gradle.properties")
             if not re.search(r"^VERSION_NAME=", gradle_props, re.M):
-                raise ValueError(f"{key}: VERSION_NAME missing from {ref}:gradle.properties")
+                raise ValueError(f"{key}: VERSION_NAME missing from {ref}:{prefix}gradle.properties")
         else:
-            candidates = [f"{module}/build.gradle.kts" for module in modules] or ["build.gradle.kts"]
             if not any(f'gradleProperty("{prop_name}")' in git_show(ref, path) for path in candidates):
                 raise ValueError(
                     f"{key}: Gradle property {prop_name!r} not declared in {candidates} at {ref}"
                 )
+    return assembled
 
 
-def _verify_adb_start(key, tokens, ref):
-    if "-n" not in tokens:
-        return
+def _verify_adb_install(key, tokens, assembled):
+    apks = [arg for arg in tokens[2:] if arg.endswith(".apk")]
+    if apks != [tokens[-1]]:
+        raise ValueError(f"{key}: adb install needs one APK")
+    module, separator, _ = apks[0].partition("/build/outputs/apk/")
+    if not separator or not module:
+        raise ValueError(f"{key}: adb install needs one module APK under build/outputs/apk/")
+    if assembled != [module]:
+        raise ValueError(f"{key}: adb install module {module!r} does not match assembled modules {assembled}")
+    return module
+
+
+def _verify_adb_start(key, tokens, ref, module):
+    if tokens.count("-n") != 1:
+        raise ValueError(f"{key}: expected one component after -n")
     flag_index = tokens.index("-n")
     if flag_index + 1 >= len(tokens):
         raise ValueError(f"{key}: missing component after -n")
+    if module is None:
+        raise ValueError(f"{key}: adb start requires a preceding adb install")
     component = tokens[flag_index + 1]
     if "/" not in component:
         raise ValueError(f"{key}: invalid component {component!r}")
@@ -250,11 +282,12 @@ def _verify_adb_start(key, tokens, ref):
     else:
         activity_class = activity_name
 
-    sample_build = git_show(ref, "sample/build.gradle.kts")
-    if f'applicationId = "{app_id}"' not in sample_build:
-        raise ValueError(f"{key}: applicationId {app_id!r} not found in {ref}:sample/build.gradle.kts")
+    build = f"{module}/build.gradle.kts"
+    if f'applicationId = "{app_id}"' not in git_show(ref, build):
+        raise ValueError(f"{key}: applicationId {app_id!r} not found in {ref}:{build}")
 
-    manifest_xml = git_show(ref, "sample/src/main/AndroidManifest.xml")
+    manifest = f"{module}/src/main/AndroidManifest.xml"
+    manifest_xml = git_show(ref, manifest)
     root = ET.fromstring(manifest_xml)
     attr = f"{{{ANDROID_NS_URI}}}name"
     declared = set()
@@ -262,11 +295,9 @@ def _verify_adb_start(key, tokens, ref):
         raw = element.attrib.get(attr, "")
         declared.add(app_id + raw if raw.startswith(".") else raw)
     if activity_class not in declared:
-        raise ValueError(
-            f"{key}: activity {activity_class!r} not declared in {ref}:sample/src/main/AndroidManifest.xml"
-        )
+        raise ValueError(f"{key}: activity {activity_class!r} not declared in {ref}:{manifest}")
 
-    rel_base = "sample/src/main/java/" + activity_class.replace(".", "/")
+    rel_base = f"{module}/src/main/java/" + activity_class.replace(".", "/")
     if (
         git_object_type(f"{ref}:{rel_base}.java") != "blob"
         and git_object_type(f"{ref}:{rel_base}.kt") != "blob"
@@ -289,6 +320,9 @@ def validate_shell_command(key, script, ref, expected_commands=None):
             raise ValueError(f"Review the shell commands for {key}")
         require_git_object(f"{ref}:{source}", "blob", key)
 
+    assembled = []
+    installed = None
+    launched = False
     for tokens in parsed:
         if not tokens:
             continue
@@ -299,13 +333,16 @@ def validate_shell_command(key, script, ref, expected_commands=None):
             directory = tokens[dir_index + 1]
             require_git_object(f"{ref}:{directory}", "tree", f"{key} (--directory)")
         if tokens[0] == "./gradlew":
-            _verify_gradle_command(key, tokens, ref)
+            assembled.extend(_verify_gradle_command(key, tokens, ref))
         elif tokens[:2] == ["adb", "install"]:
-            apk_path = tokens[-1]
-            module = apk_path.split("/", 1)[0]
-            require_git_object(f"{ref}:{module}/build.gradle.kts", "blob", f"{key} (adb install)")
+            if installed is not None:
+                raise ValueError(f"{key}: ambiguous launcher, multiple adb install commands")
+            installed = _verify_adb_install(key, tokens, assembled)
         elif tokens[:4] == ["adb", "shell", "am", "start"]:
-            _verify_adb_start(key, tokens, ref)
+            if launched:
+                raise ValueError(f"{key}: ambiguous launcher, multiple adb start commands")
+            _verify_adb_start(key, tokens, ref, installed)
+            launched = True
         elif tokens[:3] == ["git", "fetch", "origin"] and len(tokens) >= 4:
             commit = tokens[3]
             if commit != ref:
@@ -316,6 +353,8 @@ def validate_shell_command(key, script, ref, expected_commands=None):
             if commit != ref:
                 raise ValueError(f"{key}: git checkout ref {commit!r} does not match {ref!r}")
             require_git_object(commit, "commit", f"{key} (git checkout)")
+    if installed and not launched:
+        raise ValueError(f"{key}: adb install requires an adb start command")
 
 
 def shell_commands(blocks, preview, meta):
@@ -340,6 +379,7 @@ def shell_commands(blocks, preview, meta):
         expected.update(
             {
                 "verify_companions": [VERIFY_COMPANIONS],
+                "compose_starter": COMPOSE_STARTER.splitlines(),
                 "carousel_host": [CAROUSEL_HOST.replace("\\\n", " ")],
                 "scrolled_masonry": [SCROLLED_MASONRY.replace("\\\n", " ")],
                 "checkout": [

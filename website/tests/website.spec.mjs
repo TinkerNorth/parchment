@@ -221,6 +221,45 @@ function composeTestCommand(testClass) {
     ].join("\n");
 }
 
+test("Next Compose starter opens from setup and copies the launch commands at 320px", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    const anchor = "#launch-the-kotlin-shelf";
+    const title = "Launch the Kotlin shelf";
+    await enableClipboard(page, context, browserName);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await page.goto("/next/guides/start/");
+    await page.getByRole("link", { name: title, exact: true }).click();
+    await expect(page.locator("h2:target")).toHaveText(title);
+    await page.evaluate(() => document.fonts.ready);
+    await expect(page.locator(anchor)).toBeInViewport();
+    await page.locator(".outline summary").click();
+    const link = page.locator(`.outline a[href="${anchor}"]`);
+    await expect(link).toHaveText(title);
+    await link.click();
+    await expectCommandCopy(
+        page,
+        [
+            "./gradlew -p examples/compose :starter:assembleDebug",
+            "adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+            "adb shell am start -W -n mobi.parchment.starter/.StarterActivity",
+        ].join("\n"),
+    );
+    const image = page.locator('img[src$="/screens/compose-starter.png"]');
+    await expectComposeCapture(image, /40 prints.*Add print.*Hide shelf.*Print 01.*Print 02/);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+
+    await page.goto("/guides/compose/");
+    await expect(link).toHaveCount(0);
+    await expect(page.locator(anchor)).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText("StarterActivity");
+    await expect(image).toHaveCount(0);
+});
+
 test("Next Compose Android carousel links to the host checks and copies the command at 320px", async ({
     page,
     context,

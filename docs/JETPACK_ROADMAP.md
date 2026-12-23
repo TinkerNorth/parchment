@@ -37,6 +37,11 @@ rebuilt adapter uses the saved edit and the shelf restores its position.
 **Remove shelf** clears both. The tests also check that releasing a
 held button after it changes labels cannot trigger its new action.
 
+The [Kotlin starter guide](https://parchment.tinkernorth.com/next/guides/compose/#launch-the-kotlin-shelf)
+includes a screen capture and the three commands to build, install and
+open the app. The website checks the commands against the pinned README,
+builds the starter from that revision and inspects its launcher APK.
+
 The [six isolated builds](https://parchment.tinkernorth.com/next/guides/compose/#check-the-kotlin-libraries)
 compile the [Compose hosts](../compose/README.md#verify-the-private-android-consumer)
 and [plain Kotlin clients](../coroutines/README.md#compile-a-plain-android-consumer)
@@ -169,9 +174,9 @@ direct focus changes from a child’s key listener.
 
 ## Order of work
 
-Next, pin the starter in the Next guide and run its setup steps from
-that checkout. Then check the time and ordering of launches in the
-private mosaic trial before collecting performance data.
+The next step is to verify the timing of launches in the private mosaic
+trial. Build the clock sampler separately, check each measurement against
+the app log and detect interrupted captures before reporting results.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.
