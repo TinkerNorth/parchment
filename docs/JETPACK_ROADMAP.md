@@ -148,11 +148,16 @@ The [keyboard tests](../library/src/androidTest/java/mobi/parchment/widget/adapt
 also return to a secondary button on the remembered card when every
 card uses the same button IDs.
 
+The [edge tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ShelfKeyboardEdgeInstrumentedTest.java)
+distinguish a hidden button from one with a single visible pixel. List
+traversal checks each button, including a remembered control whose card
+has changed. The tests compare Tab stops with Android’s visible bounds
+when a button extends past its card. Explicit focus links still work.
+
 ## Order of work
 
-Next, check which controls can receive keyboard focus at a clipped edge
-and how far to scroll to reveal a partly visible control. Then add edits
-to the Kotlin starter. Verify the visible card
+Next, check how far to scroll to reveal a partly visible control.
+Then add edits to the Kotlin starter. Verify the visible card
 and its pixel offset after a data change, rotation and a trip away from
 the shelf. Show how to discard the saved position when removing a shelf.
 

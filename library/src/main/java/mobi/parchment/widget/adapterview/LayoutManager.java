@@ -7322,7 +7322,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (!mRestoreShelfFocus || mPendingRestore != null || mCells.isEmpty()) return;
         mRestoreShelfFocus = false;
         if (((AbstractAdapterView<?, ?>) mViewGroup).canRestoreShelfFocus()) {
-            requestShelfFocus(View.FOCUS_FORWARD, null);
+            requestShelfFocus(View.FOCUS_FORWARD, null, null);
         }
     }
 
@@ -7337,11 +7337,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mShelfDescendantId = focused.getId();
     }
 
-    final boolean requestShelfFocus(final int direction, final Rect previous) {
+    final boolean requestShelfFocus(
+            final int direction, final Rect previous, final ListTabFocus tabs) {
         if (mShelfFocus == null || mPendingRestore != null) return false;
         final View row = getDrawnView(mShelfFocus.getPosition());
         if (row == null) return false;
         final View target = row.findViewById(mShelfDescendantId);
+        if (tabs != null) return tabs.request(row, target, direction, previous);
         if (target != null && target.requestFocus(direction, previous)) return true;
         return row.requestFocus(direction, previous);
     }
