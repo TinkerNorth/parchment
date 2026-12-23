@@ -730,6 +730,14 @@ animation. You can install an adapter with rows and call
 the front while the list binds the selected row, stable IDs let the list
 follow that row to position 13.
 
+If your adapter calls `setSelection` again while the list looks up
+an item ID, the later selection takes priority. This also applies when
+an insert triggers the lookup. Use the position in the updated data.
+
+A scroll request during the lookup can reveal another row while the
+original selection stays in place. On a list with snapping disabled,
+asking to select an undrawn row leaves the visible selection alone.
+
 If Android saves the list before the row appears, the restored list waits
 for data. It uses the row’s stable ID when available and its position
 otherwise. A later `setSelection` call on a populated list takes priority.

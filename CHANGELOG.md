@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A [selection requested during an ID lookup](docs/USAGE.md#scrolling-programmatically) now takes priority over the earlier selection. The earlier jump could leave the new row offscreen.
 - A [pattern grid](docs/ADAPTER_UPDATES.md) restores missing tiles after a content update interrupts scrolling. Previously a tile could stay blank until you scrolled again.
 - A saved list now remembers a [pending selection](docs/USAGE.md#scrolling-programmatically) through recreation before its first draw, even if the adapter starts empty.
 - With snapping enabled, [selecting a row](docs/USAGE.md#scrolling-programmatically) before a new adapter draws its first frame now brings the requested row into view. The first layout could previously select a different row.
