@@ -31,6 +31,12 @@ recreate the Activity with Print 18 partly visible and Print 19 selected.
 They also measure all 40 labels at twice their usual size. With linear
 font scaling, a fixed width had clipped the numbers on short screens.
 
+Choose **Add print** to insert Print 00. The starter keeps the same
+adapter when you edit, hide and show the shelf. After rotation the
+rebuilt adapter uses the saved edit and the shelf restores its position.
+**Remove shelf** clears both. The tests also check that releasing a
+held button after it changes labels cannot trigger its new action.
+
 The [six isolated builds](https://parchment.tinkernorth.com/next/guides/compose/#check-the-kotlin-libraries)
 compile the [Compose hosts](../compose/README.md#verify-the-private-android-consumer)
 and [plain Kotlin clients](../coroutines/README.md#compile-a-plain-android-consumer)
@@ -163,9 +169,9 @@ direct focus changes from a child’s key listener.
 
 ## Order of work
 
-Next, add edits to the Kotlin starter. Verify the visible card
-and its pixel offset after a data change, rotation and a trip away from
-the shelf. Show how to discard the saved position when removing a shelf.
+Next, pin the starter in the Next guide and run its setup steps from
+that checkout. Then check the time and ordering of launches in the
+private mosaic trial before collecting performance data.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.

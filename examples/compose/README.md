@@ -2,9 +2,9 @@
 
 ## Launch the Kotlin shelf
 
-Try one Android adapter in Compose. Use JDK 21, Android SDK 37.1 and a
-connected device or emulator running API 24 or later. From the repository
-root, build the starter and open **Print shelf**.
+Try one Android adapter in Compose. Use JDK 21, Android SDK platforms 37
+and 37.1, and `adb` on your path. Connect one device or emulator running
+API 24 or later. From the repository root, build and open **Print shelf**.
 
 ```sh
 ./gradlew -p examples/compose :starter:assembleDebug
@@ -17,11 +17,33 @@ a print has a white outline, then use the left and right arrow keys.
 The artwork ships with the app. You can also open **Print shelf** from
 the Android launcher.
 
+If you can’t see the buttons, scroll the panel above the prints.
+
+1. Swipe left across the prints until **Print 01** is out of view. Note
+   which print is partly visible on the left, then choose **Add print**.
+   The count rises to 41. **Print 00** goes at the start, and the print
+   at the left edge stays in place.
+2. Rotate the device. Choose **Hide shelf**, then **Show shelf**.
+   The shelf keeps the edit and your position.
+3. Hide it again. Choose **Remove shelf**, then **New shelf**.
+   You restart at **Print 01** with the original 40 prints.
+
 In [StarterActivity](starter/src/main/java/mobi/parchment/starter/StarterActivity.kt),
 `ComposeView.setContent` remembers the adapter and a `ShelfStateStore`.
-To use your own cards, replace `PrintAdapter(resources)` with your adapter.
-Keep its instance across recompositions. Give each print a stable item ID
-and each shelf its own stable `shelfId`. The [layout](starter/src/main/res/layout/starter_screen.xml)
+Keep the same adapter instance across recompositions. Give each shelf
+its own stable `shelfId`. `PrintAdapter` returns `true` for `hasStableIds()`
+and the print’s ID for `getItemId(position)`, even when that print moves.
+If you bring your own adapter, adapt the edit controls too. Here **Add print**
+calls `prepend()` once and the adapter calls `notifyDataSetChanged()`.
+
+The store saves the reading position. Save changes to the data separately.
+The starter uses `rememberSaveable` for the edit and the shelf's visibility
+so it can rebuild the same list after recreation. Hiding a shelf leaves
+its saved position available. When the user removes it permanently, call
+`state.forget(PRINT_SHELF_ID)` after the shelf has left composition and
+clear the saved edit separately.
+
+The [layout](starter/src/main/res/layout/starter_screen.xml)
 gives the shelf a fixed height and lets the instructions scroll in short
 windows. The [starter build](starter/build.gradle.kts) uses the Compose
 wrapper and core library from this checkout.
@@ -39,6 +61,13 @@ The [recreation test](starter/src/androidTest/java/mobi/parchment/starter/Starte
 scrolls 24 pixels into **Print 18** and selects **Print 19**. It recreates
 the Activity and checks the labels, IDs and positions at pre-draw. The
 new shelf keeps that offset and the old one releases its adapter.
+After **Add print**, both prints move forward one position in the adapter.
+The tests check that their IDs and the offset stay the same. They also
+hold a press across a change of button labels and check that releasing
+the old press cannot trigger the new action.
+
+The [keyboard tests](starter/src/androidTest/java/mobi/parchment/starter/StarterFocusTest.kt)
+move across the prints and return to **Hide shelf** with Shift+Tab.
 The [label test](starter/src/androidTest/java/mobi/parchment/starter/PrintLabelTest.kt)
 measures all 40 prints in a short window with text doubled linearly.
 That reproduces the large text layout on older Android versions even on

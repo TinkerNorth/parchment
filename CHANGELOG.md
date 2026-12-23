@@ -9,7 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Added
 
-- [Kotlin shelf starter](examples/compose/README.md#launch-the-kotlin-shelf) for trying an Android adapter in Compose. Build the app from this checkout and browse 40 local prints by touch or keyboard.
+- [Kotlin shelf starter](examples/compose/README.md#launch-the-kotlin-shelf) for trying an Android adapter in Compose. Browse 40 local prints, add one at the start, rotate the device and hide or remove the shelf to try saving and clearing your place.
 
 ### Fixed
 
