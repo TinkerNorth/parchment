@@ -6,9 +6,35 @@
         <item name="android:colorAccent">@color/teal</item>
     </style>
 
+    <style name="PrintAction" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/print_action</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
     <string name="print_title">Print shelf</string>
     <string name="print_hint">Swipe sideways or use the arrow keys.</string>
+    <string name="show_hint">Show the shelf to return to your place.</string>
+    <string name="added_hint">Scroll back to the start to see %1$s.</string>
+    <plurals name="new_hint">
+        <item quantity="one">Start again with the original %1$d print.</item>
+        <item quantity="other">Start again with the original %1$d prints.</item>
+    </plurals>
     <string name="print_label">Print %1$02d</string>
+    <plurals name="print_count">
+        <item quantity="one">%1$d print</item>
+        <item quantity="other">%1$d prints</item>
+    </plurals>
+    <string name="add_print">Add print</string>
+    <string name="hide_shelf">Hide shelf</string>
+    <string name="show_shelf">Show shelf</string>
+    <string name="remove_shelf">Remove shelf</string>
+    <string name="new_shelf">New shelf</string>
+    <string name="shelf_hidden">Shelf hidden</string>
+    <string name="shelf_removed">Shelf removed</string>
 
     <dimen name="shelf_height">128dp</dimen>
     <dimen name="print_title_size">22sp</dimen>

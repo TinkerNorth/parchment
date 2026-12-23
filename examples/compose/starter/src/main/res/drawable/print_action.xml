@@ -1,0 +1,26 @@
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?android:attr/colorControlHighlight">
+    <item>
+        <selector>
+            <item android:state_enabled="false">
+                <shape>
+                    <corners android:radius="10dp" />
+                    <solid android:color="#EAE7E2" />
+                </shape>
+            </item>
+            <item android:state_focused="true">
+                <shape>
+                    <corners android:radius="10dp" />
+                    <solid android:color="@color/sunlight" />
+                    <stroke android:width="3dp" android:color="@color/teal" />
+                </shape>
+            </item>
+            <item>
+                <shape>
+                    <corners android:radius="10dp" />
+                    <solid android:color="#DCEBE8" />
+                </shape>
+            </item>
+        </selector>
+    </item>
+</ripple>

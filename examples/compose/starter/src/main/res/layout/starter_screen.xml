@@ -41,6 +41,42 @@
                 android:textAlignment="viewStart"
                 android:textColor="#344F60"
                 android:textSize="15sp" />
+
+            <TextView
+                android:id="@+id/print_count"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:fontFamily="sans-serif-medium"
+                android:textAlignment="viewStart"
+                android:textColor="@color/teal"
+                android:textSize="15sp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:baselineAligned="false"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/print_edit"
+                    style="@style/PrintAction"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_marginEnd="8dp"
+                    android:layout_weight="1"
+                    android:text="@string/add_print" />
+
+                <Button
+                    android:id="@+id/print_toggle"
+                    style="@style/PrintAction"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:text="@string/hide_shelf" />
+            </LinearLayout>
         </LinearLayout>
     </ScrollView>
 
