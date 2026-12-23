@@ -19,6 +19,8 @@ In a regular grid with a span lookup, a content edit can also change which items
 
 A patterned gallery can keep its chapter-opening tiles when a data edit moves the boundaries. After editing the backing data, call `setPatternChapterStarts` with the new adapter positions before the range or data-set notification. An edit inside a chapter that leaves the starts in place needs only its usual notification. [Chapter boundaries](USAGE.md#restarting-a-mosaic-at-chapter-boundaries)
 
+If a callback removes the adapter or empties it while a pattern grid binds a visible tile, the grid discards that tile. The pending jump ends and the viewport becomes empty.
+
 Stable-ID adapters also save the scroll anchor’s pixel offset, the selected item and the focused descendant across view recreation. The view restores those identities when a nonempty adapter becomes available. Previously saved positional state remains readable. Adapters with their own index can implement `StableIdLookup.positionForStableId(long)`. Return the position in the current snapshot, or `-1` for an absent ID. Parchment checks a positive hint against the adapter and falls back to a scan if it refers to a different row or is outside the adapter.
 
 In a masonry gallery, changing one photo’s ratio can change which column later photos enter. Publish the new dimensions before sending the item change. [Masonry photo grids](USAGE.md#masonry-photo-grids)

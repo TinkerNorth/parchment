@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A [pattern grid](docs/ADAPTER_UPDATES.md) now cancels a jump and leaves the grid empty if its adapter is removed or cleared while binding a tile. Previously the jump could throw an exception.
 - [Masked carousel](docs/USAGE.md#scrolling-programmatically) previews open to full width when requested with `scrollToPosition`. Explicit offsets still place the exposed edge.
 - On Android TV, the [Compose carousel](examples/compose/README.md#a-native-carousel-frame) keeps the focused card fully visible after a D-pad press. A second scroll could crop the card after it opened.
 - [`MasonryGridView`](docs/USAGE.md#masonry-photo-grids) and the [Compose masonry example](examples/compose/README.md#resize-a-masonry-window) keep the same print and crop when you widen the window and return to its original size.
