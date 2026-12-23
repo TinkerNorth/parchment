@@ -42,11 +42,11 @@ class MosaicMutationTest {
         activity.scenario.onActivity { screen ->
             val feed = Feed(screen)
             assertTrue(feed.focus.requestFocus())
-            feed.expect(TARGET, focused = true)
+            feed.expect(TARGET, index = 2, focused = true)
             feed.submit(listOf(90L) + original)
-            feed.expect(TARGET, focused = true)
+            feed.expect(TARGET, index = 3, focused = true)
             feed.submit(reordered)
-            feed.expect(TARGET, focused = true)
+            feed.expect(TARGET, index = 1, focused = true)
         }
     }
 
@@ -55,9 +55,9 @@ class MosaicMutationTest {
         activity.scenario.onActivity { screen ->
             val feed = Feed(screen)
             feed.submit(original - TARGET)
-            feed.expect(40L)
+            feed.expect(40L, index = 2)
             feed.submit(listOf(10L, 20L))
-            feed.expect(20L)
+            feed.expect(20L, index = 1)
         }
     }
 
@@ -70,11 +70,11 @@ class MosaicMutationTest {
             feed.resize(120)
             feed.submit(null)
             feed.submit(reordered)
-            feed.expect(TARGET)
+            feed.expect(TARGET, index = 1)
             feed.submit(emptyList())
             assertTrue(feed.visible.isEmpty())
             feed.submit(original)
-            feed.expect(10L, 0f)
+            feed.expect(10L, index = 0, edge = 0f)
         }
     }
 
@@ -86,7 +86,19 @@ class MosaicMutationTest {
             feed.submit(emptyList())
             feed.submit(reordered)
             feed.attach()
-            feed.expect(50L, 0f)
+            feed.expect(50L, index = 0, edge = 0f)
+        }
+    }
+
+    @Test
+    fun loadingBetweenAttachmentsKeepsTheClippedAnchor() {
+        activity.scenario.onActivity { screen ->
+            val feed = Feed(screen)
+            screen.setContentView(View(screen))
+            feed.submit(null)
+            feed.submit(reordered)
+            feed.attach()
+            feed.expect(TARGET, index = 1)
         }
     }
 
@@ -95,7 +107,7 @@ class MosaicMutationTest {
         activity.scenario.onActivity { screen ->
             val feed = Feed(screen)
             feed.resize(120)
-            feed.expect(TARGET)
+            feed.expect(TARGET, index = 2)
         }
     }
 
@@ -107,7 +119,7 @@ class MosaicMutationTest {
             assertTrue(feed.visible.isEmpty())
             feed.submit(reordered)
             feed.resize(96)
-            feed.expect(TARGET)
+            feed.expect(TARGET, index = 1)
         }
     }
 
@@ -120,12 +132,12 @@ class MosaicMutationTest {
             feed.submit(null)
             feed.submit(reordered)
             feed.resize(120)
-            feed.expect(TARGET)
+            feed.expect(TARGET, index = 1)
             feed.resize(0)
             feed.submit(emptyList())
             feed.submit(original)
             feed.resize(96)
-            feed.expect(10L, 0f)
+            feed.expect(10L, index = 0, edge = 0f)
         }
     }
 }
@@ -145,12 +157,14 @@ private class Feed(
         host.setContent { window.Content() }
         attach()
         window.jump(2, -13)
-        expect(TARGET)
+        expect(TARGET, index = 2)
     }
 
     fun attach() {
         screen.setContentView(host, ViewGroup.LayoutParams(96, 48))
         resize(96)
+        val root = host.getChildAt(0) as RootForTest
+        root.measureAndLayoutForTest()
     }
 
     fun submit(order: List<Long>?) {
@@ -168,10 +182,11 @@ private class Feed(
 
     fun expect(
         id: Long,
+        index: Int,
         edge: Float = -13f,
         focused: Boolean = false,
     ) {
-        assertEquals(listOf(id.toString()), visible.map { it.config[SemanticsProperties.TestTag] })
+        assertEquals(listOf("$id@$index"), visible.map { it.config[SemanticsProperties.TestTag] })
         val tile = visible.single()
         assertEquals(edge, tile.positionInRoot.y, 0f)
         if (focused) assertTrue(tile.config[SemanticsProperties.Focused])
@@ -199,7 +214,7 @@ private class Feed(
             index: Int,
             key: Any,
         ) {
-            val label = Modifier.testTag(key.toString())
+            val label = Modifier.testTag("$key@$index")
             val tile = if (key == TARGET) label.focusRequester(focus).focusable() else label
             Layout(modifier = tile) { _, bounds -> layout(bounds.minWidth, bounds.minHeight) {} }
         }

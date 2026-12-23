@@ -364,10 +364,12 @@ and signed edge across moves and width changes, within the new bounds.
 If the ID disappeared, the old position or the new last item takes its place.
 Pass `null` to show a blank viewport while loading. A zero width or height
 pauses scrolling and placement until the viewport reopens. The saved ID
-and edge survive moves during that pause. An empty snapshot clears the
-anchor, even between attachments. The
+and clipped edge survive moves during either pause. Even between host
+attachments, `null` preserves the anchor and an empty snapshot clears it.
+After an empty snapshot, the next set of tiles starts at the top. The
 [mutation tests](src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicMutationTest.kt)
-also check focus on a tile that stays visible through a move.
+check the visible tile’s ID, new index and clipped edge after a move.
+They also check focus when the tile stays visible.
 
 The same window handles vertical scrolling. Positive `scroll.scrollBy`
 deltas advance toward later rows. It keeps fractional input between calls
