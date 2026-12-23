@@ -300,6 +300,14 @@ Two more cases reveal row 27 during the lookup and keep the selected ID
 in both a snapping list and a free list. The tests also replace the
 adapter or reselect a row during an insert and check that the earlier
 edit does not move the newer selection a second time.
+A pending selection can also lose its item when the list shrinks.
+While the list checks the fallback position, one test removes the
+adapter and another replaces it with a single row. The replacement
+must never receive position 11 from the previous list. A third test
+replaces the adapter during the initial bounds check and verifies that
+its new selection stays centered after a refresh moves it one row.
+When the same adapter selects a new row during the count, the tests
+verify that the list stops reading the previous row’s ID.
 
 [Observer tests](../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
 replace listeners while an incremental adapter delivers a refresh.
