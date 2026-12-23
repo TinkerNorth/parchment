@@ -469,6 +469,8 @@ void bindRow(final ShelfRow row, final Album album) {
 
 In a source build, try moving right across the shelf until it scrolls. Press Shift+Tab to move back through the controls. From the first stop in the shelf, Shift+Tab moves to the preceding control outside it. Press Tab to return to the remembered control.
 
+In a `ListView`, Tab and Shift+Tab skip a button if its card or the list clips it completely. Even one visible pixel keeps it in the tab order. If the remembered button scrolls out of view, Tab can return to a visible control on the same card. An explicit `android:nextFocusForward` destination still takes precedence.
+
 Save the store with the outer screen. Restore it when building the screen's adapter.
 
 ```java

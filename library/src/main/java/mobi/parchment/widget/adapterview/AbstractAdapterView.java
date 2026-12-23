@@ -38,6 +38,7 @@ import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Objects;
 import mobi.parchment.R;
+import mobi.parchment.widget.adapterview.listview.ListView;
 
 /**
  * Base native scrolling collection view supporting recycling, snapping, paging, circular layouts,
@@ -65,6 +66,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private OnItemSelectedListener mOnItemSelectedListener;
     private ADAPTER mAdapter;
     private ShelfStateStore.Binding mShelfBinding;
+    private ListTabFocus mTabFocus;
     private FocusKeylineController mFocusKeyline;
     private ShelfStateStore.Binding mInstallingShelfBinding;
     private ADAPTER mInstallingShelfAdapter;
@@ -831,6 +833,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final ArrayList<View> views, final int direction, final int focusableMode) {
         final int start = views.size();
         super.addFocusables(views, direction, focusableMode);
+        final ListTabFocus tabs = tabFocus(direction);
+        if (tabs != null) tabs.filter(views, start, focusableMode);
         if (direction == View.FOCUS_BACKWARD
                 && mShelfBinding != null
                 && getFocusedChild() != null
@@ -840,11 +844,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    private ListTabFocus tabFocus(final int direction) {
+        if ((direction != FOCUS_BACKWARD && direction != FOCUS_FORWARD)
+                || !(this instanceof ListView)
+                || (!isLaidOut() && !hasDrawnCells())) return null;
+        if (mTabFocus == null) mTabFocus = new ListTabFocus(this);
+        return mTabFocus;
+    }
+
+    @Override
+    protected boolean onRequestFocusInDescendants(final int direction, final Rect previous) {
+        final ListTabFocus tabs = tabFocus(direction);
+        return tabs == null
+                ? super.onRequestFocusInDescendants(direction, previous)
+                : tabs.request(this, null, direction, previous);
+    }
+
     @Override
     public boolean requestFocus(final int direction, final Rect previous) {
         if (mShelfBinding != null
                 && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS
-                && sceneLayout().requestShelfFocus(direction, previous)) return true;
+                && sceneLayout().requestShelfFocus(direction, previous, tabFocus(direction)))
+            return true;
         return super.requestFocus(direction, previous);
     }
 

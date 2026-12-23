@@ -10,6 +10,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
@@ -17,6 +18,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 import android.widget.Adapter;
+import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -28,6 +30,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
+import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
@@ -36,7 +39,8 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public final class ShelfKeyboardFocusInstrumentedTest {
     private static final int CARD = 80;
-    private static final int WIDTH = 3 * CARD - 24;
+    private static final int EXACT_WIDTH = 3 * CARD;
+    private static final int CLIPPED_WIDTH = EXACT_WIDTH - 24;
     private static final int COUNT = 6;
     private static final String BEFORE = "Before";
     private static final String HOST = "Shelf";
@@ -106,51 +110,118 @@ public final class ShelfKeyboardFocusInstrumentedTest {
         mActivity.getScenario().onActivity(mScreen::verifyFocusCandidates);
     }
 
+    @Test
+    public void shiftTabSkipsTheHiddenCardOnABoundShelf() throws InterruptedException {
+        checkBackwardExit(EXACT_WIDTH, new ShelfStateStore());
+    }
+
+    @Test
+    public void shiftTabSkipsTheHiddenCardOnAnUnboundShelf() throws InterruptedException {
+        checkBackwardExit(EXACT_WIDTH, null);
+    }
+
+    @Test
+    public void tabSkipsTheHiddenCardOnABoundShelf() throws InterruptedException {
+        checkForwardExit(EXACT_WIDTH, new ShelfStateStore());
+    }
+
+    @Test
+    public void tabSkipsTheHiddenCardOnAnUnboundShelf() throws InterruptedException {
+        checkForwardExit(EXACT_WIDTH, null);
+    }
+
+    private void checkBackwardExit(final int width, final ShelfStateStore store)
+            throws InterruptedException {
+        start(width, store, new IndexedPrints()).checkCard(1, 0, AdapterView.INVALID_ROW_ID);
+        for (int print = 2; print <= COUNT; print++) {
+            final int offset = Math.max(0, print * CARD - width);
+            pressFrame(KeyEvent.KEYCODE_DPAD_RIGHT, 0).checkCard(print, offset, print);
+        }
+        final int end = COUNT * CARD - width;
+        tabFrame(KeyEvent.META_SHIFT_ON).checkCard(5, end, COUNT);
+        tabFrame(KeyEvent.META_SHIFT_ON).checkCard(4, end, COUNT);
+        mActivity.getScenario().onActivity(mScreen::checkHiddenLeadingCard);
+        Frame previous = tabFrame(KeyEvent.META_SHIFT_ON);
+        if (store == null && HOST.equals(previous.mFocus)) {
+            previous.checkStop(HOST, end, COUNT);
+            previous = tabFrame(KeyEvent.META_SHIFT_ON);
+        }
+        previous.checkStop(BEFORE, end, COUNT);
+    }
+
+    private void checkForwardExit(final int width, final ShelfStateStore store)
+            throws InterruptedException {
+        start(width, store, new IndexedPrints()).checkCard(1, 0, AdapterView.INVALID_ROW_ID);
+        tabFrame(0).checkCard(2, 0, AdapterView.INVALID_ROW_ID);
+        tabFrame(0).checkCard(3, 0, AdapterView.INVALID_ROW_ID);
+        mActivity.getScenario().onActivity(mScreen::checkHiddenTrailingCard);
+        tabFrame(0).checkStop(AFTER, 0, AdapterView.INVALID_ROW_ID);
+    }
+
     private void open(final ShelfStateStore store) throws InterruptedException {
         open(store, new Prints());
     }
 
     private void open(final ShelfStateStore store, final Prints prints)
             throws InterruptedException {
-        mScreen = new Screen(store, prints);
-        mActivity.getScenario().onActivity(mScreen::attach);
-        assertTrue("Shelf has window focus and cards", mScreen.mReady.await(5, TimeUnit.SECONDS));
-        mActivity.getScenario().onActivity(mScreen::focusFirst);
+        start(CLIPPED_WIDTH, store, prints);
         for (int print = 2; print <= COUNT; print++) {
             assertEquals("Print " + print, press(KeyEvent.KEYCODE_DPAD_RIGHT, 0));
         }
     }
 
-    private void moveBackToFirstStop() {
+    private Frame start(final int width, final ShelfStateStore store, final Prints prints)
+            throws InterruptedException {
+        mScreen = new Screen(width, store, prints);
+        mActivity.getScenario().onActivity(mScreen::attach);
+        awaitFrame();
+        mActivity.getScenario().onActivity(mScreen::focusFirst);
+        return awaitFrame();
+    }
+
+    private void moveBackToFirstStop() throws InterruptedException {
         assertEquals("Print 5", shiftTab());
         assertEquals("Print 4", shiftTab());
     }
 
-    private String shiftTab() {
+    private String shiftTab() throws InterruptedException {
         return press(KeyEvent.KEYCODE_TAB, KeyEvent.META_SHIFT_ON);
     }
 
-    private String press(final int key, final int modifiers) {
+    private String press(final int key, final int modifiers) throws InterruptedException {
+        return pressFrame(key, modifiers).mFocus;
+    }
+
+    private Frame tabFrame(final int modifiers) throws InterruptedException {
+        return pressFrame(KeyEvent.KEYCODE_TAB, modifiers);
+    }
+
+    private Frame pressFrame(final int key, final int modifiers) throws InterruptedException {
         final Instrumentation input = InstrumentationRegistry.getInstrumentation();
         final long down = SystemClock.uptimeMillis();
         input.sendKeySync(new KeyEvent(down, down, KeyEvent.ACTION_DOWN, key, 0, modifiers));
         input.sendKeySync(
                 new KeyEvent(
                         down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, key, 0, modifiers));
-        input.waitForIdleSync();
-        mActivity.getScenario().onActivity(mScreen::readFocus);
-        return mScreen.mFocus;
+        return awaitFrame();
     }
 
-    private static final class Screen implements ViewTreeObserver.OnPreDrawListener {
-        private final CountDownLatch mReady = new CountDownLatch(1);
+    private Frame awaitFrame() throws InterruptedException {
+        final Frame frame = new Frame(mScreen.mShelf);
+        mActivity.getScenario().onActivity(frame::post);
+        assertTrue("Shelf reached pre-draw", frame.mDrawn.await(5, TimeUnit.SECONDS));
+        return frame;
+    }
+
+    private static final class Screen {
+        private final int mWidth;
         private final ShelfStateStore mStore;
         private final Prints mPrints;
         private ListView<Adapter> mShelf;
         private Button mBefore;
-        private String mFocus;
 
-        Screen(final ShelfStateStore store, final Prints prints) {
+        Screen(final int width, final ShelfStateStore store, final Prints prints) {
+            mWidth = width;
             mStore = store;
             mPrints = prints;
         }
@@ -161,7 +232,7 @@ public final class ShelfKeyboardFocusInstrumentedTest {
             column.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
             mBefore = new Button(activity);
             mBefore.setTag(BEFORE);
-            column.addView(mBefore, WIDTH, CARD);
+            column.addView(mBefore, mWidth, CARD);
             final View inflated =
                     LayoutInflater.from(activity)
                             .inflate(R.layout.instrumented_orientation_horizontal, column, false);
@@ -169,23 +240,26 @@ public final class ShelfKeyboardFocusInstrumentedTest {
             mShelf.setTag(HOST);
             if (mStore == null) mShelf.setAdapter(mPrints);
             else mStore.bind(1L, mShelf, mPrints);
-            column.addView(mShelf, WIDTH, CARD);
+            column.addView(mShelf, mWidth, CARD);
             final Button after = new Button(activity);
             after.setTag(AFTER);
-            column.addView(after, WIDTH, CARD);
+            column.addView(after, mWidth, CARD);
             activity.content().addView(column);
-            column.getViewTreeObserver().addOnPreDrawListener(this);
         }
 
-        @Override
-        public boolean onPreDraw() {
-            if (mShelf.hasWindowFocus() && mShelf.getChildCount() > 0) {
-                mShelf.getViewTreeObserver().removeOnPreDrawListener(this);
-                mReady.countDown();
-            } else {
-                mShelf.postInvalidateOnAnimation();
-            }
-            return true;
+        void checkHiddenLeadingCard(final HarnessActivity activity) {
+            checkHiddenCard("Print 3", -CARD);
+        }
+
+        void checkHiddenTrailingCard(final HarnessActivity activity) {
+            checkHiddenCard("Print 4", mWidth);
+        }
+
+        private void checkHiddenCard(final String tag, final int left) {
+            final View card = mShelf.findViewWithTag(tag);
+            assertNotNull("Retained " + tag, card);
+            assertEquals(tag + " left", left, card.getLeft());
+            assertFalse(tag + " is clipped", card.getLocalVisibleRect(new Rect()));
         }
 
         void focusFirst(final HarnessActivity activity) {
@@ -240,11 +314,72 @@ public final class ShelfKeyboardFocusInstrumentedTest {
             mShelf.addFocusables(views, direction, View.FOCUSABLES_ALL);
             return views;
         }
+    }
 
-        void readFocus(final HarnessActivity activity) {
-            final View focused = activity.getCurrentFocus();
-            assertNotNull(focused);
+    private static final class Frame implements Runnable, ViewTreeObserver.OnPreDrawListener {
+        private final CountDownLatch mDrawn = new CountDownLatch(1);
+        private final ListView<Adapter> mShelf;
+        private String mFocus;
+        private long mFocusedId = AdapterView.INVALID_ROW_ID;
+        private long mOffset;
+        private long mSelection;
+        private int mLeft;
+        private int mVisibleWidth;
+
+        Frame(final ListView<Adapter> shelf) {
+            mShelf = shelf;
+        }
+
+        void post(final HarnessActivity activity) {
+            mShelf.postOnAnimation(this);
+        }
+
+        @Override
+        public void run() {
+            mShelf.getViewTreeObserver().addOnPreDrawListener(this);
+            mShelf.invalidate();
+        }
+
+        @Override
+        public boolean onPreDraw() {
+            if (!mShelf.hasWindowFocus()
+                    || mShelf.isLayoutRequested()
+                    || mShelf.getChildCount() == 0) {
+                mShelf.postInvalidateOnAnimation();
+                return true;
+            }
+            mShelf.getViewTreeObserver().removeOnPreDrawListener(this);
+            mSelection = mShelf.getSelectedItemId();
+            mOffset = mShelf.getScrollOffsetPixels();
+            final View focused = mShelf.getRootView().findFocus();
+            if (focused != null) readFocus(focused);
+            mDrawn.countDown();
+            return true;
+        }
+
+        private void readFocus(final View focused) {
             mFocus = (String) focused.getTag();
+            if (!mShelf.hasFocus() || focused == mShelf) return;
+            final int position = mShelf.getPositionForView(focused);
+            if (position == AdapterView.INVALID_POSITION) return;
+            mFocusedId = mShelf.getItemIdAtPosition(position);
+            mLeft = focused.getLeft();
+            final Rect visible = new Rect();
+            if (focused.getLocalVisibleRect(visible)) mVisibleWidth = visible.width();
+        }
+
+        void checkStop(final String tag, final int offset, final long selection) {
+            assertEquals(tag, mFocus);
+            assertEquals(tag + " scroll offset", offset, mOffset);
+            assertEquals(tag + " selected ID", selection, mSelection);
+        }
+
+        void checkCard(final int print, final int offset, final long selection) {
+            checkStop("Print " + print, offset, selection);
+            assertEquals(mFocus + " focused ID", print, mFocusedId);
+            assertEquals(mFocus + " visible width", CARD, mVisibleWidth);
+            final int left = (print - 1) * CARD - offset;
+            assertEquals(mFocus + " left", left, mLeft);
         }
     }
 
@@ -276,6 +411,13 @@ public final class ShelfKeyboardFocusInstrumentedTest {
             card.setFocusable(true);
             card.setTag(getItem(position));
             return card;
+        }
+    }
+
+    private static final class IndexedPrints extends Prints implements FixedItemExtentProvider {
+        @Override
+        public int getFixedItemExtent(final ViewGroup host, final boolean vertical) {
+            return CARD;
         }
     }
 

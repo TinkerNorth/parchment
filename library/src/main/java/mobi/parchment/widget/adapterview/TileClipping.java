@@ -75,6 +75,12 @@ final class TileClipping {
         return parent instanceof View ? (View) parent : null;
     }
 
+    boolean intersectsHost(final ViewGroup host, final View content) {
+        mViewport.set(0, 0, host.getWidth(), host.getHeight());
+        if (readClip(host, mClip) && !mViewport.intersect(mClip)) return false;
+        return measure(host, content);
+    }
+
     boolean measure(final ViewGroup host, final View content) {
         mFull.set(0, 0, content.getWidth(), content.getHeight());
         mVisible.set(mFull);
@@ -88,15 +94,16 @@ final class TileClipping {
             final ViewParent parent = child.getParent();
             if (!(parent instanceof ViewGroup)) return false;
             final ViewGroup group = (ViewGroup) parent;
+            if (group.getClipChildren()
+                    && !mVisible.intersect(0, 0, child.getWidth(), child.getHeight())) return false;
             child.getMatrix().mapRect(mFull);
             child.getMatrix().mapRect(mVisible);
             final int left = child.getLeft() - group.getScrollX();
             final int top = child.getTop() - group.getScrollY();
             mFull.offset(left, top);
             mVisible.offset(left, top);
-            if (group.getClipChildren()
-                    && !mVisible.intersect(0, 0, group.getWidth(), group.getHeight())) return false;
             if (group.getClipToPadding()
+                    && hasPadding(group)
                     && !mVisible.intersect(
                             group.getPaddingLeft(),
                             group.getPaddingTop(),
@@ -108,6 +115,13 @@ final class TileClipping {
             return false;
         mVisible.round(mBounds);
         return !mBounds.isEmpty();
+    }
+
+    private static boolean hasPadding(final ViewGroup group) {
+        return group.getPaddingLeft() != 0
+                || group.getPaddingTop() != 0
+                || group.getPaddingRight() != 0
+                || group.getPaddingBottom() != 0;
     }
 
     Rect bounds() {
