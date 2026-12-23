@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check saved shell sampler commands and bound one mosaic run on each device clock."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 import hashlib
 import re
@@ -12,6 +12,7 @@ from check_mosaic_launches import fields
 SECOND = 1_000_000_000
 MILLISECOND = 1_000_000
 CENTISECOND = 10_000_000
+DRAIN_MS = 160  # MosaicTelemetry.capture
 DAY = 86400 * SECOND
 NUMBER = re.compile(r"[1-9][0-9]{0,18}")
 
@@ -43,11 +44,48 @@ class Window:
     minimum_suspend_ns: int
     post_destroy_limit_ns: int
 
+    @property
+    def latest_completion_ns(self):
+        return min(self.end.m0, self.post_destroy_limit_ns - 1)
+
+    def check_wait(self, wait_ms):
+        # am start -W subtracts two uptimeMillis() readings, each truncated separately.
+        # The result precedes the post-destroy snapshot and the end sampler.
+        limit_ms = self.latest_completion_ns // MILLISECOND - self.begin.m1 // MILLISECOND
+        if len(wait_ms) > 19 or int(wait_ms) > limit_ms:
+            raise ValueError("WaitTime exceeds the end sampler or post-destroy uptime bound")
+
+    def drain_fits(self, earliest_post_ns):
+        earliest = (earliest_post_ns // MILLISECOND + DRAIN_MS) * MILLISECOND
+        return earliest <= self.latest_completion_ns
+
+    def check_process_delay(self, process):
+        # The elapsed time from process start must exceed 159 ms even if the
+        # Handler truncates almost a whole millisecond at the post.
+        post_limit_ms = (process.after.first_cs + 1) * 10
+        # Invert the Handler deadline. A post at any ns of the last
+        # admissible uptime millisecond can still meet the deadline.
+        last_post_ms = self.latest_completion_ns // MILLISECOND - DRAIN_MS
+        last_post_ns = (last_post_ms + 1) * MILLISECOND - 1
+        required = process.start_ms * MILLISECOND - last_post_ns
+        if process.start_ms + DRAIN_MS > post_limit_ms or required > self.end.b0 - self.end.m0:
+            raise ValueError("reported process start leaves no time for the telemetry drain")
+        # Suspend already needed by the post also applies at the snapshot and later launches.
+        return replace(
+            self,
+            minimum_suspend_ns=max(self.minimum_suspend_ns, required),
+            post_destroy_limit_ns=min(self.post_destroy_limit_ns, post_limit_ms * MILLISECOND - required),
+        )
+
     def check(self, run):
         if not self.begin.m1 < run.first_ns <= run.last_ns < self.end.m0:
             raise ValueError("telemetry outside the shell markers' monotonic interval")
         if run.last_ns >= self.post_destroy_limit_ns:
             raise ValueError("telemetry outside the post-destroy uptime bound")
+        # The main Handler schedules the drain after the navigation callback.
+        # Frames can arrive during that delay, so use the marker alone here.
+        if not self.drain_fits(run.navigation_end_ns):
+            raise ValueError("telemetry drain exceeds the end sampler or post-destroy uptime bound")
 
 
 def reply(commands, expected):
@@ -160,6 +198,7 @@ def check_window(previous, commands, argv, start_marker, activity, end_marker, p
     check_realtime(begin, end, start_marker, activity, end_marker, process)
     end_suspend = end.minimum_suspend_ns(begin_suspend, elapsed_floor_ns=end_floor)
     # The first post-destroy uptime is truncated. Suspend observed at the end
-    # might have occurred after the last frame, so only carry the begin bound back.
+    # might have occurred after the last frame. Start with the begin bound.
     post_limit = (process.after.first_cs + 1) * CENTISECOND
-    return Window(begin, end, end_suspend, post_limit - begin_suspend)
+    window = Window(begin, end, end_suspend, post_limit - begin_suspend)
+    return window.check_process_delay(process)

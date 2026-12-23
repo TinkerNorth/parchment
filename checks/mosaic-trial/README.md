@@ -300,7 +300,8 @@ adb -s "$SERIAL" shell '
 ' > "$id.before"
 ```
 
-After the destroy callback, require a single live trial PID. Save
+Wait for the launch command to finish and for the destroy callback.
+Then require a single live trial PID. Save
 both records below. Repeat the snapshot into `$id.after` before
 writing the host end marker. Stop on a failed command, unexpected
 diagnostic or missing record. Keep partial captures for diagnosis.
@@ -385,8 +386,27 @@ time. Its last read can rule out an earlier process birth, reported start
 or next uptime observation, even at the edge of a clock tick.
 The last navigation marker and every adjusted frame timestamp must also
 fit before the first post-destroy uptime reading. The check allows the
-entire recorded centisecond and counts only suspend time already required
-by the begin sample or an earlier one. Later suspend may follow the drain.
+entire recorded centisecond.
+
+### Check the launch and telemetry delay
+
+On API 35, the launch command’s `WaitTime` must fit between the begin
+sampler’s last monotonic read and the earlier of two limits. The command
+must finish before the first post-destroy uptime bucket expires and by
+the end sampler’s first monotonic read. Round the start and latest
+possible finish down to whole milliseconds separately.
+
+The trial waits 160 ms for frame reports after navigation. Add the delay
+to the final navigation marker rounded down to uptime milliseconds.
+Even this earliest possible completion must meet both limits. A frame
+can arrive during that wait, so the last frame does not start the timer.
+
+The reported process start uses elapsed time, which includes suspend.
+The end sampler bounds how much suspend could have occurred before the
+app scheduled the delay. The post-destroy snapshot and later launches
+must allow for any suspend already required by earlier samples or by
+the delay. Additional suspend may have occurred after the last frame.
+
 Missing frame coverage still invalidates a launch. This check alone
 cannot establish continuous recording, display rate or observer cost.
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Independent clock controls for Android mosaic sessions. No device or APK required."""
 
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,8 +13,9 @@ import tempfile
 import unittest
 
 from check_mosaic_activities import check_activities, host_marker, records
-from check_mosaic_processes import ProcessArchive
-from check_mosaic_processes_test import DEVICE, SERIAL, STAMP, process_archive
+from check_mosaic_processes import ProcessArchive, check_process
+from check_mosaic_processes_test import DEVICE, SERIAL, STAMP, inputs, process_archive
+from mosaic_clock import Sample, check_elapsed
 from mosaic_schedule_capture_test import encode, timed_rows
 from mosaic_snapshot_test import snapshot_text
 
@@ -89,6 +91,19 @@ def shift(events, index, delta):
                 row["vsyncNs"] += delta
                 row["intendedVsyncNs"] += delta
             changed[number] = prefix + ": " + json.dumps(row) + "\n"
+    return changed
+
+
+def shift_drain(events, index, delta):
+    # A retained frame can arrive well after the navigation end marker.
+    changed = events.copy()
+    begin = next(i for i, row in enumerate(events) if f"begin-test-{index + 1:05d}-" in row)
+    last = next(i for i in range(begin, len(events)) if '"markersNs"' in events[i]) - 1
+    prefix, _, message = events[last].partition(": ")
+    row = json.loads(message)
+    row["vsyncNs"] += delta
+    row["intendedVsyncNs"] += delta
+    changed[last] = prefix + ": " + json.dumps(row) + "\n"
     return changed
 
 
@@ -210,7 +225,8 @@ class MosaicClockTest(unittest.TestCase):
                                    ("end", END - (100_000_000 + 45))):
                 sign = 1 if edge == "begin" else -1
                 for margin in (-1000, 0, 1):
-                    changed = shift(self.events, i, shift_ns + sign * margin)
+                    move = shift if edge == "begin" else shift_drain
+                    changed = move(self.events, i, shift_ns + sign * margin)
                     with self.subTest(index=i, edge=edge, margin=margin):
                         self.assertIsNone(self.check(events=legacy_events(changed), legacy=True))
                         if margin == 1:
@@ -226,7 +242,7 @@ class MosaicClockTest(unittest.TestCase):
         edge = SECOND + 10 * MILLISECOND + 100 - last_frame
         for index in (0, 1, 47):
             for margin in (-1, 0, 1):
-                events = shift(self.events, index, edge + margin)
+                events = shift_drain(self.events, index, edge + margin)
                 with self.subTest(index=index, margin=margin):
                     self.assertIsNone(self.check(events=legacy_events(events), legacy=True))
                     if margin < 0:
@@ -235,6 +251,61 @@ class MosaicClockTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, f"^test-{index + 1:05d}: .*post-destroy"):
                             self.check(events=events)
 
+    def test_wait_time_fits_uptime_milliseconds_between_the_inner_sampler_reads(self):
+        # The span is just under 1115 ms but crosses exactly 1115 whole milliseconds.
+        # Move m1 one millisecond later or m0 one nanosecond earlier to remove one.
+        for i in (0, 1, 47):
+            # Use the preceding bucket. Suspend may be 100 ns below 20 s.
+            after = self.folder / f"test-{i + 1:05d}.after"
+            pid = json.loads(self.sources[1][i])["pid"]
+            end_cs = 6109 + 200 * i
+            after.write_text(snapshot_text(pid, end_cs, EPOCH + 2 * SECOND * i + END, end_cs))
+            original = self.sources[2][i]
+            for command, deltas, limit in ((2 * i + 1, {}, 1115),
+                                           (2 * i + 1, {"m1": MILLISECOND}, 1114),
+                                           (2 * i + 2, {"m0": -1}, 1114)):
+                commands = shift_readings(self.commands, command, **deltas)
+                for value in (limit, limit + 1):
+                    with self.subTest(index=i, deltas=deltas, wait=value):
+                        self.sources[2][i] = original.replace("WaitTime: 104", f"WaitTime: {value}")
+                        self.assertIsNone(self.check(events=legacy_events(self.events), legacy=True))
+                        if value == limit:
+                            self.assertIsNone(self.check(commands=commands))
+                        else:
+                            with self.assertRaisesRegex(ValueError, f"^test-{i + 1:05d}: .*WaitTime"):
+                                self.check(commands=commands)
+            self.sources[2][i] = original
+
+    def test_an_oversized_reply_still_identifies_the_launch_and_wait_field(self):
+        self.sources[2][0] = self.sources[2][0].replace("WaitTime: 104", "WaitTime: " + "9" * 5000)
+        with self.assertRaisesRegex(ValueError, "^test-00001: .*WaitTime"):
+            self.check()
+
+    def test_wait_time_must_fit_before_the_first_post_destroy_uptime_bucket_expires(self):
+        # The first snapshot bucket ends at 61.010 s. With exactly 20 s of
+        # suspend the last possible uptime millisecond is 41009. One ns
+        # less required suspend allows 41010. The sampler alone allows 41100.
+        for i in (0, 1, 47):
+            original = self.sources[2][i]
+            self.sources[2][i] = original.replace("WaitTime: 104", "WaitTime: 1025")
+            with self.subTest(index=i):
+                earlier = shift_readings(self.commands, 2 * i + 1, m0=-5 * MILLISECOND)
+                self.assertIsNone(self.check(commands=shift_readings(earlier, 2 * i + 1, m0=1)))
+                with self.assertRaisesRegex(ValueError, f"^test-{i + 1:05d}: .*WaitTime.*post-destroy"):
+                    self.check(commands=earlier)
+            self.sources[2][i] = original
+
+    def test_drain_must_fit_by_the_first_end_sampler_read_even_in_the_same_uptime_bucket(self):
+        # Earliest dispatch at 135.100 seconds exactly. The later frame may lie
+        # inside the drain. One nanosecond less in m0 rules the delay out.
+        after = self.folder / "test-00048.after"
+        pid = json.loads(self.sources[1][-1])["pid"]
+        after.write_text(snapshot_text(pid, 15510, EPOCH + 94 * SECOND + END, 15510))
+        events = shift(self.events, 47, END - 160 * MILLISECOND - 100_000_040)
+        self.assertIsNone(self.check(events=events))
+        with self.assertRaisesRegex(ValueError, "^test-00048: .*drain"):
+            self.check(events=events, commands=shift_readings(self.commands, -1, m0=-1))
+
     def test_first_post_destroy_read_limits_the_last_marker_even_without_a_drain_frame(self):
         self.sources, _, self.commands = archive(self.folder, monotonic_origin=60 * SECOND)
         after = self.folder / "test-00001.after"
@@ -242,25 +313,27 @@ class MosaicClockTest(unittest.TestCase):
         events = list(self.sources[-1])
         index = next(i for i, event in enumerate(events) if "MosaicTelemetry:" in event)
         row = json.loads(self.sources[1][0])
-        start = 61 * SECOND + 10 * MILLISECOND - 40
+        # Handler posts using truncated uptime milliseconds. An end marker
+        # just before 60.850 s allows dispatch at 61.009 s, inside the bucket.
+        start = 61 * SECOND + 10 * MILLISECOND - 160 * MILLISECOND - 40
         body = timed_rows(row, 0, (9, 10, 20, 39), start=start)
         prefix = events[index].partition(": ")[0]
         events[index:index + 7] = [prefix + ": " + json.dumps(record) + "\n" for record in body[4:]]
         self.assertIsNone(self.check(events=shift(events, 0, -1)))
-        with self.assertRaisesRegex(ValueError, "^test-00001: .*post-destroy"):
+        with self.assertRaisesRegex(ValueError, "^test-00001: .*drain.*post-destroy"):
             self.check(events=events)
 
     def test_previous_suspend_bound_survives_a_slow_begin_read(self):
         # Delay the warm begin sampler's last monotonic read by 1 ms.
         delayed = shift_readings(self.commands, 3, m1=MILLISECOND)
-        events = shift(self.events, 1, SECOND + 10 * MILLISECOND + 100 - 100_000_045)
+        events = shift_drain(self.events, 1, SECOND + 10 * MILLISECOND + 100 - 100_000_045)
         self.assertIsNone(self.check(commands=delayed))
         with self.assertRaisesRegex(ValueError, "^test-00002: .*post-destroy"):
             self.check(events=events, commands=delayed)
 
     def test_suspend_at_the_end_sampler_need_not_apply_to_the_earlier_drain(self):
         delayed = shift_readings(self.commands, -1, b1=MILLISECOND)
-        events = shift(self.events, 47, SECOND + 10 * MILLISECOND + 99 - 100_000_045)
+        events = shift_drain(self.events, 47, SECOND + 10 * MILLISECOND + 99 - 100_000_045)
         self.assertIsNone(self.check(events=events, commands=delayed))
 
     def test_a_strictly_later_process_epoch_can_still_belong_to_the_preceding_launch(self):
@@ -471,7 +544,9 @@ class MosaicClockTest(unittest.TestCase):
             with self.subTest(start=start):
                 self.assertIsNone(self.check(events=legacy_events(events), legacy=True))
                 if start == 155100:
-                    self.assertIsNone(self.check(events=events))
+                    # Tying the end reading passes the start bound but leaves no time for the app.
+                    with self.assertRaisesRegex(ValueError, "^test-00048: .*process.*drain"):
+                        self.check(events=events)
                 else:
                     with self.assertRaisesRegex(ValueError, "^test-00048: .*start"):
                         self.check(events=events)
@@ -525,34 +600,86 @@ class MosaicClockTest(unittest.TestCase):
     def test_suspend_required_by_the_before_snapshot_also_limits_the_drain(self):
         # The before snapshot and m0 require 20 s even though b1 - m1 is 100 ns less.
         changed = shift_readings(self.commands, 1, m0=-5 * MILLISECOND)
-        events = shift(self.events, 0, SECOND + 10 * MILLISECOND - 100_000_045)
-        self.assertIsNone(self.check(events=shift(events, 0, -1), commands=changed))
+        events = shift_drain(self.events, 0, SECOND + 10 * MILLISECOND - 100_000_045)
+        self.assertIsNone(self.check(events=shift_drain(events, 0, -1), commands=changed))
         with self.assertRaisesRegex(ValueError, "^test-00001: .*post-destroy"):
             self.check(events=events, commands=changed)
 
     def test_process_start_and_birth_can_tighten_the_after_snapshot_in_the_same_centisecond(self):
+        # Isolate the sampler calculation. A process starting in this bucket
+        # cannot also complete the app's delay before the snapshot.
+        begin, end = (Sample(*map(int, row["stdout"].split()[2:])) for row in self.commands[1:3])
+        process = check_process(None, **inputs(0, 4100, None, 0))
+        for rate, ticks, floor in ((100, 5999, 61_001_000_000), (1500, 91502, 61_001_333_334)):
+            with self.subTest(rate=rate):
+                current = replace(process, start_ms=61001, identity=replace(process.identity, ticks=ticks))
+                first = replace(begin, ticks_per_second=rate)
+                last = replace(end, ticks_per_second=rate)
+                self.assertEqual(floor, check_elapsed(first, last, current, True, first.minimum_suspend_ns(0)))
+
+    def test_process_must_allow_the_delay_even_when_the_end_marker_is_early(self):
         original = '"processStartElapsedMs": 60000'
-        later = '"processStartElapsedMs": 61001'
-        for i in (0, 1):
-            self.sources[1][i] = self.sources[1][i].replace(original, later)
-        events = [line.replace(original, later) for line in self.events]
+        expected = self.sources[1][:2]
+        for start, allowed in ((60850, True), (60851, False), (61009, False)):
+            later = f'"processStartElapsedMs": {start}'
+            self.sources[1][:2] = [row.replace(original, later) for row in expected]
+            events = [line.replace(original, later) for line in self.events]
+            with self.subTest(start=start):
+                self.assertIsNone(self.check(events=legacy_events(events), legacy=True))
+                if allowed:
+                    self.assertIsNone(self.check(events=events))
+                    # Fixing the suspend offset at exactly 20 s rules out the
+                    # last fractional millisecond available in this bucket.
+                    fixed = shift_readings(self.commands, 1, m0=-5 * MILLISECOND)
+                    with self.assertRaisesRegex(ValueError, "^test-00001: .*process.*drain"):
+                        self.check(events=events, commands=fixed)
+                else:
+                    # Allow up to 20.002 s of suspend. At 60.851 s even a
+                    # 159 ms and 1 ns delay exceeds the elapsed bucket.
+                    wider = shift_readings(self.commands, 2, m0=-2 * MILLISECOND)
+                    with self.assertRaisesRegex(ValueError, "^test-00001: .*process.*drain"):
+                        self.check(events=events, commands=wider)
 
-        def check_limit(delta):
-            changed = shift_readings(self.commands, 2, m0=delta)
-            self.assertIsNone(self.check(events=events, commands=changed))
-            with self.assertRaisesRegex(ValueError, "^test-00002: .*suspend"):
-                self.check(events=events, commands=shift_readings(changed, 2, m0=-1))
+    def test_suspend_needed_to_fit_the_process_delay_cannot_disappear_at_the_next_launch(self):
+        old = '"processStartElapsedMs": 60000'
+        new = '"processStartElapsedMs": 60850'
+        self.sources[1][:2] = [row.replace(old, new) for row in self.sources[1][:2]]
+        events = [line.replace(old, new) for line in self.events]
+        # 41.010 s allows a post at 40.850 s. One ns earlier, a post by
+        # 40.849999999 s requires more than the 20 s the next sampler allows.
+        tied = shift_readings(self.commands, 2, m0=-90 * MILLISECOND)
+        self.assertIsNone(self.check(events=events, commands=tied))
+        with self.assertRaisesRegex(ValueError, "^test-00002: .*suspend"):
+            self.check(events=events, commands=shift_readings(tied, 2, m0=-1))
 
-        # Start requires 61.001 s by the end sampler. Slot 2 allows at most 20 s suspend.
-        check_limit(-99 * MILLISECOND)
-        # At a synthetic 1500 Hz, tick 91502 requires at least 61,001,333,334 ns.
-        for row in self.commands[1:]:
-            row["stdout"] = row["stdout"].replace(" 100 ", " 1500 ", 1)
-        for stat in self.folder.glob("*.stat"):
-            parts = stat.read_text().split()
-            parts[21] = "91502" if parts[21] == "5999" else str(int(parts[21]) * 15)
-            stat.write_text(" ".join(parts) + "\n")
-        check_limit(-99 * MILLISECOND + 333_334)
+    def test_suspend_needed_by_the_post_also_limits_the_snapshot(self):
+        old = '"processStartElapsedMs": 154000'
+        new = '"processStartElapsedMs": 154850'
+        self.sources[1][-1] = self.sources[1][-1].replace(old, new)
+        events = [line.replace(old, new) for line in self.events]
+        # The begin requires 20 s of suspend. Posting by 134.849999999 s
+        # needs one ns more. The last retained frame must still fit before
+        # 155.010 s elapsed, so its uptime must be below 135.009999999 s.
+        commands = shift_readings(self.commands, -2, m0=-5 * MILLISECOND)
+        commands = shift_readings(commands, -1, b0=1)
+        edge = SECOND + 10 * MILLISECOND - 1 - 100_000_045
+        self.assertIsNone(self.check(events=shift_drain(events, 47, edge - 1), commands=commands))
+        with self.assertRaisesRegex(ValueError, "^test-00048: .*post-destroy"):
+            self.check(events=shift_drain(events, 47, edge), commands=commands)
+
+    def test_end_sampler_bounds_process_delay_with_a_fractional_suspend_offset(self):
+        # At most 20 s of suspend implies the process could only post at
+        # 134.941 s or later. One extra ns permits posting at 134.940999999 s.
+        after = self.folder / "test-00048.after"
+        pid = json.loads(self.sources[1][-1])["pid"]
+        after.write_text(snapshot_text(pid, 15510, EPOCH + 94 * SECOND + END, 15510))
+        old = '"processStartElapsedMs": 154000'
+        new = '"processStartElapsedMs": 154941'
+        self.sources[1][-1] = self.sources[1][-1].replace(old, new)
+        events = [line.replace(old, new) for line in self.events]
+        with self.assertRaisesRegex(ValueError, "^test-00048: .*process.*drain"):
+            self.check(events=events)
+        self.assertIsNone(self.check(events=events, commands=shift_readings(self.commands, -1, b0=1)))
 
     def test_suspend_can_increase_between_boottime_reads_but_cannot_disappear(self):
         increased = shift_readings(self.commands, 2, b1=MILLISECOND)
