@@ -1,5 +1,6 @@
 <resources>
     <dimen name="shelf_height">200dp</dimen>
+    <dimen name="print_title_size">30sp</dimen>
     <dimen name="illustration_size">80dp</dimen>
     <dimen name="illustration_inset">28dp</dimen>
 </resources>

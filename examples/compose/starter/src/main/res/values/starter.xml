@@ -11,6 +11,7 @@
     <string name="print_label">Print %1$02d</string>
 
     <dimen name="shelf_height">128dp</dimen>
+    <dimen name="print_title_size">22sp</dimen>
     <dimen name="illustration_size">32dp</dimen>
     <dimen name="illustration_inset">16dp</dimen>
     <color name="sunlight">#FFCF81</color>

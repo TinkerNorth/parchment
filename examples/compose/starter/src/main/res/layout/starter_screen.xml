@@ -29,7 +29,7 @@
                 android:text="@string/print_title"
                 android:textAlignment="viewStart"
                 android:textColor="#132F36"
-                android:textSize="30sp"
+                android:textSize="@dimen/print_title_size"
                 android:textStyle="bold" />
 
             <TextView
