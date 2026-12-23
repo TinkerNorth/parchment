@@ -13,6 +13,7 @@ import android.view.ViewParent;
 import android.widget.Adapter;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.widget.adapterview.gridview.GridLayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.pageinterval.PageIntervalInterface;
 import mobi.parchment.widget.adapterview.pageinterval.PageIntervalSelector;
 import mobi.parchment.widget.adapterview.snapposition.SnapPositionInterface;
@@ -775,7 +776,36 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mAdapterViewManager.beginPassiveLayoutPass();
         mAdapterViewManager.beginSceneBindings();
         try {
-            moved = reconcilePassiveWindow(generation, clearCount, admitClipStart, admitClipEnd);
+            int corrections = 0;
+            do {
+                final PassiveChange change =
+                        reconcilePassiveWindow(
+                                generation, clearCount, admitClipStart, admitClipEnd);
+                moved |= change != PassiveChange.NONE;
+                if (change != PassiveChange.RESIZED
+                        || single
+                        || !isPassivePassValid(generation, clearCount, host)) break;
+                if (++corrections > getCellCount()) {
+                    postRequestLayout();
+                    break;
+                }
+                window.locate(
+                        occurrence,
+                        start + padding,
+                        false,
+                        wrap,
+                        clipStart,
+                        clipEnd,
+                        line + padding);
+                if (window.size() == 0) {
+                    completed = true;
+                    clearScene();
+                    return;
+                }
+                if (mCells.size() == window.size()
+                        && mStartCellPosition == window.first()
+                        && mOffset == window.start()) break;
+            } while (isPassivePassValid(generation, clearCount, host));
             if (isPassivePassValid(generation, clearCount, host)) {
                 synchronizeViewportChildren(admitClipEnd);
             }
@@ -902,7 +932,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private boolean reconcilePassiveWindow(
+    private enum PassiveChange {
+        NONE,
+        MOVED,
+        RESIZED
+    }
+
+    private PassiveChange reconcilePassiveWindow(
             final long generation, final int clearCount, final int clipStart, final int clipEnd) {
         final int count = getCellCount();
         final int first = mPassiveWindow.first();
@@ -912,6 +948,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final ArrayList<Cell> scratch = acquirePassiveScratch(size);
         final ArrayList<Cell> outgoing = acquirePassiveOutgoing();
         boolean moved = false;
+        boolean resized = false;
         try {
             final int oldCount = mCells.size();
             int retainedCount = 0;
@@ -978,7 +1015,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         incomingFirst,
                         incomingLast,
                         incomingWraps);
-                if (!isPassivePassValid(generation, clearCount, host)) return false;
+                if (!isPassivePassValid(generation, clearCount, host)) return PassiveChange.NONE;
             }
             // All retained cells are still in sequence except when a wrapping window starts on the
             // opposite side of the seam. Move those existing children into physical paint order.
@@ -1003,30 +1040,30 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                             releaseSupersededViewportView(getCellView(cell, member));
                         }
                         retireCell(cell);
-                        return false;
+                        return PassiveChange.NONE;
                     }
                     mCells.add(index, cell);
                 }
-                final View entering = enteringPassiveRow(cell, start, clipStart, clipEnd);
-                if (entering != null) {
-                    prepareNestedCollectionViewForReattach(entering);
-                    if (!isPassivePassValid(generation, clearCount, host)) return false;
-                    attachViewportView(entering, position, childIndex);
-                    if (!isPassivePassValid(generation, clearCount, host)) return false;
-                    mAdapterViewManager
-                            .rows()
-                            .measureAttachedProbe(
-                                    entering,
-                                    getChildWidthMeasureSpec(0),
-                                    getChildHeightMeasureSpec(0),
-                                    retained != null);
-                    if (!isPassivePassValid(generation, clearCount, host)) return false;
-                }
+                final RowMeasurement rows = mAdapterViewManager.rows();
+                final boolean translate = retained != null && !mSceneNeedsLayout;
+                final int displacement = translate ? start - getPlacedSceneStart(cell) : 0;
+                final PassiveChange entry =
+                        rows == null
+                                ? PassiveChange.NONE
+                                : attachPassiveRows(
+                                        rows,
+                                        cell,
+                                        position,
+                                        childIndex,
+                                        start,
+                                        retained != null,
+                                        displacement);
+                if (!isPassivePassValid(generation, clearCount, host)) return PassiveChange.NONE;
+                resized |= entry == PassiveChange.RESIZED;
                 final int extent = mSceneGeometry.observe(ordinal, getCellSize(cell));
-                if (!isPassivePassValid(generation, clearCount, host)) return false;
+                if (!isPassivePassValid(generation, clearCount, host)) return PassiveChange.NONE;
                 final int end = start + extent;
-                if (retained != null && !mSceneNeedsLayout && entering == null) {
-                    final int displacement = start - getPlacedSceneStart(cell);
+                if (translate && entry == PassiveChange.NONE) {
                     if (displacement != 0) {
                         offsetCell(cell, displacement);
                         moved = true;
@@ -1035,7 +1072,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     layoutCell(cell, start, end, position, breadth, spacing);
                     moved = true;
                 }
-                if (!isPassivePassValid(generation, clearCount, host)) return false;
+                if (!isPassivePassValid(generation, clearCount, host)) return PassiveChange.NONE;
                 if (!virtualTiles) {
                     childIndex =
                             admitPassiveMembers(
@@ -1047,7 +1084,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                                     clipEnd,
                                     generation,
                                     clearCount);
-                    if (!isPassivePassValid(generation, clearCount, host)) return false;
+                    if (!isPassivePassValid(generation, clearCount, host))
+                        return PassiveChange.NONE;
                 }
                 start = end + spacing;
                 ordinal++;
@@ -1055,7 +1093,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             }
             mNextCellOffset = start;
             mLayoutCellCount = size;
-            return moved;
+            return resized
+                    ? PassiveChange.RESIZED
+                    : moved ? PassiveChange.MOVED : PassiveChange.NONE;
         } finally {
             while (!outgoing.isEmpty()) {
                 final Cell cell = outgoing.remove(outgoing.size() - 1);
@@ -1090,14 +1130,79 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
-    private View enteringPassiveRow(
-            final Cell cell, final int start, final int clipStart, final int clipEnd) {
-        final RowMeasurement rows = mAdapterViewManager.rows();
-        if (rows == null || start >= clipEnd) return null;
-        final View row = getCellView(cell, 0);
-        if (row.getParent() != null || !rows.needsDirection(row)) return null;
-        final int extent = getCellSize(cell);
-        return extent > 0 && (long) start + extent > clipStart ? row : null;
+    private PassiveChange attachPassiveRows(
+            final RowMeasurement rows,
+            final Cell cell,
+            final int first,
+            final int childIndex,
+            final int start,
+            final boolean retained,
+            final int displacement) {
+        final long generation = mSceneGeometry.generation();
+        final int clears = mPassiveClearCount;
+        final AdapterViewHandler host = mCellHost;
+        if (!rows.isGrid()) {
+            final View row = getCellView(cell, 0);
+            if (start >= mSceneClipEnd || row.getParent() != null || !rows.needsDirection(row))
+                return PassiveChange.NONE;
+            final int extent = getCellSize(cell);
+            if (extent <= 0 || (long) start + extent <= mSceneClipStart) return PassiveChange.NONE;
+            prepareNestedCollectionViewForReattach(row);
+            if (!isPassivePassValid(generation, clears, host)) return PassiveChange.NONE;
+            attachViewportView(row, first, childIndex);
+            if (!isPassivePassValid(generation, clears, host)) return PassiveChange.NONE;
+            rows.measureAttachedProbe(
+                    row, getChildWidthMeasureSpec(0), getChildHeightMeasureSpec(0), retained);
+            return PassiveChange.MOVED;
+        }
+        final int count = getCellViewCount(cell);
+        int insertion = childIndex;
+        boolean entered = false;
+        boolean translate = retained && !mSceneNeedsLayout;
+        int maximum = -1;
+        int original = -1;
+        for (int member = 0; member < count; member++) {
+            final View view = getCellView(cell, member);
+            if (view.getParent() == mViewGroup) {
+                insertion++;
+                continue;
+            }
+            final int size = getViewSize(view);
+            if (size <= 0) continue;
+            if (maximum < 0) {
+                maximum = getCellSize(cell);
+                original = maximum;
+            }
+            final long end =
+                    translate
+                            ? (long) displacement + getViewEnd(view)
+                            : (long) start + gridMemberEnd(maximum, size);
+            if (end <= mSceneClipStart || end - size >= mSceneClipEnd) continue;
+            rows.attachGridMember(view, first + member, insertion++, true, retained);
+            if (!isPassivePassValid(generation, clears, host)) return PassiveChange.NONE;
+            entered = true;
+            final int measured = getViewSize(view);
+            if (measured > maximum || (size == maximum && measured < maximum)) {
+                final int updated = getCellSize(cell);
+                if (updated != maximum) {
+                    maximum = updated;
+                    translate = false;
+                    insertion = childIndex;
+                    member = -1;
+                }
+            }
+        }
+        if (maximum != original) return PassiveChange.RESIZED;
+        return entered ? PassiveChange.MOVED : PassiveChange.NONE;
+    }
+
+    private int gridMemberEnd(final int maximum, final int size) {
+        final GridLayoutManagerAttributes gravity =
+                (GridLayoutManagerAttributes) mLayoutManagerAttributes;
+        if (isVerticalScroll() ? gravity.isBottom() : gravity.isRight())
+            return maximum - getCellSpacing();
+        if (isVerticalScroll() ? gravity.isTop() : gravity.isLeft()) return size;
+        return size + (maximum - size) / 2;
     }
 
     private int admitPassiveMembers(
@@ -4226,31 +4331,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int generation,
             final RowMeasurement rows,
             final boolean probe) {
-        final int clears = passiveClearCount();
-        final int direction = mViewGroup.getLayoutDirection();
+        if (!hasActiveHost(generation)) throw new AdapterViewManager.StaleSceneBinding();
         final int count = getCellViewCount(cell);
-        rows.checkViewport(generation, clears, direction);
         for (int member = 0; member < count; member++) {
-            final View view = getCellView(cell, member);
-            final int position = first + member;
-            final boolean inherited = rows.needsDirection(view);
-            final AdapterViewManager.Entry entry = mAdapterViewManager.beginRowMeasurement(view);
-            try {
-                final int nested = prepareNestedCollectionViewForReattach(view);
-                rows.checkViewport(generation, clears, direction);
-                attachViewportView(view, position, index + member);
-                rows.checkViewport(generation, clears, direction);
-                final int width = prefetchWidthMeasureSpec(position);
-                final int height = prefetchHeightMeasureSpec(position);
-                rows.measureEntering(view, width, height, probe && inherited);
-                if (nested != REATTACH_NONE && view.isLayoutRequested()) {
-                    rows.checkViewport(generation, clears, direction);
-                    mAdapterViewManager.measureView(view, width, height);
-                }
-            } finally {
-                mAdapterViewManager.endRowMeasurement(entry);
-            }
-            rows.checkViewport(generation, clears, direction);
+            rows.attachGridMember(
+                    getCellView(cell, member), first + member, index + member, probe, false);
         }
     }
 

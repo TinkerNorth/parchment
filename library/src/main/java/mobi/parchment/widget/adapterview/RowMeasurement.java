@@ -27,10 +27,6 @@ final class RowMeasurement {
         return mGrid;
     }
 
-    boolean isEnabled() {
-        return !mGrid || !mLayout.isPassive();
-    }
-
     boolean needsDirection(final View row) {
         return (mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
                         || row.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL)
@@ -92,7 +88,9 @@ final class RowMeasurement {
         final int clears = mLayout.passiveClearCount();
         final int direction = mHost.getLayoutDirection();
         final View row = mViews.getView(mHost, position, width, height, true);
-        if (!needsDirection(row) && direction == mHost.getLayoutDirection()) return row;
+        if (!needsDirection(row)
+                && direction == mHost.getLayoutDirection()
+                && clears == mLayout.passiveClearCount()) return row;
         final AdapterViewManager.Entry entry = mViews.beginRowMeasurement(row);
         final boolean previous = mResolving;
         mResolving = false;
@@ -109,6 +107,8 @@ final class RowMeasurement {
             if (probe) {
                 measureProbe(entry, width, height, false);
                 checkBinding(generation, direction);
+                if (clears != mLayout.passiveClearCount())
+                    throw new AdapterViewManager.StaleSceneBinding();
             }
             if (!mGrid && index >= 0 && (!probe || mLayout.getViewSize(row) >= minimum)) {
                 LayoutManager.prepareNestedCollectionViewForReattach(row);
@@ -130,7 +130,45 @@ final class RowMeasurement {
         }
     }
 
-    void measureEntering(final View row, final int width, final int height, final boolean probe) {
+    void attachGridMember(
+            final View view,
+            final int position,
+            final int index,
+            final boolean probe,
+            final boolean retained) {
+        final int generation = mLayout.bindingGeneration();
+        final int clears = mLayout.passiveClearCount();
+        final int direction = mHost.getLayoutDirection();
+        final boolean inherited = needsDirection(view);
+        final AdapterViewManager.Entry entry = mViews.beginRowMeasurement(view);
+        try {
+            final int nested = LayoutManager.prepareNestedCollectionViewForReattach(view);
+            checkViewport(generation, clears, direction);
+            mLayout.attachViewportView(view, position, index);
+            checkViewport(generation, clears, direction);
+            final int width = mLayout.prefetchWidthMeasureSpec(position);
+            final int height = mLayout.prefetchHeightMeasureSpec(position);
+            final boolean resolve =
+                    inherited
+                            || (direction == View.LAYOUT_DIRECTION_RTL
+                                    && !view.isLayoutDirectionResolved());
+            if (retained && resolve) {
+                measureAttachedProbe(view, width, height, true);
+            } else {
+                measureEntering(view, width, height, probe && resolve);
+            }
+            if (nested != LayoutManager.REATTACH_NONE && view.isLayoutRequested()) {
+                checkViewport(generation, clears, direction);
+                mViews.measureView(view, width, height);
+            }
+        } finally {
+            mViews.endRowMeasurement(entry);
+        }
+        checkViewport(generation, clears, direction);
+    }
+
+    private void measureEntering(
+            final View row, final int width, final int height, final boolean probe) {
         if (probe) {
             measureAttachedProbe(row, width, height, false);
             return;
@@ -195,9 +233,10 @@ final class RowMeasurement {
                 row.setLayoutDirection(View.LAYOUT_DIRECTION_INHERIT);
             }
         }
+        if (retained) checkBinding(generation, direction);
     }
 
-    void checkViewport(final int generation, final int clears, final int direction) {
+    private void checkViewport(final int generation, final int clears, final int direction) {
         if (!mLayout.isViewportPassValid(generation, clears))
             throw new AdapterViewManager.StaleSceneBinding();
         checkDirection(direction);
@@ -211,6 +250,10 @@ final class RowMeasurement {
 
     private void checkDirection(final int direction) {
         if (direction != mHost.getLayoutDirection()) {
+            if (mLayout.isPassive()) {
+                mLayout.reconfigureSceneGeometry();
+                mHost.clearScene();
+            }
             mLayout.postRequestLayout();
             throw new AdapterViewManager.StaleSceneBinding();
         }

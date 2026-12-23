@@ -2,6 +2,7 @@
 <mobi.parchment.widget.adapterview.gridview.GridView
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/adaptive_grid"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     p:parchment_orientation="vertical"

@@ -15,6 +15,7 @@ import java.util.Arrays;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -58,6 +59,27 @@ public final class PassiveLayoutManagerTest {
         assertThat(plane.getPositionForView(plane.getChildAt(0))).isEqualTo(4);
         plane.clearScene();
         assertThat(plane.getChildCount()).isZero();
+    }
+
+    @Test
+    public void bottomAlignedGridUsesTheTrailingGapAtTheFirstVisiblePixel() {
+        final View root = View.inflate(mContext, R.layout.adaptive_grid_bottom, null);
+        final GridView<BaseAdapter> grid = root.findViewById(R.id.adaptive_grid);
+        grid.setFixedLaneCount(2);
+        final AbstractAdapterView<BaseAdapter, ?> plane = grid;
+        mRows.mShortEven = true;
+        prepare(plane);
+        plane.placeScene(0, 118, true, false, 100);
+        assertThat(plane.getChildCount()).isOne();
+        final View tall = plane.getChildAt(0);
+        assertThat(tall.getTop()).isEqualTo(110);
+        assertThat(tall.getBottom()).isEqualTo(210);
+        final int binds = mRows.mBinds;
+        plane.placeScene(0, 117, true, false, 100);
+        assertThat(plane.getChildCount()).isEqualTo(2);
+        assertThat(plane.getChildAt(1)).isSameAs(tall);
+        assertThat(plane.getChildAt(0).getTop()).isEqualTo(199);
+        assertThat(mRows.mBinds).isEqualTo(binds);
     }
 
     @Test
