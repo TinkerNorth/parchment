@@ -3,8 +3,12 @@
 
 """Unit tests for guide block classification, shell validation, templates, and R8 checks."""
 
+from collections import Counter
+import json
 from pathlib import Path
 import re
+import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,6 +22,7 @@ if _SCRIPT_DIR not in sys.path:
 import check
 import fixtures
 
+MOSAIC_SCHEDULE = "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl"
 COMPOSE_STARTER = """./gradlew -p examples/compose :starter:assembleDebug
 adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
 adb shell am start -W -n mobi.parchment.starter/.StarterActivity"""
@@ -110,12 +115,14 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 59)):
+        for cases, count in ((stable, 62), (preview, 60)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(61, len(preview.blocks))
+        self.assertEqual(62, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(9, len(preview.keys_of_kind("command")))
+        self.assertEqual(10, len(preview.keys_of_kind("command")))
+        self.assertNotIn("mosaic_schedule", stable.blocks)
+        self.assertEqual(MOSAIC_SCHEDULE, preview.command("mosaic_schedule"))
         self.assertNotIn("compose_starter", stable.blocks)
         self.assertEqual(COMPOSE_STARTER, preview.command("compose_starter"))
         self.assertNotIn("verify_companions", stable.blocks)
@@ -154,6 +161,36 @@ class StarterActivityTest(unittest.TestCase):
         ):
             with self.subTest(test=test):
                 self.assertIn(f"mobi.parchment.starter.StarterActivityTest#{test}", active)
+
+
+class GalleryTest(unittest.TestCase):
+    def test_pinned_masonry_accessibility_command_runs_both_renderers_in_both_directions(self):
+        source = "src/androidTest/java/mobi/parchment/compose/MasonryAccessibilityTest.kt"
+        self.assertEqual(
+            {
+                f"mobi.parchment.compose.MasonryAccessibilityTest#androidRevealsTheFifthPrintAndReturnsIn{variant}"
+                for variant in ("Views", "Compose", "RtlViews", "RtlCompose")
+            },
+            pinned_android_tests("examples/compose", source),
+        )
+
+    def test_pinned_gallery_checks_are_active(self):
+        checks = {
+            "compose.MasonryResizeTest": (
+                "onePixelResizeReturnsToTheSameClippedPrintInCompose",
+                "onePixelResizeReturnsToTheSameClippedPrintInViews",
+                "composeKeepsTheClippedPrintThroughLaneChangesAndZeroSize",
+                "viewsKeepTheClippedPrintThroughLaneChangesAndZeroSize",
+            ),
+            "compose.GalleryControlsTest": ("narrowWindowDisplaysEveryLayoutNameAtDoubleTextSize",),
+            "widget.adapterview.gridpatternview.SparseMosaicTest": ("sparseJumpRestoresTheClippedTileWithBoundedWork",),
+        }
+        for name, methods in checks.items():
+            source = f"src/androidTest/java/mobi/parchment/{name.replace('.', '/')}.kt"
+            active = pinned_android_tests("examples/compose", source)
+            for method in methods:
+                with self.subTest(method=method):
+                    self.assertIn(f"mobi.parchment.{name}#{method}", active)
 
 
 class ComposeDeviceCommandChecks:
@@ -285,6 +322,7 @@ class ShellCommandValidationTest(unittest.TestCase):
         ref = self.meta["next"]["ref"]
         for key, source in (
             ("verify_companions", "scripts/verify_compose_consumer.py"),
+            ("mosaic_schedule", "scripts/mosaic_schedule.py"),
             ("compose_starter", "examples/compose/README.md"),
         ):
             command = self.preview.command(key)
@@ -294,6 +332,47 @@ class ShellCommandValidationTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "expected git blob"):
                             fixtures.validate_shell_command(key, command, ref)
                         lookup.assert_called_once_with(f"{ref}:{source}")
+
+    def test_mosaic_schedule_command_creates_the_documented_plan_from_pinned_sources(self):
+        ref = self.meta["next"]["ref"]
+        script = self.preview.command("mosaic_schedule")
+        self.assertEqual(MOSAIC_SCHEDULE, script)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for module in (
+                "mosaic_schedule", "check_mosaic_launches", "check_mosaic_telemetry", "check_mosaic_trial",
+            ):
+                source = f"scripts/{module}.py"
+                fixtures.put(root / source, fixtures.git_show(ref, source))
+            command = shlex.split(script)
+            subprocess.run(command, cwd=root, check=True, timeout=10)
+            plan = root / "plan.jsonl"
+            rows = [json.loads(line) for line in plan.read_bytes().splitlines()]
+            self.assertEqual(Counter(measure=64, primer=32), Counter(row["phase"] for row in rows))
+            measured = Counter(
+                (row["hz"], row["process"], row["renderer"])
+                for row in rows if row["phase"] == "measure"
+            )
+            expected = {
+                (rate, process, renderer): 4
+                for rate in (60, 120)
+                for process in ("cold", "warm")
+                for renderer in ("View", "AndroidView", "groups", "items")
+            }
+            self.assertEqual(expected, measured)
+            plan.write_bytes(b"existing plan")
+            rerun = subprocess.run(command, cwd=root, capture_output=True, timeout=10)
+            self.assertNotEqual(0, rerun.returncode)
+            self.assertEqual(b"existing plan", plan.read_bytes())
+
+    def test_mosaic_schedule_rejects_changed_rates_and_targets(self):
+        for script in (
+            MOSAIC_SCHEDULE.replace("both", "60"),
+            MOSAIC_SCHEDULE.replace("plan.jsonl", "archive.jsonl"),
+            MOSAIC_SCHEDULE + " --check expected.jsonl capture.log",
+        ):
+            with self.subTest(script=script), self.assertRaisesRegex(ValueError, "mosaic_schedule"):
+                fixtures.validate_shell_command("mosaic_schedule", script, self.meta["next"]["ref"])
 
     def test_companion_command_rejects_wrong_targets_and_arguments(self):
         for script in (

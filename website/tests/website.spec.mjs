@@ -332,6 +332,35 @@ test("Next Compose masonry shows the Android capture and copies the scroll test 
     await expect(page.locator(".prose")).not.toContainText("ScrolledMasonryTest");
 });
 
+test("Next Compose mosaic workload copies the plan command at 320px", async ({
+    page,
+    context,
+    browserName,
+}) => {
+    const anchor = "#check-the-sparse-mosaic-workload";
+    const title = "Check the sparse mosaic workload";
+    await enableClipboard(page, context, browserName);
+    await page.setViewportSize({ width: 320, height: 860 });
+    await page.goto("/next/guides/compose/");
+    await page.locator(".outline summary").click();
+    const link = page.locator(`.outline a[href="${anchor}"]`);
+    await expect(link).toHaveText(title);
+    await link.click();
+    await expect(page.locator("h2:target")).toHaveText(title);
+    await expect(page.locator(anchor)).toBeInViewport();
+    await expectCommandCopy(
+        page,
+        "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl",
+    );
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+    await page.goto("/guides/compose/");
+    await expect(link).toHaveCount(0);
+    await expect(page.locator(anchor)).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText("mosaic_schedule.py");
+});
+
 test("Next Compose compatibility table scrolls by keyboard and copies the verification command at 320px", async ({
     page,
     context,

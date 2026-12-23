@@ -147,24 +147,36 @@ function entries(page) {
         return [entry, ...sectionEntries];
     }
     if (path === "next/guides/compose/") {
-        const starter = page.outline.find(({ id }) => id === "launch-the-kotlin-shelf");
+        function section(id, aliases) {
+            const { name } = page.outline.find((heading) => heading.id === id);
+            return {
+                version,
+                path: path + "#" + id,
+                kind: entry.kind,
+                title: name,
+                group: title,
+                aliases,
+            };
+        }
         return [
             entry,
-            {
-                version,
-                path: path + "#" + starter.id,
-                kind: entry.kind,
-                title: starter.name,
-                group: title,
-                aliases: [
-                    "Kotlin starter",
-                    "Compose starter",
-                    "Print shelf",
-                    "StarterActivity",
-                    "StarterActivityTest",
-                    "Add print",
-                ],
-            },
+            section("launch-the-kotlin-shelf", [
+                "Kotlin starter",
+                "Compose starter",
+                "Print shelf",
+                "StarterActivity",
+                "StarterActivityTest",
+                "Add print",
+            ]),
+            section("check-the-sparse-mosaic-workload", [
+                "Compose performance",
+                "Compose benchmark",
+                "sparse mosaic",
+                "mosaic trial",
+                "SparseMosaicTest",
+                "MosaicTelemetry",
+                "mosaic_schedule.py",
+            ]),
         ];
     }
     if (!members) return [entry];

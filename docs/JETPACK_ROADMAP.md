@@ -59,8 +59,17 @@ of drawing a preview.
 
 The [native carousel example](../examples/compose/README.md#a-native-carousel-frame)
 supports Compose index requests and Android accessibility scrolling.
-Keyboard and D-pad navigation open the focused print at full width in
-both directions. Tab and Shift+Tab can leave the strip at either end.
+On a phone, keyboard and D-pad navigation open the focused print at
+full width in both directions. Tab and Shift+Tab can leave the strip
+at either end.
+
+On the API 36 Android TV emulator, moving right focused **Print 02**
+but left it partly cropped. In a wide window the five-print shelf
+started at the left in Compose while Views centered it. When only a preview of
+**Print 05** was visible, the Android carousel kept it cropped after
+`scrollToPosition(4)`. These cases need separate checks before recommending
+the gallery for TV.
+
 [Try the keyboard exercise](https://parchment.tinkernorth.com/next/guides/compose/#try-the-carousel-with-a-keyboard)
 and compare the last print with the Android capture. Spoken navigation
 still needs a screen reader check.
@@ -73,11 +82,14 @@ matches commands and Android lifecycle events for fresh and warm launches.
 The [process check](../checks/mosaic-trial/README.md#check-the-process-across-launches)
 compares boot identity, force-stop victims, Android process records and
 kernel birth ticks. It can distinguish PID reuse from a warm launch.
-Two 48-launch emulator rehearsals remain invalid. Both had repeated
-timestamps, and the second also missed frames during restoration.
-Verify clock alignment, capture continuity and display modes before
-comparing results. Device installation, shrinker and binary upgrade
-checks remain in the compatibility stage.
+Two early 48-launch emulator rehearsals remain invalid. Both had repeated
+timestamps, and the second lacked frame reports during restoration.
+
+[Inspect the sparse mosaic workload](https://parchment.tinkernorth.com/next/guides/compose/#check-the-sparse-mosaic-workload)
+and generate the 96-launch plan without a device. The Next guide explains
+what the four renderers measure for a single visible tile. The physical
+60 Hz and 120 Hz comparisons are pending. Device installation, shrinker
+and binary upgrade checks remain in the compatibility stage.
 
 The [scrolled masonry check](../examples/compose/README.md#compare-scrolled-masonry)
 compares prints after scrolling, reversing and jumping in both reading

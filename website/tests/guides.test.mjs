@@ -16,7 +16,11 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 59;
+const nextBlocksWithoutViewport = 60;
+const scheduleCommand = {
+    language: "sh",
+    source: "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl",
+};
 const starterCommand = {
     language: "sh",
     source: [
@@ -162,7 +166,13 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
-    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 9);
+    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 10);
+    assert.deepEqual(next.mosaic_schedule, {
+        path: "next/guides/compose/",
+        kind: "command",
+        ...scheduleCommand,
+    });
+    assert.ok(!Object.hasOwn(stable, "mosaic_schedule"));
     assert.deepEqual(next.compose_starter, {
         path: "next/guides/compose/",
         kind: "command",
@@ -192,8 +202,9 @@ test("the checkout keeps preview commands separate from the original shelf and d
             "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\\n" +
             "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     });
+    assert.deepEqual(shelf.snippets[4], scheduleCommand);
     assert.deepEqual(
-        shelf.snippets.slice(4),
+        shelf.snippets.slice(5),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(
@@ -442,9 +453,12 @@ test("Next pairs the carousel keyboard exercise with the captured fifth print", 
     const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
     assert.ok(section, anchor);
     assert.ok(section.includes(`${repo}/tree/${nextRef}/examples/compose#a-native-carousel-frame`));
+    assert.ok(section.includes(`${repo}/tree/${nextRef}/examples/compose#compare-the-same-prints`));
     const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
     assert.match(text, /Masked carousel.*Compose.*5 prints.*Tab.*Print 01/);
+    assert.match(text, /double text size.*layout picker.*full name beside the arrow.*320 dp/);
     assert.match(text, /Right four times.*Print 05.*Left four times.*right-to-left/);
+    assert.match(text, /Android TV emulator.*API 36.*Print 02.*cropped.*phone/);
     assert.match(text, /ScrollToIndex.*4.*Print 05.*0.*Print 01/);
     assertGalleryScreen(
         section,
@@ -463,12 +477,28 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
     const anchor = "compare-masonry-after-scrolling";
     const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
     assert.ok(section, anchor);
-    const target = `${repo}/tree/${nextRef}/examples/compose#compare-scrolled-masonry`;
-    assert.ok(section.includes(`href="${target}"`), target);
+    const gallery = `${repo}/tree/${nextRef}/examples/compose`;
+    for (const link of [
+        `${gallery}#compare-scrolled-masonry`,
+        `${gallery}#scroll-masonry-with-android-accessibility-actions`,
+        `${gallery}#resize-a-masonry-window`,
+    ]) {
+        assert.ok(section.includes(`href="${link}"`), link);
+    }
     const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
     assert.match(text, /Masonry grid.*Print 01.*left.*RTL/);
     assert.match(text, /17 pixels.*Print 33.*13 pixels/);
     assert.match(text, /OK \(3 tests\)/);
+    assert.match(
+        text,
+        /four Android accessibility service checks.*Views and Compose.*both reading directions/,
+    );
+    assert.match(text, /forward.*Print 05.*back.*Print 48.*forward action is unavailable/);
+    assert.match(text, /spoken labels and focus order separately with a screen reader/);
+    assert.match(
+        text,
+        /masonry resize checks.*Print 33.*13 pixels.*one pixel.*second column.*Views and Compose.*same crop/,
+    );
     assertGalleryScreen(
         section,
         "screens/compose-masonry.png",
@@ -476,8 +506,77 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
     );
     assert.doesNotMatch(
         published,
-        /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest/,
+        /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest|scroll-masonry-with-android-accessibility-actions/,
     );
+    assert.doesNotMatch(published, /resize-a-masonry-window|masonry resize checks/);
+});
+
+test("Next separates sparse mosaic work, recording checks and physical results", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const heading =
+        '<h2 id="check-the-sparse-mosaic-workload">Check the sparse mosaic workload</h2>';
+    const [before, after] = preview.split(heading);
+    assert.ok(before.includes('id="compare-masonry-after-scrolling"'));
+    const section = after?.split("<h2")[0];
+    assert.ok(section, heading);
+    const trial = `${repo}/tree/${nextRef}/checks/mosaic-trial`;
+    const example = `${repo}/blob/${nextRef}/examples/compose/src`;
+    const grid = "mobi/parchment/widget/adapterview/gridpatternview";
+    for (const link of [
+        "/next/guides/start/#run-the-matching-app",
+        `${example}/mosaicTrial/kotlin/${grid}/SparseTiles.kt`,
+        `${example}/mosaicTrial/kotlin/${grid}/SparseWorkload.kt`,
+        `${example}/androidTest/java/${grid}/SparseMosaicTest.kt`,
+        `${repo}/tree/${nextRef}/benchmark/results/release-suite`,
+        `${trial}#build-and-inspect`,
+        `${trial}#run-one-renderer`,
+        `${trial}#check-the-window`,
+        `${trial}#plan-a-balanced-telemetry-session`,
+        `${trial}#capture-a-scripted-navigation-pass`,
+        `${trial}#check-a-continuous-recording`,
+        `${trial}#check-the-launch-and-telemetry-delay`,
+    ]) {
+        assert.ok(section.includes(`href="${link}"`), link);
+    }
+    const readme = execFileSync("git", ["show", `${nextRef}:checks/mosaic-trial/README.md`], {
+        encoding: "utf8",
+    });
+    const recording = readme.split("## Check a continuous recording\n")[1]?.split("\n## ")[0];
+    assert.ok(recording?.includes("[recording protocol](recording.md)"));
+    const protocol = execFileSync("git", ["show", `${nextRef}:checks/mosaic-trial/recording.md`], {
+        encoding: "utf8",
+    });
+    assert.match(protocol, /^## Freeze the inputs$/m);
+    assert.ok(readme.includes("```sh\n" + scheduleCommand.source + "\n```"));
+    assert.ok(section.includes(`<code>${scheduleCommand.source}</code>`));
+    assert.throws(
+        () =>
+            guideLink(
+                "../../checks/mosaic-trial/README.md#missing",
+                "examples/compose/README.md",
+                nextRef,
+            ),
+        /README section/,
+    );
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /262,144 tiles.*96 × 48.*64,037.*13 px/);
+    assert.match(text, /View.*AndroidView.*groups.*64.*items.*one/);
+    assert.match(text, /PixelCopy.*telemetry/);
+    assert.match(text, /without a device.*git checkout --detach.*Python 3\.11/);
+    assert.match(text, /96 rows.*64 measurements.*32 warm-up.*primers.*four cold.*four warm/);
+    assert.match(text, /live capture harness.*checker runs offline/);
+    assert.match(text, /freeze the inputs.*before the first launch.*API 35 log format.*user 0/);
+    assert.match(text, /--processes.*launch command.*160 ms.*before the process snapshot/);
+    assert.match(text, /missing frame reports.*Reject.*before arrival/);
+    assert.match(text, /launch 34 because no frame report covered the return/);
+    assert.match(text, /overlap startup.*drag and fling.*untested.*whole process/);
+    assert.match(
+        text,
+        /Pixel 8.*RecyclerView.*API 35 emulator.*48 launches scheduled for 60 Hz passed.*34.*return/,
+    );
+    assert.match(text, /cannot confirm the display rate.*physical trials.*60 Hz.*120 Hz.*pending/);
+    assert.doesNotMatch(published, /check-the-sparse-mosaic-workload|mosaic-trial|mosaic_schedule/);
 });
 
 test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {
