@@ -237,6 +237,21 @@ to match `MasonryGridView`. The [Foundation comparison](src/androidTest/java/mob
 keeps the default logical placement. It starts on the right in RTL,
 just like `LazyVerticalStaggeredGrid`.
 
+### Resize a masonry window
+
+In **Compose**, keep the same album open while you widen and narrow the
+window. An earlier print can appear in a neighboring column. Return to
+the original width and the print you were reading should return to the
+same height, even if the grid briefly ran out of room.
+
+The [resize tests](src/androidTest/java/mobi/parchment/compose/MasonryResizeTest.kt)
+start with 13 pixels cropped from **Print 33**, add a column by widening
+the window one pixel, then reverse the change. They also compare the
+visible prints with direct jumps at the two- and three-column thresholds.
+The [layout tests](src/androidTest/java/mobi/parchment/widget/adapterview/AdaptiveMasonryResizeTest.kt)
+check that scrolling, jumping or editing the album takes precedence over
+the earlier reading position.
+
 ### Scroll masonry with Android accessibility actions
 
 After installing the [gallery test APK](#run-the-gallery), run the

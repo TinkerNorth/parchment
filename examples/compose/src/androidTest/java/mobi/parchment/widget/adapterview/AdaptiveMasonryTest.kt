@@ -48,6 +48,7 @@ import kotlin.math.roundToInt
 
 private const val MINIMUM = 67
 private const val GAP = 4
+internal const val TWO_LANE_WIDTH = 2 * MINIMUM + GAP
 private const val HEIGHT = 151
 private const val BASE = 4_294_967_296L
 private val order = List(200) { BASE + it }
@@ -194,7 +195,7 @@ class AdaptiveMasonryTest {
     }
 }
 
-private class MasonryFrames(
+internal class MasonryFrames(
     private val screen: ShelfConsumerActivity,
     private val width: Int,
     private val direction: LayoutDirection,
@@ -240,7 +241,7 @@ private class MasonryFrames(
         if (key != null && node.layoutInfo.isPlaced) {
             val left = node.positionInRoot.x.roundToInt()
             val top = node.positionInRoot.y.roundToInt()
-            if (top < HEIGHT && top + node.size.height > 0) {
+            if (top < host.height && top + node.size.height > 0) {
                 val box = Rect(left, top, left + node.size.width, top + node.size.height)
                 check(result.bounds.put(key, box) == null) { "Duplicate visible photo $key" }
             }
@@ -260,21 +261,27 @@ private class MasonryFrames(
         return listOf(initial, moved)
     }
 
-    fun attach(standard: Boolean) {
+    fun attach(
+        standard: Boolean,
+        modifier: Modifier = Modifier,
+    ) {
         host.setContent {
             CompositionLocalProvider(LocalLayoutDirection provides direction) {
                 manager = LocalFocusManager.current
-                if (standard) Standard() else grid.Content()
+                if (standard) Standard() else grid.Content(modifier)
             }
         }
         screen.setContentView(host, ViewGroup.LayoutParams(width, HEIGHT))
         resize(width)
     }
 
-    fun resize(breadth: Int) {
+    fun resize(
+        breadth: Int,
+        height: Int = HEIGHT,
+    ) {
         val exactWidth = MeasureSpec.makeMeasureSpec(breadth, MeasureSpec.EXACTLY)
-        host.measure(exactWidth, MeasureSpec.makeMeasureSpec(HEIGHT, MeasureSpec.EXACTLY))
-        host.layout(0, 0, breadth, HEIGHT)
+        host.measure(exactWidth, MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+        host.layout(0, 0, breadth, height)
     }
 
     @Composable
@@ -295,7 +302,7 @@ private class MasonryFrames(
     }
 }
 
-private class MasonryAlbum(
+internal class MasonryAlbum(
     private val keys: List<Long>,
     private val start: FocusRequester,
     private val fixedRatio: Float? = null,

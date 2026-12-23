@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.allViews
 import androidx.core.view.isNotEmpty
+import androidx.core.view.updateLayoutParams
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.withTimeout
 import mobi.parchment.widget.adapterview.AdaptiveMasonry
@@ -69,8 +70,22 @@ internal class MasonrySession(
             ::native.isInitialized && native.scroll.host != null
         } else {
             val grid = views.singleOrNull()
-            grid != null && grid.isNotEmpty() && !grid.isLayoutRequested
+            val hasArea = host.width > 0 && host.height > 0
+            grid != null && grid.isNotEmpty() == hasArea && !grid.isLayoutRequested
         }
+
+    suspend fun resize(
+        width: Int,
+        height: Int,
+    ) {
+        host.updateLayoutParams {
+            this.width = width
+            this.height = height
+        }
+        awaitLayout()
+        assertEquals(width, host.width)
+        assertEquals(height, host.height)
+    }
 
     suspend fun move(delta: Int) {
         if (compose) {

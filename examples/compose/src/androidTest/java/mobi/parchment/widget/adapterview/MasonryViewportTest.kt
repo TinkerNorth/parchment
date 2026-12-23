@@ -24,6 +24,7 @@ class MasonryViewportTest {
                 MasonryTile(5, 1, 72, 6, 68, 68),
             )
         assertEquals(expected, window.visible(70, 8))
+        assertEquals(expected.first(), window.leadingTile(70, 8))
         assertEquals(6, photos.reads)
         assertEquals(70L, window.offsetFor(4, 1, 8))
         assertEquals(expected, window.visible(70, 8))
@@ -51,6 +52,7 @@ class MasonryViewportTest {
         assertEquals(2_211_840_017L, offset)
         assertEquals(18_001, photos.reads)
         assertEquals(-18, window.visible(offset + 1, 48).single().top)
+        assertEquals(-18, window.leadingTile(offset + 1, 48)?.top)
         val tail = window.constrain(Long.MAX_VALUE, 48)
         assertEquals(18_002L * 122_880 - 48, tail)
         assertEquals(18_001, window.visible(tail, 48).single().position)
@@ -85,9 +87,12 @@ class MasonryViewportTest {
         assertTrue(window.visible(0, 0).isEmpty())
         assertEquals(0, photos.reads)
         assertTrue(window.visible(64, 4).isEmpty())
+        assertEquals(0, window.leadingTile(65, 1)?.position)
+        assertEquals(1, window.leadingTile(67, 1)?.position)
         assertEquals(0L, window.constrain(-4, 30))
         window.replace(Album(0), 0)
         assertTrue(window.visible(0, 100).isEmpty())
+        assertEquals(null, window.leadingTile(0, 100))
         assertEquals(0L, window.constrain(100, 10))
     }
 

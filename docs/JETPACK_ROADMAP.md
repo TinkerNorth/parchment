@@ -96,6 +96,12 @@ reveal the clipped fifth print in the Compose masonry example. The
 device tests scroll back to the first print and check the last one
 in both reading directions. Spoken navigation still needs review.
 
+The [Compose masonry example](../examples/compose/README.md#resize-a-masonry-window)
+also keeps the original print through a resize. At the second column,
+one pixel of extra width can expose an earlier print. Device tests check
+the return to **Print 33** with the same 13 pixels cropped, including
+its caption and visible artwork. The View fix is still pending.
+
 The [masked carousel](USAGE.md#horizontal-reading-direction) keeps the
 full layout of a prefetched card behind the preview on the development
 branch. Tests check the crop against source pixels, pause preparation
