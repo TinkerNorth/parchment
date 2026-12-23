@@ -1543,6 +1543,78 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aLayoutSelectionDuringTheJumpIdReadSurvivesARefresh() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        mRows.mOnId = new OnNextIdRead(mRows, new SelectThroughLayout(list, 27));
+        list.setSelection(12);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(27);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.notifyDataSetChanged();
+        assertSelectionCentered(list, 28, 27L);
+    }
+
+    private static final class SelectThroughLayout implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+        private final int mPosition;
+
+        SelectThroughLayout(final AbstractAdapterView<BaseAdapter, ?> host, final int position) {
+            mHost = host;
+            mPosition = position;
+        }
+
+        @Override
+        public void run() {
+            mHost.sceneLayout().setSelected(mPosition, mHost);
+        }
+    }
+
+    @Test
+    public void replacingRowsAndReselectingDuringTheJumpIdReadKeepsTheNewId() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 10;
+        mRows.mOnId = new OnNextIdRead(mRows, new ReplaceAndSelect(list, replacement));
+        list.setSelection(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(22L);
+        replacement.mFirstId--;
+        replacement.mCount++;
+        replacement.notifyDataSetChanged();
+        assertSelectionCentered(list, 13, 22L);
+    }
+
+    @Test
+    public void aLayoutSelectionDuringThePendingJumpRemapOwnsTheJump() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(12);
+        mRows.mOnId = new SelectThroughLayout(list, 27);
+        mRows.notifyDataSetChanged();
+        assertSelectionCentered(list, 27, 27L);
+    }
+
+    @Test
+    public void aLayoutSelectionDuringTheInitialIdReadOwnsTheJump() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        mRows.mOnId = new SelectThroughLayout(list, 27);
+        list.setSelection(12);
+        assertSelectionCentered(list, 27, 27L);
+    }
+
+    @Test
+    public void aLayoutSelectionDuringThePendingJumpInsertUsesTheCurrentPosition() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(12);
+        mRows.mOnId = new SelectThroughLayout(list, 27);
+        new Prepend(mRows).run();
+        assertSelectionCentered(list, 27, 26L);
+    }
+
+    @Test
     public void aNewSelectionDuringTheJumpIdReadSurvivesARefresh() {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
         layout(list);
