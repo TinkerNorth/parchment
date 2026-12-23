@@ -2293,15 +2293,22 @@ public final class ImmediateRevealTest {
     }
 
     @Test
-    public void reattachingTheSameListDuringAnInsertionKeepsTheCheckedItem() {
-        final ListView<BaseAdapter> list = new ListView<>(mActivity);
-        list.setAdapter(mRows);
-        mActivity.setContentView(mRoot);
-        mRoot.addView(list);
+    public void replacingTheAdapterDuringAnInsertionKeepsTheCheckedItemInTheNewList() {
+        final ListView<BaseAdapter> list = attachedListWithCheckedItem();
+        final Rows replacement = new Rows();
+        mRows.mOnId = new ReplaceRows(list, replacement);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.notifyItemRangeInserted(0, 1);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getCheckedItemIds()).containsExactly(1L);
         layout(list);
-        list.setSelection(27);
-        list.setMultiSelectEnabled(true);
-        list.setItemChecked(1, true);
+        assertThat(list.isItemChecked(1)).isTrue();
+    }
+
+    @Test
+    public void reattachingTheSameListDuringAnInsertionKeepsTheCheckedItem() {
+        final ListView<BaseAdapter> list = attachedListWithCheckedItem();
         mRows.mOnId = new Reattach(mRoot, list);
         mRows.mFirstId--;
         mRows.mCount++;
@@ -2310,6 +2317,18 @@ public final class ImmediateRevealTest {
         assertThat(list.getCheckedItemIds()).containsExactly(1L);
         layout(list);
         assertThat(list.isItemChecked(2)).isTrue();
+    }
+
+    private ListView<BaseAdapter> attachedListWithCheckedItem() {
+        final ListView<BaseAdapter> list = new ListView<>(mActivity);
+        list.setAdapter(mRows);
+        mActivity.setContentView(mRoot);
+        mRoot.addView(list);
+        layout(list);
+        list.setSelection(27);
+        list.setMultiSelectEnabled(true);
+        list.setItemChecked(1, true);
+        return list;
     }
 
     private static final class Reattach implements Runnable {

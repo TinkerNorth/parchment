@@ -52,9 +52,15 @@ final class LayoutObserver extends ItemUpdateObserver {
         final int swap = mManager.adapterSwapGeneration();
         final int attachment = mAttachment;
         if (mListening) deliver(mLayout, update, invalidated);
-        if (mHost != null && attachment == mAttachment && mManager.isAdapterSwapCurrent(swap)) {
+        if (mHost != null
+                && isAttachmentCurrent(attachment)
+                && mManager.isAdapterSwapCurrent(swap)) {
             deliver(mHost, update, invalidated);
         }
+    }
+
+    private boolean isAttachmentCurrent(final int attachment) {
+        return mAttachment == attachment;
     }
 
     private static void deliver(
