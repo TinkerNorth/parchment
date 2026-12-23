@@ -4,8 +4,11 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
 import android.content.Context;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
@@ -17,6 +20,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
@@ -25,6 +29,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 
 @RunWith(RobolectricTestRunner.class)
@@ -89,6 +94,84 @@ public class GridPatternLayoutManagerTest {
             final GridPatternGroupDefinition gridPatternGroupDefinition =
                     new GridPatternGroupDefinition(true, gridPatternItemDefinitions);
             listLayoutManager.addGridPatternGroupDefinition(gridPatternGroupDefinition);
+        }
+    }
+
+    @Test
+    public void changingADistantTileDuringAScrollRestoresTheMissingTileAtRest() {
+        expectSettledTiles(30, 1800, 1);
+    }
+
+    @Test
+    public void aSecondEditDuringTheReturnTripStillRestoresTheSameTwoTiles() {
+        expectSettledTiles(34, -2100, 2);
+    }
+
+    private void expectSettledTiles(final int start, final int distance, final int edits) {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final ChangingRows rows = new ChangingRows(edits);
+        final GridPatternView<BaseAdapter> grid = sparseGrid(rows);
+        activity.setContentView(grid, new ViewGroup.LayoutParams(VIEW_GROUP_SIZE, VIEW_GROUP_SIZE));
+        advanceFrames();
+        grid.scrollToPosition(start);
+        advanceFrames();
+        assertThat(grid.sceneLayout().getViewForPosition(start).getTop()).isEqualTo(20);
+
+        assertThat(grid.scrollByPixels(distance)).isEqualTo(distance);
+        assertThat(rows.mAttempts).isEqualTo(1);
+        assertThat(grid.sceneLayout().getViewForPosition(31)).isNull();
+        advanceFrames();
+
+        final View tile = grid.sceneLayout().getViewForPosition(31);
+        assertThat(tile).isNotNull();
+        assertThat(tile.getTag()).isEqualTo(31);
+        assertThat(tile.getTop()).isEqualTo(20);
+        final View next = grid.sceneLayout().getViewForPosition(32);
+        assertThat(next.getTag()).isEqualTo(32);
+        assertThat(next.getTop()).isEqualTo(170);
+        assertThat(grid.getChildCount()).isEqualTo(2);
+        assertThat(rows.mAttempts).isEqualTo(edits + 1);
+        assertThat(rows.mDistantBinds).isZero();
+    }
+
+    private static void advanceFrames() {
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+    }
+
+    private static final class ChangingRows extends IncrementalAdapter {
+        private final int mEdits;
+        private int mAttempts;
+        private int mDistantBinds;
+
+        ChangingRows(final int edits) {
+            mEdits = edits;
+        }
+
+        @Override
+        public int getCount() {
+            return 50;
+        }
+
+        @Override
+        public Integer getItem(final int position) {
+            return position == 49 ? position + Math.min(mAttempts, mEdits) : position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final View tile = convert == null ? new View(parent.getContext()) : convert;
+            tile.setTag(getItem(position));
+            if (position == 49) mDistantBinds++;
+            if (position == 31) {
+                mAttempts++;
+                if (mAttempts <= mEdits) notifyItemRangeChanged(49, 1, null);
+            }
+            return tile;
         }
     }
 

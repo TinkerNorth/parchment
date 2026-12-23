@@ -1222,14 +1222,24 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     @Override
     protected void synchronizeViewportChildren(final int viewportEnd) {
         if (!usesViewportTiles()) return;
+        final int generation = bindingGeneration();
+        final int clearCount = passiveClearCount();
+        synchronizeTiles(viewportEnd, generation, clearCount);
+        if (mCells.isEmpty() || isViewportPassValid(generation, clearCount)) return;
+        for (int index = 0; index < mCells.size(); index++) {
+            mCells.get(index).invalidateViewport();
+        }
+        postRequestLayout();
+    }
+
+    private void synchronizeTiles(
+            final int viewportEnd, final int generation, final int clearCount) {
         final boolean passive = isPassive();
         final int leadMargin = passive ? 0 : leadingAdmissionMargin();
         final int trailMargin = passive ? 0 : trailingAdmissionMargin();
         final int clipStart = passive ? passiveSceneClipStart() : -leadMargin;
         final int clipLength =
                 passive ? (viewportEnd - clipStart) : (viewportEnd + leadMargin + trailMargin);
-        final int generation = bindingGeneration();
-        final int clearCount = passiveClearCount();
         if (!passive) mTransformedTiles.beginLayout();
         int childStart = 0;
         if (!mPinned.isEmpty() && !mCells.isEmpty()) {

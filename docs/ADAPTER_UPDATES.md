@@ -21,6 +21,8 @@ A patterned gallery can keep its chapter-opening tiles when a data edit moves th
 
 If a callback removes the adapter or empties it while a pattern grid binds a visible tile, the grid discards that tile. The pending jump ends and the viewport becomes empty.
 
+If binding a tile changes an offscreen item, send the range notification once for that edit. The grid checks the visible tiles again on the next layout. You do not need to scroll again or refresh the entire adapter. Sending the same notification on every bind keeps the grid retrying.
+
 Suppose you request the last photo in a list and refresh the album. The photo moves from position 49 to 50. If a second photo arrives at the front while the list looks up the requested ID, the pending scroll follows that ID to position 51. The offset you supplied still applies.
 
 If the same adapter reports an edit during lookup, the view retries once with the original stable ID. If another edit interrupts the retry, the view looks for that ID again on the next adapter update or layout. It keeps the requested offset. A newer command takes precedence. Stopping the scroll, removing the item or replacing the adapter cancels the pending request.

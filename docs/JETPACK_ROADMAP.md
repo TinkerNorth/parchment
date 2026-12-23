@@ -150,7 +150,13 @@ verify that a jump to tile 1,000 binds only the three landing tiles.
 [Four more tests](../library/src/test/java/mobi/parchment/widget/adapterview/GridPatternLayoutManagerTest.java)
 clear the data or remove the adapter while the grid binds a destination
 tile. The pattern recycler and a plain recycler both leave an empty grid
-with no pending request.
+with no pending request. Two more cases change an offscreen item while
+scrolling in either direction. If that interrupts a bind, the next layout
+restores the missing tile at its original edge. The tests check the exact
+bind count and both visible positions without forcing a layout.
+The [pinned heading tests](../library/src/test/java/mobi/parchment/widget/adapterview/StickyPatternLayoutTest.java)
+interrupt vertical and horizontal scrolls. They check the original heading,
+button focus and body positions after the grid settles.
 
 With negative spacing the foreground grid binds complete groups. The
 [overlap tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternOverlapDirectionInstrumentedTest.java)

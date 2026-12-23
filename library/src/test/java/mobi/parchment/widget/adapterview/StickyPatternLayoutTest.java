@@ -21,6 +21,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.ScrollCompletionTest.Receipt;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
@@ -39,6 +40,45 @@ public final class StickyPatternLayoutTest {
     private final SectionAdapter mSections = new SectionAdapter(8, true);
     private GridPatternView<Adapter> mView;
     private boolean mVertical;
+
+    @Test
+    public void anInterruptedVerticalScrollKeepsThePinnedButtonFocused() {
+        expectPinnedButton(true);
+    }
+
+    @Test
+    public void anInterruptedHorizontalScrollKeepsThePinnedButtonFocused() {
+        expectPinnedButton(false);
+    }
+
+    private void expectPinnedButton(final boolean vertical) {
+        mAlbum.mCount = 50;
+        open(vertical);
+        advanceFrames();
+        final View heading = at(0);
+        final View button = heading.findViewById(android.R.id.button2);
+        assertThat(button.requestFocus()).isTrue();
+        advanceFrames();
+        assertThat(at(5)).isNull();
+        mAlbum.mChangeDuringBind = true;
+        scroll(176);
+        assertThat(mAlbum.mChangeDuringBind).isFalse();
+        advanceFrames();
+
+        assertThat(at(0)).isSameAs(heading);
+        assertThat(start(heading)).isEqualTo(7);
+        assertThat(mView.findFocus()).isSameAs(button);
+        assertThat(mAlbum.mHeaderBinds).isOne();
+        assertThat(start(at(3))).isEqualTo(-21);
+        assertThat(start(at(4))).isEqualTo(-21);
+        assertThat(start(at(5))).isEqualTo(71);
+        assertThat(start(at(6))).isEqualTo(71);
+        assertThat(at(49)).isNull();
+    }
+
+    private static void advanceFrames() {
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+    }
 
     @Test
     @Config(sdk = {24, 33, 36})
@@ -403,6 +443,7 @@ public final class StickyPatternLayoutTest {
 
     private static final class Cards extends IncrementalAdapter implements View.OnClickListener {
         int mCount;
+        boolean mChangeDuringBind;
         float mCardElevation;
         final long mOffset;
         final boolean mHeader;
@@ -447,6 +488,10 @@ public final class StickyPatternLayoutTest {
         @Override
         public View getView(final int position, final View recycled, final ViewGroup parent) {
             mBinds++;
+            if (mChangeDuringBind && position == 5) {
+                mChangeDuringBind = false;
+                notifyItemRangeChanged(49, 1, "New title");
+            }
             if (getItemViewType(position) == 0) {
                 final View body = recycled == null ? new TextView(parent.getContext()) : recycled;
                 body.setElevation(mCardElevation);
