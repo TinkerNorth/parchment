@@ -495,6 +495,134 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aSupersededJumpCannotReadItsIdAfterASelectionInTheBoundsCheck() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setAdapter(rows);
+        layout(list);
+        final Rows source = rows;
+        source.mOnId = new OnNextBoundsCheck(rows, new SelectRow(list, 12));
+        list.setSelection(27);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(rows.mRequestedIdReads).isEqualTo(1);
+        assertSelectionCentered(list, 12, 12L);
+    }
+
+    @Test
+    public void replacingDuringTheJumpBoundsCheckFollowsARefresh() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setAdapter(rows);
+        layout(list);
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mFirstId = 1000;
+        final Rows source = rows;
+        source.mOnId = new OnNextBoundsCheck(rows, new ReplaceAndSelect(list, replacement));
+        list.setSelection(27);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        replacement.mFirstId--;
+        replacement.mCount++;
+        replacement.notifyDataSetChanged();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(13);
+        assertSelectionCentered(list, 13, 1012L);
+    }
+
+    private static final class OnNextBoundsCheck implements Runnable {
+        private final FallbackCountRows mRows;
+        private final Runnable mCallback;
+
+        OnNextBoundsCheck(final FallbackCountRows rows, final Runnable callback) {
+            mRows = rows;
+            mCallback = callback;
+        }
+
+        @Override
+        public void run() {
+            mRows.mOnBoundsCheck = mCallback;
+            mRows.mRemaining = 1;
+        }
+    }
+
+    @Test
+    public void removingTheAdapterDuringTheNeighborBoundsCheckCancelsThePendingSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = selectedList(rows);
+        rows.shrinkAndSwapDuringBoundsCheck(new ReplaceRows(list, null));
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        layout(list);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
+    public void aNeighborBoundsCheckCannotReadTheOldPositionFromASmallerReplacement() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> list = selectedList(rows);
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mCount = 1;
+        replacement.mFirstId = 1000;
+        rows.shrinkAndSwapDuringBoundsCheck(new ReplaceRows(list, replacement));
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isZero();
+        assertThat(list.getSelectedItemId()).isEqualTo(1000L);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> selectedList(final FallbackCountRows rows) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setAdapter(rows);
+        layout(list);
+        list.setSelection(27);
+        return list;
+    }
+
+    private static final class BoundsCheckedRows extends Rows {
+        @Override
+        public long getItemId(final int position) {
+            assertThat(position).isBetween(0, getCount() - 1);
+            return super.getItemId(position);
+        }
+    }
+
+    private static final class FallbackCountRows extends Rows implements StableIdLookup {
+        private int mRemaining;
+        private Runnable mOnBoundsCheck;
+        private int mRequestedIdReads;
+
+        @Override
+        public long getItemId(final int position) {
+            if (position == 27) mRequestedIdReads++;
+            return super.getItemId(position);
+        }
+
+        void shrinkAndSwapDuringBoundsCheck(final Runnable swap) {
+            final Rows data = this;
+            data.mCount = 12;
+            mOnBoundsCheck = swap;
+            notifyDataSetChanged();
+        }
+
+        @Override
+        public int positionForStableId(final long id) {
+            if (id == 27L && mOnBoundsCheck != null) mRemaining = 2;
+            return id >= 0 && id < super.getCount() ? (int) id : AdapterView.INVALID_POSITION;
+        }
+
+        @Override
+        public int getCount() {
+            if (mRemaining == 0) return super.getCount();
+            mRemaining--;
+            if (mRemaining == 0) {
+                final Runnable action = mOnBoundsCheck;
+                mOnBoundsCheck = null;
+                action.run();
+            }
+            return super.getCount();
+        }
+    }
+
+    @Test
     public void aPrependDuringStableIdLookupFollowsTheOriginalItemAcrossBothEdits() {
         final AbstractAdapterView<BaseAdapter, ?> list =
                 list(R.layout.surface_vertical_padded_list_view);

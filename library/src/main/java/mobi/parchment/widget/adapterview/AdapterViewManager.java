@@ -905,7 +905,11 @@ public class AdapterViewManager {
     }
 
     boolean hasStableIdAt(final int position) {
-        return hasStableIds() && position >= 0 && position < getAdapterCount();
+        final int swap = adapterSwapGeneration();
+        return hasStableIds()
+                && position >= 0
+                && position < getAdapterCount()
+                && isAdapterSwapCurrent(swap);
     }
 
     long stableIdValueAt(final int position) {

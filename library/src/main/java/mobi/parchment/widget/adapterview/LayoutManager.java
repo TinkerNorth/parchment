@@ -6969,6 +6969,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final long selection = mSelectionRequest;
         mPendingJumpPosition = position;
         final boolean hasId = hasStableIdAt(position);
+        if (!isCurrentJump(request, selection)) return;
         mPendingJumpHasId = hasId;
         final long id = hasId ? stableIdValueAt(position) : 0L;
         if (!isCurrentJump(request, selection)) return;
