@@ -12,9 +12,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.getScrollViewportLength
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.Constraints
 import mobi.parchment.compose.MosaicAnchor
 import mobi.parchment.widget.adapterview.gridpatternview.KeyedMosaicItems
+import kotlin.math.nextUp
 
 internal interface MasonryItems :
     KeyedMosaicItems,
@@ -37,7 +43,20 @@ internal class AdaptiveMasonry(
 
     @Composable
     fun Content(modifier: Modifier = Modifier) {
-        LazyLayout(itemProvider = { items }, modifier = modifier.spatialScroll(scroll), measurePolicy = this)
+        val grid = modifier.describeGrid().spatialScroll(scroll)
+        LazyLayout(itemProvider = { items }, modifier = grid, measurePolicy = this)
+    }
+
+    private fun Modifier.describeGrid() =
+        semantics {
+            isTraversalGroup = true
+            verticalScrollAxisRange = ScrollAxisRange({ scroll.offset.toFloat() }, ::scrollLimit)
+            getScrollViewportLength { extent.toFloat() }
+        }
+
+    private fun scrollLimit(): Float {
+        val position = scroll.offset.toFloat()
+        return if (scroll.state.canScrollForward) maxOf(position + 1f, position.nextUp()) else position
     }
 
     fun jump(

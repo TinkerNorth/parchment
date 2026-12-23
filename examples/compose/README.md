@@ -237,6 +237,28 @@ to match `MasonryGridView`. The [Foundation comparison](src/androidTest/java/mob
 keeps the default logical placement. It starts on the right in RTL,
 just like `LazyVerticalStaggeredGrid`.
 
+### Scroll masonry with Android accessibility actions
+
+After installing the [gallery test APK](#run-the-gallery), run the
+[accessibility tests](src/androidTest/java/mobi/parchment/compose/MasonryAccessibilityTest.kt)
+from the repository root with one emulator connected.
+
+```sh
+adb shell am instrument -w -e class mobi.parchment.compose.MasonryAccessibilityTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The tests use the Android accessibility node for **Print 01** to find a
+scrollable ancestor. A forward action reveals **Print 05** in the next
+window. A backward action restores the first window. At **Print 48**,
+another forward action must be unavailable. The four tests cover the
+View and Compose layouts in both reading directions.
+
+The Compose grid reports a vertical scroll range as it discovers the
+album. Reading the range does not require laying out the remaining
+photos. Use a screen reader separately to check the spoken labels and
+focus order.
+
 ## Justified photo rows
 
 The internal [JustifiedViewport](src/main/java/mobi/parchment/widget/adapterview/JustifiedViewport.kt)

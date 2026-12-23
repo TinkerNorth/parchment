@@ -91,6 +91,11 @@ Foundation comparison starts on the right in RTL. Switching renderers
 in the gallery still resets the album. [Run the three masonry checks](https://parchment.tinkernorth.com/next/guides/compose/#compare-masonry-after-scrolling)
 from the pinned checkout.
 
+On the development branch, [Android accessibility actions](../examples/compose/README.md#scroll-masonry-with-android-accessibility-actions)
+reveal the clipped fifth print in the Compose masonry example. The
+device tests scroll back to the first print and check the last one
+in both reading directions. Spoken navigation still needs review.
+
 The [masked carousel](USAGE.md#horizontal-reading-direction) keeps the
 full layout of a prefetched card behind the preview on the development
 branch. Tests check the crop against source pixels, pause preparation
