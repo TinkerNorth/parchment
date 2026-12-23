@@ -164,6 +164,40 @@ test("Next includes the gallery controls, carousel actions and keyboard tests", 
     assert.match(gallery, /\[keyboard tests\]\(src\/androidTest\/[^)]+\/CarouselFocusTest\.kt\)/);
 });
 
+test("Next pins the TV gallery, focus and inset checks", () => {
+    const source = `${nextRef}:examples/compose/src/androidTest/java/mobi/parchment`;
+    const gallery = git("show", `${source}/compose/GalleryComparisonTest.kt`);
+    assert.match(gallery, /@Test\s+fun dpadOpensEveryPrintAndReturnsToTheFirst\(/);
+    assert.match(gallery, /@Test\s+fun dpadOpensEveryPrintAndReturnsToTheFirstInRtl\(/);
+    assert.match(gallery, /@Test\s+fun shortShelvesCenterAtTheFitThresholdInBothDirections\(/);
+    assert.match(gallery, /@Test\s+fun carouselIndexActionOpensTheLastPreview\(/);
+    assert.match(gallery, /@Test\s+fun carouselIndexActionOpensTheLastPreviewInRtl\(/);
+    const focus = git("show", `${source}/widget/adapterview/CarouselFocusTest.kt`);
+    assert.match(focus, /@Test\s+fun theHostFocusPivotCannotMaskAnOpenedCard\(/);
+    const list = git("show", `${source}/compose/NestedVerticalListTest.kt`);
+    assert.match(
+        list,
+        /@Test\s+fun aSelectedListKeepsItsPartlyVisibleRowWhenTheStatusBarChanges\(/,
+    );
+    assert.match(list, /@Test\s+fun movingTheStatusBarDuringADragPreservesFingerTravel\(/);
+    assert.match(list, /WindowInsetsCompat\.toWindowInsetsCompat\(insets, host\)/);
+    assert.match(list, /TV_TOP_PADDING = 37\b/);
+    assert.match(
+        list,
+        /UI_MODE_TYPE_TELEVISION\s*&&\s*insets\.getInsetsIgnoringVisibility\(statusBars\)\.top == 0/,
+    );
+    assert.match(list, /hide\(statusBars\)/);
+    assert.match(list, /show\(statusBars\)/);
+});
+
+test("Next pins both mosaic snapshots between attachments", () => {
+    const source = `${nextRef}:examples/compose/src/androidTest/java/mobi/parchment/widget/adapterview`;
+    const mosaic = git("show", `${source}/gridpatternview/MosaicMutationTest.kt`);
+    assert.match(mosaic, /@Test\s+fun loadingBetweenAttachmentsKeepsTheClippedAnchor\(/);
+    assert.match(mosaic, /@Test\s+fun confirmedEmptyBetweenAttachmentsCancelsTheOldAnchor\(/);
+    assert.match(mosaic, /root\.measureAndLayoutForTest\(\)/);
+});
+
 test("Next masonry checks link to the matching gallery tests", () => {
     const gallery = git("show", `${nextRef}:examples/compose/README.md`);
     const section = gallery

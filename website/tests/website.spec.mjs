@@ -308,6 +308,45 @@ test("Next Compose keyboard exercise shows the full Android focus capture", asyn
     }
 });
 
+for (const { anchor, title, files } of [
+    {
+        anchor: "#check-the-gallery-on-android-tv",
+        title: "Check the gallery on Android TV",
+        files: ["compose/GalleryComparisonTest.kt", "compose/NestedVerticalListTest.kt"],
+    },
+    {
+        anchor: "#restore-a-mosaic-after-loading",
+        title: "Restore a mosaic after loading",
+        files: ["widget/adapterview/gridpatternview/MosaicMutationTest.kt"],
+    },
+]) {
+    test(`Next Compose links to the pinned tests for “${title}” at 320px`, async ({ page }) => {
+        await page.setViewportSize({ width: 320, height: 860 });
+        await page.goto("/next/guides/compose/");
+        await page.locator(".outline summary").click();
+        const link = page.locator(`.outline a[href="${anchor}"]`);
+        await expect(link).toHaveText(title);
+        await link.click();
+        await expect(page.locator("h2:target")).toHaveText(title);
+        await expect(page.locator(anchor)).toBeInViewport();
+        for (const path of files) {
+            const check = page.locator(`.prose a[href$="/${path}"]`);
+            await expect(check).toBeVisible();
+            await expect(check).toHaveAttribute(
+                "href",
+                `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/mobi/parchment/${path}`,
+            );
+        }
+        expect(
+            await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+        ).toBeLessThan(2);
+
+        await page.goto("/guides/compose/");
+        await expect(link).toHaveCount(0);
+        await expect(page.locator(anchor)).toHaveCount(0);
+    });
+}
+
 test("Next Compose masonry shows the Android capture and copies the scroll test at 320px", async ({
     page,
     context,

@@ -147,7 +147,7 @@ function entries(page) {
         return [entry, ...sectionEntries];
     }
     if (path === "next/guides/compose/") {
-        function section(id, aliases) {
+        function section(id, aliases, terms) {
             const { name } = page.outline.find((heading) => heading.id === id);
             return {
                 version,
@@ -156,6 +156,7 @@ function entries(page) {
                 title: name,
                 group: title,
                 aliases,
+                terms,
             };
         }
         return [
@@ -177,6 +178,16 @@ function entries(page) {
                 "MosaicTelemetry",
                 "mosaic_schedule.py",
             ]),
+            section(
+                "check-the-gallery-on-android-tv",
+                ["carousel TV"],
+                "GalleryComparisonTest NestedVerticalListTest",
+            ),
+            section(
+                "restore-a-mosaic-after-loading",
+                ["empty mosaic", "mosaic reattachment"],
+                "snapshot MosaicMutationTest",
+            ),
         ];
     }
     if (!members) return [entry];

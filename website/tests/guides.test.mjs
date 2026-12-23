@@ -458,7 +458,8 @@ test("Next pairs the carousel keyboard exercise with the captured fifth print", 
     assert.match(text, /Masked carousel.*Compose.*5 prints.*Tab.*Print 01/);
     assert.match(text, /double text size.*layout picker.*full name beside the arrow.*320 dp/);
     assert.match(text, /Right four times.*Print 05.*Left four times.*right-to-left/);
-    assert.match(text, /Android TV emulator.*API 36.*Print 02.*cropped.*phone/);
+    assert.match(text, /320 dp strip.*API 35 phone emulator.*normal text size.*slice of Print 04/);
+    assert.doesNotMatch(text, /Use a phone for this exercise/);
     assert.match(text, /ScrollToIndex.*4.*Print 05.*0.*Print 01/);
     assertGalleryScreen(
         section,
@@ -468,6 +469,40 @@ test("Next pairs the carousel keyboard exercise with the captured fifth print", 
     assert.doesNotMatch(
         published,
         /try-the-carousel-with-a-keyboard|compose-carousel-focus|ScrollToIndex/,
+    );
+});
+
+test("Next separates Android TV gallery checks from phone system bar coverage", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const local = checkout.find((guide) => guide.id === "compose").html;
+    const anchor = "check-the-gallery-on-android-tv";
+    const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
+    assert.ok(section, anchor);
+    assert.ok(section.includes('href="/next/guides/compose/#try-the-carousel-with-a-keyboard"'));
+    for (const name of ["GalleryComparisonTest", "NestedVerticalListTest"]) {
+        const file = `examples/compose/src/androidTest/java/mobi/parchment/compose/${name}.kt`;
+        assert.ok(section.includes(`href="${repo}/blob/${nextRef}/${file}"`), file);
+        assert.ok(local.includes(`href="${repo}/blob/HEAD/${file}"`), file);
+    }
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /API 36.*double text size.*D-pad.*Print 02.*full width.*right-to-left/);
+    assert.match(
+        text,
+        /four full prints.*preview.*scrollToPosition\(4\).*ScrollToIndex.*Print 05.*0.*Print 01/,
+    );
+    assert.match(text, /Horizontal shelf.*5 prints.*center.*Print 01.*left/);
+    assert.match(
+        text,
+        /wide TV.*Print 02.*already be fully visible.*320 dp strip.*D-pad.*Views.*Compose.*both reading directions/,
+    );
+    assert.match(text, /hide and restore the status bar.*phone.*API 28 and 35/);
+    assert.match(text, /API 36 TV emulator.*no status bar.*37 px.*top padding/);
+    assert.match(text, /same row selected.*17 px.*first visible row.*drag.*48 px.*144 px/);
+    assert.match(text, /remote.*screen reader.*physical TV/);
+    assert.doesNotMatch(
+        published,
+        /check-the-gallery-on-android-tv|GalleryComparisonTest|NestedVerticalListTest/,
     );
 });
 
@@ -509,6 +544,28 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
         /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest|scroll-masonry-with-android-accessibility-actions/,
     );
     assert.doesNotMatch(published, /resize-a-masonry-window|masonry resize checks/);
+});
+
+test("Next shows how loading and empty snapshots affect a detached mosaic", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const local = checkout.find((guide) => guide.id === "compose").html;
+    const anchor = "restore-a-mosaic-after-loading";
+    const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
+    assert.ok(section, anchor);
+    const grid = "mobi/parchment/widget/adapterview/gridpatternview";
+    for (const link of [
+        `${repo}/tree/${nextRef}/examples/compose#restoring-a-mosaic-anchor`,
+        `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/${grid}/MosaicMutationTest.kt`,
+    ]) {
+        assert.ok(section.includes(`href="${link}"`), link);
+        assert.ok(local.includes(`href="${link.replace(nextRef, "HEAD")}"`), link);
+    }
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /keyed snapshot.*submit\(null\).*while tiles load.*empty snapshot/);
+    assert.match(text, /13 px.*third tile.*Detach.*loading.*reordered.*same tile.*second.*13 px/);
+    assert.match(text, /empty snapshot in place.*first tile.*new order.*at the top/);
+    assert.doesNotMatch(published, /restore-a-mosaic-after-loading|MosaicMutationTest/);
 });
 
 test("Next separates sparse mosaic work, recording checks and physical results", () => {
