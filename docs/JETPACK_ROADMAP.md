@@ -262,6 +262,16 @@ that ran. Verify touch, focus, IME, window insets, folding, split screen,
 desktop resizing and 1× and 2× text. Record TalkBack and Switch Access outcomes
 on devices separately from semantics tests.
 
+The [nested list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
+hide and restore the status bar on a phone. They check the selected row,
+its clipped edge and finger travel during a drag. Android 9 can report a
+stable inset even after hiding the bar. The tests use the host’s visibility
+flags. At each position check they verify parent and child offsets immediately
+and again on every frame while layout is pending. On an Android TV with no
+status bar, the same assertions run while the host removes and restores
+37 px of top padding. This tests movement within the window. It gives
+no evidence about system bar animation on a TV.
+
 Use the [mosaic trial](../checks/mosaic-trial/README.md) as a starting point.
 Match IDs, geometry, assets, gestures and final content across direct Views,
 AndroidView and native Compose. Include RecyclerView and Foundation controls

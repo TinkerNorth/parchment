@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -43,6 +44,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+
+private const val TV_TOP_PADDING = 37
 
 @RunWith(AndroidJUnit4::class)
 class NestedVerticalListTest {
@@ -179,7 +182,7 @@ class NestedVerticalListTest {
             awaitFrame()
             assertPosition(start)
             assertEquals(rows.getItemId(14), child.selectedItemId)
-            withoutStatusBar {
+            withoutTopInset {
                 assertPosition(start)
                 assertEquals(rows.getItemId(14), child.selectedItemId)
             }
@@ -194,7 +197,7 @@ class NestedVerticalListTest {
             for (step in 0..1) send(down, step, fling = false)
             awaitFrame()
             assertPosition(start + 48)
-            withoutStatusBar {
+            withoutTopInset {
                 assertPosition(start + 48)
                 send(down, 2, fling = false)
                 awaitFrame()
@@ -206,13 +209,41 @@ class NestedVerticalListTest {
             assertPosition(start + 144)
         }
 
-    private fun assertPosition(offset: Int) {
-        assertEquals(offset, reading())
+    private suspend fun assertPosition(offset: Int) {
+        assertTravel(offset)
+        while (child.isLayoutRequested) {
+            awaitFrame()
+            assertTravel(offset)
+        }
         val viewport = child.viewportState
         assertEquals(rows.getItemId(offset / 80), child.getItemIdAtPosition(viewport.firstVisiblePosition))
         assertEquals(-(offset % 80), viewport.firstVisibleEdgePixels)
+    }
+
+    private fun assertTravel(offset: Int) {
+        assertEquals(offset, reading())
         assertEquals(0, column.firstVisibleItemIndex)
         assertEquals(0, column.firstVisibleItemScrollOffset)
+    }
+
+    private suspend fun withoutTopInset(check: suspend () -> Unit) {
+        if (host.paddingTop == 0) {
+            withoutStatusBar(check)
+        } else {
+            withoutTvPadding(check)
+        }
+    }
+
+    private suspend fun withoutTvPadding(check: suspend () -> Unit) {
+        assertEquals(TV_TOP_PADDING, host.paddingTop)
+        try {
+            host.setPadding(0, 0, 0, 0)
+            awaitInset(0)
+            check()
+        } finally {
+            host.setPadding(0, TV_TOP_PADDING, 0, 0)
+        }
+        awaitInset(TV_TOP_PADDING, statusTop = 0)
     }
 
     private suspend fun withoutStatusBar(check: suspend () -> Unit) {
@@ -228,12 +259,20 @@ class NestedVerticalListTest {
         awaitInset(shown)
     }
 
-    private fun statusInset(): Int = ViewCompat.getRootWindowInsets(host)?.getInsets(statusBars)?.top ?: -1
+    private fun rootInsets(): WindowInsetsCompat? {
+        val insets = host.rootWindowInsets ?: return null
+        return WindowInsetsCompat.toWindowInsetsCompat(insets, host)
+    }
 
-    private suspend fun awaitInset(top: Int) {
+    private fun statusInset(): Int = rootInsets()?.getInsets(statusBars)?.top ?: -1
+
+    private suspend fun awaitInset(
+        top: Int,
+        statusTop: Int = top,
+    ) {
         do {
             awaitFrame()
-        } while (statusInset() != top || child.isLayoutRequested || child.height != host.height - top)
+        } while (statusInset() != statusTop || child.isLayoutRequested || child.height != host.height - top)
         val location = IntArray(2)
         host.getLocationInWindow(location)
         val start = location[1]
@@ -343,11 +382,26 @@ class NestedVerticalListTest {
         if (mode == Host.TOUCH) {
             assertEquals(480, child.height)
         } else {
-            while (statusInset() <= 0) awaitFrame()
-            awaitInset(statusInset())
+            awaitTopInset()
         }
         assertEquals(0, column.firstVisibleItemScrollOffset)
         assertTrue(child.isNestedScrollingEnabled)
+    }
+
+    private suspend fun awaitTopInset() {
+        var insets: WindowInsetsCompat?
+        do {
+            awaitFrame()
+            insets = rootInsets()
+        } while (insets == null)
+        val type = host.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK
+        if (type == Configuration.UI_MODE_TYPE_TELEVISION && insets.getInsetsIgnoringVisibility(statusBars).top == 0) {
+            host.setPadding(0, TV_TOP_PADDING, 0, 0)
+            awaitInset(TV_TOP_PADDING, statusTop = 0)
+        } else {
+            while (statusInset() <= 0) awaitFrame()
+            awaitInset(statusInset())
+        }
     }
 
     private fun reading(): Int {
