@@ -15,6 +15,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.os.ConditionVariable;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
@@ -25,6 +26,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Collections;
+import java.util.concurrent.TimeUnit;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
@@ -61,20 +63,23 @@ public final class PatternViewportInstrumentedTest {
         assertTrue("Initial tile never drew", probe.mInitial.block(TIMEOUT_MS));
         harness.dragAndRelease(100, 300, 100, 160, 8);
         assertTrue("The changed tile never drew while settling", probe.mResized.block(TIMEOUT_MS));
-        harness.settle();
+        assertTrue("The drag never displaced tile zero", probe.mTopAtRelease < 0);
+        assertTrue("The snap never moved tile zero", probe.mTopAtRedraw > probe.mTopAtRelease);
+        assertEquals((SIZE - RESIZED) / 2, harness.settle().topOfAdapterPosition(0));
         assertTrue(
                 "The resized tile was already centered on its first new draw",
                 probe.mTopAtRedraw != (SIZE - RESIZED) / 2);
     }
 
     private static final class ResizeProbe extends BaseAdapter
-            implements OnScrollListener, Runnable {
+            implements OnScrollListener, View.OnTouchListener, Runnable {
         private final GridPatternView<BaseAdapter> mGrid;
         private final ConditionVariable mInitial = new ConditionVariable();
         private final ConditionVariable mResized = new ConditionVariable();
         private boolean mSettling;
         private boolean mRequested;
         private Tile mOriginal;
+        private int mTopAtRelease;
         private int mTopAtRedraw;
         private boolean mDrewResize;
 
@@ -89,13 +94,42 @@ public final class PatternViewportInstrumentedTest {
                         Collections.singletonList(new GridPatternItemDefinition(0, 0, 2, 1)));
                 mGrid.setAdapter(this);
                 mGrid.setOnScrollListener(this);
+                mGrid.setOnTouchListener(this);
                 return;
             }
-            if (!mSettling || mRequested) return;
+            resizeDuringRelease();
+        }
+
+        @Override
+        public boolean onTouch(final View view, final MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                // Let the grid handle the release, then step its snap before any queued VSYNC.
+                view.getHandler().postAtFrontOfQueue(this);
+            }
+            return false;
+        }
+
+        private void resizeDuringRelease() {
+            final AbstractAdapterView<?, ?> view = mGrid;
+            final VsyncFrameScheduler frames = view.vsyncSchedulerForTest();
+            if (!frames.isScheduled() || view.currentScrollState() != ScrollState.settling) return;
+            final ScrollAnimator snap = view.scrollAnimatorOracle();
+            // From time zero the remaining duration includes the lead up to the snap's start.
+            // Reading the wall clock here could already put the first frame past the end.
+            final long end = snap.remainingDurationNanos(0L);
+            final long duration = TimeUnit.MILLISECONDS.toNanos(snap.getDuration());
+            final long start = end - duration;
+            final long quarter = start + duration / 4;
+            final long halfway = start + duration / 2;
+            mTopAtRelease = mOriginal.getTop();
+            frames.dispatchFrameForTest(quarter, quarter, 0L);
+            if (!mSettling || !frames.isScheduled()) return;
             mRequested = true;
             mGrid.getLayoutParams().width = RESIZED;
             mGrid.requestLayout();
             mOriginal.invalidate();
+            // With layout pending, the grid saves this timestamp for the real traversal.
+            frames.dispatchFrameForTest(halfway, halfway, 0L);
         }
 
         @Override
@@ -105,7 +139,6 @@ public final class PatternViewportInstrumentedTest {
         public void onScrollStateChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollState state) {
             mSettling = state == ScrollState.settling;
-            if (mSettling) view.postOnAnimation(this);
         }
 
         @Override

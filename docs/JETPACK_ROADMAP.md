@@ -132,6 +132,13 @@ An Android test also moves the same [shared card](USAGE.md#row-resources)
 from a right-to-left preview into a list and back, checks its selection
 and padding, and verifies a single release when the pool closes.
 
+The [viewport test](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternViewportInstrumentedTest.java)
+releases a drag and narrows a tile from 360 to 340 px during the snap.
+It supplies frame times at a quarter and half of the animation. Android
+must draw the same tile at its new width before it reaches its final
+position, 10 px from the top. This checks layout and drawing order.
+Use device traces to measure frame time.
+
 The [Android pattern grid](USAGE.md#horizontal-reading-direction) now
 measures inherited controls in the grid’s direction with zero or positive
 spacing. [The Android tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/PatternDirectionInstrumentedTest.java)
