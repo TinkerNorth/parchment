@@ -4463,7 +4463,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final int scrollForInput(final int displacement) {
-        sceneLayout().cancelReveal();
+        LayoutManager.clearReveal(sceneLayout());
         return scrollForInput(displacement, false);
     }
 

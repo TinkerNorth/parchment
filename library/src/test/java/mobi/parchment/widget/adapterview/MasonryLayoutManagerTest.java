@@ -105,6 +105,20 @@ public final class MasonryLayoutManagerTest {
     }
 
     @Test
+    public void selectionBeforeAHeightChangeShowsTheRequestedPhoto() {
+        resize(120, 120);
+        mPhotos.mBinds.clear();
+        mView.setSelection(800);
+        resize(120, 140);
+        assertThat(row(800)).isNotNull();
+        assertThat(row(800).getTop()).isEqualTo(6);
+        assertThat(mView.getSelectedView()).isSameAs(row(800));
+        assertThat(mPhotos.mBinds).allMatch(new NearLanding(800));
+        resize(120, 120);
+        assertThat(row(800).getTop()).isEqualTo(6);
+    }
+
+    @Test
     public void aDirectJumpBindsOnlyTheLandingWindowAndSelectingBeforeMeasureAlsoWorks() {
         mView.setSelection(800);
         resize(120, 120);
@@ -161,6 +175,274 @@ public final class MasonryLayoutManagerTest {
         assertThat(row(first).getTop()).isEqualTo(top);
         assertThat(row(first).getWidth()).isEqualTo(30);
         assertThat(row(first).getHeight()).isEqualTo(30);
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(42L);
+        mView.setFixedLaneCount(2);
+        resize(120, 120);
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(112L);
+        assertThat(row(first).getTop()).isEqualTo(top);
+    }
+
+    @Test
+    public void repeatedLaneChangesKeepTheClippedPhotoWhenATallerNeighborAppears() {
+        widenAroundClippedPhoto();
+        assertThat(mView.getFirstVisiblePosition()).isZero();
+        assertThat(row(0).getTop()).isEqualTo(-57);
+        assertThat(row(2).getTop()).isEqualTo(-7);
+        resize(122, 170);
+        assertThat(row(2).getTop()).isEqualTo(-7);
+        narrow();
+        assertThat(mView.getFirstVisiblePosition()).isEqualTo(2);
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void scrollingBackToTheSamePixelsStartsANewReflowAnchor() {
+        widenAroundClippedPhoto();
+        assertThat(mView.scrollByPixels(1)).isEqualTo(1);
+        assertThat(mView.scrollByPixels(-1)).isEqualTo(-1);
+        narrow();
+        assertThat(row(0).getTop()).isEqualTo(-57);
+    }
+
+    @Test
+    public void jumpingToTheTallerPhotoAtTheSamePixelsReplacesTheReflowAnchor() {
+        widenAroundClippedPhoto();
+        mView.scrollToPositionWithOffset(0, -63);
+        resize(120, 170);
+        narrow();
+        assertThat(row(0).getTop()).isEqualTo(-57);
+    }
+
+    @Test
+    public void aJumpDeliveredDuringReflowReplacesThePreviousReadingPosition() {
+        widenAroundClippedPhoto();
+        mView.scrollToPositionWithOffset(10, -13);
+        narrow();
+        bounds(10, 8, -7, 99, 99);
+        mView.setFixedLaneCount(2);
+        resize(120, 170);
+        bounds(10, 58, -7, 50, 50);
+    }
+
+    @Test
+    public void restoringTheVisibleWindowEndsTheEarlierReflow() {
+        widenAroundClippedPhoto();
+        final Parcelable state = host().onSaveInstanceState();
+        host().onRestoreInstanceState(state);
+        resize(120, 170);
+        narrow();
+        assertThat(row(0).getTop()).isEqualTo(-57);
+    }
+
+    @Test
+    public void prependingPhotosKeepsTheCurrentlyVisibleFirstPhoto() {
+        widenAroundClippedPhoto();
+        mPhotos.mShift++;
+        mPhotos.notifyItemRangeInserted(0, 1);
+        resize(120, 170);
+        assertThat(row(1).getTop()).isEqualTo(-57);
+        narrow();
+        assertThat(row(1).getTop()).isEqualTo(-57);
+    }
+
+    @Test
+    public void prependingWhileCollapsedFollowsTheLastVisiblePhoto() {
+        widenAroundClippedPhoto();
+        assertThat(row(0).getTop()).isEqualTo(-57);
+        resize(0, 0);
+        mPhotos.mShift++;
+        mPhotos.notifyItemRangeInserted(0, 1);
+        narrow();
+        bounds(1, 8, -57, 99, 396);
+    }
+
+    @Test
+    public void prependingAtZeroHeightKeepsTheSameStablePhoto() {
+        narrow();
+        mView.scrollToPositionWithOffset(2, -13);
+        resize(119, 170);
+        resize(119, 0);
+        mPhotos.mShift++;
+        mPhotos.notifyItemRangeInserted(0, 1);
+        resize(119, 170);
+        bounds(3, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void savingAtZeroHeightRetainsTheFocusedPhotoAndItsEdge() {
+        mView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        narrow();
+        mView.scrollToPositionWithOffset(2, -13);
+        resize(119, 170);
+        final View focused = row(3);
+        focused.setFocusableInTouchMode(true);
+        assertThat(focused.requestFocus()).isTrue();
+        final int top = focused.getTop();
+        resize(119, 0);
+        final StableLayoutManagerState state =
+                (StableLayoutManagerState) host().onSaveInstanceState();
+        assertThat(state.focus()).isNotNull();
+        assertThat(state.focus().getId()).isEqualTo(3L);
+        assertThat(state.anchor().getId()).isEqualTo(3L);
+        host().onRestoreInstanceState(state);
+        resize(119, 170);
+        assertThat(row(3).getTop()).isEqualTo(top);
+    }
+
+    @Test
+    public void theFocusedPhotoTakesPriorityOverTheEarlierReflowAnchor() {
+        mView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        widenAroundClippedPhoto();
+        final View focused = row(3);
+        focused.setFocusableInTouchMode(true);
+        assertThat(focused.requestFocus()).isTrue();
+        final int top = focused.getTop();
+        narrow();
+        assertThat(row(3).getTop()).isEqualTo(top);
+        assertThat(mView.getPositionForView(mView.findFocus())).isEqualTo(3);
+    }
+
+    @Test
+    public void aTemporaryEndClampPreservesTheUnclampedReadingPosition() {
+        mPhotos.mCount = 4;
+        mPhotos.notifyDataSetChanged();
+        widenAroundClippedPhoto();
+        assertThat(row(2).getTop()).isEqualTo(6);
+        assertThat(mView.canScrollVertically(1)).isFalse();
+        narrow();
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void increasingOnlyTheHeightCanClampAndRestoreTheSamePhoto() {
+        clampByHeight();
+        resize(119, 170);
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void revealingAClippedPhotoDuringAHeightChangeUsesTheNearestEdge() {
+        clampByHeight();
+        mView.scrollToPosition(1);
+        resize(119, 170);
+        bounds(1, 8, 6, 99, 99);
+    }
+
+    @Test
+    public void aBlockedPixelAtTheEndLeavesTheUnclampedPositionIntact() {
+        clampByHeight();
+        assertThat(mView.scrollByPixels(1)).isZero();
+        resize(119, 170);
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void blockedInputAtTheEndLeavesTheUnclampedPositionIntact() {
+        clampByHeight();
+        assertThat(host().scrollForInput(-1)).isZero();
+        resize(119, 170);
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void movingDuringAHeightClampReplacesTheEarlierPhoto() {
+        clampByHeight();
+        assertThat(host().scrollForInput(1)).isEqualTo(1);
+        resize(119, 170);
+        bounds(1, 8, -60, 99, 99);
+    }
+
+    @Test
+    public void focusingAPhotoDuringAHeightClampKeepsItsCurrentEdge() {
+        mView.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        clampByHeight();
+        final View focused = row(2);
+        focused.setFocusableInTouchMode(true);
+        assertThat(focused.requestFocus()).isTrue();
+        resize(119, 170);
+        assertThat(mView.findFocus()).isSameAs(focused);
+        bounds(2, 8, 38, 99, 99);
+    }
+
+    @Test
+    public void movementAfterMeasuringTheNewHeightEndsTheEarlierReflow() {
+        clampByHeight();
+        final int width = View.MeasureSpec.makeMeasureSpec(119, View.MeasureSpec.EXACTLY);
+        final int height = View.MeasureSpec.makeMeasureSpec(170, View.MeasureSpec.EXACTLY);
+        mView.measure(width, height);
+        assertThat(mView.scrollByPixels(-1)).isEqualTo(-1);
+        mView.layout(0, 0, 119, 170);
+        bounds(1, 8, -60, 99, 99);
+        resize(119, 160);
+        bounds(1, 8, -60, 99, 99);
+    }
+
+    @Test
+    public void shorteningTheViewportReleasesALaneChangeClamp() {
+        mPhotos.mCount = 4;
+        mPhotos.notifyDataSetChanged();
+        widenAroundClippedPhoto();
+        assertThat(row(2).getTop()).isEqualTo(6);
+        resize(120, 150);
+        assertThat(row(2).getTop()).isEqualTo(-7);
+        narrow();
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    private void clampByHeight() {
+        mPhotos.mCount = 4;
+        mPhotos.notifyDataSetChanged();
+        narrow();
+        mView.scrollToPositionWithOffset(2, -13);
+        resize(119, 170);
+        bounds(2, 8, -7, 99, 99);
+        resize(119, 250);
+        bounds(2, 8, 38, 99, 99);
+        assertThat(mView.canScrollVertically(1)).isFalse();
+    }
+
+    @Test
+    public void aPhotoFullyClippedInTheWiderLayoutReturnsAtItsOriginalEdge() {
+        narrow();
+        mView.scrollToPositionWithOffset(2, -60);
+        resize(119, 170);
+        bounds(2, 8, -54, 99, 99);
+        mView.setFixedLaneCount(2);
+        resize(120, 170);
+        assertThat(row(2)).isNull();
+        narrow();
+        bounds(2, 8, -54, 99, 99);
+    }
+
+    @Test
+    public void aZeroSizedViewportKeepsTheClippedPhotoForTheNextReflow() {
+        widenAroundClippedPhoto();
+        resize(0, 0);
+        assertThat(mView.getChildCount()).isZero();
+        narrow();
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    @Test
+    public void stoppingAnIdleGridDoesNotMoveTheOriginalReflowAnchor() {
+        widenAroundClippedPhoto();
+        mView.stopScroll();
+        narrow();
+        bounds(2, 8, -7, 99, 99);
+    }
+
+    private void widenAroundClippedPhoto() {
+        narrow();
+        mView.scrollToPositionWithOffset(2, -13);
+        resize(119, 170);
+        bounds(2, 8, -7, 99, 99);
+        mView.setFixedLaneCount(2);
+        resize(120, 170);
+    }
+
+    private void narrow() {
+        mView.setFixedLaneCount(1);
+        resize(119, 170);
     }
 
     @Test
@@ -290,6 +572,85 @@ public final class MasonryLayoutManagerTest {
         for (int i = 0; i < mView.getChildCount(); i++) {
             assertThat(mView.getChildAt(i).getTag()).isSameAs(replacement);
         }
+    }
+
+    @Test
+    public void aStationaryHeightChangeKeepsTheSameBindingsAndNeedsNoSecondLayout() {
+        widenAroundClippedPhoto();
+        final View photo = row(2);
+        mPhotos.mBinds.clear();
+        final MotionCounter motion = new MotionCounter();
+        mView.addOnScrollListener(motion);
+        resize(120, 168);
+        resize(120, 170);
+        assertThat(row(2)).isSameAs(photo);
+        assertThat(mPhotos.mBinds).isEmpty();
+        assertThat(motion.mEvents).isZero();
+        assertThat(mView.isLayoutRequested()).isFalse();
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(63L);
+    }
+
+    @Test
+    public void increasingOnlyTheHeightCanClampAndRestoreAnEmptyGap() {
+        final Rows rows = new Rows();
+        rows.mCount = 4;
+        createSpacedGrid(rows);
+        mView.setFixedLaneCount(2);
+        resize(44, 1);
+        assertThat(mView.scrollByPixels(21)).isEqualTo(21);
+        assertThat(mView.getChildCount()).isZero();
+        resize(44, 44);
+        assertThat(mView.getScrollOffsetPixels()).isZero();
+        resize(44, 1);
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(21L);
+        assertThat(mView.getChildCount()).isZero();
+    }
+
+    @Test
+    public void collapsingAnEmptyGapKeepsTheOriginalClippedPhoto() {
+        widenIntoGap();
+        collapseAndRestore();
+        bounds(1, 0, -20, 43, 43);
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(67L);
+    }
+
+    @Test
+    public void scrollingInAnEmptyGapReplacesTheAnchorBeforeCollapse() {
+        widenIntoGap();
+        assertThat(mView.scrollByPixels(1)).isEqualTo(1);
+        assertThat(mView.getChildCount()).isZero();
+        collapseAndRestore();
+        bounds(0, 0, -21, 43, 43);
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(21L);
+    }
+
+    private void createSpacedGrid(final Rows rows) {
+        mRoot.removeView(mView);
+        mView = new SpacedGrid(mRoot.getContext());
+        mRoot.addView(mView);
+        mView.setAdapter(rows);
+    }
+
+    private void widenIntoGap() {
+        createSpacedGrid(new Rows());
+        resize(43, 50);
+        mView.scrollToPositionWithOffset(1, -20);
+        resize(43, 50);
+        bounds(1, 0, -20, 43, 43);
+        mView.setFixedLaneCount(2);
+        resize(44, 1);
+        assertThat(mView.getChildCount()).isZero();
+        assertThat(mView.getScrollOffsetPixels()).isEqualTo(20L);
+    }
+
+    private void collapseAndRestore() {
+        resize(0, 1);
+        assertThat(mView.getScrollOffsetPixels()).isZero();
+        resize(44, 0);
+        assertThat(mView.getScrollOffsetPixels()).isZero();
+        mView.setFixedLaneCount(1);
+        resize(43, 0);
+        resize(43, 50);
     }
 
     @Test
@@ -457,6 +818,7 @@ public final class MasonryLayoutManagerTest {
 
     private void bounds(final int position, final int x, final int y, final int w, final int h) {
         final View row = row(position);
+        assertThat(row).as("photo %s", position).isNotNull();
         assertThat(row.getLeft()).isEqualTo(x);
         assertThat(row.getTop()).isEqualTo(y);
         assertThat(row.getWidth()).isEqualTo(w);
@@ -478,6 +840,36 @@ public final class MasonryLayoutManagerTest {
 
     private View row(final int position) {
         return host().sceneLayout().getViewForPosition(position);
+    }
+
+    private static final class MotionCounter implements OnScrollListener {
+        private int mEvents;
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            mEvents++;
+        }
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState state) {
+            mEvents++;
+        }
+    }
+
+    private static final class SpacedGrid extends MasonryGridView<Rows> {
+        SpacedGrid(final Context context) {
+            super(context);
+        }
+
+        @Override
+        protected AdapterViewInitializer<View> getAdapterViewInitializer(
+                final Context context, final AttributeSet attributes) {
+            final AdapterViewManager recycler = AdapterViewManager.withExactItemDimensions();
+            final MasonryLayoutManager manager =
+                    new MasonryLayoutManager(this, this, recycler, 1, 4);
+            return createAdapterViewInitializer(context, false, recycler, manager, true, null, 0);
+        }
     }
 
     private static final class CustomGrid extends MasonryGridView<Rows> {

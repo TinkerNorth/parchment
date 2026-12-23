@@ -10,6 +10,9 @@ import mobi.parchment.widget.adapterview.masonrygridview.MasonryItemAspectRatios
 public final class MasonryLayoutManager extends SpatialLayoutManager<MasonryIndex>
         implements MasonryItemAspectRatios {
     private int mLaneCount;
+    private int mReflowPosition = INVALID_POSITION;
+    private int mReflowStart;
+    private int mReflowGeneration;
 
     /**
      * Creates a masonry column layout manager.
@@ -53,6 +56,47 @@ public final class MasonryLayoutManager extends SpatialLayoutManager<MasonryInde
         if (mLaneCount == lanes) return;
         mLaneCount = checkedLanes(lanes);
         requestReflow();
+    }
+
+    @Override
+    void resizeViewport(final int height) {
+        final int viewport = height - getStartSizePadding() - getEndSizePadding();
+        if (viewport <= 0 || mCells.isEmpty()) {
+            beginGridReflow();
+            endGridReflow();
+            return;
+        }
+        if (mHost.getFocusedChild() != null) {
+            discardReflowAnchor();
+            return;
+        }
+        final View first = mCells.get(0);
+        rememberReflowAnchor(getPosition(first), getCellStart(first));
+    }
+
+    @Override
+    void rememberReflowAnchor(final int position, final int offset) {
+        if (hasReflowAnchor()) return;
+        mReflowPosition = position;
+        mReflowStart = offset;
+        mReflowGeneration = bindingGeneration();
+    }
+
+    private boolean hasReflowAnchor() {
+        return mReflowPosition != INVALID_POSITION && mReflowGeneration == bindingGeneration();
+    }
+
+    @Override
+    long scrollForAnchor(final int position, final int offset, final int count) {
+        if (hasReflowAnchor()) {
+            return super.scrollForAnchor(mReflowPosition, mReflowStart, count);
+        }
+        return super.scrollForAnchor(position, offset, count);
+    }
+
+    @Override
+    void discardReflowAnchor() {
+        mReflowPosition = INVALID_POSITION;
     }
 
     @Override

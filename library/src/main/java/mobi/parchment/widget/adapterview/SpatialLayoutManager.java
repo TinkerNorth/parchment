@@ -71,9 +71,15 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
             mContentWidth = width;
             invalidatePixelIndex();
             endGridReflow();
+        } else if (!isPassive() && (!mCells.isEmpty() || mGapPosition != INVALID_POSITION)) {
+            final int height = View.MeasureSpec.getSize(heightSpec);
+            final int previous = getScrollDirectionManager().getViewGroupLaidOutSize(parent);
+            if (height != previous) resizeViewport(height);
         }
         super.measure(parent, widthSpec, heightSpec);
     }
+
+    void resizeViewport(final int height) {}
 
     @Override
     public int measureBreadth(final ViewGroup parent, final int breadthSpec) {
@@ -155,9 +161,8 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
             return 0;
         }
         final int generation = bindingGeneration();
-        final int position = Math.max(0, Math.min(count - 1, anchor));
-        final SpatialIndex index = indexForPosition(position);
-        final long anchorY = index.top(position) + getStartSizePadding() - anchorOffset;
+        final long anchorY = scrollForAnchor(anchor, anchorOffset, count);
+        final SpatialIndex index = index();
         final long previous = boundedScroll(index, anchorY, viewport, count);
         mScrollY = boundedScroll(index, previous - displacement, viewport, count);
         final int applied = (int) (previous - mScrollY);
@@ -180,6 +185,12 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         checkBindingGeneration(generation);
         reconcile(index, visible, applied, viewportSize, generation);
         return applied;
+    }
+
+    long scrollForAnchor(final int anchor, final int offset, final int count) {
+        final int position = Math.max(0, Math.min(count - 1, anchor));
+        final SpatialIndex index = indexForPosition(position);
+        return index.top(position) + getStartSizePadding() - offset;
     }
 
     private float renderOffsetForAdmission(final int displacement, final int applied) {

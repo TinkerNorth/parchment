@@ -28,7 +28,13 @@ class MasonryResizeTest {
     fun onePixelResizeReturnsToTheSameClippedPrintInCompose() = returnToPrint(compose = true)
 
     @Test
+    fun onePixelResizeReturnsToTheSameClippedPrintInViews() = returnToPrint(compose = false)
+
+    @Test
     fun composeKeepsTheClippedPrintThroughLaneChangesAndZeroSize() = crossLanes(compose = true)
+
+    @Test
+    fun viewsKeepTheClippedPrintThroughLaneChangesAndZeroSize() = crossLanes(compose = false)
 
     private fun returnToPrint(compose: Boolean) =
         runBlocking {
