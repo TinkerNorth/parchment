@@ -202,8 +202,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                                 - mHost.getPaddingTop()
                                 - mHost.getPaddingBottom());
         if (mReflow || width != mWidth || height != mHeight) {
-            mOldStep = mGeometry == null ? 0 : mGeometry.step();
             beginGridReflow();
+            mOldStep = mGeometry == null ? 0 : mGeometry.step();
             mReflow = false;
             mWidth = width;
             mHeight = height;
@@ -352,6 +352,27 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    void discardReflowAnchor() {
+        mOldStep = 0;
+    }
+
+    @Override
+    protected int revealCellStart(final int position) {
+        return getStartSizePadding();
+    }
+
+    @Override
+    int drawnRevealDisplacement(final View drawn, final int start, final int end) {
+        final CarouselGeometry g = mGeometry;
+        if (drawn.getWidth() >= g.fullWidth()) return 0;
+        final int position = getPosition(drawn);
+        final long first = g.focalScroll(position - g.largeCount() + 1);
+        final long last = g.focalScroll(position);
+        final long delta = Math.max(first, Math.min(mScroll, last)) - mScroll;
+        return bounded(rtl() ? delta : -delta);
+    }
+
+    @Override
     protected long cellStartForEdge(final int position, final int edge) {
         final CarouselGeometry layout = geometry();
         final long scroll = layout.scrollForEdge(position, edge, rtl());
@@ -387,7 +408,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         final long relative = anchorOffset - (long) getStartSizePadding();
         final long offset =
                 mOldStep > 0 ? Math.round(relative * (double) g.step() / mOldStep) : relative;
-        long before = g.clamp((long) anchor * g.step() - offset);
+        long before = mCells.isEmpty() ? g.clamp((long) anchor * g.step() - offset) : mScroll;
         if (mOldStep > 0 && (g.end(anchor, before) <= g.start(anchor, before)))
             before = g.focalScroll(anchor);
         mOldStep = 0;

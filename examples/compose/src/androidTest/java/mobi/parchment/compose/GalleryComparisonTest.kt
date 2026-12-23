@@ -123,20 +123,49 @@ class GalleryComparisonTest {
     @Test
     fun carouselIndexActionRevealsTheLastPrintAndReturnsToTheFirst() {
         activity.scenario.onActivity(::capture)
+        runBlocking(Dispatchers.Main) { checkCarouselIndex(fivePrintCarousel()) }
+    }
+
+    @Test
+    fun carouselIndexActionOpensTheLastPreview() {
+        checkPreviewIndex(View.LAYOUT_DIRECTION_LTR)
+    }
+
+    @Test
+    fun carouselIndexActionOpensTheLastPreviewInRtl() {
+        checkPreviewIndex(View.LAYOUT_DIRECTION_RTL)
+    }
+
+    private fun checkPreviewIndex(direction: Int) {
+        activity.scenario.onActivity(::capture)
         runBlocking(Dispatchers.Main) {
+            content.layoutDirection = direction
+            val density = screen.resources.displayMetrics.density
+            val width = (180 * density).roundToInt()
+            val preview = (48 * density).roundToInt()
+            val fullCards = 4 * width
+            resize(fullCards + preview + 1)
             val carousel = fivePrintCarousel()
-            val first = carousel.prints()
-            carousel.scrollToPosition(4)
-            val last = awaitCollection(MaskedCarouselView::class.java, 5).prints(4L)
-            val print = last.getValue(4L)
-            assertEquals(print.bounds.width(), print.right - print.left)
-            assertEquals(first, switchToCompose(5))
-            val reveal = checkNotNull(carouselNode().config[SemanticsActions.ScrollToIndex].action)
-            assertTrue(reveal(4))
-            assertEquals(last, awaitPrints(5))
-            assertTrue(reveal(0))
-            assertEquals(first, awaitPrints(5))
+            assertEquals(direction, carousel.layoutDirection)
+            val print = carousel.prints().getValue(4L)
+            assertEquals(width, print.bounds.width())
+            assertEquals(preview, print.right - print.left)
+            checkCarouselIndex(carousel)
         }
+    }
+
+    private suspend fun checkCarouselIndex(carousel: AbstractAdapterView<*, *>) {
+        val first = carousel.prints()
+        carousel.scrollToPosition(4)
+        val last = awaitCollection(MaskedCarouselView::class.java, 5).prints(4L)
+        val print = last.getValue(4L)
+        assertEquals(print.bounds.width(), print.right - print.left)
+        assertEquals(first, switchToCompose(5))
+        val reveal = checkNotNull(carouselNode().config[SemanticsActions.ScrollToIndex].action)
+        assertTrue(reveal(4))
+        assertEquals(last, awaitPrints(5))
+        assertTrue(reveal(0))
+        assertEquals(first, awaitPrints(5))
     }
 
     private suspend fun fivePrintCarousel(): AbstractAdapterView<*, *> {

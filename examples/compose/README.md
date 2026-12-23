@@ -187,7 +187,12 @@ to the leading side so the last card can open fully.
 The carousel describes one row with a column per card. Compose's
 `ScrollToIndex` action takes a zero-based index in album order. Request 4
 in the five-print album to reveal Print 05 at full width. Request 0 to
-return to Print 01. Invalid indices, collapsed viewports and actions
+return to Print 01. In the Views gallery, use `scrollToPosition(4)`
+and `scrollToPosition(0)`. Widen the strip until it shows four full
+prints and one preview. Both requests should open the preview at
+the opposite end. Repeat in a right-to-left layout.
+
+Invalid indices, collapsed viewports and actions
 retained from a disposed host return `false` without moving the strip.
 
 Android accessibility services can scroll the collection forward and

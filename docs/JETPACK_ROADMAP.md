@@ -65,9 +65,11 @@ The [focus tests](../examples/compose/src/androidTest/java/mobi/parchment/widget
 include a host that tries to reposition an opened card. On the API 36
 TV emulator this had cropped **Print 02** just after it gained focus.
 
-When only a preview of **Print 05** was visible in the wide TV window,
-the Android carousel kept it cropped after
-`scrollToPosition(4)`. The Android reveal still needs a correction.
+With four full prints and one preview on screen, requesting **Print 05**
+opens it to full width in both Views and Compose. The [gallery tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt)
+compare the visible artwork on the way out and back in both reading
+directions. These checks cover the API 36 TV emulator. Remote and
+screen reader checks on a physical TV are still open.
 
 The [horizontal shelf comparison](../examples/compose/README.md#compare-the-same-prints)
 checks the first pixel of spare width in both reading directions. In

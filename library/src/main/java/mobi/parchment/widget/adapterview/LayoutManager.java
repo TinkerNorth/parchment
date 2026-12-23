@@ -6637,15 +6637,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (drawn != null && edge == null) {
             mPendingReveal = null;
             syncPendingLandingZone();
-            final int itemStart = getViewStart(drawn);
-            final int itemEnd = getViewEnd(drawn);
-            final View heading = getPinnedHeading();
-            final int visibleStart =
-                    heading == null || heading == drawn
-                            ? start
-                            : Math.max(start, Math.min(end - 1, getViewEnd(heading)));
-            if (itemEnd <= visibleStart || itemStart >= end) return visibleStart - itemStart;
-            return revealDisplacement(visibleStart, end, itemStart, itemEnd);
+            return drawnRevealDisplacement(drawn, start, end);
         }
         final int generation = bindingGeneration();
         final View focused = mViewGroup.getFocusedChild();
@@ -6731,6 +6723,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mOffset = nextOffset;
         mIsFirstLayout = false;
         return 0;
+    }
+
+    int drawnRevealDisplacement(final View drawn, final int start, final int end) {
+        final int itemStart = getViewStart(drawn);
+        final int itemEnd = getViewEnd(drawn);
+        final View heading = getPinnedHeading();
+        final int visibleStart =
+                heading == null || heading == drawn
+                        ? start
+                        : Math.max(start, Math.min(end - 1, getViewEnd(heading)));
+        if (itemEnd <= visibleStart || itemStart >= end) return visibleStart - itemStart;
+        return revealDisplacement(visibleStart, end, itemStart, itemEnd);
     }
 
     static int revealDisplacement(
