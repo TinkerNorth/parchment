@@ -661,6 +661,269 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aSelectionBeforeTheFirstLayoutCentersTheRequestedRow() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        list.setSelection(12);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    @Test
+    public void aSelectionBeforeTheReplacementDrawsOverridesTheOldViewport() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        list.setSelection(30);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(row(list, 30)).isNull();
+    }
+
+    @Test
+    public void aFreeListStillIgnoresAnUndrawnSelectionOnReplacement() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.setAdapter(new Rows());
+        list.setSelection(12);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getFirstVisiblePosition()).isZero();
+        assertThat(row(list, 12)).isNull();
+    }
+
+    @Test
+    public void aSelectionInsideAReplacementCallbackOwnsTheNextLayout() {
+        final AbstractAdapterView<BaseAdapter, ?> list = reattachedSelectingList();
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceAndSelect(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+        assertThat(row(list, 21)).isNull();
+    }
+
+    @Test
+    public void selectingTheSamePositionAfterAPrependUsesTheNewIdentity() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setSelection(12);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new Reselect(list);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(11L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    private static final class Reselect implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+
+        Reselect(final AbstractAdapterView<BaseAdapter, ?> host) {
+            mHost = host;
+        }
+
+        @Override
+        public void run() {
+            mHost.setSelection(mHost.getSelectedItemPosition());
+        }
+    }
+
+    @Test
+    public void aSecondPrependDuringSelectedIdLookupKeepsTheReplacementRow() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        replacement.mRefreshes = 1;
+        replacement.mOnRefreshId = new Prepend(replacement);
+        layout(list);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(list);
+        assertThat(replacement.getCount()).isEqualTo(52);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(14);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    @Test
+    public void aNewSelectionDuringTheFirstBindFollowsItsIdAcrossAPrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        list.setSelection(12);
+        mRows.mRefreshes = 1;
+        mRows.mBeforeRefresh = new SelectRow(list, 27);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(28);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(28);
+        assertThat(row(list, 12)).isNull();
+    }
+
+    @Test
+    public void aRevealDuringTheFirstBindLookupKeepsTheRemappedSelection() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        list.setSelection(12);
+        mRows.mRefreshes = 1;
+        mRows.mBeforeRefresh = new SelectRow(list, 27);
+        mRows.mOnRefreshId = new Reveal(list, 37);
+        layout(list);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(28);
+        assertThat(list.getSelectedItemId()).isEqualTo(27L);
+        assertThat(row(list, 37).getLeft()).isEqualTo(16);
+        assertThat(row(list, 27)).isNull();
+        assertThat(list.sceneLayout().hasPendingJump()).isFalse();
+    }
+
+    @Test
+    public void aReplacementDuringTheFirstBindLookupGetsItsOwnJump() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        list.setSelection(12);
+        mRows.mRefreshes = 1;
+        mRows.mBeforeRefresh = new SelectRow(list, 27);
+        mRows.mOnRefreshId = new ReplaceAndSelect(list, replacement);
+        layout(list);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+        assertThat(row(list, 28)).isNull();
+    }
+
+    @Test
+    public void aPrependInTheFirstBindKeepsTheReplacementSelectionCenteredById() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        replacement.mRefreshes = 1;
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(13);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(13);
+    }
+
+    @Test
+    public void clearingTheAdapterDuringTheFirstSelectionRefreshLeavesNoChildren() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        list.setAdapter(replacement);
+        mRoot.removeView(list);
+        mRoot.addView(list);
+        list.setSelection(12);
+        replacement.mRefreshes = 1;
+        replacement.mOnRefreshId = new ReplaceRows(list, null);
+        layout(list);
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
+    public void clearingTheAdapterWhileBindingTheLeadingNeighborLeavesNoChildren() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        final Rows replacement = new Rows();
+        list.setAdapter(replacement);
+        mRoot.removeView(list);
+        mRoot.addView(list);
+        list.setSelection(12);
+        replacement.mRefreshes = 1;
+        replacement.mRefreshPosition = 11;
+        replacement.mOnRefreshId = new ReplaceRows(list, null);
+        layout(list);
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
+    public void refreshingTheLeadingNeighborWithoutStableIdsKeepsTheSelectionVisible() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mStable = false;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        replacement.mRefreshes = 1;
+        replacement.mRefreshPosition = 11;
+        layout(list);
+        assertThat(replacement.mCount).isEqualTo(51);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    @Test
+    public void aSecondReplacementDuringTheFirstSelectionBindUsesItsOwnCenter() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows first = new Rows();
+        final Rows second = new Rows();
+        second.mFirstId = 1000;
+        list.setAdapter(first);
+        list.setSelection(20);
+        first.mOnRetryBind = new ReplaceAndSelect(list, second);
+        layout(list);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(second);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(list.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    private static final class ReplaceAndSelect implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+        private final Rows mReplacement;
+
+        ReplaceAndSelect(final AbstractAdapterView<BaseAdapter, ?> host, final Rows replacement) {
+            mHost = host;
+            mReplacement = replacement;
+        }
+
+        @Override
+        public void run() {
+            mHost.setAdapter(mReplacement);
+            mHost.setSelection(12);
+        }
+    }
+
+    @Test
     public void aSwapOnTheRetryKeepsTheNewerOffsetRequestOnASelectingList() {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
         layout(list);
@@ -1131,6 +1394,7 @@ public final class ImmediateRevealTest {
         private boolean mStable = true;
         private int mRefreshes;
         private int mRefreshPosition = AdapterView.INVALID_POSITION;
+        private Runnable mBeforeRefresh;
         private Runnable mOnRefreshId;
         private Runnable mOnRetryBind;
         private int mExtent = 100;
@@ -1170,6 +1434,9 @@ public final class ImmediateRevealTest {
                     && (mRefreshPosition == AdapterView.INVALID_POSITION
                             || mRefreshPosition == position)) {
                 mRefreshes--;
+                final Runnable callback = mBeforeRefresh;
+                mBeforeRefresh = null;
+                if (callback != null) callback.run();
                 mCount++;
                 mFirstId--;
                 mOnId = mOnRefreshId;

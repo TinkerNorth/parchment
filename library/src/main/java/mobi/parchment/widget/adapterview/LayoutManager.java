@@ -124,6 +124,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private SnapPositionInterface<Cell> mSeekLine;
     private boolean mAlignCircularItems;
     private int mAlignmentTarget = INVALID_POSITION;
+    private boolean mBindingSelection;
     private int mAlignmentSize = -1;
     private int mAlignmentStartPadding;
     private int mAlignmentBreadth;
@@ -455,6 +456,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mHasSelectedId = hasSelectedId;
         mSelectedId = hasSelectedId ? stableIdValueAt(selectedPosition) : 0L;
         if (mAdapterViewManager.isEmpty()) {
+            mAlignmentTarget = INVALID_POSITION;
             mStartCellPosition = 0;
             mOffset = 0;
             mIsFirstLayout = true;
@@ -2377,6 +2379,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 applyPendingJump(adapterViewHandler, true);
                 mCellHost = adapterViewHandler;
             }
+            mBindingSelection = !revealing && hasUndrawnSelection();
             mStartCellPosition = getStartCellPositionToDraw();
 
             if (mTailFollow != null
@@ -2509,6 +2512,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 finishFiniteSeek();
             }
 
+            if (selectionNeedsRetry()) return false;
             if (mBindingReveal != null && revealGeneration != bindingGeneration()) {
                 if (mCells.isEmpty()
                         && mUpdateAnchor == null
@@ -2554,11 +2558,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
             if (mAlignmentTarget != INVALID_POSITION && !mCells.isEmpty()) {
                 final int position = clampToAdapter(mAlignmentTarget);
-                mAlignmentTarget = INVALID_POSITION;
                 final Cell cell = drawnScene(getCellPosition(position));
                 if (cell != null)
                     applyOverScrollCorrection(
                             newSize, breadth, getSnapToPixelDistance(newSize, cell));
+                if (selectionNeedsRetry()) return false;
+                mAlignmentTarget = INVALID_POSITION;
             }
             correctOverScroll(newSize, breadth);
             holdTheSeekTarget(animation, displacement, newSize, breadth);
@@ -2583,6 +2588,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return true;
         } finally {
             mBindingReveal = null;
+            mBindingSelection = false;
             mAdapterViewManager.endLayoutPass();
             finishDetachedViews();
             if (mDeferredReveal != null && mDeferredReveal == reveal) resolveDeferredReveal();
@@ -2601,6 +2607,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mDeferredReveal = null;
         if (mPendingReveal == reveal) remapReveal(null);
         return true;
+    }
+
+    private boolean selectionNeedsRetry() {
+        return mDeferredSelection || (mBindingSelection && hasPendingJump() && mCells.isEmpty());
     }
 
     private void initializeFirstLayoutAnchor(final int size, final int newSize) {
@@ -6488,6 +6498,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 || selectionIdChanged(hadId, previousId)) return true;
         if (!resolved) return false;
         final int nextSelection = selected.getPosition();
+        if (hasUndrawnSelection()) {
+            mAlignmentTarget = nextSelection;
+            if (nextSelection != INVALID_POSITION)
+                mStartCellPosition = getCellPosition(nextSelection);
+        }
         if (nextSelection == INVALID_POSITION && getSelectedPosition() != INVALID_POSITION) {
             mHasSelectedId = false;
             mSelectedId = 0L;
@@ -6573,6 +6588,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         notifySceneHost();
         if (isPassive()) return;
         syncPendingLandingZone();
+        if (mBindingSelection && mAlignmentTarget != INVALID_POSITION) {
+            // A stable ID lookup may replace the adapter. Wait for observer delivery to finish.
+            if (hasPendingJump()) {
+                mAlignmentTarget = mPendingJumpPosition;
+                clearPendingJump();
+            }
+            mDeferredSelection = true;
+            releaseDrawnCells();
+            return;
+        }
         if (hasPendingJump()) {
             remapPendingJump(null);
             if (hasPendingJump()) {
@@ -7396,6 +7421,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return new LayoutManagerState<>(parcelable, mOffset, savedStartCell());
         }
         return savedItemState(parcelable, false);
+    }
+
+    private boolean hasUndrawnSelection() {
+        return mAlignmentTarget != INVALID_POSITION
+                && mAlignmentTarget == getSelectedPosition()
+                && mCells.isEmpty();
     }
 
     private int savedStartCell() {
