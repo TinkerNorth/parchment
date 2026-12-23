@@ -311,11 +311,24 @@ Expect \`OK (3 tests)\`. In a 96 px strip, switching from \`HERO\` to \`MULTI_BR
 3. Press Right four times. Follow the white outline to **Print 05**. Each focused print appears at full width.
 4. Press Left four times to return. In a right-to-left layout, reverse the arrows. Tab and Shift+Tab follow album order and can leave the strip at either end.
 
-On this 320 dp strip in the Android 15 emulator, only a slice of Print 04 remains visible. Wider windows can show several full prints at once. On an Android TV emulator running API 36, pressing Right moved focus to **Print 02** but left part of it cropped. Use a phone for this exercise at this revision.
+The screenshot shows a 320 dp strip on an API 35 phone emulator at normal text size. Only a slice of Print 04 remains visible. Wider windows can show several full prints at once.
 
 ![A white focus outline surrounds blue Print 05. A narrow slice of orange Print 04 remains on the left.](${carouselScreen})
 
 The [native carousel example](./README.md#a-native-carousel-frame) also supports scrolling by index. In a Compose test, use \`ScrollToIndex\` with 4 to reveal Print 05 or 0 for Print 01. Android accessibility services can scroll forward and backward by viewport. Check spoken feedback separately with a screen reader.
+
+## Check the gallery on Android TV
+
+Repeat the [keyboard exercise](/next/guides/compose/#try-the-carousel-with-a-keyboard) on an Android TV emulator running API 36 at double text size. Press Tab to enter the carousel, then press Right on the D-pad. Check that **Print 02** stays at full width after you release the key. Continue to **Print 05** and back. Reverse the arrows in a right-to-left layout.
+
+On a wide TV, **Print 02** may already be fully visible. The [gallery tests](./src/androidTest/java/mobi/parchment/compose/GalleryComparisonTest.kt) use a 320 dp strip for the D-pad check. They also compare **Views** and **Compose** in both reading directions.
+
+- **Masked carousel.** In a test, size the strip to show four full prints and one preview. Call \`scrollToPosition(4)\` in Views or use \`ScrollToIndex\` with 4 in Compose. The preview opens to show all of **Print 05**. Request index 0 to return to **Print 01**.
+- **Horizontal shelf.** Leave **5 prints** checked. When all five fit with room to spare, both renderers center the group with **Print 01** on the left.
+
+The [nested list tests](./src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt) hide and restore the status bar on phone emulators running API 28 and 35. On the API 36 TV emulator with no status bar, they remove and restore 37 px of top padding. One test keeps the same row selected and 17 px clipped from the first visible row. In the drag test, three 48 px moves scroll the list exactly 144 px.
+
+Check the remote and screen reader separately on a physical TV.
 
 ## Compare masonry after scrolling
 
@@ -337,6 +350,12 @@ Expect \`OK (3 tests)\`. Both renderers scroll 17 pixels, reverse and jump to **
 Run the [four Android accessibility service checks](./README.md#scroll-masonry-with-android-accessibility-actions) for Views and Compose in both reading directions. Scrolling forward reveals **Print 05** and scrolling back restores the starting position. At **Print 48**, the forward action is unavailable. Check spoken labels and focus order separately with a screen reader.
 
 The [masonry resize checks](./README.md#resize-a-masonry-window) start with **Print 33** cropped by 13 pixels at the top. Widening the grid by one pixel adds a second column. Views and Compose keep the same crop as the grid widens and narrows again.
+
+## Restore a mosaic after loading
+
+The [vertical mosaic example](./README.md#restoring-a-mosaic-anchor) uses an internal API. Start with a keyed snapshot and call \`submit(null)\` while tiles load. Submit an empty snapshot only when you know the result is empty.
+
+The [reattachment tests](./src/androidTest/java/mobi/parchment/widget/adapterview/gridpatternview/MosaicMutationTest.kt) start with 13 px clipped from the top of the third tile. Detach the host, submit the loading state, then submit the reordered tiles. When the host returns, the same tile is second with 13 px still clipped. Repeat with an empty snapshot in place of the loading state. The first tile in the new order starts at the top.
 
 ## Check the sparse mosaic workload
 

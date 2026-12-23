@@ -104,6 +104,37 @@ test("mosaic performance searches reach the Next workload from either track", ()
     }
 });
 
+test("Android TV searches reach the Next gallery checks from either track", () => {
+    const tv = "next/guides/compose/#check-the-gallery-on-android-tv";
+    for (const version of ["stable", "next"]) {
+        for (const query of [
+            "Android TV",
+            "carousel TV",
+            "TV carousel",
+            "GalleryComparisonTest",
+            "NestedVerticalListTest",
+        ]) {
+            assert.equal(first(query, version), tv, `${query} (${version})`);
+        }
+    }
+});
+
+test("mosaic restoration searches reach the Next loading steps from either track", () => {
+    const restore = "next/guides/compose/#restore-a-mosaic-after-loading";
+    for (const version of ["stable", "next"]) {
+        for (const query of [
+            "loading mosaic",
+            "empty mosaic",
+            "mosaic empty snapshot",
+            "reattachment",
+            "mosaic reattachment",
+            "MosaicMutationTest",
+        ]) {
+            assert.equal(first(query, version), restore, `${query} (${version})`);
+        }
+    }
+});
+
 test("Android carousel host searches reach the Next Compose guide from either track", () => {
     for (const version of ["stable", "next"]) {
         for (const query of ["ParchmentCarousel", "CarouselStyle", "CarouselHostTest"]) {
