@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview
 
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
@@ -91,10 +92,19 @@ internal class SpatialScroll(
 internal fun Modifier.spatialScroll(
     scroll: SpatialScroll,
     orientation: Orientation = Orientation.Vertical,
+    bringIntoViewSpec: BringIntoViewSpec? = null,
 ): Modifier {
     DisposableEffect(scroll) {
         onDispose { scroll.detach() }
     }
     val reverse = ScrollableDefaults.reverseDirection(LocalLayoutDirection.current, orientation, false)
-    return clipToBounds().then(scroll).scrollable(scroll.state, orientation, reverseDirection = reverse)
+    return clipToBounds()
+        .then(scroll)
+        .scrollable(
+            scroll.state,
+            orientation,
+            overscrollEffect = null,
+            reverseDirection = reverse,
+            bringIntoViewSpec = bringIntoViewSpec,
+        )
 }

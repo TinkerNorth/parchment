@@ -208,6 +208,10 @@ visible cards, the layout places one adjacent card outside the clip and
 removes that temporary placement when the search ends. The
 [keyboard tests](src/androidTest/java/mobi/parchment/widget/adapterview/CarouselFocusTest.kt)
 cover reversal, resize, free scrolling with focus and failed searches.
+On Android TV the screen can request a preferred position for focused
+items. The carousel uses its own card positions so a second scroll
+cannot crop the print just opened by the D-pad. Try moving right and
+back with the remote, then repeat in RTL with the directions reversed.
 
 ## Compare scrolled masonry
 
