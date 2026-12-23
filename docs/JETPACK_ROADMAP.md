@@ -140,11 +140,19 @@ The [interruption tests](../library/src/androidTest/java/mobi/parchment/widget/a
 check that a callback can clear a scene or change direction without
 leaving a partially attached row.
 
+### Keyboard entry and exit
+
+After scrolling a [bound shelf](USAGE.md#remember-an-independently-scrolling-shelf),
+Shift+Tab can move back through the cards and out to the preceding control.
+The [keyboard tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ShelfKeyboardFocusInstrumentedTest.java)
+also return to a secondary button on the remembered card when every
+card uses the same button IDs.
+
 ## Order of work
 
-Next, check that Shift+Tab can leave a shelf after scrolling and that
-keyboard focus stays visible at a clipped edge. Then add edits to the
-Kotlin starter. Verify the visible card
+Next, check which controls can receive keyboard focus at a clipped edge
+and how far to scroll to reveal a partly visible control. Then add edits
+to the Kotlin starter. Verify the visible card
 and its pixel offset after a data change, rotation and a trip away from
 the shelf. Show how to discard the saved position when removing a shelf.
 
