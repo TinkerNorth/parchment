@@ -1341,7 +1341,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             applyPendingJump(mCellHost, false);
         }
         if (mCells.isEmpty()) {
-            if (mCellHost == null || !mAStopIsOwedToAJump || isPassive()) return;
+            if (mCellHost == null || isPassive()) return;
+            if (!mAStopIsOwedToAJump) {
+                retainGridAnchor();
+                return;
+            }
             if (mUpdateAnchor == null) {
                 final int selected = getSelectedPosition();
                 final int position =
@@ -1361,12 +1365,22 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final View focused = mViewGroup.findFocus();
         final View focusedRow = mViewGroup.getFocusedChild();
         rememberGridTargets();
+        retainGridAnchor();
         cancelGridMotion();
         if (!regroupDrawnRows(null, true, false, true, INVALID_POSITION)) releaseDrawnCells();
         if (focused != null && focusedRow != null && focusedRow.getParent() == null) {
             focused.requestLayout();
         }
     }
+
+    private void retainGridAnchor() {
+        if (mFocusTarget != null) discardReflowAnchor();
+        else if (mUpdateAnchor != null) rememberReflowAnchor(mUpdateAnchor.getPosition(), mOffset);
+    }
+
+    void rememberReflowAnchor(final int position, final int offset) {}
+
+    void discardReflowAnchor() {}
 
     private void rememberGridTargets() {
         final UpdateTarget visibleFocus = visibleGridFocus();
@@ -2566,6 +2580,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 return;
             }
         }
+        if (mFrameDisplacement != 0) discardReflowAnchor();
         if (!mCells.isEmpty()) {
             final Cell first = mCells.get(0);
             mStartCellPosition = getFirstPositionInDrawnCell(first);
@@ -6560,7 +6575,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void holdViewport() {
-        cancelReveal();
+        clearReveal(this);
         clearPendingJump();
         if (mTailFollow != null) mTailFollow.consume();
         mHoldingReveal = true;
@@ -6585,10 +6600,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void cancelReveal() {
-        mRevealRequest++;
-        mPendingReveal = null;
-        mHoldingReveal = false;
-        syncPendingLandingZone();
+        discardReflowAnchor();
+        clearReveal(this);
+    }
+
+    static void clearReveal(final LayoutManager<?> layout) {
+        layout.mRevealRequest++;
+        layout.mPendingReveal = null;
+        layout.mHoldingReveal = false;
+        layout.syncPendingLandingZone();
     }
 
     private void remapReveal(final AdapterUpdate update) {
@@ -6605,6 +6625,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int start = getStartSizePadding();
         final int end = size - getEndSizePadding();
         if (start >= end) return 0;
+        discardReflowAnchor();
         final UpdateTarget target = mPendingReveal;
         final int position = target.getPosition();
         final View drawn = getViewForPosition(position);
@@ -6782,6 +6803,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         try {
             if (this instanceof SpatialLayout) {
                 if (!isPositionDrawn(position)) {
+                    discardReflowAnchor();
                     bringCellIntoLayout(position);
                     mUpdateAnchor = new UpdateTarget(position, stableIdAt(position));
                     mFocusTarget = null;
@@ -7285,6 +7307,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
+        discardReflowAnchor();
         clearPendingJump();
         clearShelfFocus();
         mRestoreShelfFocus = restoreFocus;
@@ -7374,6 +7397,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      */
     public void onRestoreInstanceState(final Parcelable parcelable) {
         if (isPassive() || !(parcelable instanceof LayoutManagerState)) return;
+        discardReflowAnchor();
         clearPendingJump();
         final LayoutManagerState<?> state = (LayoutManagerState<?>) parcelable;
         final boolean replacingDrawnRows = !mCells.isEmpty();

@@ -514,6 +514,13 @@ public float getItemAspectRatio(final int position) {
 
 Use `setFixedLaneCount(count)` to change the number of columns and `getLaneCount()` to read the configured count. When an item’s aspect ratio changes, notify the adapter of the change so the grid can place the affected items again. If a card includes a caption, the ratio describes the entire card.
 
+During a resize, a tall photo can appear beside the one you were reading.
+If you return to the original dimensions and column count, the grid restores
+the original photo and crop. Near the end of the album the grid may first
+move up to fill the available space. Scrolling or jumping sets a new reading
+position. A focused photo takes priority. For edits, the grid follows the
+[current visible items](ADAPTER_UPDATES.md).
+
 The first jump to a distant item can read the ratios of every intervening photo. Keep this callback inexpensive. The grid caches placement information for the portion it has reached and binds views for the destination viewport.
 
 ### Justified photo rows
