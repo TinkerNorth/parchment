@@ -26,6 +26,24 @@ gives the shelf a fixed height and lets the instructions scroll in short
 windows. The [starter build](starter/build.gradle.kts) uses the Compose
 wrapper and core library from this checkout.
 
+### Verify the reading position
+
+Run the [starter tests](starter/src/androidTest/java/mobi/parchment/starter/)
+on a disposable emulator from the repository root.
+
+```sh
+./gradlew -p examples/compose :starter:connectedDebugAndroidTest
+```
+
+The [recreation test](starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt)
+scrolls 24 pixels into **Print 18** and selects **Print 19**. It recreates
+the Activity and checks the labels, IDs and positions at pre-draw. The
+new shelf keeps that offset and the old one releases its adapter.
+The [label test](starter/src/androidTest/java/mobi/parchment/starter/PrintLabelTest.kt)
+measures all 40 prints in a short window with text doubled linearly.
+That reproduces the large text layout on older Android versions even on
+a recent emulator.
+
 ## Run the gallery
 
 The [gallery](src/androidTest/java/mobi/parchment/compose/GalleryActivity.kt) runs in the example’s development test APK. Its activity and resources stay in the `androidTest` source set. From the repository root, with one Android device or emulator connected, run the following commands.

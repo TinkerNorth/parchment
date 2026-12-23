@@ -46,6 +46,11 @@ class DeviceReportTest(unittest.TestCase):
             @Test fun `restores checked items`() {}
             """,
         )
+        self.setup_source(
+            "examples/compose/starter",
+            "StarterActivityTest.kt",
+            "@Test fun restoresSelection() {}",
+        )
         self.first = self.setup_report(0, "library", "One", [("firstTest", False)], wrapper="testsuite")
         self.second = self.setup_report(1, "library", "One", [("secondTest", False)], wrapper="testsuites")
         self.compose = self.setup_report(
@@ -55,6 +60,7 @@ class DeviceReportTest(unittest.TestCase):
             [("reattach", False), ("restores checked items", False)],
             wrapper="testsuite",
         )
+        self.starter = self.setup_report(0, "starter", "StarterActivityTest", [("restoresSelection", False)])
 
     def setup_source(self, project, filename, body, *, class_annotations=""):
         path = self.root / project / "src/androidTest/java" / filename
@@ -93,12 +99,12 @@ class DeviceReportTest(unittest.TestCase):
 
     def test_accepts_both_testsuite_and_testsuites_roots_and_kotlin_backticks(self):
         result = self.merge()
-        self.assertEqual("4", result.get("tests"))
+        self.assertEqual("5", result.get("tests"))
         self.assertEqual("0", result.get("skipped"))
         self.assertEqual("0", result.get("failures"))
         self.assertEqual("0", result.get("errors"))
         self.assertEqual(
-            ["firstTest", "secondTest", "reattach", "restores checked items"],
+            ["firstTest", "secondTest", "reattach", "restores checked items", "restoresSelection"],
             [case.get("name") for case in result.iter("testcase")],
         )
 
@@ -109,7 +115,7 @@ class DeviceReportTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = self.merge()
-        self.assertEqual("4", result.get("tests"))
+        self.assertEqual("5", result.get("tests"))
 
     def test_comments_and_string_literals_are_stripped_before_discovery(self):
         stripped_java = strip_comments_and_strings(
@@ -182,7 +188,7 @@ class DeviceReportTest(unittest.TestCase):
             filename="TEST-ignored-suite.xml",
         )
         result = self.merge()
-        self.assertEqual("8", result.get("tests"))
+        self.assertEqual("9", result.get("tests"))
         self.assertEqual("3", result.get("skipped"))
 
         # Omitting an @Ignore test from XML is fatal.
@@ -217,6 +223,39 @@ class DeviceReportTest(unittest.TestCase):
             with self.subTest(method=method), self.assertRaises(ValueError):
                 self.second.write_text(original.replace("secondTest", method), encoding="utf-8")
                 self.merge()
+
+    def test_starter_report_is_required_on_shard_zero(self):
+        self.starter.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-0/starter"):
+            self.merge()
+
+    def test_starter_report_on_shard_one_cannot_substitute_for_shard_zero(self):
+        self.starter.unlink()
+        self.setup_report(1, "starter", "StarterActivityTest", [("restoresSelection", False)])
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-0/starter"):
+            self.merge()
+
+    def test_extra_starter_report_on_shard_one_fails_verification(self):
+        self.setup_report(1, "starter", "StarterActivityTest", [("restoresSelection", False)])
+        with self.assertRaisesRegex(ValueError, "Unexpected XML"):
+            self.merge()
+
+    def test_duplicate_starter_case_fails_verification(self):
+        self.setup_report(
+            0, "starter", "StarterActivityTest", [("restoresSelection", False)], filename="TEST-other.xml"
+        )
+        with self.assertRaisesRegex(ValueError, "Duplicate result for demo.StarterActivityTest#restoresSelection"):
+            self.merge()
+
+    def test_skipped_starter_case_does_not_count_as_a_pass(self):
+        self.setup_report(0, "starter", "StarterActivityTest", [("restoresSelection", True)])
+        with self.assertRaisesRegex(ValueError, "starter active mismatch: missing .*restoresSelection"):
+            self.merge()
+
+    def test_stale_starter_case_does_not_cover_a_new_declaration(self):
+        self.setup_report(0, "starter", "StarterActivityTest", [("oldName", False)])
+        with self.assertRaisesRegex(ValueError, "starter active mismatch: missing .*restoresSelection.*extra .*oldName"):
+            self.merge()
 
     def test_inconsistent_skipped_failed_empty_or_malformed_reports_are_fatal(self):
         original = self.first.read_text(encoding="utf-8")
@@ -392,10 +431,13 @@ class DeviceReportTest(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[1]
         library_spec = discover_tests(repo_root / "library")
         compose_spec = discover_tests(repo_root / "examples/compose")
+        starter_spec = discover_tests(repo_root / "examples/compose/starter")
         self.assertGreaterEqual(len(library_spec.active), 607)
         self.assertGreaterEqual(len(compose_spec.active), 2)
+        self.assertGreaterEqual(len(starter_spec.active), 1)
         self.assertEqual(set(), library_spec.ignored)
         self.assertEqual(set(), compose_spec.ignored)
+        self.assertEqual(set(), starter_spec.ignored)
 
 
 if __name__ == "__main__":

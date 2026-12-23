@@ -84,6 +84,7 @@ class ChangeScopeTest(unittest.TestCase):
             "gradle/wrapper/gradle-wrapper.jar",
             "scripts/ci_scope.py",
             "scripts/android-gates.sh",
+            "scripts/android_reports.py",
             "scripts/check_starter_apk.py",
             "scripts/check_starter_launch.py",
             "scripts/check_version_consistency.py",
@@ -315,6 +316,7 @@ class ChangeScopeTest(unittest.TestCase):
                 "compose/starter/build.gradle.kts", "compose/starter/gradle.lockfile",
                 "compose/starter/src/main/AndroidManifest.xml",
                 "compose/starter/src/main/java/mobi/parchment/starter/StarterActivity.kt",
+                "compose/starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt",
             ),
             "compose": ("README.md", "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"),
             "coroutines": ("README.md", "src/main/java/mobi/parchment/coroutines/ScrollAwait.kt"),
@@ -342,6 +344,40 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("examples/compose/starter/build/reports/lint-results-*.html", paths)
         self.assertIn("examples/compose/starter/build/reports/ktlint/", paths)
         self.assertNotIn("examples/compose/starter/build/outputs/", workflow)
+
+    def test_shards_collect_only_their_own_connected_test_xml(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        step = workflow.split("\n      - name: Gather raw JUnit XML\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("SHARD: ${{ matrix.shard }}", step)
+        script = step.split("run: |\n", 1)[1]
+        projects = ("library", "examples/compose", "examples/compose/starter")
+        for shard, labels in (("0", ("library", "compose", "starter")), ("1", ("library",))):
+            with self.subTest(shard=shard), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                for project in projects:
+                    output = root / project / "build/outputs/androidTest-results/connected/debug"
+                    output.mkdir(parents=True)
+                    (output / "TEST-device.xml").write_text(Path(project).name, encoding="utf-8")
+                    (output / "unrelated.xml").touch()
+                    (output / "debug.apk").touch()
+                subprocess.run(
+                    ["bash", "-e", "-c", script], cwd=root, check=True,
+                    env={"RUNNER_TEMP": directory, "SHARD": shard},
+                )
+                reports = root / "reports"
+                files = [path for path in reports.rglob("*") if path.is_file()]
+                self.assertCountEqual([reports / label / "TEST-device.xml" for label in labels], files)
+                for path in files:
+                    self.assertEqual(path.parent.name, path.read_text(encoding="utf-8"))
+
+    def test_shard_zero_retains_the_starter_html_report_for_seven_days(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        steps = [step for step in workflow.split("\n      - name: ") if "name: starter-test-results\n" in step]
+        self.assertEqual(1, len(steps))
+        self.assertIn("if: ${{ always() && !cancelled() && matrix.shard == 0 }}", steps[0])
+        self.assertIn("uses: actions/upload-artifact@", steps[0])
+        self.assertIn("path: examples/compose/starter/build/reports/androidTests/\n", steps[0])
+        self.assertIn("retention-days: 7\n", steps[0])
 
     def test_host_artifact_keeps_all_html_and_only_kotlin_jvm_xml(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")

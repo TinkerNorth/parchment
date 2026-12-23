@@ -203,7 +203,7 @@ if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null
         val variants =
             mapOf(
                 ":" to listOf("Debug", "DebugAndroidTest"),
-                ":starter" to listOf("Debug"),
+                ":starter" to listOf("Debug", "DebugAndroidTest"),
                 ":parchment-compose" to listOf("Debug"),
                 ":parchment-coroutines" to listOf("Debug", "DebugUnitTest"),
                 ":paging-check" to listOf("DebugUnitTest"),

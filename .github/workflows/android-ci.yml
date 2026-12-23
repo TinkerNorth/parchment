@@ -230,17 +230,18 @@ jobs:
           SHARD: ${{ matrix.shard }}
         run: |
           shopt -s nullglob
-          mkdir -p "$RUNNER_TEMP/reports/library"
-          library_xml=(library/build/outputs/androidTest-results/connected/debug/TEST-*.xml)
-          if (( ${#library_xml[@]} > 0 )); then
-            cp "${library_xml[@]}" "$RUNNER_TEMP/reports/library/"
-          fi
-          if [[ "$SHARD" == 0 ]]; then
-            mkdir -p "$RUNNER_TEMP/reports/compose"
-            compose_xml=(examples/compose/build/outputs/androidTest-results/connected/debug/TEST-*.xml)
-            if (( ${#compose_xml[@]} > 0 )); then
-              cp "${compose_xml[@]}" "$RUNNER_TEMP/reports/compose/"
+          gather_xml() {
+            local project="$1" destination="$RUNNER_TEMP/reports/$2"
+            local files=("$project"/build/outputs/androidTest-results/connected/debug/TEST-*.xml)
+            mkdir -p "$destination"
+            if (( ${#files[@]} > 0 )); then
+              cp "${files[@]}" "$destination/"
             fi
+          }
+          gather_xml library library
+          if [[ "$SHARD" == 0 ]]; then
+            gather_xml examples/compose compose
+            gather_xml examples/compose/starter starter
           fi
 
       - name: Upload shard reports
@@ -275,6 +276,14 @@ jobs:
         with:
           name: compose-consumer-test-results
           path: examples/compose/build/reports/androidTests/
+          retention-days: 7
+
+      - name: Upload starter test results
+        if: ${{ always() && !cancelled() && matrix.shard == 0 }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: starter-test-results
+          path: examples/compose/starter/build/reports/androidTests/
           retention-days: 7
 
   instrumented:

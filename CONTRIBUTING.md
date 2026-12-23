@@ -98,6 +98,9 @@ The Kotlin plugin adds the standard library, and the wrapper brings in
 the local core library. After an intentional dependency change, run
 `./gradlew -p examples/compose :starter:dependencies --write-locks`
 and review `examples/compose/starter/gradle.lockfile`.
+The debug Android test runtime has its own locked configuration. The
+runner and JUnit extension belong only to `androidTest`. Verify the
+installed example with the [starter tests](examples/compose/README.md#verify-the-reading-position).
 
 The host gate reruns the three JVM test tasks and matches each result to a
 JUnit declaration under `src/test`. Keep each test class in its own file.
@@ -306,7 +309,7 @@ tools fail the run unless `--allow-missing` is explicit. Install Python 3.11
 or later with PyYAML, gitleaks, and OSV-Scanner. The versions used by CI
 are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml).
 
-After the Compose tests, API 35 shard 0 installs the starter on its emulator,
+After the Compose and starter device tests, API 35 shard 0 installs the starter on its emulator,
 resolves the launcher intent and checks that a cold start shows **Print 01**.
 To run just this check, add the SDK's `cmdline-tools/latest/bin` to `PATH`,
 start a clean, unlocked emulator and run
@@ -314,7 +317,9 @@ start a clean, unlocked emulator and run
 `python3 -B scripts/check_starter_launch.py`.
 Set `ANDROID_SERIAL` if more than one device is connected. The check verifies
 the APK before installing, refuses to replace an existing app and removes
-its fresh installation when the check finishes.
+its fresh installation when the check finishes. The starter's device tests
+have a separate HTML report in `starter-test-results` for seven days.
+Shard 0 must also supply their raw XML in the `starter` report directory.
 
 The hosted `instrumented-test-results-0` and `instrumented-test-results-1` artifacts
 include each API 35 shard’s HTML test report and `input-windows/timeline.log`, while
@@ -353,7 +358,7 @@ Build + style:
   runtime locks, the library, RecyclerView bridge, benchmark and sample builds, strict
   Javadoc archives, Maven publication staging and offline consumer rehearsal on PRs,
   and two deterministic API 35 emulator shards (`API 35 shard 0` and `API 35 shard 1`,
-  with the Compose consumer suite and starter launch on shard 0). The
+  with the Compose and starter suites and a fresh starter launch on shard 0). The
   `Instrumented tests (emulator)` aggregator verifies the shard JUnit XML
   reports with `scripts/android_reports.py`
   so any missing, unexpectedly skipped, duplicated, errored, or failed `@Test` fails
