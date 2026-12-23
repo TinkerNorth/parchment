@@ -723,10 +723,15 @@ On a native collection, `scrollByPixels(distance)` returns the signed distance c
 The **Pixel controls** sample nudges an actual print, reports how far the viewport moved, and places print 6 at a 24 px reading edge. A patterned RecyclerView supports the same offset query and item placement on its layout manager. Use AndroidX `RecyclerView.scrollBy(dx, dy)` and `stopScroll()` for motion, and read the consumed delta in `OnScrollListener.onScrolled`.
 
 
-With
-`parchment_snapToPosition` enabled, `setSelection` jumps to the cell holding
-the requested item at the next layout and selects it without animation. With
-snapping disabled, it selects the item if its view is already drawn. On a finite list the requested position is clamped to the
+With `parchment_snapToPosition` enabled, `setSelection` jumps to the cell
+holding the requested item at the next layout and selects it without
+animation. You can install an adapter with rows and call
+`setSelection(12)` before the list first draws. If a photo arrives at
+the front while the list binds the selected row, stable IDs let the list
+follow that row to position 13.
+
+With snapping disabled, `setSelection` selects the item if its view is
+already drawn. On a finite list the requested position is clamped to the
 adapter bounds. Circular scrolling wraps the position in either direction.
 A grid or pattern keeps the chosen item when its row or group snaps.
 `smoothScrollToPosition` animates there instead, through

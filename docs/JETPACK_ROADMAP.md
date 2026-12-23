@@ -283,6 +283,12 @@ through changes during ID lookup. The
 and [carousel](../library/src/test/java/mobi/parchment/widget/adapterview/MaskedCarouselTest.java)
 also cover an edit before the target appears.
 
+The [selection checks](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java)
+exercise a snapping list before its first draw and after adapter replacement.
+They follow the selected item through inserts, changes during binding and
+a callback that chooses a different item. When that callback chooses item 27
+and a refresh adds one row at the front, item 27 stays centered at position 28.
+
 The [nested list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
 hide and restore the status bar on a phone. They check the selected row,
 its clipped edge and finger travel during a drag. Android 9 can report a
