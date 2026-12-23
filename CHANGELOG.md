@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- An [immediate selection](docs/USAGE.md#pixel-movement-and-exact-offsets) follows its stable ID when more rows arrive during a refresh. A jump could previously center the adjacent row.
 - A [pending selection](docs/USAGE.md#scrolling-programmatically) now stops using the old row count if the adapter changes during a bounds check. Removing the adapter could crash, and a smaller replacement could receive an invalid position.
 - An [incremental adapter](docs/ADAPTER_UPDATES.md) can now replace or remove observers during a full refresh or invalidation. Previously it could deliver a callback twice or crash.
 - A [selection requested during an ID lookup](docs/USAGE.md#scrolling-programmatically) now takes priority over the earlier selection. The earlier jump could leave the new row offscreen.

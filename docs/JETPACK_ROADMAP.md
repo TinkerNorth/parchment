@@ -318,6 +318,15 @@ updates at invalidation.
 The list tests also replace or remove the adapter while a pending
 selection looks up its stable ID.
 
+A refresh followed by two more inserts moves item 27 to position 30.
+The tests check selection before layout and alignment afterward. They
+also shrink the list during a lookup and interrupt consecutive retries.
+If the selected ID disappears, a callback can shrink the list again
+while the adapter supplies a fallback ID. The tests check that a list
+with two remaining items reports position 1 and an empty list clears
+selection. Other cases choose a newer selection, request an offset or
+replace the adapter during the lookup.
+
 The same tests save a selection before a replacement adapter has drawn.
 They restore it with and without stable IDs, wait for data and repeat
 the save after a newer selection. They also check a focused neighbor,

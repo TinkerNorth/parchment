@@ -738,6 +738,11 @@ A scroll request during the lookup can reveal another row while the
 original selection stays in place. On a list with snapping disabled,
 asking to select an undrawn row leaves the visible selection alone.
 
+When a refresh and subsequent inserts move a pending selection,
+the list resolves its ID before applying the jump. If every lookup
+changes the data, the list can report a temporary position in bounds
+until a later layout resolves the ID.
+
 If Android saves the list before the row appears, the restored list waits
 for data. It uses the row’s stable ID when available and its position
 otherwise. A later `setSelection` call on a populated list takes priority.
