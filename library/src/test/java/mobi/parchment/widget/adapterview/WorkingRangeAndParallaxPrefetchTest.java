@@ -197,9 +197,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             throws Exception {
         final ExecutorService worker = Executors.newSingleThreadExecutor();
         try {
-            final CountDownLatch preparedLatch = new CountDownLatch(1);
             final TrackingStagedAdapter adapter =
-                    new TrackingStagedAdapter(80, VIEWPORT, ROW_EXTENT, true, preparedLatch);
+                    new TrackingStagedAdapter(80, VIEWPORT, ROW_EXTENT, true);
             final VerticalListView list = new VerticalListView(mActivity);
             list.setItemPrefetchEnabled(true);
             list.setItemViewCacheSize(6);
@@ -210,7 +209,8 @@ public final class WorkingRangeAndParallaxPrefetchTest {
                             .trailingScreens(0.4f)
                             .maxConcurrentPreparations(8)
                             .build());
-            list.sceneLayout().getAdapterViewManager().setStagedPrepareExecutorForTest(worker);
+            final FramePreparations pending = new FramePreparations();
+            list.sceneLayout().getAdapterViewManager().setStagedPrepareExecutorForTest(pending);
             list.setAdapter(adapter);
             mountAndLayout(list, VIEWPORT, VIEWPORT);
             adapter.resetCounters();
@@ -218,22 +218,12 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             final RecordingRangeListener listener = new RecordingRangeListener();
             final WorkingRangeSubscription sub = list.observeWorkingRange(listener);
 
-            // Launch a fast settling fling covering ~25+ rows.
-            final long downTime = 1_000L;
-            final MotionEvent down =
-                    MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, 100f, 250f, 0);
-            final MotionEvent up =
-                    MotionEvent.obtain(
-                            downTime, downTime + 20L, MotionEvent.ACTION_UP, 100f, 50f, 0);
-            try {
-                list.mInitializer.getChildTouchListener().onFling(down, up, 0f, -6000f);
-            } finally {
-                down.recycle();
-                up.recycle();
-            }
-            // Advance one frame of the settling fling.
+            assertThat(pending.mTasks).isEmpty();
+            flingVertical(list.mInitializer, -6000f);
             list.advanceSettlingFrame(16_666_667L);
             assertThat(host(list).currentScrollState()).isEqualTo(ScrollState.settling);
+            final VsyncFrameScheduler frames = host(list).vsyncSchedulerForTest();
+            final long frameTime = frames.lastFrameTimeNanos();
 
             final WorkingRangeSnapshot settlingSnapshot = listener.mLastSnapshot;
             assertThat(settlingSnapshot).isNotNull();
@@ -242,35 +232,38 @@ public final class WorkingRangeAndParallaxPrefetchTest {
             assertThat(settlingSnapshot.getLandingLast())
                     .isGreaterThanOrEqualTo(settlingSnapshot.getLandingFirst());
 
-            // Inspect planned candidates: landing-zone items must be present and prioritized
-            // cleanly.
             final ScrollTrajectoryPredictor predictor = host(list).trajectoryPredictor();
             assertThat(predictor.candidateCount()).isPositive();
-            boolean sawLandingCandidate = false;
-            boolean sawWorkerOnlyPreload = false;
+            final List<Integer> landing = new ArrayList<>();
+            final List<Integer> preload = new ArrayList<>();
             for (int index = 0; index < predictor.candidateCount(); index++) {
                 final int pos = predictor.candidatePosition(index);
                 final int tier = predictor.candidateTier(index);
                 if (tier == ScrollTrajectoryPredictor.TIER_LANDING
                         && pos >= settlingSnapshot.getLandingFirst()
                         && pos <= settlingSnapshot.getLandingLast()) {
-                    sawLandingCandidate = true;
+                    landing.add(pos);
                 }
                 if (tier == ScrollTrajectoryPredictor.TIER_PRELOAD
                         && predictor.isCandidateWorkerOnly(index)) {
-                    sawWorkerOnlyPreload = true;
+                    preload.add(pos);
                 }
             }
-            assertThat(sawLandingCandidate).isTrue();
-            assertThat(sawWorkerOnlyPreload).isTrue();
+            assertThat(landing).isNotEmpty();
+            assertThat(preload).isNotEmpty();
 
-            // Drain post-traversal prefetch work so landing & worker-only preload S0 tasks run off
-            // the main thread.
+            assertThat(frames.isScheduled()).isTrue();
+            frames.cancel();
             shadowOf(Looper.getMainLooper()).idle();
-            assertThat(preparedLatch.await(5, TimeUnit.SECONDS)).isTrue();
-            assertThat(adapter.mPreparedPositions).isNotEmpty();
+            assertThat(frames.lastFrameTimeNanos()).isEqualTo(frameTime);
+            assertThat(listener.mLastSnapshot).isEqualTo(settlingSnapshot);
+            assertThat(host(list).currentScrollState()).isEqualTo(ScrollState.settling);
+            assertThat(pending.mTasks).isNotEmpty();
+            assertThat(adapter.mPreparedPositions).isEmpty();
+            worker.submit(pending).get(5, TimeUnit.SECONDS);
+            assertThat(adapter.mPreparedPositions).containsAnyElementsOf(landing);
+            assertThat(adapter.mPreparedPositions).containsAnyElementsOf(preload);
 
-            // Stop scroll: landing zone must clear back to EMPTY_POSITION and direction to 0.
             list.stopScroll();
             assertThat(listener.mLastSnapshot.getLandingFirst())
                     .isEqualTo(WorkingRangeSnapshot.EMPTY_POSITION);
@@ -2188,12 +2181,25 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         }
     }
 
+    private static final class FramePreparations implements Executor, Runnable {
+        private final List<Runnable> mTasks = new ArrayList<>();
+
+        @Override
+        public void execute(final Runnable task) {
+            mTasks.add(task);
+        }
+
+        @Override
+        public void run() {
+            for (final Runnable task : mTasks) task.run();
+        }
+    }
+
     private static final class TrackingStagedAdapter extends BaseAdapter implements StagedAdapter {
         private final int mCount;
         private final int mWidth;
         private final int mHeight;
         private final boolean mAsyncPrepare;
-        private final CountDownLatch mPreparedLatch;
         final List<Integer> mBoundPositions = new ArrayList<>();
         final List<Integer> mPreparedPositions = Collections.synchronizedList(new ArrayList<>());
         int mCreateCalls;
@@ -2201,20 +2207,10 @@ public final class WorkingRangeAndParallaxPrefetchTest {
 
         TrackingStagedAdapter(
                 final int count, final int width, final int height, final boolean asyncPrepare) {
-            this(count, width, height, asyncPrepare, null);
-        }
-
-        TrackingStagedAdapter(
-                final int count,
-                final int width,
-                final int height,
-                final boolean asyncPrepare,
-                final CountDownLatch preparedLatch) {
             mCount = count;
             mWidth = width;
             mHeight = height;
             mAsyncPrepare = asyncPrepare;
-            mPreparedLatch = preparedLatch;
         }
 
         void resetCounters() {
@@ -2252,9 +2248,6 @@ public final class WorkingRangeAndParallaxPrefetchTest {
         @Override
         public Object prepareItem(final int position) {
             mPreparedPositions.add(position);
-            if (mPreparedLatch != null) {
-                mPreparedLatch.countDown();
-            }
             return "prepared-" + position;
         }
 
