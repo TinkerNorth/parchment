@@ -93,6 +93,53 @@ public class GridPatternLayoutManagerTest {
     }
 
     @Test
+    public void insertingBeforeTheSecondBoundTileRevealsItsNewSlotInTheGroup() {
+        final InsertingRows rows = new InsertingRows(30, false, 1);
+        final GridPatternView<BaseAdapter> grid = sparseGrid(rows);
+        grid.scrollToPosition(30);
+        layoutGrid(grid);
+
+        assertThat(rows.mAttachedAtInsert).isEqualTo(1);
+        assertThat(grid.getChildCount()).isZero();
+        assertThat(grid.sceneLayout().hasPendingReveal()).isTrue();
+        layoutGrid(grid);
+        assertMovedTile(grid, 31, 20);
+    }
+
+    @Test
+    public void aRefreshDuringTheFirstTileBindPlacesTheOriginalItemAtItsRequestedOffset() {
+        final InsertingRows rows = new InsertingRows(31, true, 1);
+        final GridPatternView<BaseAdapter> grid = sparseGrid(rows);
+        grid.scrollToPositionWithOffset(31, 39);
+        layoutGrid(grid);
+
+        assertThat(rows.mAttachedAtInsert).isZero();
+        assertThat(grid.getChildCount()).isZero();
+        assertThat(grid.sceneLayout().hasPendingReveal()).isTrue();
+        layoutGrid(grid);
+        assertMovedTile(grid, 32, 59);
+    }
+
+    @Test
+    public void repeatedInsertsDuringTileBindingWaitForTheNextLayout() {
+        final InsertingRows rows = new InsertingRows(30, false, 3);
+        final GridPatternView<BaseAdapter> grid = sparseGrid(rows);
+        grid.scrollToPosition(30);
+        for (int inserted = 1; inserted <= 3; inserted++) {
+            layoutGrid(grid);
+            assertThat(rows.mInserted).isEqualTo(inserted);
+            assertThat(grid.getChildCount()).isZero();
+            assertThat(grid.sceneLayout().hasPendingReveal()).isTrue();
+        }
+        layoutGrid(grid);
+        assertThat(grid.sceneLayout().hasPendingReveal()).isFalse();
+        final View tile = grid.sceneLayout().getViewForPosition(33);
+        assertThat(tile).isNotNull();
+        assertThat(tile.getTag()).isEqualTo(30);
+        assertThat(tile.getTop()).isEqualTo(20);
+    }
+
+    @Test
     public void removingTheAdapterDuringASparseRevealLeavesTheViewportEmpty() {
         final GridPatternView<BaseAdapter> grid = sparseGrid(new ClearingRows(true));
         grid.scrollToPosition(30);
@@ -195,6 +242,62 @@ public class GridPatternLayoutManagerTest {
         grid.forceLayout();
         grid.measure(spec, spec);
         grid.layout(0, 0, VIEW_GROUP_SIZE, VIEW_GROUP_SIZE);
+    }
+
+    private static void assertMovedTile(
+            final GridPatternView<BaseAdapter> grid, final int position, final int top) {
+        final View tile = grid.sceneLayout().getViewForPosition(position);
+        assertThat(tile).isNotNull();
+        assertThat(tile.getTag()).isEqualTo(position - 1);
+        assertThat(tile.getTop()).isEqualTo(top);
+        assertThat(grid.getSelectedItemPosition()).isEqualTo(LayoutManager.INVALID_POSITION);
+    }
+
+    private static final class InsertingRows extends IncrementalAdapter {
+        private final int mTarget;
+        private final boolean mRefresh;
+        private final int mInsertLimit;
+        private int mInserted;
+        private int mAttachedAtInsert = -1;
+
+        InsertingRows(final int target, final boolean refresh, final int insertLimit) {
+            mInsertLimit = insertLimit;
+            mTarget = target;
+            mRefresh = refresh;
+        }
+
+        @Override
+        public int getCount() {
+            return 50 + mInserted;
+        }
+
+        @Override
+        public Integer getItem(final int position) {
+            return position - mInserted;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return getItem(position);
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return mRefresh;
+        }
+
+        @Override
+        public View getView(final int position, final View convert, final ViewGroup parent) {
+            final View tile = convert == null ? new View(parent.getContext()) : convert;
+            tile.setTag(getItem(position));
+            if (position == mTarget + mInserted && mInserted < mInsertLimit) {
+                mAttachedAtInsert = parent.getChildCount();
+                mInserted++;
+                if (mRefresh) notifyDataSetChanged();
+                else notifyItemRangeInserted(0, 1);
+            }
+            return tile;
+        }
     }
 
     @Test

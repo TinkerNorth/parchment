@@ -156,6 +156,63 @@ public final class MaskedCarouselTest {
     }
 
     @Test
+    public void removingTheCarouselAdapterDuringRefreshedIdLookupStopsTheReveal() {
+        final RefreshAndRemove cards = new RefreshAndRemove();
+        mount(false, cards);
+        cards.mHost = mCarousel;
+        final LayoutManager<?> layout = host().sceneLayout();
+        cards.unregisterDataSetObserver(layout);
+        cards.registerDataSetObserver(layout);
+        mCarousel.scrollToPosition(30);
+        layout(320);
+        layout(320);
+        assertNull(mCarousel.getAdapter());
+        assertEquals(0, mCarousel.getChildCount());
+        assertFalse(layout.hasPendingReveal());
+    }
+
+    private static final class RefreshAndRemove extends Cards {
+        private MaskedCarouselView<Cards> mHost;
+        private boolean mRefreshing;
+
+        @Override
+        public View getView(final int pos, final View convert, final ViewGroup parent) {
+            final View row = super.getView(pos, convert, parent);
+            if (pos == 30 && mHost != null && !mRefreshing) {
+                mRefreshing = true;
+                mBase--;
+                mCount++;
+                notifyDataSetChanged();
+            }
+            return row;
+        }
+
+        @Override
+        public long getItemId(final int pos) {
+            if (mRefreshing && mHost != null) {
+                final MaskedCarouselView<Cards> host = mHost;
+                mHost = null;
+                host.setAdapter(null);
+            }
+            return super.getItemId(pos);
+        }
+    }
+
+    @Test
+    public void offscreenRevealFollowsTheCardWhenBindingItInsertsAnEarlierItem() {
+        for (final boolean rtl : new boolean[] {false, true}) {
+            final InsertingCards cards = new InsertingCards();
+            mount(rtl, cards);
+            final long id = cards.getItemId(30);
+            mCarousel.scrollToPosition(30);
+            layout(320);
+            assertEquals(id, cards.getItemId(mCarousel.getPositionForView(source(31))));
+            assertEquals(FULL_WIDTH, tile(31).getWidth());
+            assertEquals((rtl ? -31 : 31) * STEP, mCarousel.getScrollOffsetPixels());
+        }
+    }
+
+    @Test
     public void offscreenRevealOpensAtTheFirstFullSlotAcrossViewportChanges() {
         for (final boolean rtl : new boolean[] {false, true}) {
             mount(rtl);
@@ -959,6 +1016,22 @@ public final class MaskedCarouselTest {
                     convert == null ? new Stripe(parent.getContext(), this) : (Stripe) convert;
             row.mBinds++;
             row.mPosition = pos;
+            return row;
+        }
+    }
+
+    private static final class InsertingCards extends Cards {
+        private boolean mInserted;
+
+        @Override
+        public View getView(final int pos, final View convert, final ViewGroup parent) {
+            final View row = super.getView(pos, convert, parent);
+            if (pos == 30 && !mInserted) {
+                mInserted = true;
+                mBase--;
+                mCount++;
+                notifyItemRangeInserted(0, 1);
+            }
             return row;
         }
     }

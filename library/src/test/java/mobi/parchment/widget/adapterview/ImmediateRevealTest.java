@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -291,6 +292,206 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aRefreshDuringTheFirstDestinationBindKeepsTheRequestedItemAtItsOffset() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        final long id = mRows.getItemId(20);
+        mRows.mRefreshes = 1;
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(mRows.getItemId(21)).isEqualTo(id);
+        assertThat(row(list, 21).getTop()).isEqualTo(69);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void aRefreshDuringAnIndexedBindKeepsAnOffsetOutsideTheViewport() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        final Rows indexed = new IndexedRows();
+        list.setAdapter(indexed);
+        layout(list);
+        indexed.mRefreshes = 1;
+        list.scrollToPositionWithOffset(20, 401);
+        layout(list);
+        assertThat(list.getScrollOffsetPixels()).isEqualTo(1699);
+    }
+
+    @Test
+    public void aRefreshDuringAWrappedOffsetUsesTheNewCircularLength() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.surface_circular_list_view);
+        final Rows indexed = new IndexedRows();
+        list.setAdapter(indexed);
+        layout(list);
+        final long id = indexed.getItemId(48);
+        indexed.mRefreshes = 1;
+        list.scrollToPositionWithOffset(48, -401);
+        layout(list);
+        assertThat(indexed.getItemId(49)).isEqualTo(id);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(2);
+        assertThat(row(list, 2).getLeft()).isEqualTo(-1);
+    }
+
+    @Test
+    public void emptyingAndRefillingDuringBindingCancelsTheScroll() {
+        assertCanceledDuringBinding(new ReplaceContents(mRows));
+    }
+
+    @Test
+    public void removingAndReinsertingAfterARefreshDuringBindingCancelsTheScroll() {
+        assertCanceledDuringBinding(new RemoveAndReinsert(mRows));
+    }
+
+    private void assertCanceledDuringBinding(final Runnable edit) {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        mRows.mOnRetryBind = edit;
+        list.scrollToPositionWithOffset(49, 140);
+        layout(list);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(list);
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+        assertThat(row(list, 49)).isNull();
+        assertThat(list.getFirstVisiblePosition()).isZero();
+    }
+
+    private static final class ReplaceContents implements Runnable {
+        private final Rows mRows;
+
+        ReplaceContents(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            final int count = mRows.mCount;
+            mRows.mCount = 0;
+            mRows.notifyDataSetChanged();
+            mRows.mCount = count;
+            mRows.notifyDataSetChanged();
+        }
+    }
+
+    private static final class RemoveAndReinsert implements Runnable {
+        private final Rows mRows;
+
+        RemoveAndReinsert(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.notifyDataSetChanged();
+            mRows.mCount--;
+            mRows.notifyItemRangeRemoved(49, 1);
+            mRows.mCount++;
+            mRows.notifyItemRangeInserted(49, 1);
+        }
+    }
+
+    @Test
+    public void aRefreshOnTheSecondBindKeepsFocusOnTheOriginalControl() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPosition(22);
+        layout(list);
+        assertThat(row(list, 22).requestFocusFromTouch()).isTrue();
+        mRows.mRefreshPosition = 21;
+        mRows.mRefreshes = 1;
+        list.scrollToPositionWithOffset(20, -20);
+        layout(list);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(51);
+        assertThat(row(list, 21).getTop()).isEqualTo(10);
+        assertThat(row(list, 23)).isNotNull();
+        assertThat(list.getPositionForView(list.findFocus())).isEqualTo(23);
+    }
+
+    @Test
+    public void aSecondRefreshKeepsFocusAcrossThePostedLayout() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPosition(21);
+        layout(list);
+        assertThat(row(list, 21).requestFocusFromTouch()).isTrue();
+        mRows.mRefreshes = 2;
+        list.scrollToPositionWithOffset(20, -20);
+        layout(list);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(52);
+        assertThat(row(list, 22).getTop()).isEqualTo(10);
+        assertThat(row(list, 23)).isNotNull();
+        assertThat(list.getPositionForView(list.findFocus())).isEqualTo(23);
+    }
+
+    @Test
+    public void successivePrependsDuringSelectionLookupKeepTheDrawnItem() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(12);
+        layout(list);
+        final long selectedId = list.getSelectedItemId();
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows, 2);
+        mRows.notifyDataSetChanged();
+        layout(list);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(53);
+        assertThat(list.getSelectedItemId()).isEqualTo(selectedId);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(15);
+    }
+
+    @Test
+    public void aSwapDuringTheSecondBindRefreshKeepsTheCommittedWindow() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPositionWithOffset(7, -24);
+        layout(list);
+        assertThat(row(list, 7).getTop()).isEqualTo(6);
+        final Rows replacement = new Rows();
+        mRows.mRefreshPosition = 21;
+        final LayoutManager<?> layout = list.sceneLayout();
+        mRows.unregisterDataSetObserver(layout);
+        mRows.registerDataSetObserver(layout);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceRows(list, replacement);
+        list.scrollToPositionWithOffset(20, -20);
+        layout(list);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(row(list, 7).getTop()).isEqualTo(6);
+        assertThat(row(list, 20)).isNull();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void aRefreshDuringOffsetPlacementRestoresFocusToTheSurvivingItem() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPosition(21);
+        layout(list);
+        final long id = mRows.getItemId(21);
+        assertThat(row(list, 21).requestFocusFromTouch()).isTrue();
+        mRows.mRefreshes = 1;
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(row(list, 21).getTop()).isEqualTo(69);
+        assertThat(mRows.getItemId(22)).isEqualTo(id);
+        assertThat(list.getPositionForView(list.findFocus())).isEqualTo(22);
+    }
+
+    @Test
     public void aPrependDuringStableIdLookupFollowsTheOriginalItemAcrossBothEdits() {
         final AbstractAdapterView<BaseAdapter, ?> list =
                 list(R.layout.surface_vertical_padded_list_view);
@@ -336,6 +537,20 @@ public final class ImmediateRevealTest {
         }
     }
 
+    @Test
+    public void aPrependDuringTheFirstBindRefreshKeepsTheOriginalItemAtItsOffset() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        final long id = mRows.getItemId(20);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new Prepend(mRows);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(mRows.getItemId(22)).isEqualTo(id);
+        assertThat(row(list, 22).getTop()).isEqualTo(69);
+    }
+
     private static final class Prepend implements Runnable {
         private final Rows mRows;
 
@@ -356,6 +571,319 @@ public final class ImmediateRevealTest {
             mRows.mCount++;
             mRows.notifyItemRangeInserted(0, 1);
             if (mRemaining > 1) mRows.mOnId = new Prepend(mRows, mRemaining - 1);
+        }
+    }
+
+    @Test
+    public void removingTheAdapterWhileLookingUpARefreshedDestinationStopsTheReveal() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceRows(list, null);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getChildCount()).isZero();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void replacingRowsDuringRefreshedIdLookupKeepsTheCommittedWindow() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPositionWithOffset(7, -24);
+        layout(list);
+        assertThat(row(list, 7).getTop()).isEqualTo(6);
+        final Rows replacement = new Rows();
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceRows(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(row(list, 7).getTop()).isEqualTo(6);
+        assertThat(row(list, 20)).isNull();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void replacingRowsWithFocusDuringRefreshLeavesTheNewWindowAtTheStart() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        assertThat(row(list, 0).requestFocusFromTouch()).isTrue();
+        final LayoutManager<?> layout = list.sceneLayout();
+        mRows.unregisterDataSetObserver(layout);
+        mRows.registerDataSetObserver(layout);
+        final Rows replacement = new Rows();
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceRows(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(row(list, 0).getTop()).isEqualTo(30);
+        assertThat(row(list, 20)).isNull();
+        assertThat(layout.hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void replacingRowsOnTheRetryDiscardsBothProposedWindows() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        final Rows replacement = new Rows();
+        mRows.mRefreshes = 1;
+        mRows.mOnRetryBind = new ReplaceRows(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(row(list, 0).getTop()).isEqualTo(30);
+        assertThat(row(list, 21)).isNull();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void aNewRevealFromTheReplacementWinsDuringRefreshedIdLookup() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        final Rows replacement = new Rows();
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceAndReveal(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(row(list, 13).getTop()).isEqualTo(45);
+        assertThat(row(list, 20)).isNull();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void aSwapOnTheRetryKeepsTheNewerOffsetRequestOnASelectingList() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        mRows.mRefreshes = 1;
+        mRows.mOnRetryBind = new ReplaceAndReveal(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(12);
+        assertThat(row(list, 13).getLeft()).isEqualTo(31);
+        assertThat(row(list, 21)).isNull();
+        assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
+    }
+
+    @Test
+    public void aSwapDuringSelectedIdLookupOnAReattachedListKeepsTheNewOffsetRequest() {
+        final AbstractAdapterView<BaseAdapter, ?> list = reattachedSelectingList();
+        final Rows replacement = new Rows();
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceAndReveal(list, replacement);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        layout(list);
+        assertThat(list.getAdapter()).isSameAs(replacement);
+        assertThat(list.getSelectedItemPosition()).isZero();
+        assertThat(list.getFirstVisiblePosition()).isEqualTo(12);
+        assertThat(row(list, 13).getLeft()).isEqualTo(31);
+        assertThat(row(list, 21)).isNull();
+    }
+
+    @Test
+    public void clearingTheAdapterDuringSelectedIdLookupClearsSelection() {
+        final AbstractAdapterView<BaseAdapter, ?> list = reattachedSelectingList();
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new ReplaceRows(list, null);
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(list.getAdapter()).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        assertThat(list.getChildCount()).isZero();
+    }
+
+    @Test
+    public void anInsertDuringSelectionLookupKeepsTheRevealOnItsOwnId() {
+        assertRevealAfterSelectionLookup(false, 0);
+    }
+
+    @Test
+    public void anInsertDuringSelectionLookupKeepsTheRequestedOffset() {
+        assertRevealAfterSelectionLookup(true, 39);
+    }
+
+    private void assertRevealAfterSelectionLookup(final boolean offset, final int edge) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(12);
+        layout(list);
+        if (offset) list.scrollToPositionWithOffset(25, edge);
+        else list.scrollToPosition(25);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new Prepend(mRows);
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(52);
+        assertThat(row(list, 27).getTop()).isEqualTo(edge);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(14);
+        assertThat(list.getSelectedItemId()).isEqualTo(12L);
+        layout(list);
+        assertThat(row(list, 27).getTop()).isEqualTo(edge);
+        assertThat(list.getSelectedItemId()).isEqualTo(12L);
+    }
+
+    @Test
+    public void anInsertDuringRevealLookupPreservesTheFocusedItem() {
+        assertItemsAfterLookupEdits(20L, 1);
+    }
+
+    @Test
+    public void repeatedInsertsDuringFocusLookupPreserveTheFocusedItem() {
+        assertItemsAfterLookupEdits(21L, 2);
+    }
+
+    @Test
+    public void repeatedInsertsDuringSelectionLookupPreserveTheSelectedItem() {
+        assertItemsAfterLookupEdits(12L, 2);
+    }
+
+    private void assertItemsAfterLookupEdits(final long editedId, final int inserts) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        final Rows rows = new PrependingLookupRows(editedId, inserts);
+        list.setAdapter(rows);
+        layout(list);
+        list.setSelection(12);
+        layout(list);
+        list.scrollToPosition(21);
+        layout(list);
+        assertThat(row(list, 21).requestFocusFromTouch()).isTrue();
+        rows.mRefreshes = 1;
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        layout(list);
+        final int prepends = inserts + 1;
+        assertThat(rows.getCount()).isEqualTo(50 + prepends);
+        assertThat(row(list, 20 + prepends).getTop()).isEqualTo(39);
+        assertThat(list.getSelectedItemId()).isEqualTo(12L);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12 + prepends);
+        assertThat(list.getPositionForView(list.findFocus())).isEqualTo(21 + prepends);
+    }
+
+    private static final class PrependingLookupRows extends Rows implements StableIdLookup {
+        private final long mEditedId;
+        private int mRemaining;
+
+        PrependingLookupRows(final long editedId, final int inserts) {
+            mEditedId = editedId;
+            mRemaining = inserts;
+        }
+
+        @Override
+        public int positionForStableId(final long id) {
+            if (id == mEditedId && mRemaining > 0) {
+                mRemaining--;
+                new Prepend(this).run();
+            }
+            final int position = (int) id - getItem(0);
+            return position < 0 || position >= getCount() ? AdapterView.INVALID_POSITION : position;
+        }
+    }
+
+    @Test
+    public void aNewSelectionDuringSelectedIdLookupSupersedesThePreviousSelection() {
+        assertNewSelectionDuringLookup(25);
+    }
+
+    @Test
+    public void reselectingTheSamePositionAfterAPrependKeepsItsNewId() {
+        assertNewSelectionDuringLookup(12);
+    }
+
+    private void assertNewSelectionDuringLookup(final int position) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(12);
+        layout(list);
+        list.scrollToPositionWithOffset(20, 39);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new SelectRow(list, position);
+        layout(list);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(position);
+        assertThat(list.getSelectedItemId()).isEqualTo(position - 1L);
+        assertThat(list.getSelectedView()).isNotNull();
+        assertThat(list.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    private static final class SelectRow implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+        private final int mPosition;
+
+        SelectRow(final AbstractAdapterView<BaseAdapter, ?> host, final int position) {
+            mHost = host;
+            mPosition = position;
+        }
+
+        @Override
+        public void run() {
+            mHost.setSelection(mPosition);
+        }
+    }
+
+    @Test
+    public void aPrependDuringRefreshKeepsTheIdOfTheDrawnSelection() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.setSelection(12);
+        layout(list);
+        final long selectedId = list.getSelectedItemId();
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.mOnId = new Prepend(mRows);
+        mRows.notifyDataSetChanged();
+        layout(list);
+        assertThat(mRows.getCount()).isEqualTo(52);
+        assertThat(list.getSelectedItemId()).isEqualTo(selectedId);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(14);
+    }
+
+    @Test
+    public void aRefreshDuringARevealMovesTheSelectionAndDestinationByStableId() {
+        final AbstractAdapterView<BaseAdapter, ?> list = reattachedSelectingList();
+        final long selectedId = list.getSelectedItemId();
+        mRows.mRefreshes = 1;
+        list.scrollToPositionWithOffset(20, 39);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(list.getSelectedItemId()).isEqualTo(selectedId);
+        assertThat(row(list, 21).getLeft()).isEqualTo(55);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> reattachedSelectingList() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        mRoot.removeView(list);
+        mRoot.addView(list);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isZero();
+        return list;
+    }
+
+    private static final class ReplaceAndReveal implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+        private final Rows mReplacement;
+
+        ReplaceAndReveal(final AbstractAdapterView<BaseAdapter, ?> host, final Rows replacement) {
+            mHost = host;
+            mReplacement = replacement;
+        }
+
+        @Override
+        public void run() {
+            mHost.setAdapter(mReplacement);
+            mHost.scrollToPositionWithOffset(13, 15);
         }
     }
 
@@ -592,8 +1120,19 @@ public final class ImmediateRevealTest {
         public void onRowReleased() {}
     }
 
-    private static final class Rows extends IncrementalAdapter {
+    private static final class IndexedRows extends Rows implements FixedItemExtentProvider {
+        @Override
+        public int getFixedItemExtent(final ViewGroup viewport, final boolean vertical) {
+            return 100;
+        }
+    }
+
+    private static class Rows extends IncrementalAdapter {
         private boolean mStable = true;
+        private int mRefreshes;
+        private int mRefreshPosition = AdapterView.INVALID_POSITION;
+        private Runnable mOnRefreshId;
+        private Runnable mOnRetryBind;
         private int mExtent = 100;
         private Runnable mOnId;
         private Runnable mOnUnbind;
@@ -627,6 +1166,19 @@ public final class ImmediateRevealTest {
         @Override
         public View getView(final int position, final View convert, final ViewGroup parent) {
             mBinds++;
+            if (mRefreshes > 0
+                    && (mRefreshPosition == AdapterView.INVALID_POSITION
+                            || mRefreshPosition == position)) {
+                mRefreshes--;
+                mCount++;
+                mFirstId--;
+                mOnId = mOnRefreshId;
+                notifyDataSetChanged();
+            } else if (mOnRetryBind != null) {
+                final Runnable callback = mOnRetryBind;
+                mOnRetryBind = null;
+                callback.run();
+            }
             if (convert != null) return convert;
             final Button row = new Card(this, parent);
             row.setFocusableInTouchMode(true);
