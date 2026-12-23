@@ -22,6 +22,49 @@ python3 -m unittest discover -s checks/mosaic-trial -p '*_test.py'
 python3 checks/mosaic-trial/check_apk.py checks/mosaic-trial/build/outputs/apk/release/*.apk
 ```
 
+## Rebuild the optional clock sampler
+
+The [shell sampler](clock.c) is a separate executable for API 31+.
+It stays outside the APK and Gradle build. The Python checks above use
+a host C17 compiler (`cc`) with a test log sink and scripted clocks.
+Only the optional Android build needs the NDK.
+
+From a reviewed checkout on macOS with NDK 28.2.13676358 installed under
+`ANDROID_HOME`, run this from the repository root for ARM64. Keep the file
+with the private capture. A change to either digest requires review.
+
+```sh
+(
+  set -eu
+  work=$(mktemp -d)
+  cp checks/mosaic-trial/clock.c "$work/"
+  cd "$work"
+  echo 'd86b2ae70df73304bec33372870af065700e0bbd452992948761cf976d08c014  clock.c' | shasum -a 256 -c -
+  "$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android31-clang" \
+    -std=c17 -D_POSIX_C_SOURCE=200809L -O2 -fstack-protector-strong -D_FORTIFY_SOURCE=2 \
+    -fPIE -pie -Wl,-z,relro,-z,now,-z,max-page-size=16384 \
+    -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror clock.c -llog -o clock-review31-arm64
+  echo 'a072071cc58e346e063f3cec913b5723eda346ccd222a4c9e3b894c3284cd4b6  clock-review31-arm64' | shasum -a 256 -c -
+  printf '%s/clock-review31-arm64\n' "$work"
+)
+```
+
+For an x86_64 target use `x86_64-linux-android31-clang`, name the output
+`clock-review31-x86_64` and check the executable against
+`043e11b0d2c8a6bd07aaaba901f556d6d47cfdbfe45dc651260736d44a0f0b11`.
+Both targets use the same source and compiler flags. These digests cover
+the cross-builds. Validate each device and ABI before recording.
+
+Check the installed copy against the reviewed executable digest before
+and after capture. A matching digest alone cannot authenticate a recording.
+For a separate clock probe, invoke the helper as shell UID 2000. Pass
+one `begin-ID-nonce` or `end-ID-nonce` argument using the same ID and
+[nonce rules](#verify-a-fresh-activity-per-launch). Require exit
+status zero, empty stderr, a matching `ParchmentCheck` log entry and one
+LF-terminated line `label pid CLK_TCK m0 b0 r0 r1 b1 m1`. The last six
+fields are monotonic, boottime and realtime nanoseconds around the log
+write, in reverse order after it. A failed command can still log a marker.
+
 ## Check the window
 
 For a separate correctness run, add `--ez verifyPixels true` to the launch

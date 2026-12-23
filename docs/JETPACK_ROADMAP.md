@@ -179,9 +179,11 @@ direct focus changes from a child’s key listener.
 
 ## Order of work
 
-The next step is to verify the timing of launches in the private mosaic
-trial. Build the clock sampler separately, check each measurement against
-the app log and detect interrupted captures before reporting results.
+The [clock sampler](../checks/mosaic-trial/README.md#rebuild-the-optional-clock-sampler)
+builds separately from the private mosaic trial APK. The host checks use
+scripted clocks to catch failed readings and rejected log writes.
+Next, check each measurement against the app log and detect interrupted
+captures before reporting results.
 
 Each row is a sequence of focused pull requests. Address a demonstrated failure
 before expanding the affected API. Keep working paths available throughout.
