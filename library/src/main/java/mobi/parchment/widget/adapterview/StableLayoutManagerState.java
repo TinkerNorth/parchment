@@ -9,6 +9,8 @@ import android.os.Parcelable;
 /** Saved item anchors and optional stable identities for an adapter viewport. */
 public final class StableLayoutManagerState extends LayoutManagerState<Object> {
     private static final int POSITION_WITHOUT_ID = -2;
+    private static final int ALIGN_SELECTION = -2;
+    private static final int PENDING_ALIGNMENT = Integer.MAX_VALUE;
 
     private final UpdateTarget mAnchor;
     private final UpdateTarget mSelection;
@@ -28,6 +30,66 @@ public final class StableLayoutManagerState extends LayoutManagerState<Object> {
         mSelection = UpdateTarget.copy(selection);
         mFocus = UpdateTarget.copy(focus);
         mDescendantId = descendantId;
+    }
+
+    static StableLayoutManagerState beforeLayout(
+            final Parcelable superState,
+            final int offset,
+            final int start,
+            final UpdateTarget selection,
+            final UpdateTarget focus,
+            final int descendantId) {
+        final boolean stable = selection.getId() != null;
+        final boolean hasFocus = focus != null && focus.getPosition() >= 0;
+        final UpdateTarget anchor = stable ? selection : null;
+        final UpdateTarget saved = savedSelection(selection, hasFocus);
+        final UpdateTarget control = hasFocus ? savedFocus(focus, stable) : null;
+        final int descendant = hasFocus ? descendantId : ALIGN_SELECTION;
+        return new StableLayoutManagerState(
+                superState, offset, start, anchor, saved, control, descendant);
+    }
+
+    // Readers before 3.0 consume a long after every present position.
+    private static UpdateTarget savedSelection(
+            final UpdateTarget selection, final boolean focused) {
+        final Long id = selection.getId();
+        if (id != null) return focused ? new UpdateTarget(PENDING_ALIGNMENT, id) : selection;
+        final int position = selection.getPosition();
+        return new UpdateTarget(position, (long) position);
+    }
+
+    private static UpdateTarget savedFocus(final UpdateTarget focus, final boolean stable) {
+        if (stable) return focus;
+        return new UpdateTarget(PENDING_ALIGNMENT, (long) focus.getPosition());
+    }
+
+    boolean alignsSelection() {
+        if (mSelection == null || mSelection.getId() == null) return false;
+        if (mAnchor == null) return alignsPositionalSelection();
+        if (!mSelection.getId().equals(mAnchor.getId())) return false;
+        if (mFocus != null) return mSelection.getPosition() == PENDING_ALIGNMENT;
+        return mDescendantId == ALIGN_SELECTION
+                && mAnchor.getPosition() == mSelection.getPosition();
+    }
+
+    private boolean alignsPositionalSelection() {
+        if (mSelection.getId() != mSelection.getPosition()) return false;
+        if (mFocus == null) return mDescendantId == ALIGN_SELECTION;
+        final Long position = mFocus.getId();
+        return mFocus.getPosition() == PENDING_ALIGNMENT
+                && position != null
+                && position >= 0
+                && position < Integer.MAX_VALUE;
+    }
+
+    UpdateTarget pendingSelection() {
+        if (mAnchor != null) return anchor();
+        return new UpdateTarget(mSelection.getPosition(), null);
+    }
+
+    UpdateTarget pendingFocus() {
+        if (mFocus == null || mAnchor != null) return focus();
+        return new UpdateTarget(mFocus.getId().intValue(), null);
     }
 
     private StableLayoutManagerState(final Parcel parcel) {

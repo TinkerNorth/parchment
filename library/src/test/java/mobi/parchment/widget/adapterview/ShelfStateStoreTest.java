@@ -148,6 +148,138 @@ public final class ShelfStateStoreTest {
     }
 
     @Test
+    public void aFocusPositionWithoutAnIdDoesNotSignalAPendingSelection() {
+        final StableLayoutManagerState state =
+                new StableLayoutManagerState(
+                        View.BaseSavedState.EMPTY_STATE,
+                        0,
+                        0,
+                        null,
+                        new UpdateTarget(0, 0L),
+                        new UpdateTarget(Integer.MAX_VALUE, null),
+                        View.NO_ID);
+        final ShelfStateSnapshot snapshot = new ShelfStateSnapshot(1);
+        snapshot.put(0, 1L, state);
+        final Bundle bundle = roundTrip(snapshot.toBundle(null));
+        final StableLayoutManagerState restored = ShelfStateSnapshot.fromBundle(bundle).stateAt(0);
+        assertFalse(restored.alignsSelection());
+        assertState(state, restored);
+    }
+
+    @Test
+    @Config(sdk = {24, 33, 36})
+    public void aPositionalSelectionSavedDuringRefreshKeepsTheFocusedButtonWhenDataArrives() {
+        final Cards cards = new ButtonCards();
+        cards.mStable = false;
+        final ListView<Cards> shelf = snappingShelf();
+        mStore.bind(-1, shelf, cards);
+        size(shelf);
+        shelf.setSelection(12);
+        size(shelf);
+        assertTrue(buttonAt(shelf, 12).requestFocus());
+        assertSame(buttonAt(shelf, 12), mScreen.findFocus());
+        cards.notifyDataSetChanged();
+        shelf.setSelection(13);
+        final Bundle saved = roundTrip(mStore.saveState());
+        mScreen.removeView(shelf);
+
+        final ShelfStateStore restored = new ShelfStateStore();
+        restored.restoreState(saved);
+        final Cards waiting = new ButtonCards();
+        waiting.mStable = false;
+        waiting.mCount = 0;
+        final ListView<Cards> next = snappingShelf();
+        restored.bind(-1, next, waiting);
+        size(next);
+        assertEquals(0, next.getChildCount());
+        waiting.mStart = cards.mStart - 1;
+        waiting.mCount = cards.mCount + 1;
+        waiting.notifyDataSetChanged();
+        size(next);
+        assertEquals(13, next.getSelectedItemPosition());
+        final View selected = next.getSelectedView();
+        assertNotNull(selected);
+        assertEquals(60, selected.getLeft());
+        assertTrue(restored.ownsFocus(next));
+        assertSame(buttonAt(next, 12), mScreen.findFocus());
+    }
+
+    @Test
+    @Config(sdk = {24, 33, 36})
+    public void aSelectionSavedBeforeFirstLayoutSnapsWhenThePrependedCardsArrive() {
+        mCards.mStart = Long.MAX_VALUE - 11;
+        final ListView<Cards> shelf = snappingShelf();
+        mStore.bind(Long.MIN_VALUE, shelf, mCards);
+        shelf.setSelection(12);
+        assertEquals(0, shelf.getChildCount());
+        final Bundle saved = roundTrip(mStore.saveState());
+        mScreen.removeView(shelf);
+
+        final ShelfStateStore restored = new ShelfStateStore();
+        restored.restoreState(saved);
+        final Cards waiting = new Cards();
+        waiting.mCount = 0;
+        final ListView<Cards> next = snappingShelf();
+        restored.bind(Long.MIN_VALUE, next, waiting);
+        size(next);
+        assertEquals(0, next.getChildCount());
+        waiting.mStart = mCards.mStart - 1;
+        waiting.mCount = mCards.mCount + 1;
+        waiting.notifyDataSetChanged();
+        size(next);
+        assertEquals(13, next.getSelectedItemPosition());
+        assertEquals(Long.MIN_VALUE, next.getSelectedItemId());
+        final View selected = next.getSelectedView();
+        assertNotNull(selected);
+        assertEquals(Long.MIN_VALUE, selected.getTag());
+        assertEquals(60, selected.getLeft());
+    }
+
+    @Test
+    @Config(sdk = {24, 33, 36})
+    public void aSelectionSavedDuringRefreshKeepsTheFocusedButtonOnTheNeighborAfterAPrepend() {
+        final Cards cards = new ButtonCards();
+        cards.mStart = -14;
+        final ListView<Cards> shelf = snappingShelf();
+        mStore.bind(-1, shelf, cards);
+        size(shelf);
+        shelf.setSelection(12);
+        size(shelf);
+        assertTrue(buttonAt(shelf, 12).requestFocus());
+        assertSame(buttonAt(shelf, 12), mScreen.findFocus());
+        cards.notifyDataSetChanged();
+        shelf.setSelection(13);
+        final Bundle saved = roundTrip(mStore.saveState());
+        mScreen.removeView(shelf);
+
+        final ShelfStateStore restored = new ShelfStateStore();
+        restored.restoreState(saved);
+        final Cards inserted = new ButtonCards();
+        inserted.mStart = cards.mStart - 1;
+        inserted.mCount = cards.mCount + 1;
+        final ListView<Cards> next = snappingShelf();
+        restored.bind(-1, next, inserted);
+        size(next);
+        assertEquals(14, next.getSelectedItemPosition());
+        assertEquals(-1L, next.getSelectedItemId());
+        final View selected = next.getSelectedView();
+        assertNotNull(selected);
+        assertEquals(60, selected.getLeft());
+        assertTrue(restored.ownsFocus(next));
+        assertSame(buttonAt(next, 13), mScreen.findFocus());
+    }
+
+    private ListView<Cards> snappingShelf() {
+        final View inflated =
+                View.inflate(mScreen.getContext(), R.layout.reveal_selecting_horizontal, null);
+        @SuppressWarnings("unchecked") // Each snapping shelf is populated only with Cards.
+        final ListView<Cards> shelf = (ListView<Cards>) inflated;
+        shelf.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
+        attach(shelf);
+        return shelf;
+    }
+
+    @Test
     public void anEmptyRestoredShelfCanBeSavedAndRestoredAgainBeforeItsCardsArrive() {
         final ListView<Cards> holder = newShelf();
         attach(holder);
@@ -683,6 +815,7 @@ public final class ShelfStateStoreTest {
     }
 
     private static class Cards extends BaseAdapter {
+        private boolean mStable = true;
         private int mCount = 20;
         private long mStart = 90;
 
@@ -703,7 +836,7 @@ public final class ShelfStateStoreTest {
 
         @Override
         public boolean hasStableIds() {
-            return true;
+            return mStable;
         }
 
         @Override

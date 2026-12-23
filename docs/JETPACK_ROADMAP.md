@@ -289,6 +289,22 @@ They follow the selected item through inserts, changes during binding and
 a callback that chooses a different item. When that callback chooses item 27
 and a refresh adds one row at the front, item 27 stays centered at position 28.
 
+The same tests save a selection before a replacement adapter has drawn.
+They restore it with and without stable IDs, wait for data and repeat
+the save after a newer selection. They also check a focused neighbor,
+narrower rows, circular wrapping and a grid that starts at the end.
+[Saved shelf tests](../library/src/test/java/mobi/parchment/widget/adapterview/ShelfStateStoreTest.java)
+use signed IDs and restore a button on the neighboring card after a prepend.
+[Android tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ImmediateRevealInstrumentedTest.java)
+save the view hierarchy before layout, pass it through a parcel and restore
+it into an empty list. After a prepend, the stable item moves to position
+13 while the positional selection stays at 12.
+
+If the selected item is missing, a lookup for its replacement may change
+the data again. The list tests shrink five rows to two during that lookup
+and check that the second row is centered. They also bring the original
+item back during the lookup and check that its ID takes priority.
+
 The [nested list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
 hide and restore the status bar on a phone. They check the selected row,
 its clipped edge and finger travel during a drag. Android 9 can report a

@@ -8,6 +8,8 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
 import android.os.Looper;
+import android.os.Parcel;
+import android.os.Parcelable;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -20,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
@@ -514,7 +517,7 @@ public final class ImmediateRevealTest {
         layout(list);
         final long id = mRows.getItemId(19);
         list.scrollToPositionWithOffset(19, 39);
-        mRows.mOnId = new SchedulePrepend(mRows);
+        mRows.mOnId = new OnNextIdRead(mRows, new Prepend(mRows));
         mRows.notifyDataSetChanged();
         mRows.notifyDataSetChanged();
         mRows.notifyDataSetChanged();
@@ -524,16 +527,18 @@ public final class ImmediateRevealTest {
         assertThat(row(list, 20).getTop()).isEqualTo(69);
     }
 
-    private static final class SchedulePrepend implements Runnable {
+    private static final class OnNextIdRead implements Runnable {
         private final Rows mRows;
+        private final Runnable mCallback;
 
-        SchedulePrepend(final Rows rows) {
+        OnNextIdRead(final Rows rows, final Runnable callback) {
             mRows = rows;
+            mCallback = callback;
         }
 
         @Override
         public void run() {
-            mRows.mOnId = new Prepend(mRows);
+            mRows.mOnId = mCallback;
         }
     }
 
@@ -722,6 +727,265 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void anUndrawnSelectionSurvivesSavingAndRestoringAfterAPrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored =
+                list(R.layout.reveal_selecting_horizontal);
+        final Rows moved = new Rows();
+        moved.mFirstId = 999;
+        restored.setAdapter(moved);
+        restored.onRestoreInstanceState(saved);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(13);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    @Test
+    public void aRestoredSelectionKeepsTheFocusedNeighborThroughAPrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        list.setSelection(12);
+        layout(list);
+        assertThat(row(list, 12).requestFocusFromTouch()).isTrue();
+        mRows.notifyDataSetChanged();
+        list.setSelection(13);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored =
+                list(R.layout.reveal_selecting_horizontal);
+        restored.onRestoreInstanceState(saved);
+        mRows.mOnId = new OnNextIdRead(mRows, new Prepend(mRows));
+        layout(restored);
+        assertThat(mRows.getCount()).isEqualTo(51);
+        assertThat(restored.getSelectedItemId()).isEqualTo(13L);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(14);
+        assertThat(restored.getSelectedView().getLeft()).isEqualTo(96);
+        assertThat(restored.findFocus()).isSameAs(row(restored, 13));
+        layout(restored);
+        assertThat(restored.findFocus()).isSameAs(row(restored, 13));
+    }
+
+    @Test
+    public void savingBeforeLayoutKeepsABoundedEdgeForEarlierReaders() {
+        assertSavedSnapEdge(true, 100, 96);
+        assertSavedSnapEdge(true, 32, 130);
+        assertSavedSnapEdge(false, 100, 96);
+        assertSavedSnapEdge(false, 32, 130);
+    }
+
+    private void assertSavedSnapEdge(final boolean stable, final int width, final int edge) {
+        mRows.mStable = stable;
+        mRows.mExtent = width;
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mStable = stable;
+        replacement.mFirstId = 1000;
+        replacement.mExtent = width;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final StableLayoutManagerState state = (StableLayoutManagerState) saved;
+        assertThat(replacement.mBinds).isZero();
+        assertThat(state.getStartCellPosition()).isEqualTo(12);
+        assertThat(state.getOffset()).isEqualTo(edge);
+        assertThat(state.selection().getId()).isNotNull();
+        final AbstractAdapterView<BaseAdapter, ?> restored =
+                list(R.layout.reveal_selecting_horizontal);
+        restored.setAdapter(replacement);
+        restored.onRestoreInstanceState(saved);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedView().getLeft()).isEqualTo(edge);
+    }
+
+    @Test
+    public void theRestoredSnapUsesTheReplacementWidth() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mExtent = 32;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored =
+                list(R.layout.reveal_selecting_horizontal);
+        restored.setAdapter(replacement);
+        restored.onRestoreInstanceState(saved);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedView().getLeft()).isEqualTo(130);
+    }
+
+    @Test
+    public void aNewSelectionSupersedesTheUndrawnSelectionInRestoredState() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        restored.setSelection(25);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(25);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    @Test
+    public void aNewSelectionSurvivesAPrependBeforeTheFirstRestoredLayout() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        restored.setSelection(25);
+        mRows.mFirstId--;
+        mRows.mCount++;
+        mRows.notifyDataSetChanged();
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(26);
+        assertThat(restored.getSelectedItemId()).isEqualTo(25L);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    @Test
+    public void aNewSelectionSurvivesASaveBeforeTheFirstRestoredLayout() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        restored.setSelection(25);
+        final Parcelable newer = roundTrip(restored.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> latest = list(R.layout.settle_list_center);
+        latest.onRestoreInstanceState(newer);
+        layout(latest);
+        assertThat(latest.getSelectedItemPosition()).isEqualTo(25);
+        assertThat(latest.getSelectedView()).isNotNull();
+        assertThat(latest.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> restoredWithPendingSelection(final int position) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setSelection(position);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored = list(R.layout.settle_list_center);
+        restored.onRestoreInstanceState(saved);
+        return restored;
+    }
+
+    @Test
+    public void aReplacementSelectionDuringRestoreOwnsTheNextLayout() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(25);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        mRows.mOnId = new ReplaceAndSelect(restored, replacement);
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1012L);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    @Test
+    public void aSelectionMadeDuringRestoreSurvivesAnImmediatePrepend() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        mRows.mOnId = new SelectAndPrepend(restored, mRows, 25);
+        layout(restored);
+        assertThat(mRows.getCount()).isEqualTo(51);
+        assertThat(restored.getSelectedItemId()).isEqualTo(25L);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(26);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    private static final class SelectAndPrepend implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+        private final Rows mRows;
+        private final int mPosition;
+
+        SelectAndPrepend(
+                final AbstractAdapterView<BaseAdapter, ?> host,
+                final Rows rows,
+                final int position) {
+            mHost = host;
+            mRows = rows;
+            mPosition = position;
+        }
+
+        @Override
+        public void run() {
+            mHost.setSelection(mPosition);
+            new Prepend(mRows).run();
+        }
+    }
+
+    @Test
+    public void aPrependDuringFallbackLookupRestoresTheRequestedId() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        final Rows replacement = new PrependingLookupRows(12, 0);
+        replacement.mFirstId = 13;
+        replacement.mCount = 5;
+        replacement.mOnId = new Prepend(replacement);
+        restored.setAdapter(replacement);
+        layout(restored);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(restored);
+        assertThat(replacement.getCount()).isEqualTo(6);
+        assertThat(restored.getSelectedItemPosition()).isZero();
+        assertThat(restored.getSelectedItemId()).isEqualTo(12L);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    @Test
+    public void aMissingSavedIdUsesTheLastRowAfterTheFallbackLookupShrinksTheList() {
+        assertRestoredAfterShrink(new PrependingLookupRows(12, 0));
+    }
+
+    @Test
+    public void aSavedPositionUsesTheLastRowAfterTheNewStableAdapterShrinks() {
+        mRows.mStable = false;
+        assertRestoredAfterShrink(new Rows());
+    }
+
+    private void assertRestoredAfterShrink(final Rows replacement) {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        replacement.mFirstId = 1000;
+        replacement.mCount = 5;
+        replacement.mOnId = new ShrinkRows(replacement);
+        restored.setAdapter(replacement);
+        layout(restored);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(restored);
+        assertThat(replacement.getCount()).isEqualTo(2);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1001L);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    private static final class ShrinkRows implements Runnable {
+        private final Rows mRows;
+
+        ShrinkRows(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.mCount = 2;
+            mRows.notifyDataSetChanged();
+        }
+    }
+
+    @Test
+    public void clearingTheAdapterOnTheSecondRestoredIdReadLeavesNoSelection() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        mRows.mOnId = new OnNextIdRead(mRows, new ReplaceRows(restored, null));
+        layout(restored);
+        assertThat(restored.getAdapter()).isNull();
+        assertThat(restored.getChildCount()).isZero();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
     public void selectingTheSamePositionAfterAPrependUsesTheNewIdentity() {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
         list.setSelection(12);
@@ -748,6 +1012,98 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aStackFromEndGridStillStartsAtTheTailWhenSavedBeforeItsFirstDraw() {
+        final AbstractAdapterView<BaseAdapter, ?> grid = stackedGrid();
+        grid.setSelection(12);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 1000;
+        grid.setAdapter(replacement);
+        final Parcelable saved = roundTrip(grid.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored = stackedGrid();
+        restored.setAdapter(replacement);
+        restored.onRestoreInstanceState(saved);
+        layout(restored);
+        assertThat(restored.getFirstVisiblePosition()).isEqualTo(44);
+        assertThat(restored.getLastVisiblePosition()).isEqualTo(49);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedView()).isNull();
+    }
+
+    private GridView<BaseAdapter> stackedGrid() {
+        final View inflated =
+                LayoutInflater.from(mActivity).inflate(R.layout.settle_grid_center, mRoot, false);
+        @SuppressWarnings("unchecked") // The grid is populated with Rows in setUp.
+        final GridView<BaseAdapter> grid = (GridView<BaseAdapter>) inflated;
+        grid.setMinLaneSize(120);
+        grid.setStackFromEnd(true);
+        setUp(grid);
+        return grid;
+    }
+
+    @Test
+    public void anUndrawnSelectionWithoutStableIdsWaitsForTheRestoredRows() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
+        layout(list);
+        final Rows replacement = new Rows();
+        replacement.mStable = false;
+        list.setAdapter(replacement);
+        list.setSelection(12);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored =
+                list(R.layout.reveal_selecting_horizontal);
+        final Rows waiting = new Rows();
+        waiting.mStable = false;
+        waiting.mCount = 0;
+        restored.setAdapter(waiting);
+        restored.onRestoreInstanceState(saved);
+        layout(restored);
+        assertThat(restored.getChildCount()).isZero();
+        waiting.mCount = 50;
+        waiting.notifyDataSetChanged();
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    @Test
+    public void aWrappedSelectionRestoresAtTheConfiguredCircularReadingLine() {
+        assertRestoredLoop(R.layout.settle_list_centered_loop, 92);
+    }
+
+    @Test
+    public void aLegacyLoopKeepsItsWrappedSelectionAtThePaddedStart() {
+        assertRestoredLoop(R.layout.settle_list_legacy_loop_center, 12);
+    }
+
+    private void assertRestoredLoop(final int resource, final int top) {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(resource);
+        layout(list);
+        list.setAdapter(new Rows());
+        list.setSelection(-2);
+        final Parcelable saved = roundTrip(list.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored = list(resource);
+        restored.onRestoreInstanceState(saved);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(48);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(top);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(48);
+    }
+
+    private static Parcelable roundTrip(final Parcelable state) {
+        final Parcel parcel = Parcel.obtain();
+        try {
+            parcel.writeParcelable(state, 0);
+            parcel.setDataPosition(0);
+            return parcel.readParcelable(state.getClass().getClassLoader(), Parcelable.class);
+        } finally {
+            parcel.recycle();
+        }
+    }
+
+    @Test
     public void aSecondPrependDuringSelectedIdLookupKeepsTheReplacementRow() {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.reveal_selecting_horizontal);
         layout(list);
@@ -765,6 +1121,35 @@ public final class ImmediateRevealTest {
         assertThat(list.getSelectedItemPosition()).isEqualTo(14);
         assertThat(list.getSelectedView()).isNotNull();
         assertThat(list.getSelectedView().getLeft()).isEqualTo(96);
+    }
+
+    @Test
+    public void aSecondPrependDuringSelectedIdLookupKeepsTheRestoredRow() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        mRows.mRefreshes = 1;
+        mRows.mOnRefreshId = new Prepend(mRows);
+        layout(restored);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(restored);
+        assertThat(mRows.getCount()).isEqualTo(52);
+        assertThat(restored.getSelectedItemId()).isEqualTo(12L);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(14);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
+    }
+
+    @Test
+    public void aRestoredSelectionFollowsItsIdThroughThreePrepends() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(12);
+        mRows.mOnId = new Prepend(mRows, 3);
+        layout(restored);
+        shadowOf(Looper.getMainLooper()).idleFor(80, TimeUnit.MILLISECONDS);
+        layout(restored);
+        assertThat(mRows.getCount()).isEqualTo(53);
+        assertThat(restored.getSelectedItemId()).isEqualTo(12L);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(15);
+        assertThat(restored.getSelectedView()).isNotNull();
+        assertThat(restored.getSelectedView().getTop()).isEqualTo(100);
     }
 
     @Test
