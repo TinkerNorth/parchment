@@ -7,10 +7,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import android.app.Activity;
 import android.content.Context;
+import android.database.DataSetObserver;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
 import android.widget.ArrayAdapter;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
@@ -33,9 +35,10 @@ public class LayoutManagerExtensionTest {
                 new ArrayAdapter<>(
                         activity,
                         android.R.layout.simple_list_item_1,
-                        Arrays.asList(
-                                "first", "second", "third", "fourth", "fifth", "sixth", "seventh",
-                                "eighth", "ninth", "tenth")));
+                        new ArrayList<>(
+                                Arrays.asList(
+                                        "first", "second", "third", "fourth", "fifth", "sixth",
+                                        "seventh", "eighth", "ninth", "tenth"))));
         activity.setContentView(mList);
         final int size = View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY);
         mList.measure(size, size);
@@ -61,6 +64,123 @@ public class LayoutManagerExtensionTest {
         mList.dragBy(12);
         assertThat(first.getTop()).isEqualTo(-12);
         assertThat(first.getTag()).isEqualTo(first.getTop());
+    }
+
+    @Test
+    public void changedReevaluatesTheEmptyViewWhenTheLayoutCallsItsChangeHookDirectly() {
+        checkEmptyView(false);
+    }
+
+    @Test
+    public void invalidatedReevaluatesTheEmptyViewWhenTheLayoutCallsItsChangeHookDirectly() {
+        checkEmptyView(true);
+    }
+
+    private void checkEmptyView(final boolean invalidated) {
+        final View empty = new View(mList.getContext());
+        mList.setEmptyView(empty);
+        assertThat(empty.getVisibility()).isEqualTo(View.GONE);
+        final ArrayAdapter<String> adapter = mList.getAdapter();
+        adapter.setNotifyOnChange(false);
+        adapter.clear();
+        if (invalidated) adapter.notifyDataSetInvalidated();
+        else adapter.notifyDataSetChanged();
+        assertThat(mList.mManager.mNotifications).isEqualTo(1);
+        assertThat(empty.getVisibility()).isEqualTo(View.VISIBLE);
+        assertThat(mList.getVisibility()).isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void stoppingLayoutObservationLeavesTheAttachedViewListening() {
+        final OrderedLayout layout = mList.mManager;
+        final AdapterViewManager manager = layout.getAdapterViewManager();
+        final ArrayAdapter<String> adapter = mList.getAdapter();
+        final View empty = new View(mList.getContext());
+        mList.setEmptyView(empty);
+        manager.unregisterDataSetObserver(layout);
+        manager.unregisterDataSetObserver(layout);
+        adapter.clear();
+        assertThat(layout.mNotifications).isZero();
+        assertThat(empty.getVisibility()).isEqualTo(View.VISIBLE);
+
+        layout.listenForDataSetChanges();
+        manager.registerDataSetObserver(layout);
+        layout.listenForDataSetChanges();
+        adapter.add("again");
+        assertThat(layout.mNotifications).isEqualTo(1);
+        assertThat(empty.getVisibility()).isEqualTo(View.GONE);
+    }
+
+    @Test
+    public void aDirectLayoutObserverCanStopAndResumeAcrossAdapterReplacement() {
+        final AdapterViewManager manager = new AdapterViewManager();
+        final OrderedLayout layout = new OrderedLayout(mList, manager);
+        final ArrayAdapter<String> first = mList.getAdapter();
+        final ArrayAdapter<String> next =
+                new ArrayAdapter<>(mList.getContext(), android.R.layout.simple_list_item_1);
+        manager.setAdapter(first);
+        manager.registerDataSetObserver(layout);
+        layout.listenForDataSetChanges();
+        first.notifyDataSetChanged();
+        assertThat(layout.mNotifications).isEqualTo(1);
+        layout.destroy();
+        first.notifyDataSetInvalidated();
+        manager.setAdapter(next);
+        next.notifyDataSetChanged();
+        assertThat(layout.mNotifications).isEqualTo(1);
+        layout.listenForDataSetChanges();
+        first.notifyDataSetChanged();
+        assertThat(layout.mNotifications).isEqualTo(1);
+        next.notifyDataSetInvalidated();
+        assertThat(layout.mNotifications).isEqualTo(2);
+        manager.unregisterDataSetObserver(layout);
+        next.notifyDataSetChanged();
+        assertThat(layout.mNotifications).isEqualTo(2);
+    }
+
+    @Test
+    public void clientObserverLookupCanPauseTheLayout() {
+        final OrderedLayout layout = mList.mManager;
+        final AdapterViewManager manager = layout.getAdapterViewManager();
+        manager.unregisterDataSetObserver(layout.observerFor(layout));
+        mList.getAdapter().notifyDataSetChanged();
+        assertThat(layout.mNotifications).isZero();
+        manager.registerDataSetObserver(layout.observerFor(layout));
+        mList.getAdapter().notifyDataSetChanged();
+        assertThat(layout.mNotifications).isEqualTo(1);
+    }
+
+    @Test
+    public void clientObserverHelpersRemainIndependent() {
+        final CustomManager manager = new CustomManager();
+        final OrderedLayout layout = new OrderedLayout(mList, manager);
+        manager.setAdapter(mList.getAdapter());
+        manager.updateRegistration(layout.observer(), false);
+        mList.getAdapter().notifyDataSetChanged();
+        assertThat(layout.mNotifications).isZero();
+        manager.updateRegistration(layout.observer(), true);
+        mList.getAdapter().notifyDataSetChanged();
+        assertThat(layout.mNotifications).isEqualTo(1);
+        manager.setAdapter(null);
+    }
+
+    private static final class CustomManager extends AdapterViewManager {
+        void updateRegistration(final DataSetObserver observer, final boolean listen) {
+            if (listen) registerDataSetObserver(observer);
+            else unregisterDataSetObserver(observer);
+        }
+
+        @Override
+        public void registerDataSetObserver(final DataSetObserver observer) {
+            assertThat(observer).isInstanceOf(OrderedLayout.class);
+            super.registerDataSetObserver(observer);
+        }
+
+        @Override
+        public void unregisterDataSetObserver(final DataSetObserver observer) {
+            assertThat(observer).isInstanceOf(OrderedLayout.class);
+            super.unregisterDataSetObserver(observer);
+        }
     }
 
     private static final class OrderedList extends ListView<ArrayAdapter<String>> {
@@ -95,6 +215,27 @@ public class LayoutManagerExtensionTest {
 
     private static final class OrderedLayout extends ListLayoutManager {
         private int mLayouts;
+        private int mNotifications;
+
+        DataSetObserver observer() {
+            return this;
+        }
+
+        public DataSetObserver observerFor(final LayoutManager<?> target) {
+            return target;
+        }
+
+        @Override
+        public void onChanged() {
+            mNotifications++;
+            onDataSetChanged();
+        }
+
+        @Override
+        public void onInvalidated() {
+            mNotifications++;
+            onDataSetChanged();
+        }
 
         private OrderedLayout(final OrderedList list, final AdapterViewManager views) {
             super(

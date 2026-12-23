@@ -219,7 +219,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             new DetachedCleanupScheduleRunnable(this);
     private final Runnable mDetachedCleanupRunnable = new DetachedCleanupRunnable(this);
 
-    private final DataSetObserver mDataSetObserver = new AdapterDataSetObserver(this);
+    private final ItemUpdateObserver mDataSetObserver = new AdapterDataSetObserver(this);
 
     /**
      * Creates a collection view.
@@ -2187,7 +2187,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mRetainedInParentBoundCache = false;
             mCachedDataSetDirty = false;
         }
-        adapterViewManager.registerDataSetObserver(mDataSetObserver);
+        LayoutManager.ObserverAccess.get(layoutManager).setHost(mDataSetObserver);
         layoutManager.listenForDataSetChanges();
         if (mCheckedItems != null) mCheckedItems.updated(null);
         if (mShelfBinding != null) mShelfBinding.store().attaching(this);
@@ -2265,7 +2265,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        adapterViewManager.unregisterDataSetObserver(mDataSetObserver);
+        LayoutManager.ObserverAccess.get(layoutManager).setHost(null);
         final boolean preserveChildren =
                 mRetainedInParentBoundCache
                         && captureParentBoundCacheSnapshot(layoutManager, adapterViewManager);

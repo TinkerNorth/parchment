@@ -161,8 +161,8 @@ public final class MaskedCarouselTest {
         mount(false, cards);
         cards.mHost = mCarousel;
         final LayoutManager<?> layout = host().sceneLayout();
-        cards.unregisterDataSetObserver(layout);
-        cards.registerDataSetObserver(layout);
+        cards.unregisterDataSetObserver(LayoutManager.ObserverAccess.get(layout));
+        cards.registerDataSetObserver(LayoutManager.ObserverAccess.get(layout));
         mCarousel.scrollToPosition(30);
         layout(320);
         layout(320);

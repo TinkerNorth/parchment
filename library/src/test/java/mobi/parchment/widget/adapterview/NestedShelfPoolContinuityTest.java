@@ -1479,8 +1479,10 @@ public final class NestedShelfPoolContinuityTest {
         final HorizontalShelf shelfOne = (HorizontalShelf) outer.getChildAt(1);
         final ObserverTrackingCardAdapter adapterZero = adapters.get(0);
         final ObserverTrackingCardAdapter adapterOne = adapters.get(1);
-        assertThat(adapterZero.mActiveObservers).isEqualTo(2);
-        assertThat(adapterOne.mActiveObservers).isEqualTo(2);
+        assertThat(adapterZero.mActiveObservers)
+                .containsExactly(LayoutManager.ObserverAccess.get(host(shelfZero).sceneLayout()));
+        assertThat(adapterOne.mActiveObservers)
+                .containsExactly(LayoutManager.ObserverAccess.get(host(shelfOne).sceneLayout()));
 
         // Scroll both shelfZero and shelfOne offscreen into outer mBound.
         host(outer).scrollForInput(-(CARD_HEIGHT * 2 + 16));
@@ -1490,8 +1492,12 @@ public final class NestedShelfPoolContinuityTest {
         assertThat(shelfOne.getChildCount()).isGreaterThan(0);
         // LayoutManager observer must be unregistered while preserved; only the lightweight
         // CachedBoundDataSetObserver remains until invalidation.
-        assertThat(adapterZero.mActiveObservers).isEqualTo(1);
-        assertThat(adapterOne.mActiveObservers).isEqualTo(1);
+        assertThat(adapterZero.mActiveObservers)
+                .hasSize(1)
+                .doesNotContain(LayoutManager.ObserverAccess.get(host(shelfZero).sceneLayout()));
+        assertThat(adapterOne.mActiveObservers)
+                .hasSize(1)
+                .doesNotContain(LayoutManager.ObserverAccess.get(host(shelfOne).sceneLayout()));
 
         // 1) notifyDataSetChanged while preserved must not trigger layout requests while detached,
         // must unregister the cached observer, and must rebuild cleanly with fresh data on
@@ -1500,20 +1506,21 @@ public final class NestedShelfPoolContinuityTest {
         adapterZero.mIdOffset = 90_000L;
         adapterZero.notifyDataSetChanged();
         assertThat(shelfZero.mRequestLayoutCount).isZero();
-        assertThat(adapterZero.mActiveObservers).isZero();
+        assertThat(adapterZero.mActiveObservers).isEmpty();
 
         // 2) setAdapter(null) while preserved must tear down preserved children and leak zero
         // observers on the old adapter.
         shelfOne.setAdapter(null);
         assertThat(shelfOne.getChildCount()).isZero();
-        assertThat(adapterOne.mActiveObservers).isZero();
+        assertThat(adapterOne.mActiveObservers).isEmpty();
 
         // Scroll back: shelfZero rebuilds with updated tags and re-registers its observer cleanly.
         host(outer).scrollForInput(CARD_HEIGHT * 2 + 16);
         assertThat(outer.getChildAt(0)).isSameAs(shelfZero);
         assertThat(shelfZero.getChildCount()).isGreaterThan(0);
         assertThat(shelfZero.getChildAt(0).getTag()).isEqualTo(90_000L);
-        assertThat(adapterZero.mActiveObservers).isEqualTo(2);
+        assertThat(adapterZero.mActiveObservers)
+                .containsExactly(LayoutManager.ObserverAccess.get(host(shelfZero).sceneLayout()));
     }
 
     @Test
@@ -2403,7 +2410,7 @@ public final class NestedShelfPoolContinuityTest {
     private static final class ObserverTrackingCardAdapter extends BaseAdapter {
         private final int mCount;
         long mIdOffset;
-        int mActiveObservers;
+        final List<DataSetObserver> mActiveObservers = new ArrayList<>();
         int mBinds;
 
         ObserverTrackingCardAdapter(final int count, final long idOffset) {
@@ -2414,13 +2421,13 @@ public final class NestedShelfPoolContinuityTest {
         @Override
         public void registerDataSetObserver(final DataSetObserver observer) {
             super.registerDataSetObserver(observer);
-            mActiveObservers++;
+            mActiveObservers.add(observer);
         }
 
         @Override
         public void unregisterDataSetObserver(final DataSetObserver observer) {
             super.unregisterDataSetObserver(observer);
-            mActiveObservers--;
+            mActiveObservers.remove(observer);
         }
 
         @Override

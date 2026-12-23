@@ -3986,7 +3986,7 @@ public class AdapterViewManager {
      * @param dataSetObserver observer to register
      */
     public void registerDataSetObserver(final DataSetObserver dataSetObserver) {
-        mDataSetObserverManager.registerDataSetObserver(dataSetObserver);
+        observe(dataSetObserver, true);
     }
 
     /**
@@ -3995,6 +3995,29 @@ public class AdapterViewManager {
      * @param dataSetObserver observer to unregister
      */
     public void unregisterDataSetObserver(final DataSetObserver dataSetObserver) {
-        mDataSetObserverManager.unregisterDataSetObserver(dataSetObserver);
+        observe(dataSetObserver, false);
+    }
+
+    private void observe(final DataSetObserver observer, final boolean listen) {
+        if (observer instanceof LayoutManager) {
+            final LayoutManager<?> layout = (LayoutManager<?>) observer;
+            if (layout.mAdapterViewManager == this) {
+                LayoutManager.ObserverAccess.get(layout).setListening(listen);
+                return;
+            }
+        }
+        if (listen) mDataSetObserverManager.registerDataSetObserver(observer);
+        else mDataSetObserverManager.unregisterDataSetObserver(observer);
+    }
+
+    static final class ObserverAccess {
+        private ObserverAccess() {}
+
+        static void setRegistered(
+                final AdapterViewManager manager,
+                final LayoutObserver observer,
+                final boolean listen) {
+            manager.observe(observer, listen);
+        }
     }
 }
