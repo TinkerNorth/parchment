@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Android accessibility services can scroll the [Compose masonry example](examples/compose/README.md#scroll-masonry-with-android-accessibility-actions) forward and backward. The grid previously responded to touch but exposed no forward action on the first screen.
 - When you move between controls with Tab or Shift+Tab, an idle `ListView` scrolls just far enough to show the focused control. A configured focus alignment still controls placement.
 - Tab and Shift+Tab skip fully clipped cards and buttons in a `ListView`. A button with one visible pixel remains a keyboard stop.
 - Shift+Tab can leave a shelf bound to `ShelfStateStore` after you scroll across its cards. Returning with Tab still restores the remembered control.

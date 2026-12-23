@@ -28,6 +28,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -93,6 +95,52 @@ class AdaptiveMasonryTest {
     }
 
     @Test
+    fun accessibilityRangeUpdatesOnReplacementAndEmptyContent() {
+        activity.scenario.onActivity { screen ->
+            val frames = MasonryFrames(screen, MINIMUM, LayoutDirection.Rtl)
+            frames.attach(standard = false)
+            val config = frames.window
+            assertTrue(config[SemanticsProperties.IsTraversalGroup])
+            val viewport = mutableListOf<Float>()
+            assertTrue(checkNotNull(config[SemanticsActions.GetScrollViewportLength].action)(viewport))
+            assertEquals(listOf(HEIGHT.toFloat()), viewport)
+            val range = config[SemanticsProperties.VerticalScrollAxisRange]
+            assertEquals(0f, range.value(), 0f)
+            assertTrue(range.value() < range.maxValue())
+            frames.grid.jump(0, -17)
+            assertEquals(17f, range.value(), 0f)
+            frames.grid.submit(MasonryAlbum(order.take(1), frames.start), 1)
+            assertEquals(0f, range.value(), 0f)
+            assertEquals(0f, range.maxValue(), 0f)
+            frames.grid.submit(MasonryAlbum(emptyList(), frames.start), 0)
+            assertEquals(0f, range.maxValue(), 0f)
+            frames.grid.submit(MasonryAlbum(order, frames.start), 0)
+            assertTrue(range.value() < range.maxValue())
+        }
+    }
+
+    @Test
+    fun accessibilityDoesNotPackTheAlbumOrLoseTheLastPixelBeyondFloatPrecision() {
+        activity.scenario.onActivity { screen ->
+            val frames = MasonryFrames(screen, MINIMUM, LayoutDirection.Ltr, fixedRatio = MINIMUM / 131072f)
+            frames.attach(standard = false)
+            val range = frames.window[SemanticsProperties.VerticalScrollAxisRange]
+            assertTrue(range.maxValue() > range.value())
+            assertEquals(setOf(0), frames.photos.requested)
+            frames.grid.jump(order.lastIndex, -131072)
+            val end = frames.grid.scroll.offset
+            assertTrue(end > (1L shl 24))
+            assertEquals(end.toFloat(), range.value(), 0f)
+            assertEquals(range.value(), range.maxValue(), 0f)
+            frames.grid.scroll.jump(end - 1)
+            assertEquals(end - 1, frames.grid.scroll.offset)
+            assertTrue(range.value() < range.maxValue())
+            frames.grid.scroll.jump(end)
+            assertEquals(range.value(), range.maxValue(), 0f)
+        }
+    }
+
+    @Test
     fun focusDescendsTheShortLaneInBothGrids() {
         activity.scenario.onActivity { screen ->
             for (standard in listOf(true, false)) {
@@ -150,10 +198,11 @@ private class MasonryFrames(
     private val screen: ShelfConsumerActivity,
     private val width: Int,
     private val direction: LayoutDirection,
+    fixedRatio: Float? = null,
 ) {
     private val host = ComposeView(screen)
     val start = FocusRequester()
-    private val photos = MasonryAlbum(order, start)
+    val photos = MasonryAlbum(order, start, fixedRatio)
     private val reference = LazyStaggeredGridState()
     val grid = AdaptiveMasonry(MINIMUM, GAP, photos)
     lateinit var manager: FocusManager
@@ -163,6 +212,13 @@ private class MasonryFrames(
         var focused: Long? = null
     }
 
+    val window: SemanticsConfiguration
+        get() {
+            val owner = (host.getChildAt(0) as RootForTest).semanticsOwner
+            return owner.rootSemanticsNode.children
+                .single()
+                .config
+        }
     val focused: Long? get() = snapshot().focused
     val bounds: Map<Long, Rect> get() = snapshot().bounds
 
@@ -242,9 +298,11 @@ private class MasonryFrames(
 private class MasonryAlbum(
     private val keys: List<Long>,
     private val start: FocusRequester,
+    private val fixedRatio: Float? = null,
 ) : MasonryItems {
     private val positions = keys.withIndex().associate { it.value to it.index }
     val measured = mutableListOf<Long>()
+    val requested = mutableSetOf<Int>()
 
     override val itemCount = keys.size
 
@@ -252,12 +310,14 @@ private class MasonryAlbum(
 
     override fun positionForStableId(id: Long): Int = positions[id] ?: -1
 
-    override fun getItemAspectRatio(position: Int): Float =
-        when ((keys[position] - BASE).toInt() % 6) {
+    override fun getItemAspectRatio(position: Int): Float {
+        requested += position
+        return fixedRatio ?: when ((keys[position] - BASE).toInt() % 6) {
             0, 4 -> 0.5f
             1, 3 -> 2f
             else -> 1f
         }
+    }
 
     @Composable
     override fun Item(

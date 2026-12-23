@@ -46,6 +46,7 @@ internal class MasonrySession(
     private lateinit var native: AdaptiveMasonry
     private val views get() = host.allViews.filterIsInstance<MasonryGridView<*>>()
     val offset: Long get() = if (compose) native.scroll.offset else views.single().scrollOffsetPixels
+    val isScrolling: Boolean get() = compose && native.scroll.state.isScrollInProgress
 
     fun onReady(grid: AdaptiveMasonry) {
         native = grid
