@@ -471,6 +471,8 @@ In a source build, try moving right across the shelf until it scrolls. Press Shi
 
 In a `ListView`, Tab and Shift+Tab skip a button if its card or the list clips it completely. Even one visible pixel keeps it in the tab order. If the remembered button scrolls out of view, Tab can return to a visible control on the same card. An explicit `android:nextFocusForward` destination still takes precedence.
 
+When you press Tab or Shift+Tab inside an idle list, it scrolls just enough to show the next control. For example, if you can see only 1 pixel of a 24-pixel button, the list moves 23 pixels if it has room. If the card itself clips the button, scrolling stops once the part inside the card is visible. Returning from outside the list to a remembered button preserves your place. So does a child that takes focus directly while handling Tab. A configured `setFocusAlignment` or a newer scroll request takes precedence.
+
 Save the store with the outer screen. Restore it when building the screen's adapter.
 
 ```java
