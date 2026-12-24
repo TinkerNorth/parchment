@@ -352,6 +352,12 @@ the data again. The list tests shrink five rows to two during that lookup
 and check that the second row is centered. They also bring the original
 item back during the lookup and check that its ID takes priority.
 
+For a saved window that was already on screen, the tests change the
+adapter while looking up the first visible item or the selected row.
+They check a smaller list, removal of the adapter and a new selection
+in the replacement adapter. Two controls reveal another row while
+keeping the fallback row selected when the original ID is absent.
+
 The tests also replace an adapter while it reports its count, including
 a count of zero, and during a retry after repeated insertions. They check
 that loading two new rows after an empty layout restores the last row

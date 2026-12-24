@@ -7173,9 +7173,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             return;
         }
 
-        if (mPendingRestore != null && mPendingRestore.alignsSelection()) {
-            mPendingRestore = null;
-        }
+        mPendingRestore = null;
         schedulePendingJump(position, true, adapterViewHandler);
     }
 
@@ -7683,6 +7681,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mRestoreShelfFocus = ((AbstractAdapterView<?, ?>) mViewGroup).canRestoreShelfFocus();
             return;
         }
+        resolveShelfFocus(update);
+    }
+
+    private void resolveShelfFocus(final AdapterUpdate update) {
         if (mShelfFocus == null) return;
         final boolean positional =
                 update == null
@@ -7770,7 +7772,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             restoreSelection(state);
             return;
         }
-        mPendingRestore = null;
+        restoreDrawnState(state);
+    }
+
+    private void restoreDrawnState(final StableLayoutManagerState state) {
+        final int swap = mAdapterViewManager.adapterSwapGeneration();
+        final int generation = bindingGeneration();
         restoreViewportStart(state);
         mUpdateAnchor = state.anchor();
         mFocusTarget = state.focus();
@@ -7778,7 +7785,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (isBoundShelf()) {
             mShelfFocus = state.focus();
             mShelfDescendantId = state.descendantId();
-            remapShelfFocus(null);
+            resolveShelfFocus(null);
             mFocusTarget = null;
         }
         final boolean positional = mUpdateAnchor != null && mUpdateAnchor.getId() == null;
@@ -7789,12 +7796,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             remapUpdateTargets(null);
         }
         final UpdateTarget selected = state.selection();
+        final boolean resolved =
+                selected == null
+                        || (state == mPendingRestore
+                                && mAdapterViewManager.isAdapterSwapCurrent(swap)
+                                && selected.apply(null, mAdapterViewManager, true));
+        if (!canFinishRestore(state, swap, generation, resolved)) return;
+        mPendingRestore = null;
         if (selected == null) {
             selectPosition(INVALID_POSITION);
             return;
         }
-        selected.apply(null, mAdapterViewManager, true);
-        selectPosition(selected.getPosition());
+        final Long id = selected.getId();
+        applySelection(selected.getPosition(), id != null, id == null ? 0L : id);
     }
 
     private boolean canFinishRestore(

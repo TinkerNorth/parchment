@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- [Restoring a list](docs/USAGE.md#pixel-movement-and-exact-offsets) now keeps a newer selection and checks the row again if the adapter changes during an ID lookup. A refresh could leave a position selected beyond the end of the list.
 - During [restoration](docs/USAGE.md#pixel-movement-and-exact-offsets), replacing an adapter from inside a row count callback cancels the old selection. A grid also keeps a newer selection made while checking the row count for a span lookup.
 - Replacing an Android adapter from an item ID callback after reattaching a list could crash during [observer delivery](docs/ADAPTER_UPDATES.md). If you pause and resume layout updates, use the layout’s `AdapterViewManager` for both calls. Calling `adapter.unregisterDataSetObserver(layout)` directly can now throw `IllegalStateException`.
 - An [immediate selection](docs/USAGE.md#pixel-movement-and-exact-offsets) follows its stable ID when more rows arrive during a refresh. A jump could previously center the adjacent row.
