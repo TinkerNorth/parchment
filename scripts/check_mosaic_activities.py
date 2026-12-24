@@ -223,7 +223,7 @@ def activity_payload(rows, forced, actual, server, token, task, *, utc=False):
 
 
 def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *,
-                     processes=None, clocks=None, line_numbers=None):
+                     processes=None, clocks=None, line_numbers=None, return_device=False):
     replies = iter(starts)
     utc = clocks is not None
     stream = records(events, utc=utc, line_numbers=line_numbers)
@@ -277,6 +277,8 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         raise ValueError("unexpected evidence after the last launch")
     if processes is not None:
         processes.check_count(len(nonces))
+        if return_device:
+            return previous.before.device
 
 
 def main():
