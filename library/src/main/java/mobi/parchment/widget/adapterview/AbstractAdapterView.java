@@ -2141,15 +2141,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         discardFlingLayers(false);
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        if (layoutManager instanceof SpatialLayout || layoutManager.isSnapToPosition()) {
-            layoutManager.cancelReveal();
-        }
+        if (layoutManager instanceof SpatialLayout) layoutManager.cancelReveal();
+        final long viewport = layoutManager.viewportRequest();
+        final long selection = LayoutManager.HostSelection.request(layoutManager);
         mAdapterViewInitializer
                 .getChildTouchListener()
                 .cancelItemSeek(ScrollCompletion.Outcome.REPLACED);
         mNestedDrag.stopFling();
         cancelPrefetch();
-        layoutManager.setSelected(position, this);
+        if (selection == LayoutManager.HostSelection.request(layoutManager)) {
+            LayoutManager.HostSelection.select(layoutManager, position, this, viewport);
+        }
         final boolean hasPendingJump = layoutManager.hasPendingJump();
         if (!hasPendingJump
                 && !mPointerDown

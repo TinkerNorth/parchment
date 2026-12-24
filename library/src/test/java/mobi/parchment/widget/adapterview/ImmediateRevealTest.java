@@ -18,6 +18,7 @@ import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -27,12 +28,14 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefiniti
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
 import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowSystemClock;
 
 @RunWith(RobolectricTestRunner.class)
 public final class ImmediateRevealTest {
@@ -1794,6 +1797,277 @@ public final class ImmediateRevealTest {
         mRows.mOnId = new SelectRow(list, 27);
         list.setSelection(12);
         assertSelectionCentered(list, 27, 27L);
+    }
+
+    @Test
+    public void enablingSnapDuringSelectionReplacesTheOlderOffset() {
+        final ListView<BaseAdapter> list = freeListWithPendingOffset();
+        mRows.mOnCount = new ChangeAlignment(list, new SnapAlignment(0, 0));
+        list.setSelection(12);
+        assertAlignedSelection(list);
+    }
+
+    @Test
+    public void enablingSnapDuringLayoutSelectionReplacesTheOlderOffset() {
+        final ListView<BaseAdapter> list = freeListWithPendingOffset();
+        mRows.mOnCount = new ChangeAlignment(list, new SnapAlignment(0, 0));
+        list.sceneLayout().setSelected(12, list);
+        assertAlignedSelection(list);
+    }
+
+    private ListView<BaseAdapter> freeListWithPendingOffset() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.scrollToPositionWithOffset(27, 39);
+        return list;
+    }
+
+    private static void assertAlignedSelection(final ListView<BaseAdapter> list) {
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(list.getSelectedItemId()).isEqualTo(12L);
+            assertThat(row(list, 12)).isNotNull();
+            assertThat(row(list, 12).getTop()).isEqualTo(list.getPaddingTop());
+            assertThat(row(list, 27)).isNull();
+        }
+    }
+
+    @Test
+    public void disablingSnapDuringAnUndrawnSelectionKeepsTheOffset() {
+        final ListView<BaseAdapter> list = listClearingAlignmentDuringCount();
+        list.setSelection(12);
+        assertRetainedOffset(list);
+    }
+
+    @Test
+    public void disablingSnapDuringAnUndrawnLayoutSelectionKeepsTheOffset() {
+        final ListView<BaseAdapter> list = listClearingAlignmentDuringCount();
+        list.sceneLayout().setSelected(12, list);
+        assertRetainedOffset(list);
+    }
+
+    private ListView<BaseAdapter> listClearingAlignmentDuringCount() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        list.setSnapAlignment(new SnapAlignment(0, 0));
+        layout(list);
+        list.setSelection(1);
+        layout(list);
+        list.scrollToPositionWithOffset(27, 39);
+        mRows.mOnCount = new ChangeAlignment(list, null);
+        return list;
+    }
+
+    private static void assertRetainedOffset(final ListView<BaseAdapter> list) {
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(list.getSelectedItemId()).isEqualTo(1L);
+            assertThat(row(list, 27)).isNotNull();
+            assertThat(row(list, 27).getTop()).isEqualTo(69);
+        }
+    }
+
+    @Test
+    public void aNewRevealBeforeEnablingSnapDuringSelectionWins() {
+        final ListView<BaseAdapter> list = freeListWithPendingOffset();
+        final Runnable enable = new ChangeAlignment(list, new SnapAlignment(0, 0));
+        mRows.mOnCount = new InOrder(new Reveal(list, 17), enable);
+        list.setSelection(12);
+        assertNewerReveal(list);
+    }
+
+    @Test
+    public void aNewRevealAfterEnablingSnapDuringLayoutSelectionWins() {
+        final ListView<BaseAdapter> list = freeListWithPendingOffset();
+        final Runnable enable = new ChangeAlignment(list, new SnapAlignment(0, 0));
+        mRows.mOnCount = new InOrder(enable, new Reveal(list, 17));
+        list.sceneLayout().setSelected(12, list);
+        assertNewerReveal(list);
+    }
+
+    private static void assertNewerReveal(final ListView<BaseAdapter> list) {
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(list.getSelectedItemId()).isEqualTo(12L);
+            assertThat(row(list, 17)).isNotNull();
+            assertThat(row(list, 17).getTop()).isEqualTo(list.getPaddingTop());
+        }
+    }
+
+    private static final class ChangeAlignment implements Runnable {
+        private final ListView<BaseAdapter> mHost;
+        private final SnapAlignment mAlignment;
+
+        ChangeAlignment(final ListView<BaseAdapter> host, final SnapAlignment alignment) {
+            mHost = host;
+            mAlignment = alignment;
+        }
+
+        @Override
+        public void run() {
+            mHost.setSnapAlignment(mAlignment);
+        }
+    }
+
+    @Test
+    public void aLayoutSelectionReplacesAPendingReveal() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.scrollToPositionWithOffset(27, 39);
+        list.sceneLayout().setSelected(12, list);
+        assertSelectionCentered(list, 12, 12L);
+    }
+
+    @Test
+    public void aLayoutSelectionAfterARevealInTheSameCallbackOwnsTheJump() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        mRows.mOnId = new RevealAndLayoutSelection(list);
+        list.setSelection(12);
+        assertSelectionCentered(list, 17, 17L);
+    }
+
+    private static final class RevealAndLayoutSelection implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mHost;
+
+        RevealAndLayoutSelection(final AbstractAdapterView<BaseAdapter, ?> host) {
+            mHost = host;
+        }
+
+        @Override
+        public void run() {
+            mHost.scrollToPositionWithOffset(27, 39);
+            mHost.sceneLayout().setSelected(17, mHost);
+        }
+    }
+
+    @Test
+    public void aLayoutSelectionDuringARevealIdReadOwnsTheJump() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        mRows.mOnId = new SelectThroughLayout(list, 12);
+        list.scrollToPositionWithOffset(27, 39);
+        assertSelectionCentered(list, 12, 12L);
+    }
+
+    @Test
+    public void aRevealDuringTheLayoutSelectionCountKeepsItsPosition() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.scrollToPositionWithOffset(17, 39);
+        mRows.mOnCount = new Reveal(list, 27);
+        list.sceneLayout().setSelected(12, list);
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(list.getSelectedItemId()).isEqualTo(12L);
+            assertThat(row(list, 27)).isNotNull();
+            assertThat(row(list, 27).getTop()).isEqualTo(list.getPaddingTop());
+        }
+    }
+
+    @Test
+    public void aLayoutSelectionReleasesThePreviousOffset() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.scrollToPositionWithOffset(27, 39);
+        layout(list);
+        list.sceneLayout().setSelected(12, list);
+        layout(list);
+        assertThat(list.getSelectedItemId()).isEqualTo(12L);
+        assertThat(list.getSelectedView()).isNotNull();
+        final int top = list.getSelectedView().getTop();
+        assertThat(list.sceneLayout().snapTo(list)).isEqualTo(100 - top);
+    }
+
+    @Test
+    public void aHostSelectionCancelsAnOffsetExactlyOnce() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        list.scrollToPositionWithOffset(27, 39);
+        final long request = list.viewportRequestGeneration();
+        list.setSelection(12);
+        assertThat(list.viewportRequestGeneration()).isEqualTo(request + 1);
+        assertSelectionCentered(list, 12, 12L);
+    }
+
+    @Test
+    public void anUndrawnLayoutSelectionOnAFreeListLeavesTheOffsetAlone() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.setSelection(1);
+        list.scrollToPositionWithOffset(27, 39);
+        final long request = list.viewportRequestGeneration();
+        list.sceneLayout().setSelected(40, list);
+        assertThat(list.viewportRequestGeneration()).isEqualTo(request);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(row(list, 27).getTop()).isEqualTo(69);
+    }
+
+    @Test
+    public void aDrawnSpatialSelectionCancelsAnOlderReveal() {
+        final AbstractAdapterView<BaseAdapter, ?> grid = new JustifiedGridView<>(mActivity);
+        setUp(grid);
+        layout(grid);
+        assertThat(row(grid, 1)).isNotNull();
+        grid.scrollToPositionWithOffset(31, 39);
+        grid.sceneLayout().setSelected(1, grid);
+        layout(grid);
+        assertThat(grid.getSelectedItemId()).isEqualTo(1L);
+        assertThat(row(grid, 1)).isNotNull();
+        assertThat(row(grid, 31)).isNull();
+    }
+
+    @Test
+    public void aRevealDuringPrefetchCancellationKeepsItsPosition() {
+        final AbstractAdapterView<BaseAdapter, ?> list = listWithPrefetchedRow();
+        mRows.mOnUnbind = new Reveal(list, 27);
+        list.setSelection(12);
+        assertThat(mRows.mOnUnbind).isNull();
+        assertThat(list.getSelectedItemPosition()).isEqualTo(12);
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(row(list, 27)).isNotNull();
+            assertThat(row(list, 27).getTop()).isEqualTo(list.getPaddingTop());
+        }
+    }
+
+    @Test
+    public void aLayoutSelectionDuringPrefetchCancellationTakesPriority() {
+        final AbstractAdapterView<BaseAdapter, ?> list = listWithPrefetchedRow();
+        mRows.mOnUnbind = new SelectThroughLayout(list, 27);
+        list.setSelection(12);
+        assertThat(mRows.mOnUnbind).isNull();
+        assertSelectionCentered(list, 27, 27L);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> listWithPrefetchedRow() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        list.setItemViewCacheSize(2);
+        list.setItemPrefetchEnabled(true);
+        layout(list);
+        final AdapterViewManager views = list.sceneLayout().getAdapterViewManager();
+        mRows.mOnRetryBind = new ExhaustPrefetchBudget();
+        final long deadline = views.nanoTime() + TimeUnit.MILLISECONDS.toNanos(50);
+        assertThat(views.prefetchStep(list, 40, 0, 0, deadline, false)).isTrue();
+        assertThat(views.hasPendingPreparedJob()).isTrue();
+        return list;
+    }
+
+    @Test
+    public void aDirectSelectionCanReplaceAnOlderHostSelectionDuringTheCount() {
+        final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
+        layout(list);
+        mRows.mOnCount = new SelectThroughLayout(list, 27);
+        list.setSelection(12);
+        assertSelectionCentered(list, 27, 27L);
+    }
+
+    private static final class ExhaustPrefetchBudget implements Runnable {
+        @Override
+        public void run() {
+            ShadowSystemClock.advanceBy(Duration.ofMillis(100));
+        }
     }
 
     @Test

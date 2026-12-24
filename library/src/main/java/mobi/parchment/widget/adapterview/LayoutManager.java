@@ -72,6 +72,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private Integer mRevealEdge;
     private long mRevealRequest;
     private long mSelectionRequest;
+    private long mHostSelectionViewport = -1L;
     private boolean mHoldingReveal;
     private int mPendingJumpPosition = INVALID_POSITION;
     private long mPendingJumpId;
@@ -6762,12 +6763,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     final boolean requestReveal(final int requested, final Integer edge) {
         clearPendingJump();
         final long request = ++mRevealRequest;
+        final long selection = mSelectionRequest;
         final int generation = bindingGeneration();
         final int count = getAdapterCount();
         if (count == 0) return false;
         final int position = getSelectionPosition(requested, count);
         final Long id = stableIdAt(position);
-        if (request != mRevealRequest || generation != bindingGeneration()) return false;
+        if (request != mRevealRequest
+                || !isSelectionRequestCurrent(selection)
+                || generation != bindingGeneration()) return false;
         mRetryReveal = false;
         mPendingReveal = new UpdateTarget(position, id);
         mRevealPrepared = false;
@@ -7135,6 +7139,40 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
     }
 
+    static final class HostSelection {
+        private HostSelection() {}
+
+        static long request(final LayoutManager<?> layout) {
+            return layout.mSelectionRequest;
+        }
+
+        static void select(
+                final LayoutManager<?> layout,
+                final int position,
+                final AdapterViewHandler host,
+                final long viewport) {
+            final long previous = layout.mHostSelectionViewport;
+            layout.mHostSelectionViewport = viewport;
+            try {
+                layout.setSelected(position, host);
+            } finally {
+                layout.mHostSelectionViewport = previous;
+            }
+        }
+    }
+
+    private long viewportForSelection() {
+        if (mHostSelectionViewport != -1L) {
+            final long viewport = mHostSelectionViewport;
+            mHostSelectionViewport = -1L;
+            return viewport;
+        }
+        if (this instanceof SpatialLayout && (hasPendingReveal() || mHoldingReveal)) {
+            cancelReveal();
+        }
+        return viewportRequest();
+    }
+
     /**
      * Selects {@code requestedPosition} and schedules a viewport jump when snap mode is active.
      *
@@ -7143,10 +7181,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      */
     public void setSelected(
             final int requestedPosition, final AdapterViewHandler adapterViewHandler) {
-        final long request = viewportRequest();
+        final long request = viewportForSelection();
+        final long selection = mSelectionRequest;
         final int adapterCount = getAdapterCount();
         if (adapterCount == 0) return;
         final int position = getSelectionPosition(requestedPosition, adapterCount);
+        if (!isSelectionRequestCurrent(selection)) return;
         if (this instanceof SpatialLayout) {
             if (!selectAndCheckRequest(position, request)) return;
             if (!isPositionDrawn(position)) {
@@ -7170,7 +7210,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
 
         if (!selectAndCheckRequest(position, request)) return;
-
+        cancelReveal();
         mPendingRestore = null;
         schedulePendingJump(position, true, adapterViewHandler);
     }

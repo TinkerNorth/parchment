@@ -51,6 +51,18 @@ public class LayoutManagerExtensionTest {
     }
 
     @Test
+    public void hostSelectionCallsThePublicOverrideWithoutDispatchingToClientHelpers() {
+        final OrderedLayout layout = mList.mManager;
+        final long request = layout.selectionRequest();
+        layout.selectFromHost(2, mList, request);
+        assertThat(layout.mRequestedPosition).isEqualTo(2);
+        mList.setSelection(4);
+        assertThat(layout.mRequestedPosition).isEqualTo(4);
+        assertThat(layout.mClientSelections).isEqualTo(1);
+        assertThat(layout.selectionRequest()).isEqualTo(request + 1);
+    }
+
+    @Test
     public void appendingCellsUsesTheCustomChildDrawOrder() {
         final int count = mList.getChildCount();
         assertThat(count).isGreaterThan(1);
@@ -216,6 +228,37 @@ public class LayoutManagerExtensionTest {
     private static final class OrderedLayout extends ListLayoutManager {
         private int mLayouts;
         private int mNotifications;
+        private int mRequestedPosition;
+        private int mClientSelections;
+        private long mClientRequest;
+
+        long selectionRequest() {
+            return selectionRequest(this);
+        }
+
+        long selectionRequest(final LayoutManager<?> layout) {
+            assertThat(layout).isSameAs(this);
+            return ++mClientRequest;
+        }
+
+        void selectFromHost(final int position, final AdapterViewHandler host, final long request) {
+            selectFromHost(this, position, host, request);
+        }
+
+        void selectFromHost(
+                final LayoutManager<?> layout,
+                final int position,
+                final AdapterViewHandler host,
+                final long request) {
+            mClientSelections++;
+            if (request == mClientRequest) layout.setSelected(position, host);
+        }
+
+        @Override
+        public void setSelected(final int position, final AdapterViewHandler host) {
+            mRequestedPosition = position;
+            super.setSelected(position, host);
+        }
 
         DataSetObserver observer() {
             return this;

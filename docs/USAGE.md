@@ -734,6 +734,22 @@ If your adapter calls `setSelection` again while the list looks up
 an item ID, the later selection takes priority. This also applies when
 an insert triggers the lookup. Use the position in the updated data.
 
+The same ordering applies when a callback runs while the list releases
+a prefetched row. If you select row 12 and that callback selects row 27,
+the list keeps row 27. If the callback only scrolls to row 27, row 12
+stays selected.
+
+When you call `LayoutManager.setSelected` directly on a snapping list,
+that selection replaces an earlier request to scroll to a different row.
+If the earlier scroll has already placed its row at a custom offset,
+the next snap can align the new selection.
+
+If your adapter changes the list’s snap alignment while counting rows,
+the list uses the new setting. For example, suppose you request an
+offset for row 27 and then select row 12 offscreen. If the callback
+enables snapping, the first layout shows row 12. If it turns snapping
+off, the first layout keeps the offset for row 27.
+
 A scroll request during the lookup can reveal another row while the
 original selection stays in place. On a list with snapping disabled,
 asking to select an undrawn row leaves the visible selection alone.
