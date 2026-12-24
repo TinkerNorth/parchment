@@ -6769,7 +6769,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (count == 0) return false;
         final int position = getSelectionPosition(requested, count);
         final Long id = stableIdAt(position);
-        if (request != mRevealRequest
+        if (request != viewportRequest()
                 || !isSelectionRequestCurrent(selection)
                 || generation != bindingGeneration()) return false;
         mRetryReveal = false;

@@ -223,6 +223,7 @@ public final class ImmediateRevealTest {
             layout(list);
             assertThat(list.sceneLayout().hasPendingReveal()).isFalse();
             assertThat(mRows.getItemId(position)).isEqualTo(id);
+            assertThat(row(list, position)).isNotNull();
             assertThat(row(list, position).getTop()).isEqualTo(top);
         }
     }
@@ -3418,14 +3419,29 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aNewOffsetFromTheCountCallbackRejectsTheOuterRequest() {
+        mRows.mStable = false;
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.setSelection(1);
+        layout(list);
+        final LayoutManager<?> manager = list.sceneLayout();
+        final int generation = manager.bindingGeneration();
+        mRows.mOnCount = new Reveal(list, 14, 13);
+        assertThat(manager.requestReveal(35, 39)).isFalse();
+        assertThat(manager.bindingGeneration()).isEqualTo(generation);
+        assertSettled(list, 14, 14, 43);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(row(list, 35)).isNull();
+    }
+
+    @Test
     public void aNewRequestFromTheStableIdCallbackSupersedesTheOuterRequest() {
-        final AbstractAdapterView<BaseAdapter, ?> list =
-                list(R.layout.surface_vertical_padded_list_view);
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
         layout(list);
         mRows.mOnId = new Reveal(list, 14);
         list.scrollToPosition(35);
-        layout(list);
-        assertThat(row(list, 14).getTop()).isEqualTo(30);
+        assertSettled(list, 14, 14, 30);
         assertThat(row(list, 35)).isNull();
     }
 
@@ -3531,15 +3547,22 @@ public final class ImmediateRevealTest {
     private static final class Reveal implements Runnable {
         private final AbstractAdapterView<?, ?> mHost;
         private final int mPosition;
+        private final Integer mEdge;
 
         Reveal(final AbstractAdapterView<?, ?> host, final int position) {
+            this(host, position, null);
+        }
+
+        Reveal(final AbstractAdapterView<?, ?> host, final int position, final Integer edge) {
             mHost = host;
             mPosition = position;
+            mEdge = edge;
         }
 
         @Override
         public void run() {
-            mHost.scrollToPosition(mPosition);
+            if (mEdge == null) mHost.scrollToPosition(mPosition);
+            else mHost.scrollToPositionWithOffset(mPosition, mEdge);
         }
     }
 
