@@ -677,6 +677,92 @@ test("Next separates sparse mosaic work, recording checks and physical results",
     assert.doesNotMatch(published, /check-the-sparse-mosaic-workload|mosaic-trial|mosaic_schedule/);
 });
 
+test("Next connects scrolling to selection before the first draw and after recreation", () => {
+    const id = "pixel-movement-and-exact-offsets";
+    const anchor = "select-a-row-before-the-first-draw";
+    const restore = "restore-selection-after-recreation";
+    const android =
+        "library/src/androidTest/java/mobi/parchment/widget/adapterview/ImmediateRevealInstrumentedTest.java";
+    const source =
+        "library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java";
+    for (const [items, ref] of [
+        [guides.filter((page) => page.next), nextRef],
+        [checkout, "HEAD"],
+    ]) {
+        const html = (id) => items.find((page) => page.id === id).html;
+        const scrolling = html("scrolling-programmatically");
+        for (const link of [
+            `/next/guides/${id}/#${anchor}`,
+            `/next/guides/${id}/#${restore}`,
+            `/next/guides/${id}/#selection-and-animated-scrolling`,
+            "/next/guides/update-data/",
+            `${repo}/blob/${ref}/${source}`,
+        ]) {
+            assert.ok(scrolling.includes(`href="${link}"`), link);
+        }
+        const section = (key) => html(id).split(`<h2 id="${key}">`)[1]?.split("<h2")[0];
+        const text = (body) => body.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+        assert.match(
+            text(section(anchor)),
+            /setSelection\(12\).*position 13.*later selection takes priority/,
+        );
+        const restored = section(restore);
+        assert.ok(restored.includes(`href="${repo}/blob/${ref}/${android}"`));
+        assert.match(text(restored), /android:id.*1012.*position 13.*position 12.*1011/);
+        assert.match(text(restored), /restored list waits for data.*stable ID.*position otherwise/);
+        assert.match(
+            text(restored),
+            /list with stable IDs.*either lookup.*new selection takes priority.*scrollToPosition keeps the restored selection/,
+        );
+        assert.match(
+            text(restored),
+            /saved ID is missing.*saved position, clamped.*inside getCount\(\).*cancels that restore/,
+        );
+        assert.match(
+            text(restored),
+            /Without stable IDs, an adaptive grid or a grid with a span lookup saves an item position/,
+        );
+        assert.match(
+            text(restored),
+            /ordinary list without stable IDs saves only the first cell and its offset.*fixed grid.*restore the selection separately/,
+        );
+        assert.ok(restored.includes('href="/next/guides/saving-large-selections/"'));
+        const animated = section("selection-and-animated-scrolling");
+        assert.ok(animated.includes(`href="${repo}/blob/${ref}/${source}"`));
+        assert.match(
+            text(animated),
+            /scrollToPositionWithOffset\(27, 39\).*setSelection\(40\).*position 1.*39 pixels.*REPLACED/,
+        );
+        const updates = text(html("update-data"));
+        assert.match(
+            updates,
+            /snapshot of its observers for each edit, refresh or invalidation.*same instance is still registered/,
+        );
+        assert.match(
+            updates,
+            /both the removed observer and its replacement skip the current change, even if they compare equal/,
+        );
+        assert.match(updates, /After an edit or refresh, the replacement receives the next change/);
+        assert.match(
+            updates,
+            /Invalidation calls onInvalidated\(\).*send no further changes from an invalidated adapter/,
+        );
+        assert.match(updates, /offscreen item.*range notification.*next layout/);
+        assert.match(
+            updates,
+            /adapter\.unregisterDataSetObserver\(layout\).*IllegalStateException/,
+        );
+        assert.match(
+            updates,
+            /manager\.unregisterDataSetObserver\(layout\).*manager\.registerDataSetObserver\(layout\)/,
+        );
+    }
+    for (const page of guides.filter((page) => !page.next)) {
+        for (const marker of [anchor, restore, android])
+            assert.ok(!page.html.includes(marker), page.path);
+    }
+});
+
 test("guideLink rewrites verified subdirectory READMEs to GitHub trees and fails closed on broken paths", () => {
     assert.equal(
         guideLink("../layout-compiler/README.md", "docs/USAGE.md", stable),

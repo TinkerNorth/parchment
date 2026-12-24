@@ -462,6 +462,30 @@ export function guides(next, ref) {
             group = groups.find(([, ids]) => ids.includes(key))?.[0];
         if (!group) throw Error("Unclassified guide " + key);
         let body = usage.slice(index + mark.length, headings[i + 1]?.index).trim();
+        if (next && key === "scrolling-programmatically")
+            body += `\n\nTo [select a row before the first draw](/next/guides/pixel-movement-and-exact-offsets/#select-a-row-before-the-first-draw), enable snapping and call \`setSelection\` after attaching an adapter with rows. The [selection tests](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java) show how a stable ID keeps the same photo selected across [adapter updates](ADAPTER_UPDATES.md). If Android saves the list, [Parchment restores the selection](/next/guides/pixel-movement-and-exact-offsets/#restore-selection-after-recreation) when the rows return. See [what happens without snapping](/next/guides/pixel-movement-and-exact-offsets/#selection-and-animated-scrolling) when you select an undrawn row during a scroll.`;
+        if (next && key === "pixel-movement-and-exact-offsets")
+            body = body
+                .replace(
+                    /^With `parchment_snapToPosition` enabled/m,
+                    "## Select a row before the first draw\n\n$&",
+                )
+                .replace(
+                    /^If Android saves the list/m,
+                    `## Restore selection after recreation
+
+The list saves its primary selection separately from [the rows you check](/next/guides/saving-large-selections/). Give the list a unique \`android:id\` and keep it across recreation. The [Android hierarchy tests](../library/src/androidTest/java/mobi/parchment/widget/adapterview/ImmediateRevealInstrumentedTest.java) save position 12 before the first draw. They restore into an empty list, then load the data with one extra row at the front. With stable IDs, item 1012 stays selected at position 13. Without stable IDs, position 12 now selects item 1011.
+
+$&`,
+                )
+                .replace(
+                    /^With snapping disabled/m,
+                    `## Selection and animated scrolling
+
+In the [list tests](../library/src/test/java/mobi/parchment/widget/adapterview/ImmediateRevealTest.java), snapping is off and position 1 is selected. The list has prefetched row 40 but hasn’t drawn it. Call \`scrollToPositionWithOffset(27, 39)\` and then \`setSelection(40)\`. The list keeps position 1 selected and places row 27 exactly 39 pixels from the padded top. If you start \`smoothScrollToPosition(27, completion)\` instead, selecting the undrawn row during the animation reports \`REPLACED\` to \`completion\`.
+
+$&`,
+                );
         if (key === "paging")
             body += ` \n\n[Page through cells](/${prefix}guides/paging-through-adapter-cells/) or [use fragment pages](/${prefix}guides/fragment-pages-and-tabs/).`;
         if (key === "loading-an-empty-result-and-retry")
