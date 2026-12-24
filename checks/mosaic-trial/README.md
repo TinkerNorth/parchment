@@ -164,25 +164,67 @@ This check cannot establish where an expectation came from, prove that a
 new Activity started or establish device performance. Keep the independent
 process and device evidence for those checks.
 
-## Check one experimental settled launch offline
+## Run one settled work trial
 
-For a separately captured trial, put one independently expected launch in
-`expectation.json`. Use the [six identity fields](#check-four-tagged-launches)
-plus `"navigation":"settled"` and `"quietNs":50000000`. Keep the complete
-bounded threadtime interval with numeric UID, PID and TID in `interval.log`.
-Both `MosaicRun` brackets must include `"navigation":"settled"`. Between them
-expect `MosaicReady`, `MosaicRelease`, `MosaicStart` and the mode's payload,
-in order. The ordinary log filter above omits those three extra tags.
+Use a dedicated test device with user 0 active and the [inspected APK](#build-and-inspect)
+installed. Set `SERIAL` to that device, `RUN_ID` to a [fresh label](#identify-one-launch)
+and `DIR` to a new private directory outside the checkout. In one terminal
+start this reader. Keep the original log private.
 
 ```sh
-python3 -B scripts/check_mosaic_settled.py expectation.json interval.log
+adb -s "$SERIAL" logcat -b main -T 1 -v threadtime -v uid \
+  ParchmentCheck:I MosaicRun:I MosaicReady:I MosaicRelease:I MosaicStart:I \
+  MosaicTrial:I MosaicPixels:I MosaicTelemetry:I MosaicTrialError:E '*:S' | tee "$DIR/raw.log"
+```
+
+In another terminal, use the [host markers](#verify-a-fresh-activity-per-launch)
+with `id=$RUN_ID` to bound one launch. Wait for the begin marker, then run
+
+```sh
+adb -s "$SERIAL" shell am start -S -W -n mobi.parchment.measurement.mosaic/.MosaicTrialActivity \
+  --es renderer items --es runId "$RUN_ID" --es navigation settled
+```
+
+Wait for the matching `MosaicRun` begin and `MosaicReady`. The ten-second
+watchdog includes setup. The `-W` reply alone cannot signal readiness.
+Check that the UID and sole trial PID match both records and that the
+trial Activity still has focus. Only then send F12 once.
+
+```sh
+adb -s "$SERIAL" shell input keyevent KEYCODE_F12
+```
+
+Expect `MosaicRelease`, `MosaicStart`, four `MosaicTrial` rows and the
+matching `MosaicRun` end. Confirm the host end marker after the Activity
+finishes. Keep every trial record between the host markers in
+`$DIR/interval.log`, including errors and other IDs. Preserve failed
+attempts. Never retry the key in the same launch.
+
+## Check one experimental settled launch offline
+
+Put one independently expected launch in `$DIR/expectation.json`. Use the
+[six identity fields](#check-four-tagged-launches) plus
+`"navigation":"settled"` and `"quietNs":50000000`. The example above uses
+`"mode":"work"`. If you lack independent process evidence, keep the trial
+as an exercise. Never copy `processStartElapsedMs` from the app's log.
+
+Keep the complete bounded threadtime interval with numeric UID, PID and
+TID in `$DIR/interval.log`.
+Both `MosaicRun` brackets must include `"navigation":"settled"`. Between them
+expect `MosaicReady`, `MosaicRelease`, `MosaicStart` and the mode's payload,
+in order. The [ordinary log filter](#identify-one-launch) omits those
+three extra tags. Run the checker from the repository root.
+
+```sh
+python3 -B scripts/check_mosaic_settled.py "$DIR/expectation.json" "$DIR/interval.log"
 ```
 
 The key must follow both readiness samples. Work and telemetry require
 a measured, placed and drawn initial tile. Later stops can reuse a tile
 without measuring it again. Telemetry also needs a setup frame, no overlap
 with startup and [coverage for every move](#capture-a-scripted-navigation-pass).
-A match checks the format only. It cannot identify the sender, prove unique
+Expect `One settled trial matched the expected format.` A match checks
+the format only. It cannot identify the sender, prove unique
 delivery or establish performance. Keep settled launches out of scheduled
 recordings.
 
