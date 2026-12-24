@@ -174,8 +174,21 @@ class GalleryTest(unittest.TestCase):
             pinned_android_tests("examples/compose", source),
         )
 
+    def test_pinned_justified_command_runs_one_replay(self):
+        source = "src/androidTest/java/mobi/parchment/compose/ScrolledJustifiedTest.kt"
+        self.assertEqual(
+            {"mobi.parchment.compose.ScrolledJustifiedTest#matchingRowsReverseJumpAndAlignTheLastPrintToTheReadingEdge"},
+            pinned_android_tests("examples/compose", source),
+        )
+
     def test_pinned_gallery_checks_are_active(self):
         checks = {
+            "compose.GalleryLaunchTest": (
+                "bothLaunchFormsOpenTheSameMasonryPrintsInEachRenderer",
+                "recreationKeepsTheLatestSelection",
+                "recreationKeepsTheEditedLayoutAndAlbumAfterAnExtraLaunch",
+                "missingInvalidAndConflictingSelectionsKeepTheOriginalPatternGrid",
+            ),
             "compose.MasonryResizeTest": (
                 "onePixelResizeReturnsToTheSameClippedPrintInCompose",
                 "onePixelResizeReturnsToTheSameClippedPrintInViews",

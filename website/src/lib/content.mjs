@@ -332,13 +332,17 @@ Check the remote and screen reader separately on a physical TV.
 
 ## Compare masonry after scrolling
 
-1. [Open the development gallery](./README.md#run-the-gallery). Choose **Masonry grid** and **Compose**. Leave **5 prints** unchecked.
+Install the [gallery test APK](./README.md#run-the-gallery) from the pinned checkout. Keep \`-S\` in the [direct launch command](./README.md#open-the-masonry-comparison) to stop the app first and clear previous choices. Use \`--es scene masonry-compose\` for **Compose** or \`--es scene masonry-views\` for **Views**. Both open **Masonry grid** at **Print 01** with all 48 prints.
+
+1. Start in **Compose**. Leave **5 prints** unchecked.
 2. Give the grid about 320 dp of space for two columns. **Print 01** starts on the left. **Print 03** fits under the shorter **Print 02** on the right.
-3. Switch to **Views**. The same prints start in the same columns, even in a right-to-left (RTL) layout. Captions follow the reading direction. Try **Justified rows** in RTL to see the first print start on the right.
+3. Switch to **Views**. The same prints start in the same columns, even in a right-to-left (RTL) layout. Captions follow the reading direction.
 
 ![The Android gallery in Compose mode shows teal Print 01 on the left and rust Print 02 above purple Print 03 on the right.](${masonryScreen})
 
-Switching renderers resets the album. To [compare the same scroll positions](./README.md#compare-scrolled-masonry), install the gallery test APK from the pinned checkout and run this command in Bash with one Android device connected.
+To launch by URI, keep the explicit activity and replace the scene extra with \`-a android.intent.action.VIEW -d parchment://gallery/masonry-compose\`. The [launch tests](./src/androidTest/java/mobi/parchment/compose/GalleryLaunchTest.kt) check both forms and the first teal pixel on **Print 01**. A fresh launch opens **Pattern grid** in **Views** if the scene is missing, unknown or supplied both ways. Rotate the device after changing the layout, renderer or **5 prints** setting. The gallery keeps your choices.
+
+Switching renderers resets the album. To [compare the same scroll positions](./README.md#compare-scrolled-masonry), run this command in Bash with one Android device connected.
 
 \`\`\`sh
 adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\
@@ -350,6 +354,18 @@ Expect \`OK (3 tests)\`. Both renderers scroll 17 pixels, reverse and jump to **
 Run the [four Android accessibility service checks](./README.md#scroll-masonry-with-android-accessibility-actions) for Views and Compose in both reading directions. Scrolling forward reveals **Print 05** and scrolling back restores the starting position. At **Print 48**, the forward action is unavailable. Check spoken labels and focus order separately with a screen reader.
 
 The [masonry resize checks](./README.md#resize-a-masonry-window) start with **Print 33** cropped by 13 pixels at the top. Widening the grid by one pixel adds a second column. Views and Compose keep the same crop as the grid widens and narrows again.
+
+## Scroll justified rows
+
+Choose **Justified rows** in the [gallery](./README.md#run-the-gallery) and leave **5 prints** unchecked. In a right-to-left (RTL) layout, **Print 01** starts on the right.
+
+Run the [scroll comparison](./README.md#scroll-justified-rows) to replay the same moves in Views and Compose in both reading directions. Expect \`OK (1 test)\`. The [device test](./src/androidTest/java/mobi/parchment/compose/ScrolledJustifiedTest.kt) uses a 320 × 128 dp window.
+
+1. The test scrolls 17 pixels and back, then jumps to **Print 33** with 13 pixels cropped from the top.
+2. Scroll back 13 pixels to align the row with the top edge. Only **Prints 32 and 33** fit. Scroll back one pixel to see the bottom edge of **Prints 29–31**. From the same alignment, scrolling forward one pixel shows the top edge of **Prints 34–36**. The inset artwork is still below the window.
+3. The test scrolls 12 more pixels to restore the original crop on **Print 33**, then jumps to the end.
+
+**Print 48** sits alone in the last row. It aligns with the left edge in a left-to-right layout and the right edge in RTL. Another forward scroll leaves it in place. Jumping back to **Print 01** restores the first row.
 
 ## Restore a mosaic after loading
 

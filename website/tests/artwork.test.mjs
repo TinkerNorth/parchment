@@ -187,3 +187,23 @@ test("homepage hero emits accurate intrinsic width and height attributes for por
         assert.match(img.src, new RegExp(`/assets/${name}-${shape}-${w}-${ver}\\.webp$`));
     }
 });
+
+test("the Compose masonry capture shows the full album with two cropped prints", async () => {
+    const { data, info } = await sharp("dist/screens/compose-masonry.png")
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+    assert.deepEqual([info.width, info.height, info.channels], [904, 1400, 3]);
+    function pixel(x, y) {
+        const offset = (y * info.width + x) * info.channels;
+        return data.toString("hex", offset, offset + 3);
+    }
+    assert.equal(pixel(72, 289), "fcf9f4", "Views unselected");
+    assert.equal(pixel(256, 289), "008577", "Compose selected");
+    assert.equal(pixel(72, 415), "fcf9f4", "5 prints unchecked");
+    assert.equal(pixel(80, 600), "235d62", "teal Print 01");
+    assert.equal(pixel(500, 600), "a54531", "rust Print 02");
+    assert.equal(pixel(500, 900), "453f76", "purple Print 03");
+    assert.equal(pixel(80, 1290), "995620", "cropped Print 04");
+    assert.equal(pixel(500, 1290), "345687", "cropped Print 05");
+});

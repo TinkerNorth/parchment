@@ -157,23 +157,36 @@ test("carousel keyboard and index searches reach the Next gallery from either tr
     }
 });
 
-test("masonry direction and scroll searches reach the Next gallery from either track", () => {
+test("gallery searches reach the Next comparison without displacing general layout guides", () => {
+    const guide = "next/guides/compose/";
     for (const [version, prefix] of [
         ["stable", ""],
         ["next", "next/"],
     ]) {
         for (const query of [
+            "gallery launch",
+            "GalleryLaunchTest",
+            "masonry-compose",
+            "masonry-views",
             "masonry RTL",
             "scrolled masonry",
             "ScrolledMasonryTest",
             "Compose masonry",
         ]) {
-            assert.equal(first(query, version), "next/guides/compose/", `${query} (${version})`);
+            assert.equal(first(query, version), guide + "#compare-masonry-after-scrolling", query);
+        }
+        for (const query of [
+            "scrolled justified",
+            "Compose justified rows",
+            "ScrolledJustifiedTest",
+        ]) {
+            assert.equal(first(query, version), guide + "#scroll-justified-rows", query);
         }
         for (const query of ["masonry", "justified"]) {
             assert.equal(first(query, version), prefix + "demos/#compare-masonry-justified");
         }
         assert.equal(first("masonry grid", version), prefix + "guides/masonry-photo-grids/");
+        assert.equal(first("justified rows", version), prefix + "guides/justified-photo-rows/");
     }
 });
 
