@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- A list now keeps the [replacement scroll](docs/USAGE.md#completion-for-an-animated-request) when an adapter or workload callback interrupts the start of an animated scroll.
 - A [selection made during prefetch cleanup](docs/USAGE.md#scrolling-programmatically) now survives the earlier command. A direct layout selection can also replace a pending scroll on a snapping list.
 - On a list without snapping, selecting an undrawn row no longer cancels a pending [immediate scroll](docs/USAGE.md#scrolling-programmatically). An animated item seek still reports `REPLACED`.
 - [Restoring a list](docs/USAGE.md#pixel-movement-and-exact-offsets) now keeps a newer selection and checks the row again if the adapter changes during an ID lookup. A refresh could leave a position selected beyond the end of the list.

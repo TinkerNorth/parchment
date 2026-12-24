@@ -323,6 +323,12 @@ passes. Another test selects a row directly through the layout manager
 and measures how far the next snap must move. A custom layout continues
 to receive calls through its public selection override.
 
+An animated scroll can report `REPLACED` and still lose the new
+destination. The tests check both the result and the visible row on
+finite, circular and snapping lists. A [workload callback](../library/src/test/java/mobi/parchment/widget/adapterview/WorkloadHintSinkTest.java)
+also requests row 14 at a 13 px offset while the list starts an
+animated scroll to row 35. The test checks that exact offset.
+
 [Observer tests](../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
 replace listeners while an incremental adapter delivers a refresh.
 Two distinct observers can compare equal. The tests replace one with

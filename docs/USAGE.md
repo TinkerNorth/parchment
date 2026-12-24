@@ -708,6 +708,13 @@ Pass a `ScrollCompletion` to `view.smoothScrollToPosition(position, completion)`
 | `REPLACED` | A newer scroll command took ownership. |
 | `TARGET_REMOVED` | The adapter removed the target before the request could arrive. |
 
+A callback can also replace an animated scroll before the call returns.
+For example, a list accepts a request to scroll to row 35. While it
+measures the distance, the adapter calls `scrollToPosition(14)`. The
+first request reports `REPLACED` once and the list shows row 14.
+A request rejected before acceptance returns `false` and sends no
+completion.
+
 A listener may issue a new request from its callback. Granular edits remap a requested position. A full adapter refresh retains its numerical position if that position still exists. Lists, grids and patterned native collections also accept a completion listener on `smoothScrollToItemId(id, alignment, completion)`. The stable-ID overload follows the same item through a full reorder. Its rejected lookup leaves an existing request active. A request belongs to its live host and callback.
 
 The **Go to print** dialog shows the outcome for the most recent animated request. On the optional patterned RecyclerView bridge, call `layout.smoothScrollToPosition(position, completion)`. Its arrival accounts for the final deceleration after AndroidX has found the tile. [Patterned RecyclerView](../recyclerview/README.md)

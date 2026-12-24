@@ -370,6 +370,39 @@ public final class WorkloadHintSinkTest {
     }
 
     @Test
+    public void aRevealFromTheSeekWorkloadCallbackKeepsItsOffset() {
+        final ProbeListView list = createMountedList(50);
+        final List<String> receipts = new ArrayList<>();
+        final ScrollCompletion completion = new ScrollCompletionTest.Receipt(receipts, "seek");
+        list.setWorkloadHintSink(new RevealOnJump(list));
+        assertThat(list.smoothScrollToPosition(35, completion)).isTrue();
+        assertThat(list.getWorkloadHintSink()).isNull();
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4));
+        assertThat(receipts).containsExactly("seek REPLACED");
+        final LayoutManager<?> layout = host(list).sceneLayout();
+        assertThat(layout.getViewForPosition(35)).isNull();
+        final View replacement = layout.getViewForPosition(14);
+        assertThat(replacement).isNotNull();
+        assertThat(replacement.getTop()).isEqualTo(13);
+    }
+
+    private static final class RevealOnJump implements WorkloadHintSink {
+        private final ProbeListView mList;
+
+        RevealOnJump(final ProbeListView list) {
+            mList = list;
+        }
+
+        @Override
+        public void notifyWorkloadIncrease(
+                final boolean cpu, final boolean gpu, @NonNull final Reason reason) {
+            if (reason != Reason.PROGRAMMATIC_JUMP) return;
+            mList.setWorkloadHintSink(null);
+            mList.scrollToPositionWithOffset(14, 13);
+        }
+    }
+
+    @Test
     public void programmaticJump_triggersForRevealOffsetSmoothScrollSnapSelectionAndStableSeek() {
         final ProbeListView list = createMountedList(60);
         final RecordingSink sink = new RecordingSink();
