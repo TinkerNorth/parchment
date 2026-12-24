@@ -78,9 +78,30 @@ Choose **Masked carousel** and **Compose**. Tab to **5 prints**, press D-pad Cen
 
 ## Compose masonry capture
 
-The [Next masonry exercise](https://parchment.tinkernorth.com/next/guides/compose/#compare-masonry-after-scrolling) shows [the unedited grid](public/screens/compose-masonry.png). Use [the tested gallery revision](https://github.com/TinkerNorth/parchment/tree/bcadf27f40f18033e4ba6b16a872fc1f95814616/examples/compose#run-the-gallery) and the emulator settings above. Choose **Masonry grid**, then **Compose**, with **5 prints** unchecked. Keep the album at the top. At 840 px of available width, the two columns each span 420 px. Check the labels of the first three prints and the cropped cards below.
+The [Next masonry exercise](https://parchment.tinkernorth.com/next/guides/compose/#compare-masonry-after-scrolling) shows [the unedited Compose screen](public/screens/compose-masonry.png). Install the [gallery test APK at the captured revision](https://github.com/TinkerNorth/parchment/tree/79f0a41940554cae016d3709c6bf4fb9b4e31295/examples/compose#run-the-gallery) on one disposable Pixel 7 emulator running API 35. Use English, left-to-right layout, 420 dpi and default text size. The script checks for the original 1080 × 2400 px display, sets 904 × 1400 px for the captures and resets the size on exit. Run this script in Bash on the host to [open both renderers](https://github.com/TinkerNorth/parchment/tree/79f0a41940554cae016d3709c6bf4fb9b4e31295/examples/compose#open-the-masonry-comparison) from the top of the album.
 
-Capture with `adb exec-out screencap -p > public/screens/compose-masonry.png` from the website directory. Inspect the full image for personal data and verify the dimensions, alternative text and digest in `tests/guides.test.mjs`. Run the [three device checks](https://github.com/TinkerNorth/parchment/tree/bcadf27f40f18033e4ba6b16a872fc1f95814616/examples/compose#compare-scrolled-masonry) before changing the instructions.
+```sh
+(
+    set -eu
+    test "$(adb shell wm size | tr -d '\r')" = "Physical size: 1080x2400"
+    trap 'adb shell wm size reset' EXIT
+    adb shell wm size 904x1400
+    folder=$(mktemp -d)
+    printf 'Private captures in %s\n' "$folder"
+    for renderer in views compose; do
+        adb shell am start -S -W -n mobi.parchment.compose.test/mobi.parchment.compose.GalleryActivity \
+            --es scene "masonry-$renderer" > "$folder/$renderer.txt"
+        grep -Fx 'Status: ok' "$folder/$renderer.txt"
+        grep -Fx 'LaunchState: COLD' "$folder/$renderer.txt"
+        adb exec-out uiautomator dump /dev/tty > "$folder/$renderer.dump"
+        adb exec-out screencap -p > "$folder/$renderer.png"
+    done
+)
+```
+
+Inspect both full images for personal data. Check **Masonry grid**, the selected renderer and the unchecked **5 prints** box. Each 420 px column shows the same artwork in both renderers. Teal **Print 01** starts on the left. Rust **Print 02** sits above purple **Print 03** on the right. The bottom edge crops the next two prints.
+
+Run the [three scrolling checks](https://github.com/TinkerNorth/parchment/tree/79f0a41940554cae016d3709c6bf4fb9b4e31295/examples/compose#compare-scrolled-masonry) and the [justified rows comparison](https://github.com/TinkerNorth/parchment/tree/79f0a41940554cae016d3709c6bf4fb9b4e31295/examples/compose#scroll-justified-rows). Keep the launch replies and UI dumps private. Copy the unedited `compose.png` to `public/screens/compose-masonry.png`. Update its revision here and SHA-256 in `tests/guides.test.mjs`. Verify the dimensions and alternative text in both browsers.
 
 ## Motion gallery
 

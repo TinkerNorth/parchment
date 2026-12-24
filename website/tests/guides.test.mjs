@@ -509,18 +509,34 @@ test("Next separates Android TV gallery checks from phone system bar coverage", 
 test("Next compares masonry at a fixed column and a signed edge in both directions", () => {
     const preview = guides.find((page) => page.path === "next/guides/compose/").html;
     const published = guides.find((page) => page.path === "guides/compose/").html;
+    const local = checkout.find((guide) => guide.id === "compose").html;
     const anchor = "compare-masonry-after-scrolling";
     const section = preview.split(`<h2 id="${anchor}">`)[1]?.split("<h2")[0];
     assert.ok(section, anchor);
     const gallery = `${repo}/tree/${nextRef}/examples/compose`;
     for (const link of [
+        `${gallery}#open-the-masonry-comparison`,
+        `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/mobi/parchment/compose/GalleryLaunchTest.kt`,
         `${gallery}#compare-scrolled-masonry`,
         `${gallery}#scroll-masonry-with-android-accessibility-actions`,
         `${gallery}#resize-a-masonry-window`,
     ]) {
         assert.ok(section.includes(`href="${link}"`), link);
+        assert.ok(local.includes(`href="${link.replace(nextRef, "HEAD")}"`), link);
     }
     const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(
+        text,
+        /test APK.*-S.*stop the app.*--es scene masonry-compose.*Compose.*--es scene masonry-views.*Views/,
+    );
+    assert.ok(
+        text.includes("-a android.intent.action.VIEW -d parchment://gallery/masonry-compose"),
+    );
+    assert.match(
+        text,
+        /URI.*Pattern grid.*Views.*both ways.*Rotate.*layout.*renderer.*5 prints.*choices/,
+    );
+    assert.match(text, /both forms.*teal.*Print 01/);
     assert.match(text, /Masonry grid.*Print 01.*left.*RTL/);
     assert.match(text, /17 pixels.*Print 33.*13 pixels/);
     assert.match(text, /OK \(3 tests\)/);
@@ -537,13 +553,38 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
     assertGalleryScreen(
         section,
         "screens/compose-masonry.png",
-        "ecc969bbd9deebae72686dddd8ce0b572fb2952e30b448f23f0f88fe62038ab0",
+        "00c8a84424260810f922549070906796920e5b9c49251239aad48ad21cb42629",
     );
     assert.doesNotMatch(
         published,
         /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest|scroll-masonry-with-android-accessibility-actions/,
     );
     assert.doesNotMatch(published, /resize-a-masonry-window|masonry resize checks/);
+    assert.doesNotMatch(published, /masonry-compose|masonry-views|GalleryLaunchTest/);
+});
+
+test("Next compares the last justified row at both reading edges", () => {
+    const preview = guides.find((page) => page.path === "next/guides/compose/").html;
+    const published = guides.find((page) => page.path === "guides/compose/").html;
+    const local = checkout.find((guide) => guide.id === "compose").html;
+    const section = preview.split('<h2 id="scroll-justified-rows">')[1]?.split("<h2")[0];
+    assert.ok(section, "Scroll justified rows");
+    const path =
+        "examples/compose/src/androidTest/java/mobi/parchment/compose/ScrolledJustifiedTest.kt";
+    for (const link of [
+        `${repo}/tree/${nextRef}/examples/compose#scroll-justified-rows`,
+        `${repo}/blob/${nextRef}/${path}`,
+    ]) {
+        assert.ok(section.includes(`href="${link}"`), link);
+        assert.ok(local.includes(`href="${link.replace(nextRef, "HEAD")}"`), link);
+    }
+    const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    assert.match(text, /Views and Compose.*both reading directions.*OK \(1 test\).*320 × 128 dp/);
+    assert.match(text, /17 pixels.*back.*Print 33.*back 13 pixels.*Prints 32 and 33/);
+    assert.match(text, /back one pixel.*Prints 29–31.*forward.*Prints 34–36/);
+    assert.match(text, /inset artwork.*below.*12 more pixels.*Print 33/);
+    assert.match(text, /Print 48.*alone.*left.*right.*RTL.*Print 01/);
+    assert.doesNotMatch(published, /scroll-justified-rows|ScrolledJustifiedTest/);
 });
 
 test("Next shows how loading and empty snapshots affect a detached mosaic", () => {

@@ -315,6 +315,16 @@ for (const { anchor, title, files } of [
         files: ["compose/GalleryComparisonTest.kt", "compose/NestedVerticalListTest.kt"],
     },
     {
+        anchor: "#compare-masonry-after-scrolling",
+        title: "Compare masonry after scrolling",
+        files: ["compose/GalleryLaunchTest.kt"],
+    },
+    {
+        anchor: "#scroll-justified-rows",
+        title: "Scroll justified rows",
+        files: ["compose/ScrolledJustifiedTest.kt"],
+    },
+    {
         anchor: "#restore-a-mosaic-after-loading",
         title: "Restore a mosaic after loading",
         files: ["widget/adapterview/gridpatternview/MosaicMutationTest.kt"],
@@ -359,7 +369,14 @@ test("Next Compose masonry shows the Android capture and copies the scroll test 
     await page.goto("/next/guides/compose/" + anchor);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(anchor)).toBeInViewport();
-    await expectComposeCapture(image, /(?=.*Print 01)(?=.*Print 02)/);
+    const gallery = `${repo}/tree/${nextRef}/examples/compose`;
+    await expect(
+        page.getByRole("link", { name: "direct launch command", exact: true }),
+    ).toHaveAttribute("href", gallery + "#open-the-masonry-comparison");
+    await expect(
+        page.getByRole("link", { name: "scroll comparison", exact: true }),
+    ).toHaveAttribute("href", gallery + "#scroll-justified-rows");
+    await expectComposeCapture(image, /Compose.*Print 01.*Print 02.*Print 03/);
     await expectCommandCopy(page, composeTestCommand("ScrolledMasonryTest"));
     expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),

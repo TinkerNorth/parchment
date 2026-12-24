@@ -164,6 +164,29 @@ test("Next includes the gallery controls, carousel actions and keyboard tests", 
     assert.match(gallery, /\[keyboard tests\]\(src\/androidTest\/[^)]+\/CarouselFocusTest\.kt\)/);
 });
 
+test("Next links the direct masonry launch and the justified replay to the test APK", () => {
+    const gallery = git("show", `${nextRef}:examples/compose/README.md`);
+    function section(title) {
+        const body = gallery.split(/^#{2,3} /m).find((part) => part.startsWith(title + "\n"));
+        assert.ok(body, title);
+        return body;
+    }
+    const launch = section("Open the masonry comparison");
+    assert.deepEqual(galleryCommands(launch), [
+        "adb shell am start -S -W -n mobi.parchment.compose.test/mobi.parchment.compose.GalleryActivity --es scene masonry-compose",
+    ]);
+    assert.match(launch, /`masonry-views`/);
+    assert.ok(
+        launch.includes("`-a android.intent.action.VIEW -d parchment://gallery/masonry-compose`"),
+    );
+    assert.ok(
+        launch.includes("](src/androidTest/java/mobi/parchment/compose/GalleryLaunchTest.kt)"),
+    );
+    const replay = section("Scroll justified rows");
+    assertGalleryCommand(replay, "mobi.parchment.compose.ScrolledJustifiedTest");
+    assert.ok(replay.includes("`OK (1 test)`"));
+});
+
 test("Next pins the TV gallery, focus and inset checks", () => {
     const source = `${nextRef}:examples/compose/src/androidTest/java/mobi/parchment`;
     const gallery = git("show", `${source}/compose/GalleryComparisonTest.kt`);
@@ -210,8 +233,8 @@ test("Next masonry checks link to the matching gallery tests", () => {
         assert.ok(body, title);
         return body;
     }
-    assertMasonryCommand(scroll, "mobi.parchment.compose.ScrolledMasonryTest");
-    assertMasonryCommand(
+    assertGalleryCommand(scroll, "mobi.parchment.compose.ScrolledMasonryTest");
+    assertGalleryCommand(
         check("Scroll masonry with Android accessibility actions"),
         "mobi.parchment.compose.MasonryAccessibilityTest",
     );
@@ -221,10 +244,17 @@ test("Next masonry checks link to the matching gallery tests", () => {
     assert.ok(md.render(resize).includes(`href="${path}"`), path);
 });
 
-function assertMasonryCommand(section, testClass) {
+function assertGalleryCommand(section, testClass) {
     const source = `src/androidTest/java/${testClass.replaceAll(".", "/")}.kt`;
     assert.ok(section.includes(`](${source})`), source);
-    const commands = md
+    assert.deepEqual(galleryCommands(section), [
+        `adb shell am instrument -w -e class ${testClass} ` +
+            "mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
+    ]);
+}
+
+function galleryCommands(section) {
+    return md
         .parse(section, {})
         .filter((token) => token.type === "fence" && token.info === "sh")
         .map((token) =>
@@ -233,10 +263,6 @@ function assertMasonryCommand(section, testClass) {
                 .trim()
                 .replace(/[ \t]+/g, " "),
         );
-    assert.deepEqual(commands, [
-        `adb shell am instrument -w -e class ${testClass} ` +
-            "mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
-    ]);
 }
 
 test("Jetpack guide links and headings resolve at the pinned Next revision", () => {

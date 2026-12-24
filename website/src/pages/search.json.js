@@ -41,7 +41,6 @@ const aliases = {
         "d-pad",
         "dpad",
         "ScrollToIndex",
-        "ScrolledMasonryTest",
     ],
     "guides/update-data/": ["rows"],
     "guides/scroll-listener/": ["observe"],
@@ -168,6 +167,20 @@ function entries(page) {
                 "StarterActivity",
                 "StarterActivityTest",
                 "Add print",
+            ]),
+            section("compare-masonry-after-scrolling", [
+                "gallery launch",
+                "GalleryLaunchTest",
+                "masonry-compose",
+                "masonry-views",
+                "masonry RTL",
+                "scrolled masonry",
+                "ScrolledMasonryTest",
+            ]),
+            section("scroll-justified-rows", [
+                "Compose justified rows",
+                "scrolled justified",
+                "ScrolledJustifiedTest",
             ]),
             section("check-the-sparse-mosaic-workload", [
                 "Compose performance",
