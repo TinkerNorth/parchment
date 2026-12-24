@@ -7790,8 +7790,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         final boolean positional = mUpdateAnchor != null && mUpdateAnchor.getId() == null;
         if (positional) {
-            final int last = getAdapterCount() - 1;
-            mStartCellPosition = getCellPosition(Math.min(mUpdateAnchor.getPosition(), last));
+            final int position = mUpdateAnchor.getPosition();
+            final int count = getAdapterCount();
+            if (!keepRestoreForCurrentAdapter(state, swap) || generation != bindingGeneration())
+                return;
+            final int last = count - 1;
+            final int cell = getCellPosition(Math.min(position, last));
+            if (!keepRestoreForCurrentAdapter(state, swap) || generation != bindingGeneration())
+                return;
+            mStartCellPosition = cell;
         } else {
             remapUpdateTargets(null);
         }
