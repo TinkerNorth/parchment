@@ -94,6 +94,33 @@ internal class MosaicTelemetryTest {
     }
 
     @Test
+    fun frameAtReturnCannotAlsoCoverTheMoveToReturn() {
+        for ((renderer, setup, restore) in listOf(Triple("View", 6L, 14L), Triple("items", 3L, 16L))) {
+            val markers =
+                mapOf("start" to 10L, "jump" to 11L, "return" to 12L, "restore" to restore, "end" to restore + 1)
+            for (intendedReturn in listOf(12L, 11L)) {
+                val trial = MosaicTelemetry(renderer)
+                for ((stop, time) in markers) trial.mark(stop, time)
+                trial.record(setup, setup, 9, 8, 0)
+                trial.record(setup + 1, 10, 9, 8, 0)
+                trial.record(intendedReturn, 12, 9, 8, 0)
+                val rows = trial.rows()
+                val frames = rows.dropLast(1)
+                assertEquals(3, frames.size)
+                assertFrame(frames[0], setup, setup, false)
+                assertFrame(frames[1], 10L, setup + 1, true)
+                assertFrame(frames[2], 12L, intendedReturn, true)
+                val summary = rows.last()
+                val emitted = summary.getJSONObject("markersNs")
+                for ((stop, time) in markers) assertEquals(time, emitted.getLong(stop))
+                assertEquals(3, summary.getInt("retainedReports"))
+                assertEquals(2, summary.getInt("framesInWindow"))
+                assertFalse("$renderer, intended=$intendedReturn", summary.getBoolean("frameDataComplete"))
+            }
+        }
+    }
+
+    @Test
     fun postRestoreFrameCannotReplaceTheMissingRestoreMove() {
         val trial = sample()
         trial.record(10, 10, 1, 1, 0)
@@ -117,10 +144,7 @@ internal class MosaicTelemetryTest {
             assertEquals(times.size, frames.size)
             for ((index, frame) in frames.withIndex()) {
                 val adjusted = times[index]
-                val intended = adjusted - 2
-                assertEquals(adjusted, frame.getLong("vsyncNs"))
-                assertEquals(intended, frame.getLong("intendedVsyncNs"))
-                assertEquals(membership[index], frame.getBoolean("inWindow"))
+                assertFrame(frame, adjusted, adjusted - 2, membership[index])
             }
             val summary = rows.last()
             val markers = summary.getJSONObject("markersNs")
@@ -207,4 +231,15 @@ internal class MosaicTelemetryTest {
         buildList {
             emit(pss) { add(JSONObject(it)) }
         }
+}
+
+private fun assertFrame(
+    frame: JSONObject,
+    adjusted: Long,
+    intended: Long,
+    inWindow: Boolean,
+) {
+    assertEquals(adjusted, frame.getLong("vsyncNs"))
+    assertEquals(intended, frame.getLong("intendedVsyncNs"))
+    assertEquals(inWindow, frame.getBoolean("inWindow"))
 }
