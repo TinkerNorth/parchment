@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.widget.AdapterView
@@ -47,6 +48,15 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridpatternview.VerticalMosaic
 import mobi.parchment.widget.adapterview.gridpatternview.centerFittedPattern
 
+private const val GALLERY_LINK = "parchment://gallery/"
+private const val SCENE = "scene"
+
+private fun Intent.galleryScene(): String? {
+    val link = dataString ?: return getStringExtra(SCENE)
+    val valid = action == Intent.ACTION_VIEW && !hasExtra(SCENE) && link.startsWith(GALLERY_LINK)
+    return if (valid) link.removePrefix(GALLERY_LINK) else null
+}
+
 internal enum class GalleryLayout {
     PATTERN,
     LIST,
@@ -73,9 +83,22 @@ class GalleryActivity :
         findViewById<Spinner>(R.id.gallery_picker).onItemSelectedListener = this
         findViewById<RadioGroup>(R.id.gallery_renderer).setOnCheckedChangeListener(this)
         findViewById<CheckBox>(R.id.gallery_sample).setOnCheckedChangeListener(this)
+        if (savedInstanceState == null) openScene()
         findViewById<ComposeView>(R.id.gallery_content).setContent {
             Gallery(selected.value, compose.value, sample.value)
         }
+    }
+
+    private fun openScene() {
+        val renderer =
+            when (intent.galleryScene()) {
+                "masonry-views" -> R.id.gallery_views
+                "masonry-compose" -> R.id.gallery_compose
+                else -> return
+            }
+        selected.value = GalleryLayout.MASONRY
+        findViewById<Spinner>(R.id.gallery_picker).setSelection(selected.value.ordinal)
+        findViewById<RadioGroup>(R.id.gallery_renderer).check(renderer)
     }
 
     override fun onCheckedChanged(
