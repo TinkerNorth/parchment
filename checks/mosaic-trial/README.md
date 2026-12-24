@@ -164,6 +164,28 @@ This check cannot establish where an expectation came from, prove that a
 new Activity started or establish device performance. Keep the independent
 process and device evidence for those checks.
 
+## Check one experimental settled launch offline
+
+For a separately captured trial, put one independently expected launch in
+`expectation.json`. Use the [six identity fields](#check-four-tagged-launches)
+plus `"navigation":"settled"` and `"quietNs":50000000`. Keep the complete
+bounded threadtime interval with numeric UID, PID and TID in `interval.log`.
+Both `MosaicRun` brackets must include `"navigation":"settled"`. Between them
+expect `MosaicReady`, `MosaicRelease`, `MosaicStart` and the mode's payload,
+in order. The ordinary log filter above omits those three extra tags.
+
+```sh
+python3 -B scripts/check_mosaic_settled.py expectation.json interval.log
+```
+
+The key must follow both readiness samples. Work and telemetry require
+a measured, placed and drawn initial tile. Later stops can reuse a tile
+without measuring it again. Telemetry also needs a setup frame, no overlap
+with startup and [coverage for every move](#capture-a-scripted-navigation-pass).
+A match checks the format only. It cannot identify the sender, prove unique
+delivery or establish performance. Keep settled launches out of scheduled
+recordings.
+
 ## Plan a balanced telemetry session
 
 Choose the session label, number of squares and refresh rates before
