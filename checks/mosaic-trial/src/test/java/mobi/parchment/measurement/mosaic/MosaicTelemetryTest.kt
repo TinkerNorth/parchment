@@ -105,6 +105,37 @@ internal class MosaicTelemetryTest {
     }
 
     @Test
+    fun restoreCoincidingWithReturnOrEndKeepsOriginalMarkersAndFrames() {
+        val times = listOf(9L, 10L, 20L, 30L, 50L)
+        for (restore in listOf(30L, 50L)) {
+            val trial = sample()
+            trial.mark("restore", restore)
+            for (time in times) trial.record(time - 2, time, 9, 8, 0)
+            val rows = trial.rows()
+            val frames = rows.dropLast(1)
+            val membership = listOf(false, true, true, true, false)
+            assertEquals(times.size, frames.size)
+            for ((index, frame) in frames.withIndex()) {
+                val adjusted = times[index]
+                val intended = adjusted - 2
+                assertEquals(adjusted, frame.getLong("vsyncNs"))
+                assertEquals(intended, frame.getLong("intendedVsyncNs"))
+                assertEquals(membership[index], frame.getBoolean("inWindow"))
+            }
+            val summary = rows.last()
+            val markers = summary.getJSONObject("markersNs")
+            assertEquals(10L, markers.getLong("start"))
+            assertEquals(20L, markers.getLong("jump"))
+            assertEquals(30L, markers.getLong("return"))
+            assertEquals(restore, markers.getLong("restore"))
+            assertEquals(50L, markers.getLong("end"))
+            assertEquals(times.size, summary.getInt("retainedReports"))
+            assertEquals(3, summary.getInt("framesInWindow"))
+            assertFalse(summary.getBoolean("frameDataComplete"))
+        }
+    }
+
+    @Test
     fun truncationRetainsThePrefixAndCountsEvenInvalidLostReports() {
         val trial = sample(capacity = 3)
         trial.recordMoves()
