@@ -239,8 +239,10 @@ function entries(page) {
                     "SparseMosaicTest",
                     "MosaicTelemetry",
                     "mosaic_schedule.py",
+                    "check_mosaic_settled.py",
+                    "mosaicready",
                 ],
-                "evidence check_mosaic_recording.py",
+                "evidence check_mosaic_recording.py navigation launch",
             ),
             section(
                 "check-the-gallery-on-android-tv",

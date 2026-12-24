@@ -175,16 +175,23 @@ test("mosaic performance searches reach the Next workload from either track", ()
             "Compose performance evidence",
             "mosaic recording",
             "check_mosaic_recording.py",
+            "settled navigation",
+            "settled launch",
+            "MosaicReady",
+            "check_mosaic_settled.py",
             "SparseMosaicTest",
             "MosaicTelemetry",
             "mosaic_schedule.py",
         ]) {
             assert.equal(first(query, version), workload, `${query} (${version})`);
         }
+        const prefix = version === "next" ? "next/" : "";
+        assert.equal(first("mosaic", version), prefix + "#demo-mosaic");
         assert.equal(
-            first("mosaic", version),
-            (version === "next" ? "next/" : "") + "#demo-mosaic",
+            first("settled", version),
+            prefix + "guides/current-target-and-settled-items/",
         );
+        assert.equal(first("ready", version), prefix + "guides/update-data/");
     }
 });
 
