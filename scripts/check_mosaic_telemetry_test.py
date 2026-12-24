@@ -60,6 +60,13 @@ class MosaicTelemetryTest(unittest.TestCase):
             self.assertEqual((4, 4), verify(rows))
         self.assertEqual((4, 4), verify(capture()))
 
+    def test_coincident_restore_markers_fail_even_with_consistent_counts_and_a_forged_complete_flag(self):
+        for restore in (30, 50):
+            rows = run_rows("items", (9, 10, 20, 30, 50))
+            rows[-1]["markersNs"]["restore"] = restore
+            with self.subTest(restore=restore), self.assertRaisesRegex(ValueError, "markers must increase"):
+                verify(capture(rows))
+
     def test_every_movement_must_be_covered_before_arrival_even_with_a_tail(self):
         for missing in (10, 20, 39):
             times = [t for t in (9, 10, 20, 39, 40, 50) if t != missing]
