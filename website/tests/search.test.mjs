@@ -60,6 +60,86 @@ test("Kotlin and Jetpack Compose setup prefer the active guide and keep companio
     }
 });
 
+test("pending selection searches reach Next while exact methods stay on the active API", () => {
+    const page = "next/guides/pixel-movement-and-exact-offsets/#";
+    for (const version of ["stable", "next"]) {
+        for (const query of [
+            "setSelection before layout",
+            "setSelection before first draw",
+            "pending selection",
+            "selection after insert",
+            "selection during ID lookup",
+            "setSelection callback",
+        ]) {
+            assert.equal(first(query, version), page + "select-a-row-before-the-first-draw", query);
+        }
+        for (const query of [
+            "restore selection",
+            "saved selection",
+            "restored selection",
+            "selection after recreation",
+            "selection after Android recreation",
+            "setSelection after rotation",
+            "ImmediateRevealInstrumentedTest",
+        ]) {
+            assert.equal(first(query, version), page + "restore-selection-after-recreation", query);
+        }
+        for (const query of [
+            "offscreen selection",
+            "undrawn selection",
+            "setSelection offscreen",
+            "setSelection without snapping",
+            "setSelection REPLACED",
+        ]) {
+            assert.equal(first(query, version), page + "selection-and-animated-scrolling", query);
+        }
+        for (const query of [
+            "notifyDataSetInvalidated",
+            "observer migration",
+            "observer registration",
+            "observer snapshot",
+            "observer identity",
+            "equal observers",
+            "terminal invalidation",
+            "pause layout updates",
+            "adapter.unregisterDataSetObserver(layout)",
+        ]) {
+            assert.equal(first(query, version), "next/guides/update-data/", query);
+        }
+        const prefix = version === "next" ? "next/" : "";
+        for (const name of ["setSelection", "scrollToPosition"]) {
+            assert.equal(
+                first(name, version),
+                prefix + `api/AbstractAdapterView/#member-${name}-int`,
+            );
+        }
+        assert.equal(first("adapter updates", version), prefix + "guides/update-data/");
+        assert.equal(first("observer", version), prefix + "guides/independent-viewport-observers/");
+        assert.equal(first("invalidation", version), prefix + "guides/update-data/");
+        assert.equal(
+            first("restore checked items", version),
+            prefix + "guides/check-multiple-rows/",
+        );
+        assert.equal(
+            first("restore checked IDs", version),
+            prefix + "api/AbstractAdapterView/#member-restoreCheckedItemIds-long-array",
+        );
+        assert.equal(
+            first("restore checked selection", version),
+            prefix + "guides/saving-large-selections/",
+        );
+        assert.equal(first("ID lookup", version), prefix + "api/StableIdLookup/");
+        assert.equal(
+            first("ImmediateRevealTest", version),
+            "next/guides/scrolling-programmatically/",
+        );
+    }
+    assert.equal(
+        first("selection stable IDs", "next"),
+        page + "restore-selection-after-recreation",
+    );
+});
+
 test("starter searches reach the Next shelf without changing general results", () => {
     const starter = "next/guides/compose/#launch-the-kotlin-shelf";
     const queries = [

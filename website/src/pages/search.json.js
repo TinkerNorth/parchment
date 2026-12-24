@@ -43,6 +43,17 @@ const aliases = {
         "ScrollToIndex",
     ],
     "guides/update-data/": ["rows"],
+    "next/guides/update-data/": [
+        "rows",
+        "observer migration",
+        "observer registration",
+        "observer snapshot",
+        "observer identity",
+        "equal observers",
+        "pause layout updates",
+        "notifyDataSetInvalidated",
+    ],
+    "next/guides/scrolling-programmatically/": ["ImmediateRevealTest"],
     "guides/scroll-listener/": ["observe"],
     "guides/bridge/": [
         "recyclerview",
@@ -59,6 +70,10 @@ const aliases = {
     "releases/": ["changelog", "change log", "release notes", "releases"],
     "demos/": ["motion lab", "interactive lab", "interactive comparisons", "comparison lab"],
     "donate/": ["donate", "donations", "sponsor", "support"],
+};
+// Use body terms for phrases that should preserve the active track on a single-word search.
+const extraTerms = {
+    "next/guides/update-data/": "terminal invalidation",
 };
 const memberAliases = {
     "api/SectionLayout/#member-withPinnedHeader-int": ["sticky header", "sticky headers"],
@@ -129,7 +144,7 @@ function entries(page) {
         title,
         group,
         aliases: aliases[path] ?? aliases[path.slice(prefix.length)],
-        terms: [!members && terms, description].filter(Boolean).join(" "),
+        terms: [!members && terms, description, extraTerms[path]].filter(Boolean).join(" "),
     };
     if (kind === "demos") {
         const sectionEntries = LAB_SECTIONS.filter((section) => next || !section.previewOnly).map(
@@ -145,19 +160,51 @@ function entries(page) {
         );
         return [entry, ...sectionEntries];
     }
+    function section(id, aliases, terms) {
+        const { name } = page.outline.find((heading) => heading.id === id);
+        return {
+            version,
+            path: path + "#" + id,
+            kind: entry.kind,
+            title: name,
+            group: title,
+            aliases,
+            terms,
+        };
+    }
+    if (path === "next/guides/pixel-movement-and-exact-offsets/") {
+        return [
+            entry,
+            section(
+                "select-a-row-before-the-first-draw",
+                [
+                    "setSelection before layout",
+                    "setSelection before first draw",
+                    "pending selection",
+                    "selection after insert",
+                    "setSelection callback",
+                ],
+                "during ID lookup",
+            ),
+            section(
+                "restore-selection-after-recreation",
+                [
+                    "restore selection",
+                    "saved selection",
+                    "restored selection",
+                    "setSelection after rotation",
+                    "restore selected row",
+                ],
+                "Android stable IDs saveHierarchyState restoreHierarchyState ImmediateRevealInstrumentedTest",
+            ),
+            section(
+                "selection-and-animated-scrolling",
+                ["offscreen selection", "undrawn selection", "setSelection without snapping"],
+                "REPLACED",
+            ),
+        ];
+    }
     if (path === "next/guides/compose/") {
-        function section(id, aliases, terms) {
-            const { name } = page.outline.find((heading) => heading.id === id);
-            return {
-                version,
-                path: path + "#" + id,
-                kind: entry.kind,
-                title: name,
-                group: title,
-                aliases,
-                terms,
-            };
-        }
         return [
             entry,
             section("launch-the-kotlin-shelf", [
