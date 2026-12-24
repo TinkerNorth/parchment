@@ -1967,6 +1967,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ChildTouchGestureListener animator = mAdapterViewInitializer.getChildTouchListener();
         final boolean wasMoving =
                 currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
+        final LayoutManager<Cell> layout = sceneLayout();
+        final long request = layout.viewportRequest();
         final boolean accepted = animator.smoothScrollToPosition(position, completion);
         if (accepted) {
             discardFlingLayers(false);
@@ -1985,9 +1987,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 }
                 mFrameRateController.onIdle();
             }
-            final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-            layoutManager.cancelReveal();
-            layoutManager.clearPendingJump();
+            if (request == layout.viewportRequest()) {
+                layout.cancelReveal();
+                layout.clearPendingJump();
+            }
             mNestedDrag.stopFling();
             viewportChanged();
             mScrollListenerDispatcher.dispatchItems(this);

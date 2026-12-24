@@ -1652,6 +1652,86 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aRevealDuringSeekDistanceMeasurementOwnsThePaddedViewport() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        replaceSeekDuringMeasurement(list, new Reveal(list, 14));
+        assertThat(row(list, 14)).isNotNull();
+        assertThat(row(list, 14).getTop()).isEqualTo(list.getPaddingTop());
+    }
+
+    @Test
+    public void aRevealWhileCheckingTheDrawnCircularRowsOwnsTheViewport() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_circular_list_view);
+        replaceSeekDuringMeasurement(list, new Reveal(list, 14));
+        assertThat(row(list, 14)).isNotNull();
+        assertThat(row(list, 14).getLeft()).isEqualTo(list.getPaddingLeft());
+    }
+
+    @Test
+    public void aSelectionDuringSeekDistanceMeasurementKeepsItsJump() {
+        final ListView<BaseAdapter> list = list(R.layout.settle_list_center);
+        replaceSeekDuringMeasurement(list, new SelectRow(list, 14));
+        assertSelectionCentered(list, 14, 14L);
+    }
+
+    private void replaceSeekDuringMeasurement(
+            final ListView<BaseAdapter> list, final Runnable replacement) {
+        shadowOf(Looper.getMainLooper()).idle();
+        final List<String> receipts = new ArrayList<>();
+        final ScrollCompletion completion = new ScrollCompletionTest.Receipt(receipts, "seek");
+        final Runnable afterClamping = new OnNextCountRead(mRows, replacement);
+        mRows.mOnCount = new OnNextCountRead(mRows, afterClamping);
+        assertThat(list.smoothScrollToPosition(35, completion)).isTrue();
+        shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+        assertThat(receipts).containsExactly("seek REPLACED");
+        assertThat(row(list, 35)).isNull();
+    }
+
+    private static final class OnNextCountRead implements Runnable {
+        private final Rows mRows;
+        private final Runnable mCallback;
+
+        OnNextCountRead(final Rows rows, final Runnable callback) {
+            mRows = rows;
+            mCallback = callback;
+        }
+
+        @Override
+        public void run() {
+            mRows.mOnCount = mCallback;
+        }
+    }
+
+    @Test
+    public void aSeekReplacedDuringValidationIsRejectedWithoutAReceipt() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        shadowOf(Looper.getMainLooper()).idle();
+        final List<String> receipts = new ArrayList<>();
+        final ScrollCompletion completion = new ScrollCompletionTest.Receipt(receipts, "seek");
+        mRows.mOnCount = new Reveal(list, 14);
+        assertThat(list.smoothScrollToPosition(35, completion)).isFalse();
+        shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+        assertThat(receipts).isEmpty();
+        assertThat(row(list, 35)).isNull();
+        assertThat(row(list, 14)).isNotNull();
+        assertThat(row(list, 14).getTop()).isEqualTo(list.getPaddingTop());
+    }
+
+    @Test
+    public void anAcceptedSeekReplacesAnOlderPendingOffset() {
+        final ListView<BaseAdapter> list = list(R.layout.surface_vertical_padded_list_view);
+        shadowOf(Looper.getMainLooper()).idle();
+        final List<String> receipts = new ArrayList<>();
+        final ScrollCompletion completion = new ScrollCompletionTest.Receipt(receipts, "seek");
+        list.scrollToPositionWithOffset(14, 13);
+        assertThat(list.smoothScrollToPosition(35, completion)).isTrue();
+        shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+        assertThat(receipts).containsExactly("seek COMPLETED");
+        assertThat(row(list, 14)).isNull();
+        assertThat(row(list, 35)).isNotNull();
+    }
+
+    @Test
     public void anUndrawnSelectionStillReplacesAnAnimatedSeekOnAFreeList() {
         final AbstractAdapterView<BaseAdapter, ?> list =
                 list(R.layout.surface_vertical_padded_list_view);
