@@ -10,6 +10,7 @@ import android.app.Activity;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.Parcelable;
+import android.util.SparseArray;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -2812,6 +2813,135 @@ public final class ImmediateRevealTest {
             mRows.mCount = 51;
             mRows.mFirstId = -1;
             mRows.notifyDataSetChanged();
+        }
+    }
+
+    @Test
+    public void aRefreshDuringThePositionalRestoreCountRetriesTheSavedPosition() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restorePositionalGrid(rows);
+        duringPositionalRestoreCount(rows, new ReplaceContents(rows));
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(25);
+        assertThat(restored.getSelectedView()).isNotNull();
+    }
+
+    @Test
+    public void removingTheAdapterDuringThePositionalRestoreCountLeavesTheGridEmpty() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restorePositionalGrid(rows);
+        duringPositionalRestoreCount(rows, new ReplaceRows(restored, null));
+        layout(restored);
+        assertThat(restored.getAdapter()).isNull();
+        assertThat(restored.getChildCount()).isZero();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void replacingTheGridDuringThePositionalRestoreCountKeepsItsNewSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restorePositionalGrid(rows);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 2000;
+        duringPositionalRestoreCount(rows, new ReplaceAndSelect(restored, replacement));
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedItemId()).isEqualTo(2012L);
+        assertThat(restored.getSelectedView()).isNotNull();
+    }
+
+    @Test
+    public void aSelectionDuringThePositionalRestoreCountOwnsTheJump() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restorePositionalGrid(rows);
+        duringPositionalRestoreCount(rows, new SelectRow(restored, 12));
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(12);
+        assertThat(restored.getSelectedView()).isNotNull();
+    }
+
+    @Test
+    public void aGridWithoutEditsKeepsItsSelectionAfterThePositionalRestoreCount() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restorePositionalGrid(rows);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(25);
+        assertThat(restored.getSelectedView()).isNotNull();
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> restorePositionalGrid(final Rows rows) {
+        mRows.mStable = false;
+        final AbstractAdapterView<BaseAdapter, ?> source = stackedGrid();
+        source.setSelection(25);
+        layout(source);
+        final Parcelable saved = roundTrip(source.onSaveInstanceState());
+        final StableLayoutManagerState state = (StableLayoutManagerState) saved;
+        final UpdateTarget anchor = state.anchor();
+        assertThat(anchor).isNotNull();
+        assertThat(anchor.getId()).isNull();
+        final AbstractAdapterView<BaseAdapter, ?> restored = stackedGrid();
+        restored.setAdapter(rows);
+        restored.onRestoreInstanceState(saved);
+        return restored;
+    }
+
+    private static void duringPositionalRestoreCount(
+            final FallbackCountRows rows, final Runnable action) {
+        final Runnable onCount = new OnNextBoundsCheck(rows, action);
+        new OnNextBoundsCheck(rows, onCount).run();
+    }
+
+    @Test
+    public void aNewViewportDuringTheDrawnSpanCountReplacesTheOlderAnchor() {
+        assertDrawnSpanViewport(true);
+    }
+
+    @Test
+    public void aNewViewportBeforeTheDrawnSpanCountReplacesTheOlderAnchor() {
+        assertDrawnSpanViewport(false);
+    }
+
+    private void assertDrawnSpanViewport(final boolean duringLookup) {
+        mRows.mStable = false;
+        final GridView<BaseAdapter> fixed = stackedGrid();
+        fixed.setFixedLaneCount(2);
+        fixed.setSelection(7);
+        layout(fixed);
+        final int first = fixed.getFirstVisiblePosition();
+        final int top = row(fixed, first).getTop();
+        final SparseArray<Parcelable> newer = new SparseArray<>();
+        fixed.saveHierarchyState(newer);
+        assertThat(newer.get(fixed.getId())).isExactlyInstanceOf(LayoutManagerState.class);
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restorePositionalGrid(rows);
+        ((GridView<?>) restored).setSpanSizeLookup(new SingleLane());
+        if (duringLookup) {
+            final Runnable next = new RestoreHierarchy(restored, newer);
+            duringPositionalRestoreCount(rows, new OnNextBoundsCheck(rows, next));
+        } else {
+            restored.restoreHierarchyState(newer);
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            layout(restored);
+            assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+            assertThat(restored.getFirstVisiblePosition()).isEqualTo(first);
+            assertThat(row(restored, first).getTop()).isEqualTo(top);
+        }
+    }
+
+    private static final class RestoreHierarchy implements Runnable {
+        private final View mHost;
+        private final SparseArray<Parcelable> mState;
+
+        RestoreHierarchy(final View host, final SparseArray<Parcelable> state) {
+            mHost = host;
+            mState = state;
+        }
+
+        @Override
+        public void run() {
+            mHost.restoreHierarchyState(mState);
         }
     }
 

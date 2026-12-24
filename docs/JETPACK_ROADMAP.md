@@ -364,6 +364,11 @@ that loading two new rows after an empty layout restores the last row
 when the old ID is missing. A grid with a span lookup changes selection,
 swaps adapters or shrinks while reporting its item count.
 
+An adaptive grid saved without stable IDs uses a positional anchor. The tests
+refresh or remove its rows while checking the saved position, replace
+the adapter and select an item in the new grid. A second hierarchy restore
+during span lookup must keep the newer first visible row and its top edge.
+
 The [nested list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
 hide and restore the status bar on a phone. They check the selected row,
 its clipped edge and finger travel during a drag. Android 9 can report a

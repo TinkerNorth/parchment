@@ -765,6 +765,16 @@ inside `getCount()` while the list is restoring a selection cancels that
 restore. A new selection made while a grid checks its item count for a
 span lookup also takes priority.
 
+Without stable IDs, an adaptive grid or a grid with a span lookup saves
+an item position. If a refresh changes the count while the grid checks
+that position, it retries with the updated rows. Restoring a newer
+viewport during that check replaces the older one.
+
+Once rows are on screen, an ordinary list without stable IDs saves only
+the first cell and its offset. The same applies to a fixed grid without
+stable IDs or a span lookup. In those cases, restore the selection
+separately if you need it.
+
 With snapping disabled, `setSelection` selects the item if its view is
 already drawn. On a finite list the requested position is clamped to the
 adapter bounds. Circular scrolling wraps the position in either direction.
