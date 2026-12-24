@@ -12,7 +12,7 @@ import unittest
 from check_mosaic_activities import check_activities
 from check_mosaic_processes import ProcessArchive
 from check_mosaic_processes_test import DEVICE, SERIAL
-from mosaic_clock_test import archive
+from mosaic_clock_test import archive, shift_readings
 from mosaic_start import PACKAGE
 
 import check_mosaic_recording as reader
@@ -187,6 +187,30 @@ class RecordingTest(unittest.TestCase):
                 sample.update()
                 self.reject("gap")
                 sample.rows.pop(sample.gap_index)
+
+    def test_service_start_in_primer_gap_is_rejected_even_when_bound_inside_warm_launch(self):
+        sample = self.capture
+        index = sample.gap_index
+        system = sample.rows[index][:24] + b" 1000 587 601 I "
+        start = system + b"am_proc_start: [0,8787,10403,com.example.other"
+        bound = system + b"am_proc_bound: [0,8787,com.example.other"
+        sample.rows.insert(index, start + b",content provider,{com.example.other/com.example.other.Storage}]\n")
+        sample.rows.insert(index + 2, bound + b"]\n")
+        sample.update()
+        sample.write()
+        result = self.cli("--processes", DEVICE, self.folder)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("retained 1 gap", result.stdout)
+
+        sample.rows[index] = start + b":sync,service,{com.example.other/com.example.other.SyncService}]\n"
+        sample.rows[index + 2] = bound + b":sync]\n"
+        sample.update()
+        sample.write()
+        for extra in ((), ("--processes", DEVICE, self.folder)):
+            with self.subTest(extra=extra):
+                result = self.cli(*extra)
+                self.assertEqual(2, result.returncode)
+                self.assertIn(f"recording gap: line {index + 1}: unrecognized process event", result.stderr)
 
     def test_dropped_lines_reader_restart_or_ambiguous_banners_fail(self):
         sample = self.capture
@@ -450,6 +474,32 @@ class RecordingTest(unittest.TestCase):
         self.assertIn("scheduled telemetry", result.stdout)
         self.assertIn("Performance remains unverified", result.stdout)
         self.assertIn(b"com.example.other", (self.folder / "events.log").read_bytes())
+
+    def test_combined_check_requires_utc_overlap_with_the_sampler_on_both_sides_of_a_gap(self):
+        sample = self.capture
+        index = sample.gap_index
+        sample.rows.insert(index, unrelated(sample.rows[index][:24]))
+        original = sample.clocks
+        # Each synthetic REALTIME bracket starts on a millisecond and spans 100 ns.
+        # Leave one possible nanosecond in the logged millisecond, then remove it.
+        for command, marker, inside, outside in (
+            (2 * sample.gap, index - 1, -100, -101),
+            (2 * sample.gap + 1, index + 1, 999_999, 1_000_000),
+        ):
+            with self.subTest(marker=marker):
+                sample.clocks = shift_readings(original, command, r0=inside, r1=inside)
+                sample.update()
+                sample.write()
+                result = self.cli("--processes", DEVICE, self.folder)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertIn("retained 1 gap", result.stdout)
+
+                sample.clocks = shift_readings(original, command, r0=outside, r1=outside)
+                sample.update()
+                sample.write()
+                result = self.cli("--processes", DEVICE, self.folder)
+                self.assertEqual(2, result.returncode)
+                self.assertIn(f"line {marker + 1}: UTC shell timestamp outside realtime sample", result.stderr)
 
     def test_valid_journal_does_not_replace_a_missing_frame(self):
         sample = self.capture
