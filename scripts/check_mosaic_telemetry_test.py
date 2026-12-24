@@ -67,6 +67,17 @@ class MosaicTelemetryTest(unittest.TestCase):
             with self.subTest(restore=restore), self.assertRaisesRegex(ValueError, "markers must increase"):
                 verify(capture(rows))
 
+    def test_frame_at_return_cannot_also_cover_the_move_to_return(self):
+        for renderer, setup, restore in (("View", 6, 14), ("items", 3, 16)):
+            for intended_return in (12, 11):
+                rows = run_rows(renderer, (setup, 10, 12))
+                for frame, intended in zip(rows[4:-1], (setup, setup + 1, intended_return), strict=True):
+                    frame["intendedVsyncNs"] = intended
+                rows[-1]["markersNs"] = {"start": 10, "jump": 11, "return": 12, "restore": restore, "end": restore + 1}
+                with self.subTest(renderer=renderer, intended=intended_return):
+                    with self.assertRaisesRegex(ValueError, "missing coverage for the move to return"):
+                        check_telemetry(map(json.dumps, rows), only_renderer=renderer)
+
     def test_every_movement_must_be_covered_before_arrival_even_with_a_tail(self):
         for missing in (10, 20, 39):
             times = [t for t in (9, 10, 20, 39, 40, 50) if t != missing]
