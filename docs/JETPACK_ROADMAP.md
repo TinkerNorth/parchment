@@ -314,6 +314,15 @@ Asking to select it must leave a pending scroll at the requested offset.
 The tests check that offset across an insert, a scroll requested while
 counting rows and the completion result for an animated seek.
 
+The same tests release a prefetched row during selection. A callback
+can choose another row or scroll to it while leaving the selection alone.
+The tests check both layouts so an older jump cannot take over on the
+second pass. The adapter also enables and disables snapping while
+counting rows. Each case checks the target row and its offset on both
+passes. Another test selects a row directly through the layout manager
+and measures how far the next snap must move. A custom layout continues
+to receive calls through its public selection override.
+
 [Observer tests](../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
 replace listeners while an incremental adapter delivers a refresh.
 Two distinct observers can compare equal. The tests replace one with
