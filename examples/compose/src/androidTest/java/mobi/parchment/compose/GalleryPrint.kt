@@ -18,21 +18,21 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.core.view.allViews
 import androidx.core.view.children
 import mobi.parchment.compose.test.R
-import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 
-internal data class MasonryPrint(
+internal data class GalleryPrint(
     val label: String,
     val artwork: IntRect,
     val clip: IntRect,
 )
 
-internal fun masonryViews(
+internal fun galleryViews(
     host: ComposeView,
-    grid: MasonryGridView<*>,
-): Map<Long, MasonryPrint> =
+    grid: AbstractAdapterView<*, *>,
+): Map<Long, GalleryPrint> =
     buildMap {
         assertEquals(48, grid.adapter.count)
         assertEquals(host.layoutDirection, grid.layoutDirection)
@@ -51,7 +51,7 @@ internal fun masonryViews(
             val shown = card.getLocalVisibleRect(visible)
             assertEquals("Visibility of print $id", !expected.isEmpty, shown)
             if (shown) assertEquals("Window clip of print $id", expected, host.bounds(card, visible))
-            record(host, id, MasonryPrint(card.text.toString(), artwork, clip))
+            record(host, id, GalleryPrint(card.text.toString(), artwork, clip))
         }
         assertTrue(isNotEmpty())
     }
@@ -64,7 +64,7 @@ private fun ComposeView.bounds(
     return IntRect(rect.left, rect.top, rect.right, rect.bottom)
 }
 
-internal fun masonryCompose(host: ComposeView): Map<Long, MasonryPrint> =
+internal fun galleryCompose(host: ComposeView): Map<Long, GalleryPrint> =
     buildMap {
         val rtl = host.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val direction = if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -77,7 +77,7 @@ internal fun masonryCompose(host: ComposeView): Map<Long, MasonryPrint> =
                 assertEquals("Direction of print $id", direction, node.layoutInfo.layoutDirection)
                 val label = node.config[SemanticsProperties.Text].single().text
                 val artwork = IntRect(node.positionInRoot.round(), node.size)
-                record(host, id, MasonryPrint(label, artwork, node.boundsInRoot.roundToIntRect()))
+                record(host, id, GalleryPrint(label, artwork, node.boundsInRoot.roundToIntRect()))
             }
             for (child in node.children) collect(child)
         }
@@ -94,10 +94,10 @@ internal fun SemanticsNode.checkCaptionDirections(direction: LayoutDirection): I
     return children.sumOf { it.checkCaptionDirections(direction) } + if (caption) 1 else 0
 }
 
-private fun MutableMap<Long, MasonryPrint>.record(
+private fun MutableMap<Long, GalleryPrint>.record(
     host: ComposeView,
     id: Long,
-    print: MasonryPrint,
+    print: GalleryPrint,
 ) {
     assertTrue("Unknown print $id", id in 0L until 48L)
     assertEquals(host.context.getString(R.string.gallery_card, id + 1), print.label)

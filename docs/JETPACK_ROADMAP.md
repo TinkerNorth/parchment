@@ -121,6 +121,13 @@ the return to **Print 33** with the same 13 pixels cropped, including
 its caption and visible artwork. The [View tests](../library/src/test/java/mobi/parchment/widget/adapterview/MasonryLayoutManagerTest.java)
 also check temporary end clamps, focus and album edits at zero height.
 
+The [justified rows comparison](../examples/compose/README.md#scroll-justified-rows)
+checks the visible prints and artwork edges in both reading directions.
+It follows the same 17-pixel scroll, reversal and jump to **Print 33**
+in each renderer. Three more prints must enter together after a one-pixel
+scroll from the aligned row. The final jump checks the last row before
+returning to the start.
+
 The [masked carousel](USAGE.md#horizontal-reading-direction) keeps the
 full layout of a prefetched card behind the preview on the development
 branch. Tests check the crop against source pixels, pause preparation

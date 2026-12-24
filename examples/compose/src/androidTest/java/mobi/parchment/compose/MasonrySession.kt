@@ -53,17 +53,7 @@ internal class MasonrySession(
         native = grid
     }
 
-    suspend fun awaitLayout() {
-        withTimeout(8_000) {
-            do {
-                awaitFrame()
-            } while (!host.isLaidOut || host.isLayoutRequested || !ready())
-        }
-        if (compose) {
-            Snapshot.sendApplyNotifications()
-            (host.getChildAt(0) as RootForTest).measureAndLayoutForTest()
-        }
-    }
+    suspend fun awaitLayout() = host.awaitPhotoLayout(compose, ::ready)
 
     private fun ready(): Boolean =
         if (compose) {
@@ -104,5 +94,20 @@ internal class MasonrySession(
         awaitLayout()
     }
 
-    fun prints(): Map<Long, MasonryPrint> = if (compose) masonryCompose(host) else masonryViews(host, views.single())
+    fun prints(): Map<Long, GalleryPrint> = if (compose) galleryCompose(host) else galleryViews(host, views.single())
+}
+
+internal suspend fun ComposeView.awaitPhotoLayout(
+    compose: Boolean,
+    ready: () -> Boolean,
+) {
+    withTimeout(8_000) {
+        do {
+            awaitFrame()
+        } while (!isLaidOut || isLayoutRequested || !ready())
+    }
+    if (compose) {
+        Snapshot.sendApplyNotifications()
+        (getChildAt(0) as RootForTest).measureAndLayoutForTest()
+    }
 }
