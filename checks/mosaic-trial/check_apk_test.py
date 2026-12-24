@@ -16,6 +16,7 @@ class TrialApkTest(unittest.TestCase):
     classes = {
         "mobi.parchment.measurement.mosaic.MosaicTrialActivity",
         "mobi.parchment.measurement.mosaic.MosaicTelemetry",
+        "mobi.parchment.measurement.mosaic.SettledNavigation",
         "mobi.parchment.widget.adapterview.gridpatternview.GridPatternView",
         "mobi.parchment.widget.adapterview.gridpatternview.VerticalMosaic",
         "mobi.parchment.widget.adapterview.gridpatternview.SparseWorkload",
@@ -40,6 +41,11 @@ class TrialApkTest(unittest.TestCase):
         for missing in self.classes:
             with self.subTest(missing=missing), self.assertRaises(ValueError):
                 verify_classes(self.classes - {missing})
+
+    def test_nested_class_cannot_replace_settled_navigation(self):
+        navigation = "mobi.parchment.measurement.mosaic.SettledNavigation"
+        with self.assertRaisesRegex(ValueError, "Missing trial classes .*SettledNavigation"):
+            verify_classes((self.classes - {navigation}) | {navigation + "$Press"})
 
     def test_rejects_gallery_and_test_dependencies(self):
         for extra in (

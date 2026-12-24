@@ -53,7 +53,7 @@ private fun Bitmap.matches(stop: String): Boolean {
     return matchesTile(stop, pixels)
 }
 
-private suspend fun Window.awaitCommit() {
+internal suspend fun Window.awaitCommit() {
     val observer = decorView.viewTreeObserver
     suspendCancellableCoroutine { continuation ->
         val frame = Runnable { continuation.resume(Unit) }

@@ -103,7 +103,8 @@ val checkMosaicTrialInputs =
         val activity = file("src/main/java/mobi/parchment/measurement/mosaic/MosaicTrialActivity.kt")
         val pixels = activity.resolveSibling("TilePixels.kt")
         val telemetry = activity.resolveSibling("MosaicTelemetry.kt")
-        val selected = expected + listOf(activity, pixels, telemetry)
+        val navigation = activity.resolveSibling("SettledNavigation.kt")
+        val selected = expected + listOf(activity, pixels, telemetry, navigation)
         inputs.files(selected)
         doLast {
             val checked = main.get().source.files
