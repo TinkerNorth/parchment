@@ -309,6 +309,11 @@ its new selection stays centered after a refresh moves it one row.
 When the same adapter selects a new row during the count, the tests
 verify that the list stops reading the previous row’s ID.
 
+On a list without snapping, a prefetched row can still be offscreen.
+Asking to select it must leave a pending scroll at the requested offset.
+The tests check that offset across an insert, a scroll requested while
+counting rows and the completion result for an animated seek.
+
 [Observer tests](../library/src/test/java/mobi/parchment/widget/adapterview/ListLayoutManagerUpdatesTest.java)
 replace listeners while an incremental adapter delivers a refresh.
 Two distinct observers can compare equal. The tests replace one with

@@ -18,7 +18,9 @@ import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
@@ -1609,6 +1611,85 @@ public final class ImmediateRevealTest {
             }
             final int position = (int) id - getItem(0);
             return position < 0 || position >= getCount() ? AdapterView.INVALID_POSITION : position;
+        }
+    }
+
+    @Test
+    public void selectingACachedRowOnAFreeListKeepsThePendingOffset() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        list.setItemViewCacheSize(2);
+        list.setItemPrefetchEnabled(true);
+        layout(list);
+        list.setSelection(1);
+        layout(list);
+        final AdapterViewManager views = list.sceneLayout().getAdapterViewManager();
+        assertThat(views.prefetch(list, 40, 0, 0, Long.MAX_VALUE)).isTrue();
+        assertThat(row(list, 40)).isNull();
+        list.scrollToPositionWithOffset(27, 39);
+        list.setSelection(40);
+        layout(list);
+        assertThat(list.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(row(list, 27)).isNotNull();
+        assertThat(row(list, 27).getTop()).isEqualTo(69);
+    }
+
+    @Test
+    public void aRevealFromTheAdapterCountSurvivesADrawnSelection() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        mRows.mOnCount = new Reveal(list, 27);
+        list.setSelection(1);
+        layout(list);
+        assertThat(list.getSelectedItemId()).isEqualTo(1L);
+        assertThat(row(list, 27)).isNotNull();
+        assertThat(row(list, 27).getTop()).isEqualTo(30);
+    }
+
+    @Test
+    public void anUndrawnSelectionStillReplacesAnAnimatedSeekOnAFreeList() {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        shadowOf(Looper.getMainLooper()).idle();
+        final List<String> receipts = new ArrayList<>();
+        final ScrollCompletion completion = new ScrollCompletionTest.Receipt(receipts, "seek");
+        assertThat(list.smoothScrollToPosition(27, completion)).isTrue();
+        list.setSelection(40);
+        shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+        assertThat(receipts).containsExactly("seek REPLACED");
+        assertThat(row(list, 27)).isNull();
+    }
+
+    @Test
+    public void anUndrawnFreeSelectionDuringRevealLookupKeepsTheRequestedOffset() {
+        assertIgnoredSelectionDuringReveal(false);
+    }
+
+    @Test
+    public void anUndrawnFreeSelectionDuringAnInsertKeepsTheRemappedOffset() {
+        assertIgnoredSelectionDuringReveal(true);
+    }
+
+    private void assertIgnoredSelectionDuringReveal(final boolean insert) {
+        final AbstractAdapterView<BaseAdapter, ?> list =
+                list(R.layout.surface_vertical_padded_list_view);
+        layout(list);
+        list.setSelection(1);
+        layout(list);
+        if (!insert) mRows.mOnId = new SelectRow(list, 40);
+        list.scrollToPositionWithOffset(27, 39);
+        if (insert) {
+            mRows.mOnId = new SelectRow(list, 40);
+            new Prepend(mRows).run();
+        }
+        final int position = insert ? 28 : 27;
+        for (int pass = 0; pass < 2; pass++) {
+            layout(list);
+            assertThat(list.getSelectedItemPosition()).isEqualTo(insert ? 2 : 1);
+            assertThat(list.getSelectedItemId()).isEqualTo(1L);
+            assertThat(row(list, position)).isNotNull();
+            assertThat(row(list, position).getTop()).isEqualTo(69);
         }
     }
 
@@ -3253,9 +3334,13 @@ public final class ImmediateRevealTest {
         private int mCount = 50;
         private int mFirstId;
         private int mBinds;
+        private Runnable mOnCount;
 
         @Override
         public int getCount() {
+            final Runnable action = mOnCount;
+            mOnCount = null;
+            if (action != null) action.run();
             return mCount;
         }
 

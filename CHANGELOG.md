@@ -13,6 +13,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- On a list without snapping, selecting an undrawn row no longer cancels a pending [immediate scroll](docs/USAGE.md#scrolling-programmatically). An animated item seek still reports `REPLACED`.
 - [Restoring a list](docs/USAGE.md#pixel-movement-and-exact-offsets) now keeps a newer selection and checks the row again if the adapter changes during an ID lookup. A refresh could leave a position selected beyond the end of the list.
 - During [restoration](docs/USAGE.md#pixel-movement-and-exact-offsets), replacing an adapter from inside a row count callback cancels the old selection. A grid also keeps a newer selection made while checking the row count for a span lookup.
 - A grid could crash while [restoring a saved position](docs/USAGE.md#pixel-movement-and-exact-offsets) if a count callback removed or replaced its adapter.
