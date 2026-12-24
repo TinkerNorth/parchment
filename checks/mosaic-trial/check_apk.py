@@ -29,7 +29,8 @@ def verify_manifest(text):
 
 def verify_classes(classes):
     renderers = ("GridPatternView", "VerticalMosaic", "SparseWorkload", "SparseRenderer")
-    expected = {ACTIVITY, PACKAGE + ".MosaicTelemetry"} | {GRID + name for name in renderers}
+    expected = {ACTIVITY, PACKAGE + ".MosaicTelemetry", PACKAGE + ".SettledNavigation"}
+    expected.update(GRID + name for name in renderers)
     if expected - classes:
         raise ValueError(f"Missing trial classes {sorted(expected - classes)}")
     excluded = (
