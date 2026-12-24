@@ -183,13 +183,16 @@ internal fun MasonryPrints(
 }
 
 @Composable
-private fun JustifiedPrints(
+internal fun JustifiedPrints(
     cards: GalleryCards,
     compose: Boolean,
+    onReady: ((LazyJustifiedGrid) -> Unit)? = null,
 ) {
     val height = with(LocalDensity.current) { 128.dp.roundToPx() }
     if (compose) {
-        remember(cards, height) { LazyJustifiedGrid(cards, height, 0) }.Content()
+        val grid = remember(cards, height) { LazyJustifiedGrid(cards, height, 0) }
+        grid.Content()
+        if (onReady != null) SideEffect { onReady(grid) }
     } else {
         ParchmentJustifiedGrid(0L, cards, height, rememberShelfStateStore(), Modifier.fillMaxSize())
     }

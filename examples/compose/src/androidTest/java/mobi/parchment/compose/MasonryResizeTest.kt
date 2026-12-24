@@ -123,6 +123,6 @@ class MasonryResizeTest {
 
     private data class Stop(
         val offset: Long,
-        val prints: Map<Long, MasonryPrint>,
+        val prints: Map<Long, GalleryPrint>,
     )
 }

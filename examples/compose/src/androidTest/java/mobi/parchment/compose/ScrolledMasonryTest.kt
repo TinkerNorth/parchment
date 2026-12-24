@@ -106,7 +106,7 @@ class ScrolledMasonryTest {
         }
     }
 
-    private suspend fun crossBottom(grid: MasonrySession): Map<Long, MasonryPrint> {
+    private suspend fun crossBottom(grid: MasonrySession): Map<Long, GalleryPrint> {
         val initial = grid.prints()
         assertEquals(setOf(0L, 1L, 2L), initial.keys)
         grid.move(17)
@@ -172,6 +172,6 @@ class ScrolledMasonryTest {
 
     private data class Stop(
         val offset: Long,
-        val prints: Map<Long, MasonryPrint>,
+        val prints: Map<Long, GalleryPrint>,
     )
 }

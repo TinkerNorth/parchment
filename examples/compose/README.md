@@ -236,7 +236,7 @@ again, reverses and returns to **Print 01**. It checks the width one
 pixel below the two-column threshold, exactly at it and one pixel
 above it. The threshold is twice the rounded width of a 160 dp column.
 
-The [captures](src/androidTest/java/mobi/parchment/compose/MasonryPrint.kt)
+The [captures](src/androidTest/java/mobi/parchment/compose/GalleryPrint.kt)
 compare stable IDs, captions, full artwork and the part inside the grid.
 The test also samples the paint at the edge of the card. Change direction
 with **Print 33** still cropped and its column and scroll position stay
@@ -320,6 +320,28 @@ Use `grid.append(next)` when the old photos keep their IDs, order and
 ratios. The first visible photo keeps its signed edge through an append or
 width change, within the new bounds. A viewport entirely inside a gap
 uses the nearest row. A temporary zero dimension defers restoration.
+
+### Scroll justified rows
+
+Switching renderers in the gallery resets the album. To replay the same
+moves in Views and Compose, install the [test APK](#run-the-gallery) and run
+
+```sh
+adb shell am instrument -w -e class mobi.parchment.compose.ScrolledJustifiedTest \
+  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Expect `OK (1 test)`. The [comparison](src/androidTest/java/mobi/parchment/compose/ScrolledJustifiedTest.kt)
+scrolls 17 pixels and back, then jumps to **Print 33** with 13 pixels
+cropped. With that row aligned at the top, scrolling back one pixel
+reveals the last pixel of **Prints 29–31**. From the same alignment,
+scrolling forward one pixel reveals the first pixel of **Prints 34–36**.
+These narrow strips show the card margins before the artwork appears.
+
+The test then reaches **Print 48** alone in the last row. That print starts on
+the left in a left-to-right window and on the right in a right-to-left
+window. The test compares the visible IDs, captions, full and clipped
+bounds, and pixels at the artwork edges before returning to the start.
 
 ## One native mosaic group
 

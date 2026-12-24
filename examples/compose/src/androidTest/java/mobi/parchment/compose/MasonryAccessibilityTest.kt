@@ -110,7 +110,7 @@ class MasonryAccessibilityTest {
         assertFalse(bottom.performAction(forward.id))
     }
 
-    private suspend fun MasonrySession.atOffset(expected: Long): Map<Long, MasonryPrint> =
+    private suspend fun MasonrySession.atOffset(expected: Long): Map<Long, GalleryPrint> =
         withContext(Dispatchers.Main) {
             val settled =
                 withTimeoutOrNull(8_000) {
@@ -124,7 +124,7 @@ class MasonryAccessibilityTest {
 
     private suspend fun UiAutomation.owner(
         grid: MasonrySession,
-        print: MasonryPrint,
+        print: GalleryPrint,
         action: AccessibilityAction,
     ): AccessibilityNodeInfo {
         val center = print.artwork.center
