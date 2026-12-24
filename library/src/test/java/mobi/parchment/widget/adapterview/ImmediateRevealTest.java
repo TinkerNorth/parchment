@@ -2591,6 +2591,231 @@ public final class ImmediateRevealTest {
     }
 
     @Test
+    public void aSelectionDuringTheFirstDrawnRestoreCountOwnsTheJump() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        new OnNextBoundsCheck(rows, new SelectRow(restored, 1)).run();
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    @Test
+    public void aSelectionDuringTheFirstDrawnRestoreCountAfterReloadOwnsTheJump() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        reloadDrawnRows(restored, rows);
+        new OnNextBoundsCheck(rows, new SelectRow(restored, 1)).run();
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    @Test
+    public void aSelectionDuringTheFinalDrawnRestoreCountOwnsTheJump() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        duringFinalDrawnCount(rows, new SelectRow(restored, 1));
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    @Test
+    public void aRevealDuringTheFinalDrawnRestoreCountKeepsTheSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        duringFinalDrawnCount(rows, new Reveal(restored, 1));
+        layout(restored);
+        assertThat(row(restored, 1)).isNotNull();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(4);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1004L);
+    }
+
+    @Test
+    public void anAdapterRemovalDuringTheFinalDrawnRestoreCountDiscardsTheSavedSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        duringFinalDrawnCount(rows, new ReplaceRows(restored, null));
+        layout(restored);
+        assertThat(restored.getAdapter()).isNull();
+        assertThat(restored.getChildCount()).isZero();
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 2000;
+        restored.setAdapter(replacement);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void aReplacementSelectionDuringTheFinalDrawnRestoreCountOwnsTheJump() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 2000;
+        duringFinalDrawnCount(rows, new ReplaceAndSelect(restored, replacement));
+        assertSelectionCentered(restored, 12, 2012L);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+    }
+
+    @Test
+    public void anotherStateDuringTheFinalDrawnRestoreCountReplacesTheSavedSelection() {
+        final AbstractAdapterView<BaseAdapter, ?> source = list(R.layout.settle_list_center);
+        source.setSelection(1);
+        layout(source);
+        final Parcelable newer = roundTrip(source.onSaveInstanceState());
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        duringFinalDrawnCount(rows, new RestoreAgain(restored, newer));
+        layout(restored);
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    @Test
+    public void anEmptyListWaitsForRowsBeforeTheFinalDrawnRestoreCount() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        reloadDrawnRows(restored, rows);
+        duringFinalDrawnCount(rows, new SelectRow(restored, 1));
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    private static void reloadDrawnRows(
+            final AbstractAdapterView<BaseAdapter, ?> restored, final Rows rows) {
+        rows.mCount = 0;
+        rows.notifyDataSetChanged();
+        layout(restored);
+        assertThat(restored.getChildCount()).isZero();
+        rows.mCount = 5;
+        rows.notifyDataSetChanged();
+    }
+
+    private static void duringFinalDrawnCount(final FallbackCountRows rows, final Runnable action) {
+        final Rows data = rows;
+        final Runnable onCount = new OnNextBoundsCheck(rows, action);
+        data.mOnId = new OnNextIdRead(data, onCount);
+    }
+
+    private static final class RestoreAgain implements Runnable {
+        private final AbstractAdapterView<BaseAdapter, ?> mRestored;
+        private final Parcelable mState;
+
+        RestoreAgain(final AbstractAdapterView<BaseAdapter, ?> restored, final Parcelable state) {
+            mRestored = restored;
+            mState = state;
+        }
+
+        @Override
+        public void run() {
+            mRestored.onRestoreInstanceState(mState);
+        }
+    }
+
+    @Test
+    public void selectingBeforeRestoringADrawnWindowReplacesTheSavedSelection() {
+        final Rows rows = new Rows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        restored.setSelection(1);
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    @Test
+    public void revealingAnotherItemDuringAnchorLookupKeepsTheDrawnSelection() {
+        final Rows rows = new PrependingLookupRows(0, 0);
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mOnId = new Reveal(restored, 1);
+        layout(restored);
+        assertThat(row(restored, 1)).isNotNull();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(4);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1004L);
+    }
+
+    @Test
+    public void revealingAnotherItemDuringDrawnSelectionLookupKeepsTheSelection() {
+        final Rows rows = new PrependingLookupRows(0, 0);
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mOnId = new OnNextIdRead(rows, new Reveal(restored, 1));
+        layout(restored);
+        assertThat(row(restored, 1)).isNotNull();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(4);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1004L);
+    }
+
+    @Test
+    public void aDrawnSelectionUsesTheSmallerListAfterAnEditToItsFallbackRow() {
+        final Rows rows = new PrependingLookupRows(0, 0);
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mOnId = new OnNextIdRead(rows, new TrimTail(rows));
+        layout(restored);
+        assertThat(rows.getCount()).isEqualTo(2);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1001L);
+        assertThat(restored.getSelectedView()).isNotNull();
+    }
+
+    @Test
+    public void aRefreshDuringFallbackRestoresTheOriginalDrawnItemAndItsOffset() {
+        final Rows rows = new PrependingLookupRows(0, 0);
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mOnId = new OnNextIdRead(rows, new RestoreOriginalRows(rows));
+        assertSelectionCentered(restored, 26, 25L);
+        assertThat(restored.getFirstVisiblePosition()).isEqualTo(25);
+    }
+
+    @Test
+    public void clearingTheAdapterDuringDrawnSelectionLookupLeavesNoSelection() {
+        final Rows rows = new PrependingLookupRows(0, 0);
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mOnId = new OnNextIdRead(rows, new ReplaceRows(restored, null));
+        layout(restored);
+        assertThat(restored.getAdapter()).isNull();
+        assertThat(restored.getChildCount()).isZero();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void aNewSelectionDuringDrawnSelectionLookupOwnsTheJump() {
+        final Rows rows = new PrependingLookupRows(0, 0);
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mOnId = new OnNextIdRead(rows, new SelectRow(restored, 1));
+        assertSelectionCentered(restored, 1, 1001L);
+    }
+
+    @Test
+    public void replacingTheAdapterDuringAnchorLookupKeepsTheNewSelection() {
+        final Rows rows = new Rows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 2000;
+        rows.mOnId = new ReplaceAndSelect(restored, replacement);
+        assertSelectionCentered(restored, 12, 2012L);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+    }
+
+    private static final class TrimTail implements Runnable {
+        private final Rows mRows;
+
+        TrimTail(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.mCount = 2;
+            mRows.notifyItemRangeRemoved(2, 3);
+        }
+    }
+
+    private static final class RestoreOriginalRows implements Runnable {
+        private final Rows mRows;
+
+        RestoreOriginalRows(final Rows rows) {
+            mRows = rows;
+        }
+
+        @Override
+        public void run() {
+            mRows.mCount = 51;
+            mRows.mFirstId = -1;
+            mRows.notifyDataSetChanged();
+        }
+    }
+
+    @Test
     public void aPrependDuringRefreshKeepsTheIdOfTheDrawnSelection() {
         final AbstractAdapterView<BaseAdapter, ?> list = list(R.layout.settle_list_center);
         layout(list);

@@ -752,6 +752,12 @@ row when the saved list had no measurements or the row sizes changed. In
 Robolectric tests with 2.4.0, a child view sometimes lost focus when data
 arrived after an empty layout.
 
+A list with stable IDs restores its visible rows and selection
+separately after Android recreates it. If your adapter changes the data
+during either lookup, the list checks the result against the new rows.
+On a snapping list, a new selection takes priority. Revealing a row with
+`scrollToPosition` keeps the restored selection, including a fallback row.
+
 If you load data after an empty layout, the list can still restore a
 pending selection. If the saved ID is missing, the list uses the saved
 position, clamped to the available rows. Replacing the adapter from
