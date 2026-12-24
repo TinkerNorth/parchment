@@ -85,6 +85,31 @@ adb shell am start -W -n mobi.parchment.compose.test/mobi.parchment.compose.Gall
 
 Tap **Pattern grid** to switch layouts. The same numbered cards appear in a vertical list, horizontal shelf, fixed grid, pattern grid, masonry grid, justified rows, masked carousel and two-layer parallax view. Scroll sideways in the shelf and carousel. Scroll vertically in the other layouts. The [device test](src/androidTest/java/mobi/parchment/compose/GalleryActivityTest.kt) visits all eight choices and returns to the pattern grid.
 
+### Open the masonry comparison
+
+With the development test APK installed, open **Masonry grid** in **Compose**
+at **Print 01**. Leave **5 prints** unchecked for the full 48-print album.
+
+```sh
+adb shell am start -S -W -n mobi.parchment.compose.test/mobi.parchment.compose.GalleryActivity \
+  --es scene masonry-compose
+```
+
+The `-S` option stops the gallery test app first, clearing any edits.
+Without it, Android can leave the previous scene on screen.
+Replace `masonry-compose` with `masonry-views` to open the same prints in
+**Views**. To select a scene by URI, keep the explicit component and replace
+`--es scene masonry-compose` with
+`-a android.intent.action.VIEW -d parchment://gallery/masonry-compose`.
+The test APK registers no browser link.
+
+A fresh launch without a selection, with an unknown name or with both forms
+opens **Pattern grid** in **Views**. Changing the layout, renderer or
+**5 prints** setting and rotating keeps your choices. The [launch tests](src/androidTest/java/mobi/parchment/compose/GalleryLaunchTest.kt)
+compare visible print IDs, captions and full and clipped card bounds under
+the same system animator duration scale. They also check where the teal
+artwork starts on **Print 01**.
+
 ### Compare the same prints
 
 On narrow screens, **5 prints** sits below the renderer choices. In a short

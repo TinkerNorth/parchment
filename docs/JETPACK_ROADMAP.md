@@ -121,6 +121,11 @@ the return to **Print 33** with the same 13 pixels cropped, including
 its caption and visible artwork. The [View tests](../library/src/test/java/mobi/parchment/widget/adapterview/MasonryLayoutManagerTest.java)
 also check temporary end clamps, focus and album edits at zero height.
 
+The [gallery launch command](../examples/compose/README.md#open-the-masonry-comparison)
+opens the same masonry album in Views or Compose. Choose a renderer by
+name or explicit URI. Rotating the device keeps your later edits to the
+layout, renderer and album size. Starting a new scene clears them.
+
 The [justified rows comparison](../examples/compose/README.md#scroll-justified-rows)
 checks the visible prints and artwork edges in both reading directions.
 It follows the same 17-pixel scroll, reversal and jump to **Print 33**
