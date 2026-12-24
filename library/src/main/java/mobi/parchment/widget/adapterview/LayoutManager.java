@@ -7161,17 +7161,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         ? isPositionDrawn(position)
                         : getViewForPosition(position) != null;
         final boolean isSnapToPosition = isSnapToPosition();
-        if (!isSnapToPosition && !isViewOnScreen) {
+        if (!isSnapToPosition) {
             clearPendingJump();
+            if (!isViewOnScreen) return;
+            if (request == viewportRequest() && adapterViewHandler == mViewGroup) cancelReveal();
+            selectPosition(position);
             return;
         }
 
         if (!selectAndCheckRequest(position, request)) return;
-
-        if (!isSnapToPosition) {
-            clearPendingJump();
-            return;
-        }
 
         mPendingRestore = null;
         schedulePendingJump(position, true, adapterViewHandler);

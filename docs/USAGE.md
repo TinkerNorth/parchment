@@ -737,6 +737,10 @@ an insert triggers the lookup. Use the position in the updated data.
 A scroll request during the lookup can reveal another row while the
 original selection stays in place. On a list with snapping disabled,
 asking to select an undrawn row leaves the visible selection alone.
+A pending `scrollToPosition` or `scrollToPositionWithOffset` still
+takes effect on the next layout. An animated scroll behaves differently.
+Calling `setSelection` during an active item seek still ends the seek with
+`REPLACED`, even if the requested row is offscreen.
 
 When a refresh and subsequent inserts move a pending selection,
 the list resolves its ID before applying the jump. If every lookup

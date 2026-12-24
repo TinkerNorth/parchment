@@ -2141,7 +2141,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 currentScrollState() != ScrollState.idle || mWasMovingForWorkloadHint;
         discardFlingLayers(false);
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        layoutManager.cancelReveal();
+        if (layoutManager instanceof SpatialLayout || layoutManager.isSnapToPosition()) {
+            layoutManager.cancelReveal();
+        }
         mAdapterViewInitializer
                 .getChildTouchListener()
                 .cancelItemSeek(ScrollCompletion.Outcome.REPLACED);
