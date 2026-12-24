@@ -211,7 +211,7 @@ def read_journal(folder):
 
 
 def check_journal(journal, expected):
-    pid = None
+    pid = opened = None
     previous = 0
     for number, fields_expected in enumerate(expected, 1):
         event = fields_expected["event"]
@@ -226,12 +226,56 @@ def check_journal(journal, expected):
             raise ValueError(f"reader journal row {number}: host times out of order")
         if canonical(row) != canonical({"exit": None} | fields_expected):
             raise ValueError(f"reader journal row {number}: expected {event} for this session")
+        if event == "open":
+            opened = ns
         pid, previous = current, ns
     if next(journal, None) is not None:
         raise ValueError("unexpected reader journal records after exit")
+    return opened
 
 
-def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256, *, processes=None):
+def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns, pin):
+    """Match the six command receipts only. Review dump contents independently."""
+    commands = (
+        ("device", "getprop", "ro.serialno"),
+        ("boot", "cat", "/proc/sys/kernel/random/boot_id"),
+        ("sdk", "getprop", "ro.build.version.sdk"),
+        ("display", "dumpsys", "display"),
+        ("thermalservice", "dumpsys", "thermalservice"),
+        ("battery", "dumpsys", "battery"),
+    )
+    raw = original(folder, "calls.jsonl")
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", frozen_ns):
+        raise ValueError("invalid preflight freeze time")
+    if digest(f"{binding}\n{frozen_ns}\n".encode() + raw) != pin:
+        raise ValueError("preflight receipts differ from the independent pin")
+    rows = lines(raw, "calls.jsonl")
+    names = {name + suffix for name, *_ in commands for suffix in ("", ".err")}
+    if len(rows) != len(commands) or {p.name for p in folder.iterdir()} != names | {"calls.jsonl"}:
+        raise ValueError("unexpected preflight files or receipt count")
+    identity = {"device": device.serial, "boot": device.boot_id, "sdk": "35"}
+    previous = int(frozen_ns)
+    for (name, *args), line in zip(commands, rows, strict=True):
+        output = original(folder, name)
+        if original(folder, name + ".err"):
+            raise ValueError(f"{name}: unexpected preflight stderr")
+        if not "".join(iter_lines(output, name)).strip():
+            raise ValueError(f"{name}: empty preflight output")
+        if name in identity and output != (identity[name] + "\n").encode():
+            raise ValueError(f"{name}: preflight identity differs from the API 35 recording")
+        row = fields(line)
+        begin, end = row.pop("begin", None), row.pop("end", None)
+        if type(begin) is not int or type(end) is not int or not previous < begin < end < opened < 2**63:
+            raise ValueError(f"{name}: preflight host times out of order")
+        argv = ["adb", "-s", serial, "shell", *args]
+        expected = dict(name=name, argv=argv, exit=0, bytes=len(output), sha256=digest(output))
+        if canonical(row) != canonical(expected):
+            raise ValueError(f"{name}: unexpected preflight command or result")
+        previous = end
+
+
+def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256, *,
+                    processes=None, preflight_receipts=None):
     slots, nonces, argv, binding = freeze(session, squares, hz, serial, folder)
     if binding != frozen_sha256:
         raise ValueError("reader, plan or nonces differ from the frozen inputs")
@@ -257,16 +301,23 @@ def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256
     sampler_argv = verify_install(serial, session, sampler, commands)
     for marker, _ in acknowledgements:
         sample(commands, sampler_argv, marker)
-    check_journal(journal, calls(argv, binding, starts, clocks, acknowledgements, raw))
+    opened = check_journal(journal, calls(argv, binding, starts, clocks, acknowledgements, raw))
     if processes is not None:
         if processes.folder.is_symlink():
             raise ValueError("expected an original process directory")
         plan = (canonical(slot).decode() + "\n" for slot in slots)
         try:
-            check_activities(session, squares, hz, serial, plan, expected, starts, result.activity_lines,
-                             processes=processes, clocks=(sampler, clocks), line_numbers=result.activity_numbers())
+            device = check_activities(
+                session, squares, hz, serial, plan, expected, starts, result.activity_lines,
+                processes=processes, clocks=(sampler, clocks), line_numbers=result.activity_numbers(),
+                return_device=preflight_receipts is not None,
+            )
         except (OSError, ValueError) as error:
             raise ValueError(f"Activity check: {error}") from error
+    if preflight_receipts is not None:
+        if processes is None:
+            raise ValueError("--preflight-receipts requires --processes")
+        check_preflight_receipts(folder / "preflight", serial, device, binding, opened, *preflight_receipts)
     return result
 
 
@@ -278,14 +329,19 @@ def main():
     parser.add_argument("--serial", required=True)
     parser.add_argument("--sampler", type=Path, required=True)
     parser.add_argument("--frozen-sha256", required=True)
-    parser.add_argument("--processes", nargs=2, metavar=("DEVICE_ID", "DIRECTORY"),
+    parser.add_argument("--processes", "--pr", "--p", nargs=2, metavar=("DEVICE_ID", "DIRECTORY"),
                         help="Also require process, Activity, clock and frame evidence for every interval")
+    parser.add_argument("--preflight-receipts", action="extend", nargs=2, metavar=("FREEZE_NS", "SHA256"),
+                        help="Also match preflight command receipts against an independent pin (requires --processes)")
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
+    if args.preflight_receipts and len(args.preflight_receipts) > 2:
+        parser.error("--preflight-receipts may only be used once")
     try:
         processes = ProcessArchive(args.processes[0], Path(args.processes[1])) if args.processes else None
         result = check_recording(args.session, args.squares, args.hz, args.serial,
-                                 args.folder, args.sampler, args.frozen_sha256, processes=processes)
+                                 args.folder, args.sampler, args.frozen_sha256, processes=processes,
+                                 preflight_receipts=args.preflight_receipts)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Matched {len(result.spans)} intervals and retained {result.gap_count} gap records.")
@@ -294,6 +350,8 @@ def main():
     else:
         print("Verified Activity lifecycles, processes, clocks and scheduled telemetry. "
               "Performance remains unverified.")
+    if args.preflight_receipts:
+        print("Matched six preflight receipts. Display, thermal and power conditions remain unverified.")
 
 
 if __name__ == "__main__":

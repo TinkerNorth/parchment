@@ -95,10 +95,51 @@ by unrelated process or Activity events.
   A simulated unplug can leave battery status at 2.
 
 Dumps can affect timing. Keep them out of the reader journal and the gap
-between a primer and its warm launch. The frozen digest and recording
-check exclude these files. A snapshot cannot establish continuous
+between a primer and its warm launch. The three-file digest and default
+recording check exclude these files. A snapshot cannot establish continuous
 conditions, physical cadence or the cost of observation. Keep any
 post-stop checks separate from files whose final digests you saved.
+
+## Check the preflight receipts offline
+
+For an optional receipt check, keep the six outputs, six stderr files and
+`calls.jsonl` alone in `preflight`. Use nonblank UTF-8 text ending in LF
+for stdout and one UTF-8 JSON object per LF for receipts. Use exactly the
+fields listed above. Use positive signed 64-bit nanoseconds for the
+freeze, each `begin` and `end`, and the reader's `open` time. Keep the
+freeze time as decimal nanoseconds in `FREEZE_NS`. After closing the
+receipts and **before opening the reader**, save a second digest in
+a new private file `RECEIPT_PIN` outside the recording. Use the
+original three-file pin, including its LF.
+
+```sh
+python3 -B - "$PIN" "$FREEZE_NS" "$DIR" "$RECEIPT_PIN" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import sys
+
+_, pin, ns, folder, destination = sys.argv
+prefix = Path(pin).read_bytes() + ns.encode("ascii") + b"\n"
+calls = (Path(folder) / "preflight/calls.jsonl").read_bytes()
+with Path(destination).open("x") as output:
+    print(sha256(prefix + calls).hexdigest(), file=output)
+PY
+```
+
+After recording, insert
+`--preflight-receipts "$FREEZE_NS" "$(cat "$RECEIPT_PIN")"` exactly once
+before the last directory in the [combined command](README.md#check-a-continuous-recording).
+Keep `--processes` and the independently assigned `DEVICE_ID`. The extra
+check compares the command arguments, original bytes, device, boot, SDK
+and host brackets with the receipts and reader opening. Never reconstruct
+a missing pin from a finished recording.
+
+A matching receipt can preserve a failed manual check, including a
+forced zero or stopped battery updates. Review all three dumps before
+dispatch. The receipts cannot authenticate their origin, check the
+expected power source, date a service transition or establish conditions
+during any launch. Keep conflicting service readings separate. Later
+agreement cannot resolve an earlier discrepancy.
 
 ## Capture one stream
 
