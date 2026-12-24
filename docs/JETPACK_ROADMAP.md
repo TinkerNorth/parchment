@@ -423,5 +423,7 @@ Before confirmation, define the meaningful difference and stopping rule.
 Report paired estimates, uncertainty and regressions per workload, device and
 supported refresh rate across low, middle and high tiers at 60, 90 and 120 Hz.
 An emulator can verify behavior. A speed claim needs matched physical runs
-with adequate precision. Publish results and raw evidence together, including
-inconclusive outcomes.
+with adequate precision. Publish the method and the measurements behind
+each result, including inconclusive outcomes. Remove identifiers before
+sharing measurements. Keep the [original recordings](../checks/mosaic-trial/recording.md)
+private. They can contain device identifiers and events from other apps.

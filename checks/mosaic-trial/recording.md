@@ -42,6 +42,64 @@ mapping of filenames to lowercase SHA-256 digests. Keep `PIN` independent
 of the archive. A copy made from the finished recording cannot establish
 when the inputs were chosen.
 
+## Check the assigned device before recording
+
+For an API 35 emulator rehearsal, match the frozen `SERIAL` to the
+assigned device. At the end of the freeze, record the expected power
+source, device property and host `time.monotonic_ns()` independently
+of the archive. Before opening the reader, have the harness run
+these read-only commands once in order. Save stdout unchanged, including
+the final LF, in a new private directory `$DIR/preflight` outside the
+checkout. Save each stderr stream under the same name with `.err` added.
+
+| File | Command |
+| --- | --- |
+| `device` | `adb -s "$SERIAL" shell getprop ro.serialno` |
+| `boot` | `adb -s "$SERIAL" shell cat /proc/sys/kernel/random/boot_id` |
+| `sdk` | `adb -s "$SERIAL" shell getprop ro.build.version.sdk` |
+| `display` | `adb -s "$SERIAL" shell dumpsys display` |
+| `thermalservice` | `adb -s "$SERIAL" shell dumpsys thermalservice` |
+| `battery` | `adb -s "$SERIAL" shell dumpsys battery` |
+
+Append one record per command to `preflight/calls.jsonl`. Include the
+file `name`, argument array `argv`, exit code `exit`, stdout length
+`bytes` and lowercase `sha256` of stdout. Bracket each call with `begin`
+and `end` from the same monotonic clock. Require strictly increasing
+times between the freeze and the reader's `open` event.
+
+Stop on timeout, nonzero exit, stderr, incomplete output or conflicting
+evidence. Preserve partial files. Never commit or upload captures. After
+saving the first `ID.before`, review the originals while the reader is
+live and before the first begin marker, even for a primer. At this
+point expect an empty log or one events banner immediately followed
+by unrelated process or Activity events.
+
+- Match `device` to the `ro.serialno` saved at freeze. This property
+  can differ from `SERIAL`. Match both `device` and `boot` to the first
+  [process snapshot](README.md#check-the-process-across-launches).
+- Require SDK 35 and display 0 enabled and on. Check the active viewport,
+  device, base and override records for the same physical display
+  and dimensions. Check the device, base and screen power states.
+  The window override can still say ON during sleep.
+  Resolve `mActiveModeId` and
+  `mActiveSfDisplayMode` in their own mode lists. The framework and
+  SurfaceFlinger IDs can differ. Require active rates, VSYNC rates and
+  `mActiveRenderFrameRate` to agree and differ from the first planned
+  `hz` by strictly less than 0.5 Hz. Reject an active 90 Hz mode for a
+  120 Hz slot even if 120 Hz is listed.
+- Require a ready, connected thermal HAL and `IsStatusOverride: false`.
+  Check `Thermal Status: 0` and `mStatus=0` for every cached and current
+  temperature. A forced zero can look normal until you check the flag.
+- Reject `UPDATES STOPPED`. Check that the expected source reports
+  `powered: true` and all other sources report `powered: false`.
+  A simulated unplug can leave battery status at 2.
+
+Dumps can affect timing. Keep them out of the reader journal and the gap
+between a primer and its warm launch. The frozen digest and recording
+check exclude these files. A snapshot cannot establish continuous
+conditions, physical cadence or the cost of observation. Keep any
+post-stop checks separate from files whose final digests you saved.
+
 ## Capture one stream
 
 Keep these originals beside the three frozen files in `DIR`. Use no
@@ -98,6 +156,39 @@ In the combined check, a **telemetry line** counts the work and frame
 records through the summary for one launch, starting at 1. An Android
 log line number refers to the original `raw.log`, including its banners
 and intervening records.
+
+## Review display history separately
+
+The [combined check](README.md#check-a-continuous-recording) leaves
+display history unverified. If you also trace the display, keep the
+trace, configuration, command results and loss statistics private and
+separate from the reader journal.
+
+- Before recording, verify that the trace captures the sampler’s
+  `ParchmentCheck` Android log entries. Allow enough time and buffer
+  space for the entire plan, including primers and gaps.
+- Match the boot and foreground display. Find each begin and end label
+  with its nonce exactly once in both the trace and `raw.log`, in plan
+  order. Match the Android log event’s PID to the sampler PID and
+  check its REALTIME timestamp against the sampler’s REALTIME readings.
+  Use the sampler’s BOOTTIME bounds for the marker. The enclosing
+  trace packet can carry a later timestamp. Verify how the trace clock
+  maps to device clocks across suspend.
+- Check initial power and active mode before each begin and continuous
+  coverage past each end. Missing markers, loss or uncertain coverage
+  rule out comparison. FrameTimeline timestamp bounds alone cannot
+  establish coverage.
+- Review every gap. A primer and its warm launch share one rate. When
+  adjacent slots have different `hz`, place a planned switch in the gap
+  only if it falls strictly after the end sampler's last BOOTTIME read
+  and strictly before the next begin sampler's first. A switch touching
+  either bracket leaves its timing uncertain.
+- Check the whole interval. Matching endpoints can hide sleep and wake.
+  Exclude a session if the display turns off or its active rate differs
+  from the slot's `hz` by 0.5 Hz or more, even briefly. Keep slow frames.
+  Never apply that tolerance to frame spacing or trace print intervals.
+
+A quiet trace cannot prove physical cadence or establish observer cost.
 
 ## Preserve failures
 
