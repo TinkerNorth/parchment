@@ -22,6 +22,7 @@ import java.util.concurrent.TimeUnit;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -2397,6 +2398,196 @@ public final class ImmediateRevealTest {
         public void run() {
             mHost.setSelection(mPosition);
         }
+    }
+
+    @Test
+    public void selectingDuringTheRestoredSpanCountKeepsTheNewItem() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreSpanGrid(rows);
+        duringRestoredSpanCount(rows, new SelectRow(restored, 12));
+        assertSelectionCentered(restored, 12, 12L);
+    }
+
+    @Test
+    public void swappingDuringTheRestoredSpanCountDiscardsTheSavedItem() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreSpanGrid(rows);
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mFirstId = 2000;
+        replacement.mCount = 2;
+        duringRestoredSpanCount(rows, new ReplaceRows(restored, replacement));
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void shrinkingDuringTheRestoredSpanCountSelectsTheLastItem() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreSpanGrid(rows);
+        duringRestoredSpanCount(rows, new ShrinkRows(rows));
+        layout(restored);
+        assertThat(rows.getCount()).isEqualTo(2);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(restored.getSelectedItemId()).isEqualTo(1L);
+        assertThat(restored.getSelectedView()).isNotNull();
+    }
+
+    @Test
+    public void aGridWithUnchangedSpansKeepsTheRestoredItem() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreSpanGrid(new Rows());
+        assertSelectionCentered(restored, 25, 25L);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> restoreSpanGrid(final Rows rows) {
+        final AbstractAdapterView<BaseAdapter, ?> source = stackedGrid();
+        source.setSelection(25);
+        final Parcelable saved = roundTrip(source.onSaveInstanceState());
+        assertThat(((StableLayoutManagerState) saved).alignsSelection()).isTrue();
+        final GridView<BaseAdapter> restored = stackedGrid();
+        restored.setSpanSizeLookup(new SingleLane());
+        restored.setAdapter(rows);
+        final AbstractAdapterView<BaseAdapter, ?> host = restored;
+        host.onRestoreInstanceState(saved);
+        return host;
+    }
+
+    private static final class SingleLane implements GridSpanSizeLookup {
+        @Override
+        public int getSpanSize(final int position, final int laneCount) {
+            return 1;
+        }
+    }
+
+    private static void duringRestoredSpanCount(
+            final FallbackCountRows rows, final Runnable action) {
+        final Rows data = rows;
+        data.mOnId = new OnNextBoundsCheck(rows, new OnNextBoundsCheck(rows, action));
+    }
+
+    @Test
+    public void swappingDuringTheRestoreRetryCountDiscardsTheSavedItem() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(25);
+        restored.setAdapter(rows);
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mFirstId = 2000;
+        replacement.mCount = 2;
+        duringRestoreRetryCount(rows, new ReplaceRows(restored, replacement));
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void removingDuringTheRestoreRetryCountPreventsRevivalOnTheNextAdapter() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(25);
+        restored.setAdapter(rows);
+        duringRestoreRetryCount(rows, new ReplaceRows(restored, null));
+        layout(restored);
+        assertThat(restored.getAdapter()).isNull();
+        assertThat(restored.getChildCount()).isZero();
+        restored.setAdapter(new Rows());
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    private static void duringRestoreRetryCount(
+            final FallbackCountRows rows, final Runnable action) {
+        final Rows data = rows;
+        Runnable edit = new InOrder(new Prepend(data), new OnNextBoundsCheck(rows, action));
+        // Interrupt both ID reads during measurement and both during layout.
+        for (int i = 1; i < 4; i++) {
+            edit = new InOrder(new Prepend(data), new OnNextIdRead(data, edit));
+        }
+        data.mOnId = edit;
+    }
+
+    @Test
+    public void replacingAnEmptyAdapterDuringTheInitialRestoreCountDiscardsTheSavedSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        final Rows data = rows;
+        data.mCount = 0;
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mFirstId = 2000;
+        replacement.mCount = 2;
+        new OnNextBoundsCheck(rows, new ReplaceRows(restored, replacement)).run();
+        layout(restored);
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void installingDataAfterAnEmptyLayoutRestoresTheSelection() {
+        final Rows rows = new Rows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        rows.mCount = 0;
+        layout(restored);
+        assertThat(restored.getChildCount()).isZero();
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mFirstId = 2000;
+        replacement.mCount = 2;
+        restored.setAdapter(replacement);
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(1);
+        assertThat(restored.getSelectedItemId()).isEqualTo(2001L);
+    }
+
+    @Test
+    public void removingTheAdapterDuringTheInitialRestoreCountLeavesNoSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        new OnNextBoundsCheck(rows, new ReplaceRows(restored, null)).run();
+        layout(restored);
+        assertThat(restored.getAdapter()).isNull();
+        assertThat(restored.getChildCount()).isZero();
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+        final Rows replacement = new Rows();
+        replacement.mFirstId = 2000;
+        restored.setAdapter(replacement);
+        layout(restored);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void replacingTheAdapterDuringTheInitialRestoreCountDiscardsTheSavedSelection() {
+        final FallbackCountRows rows = new FallbackCountRows();
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoreDrawnList(rows);
+        final Rows replacement = new BoundsCheckedRows();
+        replacement.mFirstId = 2000;
+        replacement.mCount = 2;
+        new OnNextBoundsCheck(rows, new ReplaceRows(restored, replacement)).run();
+        layout(restored);
+        assertThat(restored.getAdapter()).isSameAs(replacement);
+        assertThat(restored.getSelectedItemPosition()).isEqualTo(AdapterView.INVALID_POSITION);
+    }
+
+    @Test
+    public void aSelectionDuringTheFinalUndrawnRestoreCountOwnsTheJump() {
+        final AbstractAdapterView<BaseAdapter, ?> restored = restoredWithPendingSelection(25);
+        final FallbackCountRows rows = new FallbackCountRows();
+        restored.setAdapter(rows);
+        final Rows data = rows;
+        data.mOnId = new OnNextBoundsCheck(rows, new SelectRow(restored, 1));
+        assertSelectionCentered(restored, 1, 1L);
+    }
+
+    private AbstractAdapterView<BaseAdapter, ?> restoreDrawnList(final Rows rows) {
+        final AbstractAdapterView<BaseAdapter, ?> source = list(R.layout.settle_list_center);
+        source.setSelection(25);
+        layout(source);
+        final Parcelable saved = roundTrip(source.onSaveInstanceState());
+        final AbstractAdapterView<BaseAdapter, ?> restored = list(R.layout.settle_list_center);
+        rows.mFirstId = 1000;
+        rows.mCount = 5;
+        restored.setAdapter(rows);
+        restored.onRestoreInstanceState(saved);
+        return restored;
     }
 
     @Test

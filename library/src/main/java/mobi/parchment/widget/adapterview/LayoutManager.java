@@ -2362,7 +2362,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         restoreWhenDataArrives();
         if (mDeferredSelection) remapSelection(null);
         if (mDeferredSelection
-                || (mPendingRestore != null && !mAdapterViewManager.isEmpty())
+                || shouldRetryRestore()
                 || (mDeferredReveal != null && !resolveDeferredReveal())) {
             mFrameDisplacement = 0;
             postRequestLayout();
@@ -7740,16 +7740,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                         && state == mPendingRestore
                         && mAdapterViewManager.isAdapterSwapCurrent(swap)
                         && selected.apply(null, mAdapterViewManager, true);
-        if (mPendingRestore != state) return;
-        if (!mAdapterViewManager.isAdapterSwapCurrent(swap)) {
-            mPendingRestore = null;
-            return;
-        }
-        if (!resolved || mAdapterViewManager.isEmpty()) return;
-        if (generation != bindingGeneration()) return;
+        if (!canFinishRestore(state, swap, generation, resolved)) return;
+        final int cell = getCellPosition(selected.getPosition());
+        if (!keepRestoreForCurrentAdapter(state, swap) || generation != bindingGeneration()) return;
         mPendingRestore = null;
         mAlignmentTarget = selected.getPosition();
-        mStartCellPosition = getCellPosition(mAlignmentTarget);
+        mStartCellPosition = cell;
         mIsFirstLayout = false;
         mOffset = getStartSizePadding();
         mUpdateAnchor = selected;
@@ -7765,8 +7761,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void restoreWhenDataArrives() {
-        if (mPendingRestore == null || mAdapterViewManager.isEmpty()) return;
         final StableLayoutManagerState state = mPendingRestore;
+        if (state == null) return;
+        final int swap = mAdapterViewManager.adapterSwapGeneration();
+        final boolean empty = mAdapterViewManager.isEmpty();
+        if (!keepRestoreForCurrentAdapter(state, swap) || empty) return;
         if (state.alignsSelection()) {
             restoreSelection(state);
             return;
@@ -7796,6 +7795,34 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         }
         selected.apply(null, mAdapterViewManager, true);
         selectPosition(selected.getPosition());
+    }
+
+    private boolean canFinishRestore(
+            final StableLayoutManagerState state,
+            final int swap,
+            final int generation,
+            final boolean resolved) {
+        if (!keepRestoreForCurrentAdapter(state, swap) || !resolved) return false;
+        final boolean empty = mAdapterViewManager.isEmpty();
+        return keepRestoreForCurrentAdapter(state, swap)
+                && !empty
+                && generation == bindingGeneration();
+    }
+
+    private boolean shouldRetryRestore() {
+        final StableLayoutManagerState state = mPendingRestore;
+        if (state == null) return false;
+        final int swap = mAdapterViewManager.adapterSwapGeneration();
+        final boolean empty = mAdapterViewManager.isEmpty();
+        return keepRestoreForCurrentAdapter(state, swap) ? !empty : mPendingRestore != null;
+    }
+
+    private boolean keepRestoreForCurrentAdapter(
+            final StableLayoutManagerState state, final int swap) {
+        if (mPendingRestore != state) return false;
+        if (mAdapterViewManager.isAdapterSwapCurrent(swap)) return true;
+        mPendingRestore = null;
+        return false;
     }
 
     /**

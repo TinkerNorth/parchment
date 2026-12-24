@@ -352,6 +352,12 @@ the data again. The list tests shrink five rows to two during that lookup
 and check that the second row is centered. They also bring the original
 item back during the lookup and check that its ID takes priority.
 
+The tests also replace an adapter while it reports its count, including
+a count of zero, and during a retry after repeated insertions. They check
+that loading two new rows after an empty layout restores the last row
+when the old ID is missing. A grid with a span lookup changes selection,
+swaps adapters or shrinks while reporting its item count.
+
 The [nested list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
 hide and restore the status bar on a phone. They check the selected row,
 its clipped edge and finger travel during a drag. Android 9 can report a

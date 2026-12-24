@@ -752,6 +752,13 @@ row when the saved list had no measurements or the row sizes changed. In
 Robolectric tests with 2.4.0, a child view sometimes lost focus when data
 arrived after an empty layout.
 
+If you load data after an empty layout, the list can still restore a
+pending selection. If the saved ID is missing, the list uses the saved
+position, clamped to the available rows. Replacing the adapter from
+inside `getCount()` while the list is restoring a selection cancels that
+restore. A new selection made while a grid checks its item count for a
+span lookup also takes priority.
+
 With snapping disabled, `setSelection` selects the item if its view is
 already drawn. On a finite list the requested position is clamped to the
 adapter bounds. Circular scrolling wraps the position in either direction.
