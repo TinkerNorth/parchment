@@ -229,15 +229,19 @@ function entries(page) {
                 "scrolled justified",
                 "ScrolledJustifiedTest",
             ]),
-            section("check-the-sparse-mosaic-workload", [
-                "Compose performance",
-                "Compose benchmark",
-                "sparse mosaic",
-                "mosaic trial",
-                "SparseMosaicTest",
-                "MosaicTelemetry",
-                "mosaic_schedule.py",
-            ]),
+            section(
+                "check-the-sparse-mosaic-workload",
+                [
+                    "Compose performance",
+                    "Compose benchmark",
+                    "sparse mosaic",
+                    "mosaic trial",
+                    "SparseMosaicTest",
+                    "MosaicTelemetry",
+                    "mosaic_schedule.py",
+                ],
+                "evidence check_mosaic_recording.py",
+            ),
             section(
                 "check-the-gallery-on-android-tv",
                 ["carousel TV"],

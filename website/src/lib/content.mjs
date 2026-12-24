@@ -390,13 +390,29 @@ python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both 
 
 Open the file. Its 96 rows schedule 64 measurements and 32 warm-up launches called primers. Each renderer gets four cold and four warm measurements per display rate. A warm measurement reuses its primer’s process. This command only writes the plan.
 
-To [check a continuous recording](../../checks/mosaic-trial/README.md#check-a-continuous-recording), follow the linked recording protocol and freeze the inputs in a new private directory before the first launch. Supply a live capture harness to record events as they happen. The checker runs offline. Keep the raw logs private. The full check expects the API 35 log format for Android user 0. Run it with \`--processes\` to verify each launch, its process, clocks and frames. The [timing check](../../checks/mosaic-trial/README.md#check-the-launch-and-telemetry-delay) verifies that the launch command and the 160 ms wait for frame reports could both finish before the process snapshot.
+To [check a continuous recording](../../checks/mosaic-trial/README.md#check-a-continuous-recording), follow the linked recording protocol and freeze the inputs in a new private directory before the first launch. Supply a live capture harness to record events as they happen. The checker runs offline. Keep the raw logs private.
+
+Before recording, read the [device checklist](/next/guides/compose/#check-the-assigned-device-before-recording), [optional receipt instructions](/next/guides/compose/#check-the-preflight-receipts-offline) and [display history review](/next/guides/compose/#review-display-history-separately). The recording protocol uses the same three headings.
+
+The full check expects the API 35 log format for Android user 0. Run it with \`--processes\` to verify each launch, its process, clocks and frames. The [timing check](../../checks/mosaic-trial/README.md#check-the-launch-and-telemetry-delay) verifies that the launch command and the 160 ms wait for frame reports could both finish before the process snapshot.
 
 The journal alone can pass with missing frame reports. Reject the session if any move lacks a frame with an adjusted timestamp at or after departure and before arrival.
 
 The first frame can overlap startup. These scripted jumps leave drag and fling performance untested. Allocation and memory readings cover the whole process.
 
-**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.`;
+**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.
+
+### Check the assigned device before recording
+
+For an API 35 emulator rehearsal, collect the six preflight readings after freezing the inputs and before opening the reader. After the [first process snapshot](../../checks/mosaic-trial/README.md#check-the-process-across-launches), review the display, thermal and battery readings before the first begin marker, even for a primer. Stop if they conflict with the plan.
+
+### Check the preflight receipts offline
+
+For this optional check, close the receipt file and save a second digest outside the recording before opening the reader. After recording, follow the protocol to add \`--preflight-receipts\` to the \`--processes\` command to match all six receipts. A match can still include a forced thermal status or a simulated unplug.
+
+### Review display history separately
+
+If you trace the display, check that the trace captures the sampler markers before recording. Review every launch and gap. Matching endpoints can hide sleep and wake. Missing coverage rules out a comparison. Keep slow frames.`;
 }
 function composeChoices(next) {
     const path = next ? "/next/guides" : "/guides";

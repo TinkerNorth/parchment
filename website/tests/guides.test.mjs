@@ -632,6 +632,7 @@ test("Next separates sparse mosaic work, recording checks and physical results",
         `${trial}#check-the-window`,
         `${trial}#plan-a-balanced-telemetry-session`,
         `${trial}#capture-a-scripted-navigation-pass`,
+        `${trial}#check-the-process-across-launches`,
         `${trial}#check-a-continuous-recording`,
         `${trial}#check-the-launch-and-telemetry-delay`,
     ]) {
@@ -675,6 +676,42 @@ test("Next separates sparse mosaic work, recording checks and physical results",
     );
     assert.match(text, /cannot confirm the display rate.*physical trials.*60 Hz.*120 Hz.*pending/);
     assert.doesNotMatch(published, /check-the-sparse-mosaic-workload|mosaic-trial|mosaic_schedule/);
+});
+
+test("Next links each preflight and display step to the matching recording instructions", () => {
+    const id = "check-the-sparse-mosaic-workload";
+    for (const [items, ref] of [
+        [guides.filter((page) => page.next), nextRef],
+        [checkout, "HEAD"],
+    ]) {
+        const html = items.find((guide) => guide.id === "compose").html;
+        const section = html.split(`id="${id}">`)[1]?.split("<h2")[0];
+        assert.ok(section, ref);
+        const protocol = execFileSync("git", ["show", `${ref}:checks/mosaic-trial/recording.md`], {
+            encoding: "utf8",
+        });
+        for (const title of [
+            "Check the assigned device before recording",
+            "Check the preflight receipts offline",
+            "Review display history separately",
+        ]) {
+            const anchor = title.toLowerCase().replaceAll(" ", "-");
+            assert.ok(section.includes(`href="/next/guides/compose/#${anchor}"`), anchor);
+            assert.ok(section.includes(`<h3 id="${anchor}">${title}</h3>`), title);
+            assert.ok(protocol.includes(`\n## ${title}\n`), `${ref}: ${title}`);
+        }
+        const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+        assert.match(text, /API 35 emulator.*six preflight.*before opening the reader/);
+        assert.match(
+            text,
+            /first process snapshot.*display, thermal and battery.*before the first begin marker/,
+        );
+        assert.match(
+            text,
+            /optional.*second digest.*before opening the reader.*--preflight-receipts.*--processes.*six receipts.*forced thermal status/,
+        );
+        assert.match(text, /Review display history separately.*sleep and wake.*slow frames/);
+    }
 });
 
 test("Next connects scrolling to selection before the first draw and after recreation", () => {
