@@ -24,7 +24,7 @@ paging = "3.3.6"
 espresso = "3.7.0"
 
 # Sample image loader (later Glide releases require API 23)
-glide = "5.0.7"
+glide = "5.0.10"
 kotlinBom = "2.5.0"
 
 # RecyclerView bridge and benchmark
