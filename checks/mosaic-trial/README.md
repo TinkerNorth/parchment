@@ -533,6 +533,13 @@ are `[start, jump)`, `[jump, return)` and `[return, restore)`. A callback
 in `[restore, end)` remains in the window if present. It cannot fill
 a gap in the restore move.
 
+For offline analysis, `telemetry_runs` keeps all five callback times.
+Use `navigation_end_ns - navigation_start_ns` for the scripted interval.
+The outer bounds `first_ns` and `last_ns` can include setup and drain
+frames. To check which reports cover the return move, match adjusted
+timestamps to `jump_ns <= vsyncNs < return_ns`. The next move runs from
+`return_ns` up to `restore_ns`, also excluding the upper bound.
+
 The listener drains for 160 ms. Any dropped, invalid, out-of-order or excess
 report anywhere in the capture makes `frameDataComplete` false, as does
 missing coverage for any of the three moves. Storage stops at 2,048 frames.

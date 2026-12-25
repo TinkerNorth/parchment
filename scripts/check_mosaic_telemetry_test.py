@@ -1,12 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
 """Controls for the private mosaic telemetry capture."""
 
+from dataclasses import FrozenInstanceError, fields
 import itertools
 import json
 import unittest
 
 from check_mosaic_telemetry import check_telemetry, telemetry_runs
 from check_mosaic_trial_test import sequence
+
+
+MARKER_FIELDS = (
+    ("start", "navigation_start_ns"),
+    ("jump", "jump_ns"),
+    ("return", "return_ns"),
+    ("restore", "restore_ns"),
+    ("end", "navigation_end_ns"),
+)
+INTERVAL_FRAMES = (5, 15, 20, 25, 30, 35, 40, 70)
 
 
 def run_rows(renderer, times=(9, 10, 20, 39, 40, 50)):
@@ -30,7 +41,96 @@ def verify(rows):
     return check_telemetry(map(json.dumps, rows))
 
 
+def checked_interval(markers, *, offset=0, reverse_keys=False):
+    rows = run_rows("items", INTERVAL_FRAMES)
+    if offset:
+        for frame in rows[4:-1]:
+            frame["intendedVsyncNs"] += offset
+            frame["vsyncNs"] += offset
+    values = rows[-1]["markersNs"] | markers
+    names = tuple(name for name, _ in MARKER_FIELDS)
+    if reverse_keys:
+        names = tuple(reversed(names))
+    rows[-1]["markersNs"] = {name: values[name] + offset for name in names}
+    run, = telemetry_runs(map(json.dumps, rows), only_renderer="items")
+    return run
+
+
 class MosaicTelemetryTest(unittest.TestCase):
+    def test_each_callback_time_survives_unchanged_outer_bounds(self):
+        base = (10, 20, 30, 40, 50)
+        for offset in (0, 2**60, 2**63 - 72):
+            for reverse_keys in (False, True):
+                original = checked_interval({}, offset=offset, reverse_keys=reverse_keys)
+                for index, (name, field_name) in enumerate(MARKER_FIELDS):
+                    with self.subTest(offset=offset, reverse_keys=reverse_keys, marker=name):
+                        later = base[index] + 1
+                        run = checked_interval({name: later}, offset=offset, reverse_keys=reverse_keys)
+                        expected = tuple(
+                            (later if i == index else value) + offset for i, value in enumerate(base)
+                        )
+                        self.assertEqual(
+                            (offset + 5, offset + 70, 17, 128),
+                            (run.first_ns, run.last_ns, run.art_bytes_delta, run.pss_after_drain_kib),
+                        )
+                        self.assertEqual(later + offset, getattr(run, field_name))
+                        self.assertEqual(
+                            expected,
+                            (
+                                run.navigation_start_ns,
+                                run.jump_ns,
+                                run.return_ns,
+                                run.restore_ns,
+                                run.navigation_end_ns,
+                            ),
+                        )
+                        for other_index, (_, other_field) in enumerate(MARKER_FIELDS):
+                            if other_index != index:
+                                self.assertEqual(getattr(original, other_field), getattr(run, other_field))
+                        self.assertNotEqual(original, run)
+
+    def test_equal_durations_can_cover_different_return_frames(self):
+        cases = (
+            ((10, 20, 30, 40, 50), (20, 25)),
+            ((10, 21, 31, 40, 50), (25, 30)),
+            ((11, 21, 31, 41, 51), (25, 30)),
+        )
+        for times, expected in cases:
+            with self.subTest(times=times):
+                markers = dict(zip((name for name, _ in MARKER_FIELDS), times, strict=True))
+                run = checked_interval(markers)
+                self.assertEqual(
+                    times,
+                    (
+                        run.navigation_start_ns,
+                        run.jump_ns,
+                        run.return_ns,
+                        run.restore_ns,
+                        run.navigation_end_ns,
+                    ),
+                )
+                self.assertEqual(40, run.navigation_end_ns - run.navigation_start_ns)
+                self.assertEqual(10, run.return_ns - run.jump_ns)
+                self.assertEqual(expected, tuple(ns for ns in (20, 25, 30) if run.jump_ns <= ns < run.return_ns))
+        shifted = checked_interval(dict(zip((name for name, _ in MARKER_FIELDS), (10, 21, 31, 41, 50), strict=True)))
+        intervals = (
+            (shifted.navigation_start_ns, shifted.jump_ns, (15, 20)),
+            (shifted.jump_ns, shifted.return_ns, (25, 30)),
+            (shifted.return_ns, shifted.restore_ns, (35, 40)),
+            (shifted.restore_ns, shifted.navigation_end_ns, ()),
+        )
+        for start, end, expected in intervals:
+            with self.subTest(start=start, end=end):
+                self.assertEqual(expected, tuple(ns for ns in INTERVAL_FRAMES if start <= ns < end))
+
+    def test_telemetry_run_record_is_frozen_across_all_ten_fields(self):
+        run = checked_interval({})
+        run_fields = fields(run)
+        self.assertEqual(10, len(run_fields))
+        for field in run_fields:
+            with self.subTest(field=field.name), self.assertRaises(FrozenInstanceError):
+                setattr(run, field.name, 12)
+
     def test_per_run_bounds_include_setup_and_drain_without_losing_memory_availability(self):
         first = run_rows("items", (5, 10, 20, 30, 70))
         first[-1].update(artBytesAfter=10, artBytesDelta=0, pssAfterDrainKiB=None)
