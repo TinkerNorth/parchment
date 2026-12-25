@@ -119,11 +119,13 @@ class FixedGridTest {
             val tile = grid.getChildAt(position)
             assertEquals(position, grid.getPositionForView(tile))
             assertEquals(240 / columns, tile.width)
-            assertEquals(position % columns * tile.width, tile.left)
-            assertEquals(position / columns * tile.height, tile.top)
+            val column = position % columns
+            val row = position / columns
+            assertEquals(column * tile.width, tile.left)
+            assertEquals(row * tile.height, tile.top)
             val info = requireNotNull(tile.createAccessibilityNodeInfo().collectionItemInfo)
-            assertEquals(position % columns, info.columnIndex)
-            assertEquals(position / columns, info.rowIndex)
+            assertEquals(column, info.columnIndex)
+            assertEquals(row, info.rowIndex)
         }
 
         fun remove(activity: ShelfConsumerActivity) {

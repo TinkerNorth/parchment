@@ -127,7 +127,9 @@ private fun ComponentActivity.groupedTrial(trace: SparseTrace): SparseWorkload {
         }
     }
     return SparseWorkload(SparseRenderer.GROUPS, host, trace) { target ->
-        val within = target.position % CAPACITY * 2 * SIZE - target.edgeFromPadding
+        val positionInGroup = target.position % CAPACITY
+        val itemOffset = positionInGroup * 2 * SIZE
+        val within = itemOffset - target.edgeFromPadding
         state.scrollToItem(target.position / CAPACITY, within)
     }
 }

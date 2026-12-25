@@ -318,14 +318,14 @@ private class Captions(
 
 private data class LayoutProbe(
     val found: (BeyondBoundsLayout) -> Unit,
-) : ModifierNodeElement<LayoutProbe.Node>() {
-    override fun create() = Node(found)
+) : ModifierNodeElement<LayoutProbe.BoundsNode>() {
+    override fun create() = BoundsNode(found)
 
-    override fun update(node: Node) {
+    override fun update(node: BoundsNode) {
         node.found = found
     }
 
-    class Node(
+    class BoundsNode(
         var found: (BeyondBoundsLayout) -> Unit,
     ) : Modifier.Node() {
         override fun onAttach() {
