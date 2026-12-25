@@ -4,7 +4,7 @@ coroutinesStdlib = "2.2.10"
 coroutines = "1.9.0"
 composeBom = "2026.12.00"
 activity = "1.13.0"
-ktlintPlugin = "14.2.0"
+ktlintPlugin = "15.0.1"
 ktlint = "1.5.0"
 detekt = "1.23.8"
 
