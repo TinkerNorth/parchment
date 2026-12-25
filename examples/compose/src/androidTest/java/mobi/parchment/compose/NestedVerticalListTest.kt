@@ -341,7 +341,8 @@ class NestedVerticalListTest {
         runBlocking(Dispatchers.Main) {
             withTimeout(12_000) {
                 awaitHost(mode)
-                val end = rows.count * child.getChildAt(0).height - child.height
+                val contentHeight = rows.count * child.getChildAt(0).height
+                val end = contentHeight - child.height
                 val start = if (fromStart) remaining else end - remaining
                 assertEquals(start, child.scrollByPixels(start))
                 assertEquals(start, reading())
