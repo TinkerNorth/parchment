@@ -25,6 +25,46 @@ updates:
           - "minor"
           - "patch"
 
+  - package-ecosystem: "gradle"
+    directory: "/examples/compose"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 10
+    ignore:
+      # Coroutines library keeps Kotlin 2.2 metadata readable by AGP's bundled compiler.
+      - dependency-name: "org.jetbrains.kotlin:kotlin-stdlib"
+        versions: [">= 2.3.0"]
+    labels:
+      - "dependencies"
+    groups:
+      compose-gradle-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gradle"
+    directory: "/layout-compiler"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+    commit-message:
+      prefix: "chore(deps)"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+    groups:
+      layout-compiler-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
