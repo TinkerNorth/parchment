@@ -630,6 +630,8 @@ test("Next separates sparse mosaic work, recording checks and physical results",
         `${trial}#build-and-inspect`,
         `${trial}#run-one-renderer`,
         `${trial}#check-the-window`,
+        `${trial}#run-one-settled-work-trial`,
+        `${trial}#check-one-experimental-settled-launch-offline`,
         `${trial}#plan-a-balanced-telemetry-session`,
         `${trial}#capture-a-scripted-navigation-pass`,
         `${trial}#check-the-process-across-launches`,
@@ -647,6 +649,9 @@ test("Next separates sparse mosaic work, recording checks and physical results",
         encoding: "utf8",
     });
     assert.match(protocol, /^## Freeze the inputs$/m);
+    assert.match(readme, /--es navigation settled/);
+    assert.match(readme, /shell input keyevent KEYCODE_F12/);
+    assert.match(readme, /scripts\/check_mosaic_settled\.py/);
     assert.ok(readme.includes("```sh\n" + scheduleCommand.source + "\n```"));
     assert.ok(section.includes(`<code>${scheduleCommand.source}</code>`));
     assert.throws(
@@ -670,6 +675,11 @@ test("Next separates sparse mosaic work, recording checks and physical results",
     assert.match(text, /missing frame reports.*Reject.*before arrival/);
     assert.match(text, /launch 34 because no frame report covered the return/);
     assert.match(text, /overlap startup.*drag and fling.*untested.*whole process/);
+    assert.match(text, /settled work trial.*MosaicReady.*focus.*F12 once/);
+    assert.match(
+        text,
+        /process identity and start time independently.*format only.*out of scheduled recordings/,
+    );
     assert.match(
         text,
         /Pixel 8.*RecyclerView.*API 35 emulator.*48 launches scheduled for 60 Hz passed.*34.*return/,

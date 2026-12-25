@@ -400,6 +400,8 @@ The journal alone can pass with missing frame reports. Reject the session if any
 
 The first frame can overlap startup. These scripted jumps leave drag and fling performance untested. Allocation and memory readings cover the whole process.
 
+For a separate correctness check, [run one settled work trial](../../checks/mosaic-trial/README.md#run-one-settled-work-trial). Wait for the matching \`MosaicReady\` and confirm the trial Activity still has focus before sending F12 once. If you verified the process identity and start time independently, [check the interval offline](../../checks/mosaic-trial/README.md#check-one-experimental-settled-launch-offline). A match checks the format only. Keep settled launches out of scheduled recordings.
+
 **Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.
 
 ### Check the assigned device before recording
