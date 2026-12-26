@@ -1074,7 +1074,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     }
                     mCells.add(index, cell);
                 }
-                final RowMeasurement rows = mAdapterViewManager.rows();
+                final RowMeasurement rows = AdapterViewManager.rows(mAdapterViewManager);
                 final boolean translate = retained != null && !mSceneNeedsLayout;
                 final int displacement = translate ? start - getPlacedSceneStart(cell) : 0;
                 final PassiveChange entry =
@@ -1814,7 +1814,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private void recycleViews(final Cell cell) {
         for (int viewIndex = getCellViewCount(cell) - 1; viewIndex >= 0; viewIndex--) {
             final View view = getCellView(cell, viewIndex);
-            if (mAdapterViewManager.rows() != null && view.getParent() == mViewGroup) {
+            if (AdapterViewManager.rows(mAdapterViewManager) != null
+                    && view.getParent() == mViewGroup) {
                 releaseSupersededViewportView(view);
             } else {
                 mAdapterViewManager.recycle(view);
@@ -4424,7 +4425,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private Cell enteringCell(final int first, final boolean append, final long minimumSize) {
-        final RowMeasurement rows = mAdapterViewManager.rows();
+        final RowMeasurement rows = AdapterViewManager.rows(mAdapterViewManager);
         if (rows == null) return getLayoutCell(first);
         final int index = append ? nextChildIndex() : 0;
         final int generation = bindingGeneration();
@@ -5524,7 +5525,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int focused = getFocusPositionToRestore();
         final boolean restoringFocus =
                 focused >= first && (long) focused - first < getCellViewCount(cell);
-        if (mAdapterViewManager.rows() != null && getCellView(cell, 0).getParent() == mViewGroup) {
+        if (AdapterViewManager.rows(mAdapterViewManager) != null
+                && getCellView(cell, 0).getParent() == mViewGroup) {
             layoutCell(cell, start, end, first, breadth, spacing);
             if (hasActiveHost(generation)) return end - start;
             recycleSupersededCell(host, cell, generation);
@@ -7104,7 +7106,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
                 return;
             }
-            if (!insideLayout && mAdapterViewManager.rows() != null) {
+            if (!insideLayout && AdapterViewManager.rows(mAdapterViewManager) != null) {
                 mAdapterViewManager.beginSceneBindings();
                 try {
                     jumpToPosition(jumpHost, position, bindingsAreCurrent, false);
@@ -7388,7 +7390,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @return incoming cell leading coordinate in pixels
      */
     protected int getJumpCellOffset(final int position, final Cell outgoingCell) {
-        final RowMeasurement rows = mAdapterViewManager.rows();
+        final RowMeasurement rows = AdapterViewManager.rows(mAdapterViewManager);
         final boolean grid = rows != null && rows.isGrid();
         if (grid || hasVariableCellMembership())
             return getRegroupedJumpOffset(position, outgoingCell, grid);
