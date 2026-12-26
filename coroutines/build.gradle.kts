@@ -22,6 +22,7 @@ android {
             shared.versions.minSdk
                 .get()
                 .toInt()
+        consumerProguardFiles("consumer-rules.pro")
     }
     publishing {
         singleVariant("release") { withSourcesJar() }

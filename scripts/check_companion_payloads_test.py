@@ -53,6 +53,9 @@ def payload(module):
         PROPERTIES: SETTINGS.format(minor=1 if module == "compose" else 0),
         "classes.jar": archive(classes(module)),
     }
+    consumer_rules = ROOT / module / "consumer-rules.pro"
+    if consumer_rules.is_file():
+        entries["proguard.txt"] = consumer_rules.read_bytes()
     if module == "compose":
         ids = (*LAYOUTS, "parchment_compose_background", "parchment_compose_foreground")
         entries["R.txt"] = "".join(f"int id {name} 0x0\n" for name in sorted(ids))
@@ -175,3 +178,99 @@ class CompanionPayloadTest(unittest.TestCase):
         ):
             with self.subTest(settings=changed), self.assertRaises(ValueError):
                 self.check("coroutines", entries | {PROPERTIES: changed})
+
+    def _valid_lint_jar(self, *, registry="mobi.parchment.lint.ParchmentIssueRegistry", extra_entries=None):
+        entries = {
+            "META-INF/services/com.android.tools.lint.client.api.IssueRegistry": f"{registry}\n",
+            f"{registry.replace('.', '/')}.class": _class_bytes(registry.replace(".", "/"), 0x21),
+        }
+        if extra_entries:
+            entries.update(extra_entries)
+        return archive(entries)
+
+    def test_optional_proguard_profiles_and_lint_jar_pass_when_valid(self):
+        for module, sample_class in (
+            ("compose", "Lmobi/parchment/compose/ParchmentShelfKt;"),
+            ("coroutines", "Lmobi/parchment/coroutines/ScrollAwaitKt;"),
+        ):
+            with self.subTest(module=module):
+                consumer_rules = ROOT / module / "consumer-rules.pro"
+                proguard_rules = (
+                    consumer_rules.read_bytes()
+                    if consumer_rules.is_file()
+                    else b"# Consumer keep rules\n-keep class mobi.parchment.** { *; }\n"
+                )
+                entries = payload(module) | {
+                    "proguard.txt": proguard_rules,
+                    "baseline-prof.txt": f"# Baseline rules\n{sample_class}\nHSPLmobi/parchment/**;->*(**)V\n",
+                    "startup-prof.txt": f"{sample_class}\n",
+                    "lint.jar": self._valid_lint_jar(),
+                }
+                self.check(module, entries)
+
+    def test_invalid_proguard_rules_fail(self):
+        for bad in (b"", b"   \n\t\n", b"# comment only\n", b"not a proguard option\n", b"\xff\xfe", b"-keep\x00bad"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.check("coroutines", payload("coroutines") | {"proguard.txt": bad})
+
+    def test_invalid_baseline_or_startup_profiles_fail(self):
+        bad_profiles = (
+            b"",
+            b"# comments only\n",
+            b"not-valid-hrf\n",
+            b"HSPLmobi/parchment/coroutines/ScrollAwaitKt;\n",  # flags on class rule
+            b"Lmobi/parchment/coroutines/ScrollAwaitKt;->run()V\n",  # missing flags on method rule
+            b"Landroidx/core/Widget;\n",  # leaked external package
+            b"Lmobi/parchment/coroutines/DeletedClassKt;\n",  # stale class absent from classes.jar
+            b"\xff\xfe",  # invalid UTF-8
+        )
+        for filename in ("baseline-prof.txt", "startup-prof.txt"):
+            for bad in bad_profiles:
+                with self.subTest(filename=filename, bad=bad), self.assertRaises(ValueError):
+                    self.check("coroutines", payload("coroutines") | {filename: bad})
+
+    def test_invalid_lint_jar_fails(self):
+        service = "META-INF/services/com.android.tools.lint.client.api.IssueRegistry"
+        bad_jars = (
+            ("not-a-zip", b"not a zip file"),
+            ("missing-service", archive({"mobi/parchment/lint/Check.class": _class_bytes("mobi/parchment/lint/Check", 0x21)})),
+            ("empty-service", archive({service: "\n# comment\n"})),
+            ("missing-registry-class", archive({service: "mobi.parchment.lint.MissingRegistry\n"})),
+            ("corrupt-class-magic", archive({service: "mobi.parchment.lint.Reg\n", "mobi/parchment/lint/Reg.class": b"BAD!"})),
+            (
+                "bundled-kotlin-stdlib",
+                self._valid_lint_jar(extra_entries={"kotlin/Unit.class": _class_bytes("kotlin/Unit", 0x21)}),
+            ),
+        )
+        for label, bad_jar in bad_jars:
+            with self.subTest(label=label), self.assertRaises(ValueError):
+                self.check("compose", payload("compose") | {"lint.jar": bad_jar})
+
+    def test_stray_unrecognized_entry_still_fails_with_valid_extras(self):
+        entries = payload("compose")
+        entries.setdefault("proguard.txt", b"-keep class mobi.parchment.compose.** { *; }\n")
+        with self.assertRaises(ValueError):
+            self.check("compose", entries | {"stray.txt": b"unexpected"})
+
+    def test_checkout_consumer_rules_make_proguard_required_and_exact(self):
+        from unittest.mock import patch
+
+        fake_root = self.root / "fake-checkout"
+        (fake_root / "checks/consumers").mkdir(parents=True)
+        (fake_root / "checks/consumers/coroutines-classes.txt").write_text(
+            (ROOT / "checks/consumers/coroutines-classes.txt").read_text(encoding="utf-8"),
+            encoding="utf-8",
+        )
+        rules = b"-keep class mobi.parchment.coroutines.** { *; }\n"
+        (fake_root / "coroutines").mkdir(parents=True)
+        (fake_root / "coroutines/consumer-rules.pro").write_bytes(rules)
+        base_entries = {k: v for k, v in payload("coroutines").items() if k != "proguard.txt"}
+        with patch("check_companion_payloads.ROOT", fake_root):
+            # Missing proguard.txt now fails when consumer-rules.pro exists in checkout.
+            with self.assertRaises(ValueError):
+                self.check("coroutines", base_entries)
+            # Drifted proguard.txt fails.
+            with self.assertRaisesRegex(ValueError, "ProGuard"):
+                self.check("coroutines", base_entries | {"proguard.txt": rules + b"# drift\n"})
+            # Exact match passes.
+            self.check("coroutines", base_entries | {"proguard.txt": rules})
