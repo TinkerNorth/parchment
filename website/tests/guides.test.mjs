@@ -519,6 +519,7 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
         `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/mobi/parchment/compose/GalleryLaunchTest.kt`,
         `${gallery}#compare-scrolled-masonry`,
         `${gallery}#scroll-masonry-with-android-accessibility-actions`,
+        `${repo}/blob/${nextRef}/examples/compose/src/androidTest/java/mobi/parchment/compose/MasonryAccessibilityTest.kt`,
         `${gallery}#resize-a-masonry-window`,
     ]) {
         assert.ok(section.includes(`href="${link}"`), link);
@@ -542,9 +543,12 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
     assert.match(text, /OK \(3 tests\)/);
     assert.match(
         text,
-        /four Android accessibility service checks.*Views and Compose.*both reading directions/,
+        /four Android accessibility service checks in MasonryAccessibilityTest\.kt for Views and Compose in both reading directions/,
     );
-    assert.match(text, /forward.*Print 05.*back.*Print 48.*forward action is unavailable/);
+    assert.match(
+        text,
+        /forward.*Print 05 beside Print 04.*back.*Print 01 and Print 02.*one visible Android caption node covering its print’s center.*Print 48.*forward action is unavailable/,
+    );
     assert.match(text, /spoken labels and focus order separately with a screen reader/);
     assert.match(
         text,
@@ -557,7 +561,7 @@ test("Next compares masonry at a fixed column and a signed edge in both directio
     );
     assert.doesNotMatch(
         published,
-        /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest|scroll-masonry-with-android-accessibility-actions/,
+        /compare-masonry-after-scrolling|compose-masonry|ScrolledMasonryTest|MasonryAccessibilityTest|scroll-masonry-with-android-accessibility-actions/,
     );
     assert.doesNotMatch(published, /resize-a-masonry-window|masonry resize checks/);
     assert.doesNotMatch(published, /masonry-compose|masonry-views|GalleryLaunchTest/);
@@ -637,6 +641,8 @@ test("Next separates sparse mosaic work, recording checks and physical results",
         `${trial}#check-the-process-across-launches`,
         `${trial}#check-a-continuous-recording`,
         `${trial}#check-the-launch-and-telemetry-delay`,
+        `${repo}/blob/${nextRef}/scripts/check_mosaic_telemetry.py`,
+        `${repo}/blob/${nextRef}/scripts/mosaic_pairs.py`,
     ]) {
         assert.ok(section.includes(`href="${link}"`), link);
     }
@@ -652,6 +658,10 @@ test("Next separates sparse mosaic work, recording checks and physical results",
     assert.match(readme, /--es navigation settled/);
     assert.match(readme, /shell input keyevent KEYCODE_F12/);
     assert.match(readme, /scripts\/check_mosaic_settled\.py/);
+    assert.match(readme, /telemetry_runs/);
+    assert.match(readme, /scripts\/mosaic_pairs\.py/);
+    assert.match(readme, /validated_runs/);
+    assert.match(readme, /summarize_paired_effects/);
     assert.ok(readme.includes("```sh\n" + scheduleCommand.source + "\n```"));
     assert.ok(section.includes(`<code>${scheduleCommand.source}</code>`));
     assert.throws(
@@ -682,10 +692,21 @@ test("Next separates sparse mosaic work, recording checks and physical results",
     );
     assert.match(
         text,
+        /telemetry_runs in check_mosaic_telemetry\.py keeps all five validated callback timestamps separate from the outer setup and drain bounds/,
+    );
+    assert.match(
+        text,
+        /check_recording finishes with --processes.*validated UTC Recording.*mosaic_pairs\.py.*exclude them from measured blocks.*explicit caller margin.*format and synthetic fixtures only/,
+    );
+    assert.match(
+        text,
         /Pixel 8.*RecyclerView.*API 35 emulator.*48 launches scheduled for 60 Hz passed.*34.*return/,
     );
     assert.match(text, /cannot confirm the display rate.*physical trials.*60 Hz.*120 Hz.*pending/);
-    assert.doesNotMatch(published, /check-the-sparse-mosaic-workload|mosaic-trial|mosaic_schedule/);
+    assert.doesNotMatch(
+        published,
+        /check-the-sparse-mosaic-workload|mosaic-trial|mosaic_schedule|check_mosaic_telemetry|telemetry_runs|mosaic_pairs/,
+    );
 });
 
 test("Next links each preflight and display step to the matching recording instructions", () => {

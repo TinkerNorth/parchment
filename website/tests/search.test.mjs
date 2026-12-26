@@ -179,6 +179,10 @@ test("mosaic performance searches reach the Next workload from either track", ()
             "settled launch",
             "MosaicReady",
             "check_mosaic_settled.py",
+            "check_mosaic_telemetry.py",
+            "telemetry_runs",
+            "mosaic_pairs.py",
+            "paired mosaic blocks",
             "SparseMosaicTest",
             "MosaicTelemetry",
             "mosaic_schedule.py",
@@ -262,10 +266,17 @@ test("gallery searches reach the Next comparison without displacing general layo
             "masonry RTL",
             "scrolled masonry",
             "ScrolledMasonryTest",
+            "MasonryAccessibilityTest",
+            "masonry accessibility",
             "Compose masonry",
         ]) {
             assert.equal(first(query, version), guide + "#compare-masonry-after-scrolling", query);
         }
+        assert.equal(
+            first("accessibility", version),
+            prefix + "guides/navigate-by-accessibility-heading/",
+            `accessibility (${version})`,
+        );
         for (const query of [
             "scrolled justified",
             "Compose justified rows",

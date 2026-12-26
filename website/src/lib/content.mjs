@@ -351,7 +351,7 @@ adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
 
 Expect \`OK (3 tests)\`. Both renderers scroll 17 pixels, reverse and jump to **Print 33** with 13 pixels cropped from its top. Changing direction keeps that print in its column. The tests also check the exact edge where **Print 04** enters a shorter grid.
 
-Run the [four Android accessibility service checks](./README.md#scroll-masonry-with-android-accessibility-actions) for Views and Compose in both reading directions. Scrolling forward reveals **Print 05** and scrolling back restores the starting position. At **Print 48**, the forward action is unavailable. Check spoken labels and focus order separately with a screen reader.
+Run the [four Android accessibility service checks](./README.md#scroll-masonry-with-android-accessibility-actions) in [MasonryAccessibilityTest.kt](./src/androidTest/java/mobi/parchment/compose/MasonryAccessibilityTest.kt) for Views and Compose in both reading directions. Scrolling forward reveals **Print 05** beside **Print 04** and scrolling back restores **Print 01** and **Print 02**. Each stop checks one visible Android caption node covering its print’s center. At **Print 48**, the forward action is unavailable. Check spoken labels and focus order separately with a screen reader.
 
 The [masonry resize checks](./README.md#resize-a-masonry-window) start with **Print 33** cropped by 13 pixels at the top. Widening the grid by one pixel adds a second column. Views and Compose keep the same crop as the grid widens and narrows again.
 
@@ -401,6 +401,8 @@ The journal alone can pass with missing frame reports. Reject the session if any
 The first frame can overlap startup. These scripted jumps leave drag and fling performance untested. Allocation and memory readings cover the whole process.
 
 For a separate correctness check, [run one settled work trial](../../checks/mosaic-trial/README.md#run-one-settled-work-trial). Wait for the matching \`MosaicReady\` and confirm the trial Activity still has focus before sending F12 once. If you verified the process identity and start time independently, [check the interval offline](../../checks/mosaic-trial/README.md#check-one-experimental-settled-launch-offline). A match checks the format only. Keep settled launches out of scheduled recordings.
+
+For offline analysis, \`telemetry_runs\` in [check_mosaic_telemetry.py](../../scripts/check_mosaic_telemetry.py) keeps all five validated callback timestamps separate from the outer setup and drain bounds. Once \`check_recording\` finishes with \`--processes\`, pass its validated UTC \`Recording\` directly to [mosaic_pairs.py](../../scripts/mosaic_pairs.py) to confirm checked primers, exclude them from measured blocks, extract paired contrasts per block and classify deltas only against an explicit caller margin. Both checks verify format and synthetic fixtures only.
 
 **Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.
 
