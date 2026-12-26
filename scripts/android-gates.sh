@@ -46,6 +46,7 @@ case "${1:-}" in
     ;;
   instrumented)
     scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest
+    scripts/gradle-with-maven-retry.sh --console=plain :adpf:connectedDebugAndroidTest
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose connectedDebugAndroidTest
     ;;
   shard)
@@ -60,6 +61,8 @@ case "${1:-}" in
       scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
         connectedDebugAndroidTest :starter:assembleDebug
       PATH="$analyzer_path" python3 -B scripts/check_starter_launch.py
+    else
+      scripts/gradle-with-maven-retry.sh --console=plain :adpf:connectedDebugAndroidTest
     fi
     ;;
   *) echo "Usage: $0 build|instrumented|shard [0|1]" >&2; exit 2 ;;

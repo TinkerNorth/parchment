@@ -228,10 +228,10 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(["check_version_consistency"], python_calls)
                 self.assertEqual([], delays)
 
-    def test_local_and_release_gates_still_run_both_complete_suites_with_retry(self):
+    def test_local_and_release_gates_still_run_all_complete_suites_with_retry(self):
         status, calls, python_calls, delays = self.run_gate(
             "instrumented",
-            outcomes=[(1, RATE_LIMIT), (0, "ok"), (0, "ok")],
+            outcomes=[(1, RATE_LIMIT), (0, "ok"), (0, "ok"), (0, "ok")],
         )
         self.assertEqual(0, status)
         self.assertEqual(["30"], delays)
@@ -240,12 +240,13 @@ class AndroidGatesTest(unittest.TestCase):
             [
                 ["--console=plain", ":library:connectedDebugAndroidTest"],
                 ["--console=plain", ":library:connectedDebugAndroidTest"],
+                ["--console=plain", ":adpf:connectedDebugAndroidTest"],
                 ["--console=plain", "-p", "examples/compose", "connectedDebugAndroidTest"],
             ],
             calls,
         )
 
-    def test_library_runs_on_both_shards_and_compose_and_starter_only_on_zero(self):
+    def test_library_runs_on_both_shards_compose_and_starter_on_zero_and_adpf_on_one(self):
         for index in (0, 1):
             with self.subTest(index=index):
                 status, calls, python_calls, _ = self.run_gate("shard", str(index))
@@ -253,7 +254,7 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertIn(":library:connectedDebugAndroidTest", calls[0])
                 self.assertIn("-Pandroid.testInstrumentationRunnerArguments.numShards=2", calls[0])
                 self.assertIn(f"-Pandroid.testInstrumentationRunnerArguments.shardIndex={index}", calls[0])
-                self.assertEqual(2 - index, len(calls))
+                self.assertEqual(2, len(calls))
                 self.assertEqual(["check_starter_launch emulator-5554"] if index == 0 else [], python_calls)
                 if index == 0:
                     self.assertEqual(
@@ -261,6 +262,11 @@ class AndroidGatesTest(unittest.TestCase):
                             "--console=plain", "--stacktrace", "-p", "examples/compose",
                             "connectedDebugAndroidTest", ":starter:assembleDebug",
                         ],
+                        calls[1],
+                    )
+                else:
+                    self.assertEqual(
+                        ["--console=plain", ":adpf:connectedDebugAndroidTest"],
                         calls[1],
                     )
 

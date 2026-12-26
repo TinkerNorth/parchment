@@ -44,6 +44,35 @@ ADPF_ELF32_SOS = (
 )
 ELF64_PAGE_ALIGNMENT = 0x4000
 ELF_PT_LOAD = 1
+ELF_PT_DYNAMIC = 2
+ELF_PT_NOTE = 4
+ELF_PT_GNU_STACK = 0x6474E551
+ELF_PT_GNU_RELRO = 0x6474E552
+ELF_PF_X = 0x1
+ELF_SHT_STRTAB = 3
+ELF_SHT_DYNAMIC = 6
+ELF_SHT_NOTE = 7
+ELF_SHT_DYNSYM = 11
+ELF_DT_NULL = 0
+ELF_DT_NEEDED = 1
+ELF_DT_BIND_NOW = 24
+ELF_DT_FLAGS = 30
+ELF_DT_FLAGS_1 = 0x6FFFFFFB
+ELF_DF_BIND_NOW = 0x8
+ELF_DF_1_NOW = 0x1
+ELF_STB_GLOBAL = 1
+ELF_STB_WEAK = 2
+ELF_STT_FUNC = 2
+ELF_SHN_UNDEF = 0
+ELF_NT_GNU_BUILD_ID = 3
+ELF_GNU_NOTE_NAME = b"GNU\x00"
+ADPF_ALLOWED_NEEDED = frozenset({"libc.so", "libdl.so"})
+ADPF_EXPECTED_JNI_SYMBOLS = frozenset({
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeIsSupported",
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeCreateSessionForCurrentThread",
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeNotifyWorkloadIncrease",
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeCloseSession",
+})
 
 
 class Page(HTMLParser):
@@ -277,84 +306,284 @@ def _open_verified_zip(path):
     return jar
 
 
-def check_elf64_16kb_alignment(data, label):
-    """Validate ELF64 little-endian headers, 16 KB power-of-two alignment, and mmap congruence."""
-    if len(data) < 64:
-        raise ValueError(f"{label} is too small to be an ELF64 binary ({len(data)} bytes)")
+def _align4(size):
+    return (size + 3) & ~3
+
+
+def _read_elf_cstr(data, tab_off, tab_size, idx, label):
+    if idx >= tab_size:
+        raise ValueError(f"{label} ELF string offset {idx} out of bounds (table size {tab_size})")
+    start = tab_off + idx
+    end = tab_off + tab_size
+    nul = data.find(b"\x00", start, end)
+    if nul == -1:
+        raise ValueError(f"{label} contains unterminated ELF string at offset {idx}")
+    try:
+        return data[start:nul].decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{label} contains non-UTF-8 ELF string at offset {idx}") from error
+
+
+def _check_no_gnu_build_id_note(data, offset, size, label):
+    if offset > len(data) or size > len(data) - offset:
+        raise ValueError(f"{label} ELF note range extends past EOF")
+    cursor = offset
+    end = offset + size
+    while cursor + 12 <= end:
+        namesz, descsz, note_type = struct.unpack_from("<III", data, cursor)
+        name_start = cursor + 12
+        name_end = name_start + namesz
+        desc_start = name_start + _align4(namesz)
+        desc_end = desc_start + descsz
+        if name_end > end or desc_end > end:
+            raise ValueError(f"{label} contains truncated ELF note entry")
+        if data[name_start:name_end] == ELF_GNU_NOTE_NAME and note_type == ELF_NT_GNU_BUILD_ID:
+            raise ValueError(
+                f"{label} contains a non-deterministic GNU build-ID note (expected -Wl,--build-id=none)"
+            )
+        cursor = desc_start + _align4(descsz)
+
+
+def _check_elf_adpf_binary(data, label, *, expected_class):
+    """Validate ELF64/ELF32 layout, 16 KB alignment (ELF64), NX, full RELRO, DT_NEEDED, .dynsym, and no build-ID."""
+    is_elf64 = expected_class == 2
+    kind = "ELF64" if is_elf64 else "ELF32"
+    min_ehdr = 64 if is_elf64 else 52
+    min_phent = 56 if is_elf64 else 32
+    min_shent = 64 if is_elf64 else 40
+
+    if len(data) < min_ehdr:
+        raise ValueError(f"{label} is too small to be an {kind} binary ({len(data)} bytes)")
     if data[:4] != b"\x7fELF":
         raise ValueError(f"{label} does not start with ELF magic")
     ei_class, ei_data = data[4], data[5]
-    if ei_class != 2:
-        raise ValueError(f"{label} expected ELF64 (EI_CLASS=2), got EI_CLASS={ei_class}")
+    if ei_class != expected_class:
+        raise ValueError(f"{label} expected {kind} (EI_CLASS={expected_class}), got EI_CLASS={ei_class}")
     if ei_data != 1:
-        raise ValueError(f"{label} expected little-endian ELF64 (EI_DATA=1), got EI_DATA={ei_data}")
-    e_phoff, = struct.unpack_from("<Q", data, 32)
-    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
-    if e_phoff < 64 or e_phentsize < 56 or e_phnum == 0:
+        raise ValueError(f"{label} expected little-endian {kind} (EI_DATA=1), got EI_DATA={ei_data}")
+
+    if is_elf64:
+        (
+            e_phoff, e_shoff, _, _, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx
+        ) = struct.unpack_from("<QQIHHHHHH", data, 32)
+    else:
+        (
+            e_phoff, e_shoff, _, _, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx
+        ) = struct.unpack_from("<IIIHHHHHH", data, 28)
+
+    if e_phoff < min_ehdr or e_phentsize < min_phent or e_phnum == 0:
         raise ValueError(
-            f"{label} has invalid ELF64 program header table "
+            f"{label} has invalid {kind} program header table "
             f"(e_phoff={e_phoff}, e_phentsize={e_phentsize}, e_phnum={e_phnum})"
         )
     table_end = e_phoff + e_phentsize * e_phnum
     if table_end > len(data):
         raise ValueError(
-            f"{label} ELF64 program header table extends past EOF ({table_end} > {len(data)})"
+            f"{label} {kind} program header table extends past EOF ({table_end} > {len(data)})"
         )
+
     pt_load_count = 0
+    pt_dynamic_count = 0
+    gnu_stack_flags = []
+    pt_gnu_relro_count = 0
+    pt_notes = []
     for index in range(e_phnum):
         offset = e_phoff + index * e_phentsize
-        p_type, _, p_offset, p_vaddr, _, _, _, p_align = struct.unpack_from("<IIQQQQQQ", data, offset)
+        if is_elf64:
+            p_type, p_flags, p_offset, p_vaddr, _, p_filesz, _, p_align = struct.unpack_from(
+                "<IIQQQQQQ", data, offset
+            )
+        else:
+            p_type, p_offset, p_vaddr, _, p_filesz, _, p_flags, p_align = struct.unpack_from(
+                "<IIIIIIII", data, offset
+            )
         if p_type == ELF_PT_LOAD:
             pt_load_count += 1
-            if (
-                p_align < ELF64_PAGE_ALIGNMENT
-                or (p_align & (p_align - 1)) != 0
-                or (p_align % ELF64_PAGE_ALIGNMENT) != 0
-            ):
-                raise ValueError(
-                    f"{label} PT_LOAD segment {index} has p_align=0x{p_align:x}; "
-                    f"expected a power-of-two 16 KB multiple (>= 0x{ELF64_PAGE_ALIGNMENT:x})"
-                )
-            if (p_vaddr % p_align) != (p_offset % p_align):
-                raise ValueError(
-                    f"{label} PT_LOAD segment {index} violates mmap congruence "
-                    f"(p_vaddr=0x{p_vaddr:x}, p_offset=0x{p_offset:x}, p_align=0x{p_align:x})"
-                )
+            if is_elf64:
+                if (
+                    p_align < ELF64_PAGE_ALIGNMENT
+                    or (p_align & (p_align - 1)) != 0
+                    or (p_align % ELF64_PAGE_ALIGNMENT) != 0
+                ):
+                    raise ValueError(
+                        f"{label} PT_LOAD segment {index} has p_align=0x{p_align:x}; "
+                        f"expected a power-of-two 16 KB multiple (>= 0x{ELF64_PAGE_ALIGNMENT:x})"
+                    )
+                if (p_vaddr % p_align) != (p_offset % p_align):
+                    raise ValueError(
+                        f"{label} PT_LOAD segment {index} violates mmap congruence "
+                        f"(p_vaddr=0x{p_vaddr:x}, p_offset=0x{p_offset:x}, p_align=0x{p_align:x})"
+                    )
+        elif p_type == ELF_PT_DYNAMIC:
+            pt_dynamic_count += 1
+            if p_offset > len(data) or p_filesz > len(data) - p_offset:
+                raise ValueError(f"{label} PT_DYNAMIC segment extends past EOF")
+        elif p_type == ELF_PT_GNU_STACK:
+            gnu_stack_flags.append(p_flags)
+        elif p_type == ELF_PT_GNU_RELRO:
+            pt_gnu_relro_count += 1
+        elif p_type == ELF_PT_NOTE:
+            pt_notes.append((p_offset, p_filesz))
+
     if pt_load_count == 0:
         raise ValueError(f"{label} contains no PT_LOAD segments")
+    if not gnu_stack_flags:
+        raise ValueError(f"{label} is missing PT_GNU_STACK (non-executable stack)")
+    if any((flags & ELF_PF_X) != 0 for flags in gnu_stack_flags):
+        raise ValueError(f"{label} has executable PT_GNU_STACK (p_flags={gnu_stack_flags})")
+    if pt_gnu_relro_count == 0:
+        raise ValueError(f"{label} is missing PT_GNU_RELRO")
+    for note_off, note_size in pt_notes:
+        _check_no_gnu_build_id_note(data, note_off, note_size, label)
+
+    if e_shoff < min_ehdr or e_shentsize < min_shent or e_shnum == 0:
+        raise ValueError(
+            f"{label} is missing valid {kind} section header table "
+            f"(e_shoff={e_shoff}, e_shentsize={e_shentsize}, e_shnum={e_shnum})"
+        )
+    sh_end = e_shoff + e_shentsize * e_shnum
+    if sh_end > len(data):
+        raise ValueError(
+            f"{label} {kind} section header table extends past EOF ({sh_end} > {len(data)})"
+        )
+
+    sh_fmt = "<IIQQQQIIQQ" if is_elf64 else "<IIIIIIIIII"
+    shdrs = [
+        struct.unpack_from(sh_fmt, data, e_shoff + index * e_shentsize)
+        for index in range(e_shnum)
+    ]
+
+    shstr_bounds = None
+    if 0 < e_shstrndx < e_shnum:
+        shstr = shdrs[e_shstrndx]
+        if shstr[1] == ELF_SHT_STRTAB and shstr[4] <= len(data) and shstr[5] <= len(data) - shstr[4]:
+            shstr_bounds = (shstr[4], shstr[5])
+
+    dynamic_sections = []
+    dynsym_sections = []
+    for sh_name, sh_type, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize in shdrs:
+        if shstr_bounds is not None:
+            section_name = _read_elf_cstr(data, shstr_bounds[0], shstr_bounds[1], sh_name, label)
+            if section_name == ".note.gnu.build-id":
+                raise ValueError(
+                    f"{label} contains .note.gnu.build-id section (expected -Wl,--build-id=none)"
+                )
+        if sh_type == ELF_SHT_NOTE:
+            _check_no_gnu_build_id_note(data, sh_offset, sh_size, label)
+        elif sh_type == ELF_SHT_DYNAMIC:
+            dynamic_sections.append((sh_offset, sh_size, sh_link, sh_entsize))
+        elif sh_type == ELF_SHT_DYNSYM:
+            dynsym_sections.append((sh_offset, sh_size, sh_link, sh_entsize))
+
+    if pt_dynamic_count == 0 or len(dynamic_sections) != 1:
+        raise ValueError(f"{label} expected exactly one .dynamic section and PT_DYNAMIC segment")
+    if len(dynsym_sections) != 1:
+        raise ValueError(f"{label} expected exactly one .dynsym section")
+
+    def linked_strtab(sh_link, owner):
+        if sh_link >= e_shnum:
+            raise ValueError(f"{label} {owner} sh_link {sh_link} out of bounds")
+        strtab = shdrs[sh_link]
+        if strtab[1] != ELF_SHT_STRTAB or strtab[4] > len(data) or strtab[5] > len(data) - strtab[4]:
+            raise ValueError(f"{label} {owner} does not link to a valid SHT_STRTAB section")
+        return strtab[4], strtab[5]
+
+    dyn_off, dyn_size, dyn_link, dyn_entsize = dynamic_sections[0]
+    min_dyn_ent = 16 if is_elf64 else 8
+    dyn_step = dyn_entsize or min_dyn_ent
+    if dyn_off > len(data) or dyn_size > len(data) - dyn_off or dyn_step < min_dyn_ent or dyn_size % dyn_step != 0:
+        raise ValueError(f"{label} has malformed .dynamic section")
+    dynstr_off, dynstr_size = linked_strtab(dyn_link, ".dynamic")
+    dyn_fmt = "<qQ" if is_elf64 else "<iI"
+    needed = []
+    bind_now = False
+    for pos in range(dyn_off, dyn_off + dyn_size, dyn_step):
+        d_tag, d_val = struct.unpack_from(dyn_fmt, data, pos)
+        if d_tag == ELF_DT_NULL:
+            break
+        if d_tag == ELF_DT_NEEDED:
+            needed.append(_read_elf_cstr(data, dynstr_off, dynstr_size, d_val, label))
+        elif d_tag == ELF_DT_BIND_NOW:
+            bind_now = True
+        elif d_tag == ELF_DT_FLAGS and (d_val & ELF_DF_BIND_NOW):
+            bind_now = True
+        elif d_tag == ELF_DT_FLAGS_1 and (d_val & ELF_DF_1_NOW):
+            bind_now = True
+
+    if not bind_now:
+        raise ValueError(f"{label} lacks full RELRO BIND_NOW dynamic flag")
+    if not needed:
+        raise ValueError(f"{label} declares no DT_NEEDED shared libraries")
+    forbidden_needed = sorted(set(needed) - ADPF_ALLOWED_NEEDED)
+    if forbidden_needed:
+        raise ValueError(f"{label} links forbidden DT_NEEDED libraries: {forbidden_needed}")
+
+    sym_off, sym_size, sym_link, sym_entsize = dynsym_sections[0]
+    min_sym_ent = 24 if is_elf64 else 16
+    sym_step = sym_entsize or min_sym_ent
+    if sym_off > len(data) or sym_size > len(data) - sym_off or sym_step < min_sym_ent or sym_size % sym_step != 0:
+        raise ValueError(f"{label} has malformed .dynsym section")
+    symstr_off, symstr_size = linked_strtab(sym_link, ".dynsym")
+    exported_funcs = set()
+    non_func_exports = set()
+    for pos in range(sym_off, sym_off + sym_size, sym_step):
+        if is_elf64:
+            st_name, st_info, _, st_shndx, _, _ = struct.unpack_from("<IBBHQQ", data, pos)
+        else:
+            st_name, _, _, st_info, _, st_shndx = struct.unpack_from("<IIIBBH", data, pos)
+        bind = st_info >> 4
+        sym_type = st_info & 0xF
+        if st_shndx != ELF_SHN_UNDEF and bind in (ELF_STB_GLOBAL, ELF_STB_WEAK):
+            sym_name = _read_elf_cstr(data, symstr_off, symstr_size, st_name, label)
+            if sym_type == ELF_STT_FUNC:
+                exported_funcs.add(sym_name)
+            else:
+                non_func_exports.add(sym_name)
+
+    if non_func_exports:
+        raise ValueError(f"{label} exports non-function .dynsym symbols: {sorted(non_func_exports)}")
+    if exported_funcs != ADPF_EXPECTED_JNI_SYMBOLS:
+        missing = sorted(ADPF_EXPECTED_JNI_SYMBOLS - exported_funcs)
+        unexpected = sorted(exported_funcs - ADPF_EXPECTED_JNI_SYMBOLS)
+        raise ValueError(
+            f"{label} exported .dynsym symbols mismatch (missing={missing}, unexpected={unexpected})"
+        )
+
+
+def check_elf64_16kb_alignment(data, label):
+    """Validate ELF64 16 KB alignment, NX, full RELRO, DT_NEEDED allowlist, JNI exports, and no build-ID."""
+    _check_elf_adpf_binary(data, label, expected_class=2)
 
 
 def check_elf32_binary(data, label):
-    """Validate ELF32 little-endian headers and program header table in pure Python."""
-    if len(data) < 52:
-        raise ValueError(f"{label} is too small to be an ELF32 binary ({len(data)} bytes)")
-    if data[:4] != b"\x7fELF":
-        raise ValueError(f"{label} does not start with ELF magic")
-    ei_class, ei_data = data[4], data[5]
-    if ei_class != 1:
-        raise ValueError(f"{label} expected ELF32 (EI_CLASS=1), got EI_CLASS={ei_class}")
-    if ei_data != 1:
-        raise ValueError(f"{label} expected little-endian ELF32 (EI_DATA=1), got EI_DATA={ei_data}")
-    e_phoff, = struct.unpack_from("<I", data, 28)
-    e_phentsize, e_phnum = struct.unpack_from("<HH", data, 42)
-    if e_phoff < 52 or e_phentsize < 32 or e_phnum == 0:
-        raise ValueError(
-            f"{label} has invalid ELF32 program header table "
-            f"(e_phoff={e_phoff}, e_phentsize={e_phentsize}, e_phnum={e_phnum})"
-        )
-    table_end = e_phoff + e_phentsize * e_phnum
-    if table_end > len(data):
-        raise ValueError(
-            f"{label} ELF32 program header table extends past EOF ({table_end} > {len(data)})"
-        )
-    pt_load_count = 0
-    for index in range(e_phnum):
-        offset = e_phoff + index * e_phentsize
-        p_type, = struct.unpack_from("<I", data, offset)
-        if p_type == ELF_PT_LOAD:
-            pt_load_count += 1
-    if pt_load_count == 0:
-        raise ValueError(f"{label} contains no PT_LOAD segments")
+    """Validate ELF32 layout, NX, full RELRO, DT_NEEDED allowlist, JNI exports, and no build-ID."""
+    _check_elf_adpf_binary(data, label, expected_class=1)
+
+
+def check_aar_proguard_rules(module, aar_path, repo_root=None):
+    """Verify AAR proguard.txt exists, is non-empty, and matches module consumer-rules.pro when available."""
+    if module not in ("library", "recyclerview", "adpf"):
+        return
+    with _open_verified_zip(aar_path) as aar:
+        if "proguard.txt" not in aar.namelist():
+            raise ValueError(f"{aar_path.name} is missing proguard.txt")
+        raw_actual = aar.read("proguard.txt")
+    try:
+        actual_text = raw_actual.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"{aar_path.name} proguard.txt is not valid UTF-8") from error
+    normalized_actual = actual_text.replace("\r\n", "\n").strip()
+    if not normalized_actual:
+        raise ValueError(f"{aar_path.name} proguard.txt must not be empty")
+    if repo_root is not None:
+        expected_path = Path(repo_root) / module / "consumer-rules.pro"
+        if not expected_path.is_file():
+            raise ValueError(f"Missing consumer rules source {expected_path}")
+        expected_text = expected_path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+        if normalized_actual != expected_text:
+            raise ValueError(
+                f"{aar_path.name} proguard.txt differs from {module}/consumer-rules.pro"
+            )
 
 
 def check_aar_native_libs(module, aar_path):
@@ -638,6 +867,7 @@ def check_resolved_archives(module, version, aar_path, sources_jar, javadoc_jar,
     bridge = module == "recyclerview"
     adpf = module == "adpf"
     check_aar_native_libs(module, aar_path)
+    check_aar_proguard_rules(module, aar_path, repo_root=repo_root)
     public_pages |= public_pages_from_aar(aar_path)
     if module != "library":
         core_aar = aar_path.parent.parent.parent / "parchment" / version / f"parchment-{version}.aar"
@@ -685,6 +915,7 @@ def check_publication(module, prefix, marker_pom=None, repo_root=Path(".")):
     with archive(prefix, variants, "sources") as jar:
         public_pages = check_sources(jar, repo_root / module / "src/main/java")
     check_aar_native_libs(module, aar_path)
+    check_aar_proguard_rules(module, aar_path, repo_root=repo_root)
     public_pages |= public_pages_from_aar(aar_path)
     if module != "library":
         core_aar = prefix.parent.parent.parent / "parchment" / version / f"parchment-{version}.aar"
@@ -728,6 +959,7 @@ def check_built(module, repo_root=Path(".")):
     aar_path = repo_root / module / f"build/outputs/aar/{module}-release.aar"
     javadoc_path = repo_root / module / f"build/libs/{module}-javadoc.jar"
     check_aar_native_libs(module, aar_path)
+    check_aar_proguard_rules(module, aar_path, repo_root=repo_root)
     public_pages = public_pages_from_aar(aar_path)
     if module != "library":
         core_aar = repo_root / "library/build/outputs/aar/library-release.aar"

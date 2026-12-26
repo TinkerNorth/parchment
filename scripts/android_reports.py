@@ -38,6 +38,7 @@ ANNOTATION_ALIAS_RE = re.compile(
 )
 PROJECTS = {
     "library": ("library", (0, 1)),
+    "adpf": ("adpf", (1,)),
     "compose": ("examples/compose", (0,)),
     "starter": ("examples/compose/starter", (0,)),
 }

@@ -36,6 +36,11 @@ class DeviceReportTest(unittest.TestCase):
             """,
         )
         self.setup_source(
+            "adpf",
+            "AdpfInstrumentedTest.java",
+            "@Test public void adpfApiContract() {}",
+        )
+        self.setup_source(
             "examples/compose",
             "Shelf.kt",
             """
@@ -53,6 +58,7 @@ class DeviceReportTest(unittest.TestCase):
         )
         self.first = self.setup_report(0, "library", "One", [("firstTest", False)], wrapper="testsuite")
         self.second = self.setup_report(1, "library", "One", [("secondTest", False)], wrapper="testsuites")
+        self.adpf = self.setup_report(1, "adpf", "AdpfInstrumentedTest", [("adpfApiContract", False)])
         self.compose = self.setup_report(
             0,
             "compose",
@@ -99,12 +105,12 @@ class DeviceReportTest(unittest.TestCase):
 
     def test_accepts_both_testsuite_and_testsuites_roots_and_kotlin_backticks(self):
         result = self.merge()
-        self.assertEqual("5", result.get("tests"))
+        self.assertEqual("6", result.get("tests"))
         self.assertEqual("0", result.get("skipped"))
         self.assertEqual("0", result.get("failures"))
         self.assertEqual("0", result.get("errors"))
         self.assertEqual(
-            ["firstTest", "secondTest", "reattach", "restores checked items", "restoresSelection"],
+            ["firstTest", "secondTest", "adpfApiContract", "reattach", "restores checked items", "restoresSelection"],
             [case.get("name") for case in result.iter("testcase")],
         )
 
@@ -115,7 +121,7 @@ class DeviceReportTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = self.merge()
-        self.assertEqual("5", result.get("tests"))
+        self.assertEqual("6", result.get("tests"))
 
     def test_comments_and_string_literals_are_stripped_before_discovery(self):
         stripped_java = strip_comments_and_strings(
@@ -188,7 +194,7 @@ class DeviceReportTest(unittest.TestCase):
             filename="TEST-ignored-suite.xml",
         )
         result = self.merge()
-        self.assertEqual("9", result.get("tests"))
+        self.assertEqual("10", result.get("tests"))
         self.assertEqual("3", result.get("skipped"))
 
         # Omitting an @Ignore test from XML is fatal.
@@ -209,13 +215,36 @@ class DeviceReportTest(unittest.TestCase):
             self.merge()
 
     def test_missing_shard_or_missing_consumer_report_is_fatal(self):
-        for file in (self.second, self.compose):
+        for file in (self.second, self.adpf, self.compose):
             with self.subTest(file=file):
                 content = file.read_bytes()
                 file.unlink()
                 with self.assertRaises(ValueError):
                     self.merge()
                 file.write_bytes(content)
+
+    def test_adpf_report_is_required_on_shard_one_and_cannot_move_duplicate_or_skip(self):
+        self.adpf.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-1/adpf"):
+            self.merge()
+
+        # Putting the ADPF XML on shard 0 cannot satisfy shard 1.
+        shard0_adpf = self.setup_report(0, "adpf", "AdpfInstrumentedTest", [("adpfApiContract", False)])
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-1/adpf"):
+            self.merge()
+        shard0_adpf.unlink()
+
+        # Restoring shard 1 while keeping an extra shard 0 report fails.
+        self.adpf = self.setup_report(1, "adpf", "AdpfInstrumentedTest", [("adpfApiContract", False)])
+        shard0_extra = self.setup_report(0, "adpf", "AdpfInstrumentedTest", [("adpfApiContract", False)])
+        with self.assertRaisesRegex(ValueError, "Unexpected XML"):
+            self.merge()
+        shard0_extra.unlink()
+
+        # Skipped ADPF test does not count as a pass.
+        self.setup_report(1, "adpf", "AdpfInstrumentedTest", [("adpfApiContract", True)])
+        with self.assertRaisesRegex(ValueError, "adpf active mismatch: missing .*adpfApiContract"):
+            self.merge()
 
     def test_count_only_comparisons_cannot_mask_duplicates_or_omissions(self):
         original = self.second.read_text(encoding="utf-8")
@@ -430,12 +459,19 @@ class DeviceReportTest(unittest.TestCase):
     def test_current_repository_declarations_are_discoverable(self):
         repo_root = Path(__file__).resolve().parents[1]
         library_spec = discover_tests(repo_root / "library")
+        adpf_spec = discover_tests(repo_root / "adpf")
         compose_spec = discover_tests(repo_root / "examples/compose")
         starter_spec = discover_tests(repo_root / "examples/compose/starter")
         self.assertGreaterEqual(len(library_spec.active), 607)
+        self.assertGreaterEqual(len(adpf_spec.active), 1)
+        self.assertIn(
+            "mobi.parchment.adpf.AdpfInstrumentedTest#adpfWorkloadHintSinkMatchesDeviceApiContract",
+            adpf_spec.active,
+        )
         self.assertGreaterEqual(len(compose_spec.active), 2)
         self.assertGreaterEqual(len(starter_spec.active), 1)
         self.assertEqual(set(), library_spec.ignored)
+        self.assertEqual(set(), adpf_spec.ignored)
         self.assertEqual(set(), compose_spec.ignored)
         self.assertEqual(set(), starter_spec.ignored)
 
