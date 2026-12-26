@@ -2319,6 +2319,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        layoutManager.clearPressedView();
         LayoutManager.ObserverAccess.get(layoutManager).setHost(null);
         final boolean preserveChildren =
                 mRetainedInParentBoundCache
@@ -5425,6 +5426,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void detachViewForLayout(final View view) {
+        if (mAdapterViewInitializer != null) {
+            mAdapterViewInitializer.getLayoutManager().clearPressedView(view);
+        }
         if (mFlingLayerCache != null && mFlingLayerCache.removeChild(view)) {
             if (mInLayoutFrame) {
                 mChildrenChanged = true;
@@ -5563,6 +5567,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void removeViewInAdapterView(final View view) {
+        if (mAdapterViewInitializer != null) {
+            mAdapterViewInitializer.getLayoutManager().clearPressedView(view);
+        }
         if (mFlingLayerCache != null && mFlingLayerCache.removeChild(view) && !mInLayoutFrame) {
             invalidate();
         }

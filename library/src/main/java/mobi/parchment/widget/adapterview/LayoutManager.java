@@ -162,6 +162,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mTrailingAdmissionMargin;
     private boolean mAdmissionMarginsChanged;
     private final RequestLayoutRunnable mRequestLayoutRunnable;
+    private final UnsetPressedStateRunnable mUnsetPressedStateRunnable;
 
     /**
      * Creates a cell layout manager wired to a host collection and view manager.
@@ -179,6 +180,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         super(adapterViewManager);
         mViewGroup = viewGroup;
         mRequestLayoutRunnable = new RequestLayoutRunnable(viewGroup);
+        mUnsetPressedStateRunnable = new UnsetPressedStateRunnable(this);
         mStartCellPosition = 0;
         mSelectedPositionManager = new SelectedPositionManager(onSelectedListener);
         mScrollDirectionManager = new ScrollDirectionManager(layoutManagerAttributes);
@@ -320,6 +322,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     public void destroy() {
+        clearPressedView();
         invalidatePixelIndex();
         mPlannedPredictor = null;
         mPassivePrefetchCount = 0;
@@ -440,6 +443,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final boolean replaceAdapter(final Adapter adapter, final boolean preserveRecycledViews) {
+        clearPressedView();
         mResolvingSelectionRequest = -1L;
         mDeferredSelection = false;
         mPlannedPredictor = null;
@@ -621,6 +625,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @param view viewport child view left behind by an aborted pass
      */
     protected final void releaseSupersededViewportView(final View view) {
+        clearPressedView(view);
         if (view.getParent() == mViewGroup) {
             if (mViewGroup instanceof AdapterViewHandler) {
                 ((AdapterViewHandler) mViewGroup).removeViewInAdapterView(view);
@@ -726,6 +731,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void clearScene() {
+        clearPressedView();
         mPassiveClearCount++;
         final boolean hadCells = !mCells.isEmpty();
         releaseDrawnCells();
@@ -1251,6 +1257,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
                 childIndex++;
             } else if (mAdapterViewManager.clearInViewport(view)) {
+                clearPressedView(view);
                 host.removeViewInAdapterView(view);
                 if (!isPassivePassValid(generation, clearCount, host)) return childIndex;
             }
@@ -6470,6 +6477,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final int generation,
             final boolean transferBindings,
             final boolean temporaryDetach) {
+        clearPressedView(view);
         final boolean rebound = transferBindings && rebindBeforeRegrouping(view, update);
         if (generation != mAdapterViewManager.bindingGeneration()) return false;
         final boolean canDetachTemporarily =
@@ -6629,6 +6637,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     @Override
     protected void onDataSetChanged() {
+        clearPressedView();
         remapReveal(null);
         if (mTailFollow != null) mTailFollow.onChanged(null, isAFingerDown());
         remapShelfFocus(null);
@@ -7115,6 +7124,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void detachOrRemoveOutgoingView(
             final AdapterViewHandler host, final View view, final boolean keepTemporarily) {
+        clearPressedView(view);
         if (keepTemporarily
                 && mAdapterViewManager.isInLayoutPass()
                 && !view.hasFocus()
@@ -7126,6 +7136,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void detachOrRemoveViewForLayout(final AdapterViewHandler host, final View view) {
+        clearPressedView(view);
         if (host instanceof AbstractAdapterView) {
             ((AbstractAdapterView<?, ?>) host).detachViewForLayout(view);
             return;
@@ -7410,6 +7421,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void releaseDrawnCells() {
+        clearPressedView();
         if (mCellHost == null) return;
         mAdapterViewManager.finishJump();
         if (isPassive()) {
@@ -7457,6 +7469,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void recycleSupersededView(
             final AdapterViewHandler host, final View view, final int generation) {
+        clearPressedView(view);
         if (getCellContainingView(view) != null || view == getPinnedHeading()) {
             return;
         }
@@ -7885,9 +7898,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     final void clearPressedView() {
-        if (mPressedView != null) {
-            mPressedView.setPressed(false);
-            mPressedView = null;
+        mViewGroup.removeCallbacks(mUnsetPressedStateRunnable);
+        final View pressed = mPressedView;
+        if (pressed == null) {
+            return;
+        }
+        mPressedView = null;
+        pressed.setPressed(false);
+    }
+
+    final void clearPressedView(final View view) {
+        if (view != null && view == mPressedView) {
+            clearPressedView();
         }
     }
 
@@ -7900,21 +7922,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @param id adapter item ID of {@code view}
      */
     public void onItemClick(final View view, final int position, final long id) {
-        if (mPressedView != null) {
-            mPressedView.setPressed(false);
+        clearPressedView();
+        if (view == null) {
+            return;
         }
         mPressedView = view;
-        mPressedView.setPressed(true);
-
-        mViewGroup.postDelayed(
-                new Runnable() {
-                    @Override
-                    public void run() {
-                        view.setPressed(false);
-                        mPressedView = null;
-                    }
-                },
-                ViewConfiguration.getPressedStateDuration());
+        view.setPressed(true);
+        if (mPressedView == view) {
+            mViewGroup.postDelayed(
+                    mUnsetPressedStateRunnable, ViewConfiguration.getPressedStateDuration());
+        }
     }
 
     /**
@@ -8005,6 +8022,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         @Override
         public void run() {
             mViewGroup.requestLayout();
+        }
+    }
+
+    private static final class UnsetPressedStateRunnable implements Runnable {
+        private final LayoutManager<?> mLayoutManager;
+
+        private UnsetPressedStateRunnable(final LayoutManager<?> layoutManager) {
+            mLayoutManager = layoutManager;
+        }
+
+        @Override
+        public void run() {
+            mLayoutManager.clearPressedView();
         }
     }
 }
