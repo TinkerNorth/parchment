@@ -4,8 +4,10 @@
 package mobi.parchment.compose
 
 import android.widget.Adapter
+import androidx.compose.runtime.Immutable
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 
+@Immutable
 public data class CarouselStyle(
     public val preset: MaskedCarouselView.Preset,
     public val preferredCardWidthPx: Int,

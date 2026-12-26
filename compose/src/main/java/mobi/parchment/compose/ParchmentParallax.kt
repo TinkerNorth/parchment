@@ -7,6 +7,7 @@ import android.content.Context
 import android.view.View
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import mobi.parchment.compose.library.R
@@ -22,13 +23,16 @@ public fun ParchmentParallax(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = PairedBinding(pairId, layers, state)
+    val update =
+        remember(pairId, layers, state) {
+            { stage: ParallaxView -> applyParallaxLayers(stage, pairId, layers, state) }
+        }
     AndroidView(
         factory = ::createPair,
         modifier = modifier,
         onReset = ::releasePair,
         onRelease = ::releasePair,
-        update = binding::apply,
+        update = update,
     )
 }
 
@@ -48,20 +52,19 @@ private val ParallaxView.front: ListView<Adapter>
 private val ParallaxView.back: ListView<Adapter>
     get() = findViewById(R.id.parchment_compose_background)
 
-private class PairedBinding(
-    private val pairId: Long,
-    private val layers: ParallaxLayers,
-    private val state: ShelfStateStore,
+private fun applyParallaxLayers(
+    stage: ParallaxView,
+    pairId: Long,
+    layers: ParallaxLayers,
+    state: ShelfStateStore,
 ) {
-    fun apply(stage: ParallaxView) {
-        stage.options = layers.options
-        stage.setMotionEnabled(layers.motionEnabled)
-        stage.isHardwareBackgroundPlaneEnabled = layers.hardwareBackgroundPlane
-        val back = stage.back
-        if (back.adapter !== layers.background) back.adapter = layers.background
-        state.bind(pairId, stage.front, layers.foreground)
-        if (stage.isAttachedToWindow && stage.isLayoutRequested) {
-            stage.postOnAnimation(stage::requestLayout)
-        }
+    stage.options = layers.options
+    stage.setMotionEnabled(layers.motionEnabled)
+    stage.isHardwareBackgroundPlaneEnabled = layers.hardwareBackgroundPlane
+    val back = stage.back
+    if (back.adapter !== layers.background) back.adapter = layers.background
+    state.bind(pairId, stage.front, layers.foreground)
+    if (stage.isAttachedToWindow && stage.isLayoutRequested) {
+        stage.postOnAnimation(stage::requestLayout)
     }
 }

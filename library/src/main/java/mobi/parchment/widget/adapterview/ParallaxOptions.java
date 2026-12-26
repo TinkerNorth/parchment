@@ -233,7 +233,7 @@ public final class ParallaxOptions {
             if (!(fraction >= 0 && fraction <= 1)) {
                 throw new IllegalArgumentException("handoff must be a finite fraction in [0, 1]");
             }
-            mHandoff = fraction;
+            mHandoff = fraction == 0.0 ? 0.0 : fraction;
             return this;
         }
 
@@ -256,5 +256,41 @@ public final class ParallaxOptions {
         public ParallaxOptions build() {
             return new ParallaxOptions(this);
         }
+    }
+
+    @Override
+    public boolean equals(final Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof ParallaxOptions)) {
+            return false;
+        }
+        final ParallaxOptions that = (ParallaxOptions) other;
+        return mPresentation == that.mPresentation
+                && mAlignment == that.mAlignment
+                && mEdges == that.mEdges
+                && mUnderfill == that.mUnderfill
+                && mFallback == that.mFallback
+                && mSeam == that.mSeam
+                && mInterior == that.mInterior
+                && mCurve == that.mCurve
+                && Double.compare(mHandoff, that.mHandoff) == 0
+                && Objects.equals(mSceneMap, that.mSceneMap);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(
+                mPresentation,
+                mAlignment,
+                mEdges,
+                mUnderfill,
+                mFallback,
+                mSeam,
+                mInterior,
+                mCurve,
+                mHandoff,
+                mSceneMap);
     }
 }
