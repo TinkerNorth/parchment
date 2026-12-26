@@ -5777,16 +5777,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return false;
     }
 
-    int getFocalSnapDistance(final ViewGroup viewGroup) {
+    int getFocalSnapDistance() {
         return 0;
     }
 
-    int getFocalFlingSnapAdjustment(
-            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+    int getFocalFlingSnapAdjustment(final int displacement, final float velocityPxPerSec) {
         return 0;
     }
 
-    int projectedFocalScrollItem(final ViewGroup viewGroup, final int displacement) {
+    int projectedFocalScrollItem(final int displacement) {
         return INVALID_POSITION;
     }
 

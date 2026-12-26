@@ -223,8 +223,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
                             finalOffset, candidateTarget, launchVelocity);
             if (target != finalOffset) {
                 if (mLayoutManagerBridge.hasFocalSnap()) {
-                    final int position =
-                            mLayoutManagerBridge.projectedFocalScrollItem(mViewGroup, target);
+                    final int position = mLayoutManagerBridge.projectedFocalScrollItem(target);
                     if (!isCurrentItemCommand(command)) return;
                     mItemTarget = position;
                 } else if (mLayoutManagerBridge.snapsToItem()) {
@@ -244,11 +243,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (mLayoutManagerBridge.hasFocalSnap()) {
             final float launchVelocity = mScrollAnimator.getLastFlingVelocity();
             final int adjustment =
-                    mLayoutManagerBridge.getFocalFlingSnapAdjustment(
-                            mViewGroup, finalOffset, launchVelocity);
+                    mLayoutManagerBridge.getFocalFlingSnapAdjustment(finalOffset, launchVelocity);
             if (!isCurrentItemCommand(command)) return;
             final int target = finalOffset + adjustment;
-            final int position = mLayoutManagerBridge.projectedFocalScrollItem(mViewGroup, target);
+            final int position = mLayoutManagerBridge.projectedFocalScrollItem(target);
             if (!isCurrentItemCommand(command)) return;
             mItemTarget = position;
             mScrollAnimator.settleFlingWithSpring(target);
@@ -412,12 +410,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             scrollDistance = mMagneticSnapPolicy.shouldCapture(candidate, 0f) ? candidate : 0;
             target =
                     mLayoutManagerBridge.hasFocalSnap()
-                            ? mLayoutManagerBridge.projectedFocalScrollItem(
-                                    mViewGroup, scrollDistance)
+                            ? mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance)
                             : mLayoutManagerBridge.projectedScrollItem(mViewGroup, scrollDistance);
         } else if (mLayoutManagerBridge.hasFocalSnap()) {
-            scrollDistance = mLayoutManagerBridge.getFocalSnapDistance(mViewGroup);
-            target = mLayoutManagerBridge.projectedFocalScrollItem(mViewGroup, scrollDistance);
+            scrollDistance = mLayoutManagerBridge.getFocalSnapDistance();
+            target = mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance);
         } else {
             scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
             target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);

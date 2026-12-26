@@ -534,7 +534,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
-    int getFocalSnapDistance(final ViewGroup viewGroup) {
+    int getFocalSnapDistance() {
         if (!hasFocalSnap()) {
             return 0;
         }
@@ -542,8 +542,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
-    int getFocalFlingSnapAdjustment(
-            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+    int getFocalFlingSnapAdjustment(final int displacement, final float velocityPxPerSec) {
         if (!hasFocalSnap()) {
             return 0;
         }
@@ -551,7 +550,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
-    int projectedFocalScrollItem(final ViewGroup viewGroup, final int displacement) {
+    int projectedFocalScrollItem(final int displacement) {
         final CarouselGeometry g = geometry();
         final int step = g.step();
         if (step <= 0 || getAdapterCount() <= 0) {

@@ -96,24 +96,22 @@ public class LayoutManagerBridge {
         return mLayoutManager != null && mLayoutManager.hasFocalSnap();
     }
 
-    int getFocalSnapDistance(final ViewGroup viewGroup) {
+    int getFocalSnapDistance() {
         if (mLayoutManager == null) return 0;
-        return mLayoutManager.axisDelta(mLayoutManager.getFocalSnapDistance(viewGroup));
+        return mLayoutManager.axisDelta(mLayoutManager.getFocalSnapDistance());
     }
 
-    int getFocalFlingSnapAdjustment(
-            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+    int getFocalFlingSnapAdjustment(final int displacement, final float velocityPxPerSec) {
         if (mLayoutManager == null) return 0;
         final float logicalVelocity = mLayoutManager.axisDelta(1) * velocityPxPerSec;
         return mLayoutManager.axisDelta(
                 mLayoutManager.getFocalFlingSnapAdjustment(
-                        viewGroup, mLayoutManager.axisDelta(displacement), logicalVelocity));
+                        mLayoutManager.axisDelta(displacement), logicalVelocity));
     }
 
-    int projectedFocalScrollItem(final ViewGroup viewGroup, final int displacement) {
+    int projectedFocalScrollItem(final int displacement) {
         if (mLayoutManager == null) return LayoutManager.INVALID_POSITION;
-        return mLayoutManager.projectedFocalScrollItem(
-                viewGroup, mLayoutManager.axisDelta(displacement));
+        return mLayoutManager.projectedFocalScrollItem(mLayoutManager.axisDelta(displacement));
     }
 
     int getMagneticSnapAdjustment(
