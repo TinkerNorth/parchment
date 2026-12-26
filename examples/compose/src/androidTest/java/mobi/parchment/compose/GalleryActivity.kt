@@ -97,6 +97,9 @@ class GalleryActivity :
     internal val isReducedMotionEnabled: Boolean
         get() = reducedMotion.value
 
+    internal var renderedScenario: Triple<GalleryLayout, Boolean, Boolean>? = null
+        private set
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.gallery_screen)
@@ -108,7 +111,13 @@ class GalleryActivity :
                 ?: intent.getBooleanExtra(REDUCED_MOTION, false)
         if (savedInstanceState == null) openScene()
         findViewById<ComposeView>(R.id.gallery_content).setContent {
-            Gallery(selected.value, compose.value, sample.value, reducedMotion.value)
+            val currentLayout = selected.value
+            val currentCompose = compose.value
+            val currentSample = sample.value
+            Gallery(currentLayout, currentCompose, currentSample, reducedMotion.value)
+            SideEffect {
+                renderedScenario = Triple(currentLayout, currentCompose, currentSample)
+            }
         }
     }
 
