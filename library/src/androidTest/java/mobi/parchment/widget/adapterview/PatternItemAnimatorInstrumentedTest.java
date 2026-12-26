@@ -72,7 +72,7 @@ public final class PatternItemAnimatorInstrumentedTest {
             measure(mView);
             final RecyclerView.ItemAnimator animator = mView.getItemAnimator();
             assertTrue(animator instanceof DefaultItemAnimator);
-            assertFalse(layout.supportsPredictiveItemAnimations());
+            assertTrue(layout.supportsPredictiveItemAnimations());
             assertTile(mView, 1, 11, new Rect(160, 0, 240, 80));
             assertTile(mView, 3, 13, new Rect(0, 160, 160, 320));
 
