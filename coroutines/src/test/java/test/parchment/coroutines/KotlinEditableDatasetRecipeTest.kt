@@ -45,6 +45,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35, 36])
@@ -129,13 +130,13 @@ internal class KotlinEditableDatasetRecipeTest {
             KotlinRow(103L, "D", 0),
         )
 
-        var notifications = 0
+        val notifications = AtomicInteger(0)
         list.isMultiSelectEnabled = true
-        list.setOnCheckedItemsChangedListener { notifications++ }
+        list.setOnCheckedItemsChangedListener { notifications.incrementAndGet() }
         list.setItemChecked(1, true)
         list.setItemChecked(3, true)
         assertArrayEquals(longArrayOf(101L, 103L), list.checkedItemIds.sortedArray())
-        val beforeEdits = notifications
+        val beforeEdits = notifications.get()
 
         commit(
             adapter,
@@ -173,7 +174,7 @@ internal class KotlinEditableDatasetRecipeTest {
         )
         assertTrue(list.isItemChecked(0))
         assertArrayEquals(longArrayOf(103L), list.checkedItemIds)
-        assertTrue(notifications > beforeEdits)
+        assertTrue(notifications.get() > beforeEdits)
     }
 
     @Test
@@ -214,8 +215,8 @@ internal class KotlinEditableDatasetRecipeTest {
         val job = scope.launch { list.viewportStates().collect(flowStates::add) }
         val listenerStates = mutableListOf<ViewportState>()
         val viewportListener = OnViewportChangedListener { _, state -> listenerStates += state }
-        var checkedEvents = 0
-        val checkedListener = AbstractAdapterView.OnCheckedItemsChangedListener { checkedEvents++ }
+        val checkedEvents = AtomicInteger(0)
+        val checkedListener = AbstractAdapterView.OnCheckedItemsChangedListener { checkedEvents.incrementAndGet() }
 
         list.addOnViewportChangedListener(viewportListener)
         list.isMultiSelectEnabled = true
@@ -225,7 +226,7 @@ internal class KotlinEditableDatasetRecipeTest {
         list.setItemChecked(0, true)
         assertTrue(flowStates.isNotEmpty())
         assertTrue(listenerStates.isNotEmpty())
-        assertEquals(1, checkedEvents)
+        assertEquals(1, checkedEvents.get())
 
         val flowCount = flowStates.size
         val listenerCount = listenerStates.size
@@ -238,7 +239,7 @@ internal class KotlinEditableDatasetRecipeTest {
         list.setItemChecked(1, true)
         assertEquals(flowCount, flowStates.size)
         assertEquals(listenerCount, listenerStates.size)
-        assertEquals(1, checkedEvents)
+        assertEquals(1, checkedEvents.get())
 
         list.adapter = null
         assertEquals(0, adapter.observerCount)
