@@ -8,12 +8,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.Button
-import androidx.paging.PagingDataEvent
-import androidx.paging.PagingDataPresenter
 import mobi.parchment.widget.adapterview.IncrementalAdapter
 
 internal class PhotoRows : IncrementalAdapter() {
-    val pages = Photos(this)
+    val pages = ParchmentPagingPresenter<Long>(this)
 
     override fun getCount(): Int = pages.size
 
@@ -33,23 +31,6 @@ internal class PhotoRows : IncrementalAdapter() {
         val button = convert as? PhotoButton ?: PhotoButton(parent.context)
         button.bind(pages[position])
         return button
-    }
-}
-
-internal class Photos(
-    private val rows: PhotoRows,
-) : PagingDataPresenter<Long>() {
-    override suspend fun presentPagingDataEvent(event: PagingDataEvent<Long>) {
-        if (event is PagingDataEvent.Append && event.replacesPlaceholders()) {
-            rows.notifyItemRangeChanged(event.startIndex, event.inserted.size, null)
-        } else {
-            rows.notifyDataSetChanged()
-        }
-    }
-
-    private fun PagingDataEvent.Append<Long>.replacesPlaceholders(): Boolean {
-        val replaced = oldPlaceholdersAfter - newPlaceholdersAfter
-        return replaced == inserted.size
     }
 }
 
