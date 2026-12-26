@@ -232,5 +232,6 @@ internal fun releaseCollection(view: AbstractAdapterView<Adapter, *>) {
     view.setOnItemLongClickListener(null)
     view.setOnCheckedItemsChangedListener(null)
     view.isMultiSelectEnabled = false
+    view.setItemPrefetchCount(0)
     view.adapter = null
 }

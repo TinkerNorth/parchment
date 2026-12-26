@@ -9,11 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.OnViewportChangedListener
 import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ViewportState
+import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
 internal class HostControllerBridge :
     OnViewportChangedListener,
@@ -37,6 +41,10 @@ internal class HostControllerBridge :
 
     private var callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None
     private var appliedMultiSelect: Boolean = false
+    private var activeScrollReceipt: ControllerScrollReceipt? = null
+
+    var prefetchConfig: ParchmentPrefetchConfig? = null
+        private set
 
     fun attach(view: AbstractAdapterView<*, *>) {
         val current = attachedView
@@ -51,6 +59,7 @@ internal class HostControllerBridge :
         view.setOnCheckedItemsChangedListener(this)
         appliedMultiSelect = view.isMultiSelectEnabled
         updateCallbacks(callbacks)
+        applyPrefetch(view, prefetchConfig)
     }
 
     fun detach(view: AbstractAdapterView<*, *>) {
@@ -64,6 +73,9 @@ internal class HostControllerBridge :
         }
         view.setOnCheckedItemsChangedListener(null)
         view.isMultiSelectEnabled = false
+        applyPrefetch(view, null)
+        activeScrollReceipt?.complete(Outcome.INTERRUPTED)
+        activeScrollReceipt = null
         attachedView = null
         appliedMultiSelect = false
         isAttached = false
@@ -71,6 +83,27 @@ internal class HostControllerBridge :
         checkedItemIds = emptyList()
         isCheckedItemRestoreRequired = false
     }
+
+    fun updatePrefetchConfig(next: ParchmentPrefetchConfig?) {
+        if (prefetchConfig == next) return
+        prefetchConfig = next
+        val view = attachedView ?: return
+        applyPrefetch(view, next)
+    }
+
+    suspend fun awaitScroll(submit: (ScrollCompletion) -> Boolean): Outcome? =
+        withContext(Dispatchers.Main.immediate) {
+            ensureActive()
+            if (attachedView == null) return@withContext null
+            val receipt = ControllerScrollReceipt()
+            if (!submit(receipt)) return@withContext null
+            activeScrollReceipt = receipt
+            try {
+                receipt.result.await()
+            } finally {
+                if (activeScrollReceipt === receipt) activeScrollReceipt = null
+            }
+        }
 
     fun updateCallbacks(next: ParchmentItemCallbacks) {
         callbacks = next
@@ -142,7 +175,25 @@ internal class HostControllerBridge :
 internal class ControllerScrollReceipt : ScrollCompletion {
     val result: CompletableDeferred<Outcome> = CompletableDeferred()
 
+    fun complete(outcome: Outcome) {
+        val ignored = result.complete(outcome)
+        if (!ignored) return
+    }
+
     override fun onFinished(outcome: Outcome) {
-        result.complete(outcome)
+        complete(outcome)
+    }
+}
+
+private fun applyPrefetch(
+    view: AbstractAdapterView<*, *>,
+    config: ParchmentPrefetchConfig?,
+) {
+    if (config != null && config.itemPrefetchCount > 0) {
+        view.workingRangeSpec = config.workingRangeSpec
+        view.setItemPrefetchCount(config.itemPrefetchCount)
+    } else {
+        view.setItemPrefetchCount(0)
+        view.workingRangeSpec = WorkingRangeSpec.DEFAULT
     }
 }
