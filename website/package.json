@@ -20,16 +20,16 @@
         "predev": "node scripts/assets.mjs && node scripts/motion.mjs && node scripts/compact.mjs"
     },
     "dependencies": {
-        "astro": "7.5.1",
-        "markdown-it": "15.0.3"
+        "astro": "7.5.3",
+        "markdown-it": "15.2.1"
     },
     "devDependencies": {
         "@axe-core/playwright": "4.14.1",
-        "@playwright/test": "1.66.0",
-        "prettier": "3.10.2",
+        "@playwright/test": "1.66.1",
+        "prettier": "3.10.3",
         "prettier-plugin-astro": "1.1.2",
         "sharp": "0.35.6",
-        "vite": "8.4.2",
+        "vite": "8.4.5",
         "wawoff2": "2.0.1"
     },
     "overrides": {
