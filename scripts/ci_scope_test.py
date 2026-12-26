@@ -243,18 +243,25 @@ class ChangeScopeTest(unittest.TestCase):
             GITHUB_EVENT_NAME="pull_request", CLASSIFICATION="success",
             SCOPE="android", RUN_ANDROID="true", DEVICES="success",
         )
-        invalid = (
-            ("", "2"), ("1", ""), ("1", "1"), ("0", "2"), ("01", "1"),
-            ("1,2", "3"), ("1", "2x"), ("1", "2\n"),
-        )
+        valid_ids = {f"SHARD_{i}": str(17457551001 + i) for i in range(6)}
         with patch.dict("os.environ", context, clear=True):
-            with self.assertRaisesRegex(ValueError, "artifact"):
+            with self.assertRaisesRegex(ValueError, "6 distinct shard artifact IDs"):
                 main(["check"])
-            for first, second in invalid:
-                with self.subTest(first=first, second=second), patch.dict("os.environ", SHARD_0=first, SHARD_1=second):
+            for missing_idx in range(6):
+                partial = {k: v for k, v in valid_ids.items() if k != f"SHARD_{missing_idx}"}
+                with self.subTest(missing=missing_idx), patch.dict("os.environ", partial):
                     with self.assertRaisesRegex(ValueError, "artifact"):
                         main(["check"])
-            with patch.dict("os.environ", SHARD_0="17457551001", SHARD_1="17456324607"):
+            for bad_value in ("", "0", "01", "1,2", "2x", "2\n"):
+                mutated = dict(valid_ids, SHARD_3=bad_value)
+                with self.subTest(bad_value=bad_value), patch.dict("os.environ", mutated):
+                    with self.assertRaisesRegex(ValueError, "artifact"):
+                        main(["check"])
+            duplicate = dict(valid_ids, SHARD_5=valid_ids["SHARD_0"])
+            with patch.dict("os.environ", duplicate):
+                with self.assertRaisesRegex(ValueError, "artifact"):
+                    main(["check"])
+            with patch.dict("os.environ", valid_ids):
                 main(["check"])
                 with patch.dict("os.environ", DEVICES="failure"), self.assertRaisesRegex(ValueError, "emulator"):
                     main(["check"])
@@ -267,7 +274,7 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("ARTIFACT_ID: ${{ steps.reports.outputs.artifact-id }}", workflow)
         self.assertIn('echo "shard_${SHARD}=$ARTIFACT_ID" >> "$GITHUB_OUTPUT"', workflow)
         self.assertNotIn("pattern: device-xml-", workflow)
-        for shard in (0, 1):
+        for shard in range(6):
             output = "shard_" + str(shard)
             selected = "${{ needs.devices.outputs." + output + " }}"
             self.assertIn(output + ": ${{ steps.report_ids.outputs." + output + " }}", workflow)
@@ -352,7 +359,15 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("SHARD: ${{ matrix.shard }}", step)
         script = step.split("run: |\n", 1)[1]
         projects = ("library", "adpf", "examples/compose", "examples/compose/starter")
-        for shard, labels in (("0", ("library", "compose", "starter")), ("1", ("library", "adpf"))):
+        expected_shards = (
+            ("0", ("compose", "starter")),
+            ("1", ("library", "adpf")),
+            ("2", ("library",)),
+            ("3", ("library",)),
+            ("4", ("library",)),
+            ("5", ("compose",)),
+        )
+        for shard, labels in expected_shards:
             with self.subTest(shard=shard), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 for project in projects:
@@ -370,6 +385,12 @@ class ChangeScopeTest(unittest.TestCase):
                 self.assertCountEqual([reports / label / "TEST-device.xml" for label in labels], files)
                 for path in files:
                     self.assertEqual(path.parent.name, path.read_text(encoding="utf-8"))
+        with tempfile.TemporaryDirectory() as directory:
+            bad = subprocess.run(
+                ["bash", "-e", "-c", script], cwd=directory, capture_output=True, text=True,
+                env={"RUNNER_TEMP": directory, "SHARD": "6"},
+            )
+            self.assertEqual(2, bad.returncode)
 
     def test_shard_zero_retains_the_starter_html_report_for_seven_days(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
@@ -384,7 +405,8 @@ class ChangeScopeTest(unittest.TestCase):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         self.assertIn(
             "if: matrix.shard == 1\n"
-            "        run: scripts/gradle-with-maven-retry.sh :adpf:assembleDebug :adpf:assembleDebugAndroidTest",
+            "        run: scripts/gradle-with-maven-retry.sh --console=plain "
+            ":library:assembleDebug :library:assembleDebugAndroidTest :adpf:assembleDebug :adpf:assembleDebugAndroidTest",
             workflow,
         )
         steps = [step for step in workflow.split("\n      - name: ") if "name: adpf-test-results\n" in step]
@@ -393,6 +415,18 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("uses: actions/upload-artifact@", steps[0])
         self.assertIn("path: adpf/build/reports/androidTests/\n", steps[0])
         self.assertIn("retention-days: 7\n", steps[0])
+
+        compose_steps = [
+            step for step in workflow.split("\n      - name: ")
+            if "name: compose-consumer-test-results-${{ matrix.shard }}\n" in step
+        ]
+        self.assertEqual(1, len(compose_steps))
+        self.assertIn(
+            "if: ${{ always() && !cancelled() && (matrix.shard == 0 || matrix.shard == 5) }}",
+            compose_steps[0],
+        )
+        self.assertIn("path: examples/compose/build/reports/androidTests/\n", compose_steps[0])
+        self.assertIn("retention-days: 7\n", compose_steps[0])
 
     def test_host_artifact_keeps_all_html_and_only_kotlin_jvm_xml(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
@@ -441,10 +475,18 @@ class ChangeScopeTest(unittest.TestCase):
             "checks/mosaic-trial/build/reports/tests/",
             "scripts/stage-release.sh",
             "  devices:\n",
-            "shard: [0, 1]",
+            "shard: [0, 1, 2, 3, 4, 5]",
             "if: matrix.shard == 0\n"
-            "        run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose "
-            "lintDebug assembleDebugAndroidTest :starter:assembleDebug",
+            "        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose "
+            ":assembleDebugAndroidTest :starter:assembleDebug :starter:assembleDebugAndroidTest",
+            "if: matrix.shard == 2 || matrix.shard == 3 || matrix.shard == 4\n"
+            "        run: scripts/gradle-with-maven-retry.sh --console=plain "
+            ":library:assembleDebug :library:assembleDebugAndroidTest",
+            "if: matrix.shard == 5\n"
+            "        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose "
+            ":assembleDebugAndroidTest",
+            'ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: "5"',
+            "emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -no-metrics -gpu swiftshader_indirect",
             "scripts/android-gates.sh shard ${{ matrix.shard }}",
             "name: device-xml-${{ matrix.shard }}",
             "name: instrumented-test-results-${{ matrix.shard }}",

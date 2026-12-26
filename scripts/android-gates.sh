@@ -50,20 +50,38 @@ case "${1:-}" in
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose connectedDebugAndroidTest
     ;;
   shard)
-    if [[ $# != 2 || ! $2 =~ ^[01]$ ]]; then
-      echo "Usage: $0 shard 0|1" >&2
+    if [[ $# != 2 || ! $2 =~ ^[0-5]$ ]]; then
+      echo "Usage: $0 shard 0|1|2|3|4|5" >&2
       exit 2
     fi
-    scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest \
-      -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
-      "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$2"
-    if [[ $2 == 0 ]]; then
-      scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
-        connectedDebugAndroidTest :starter:assembleDebug
-      PATH="$analyzer_path" python3 -B scripts/check_starter_launch.py
-    else
-      scripts/gradle-with-maven-retry.sh --console=plain :adpf:connectedDebugAndroidTest
-    fi
+    case "$2" in
+      0)
+        scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
+          :connectedDebugAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
+          -Pandroid.testInstrumentationRunnerArguments.shardIndex=0
+        scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
+          :starter:connectedDebugAndroidTest :starter:assembleDebug
+        PATH="$analyzer_path" python3 -B scripts/check_starter_launch.py
+        ;;
+      1)
+        scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.numShards=4 \
+          -Pandroid.testInstrumentationRunnerArguments.shardIndex=0
+        scripts/gradle-with-maven-retry.sh --console=plain :adpf:connectedDebugAndroidTest
+        ;;
+      2|3|4)
+        scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.numShards=4 \
+          "-Pandroid.testInstrumentationRunnerArguments.shardIndex=$(( $2 - 1 ))"
+        ;;
+      5)
+        scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
+          :connectedDebugAndroidTest \
+          -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
+          -Pandroid.testInstrumentationRunnerArguments.shardIndex=1
+        ;;
+    esac
     ;;
-  *) echo "Usage: $0 build|instrumented|shard [0|1]" >&2; exit 2 ;;
+  *) echo "Usage: $0 build|instrumented|shard [0-5]" >&2; exit 2 ;;
 esac

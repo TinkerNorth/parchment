@@ -33,6 +33,8 @@ class DeviceReportTest(unittest.TestCase):
             public void
                     firstTest() {}
             @Test public final void secondTest() {}
+            @Test public void thirdTest() {}
+            @Test public void fourthTest() {}
             """,
         )
         self.setup_source(
@@ -56,14 +58,23 @@ class DeviceReportTest(unittest.TestCase):
             "StarterActivityTest.kt",
             "@Test fun restoresSelection() {}",
         )
-        self.first = self.setup_report(0, "library", "One", [("firstTest", False)], wrapper="testsuite")
-        self.second = self.setup_report(1, "library", "One", [("secondTest", False)], wrapper="testsuites")
+        self.first = self.setup_report(1, "library", "One", [("firstTest", False)], wrapper="testsuite")
+        self.second = self.setup_report(2, "library", "One", [("secondTest", False)], wrapper="testsuites")
+        self.third = self.setup_report(3, "library", "One", [("thirdTest", False)], wrapper="testsuite")
+        self.fourth = self.setup_report(4, "library", "One", [("fourthTest", False)], wrapper="testsuite")
         self.adpf = self.setup_report(1, "adpf", "AdpfInstrumentedTest", [("adpfApiContract", False)])
-        self.compose = self.setup_report(
+        self.compose_zero = self.setup_report(
             0,
             "compose",
             "Shelf",
-            [("reattach", False), ("restores checked items", False)],
+            [("reattach", False)],
+            wrapper="testsuite",
+        )
+        self.compose_five = self.setup_report(
+            5,
+            "compose",
+            "Shelf",
+            [("restores checked items", False)],
             wrapper="testsuite",
         )
         self.starter = self.setup_report(0, "starter", "StarterActivityTest", [("restoresSelection", False)])
@@ -105,12 +116,21 @@ class DeviceReportTest(unittest.TestCase):
 
     def test_accepts_both_testsuite_and_testsuites_roots_and_kotlin_backticks(self):
         result = self.merge()
-        self.assertEqual("6", result.get("tests"))
+        self.assertEqual("8", result.get("tests"))
         self.assertEqual("0", result.get("skipped"))
         self.assertEqual("0", result.get("failures"))
         self.assertEqual("0", result.get("errors"))
         self.assertEqual(
-            ["firstTest", "secondTest", "adpfApiContract", "reattach", "restores checked items", "restoresSelection"],
+            [
+                "firstTest",
+                "secondTest",
+                "thirdTest",
+                "fourthTest",
+                "adpfApiContract",
+                "reattach",
+                "restores checked items",
+                "restoresSelection",
+            ],
             [case.get("name") for case in result.iter("testcase")],
         )
 
@@ -121,7 +141,7 @@ class DeviceReportTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = self.merge()
-        self.assertEqual("6", result.get("tests"))
+        self.assertEqual("8", result.get("tests"))
 
     def test_comments_and_string_literals_are_stripped_before_discovery(self):
         stripped_java = strip_comments_and_strings(
@@ -164,6 +184,8 @@ class DeviceReportTest(unittest.TestCase):
             {
                 "demo.One#firstTest",
                 "demo.One#secondTest",
+                "demo.One#thirdTest",
+                "demo.One#fourthTest",
                 "demo.IgnoredCases#activeNeighbor",
             },
             spec.active,
@@ -194,7 +216,7 @@ class DeviceReportTest(unittest.TestCase):
             filename="TEST-ignored-suite.xml",
         )
         result = self.merge()
-        self.assertEqual("10", result.get("tests"))
+        self.assertEqual("12", result.get("tests"))
         self.assertEqual("3", result.get("skipped"))
 
         # Omitting an @Ignore test from XML is fatal.
@@ -215,13 +237,44 @@ class DeviceReportTest(unittest.TestCase):
             self.merge()
 
     def test_missing_shard_or_missing_consumer_report_is_fatal(self):
-        for file in (self.second, self.adpf, self.compose):
+        for file in (self.first, self.second, self.third, self.fourth, self.adpf, self.compose_zero, self.compose_five):
             with self.subTest(file=file):
                 content = file.read_bytes()
                 file.unlink()
                 with self.assertRaises(ValueError):
                     self.merge()
                 file.write_bytes(content)
+
+    def test_compose_reports_require_both_shards_zero_and_five_without_duplicates_or_misplacement(self):
+        self.compose_five.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-5/compose"):
+            self.merge()
+
+        # Putting both compose cases on shard 0 cannot satisfy shard 5.
+        self.setup_report(0, "compose", "Shelf", [("reattach", False), ("restores checked items", False)])
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-5/compose"):
+            self.merge()
+
+        # Restoring shard 5 with duplicate case fails.
+        self.compose_five = self.setup_report(5, "compose", "Shelf", [("restores checked items", False)])
+        with self.assertRaisesRegex(ValueError, "Duplicate result for demo.Shelf#restores checked items"):
+            self.merge()
+
+        # Clean shard 0 + shard 5 passes, but stray shard 2 compose fails.
+        self.compose_zero = self.setup_report(0, "compose", "Shelf", [("reattach", False)])
+        self.merge()
+        stray = self.setup_report(2, "compose", "Shelf", [("reattach", False)])
+        with self.assertRaisesRegex(ValueError, "Unexpected XML"):
+            self.merge()
+        stray.unlink()
+
+    def test_library_on_shard_zero_or_five_is_rejected_as_stray(self):
+        for bad_shard in (0, 5):
+            with self.subTest(bad_shard=bad_shard):
+                stray = self.setup_report(bad_shard, "library", "One", [("firstTest", False)])
+                with self.assertRaisesRegex(ValueError, "Unexpected XML"):
+                    self.merge()
+                stray.unlink()
 
     def test_adpf_report_is_required_on_shard_one_and_cannot_move_duplicate_or_skip(self):
         self.adpf.unlink()
@@ -311,7 +364,7 @@ class DeviceReportTest(unittest.TestCase):
                 self.merge()
 
     def test_stray_xml_outside_configured_shards_is_fatal(self):
-        stray = self.root / "reports/device-xml-2/library/TEST-stray.xml"
+        stray = self.root / "reports/device-xml-6/library/TEST-stray.xml"
         stray.parent.mkdir(parents=True, exist_ok=True)
         stray.write_text("<testsuite/>", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Unexpected XML"):

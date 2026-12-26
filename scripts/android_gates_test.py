@@ -246,29 +246,64 @@ class AndroidGatesTest(unittest.TestCase):
             calls,
         )
 
-    def test_library_runs_on_both_shards_compose_and_starter_on_zero_and_adpf_on_one(self):
-        for index in (0, 1):
+    def test_six_shards_partition_library_compose_starter_and_adpf_cleanly(self):
+        expected_calls = {
+            0: [
+                [
+                    "--console=plain", "--stacktrace", "-p", "examples/compose",
+                    ":connectedDebugAndroidTest",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=2",
+                    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=0",
+                ],
+                [
+                    "--console=plain", "--stacktrace", "-p", "examples/compose",
+                    ":starter:connectedDebugAndroidTest", ":starter:assembleDebug",
+                ],
+            ],
+            1: [
+                [
+                    "--console=plain", ":library:connectedDebugAndroidTest",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=4",
+                    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=0",
+                ],
+                ["--console=plain", ":adpf:connectedDebugAndroidTest"],
+            ],
+            2: [
+                [
+                    "--console=plain", ":library:connectedDebugAndroidTest",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=4",
+                    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=1",
+                ],
+            ],
+            3: [
+                [
+                    "--console=plain", ":library:connectedDebugAndroidTest",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=4",
+                    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=2",
+                ],
+            ],
+            4: [
+                [
+                    "--console=plain", ":library:connectedDebugAndroidTest",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=4",
+                    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=3",
+                ],
+            ],
+            5: [
+                [
+                    "--console=plain", "--stacktrace", "-p", "examples/compose",
+                    ":connectedDebugAndroidTest",
+                    "-Pandroid.testInstrumentationRunnerArguments.numShards=2",
+                    "-Pandroid.testInstrumentationRunnerArguments.shardIndex=1",
+                ],
+            ],
+        }
+        for index in range(6):
             with self.subTest(index=index):
                 status, calls, python_calls, _ = self.run_gate("shard", str(index))
                 self.assertEqual(0, status)
-                self.assertIn(":library:connectedDebugAndroidTest", calls[0])
-                self.assertIn("-Pandroid.testInstrumentationRunnerArguments.numShards=2", calls[0])
-                self.assertIn(f"-Pandroid.testInstrumentationRunnerArguments.shardIndex={index}", calls[0])
-                self.assertEqual(2, len(calls))
+                self.assertEqual(expected_calls[index], calls)
                 self.assertEqual(["check_starter_launch emulator-5554"] if index == 0 else [], python_calls)
-                if index == 0:
-                    self.assertEqual(
-                        [
-                            "--console=plain", "--stacktrace", "-p", "examples/compose",
-                            "connectedDebugAndroidTest", ":starter:assembleDebug",
-                        ],
-                        calls[1],
-                    )
-                else:
-                    self.assertEqual(
-                        ["--console=plain", ":adpf:connectedDebugAndroidTest"],
-                        calls[1],
-                    )
 
     def test_starter_launch_failure_fails_shard_zero_without_retry(self):
         status, calls, python_calls, delays = self.run_gate("shard", "0", starter_failure="launch")
@@ -282,14 +317,20 @@ class AndroidGatesTest(unittest.TestCase):
 Execution failed for task ':packageDebugAndroidTest'.
 > A failure occurred while executing com.android.build.gradle.tasks.PackageAndroidArtifact$IncrementalSplitterRunnable
 * Try:"""
-        status, calls, python_calls, delays = self.run_gate("shard", "0", outcomes=[(0, "ok"), (7, failure)])
+        status, calls, python_calls, delays = self.run_gate("shard", "0", outcomes=[(7, failure)])
         self.assertEqual(7, status)
-        self.assertEqual(2, len(calls))
+        self.assertEqual(1, len(calls))
         self.assertEqual([], python_calls)
         self.assertEqual([], delays)
 
+        status5, calls5, python_calls5, delays5 = self.run_gate("shard", "5", outcomes=[(7, failure)])
+        self.assertEqual(7, status5)
+        self.assertEqual(1, len(calls5))
+        self.assertEqual([], python_calls5)
+        self.assertEqual([], delays5)
+
     def test_invalid_shard_never_runs_a_partial_gate(self):
-        for args in ([], ["2"], ["-1"], ["1", "extra"]):
+        for args in ([], ["6"], ["-1"], ["1", "extra"]):
             with self.subTest(args=args):
                 status, calls, _, _ = self.run_gate("shard", *args)
                 self.assertEqual((2, []), (status, calls))

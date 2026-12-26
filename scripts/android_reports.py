@@ -37,9 +37,9 @@ ANNOTATION_ALIAS_RE = re.compile(
     re.MULTILINE,
 )
 PROJECTS = {
-    "library": ("library", (0, 1)),
+    "library": ("library", (1, 2, 3, 4)),
     "adpf": ("adpf", (1,)),
-    "compose": ("examples/compose", (0,)),
+    "compose": ("examples/compose", (0, 5)),
     "starter": ("examples/compose/starter", (0,)),
 }
 
