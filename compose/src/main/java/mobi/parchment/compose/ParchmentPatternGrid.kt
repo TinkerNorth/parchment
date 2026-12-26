@@ -33,7 +33,7 @@ private fun createPatternGrid(context: Context): GridPatternView<Adapter> =
         .findViewById(R.id.parchment_compose_pattern_grid)
 
 private fun releasePatternGrid(grid: GridPatternView<Adapter>) {
-    grid.adapter = null
+    releaseCollection(grid)
     grid.setSectionLayoutLookup(null)
     grid.setTag(R.id.parchment_compose_pattern_grid, null)
 }

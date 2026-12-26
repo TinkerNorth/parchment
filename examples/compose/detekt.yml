@@ -1,5 +1,7 @@
 # The upgrade clients use package test.parchment. Only test source sets are tests.
 complexity:
+  LongParameterList:
+    ignoreAnnotated: ['Composable']
   TooManyFunctions:
     excludes: &testSources ['**/src/test/**', '**/src/androidTest/**']
 
