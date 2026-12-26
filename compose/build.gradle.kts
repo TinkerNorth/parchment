@@ -17,7 +17,10 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
-    defaultConfig { minSdk = 24 }
+    defaultConfig {
+        minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
+    }
     publishing {
         singleVariant("release") { withSourcesJar() }
     }
