@@ -70,7 +70,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             final MotionEvent last,
             final float velocityX,
             final float velocityY) {
-        if (mCrossAxisDrag) return false;
+        if (!isHostEnabled() || mCrossAxisDrag) return false;
         flushPendingCoalescedDragIfNeeded();
         if (getViewGroup().hasNestedScrollingParent()
                 && mNestedDrag != null
@@ -87,13 +87,17 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     @Override
     public void onLongPress(final MotionEvent motionEvent) {
-        if (mInitialTouchView != null) {
-            mInitialTouchView.setPressed(false);
-            onItemLongClick(mInitialTouchView);
+        final View target = mInitialTouchView;
+        mInitialTouchView = null;
+        if (target != null) {
+            target.setPressed(false);
+            if (isInteractiveTouchTarget(target)) {
+                onItemLongClick(target);
+            }
+        }
+        if (isHostEnabled()) {
             super.onLongPress(motionEvent);
         }
-        mInitialTouchView = null;
-        super.onLongPress(motionEvent);
     }
 
     @Override
@@ -102,6 +106,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             final MotionEvent e2,
             final float distanceX,
             final float distanceY) {
+        if (!isHostEnabled()) return false;
         final float xTouchSlop = getXTouchSlop(e1, e2);
         final float yTouchSlop = getYTouchSlop(e1, e2);
         final boolean first = !mTouchDragStarted && !isAFingerDown();
@@ -189,30 +194,45 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     @Override
     public boolean onSingleTapUp(MotionEvent motionEvent) {
         mIsSingleTapUp = true;
-        if (!mIsChildConsumingTouch && mInitialTouchView != null) {
-            onItemClick(mInitialTouchView);
-            return super.onSingleTapUp(motionEvent, mInitialTouchView);
+        final View target = mInitialTouchView;
+        if (!mIsChildConsumingTouch && isInteractiveTouchTarget(target)) {
+            onItemClick(target);
+            return super.onSingleTapUp(motionEvent, target);
+        }
+        if (target != null) {
+            target.setPressed(false);
         }
         mInitialTouchView = null;
+        if (!isHostEnabled()) {
+            return false;
+        }
         return super.onSingleTapUp(motionEvent);
     }
 
     @Override
     public void onShowPress(final MotionEvent event) {
-        if (!mIsChildConsumingTouch && mInitialTouchView != null) {
+        if (!mIsChildConsumingTouch && isInteractiveTouchTarget(mInitialTouchView)) {
             mInitialTouchView.setPressed(true);
+        } else {
+            clearInitialTouchView();
         }
-        super.onShowPress(event);
+        if (isHostEnabled()) {
+            super.onShowPress(event);
+        }
     }
 
     @Override
     public boolean onDown(final MotionEvent event) {
         mLastTouchCoordinate = touchCoordinate(event, 0);
-        if (mNestedDrag != null) mNestedDrag.stopFling();
         mInitialTouchView = null;
         mCrossAxisDrag = false;
         mTouchDragStarted = false;
         mIsSingleTapUp = false;
+
+        if (!isHostEnabled()) {
+            return false;
+        }
+        if (mNestedDrag != null) mNestedDrag.stopFling();
 
         final ViewGroup viewGroup = getViewGroup();
 
@@ -245,12 +265,37 @@ public class ChildTouchGestureListener extends AdapterAnimator {
                 final boolean yFits = touchY >= childTop && touchY <= childBottom;
 
                 if (xFits && yFits) {
-                    mInitialTouchView = child;
+                    if (isInteractiveTouchTarget(child)) {
+                        mInitialTouchView = child;
+                    }
                     return super.onDown(event);
                 }
             }
         }
         return super.onDown(event);
+    }
+
+    void clearInitialTouchView() {
+        if (mInitialTouchView != null) {
+            mInitialTouchView.setPressed(false);
+            mInitialTouchView = null;
+        }
+    }
+
+    private boolean isHostEnabled() {
+        final ViewGroup viewGroup = getViewGroup();
+        return viewGroup != null && viewGroup.isEnabled();
+    }
+
+    private boolean isInteractiveTouchTarget(final View view) {
+        if (view == null || !isHostEnabled()) {
+            return false;
+        }
+        final ViewGroup viewGroup = getViewGroup();
+        if (viewGroup instanceof AbstractAdapterView) {
+            return ((AbstractAdapterView<?, ?>) viewGroup).isItemEnabled(view);
+        }
+        return view.isEnabled();
     }
 
     private void onItemLongClick(final View view) {
