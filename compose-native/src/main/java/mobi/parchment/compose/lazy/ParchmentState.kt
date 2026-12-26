@@ -59,6 +59,19 @@ public class ParchmentState(
 
     public var prefetchConfig: ParchmentPrefetchConfig by mutableStateOf(ParchmentPrefetchConfig.Default)
 
+    private var candidateOverscanState: Int by mutableIntStateOf(0)
+
+    /**
+     * Optional nonnegative pre-projection overscan margin in pixels admitted around the viewport
+     * so 3D-transformed cards entering from just outside the viewport remain composed and ready.
+     */
+    public var candidateOverscanPx: Int
+        get() = candidateOverscanState
+        set(value) {
+            require(value >= 0) { "candidateOverscanPx must be nonnegative." }
+            candidateOverscanState = value
+        }
+
     internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
     internal var anchor: ParchmentAnchor? = null
     internal var scrollCommandGeneration: Long = 0L

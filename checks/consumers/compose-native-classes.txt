@@ -50,6 +50,8 @@ mobi/parchment/compose/lazy/MaskedCarouselItemProvider.class
 mobi/parchment/compose/lazy/MeasuredPage.class
 mobi/parchment/compose/lazy/MeasuredTilePlacement.class
 mobi/parchment/compose/lazy/MorphModeTracker.class
+mobi/parchment/compose/lazy/MultiLayerFlags.class
+mobi/parchment/compose/lazy/MultiLayerStageParams.class
 mobi/parchment/compose/lazy/PagerLayoutConfig.class
 mobi/parchment/compose/lazy/PagerLayoutController.class
 mobi/parchment/compose/lazy/PagerLayoutControllerKt.class
@@ -118,6 +120,11 @@ mobi/parchment/compose/lazy/ParchmentMotionPose.class
 mobi/parchment/compose/lazy/ParchmentMotionPoseKt.class
 mobi/parchment/compose/lazy/ParchmentMotionPresets.class
 mobi/parchment/compose/lazy/ParchmentMotionPresetsKt.class
+mobi/parchment/compose/lazy/ParchmentParallaxLayer.class
+mobi/parchment/compose/lazy/ParchmentParallaxLayerKt$ParchmentParallaxStage_zadm560$lambda$3$0$$inlined$onDispose$1.class
+mobi/parchment/compose/lazy/ParchmentParallaxLayerKt.class
+mobi/parchment/compose/lazy/ParchmentParallaxLayerList$Companion.class
+mobi/parchment/compose/lazy/ParchmentParallaxLayerList.class
 mobi/parchment/compose/lazy/ParchmentParallaxStageKt$ParchmentParallaxStage_9xOw6hg$lambda$6$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/ParchmentParallaxStageKt.class
 mobi/parchment/compose/lazy/ParchmentPattern$Companion.class
@@ -139,6 +146,9 @@ mobi/parchment/compose/lazy/ParchmentPatternScopeKt.class
 mobi/parchment/compose/lazy/ParchmentPrefetchConfig$Companion.class
 mobi/parchment/compose/lazy/ParchmentPrefetchConfig.class
 mobi/parchment/compose/lazy/ParchmentPrefetcher.class
+mobi/parchment/compose/lazy/ParchmentProjectedBounds$Companion.class
+mobi/parchment/compose/lazy/ParchmentProjectedBounds.class
+mobi/parchment/compose/lazy/ParchmentProjectedBoundsKt.class
 mobi/parchment/compose/lazy/ParchmentSceneList$Companion.class
 mobi/parchment/compose/lazy/ParchmentSceneList.class
 mobi/parchment/compose/lazy/ParchmentSceneSpec.class
@@ -209,6 +219,7 @@ mobi/parchment/compose/lazy/PendingScrollTarget.class
 mobi/parchment/compose/lazy/PlacementContext.class
 mobi/parchment/compose/lazy/PlaneMeasureSpec.class
 mobi/parchment/compose/lazy/PrefetchWindow.class
+mobi/parchment/compose/lazy/PreparedParallaxLayer.class
 mobi/parchment/compose/lazy/PreviousItemSnapshot.class
 mobi/parchment/compose/lazy/ResolvedContentPadding.class
 mobi/parchment/compose/lazy/ScaleAndOpacity.class

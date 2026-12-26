@@ -185,18 +185,19 @@ private class StageRenderers(
     val foregroundContent: @Composable (Long) -> Unit,
 )
 
-private data class StageSlotKey(
+internal data class StageSlotKey(
     val decorative: Boolean,
     val sceneId: Long,
+    val layerId: Int = 0,
 )
 
-private class StagePlacedChild(
+internal class StagePlacedChild(
     val placeable: Placeable,
     val y: Int,
     val subpixel: Float,
 )
 
-private class ParallaxStageResolver(
+internal class ParallaxStageResolver(
     private val state: ParchmentState,
 ) : ScrollTargetResolver {
     private var foreground: ParallaxPlaneStrip? = null
@@ -285,14 +286,15 @@ private fun SubcomposeMeasureScope.measureParallaxStage(
     }
 }
 
-private class PlaneMeasureSpec(
+internal class PlaneMeasureSpec(
     val strip: ParallaxPlaneStrip,
     val pose: ParallaxPoseResult,
     val viewport: IntSize,
     val decorative: Boolean,
+    val layerId: Int = 0,
 )
 
-private fun SubcomposeMeasureScope.resolveStageSize(
+internal fun SubcomposeMeasureScope.resolveStageSize(
     constraints: Constraints,
     isInspection: Boolean,
 ): IntSize {
@@ -307,7 +309,7 @@ private fun SubcomposeMeasureScope.resolveStageSize(
     return IntSize(w.coerceAtLeast(constraints.minWidth), h.coerceAtLeast(constraints.minHeight))
 }
 
-private fun SubcomposeMeasureScope.measurePlane(
+internal fun SubcomposeMeasureScope.measurePlane(
     spec: PlaneMeasureSpec,
     content: @Composable (Long) -> Unit,
     out: MutableList<StagePlacedChild>,
@@ -324,7 +326,7 @@ private fun SubcomposeMeasureScope.measurePlane(
         val visible = top + extent + spec.pose.subpixel > 0.0 && top + spec.pose.subpixel < spec.viewport.height
         if (!spec.pose.isolated && !visible) continue
         val sceneId = strip.entries[index].id
-        val slot = StageSlotKey(spec.decorative, sceneId)
+        val slot = StageSlotKey(spec.decorative, sceneId, spec.layerId)
         val cell = subcompose(slot) { StageSceneBox(spec.decorative, sceneId, content) }.single()
         val placeable = cell.measure(Constraints.fixed(spec.viewport.width, extent))
         out.add(StagePlacedChild(placeable, top.toInt(), spec.pose.subpixel.toFloat()))
