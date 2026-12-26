@@ -3,31 +3,50 @@ import argparse
 from contextlib import contextmanager
 import hashlib
 from html.parser import HTMLParser
+import importlib.util
 import io
 import json
 from pathlib import Path
 import posixpath
 import re
 import struct
+import sys
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+
+def _load_release_manifest():
+    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
+    for name in ("release_manifest", "scripts.release_manifest"):
+        existing = sys.modules.get(name)
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve() == manifest_path:
+                return existing
+    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {manifest_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_manifest"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_MANIFEST = _load_release_manifest()
+_PLUGIN_SPEC = _MANIFEST.default_plugin_artifact()
+_PLUGIN_MARKER = _PLUGIN_SPEC.marker
+
 ACC_PUBLIC = 0x0001
 ACC_SYNTHETIC = 0x1000
 BOOKMARKS_MANIFEST = Path(__file__).resolve().parent / "dokka_2_4_0_bookmarks.json"
-PRODUCT_NAMES = {
-    "library": "Parchment",
-    "recyclerview": "Parchment RecyclerView",
-    "adpf": "Parchment ADPF",
-    "layout-compiler": "Parchment Layout Compiler",
-}
-LAYOUT_COMPILER_ARTIFACT_ID = "parchment-layout-compiler"
-LAYOUT_COMPILER_PLUGIN_ID = "mobi.parchment.layout-compiler"
-LAYOUT_COMPILER_DESCRIPTOR = f"META-INF/gradle-plugins/{LAYOUT_COMPILER_PLUGIN_ID}.properties"
-LAYOUT_COMPILER_IMPL_CLASS = "mobi.parchment.layoutcompiler.ParchmentLayoutCompilerPlugin"
-LAYOUT_COMPILER_MARKER_GROUP = LAYOUT_COMPILER_PLUGIN_ID
-LAYOUT_COMPILER_MARKER_ARTIFACT = f"{LAYOUT_COMPILER_PLUGIN_ID}.gradle.plugin"
+MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
+PRODUCT_NAMES = _MANIFEST.product_names()
+LAYOUT_COMPILER_ARTIFACT_ID = _PLUGIN_SPEC.artifact_id
+LAYOUT_COMPILER_PLUGIN_ID = _PLUGIN_MARKER.plugin_id
+LAYOUT_COMPILER_DESCRIPTOR = _PLUGIN_MARKER.descriptor
+LAYOUT_COMPILER_IMPL_CLASS = _PLUGIN_MARKER.implementation_class
+LAYOUT_COMPILER_MARKER_GROUP = _PLUGIN_MARKER.group_id
+LAYOUT_COMPILER_MARKER_ARTIFACT = _PLUGIN_MARKER.artifact_id
 ADPF_EXPECTED_SOS = (
     "jni/arm64-v8a/libparchment_adpf.so",
     "jni/x86_64/libparchment_adpf.so",
@@ -703,7 +722,7 @@ def check_plugin_pom(pom_path, expected_version):
     if packaging not in (None, "jar"):
         raise ValueError(f"{label} expected jar packaging, got {packaging!r}")
     actual_coords = tuple(_pom_text(root, field, label) for field in ("groupId", "artifactId", "version"))
-    expected_coords = ("mobi.parchment", LAYOUT_COMPILER_ARTIFACT_ID, expected_version)
+    expected_coords = (MAVEN_GROUP_ID, LAYOUT_COMPILER_ARTIFACT_ID, expected_version)
     if actual_coords != expected_coords:
         raise ValueError(f"{label} coordinates {actual_coords} do not match expected {expected_coords}")
     deps = root.findall("{*}dependencies/{*}dependency")
@@ -726,7 +745,7 @@ def check_marker_pom(marker_pom_path, expected_version):
     if len(deps) != 1:
         raise ValueError(f"{label} must declare exactly 1 dependency, found {len(deps)}")
     actual_dep = tuple(_pom_text(deps[0], field, label) for field in ("groupId", "artifactId", "version"))
-    expected_dep = ("mobi.parchment", LAYOUT_COMPILER_ARTIFACT_ID, expected_version)
+    expected_dep = (MAVEN_GROUP_ID, LAYOUT_COMPILER_ARTIFACT_ID, expected_version)
     if actual_dep != expected_dep:
         raise ValueError(f"{label} dependency {actual_dep} does not match expected {expected_dep}")
     _check_central_portal_metadata(root, label)
@@ -982,7 +1001,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--built", action="store_true", help="Verify module build outputs directly")
     parser.add_argument("--marker-pom", type=Path, help="Staged Gradle plugin marker POM (layout-compiler)")
-    parser.add_argument("module", choices=["library", "recyclerview", "adpf", "layout-compiler"])
+    parser.add_argument("module", choices=list(_MANIFEST.module_names()))
     parser.add_argument("prefix", nargs="?", type=Path)
     args = parser.parse_args()
     try:

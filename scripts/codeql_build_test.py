@@ -37,6 +37,8 @@ class CodeQLBuildTest(unittest.TestCase):
             entrypoint = SCRIPT.with_name("stage-release.sh") if stage_release else SCRIPT
             shutil.copy2(entrypoint, scripts)
             shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            if stage_release:
+                shutil.copy2(SCRIPT.with_name("release_manifest.py"), scripts)
             gradle = work / "gradlew"
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
@@ -407,6 +409,7 @@ class CodeQLBuildTest(unittest.TestCase):
             scripts.mkdir()
             shutil.copy2(SCRIPT.with_name("stage-release.sh"), scripts)
             shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            shutil.copy2(SCRIPT.with_name("release_manifest.py"), scripts)
             (work / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
             for module in ("library", "recyclerview", "adpf", "layout-compiler"):
                 (work / module).mkdir()

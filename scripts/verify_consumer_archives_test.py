@@ -1,16 +1,23 @@
+import os
 from pathlib import Path
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
+from zipfile import ZipFile
 
 from verify_consumer_archives import (
+    _find_android_jar,
     _kotlin_string,
     _run_consumer,
     _run_gradle_plugin_consumer,
+    compile_generated_factory,
     gradle_plugin_consumer_build_script,
     gradle_plugin_consumer_settings_script,
     metadata_consumer_build_script,
     pom_consumer_build_script,
+    verify_consumer_resolution,
     verify_generated_factory,
     verify_manifest,
 )
@@ -273,3 +280,262 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             self.assertIn(r"out\$var.json", script)
             self.assertNotIn("out$var.json", script)
         self.assertIn(r'"1.0\$rc"', gradle_plugin_consumer_build_script("1.0$rc"))
+
+    def _valid_sample_row_factory_source(self):
+        return (
+            "package com.example.generated;\n\n"
+            "import android.content.Context;\n"
+            "import android.view.View;\n"
+            "import android.view.ViewGroup;\n"
+            "import android.widget.FrameLayout;\n"
+            "import android.widget.LinearLayout;\n"
+            "import android.widget.RelativeLayout;\n"
+            "import android.widget.TextView;\n"
+            "import com.example.R;\n"
+            "import java.util.Objects;\n"
+            "import mobi.parchment.widget.adapterview.TypedViewFactory;\n\n"
+            "public final class SampleRowFactory implements TypedViewFactory {\n"
+            "    public static final SampleRowFactory INSTANCE = new SampleRowFactory();\n\n"
+            "    public SampleRowFactory() {}\n\n"
+            "    @Override\n"
+            "    public View createView(\n"
+            "            final Context context, final ViewGroup parent, final int viewType) {\n"
+            '        Objects.requireNonNull(context, "context");\n'
+            "        final LinearLayout root = new LinearLayout(context);\n"
+            "        root.setLayoutParams(\n"
+            "                createRootLayoutParams(\n"
+            "                        parent,\n"
+            "                        ViewGroup.LayoutParams.MATCH_PARENT,\n"
+            "                        ViewGroup.LayoutParams.WRAP_CONTENT));\n"
+            "        root.setOrientation(LinearLayout.VERTICAL);\n"
+            "        final TextView v1 = new TextView(context);\n"
+            "        v1.setId(R.id.title);\n"
+            "        root.addView(\n"
+            "                v1,\n"
+            "                new LinearLayout.LayoutParams(\n"
+            "                        ViewGroup.LayoutParams.MATCH_PARENT,\n"
+            "                        ViewGroup.LayoutParams.WRAP_CONTENT));\n"
+            "        return root;\n"
+            "    }\n\n"
+            "    private static ViewGroup.LayoutParams createRootLayoutParams(\n"
+            "            final ViewGroup parent, final int width, final int height) {\n"
+            "        if (parent instanceof LinearLayout) {\n"
+            "            return new LinearLayout.LayoutParams(width, height);\n"
+            "        }\n"
+            "        if (parent instanceof FrameLayout) {\n"
+            "            return new FrameLayout.LayoutParams(width, height);\n"
+            "        }\n"
+            "        if (parent instanceof RelativeLayout) {\n"
+            "            return new RelativeLayout.LayoutParams(width, height);\n"
+            "        }\n"
+            "        return new ViewGroup.LayoutParams(width, height);\n"
+            "    }\n"
+            "}\n"
+        )
+
+    def _build_core_aar(self, name="parchment-2.4.0.aar", *, include_typed_view_factory=True, signature=None):
+        javac = shutil.which("javac")
+        if javac is None and os.environ.get("JAVA_HOME"):
+            candidate = Path(os.environ["JAVA_HOME"]) / "bin" / "javac"
+            if candidate.is_file():
+                javac = str(candidate)
+        self.assertIsNotNone(javac, "javac is required to run compile gate unit tests")
+
+        aar_path = self.root / name
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / "src"
+            out = tmp_path / "out"
+            out.mkdir()
+
+            def write_java(rel_path, content):
+                target = src / rel_path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(content, encoding="utf-8")
+                return target
+
+            sources = [
+                write_java("android/content/Context.java", "package android.content; public class Context {}\n"),
+                write_java("android/view/View.java", "package android.view; public class View {}\n"),
+                write_java("android/view/ViewGroup.java", "package android.view; public class ViewGroup extends View {}\n"),
+                write_java(
+                    "androidx/annotation/NonNull.java",
+                    "package androidx.annotation;\n"
+                    "import java.lang.annotation.*;\n"
+                    "@Retention(RetentionPolicy.CLASS)\n"
+                    "public @interface NonNull {}\n",
+                ),
+            ]
+            if include_typed_view_factory:
+                method_sig = (
+                    signature
+                    if signature is not None
+                    else "@NonNull View createView(@NonNull Context context, ViewGroup parent, int viewType);"
+                )
+                sources.append(
+                    write_java(
+                        "mobi/parchment/widget/adapterview/TypedViewFactory.java",
+                        "package mobi.parchment.widget.adapterview;\n"
+                        "import android.content.Context;\n"
+                        "import android.view.View;\n"
+                        "import android.view.ViewGroup;\n"
+                        "import androidx.annotation.NonNull;\n"
+                        f"public interface TypedViewFactory {{ {method_sig} }}\n",
+                    )
+                )
+            else:
+                sources.append(
+                    write_java(
+                        "mobi/parchment/widget/adapterview/Placeholder.java",
+                        "package mobi.parchment.widget.adapterview; public final class Placeholder {}\n",
+                    )
+                )
+            subprocess.run(
+                [javac, "--release", "17", "-d", str(out), *(str(s) for s in sources)],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            classes_jar = tmp_path / "classes.jar"
+            with ZipFile(classes_jar, "w") as jar:
+                for cls in sorted((out / "mobi").rglob("*.class")):
+                    jar.write(cls, cls.relative_to(out).as_posix())
+            with ZipFile(aar_path, "w") as aar:
+                aar.write(classes_jar, "classes.jar")
+        return aar_path
+
+    def test_compile_generated_factory_compiles_valid_factory_with_stubs_and_android_jar(self):
+        core_aar = self._build_core_aar()
+        generated = self.root / "SampleRowFactory.java"
+        generated.write_text(self._valid_sample_row_factory_source(), encoding="utf-8")
+
+        # 1. Pure-JDK stub fallback path (no ANDROID_HOME / ANDROID_SDK_ROOT).
+        env_without_sdk = {
+            k: v for k, v in os.environ.items() if k not in ("ANDROID_HOME", "ANDROID_SDK_ROOT")
+        }
+        with mock.patch.dict(os.environ, env_without_sdk, clear=True):
+            compiled = compile_generated_factory(generated, core_aar, repo_root=self.root)
+        self.assertEqual(compiled, "com/example/generated/SampleRowFactory.class")
+
+        # 2. Real Android SDK android.jar path whenever Android SDK is installed on the host.
+        real_android_jar = _find_android_jar(repo_root=None)
+        if real_android_jar is not None:
+            compiled_sdk = compile_generated_factory(
+                generated, core_aar, android_jar=real_android_jar
+            )
+            self.assertEqual(compiled_sdk, "com/example/generated/SampleRowFactory.class")
+
+    def test_compile_generated_factory_rejects_broken_code_warnings_and_missing_or_mismatched_core(self):
+        core_aar = self._build_core_aar()
+        env_without_sdk = {
+            k: v for k, v in os.environ.items() if k not in ("ANDROID_HOME", "ANDROID_SDK_ROOT")
+        }
+
+        # Syntax / unresolved symbol error in generated factory.
+        broken = self.root / "BrokenFactory.java"
+        broken.write_text(
+            self._valid_sample_row_factory_source().replace("SampleRowFactory", "BrokenFactory").replace(
+                "v1.setId(R.id.title);", "v1.nonExistentMethod(R.id.title);"
+            ),
+            encoding="utf-8",
+        )
+        with mock.patch.dict(os.environ, env_without_sdk, clear=True):
+            with self.assertRaisesRegex(ValueError, "javac failed"):
+                compile_generated_factory(broken, core_aar, repo_root=self.root)
+
+        # Compiler warning (redundant cast / rawtypes) must fail under -Xlint:all -Werror.
+        warning_factory = self.root / "WarningFactory.java"
+        warning_factory.write_text(
+            self._valid_sample_row_factory_source()
+            .replace("SampleRowFactory", "WarningFactory")
+            .replace("return root;", "final LinearLayout redundant = (LinearLayout) root; return redundant;"),
+            encoding="utf-8",
+        )
+        with mock.patch.dict(os.environ, env_without_sdk, clear=True):
+            with self.assertRaisesRegex(ValueError, "javac failed"):
+                compile_generated_factory(warning_factory, core_aar, repo_root=self.root)
+
+        # Core AAR missing TypedViewFactory.
+        missing_type_aar = self._build_core_aar(
+            "parchment-missing-type.aar", include_typed_view_factory=False
+        )
+        valid = self.root / "SampleRowFactory.java"
+        valid.write_text(self._valid_sample_row_factory_source(), encoding="utf-8")
+        with mock.patch.dict(os.environ, env_without_sdk, clear=True):
+            with self.assertRaisesRegex(ValueError, "javac failed"):
+                compile_generated_factory(valid, missing_type_aar, repo_root=self.root)
+
+        # Core AAR with binary-incompatible TypedViewFactory signature.
+        bad_sig_aar = self._build_core_aar(
+            "parchment-bad-sig.aar",
+            signature="@NonNull View createView(@NonNull Context context);",
+        )
+        with mock.patch.dict(os.environ, env_without_sdk, clear=True):
+            with self.assertRaisesRegex(ValueError, "javac failed"):
+                compile_generated_factory(valid, bad_sig_aar, repo_root=self.root)
+
+        # Missing AAR and AAR without classes.jar.
+        with self.assertRaisesRegex(ValueError, "missing core AAR"):
+            compile_generated_factory(valid, self.root / "nonexistent.aar", repo_root=self.root)
+
+        empty_aar = self.root / "empty.aar"
+        with ZipFile(empty_aar, "w") as zf:
+            zf.writestr("AndroidManifest.xml", "<manifest/>")
+        with self.assertRaisesRegex(ValueError, "classes.jar"):
+            compile_generated_factory(valid, empty_aar, repo_root=self.root)
+
+    def test_find_android_jar_picks_highest_api_and_supports_local_properties(self):
+        sdk_dir = self.root / "fake-sdk"
+        for api in ("android-9", "android-35", "android-36", "android-37.1", "android-Baklava"):
+            jar = sdk_dir / "platforms" / api / "android.jar"
+            jar.parent.mkdir(parents=True, exist_ok=True)
+            jar.write_bytes(b"PK")
+
+        with mock.patch.dict(os.environ, {"ANDROID_HOME": str(sdk_dir)}, clear=True):
+            found = _find_android_jar(repo_root=self.root)
+        self.assertEqual(found, sdk_dir / "platforms" / "android-37.1" / "android.jar")
+
+        # Fallback to local.properties when env vars are unset.
+        (self.root / "local.properties").write_text(f"sdk.dir={sdk_dir}\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            found_local = _find_android_jar(repo_root=self.root)
+        self.assertEqual(found_local, sdk_dir / "platforms" / "android-37.1" / "android.jar")
+
+        (self.root / "local.properties").unlink()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertIsNone(_find_android_jar(repo_root=self.root))
+
+    def test_verify_consumer_resolution_compiles_generated_factory_against_staged_core_aar(self):
+        generated_path = self.root / "SampleRowFactory.java"
+        generated_path.write_text(self._valid_sample_row_factory_source(), encoding="utf-8")
+        expected_core_aar = (
+            self.repo.resolve() / "mobi" / "parchment" / "parchment" / self.version / f"parchment-{self.version}.aar"
+        )
+        compile_calls = []
+
+        def fake_compile(generated, core_aar, *, repo_root=None):
+            compile_calls.append((generated, core_aar, repo_root))
+            return "com/example/generated/SampleRowFactory.class"
+
+        with (
+            mock.patch("verify_consumer_archives._run_consumer", return_value={}),
+            mock.patch(
+                "verify_consumer_archives.verify_manifest",
+                return_value={"library": 1, "recyclerview": 1, "adpf": 1, "layout-compiler": 1},
+            ),
+            mock.patch(
+                "verify_consumer_archives._run_gradle_plugin_consumer",
+                return_value=generated_path,
+            ),
+            mock.patch("verify_consumer_archives.verify_generated_factory"),
+            mock.patch(
+                "verify_consumer_archives.compile_generated_factory",
+                side_effect=fake_compile,
+            ),
+        ):
+            verify_consumer_resolution(self.repo, self.version, self.root / "gradlew", self.root)
+
+        self.assertEqual(len(compile_calls), 1)
+        self.assertEqual(compile_calls[0][0], generated_path)
+        self.assertEqual(compile_calls[0][1], expected_core_aar)
+        self.assertEqual(compile_calls[0][2], self.root.resolve())

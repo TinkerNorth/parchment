@@ -5,43 +5,49 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 repository=$(mktemp -d)
 trap 'rm -rf "$repository"' EXIT
-scripts/gradle-with-maven-retry.sh "$@" --console=plain "-Dmaven.repo.local=$repository" \
-  :library:publishToMavenLocal :recyclerview:publishToMavenLocal :adpf:publishToMavenLocal \
-  :layout-compiler:publishToMavenLocal
 
-artifact_for_module() {
-  case "$1" in
-    library) echo parchment ;;
-    recyclerview) echo parchment-recyclerview ;;
-    adpf) echo parchment-adpf ;;
-    *) echo "Unknown module: $1" >&2; exit 2 ;;
-  esac
-}
+publish_tasks_out=$(python3 -I -B scripts/release_manifest.py --publish-local-tasks)
+publish_tasks=()
+while IFS= read -r task; do
+  publish_tasks+=("$task")
+done <<< "$publish_tasks_out"
+
+scripts/gradle-with-maven-retry.sh "$@" --console=plain "-Dmaven.repo.local=$repository" \
+  "${publish_tasks[@]}"
 
 version=$(sed -n 's/^VERSION_NAME=//p' gradle.properties)
-for module in library recyclerview adpf; do
-  artifact=$(artifact_for_module "$module")
-  source="$repository/mobi/parchment/$artifact/$version/$artifact-$version"
-  python3 scripts/check_maven_archives.py "$module" "$source"
-done
-plugin_source="$repository/mobi/parchment/parchment-layout-compiler/$version/parchment-layout-compiler-$version"
-marker_pom="$repository/mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin/$version/mobi.parchment.layout-compiler.gradle.plugin-$version.pom"
-python3 scripts/check_maven_archives.py layout-compiler "$plugin_source" --marker-pom "$marker_pom"
+stage_rows_out=$(python3 -I -B scripts/release_manifest.py --stage-rows --repo "$repository" --version "$version")
+while IFS=$'\t' read -r module _artifact _primary_suffix _suffixes_csv source _lockfile _sbom marker_pom; do
+  if [ "$marker_pom" != "-" ]; then
+    python3 scripts/check_maven_archives.py "$module" "$source" --marker-pom "$marker_pom"
+  else
+    python3 scripts/check_maven_archives.py "$module" "$source"
+  fi
+done <<< "$stage_rows_out"
 python3 scripts/verify_consumer_archives.py "$repository" "$version"
 
 destination=build/release-inputs
 mkdir -p "$destination"
-find "$destination" -maxdepth 1 -type f \
-  \( -name 'parchment-*' -o -name 'mobi.parchment.layout-compiler.gradle.plugin-*' \) -delete
-for module in library recyclerview adpf; do
-  artifact=$(artifact_for_module "$module")
-  source="$repository/mobi/parchment/$artifact/$version/$artifact-$version"
-  for suffix in .aar .pom -sources.jar -javadoc.jar; do cp "$source$suffix" "$destination/"; done
-  python3 scripts/maven_inventory.py "$source.pom" "$source.aar" "$module/gradle.lockfile" \
-    > "$destination/$artifact-components.cdx.json"
-done
-for suffix in .jar .pom -sources.jar -javadoc.jar; do cp "$plugin_source$suffix" "$destination/"; done
-cp "$marker_pom" "$destination/"
-python3 scripts/maven_inventory.py "$plugin_source.pom" "$plugin_source.jar" layout-compiler/gradle.lockfile \
-  --marker-pom "$marker_pom" \
-  > "$destination/parchment-layout-compiler-components.cdx.json"
+cleanup_globs_out=$(python3 -I -B scripts/release_manifest.py --cleanup-globs)
+find_args=()
+while IFS= read -r glob; do
+  if [ "${#find_args[@]}" -gt 0 ]; then
+    find_args+=(-o)
+  fi
+  find_args+=(-name "$glob")
+done <<< "$cleanup_globs_out"
+find "$destination" -maxdepth 1 -type f \( "${find_args[@]}" \) -delete
+
+while IFS=$'\t' read -r _module _artifact primary_suffix suffixes_csv source lockfile sbom marker_pom; do
+  IFS=',' read -r -a suffixes <<< "$suffixes_csv"
+  for suffix in "${suffixes[@]}"; do cp "$source$suffix" "$destination/"; done
+  if [ "$marker_pom" != "-" ]; then
+    cp "$marker_pom" "$destination/"
+    python3 scripts/maven_inventory.py "$source.pom" "$source$primary_suffix" "$lockfile" \
+      --marker-pom "$marker_pom" \
+      > "$destination/$sbom"
+  else
+    python3 scripts/maven_inventory.py "$source.pom" "$source$primary_suffix" "$lockfile" \
+      > "$destination/$sbom"
+  fi
+done <<< "$stage_rows_out"
