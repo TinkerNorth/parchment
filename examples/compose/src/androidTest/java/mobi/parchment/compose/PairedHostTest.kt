@@ -143,7 +143,7 @@ class PairedHostTest {
 
         fun capture(screen: ShelfConsumerActivity) {
             assertSame(stage, screen.findViewById<View>(R.id.parchment_compose_pair))
-            assertSame(options, stage.options)
+            assertEquals(options, stage.options)
             assertSame(art, back.adapter)
             assertSame(chapters, front.adapter)
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, back.importantForAccessibility)

@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -14,6 +15,8 @@ import java.util.Set;
  * sharing a background form one chapter. Its extent includes the gaps between its members.
  */
 public final class ParallaxSceneMap {
+    private static final int HASH_MULTIPLIER = 31;
+
     private final Map<Long, Long> mKeys;
     private final int[] mPositions;
 
@@ -100,5 +103,24 @@ public final class ParallaxSceneMap {
             resolved[i] = target == null ? -1 : target;
         }
         return resolved;
+    }
+
+    @Override
+    public boolean equals(final Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof ParallaxSceneMap)) {
+            return false;
+        }
+        final ParallaxSceneMap that = (ParallaxSceneMap) other;
+        return Objects.equals(mKeys, that.mKeys) && Arrays.equals(mPositions, that.mPositions);
+    }
+
+    @Override
+    public int hashCode() {
+        final int keysHash = Objects.hashCode(mKeys);
+        final int positionsHash = Arrays.hashCode(mPositions);
+        return HASH_MULTIPLIER * keysHash + positionsHash;
     }
 }

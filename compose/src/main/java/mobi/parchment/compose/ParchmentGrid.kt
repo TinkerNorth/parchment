@@ -12,6 +12,8 @@ import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.gridview.GridView
 
+private val gridHost = CollectionHost(::createGrid, ::applyGridColumns)
+
 @Composable
 public fun ParchmentGrid(
     gridId: Long,
@@ -20,17 +22,15 @@ public fun ParchmentGrid(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = CollectionBinding(gridId, adapter, state, GridColumns(columns)::apply)
-    binding.Content(modifier, ::createGrid)
+    gridHost.Content(gridId, adapter, state, columns, modifier)
 }
 
 private fun createGrid(context: Context): GridView<Adapter> =
     View.inflate(context, R.layout.parchment_compose_grid, null).findViewById(R.id.parchment_compose_grid)
 
-private class GridColumns(
-    private val columns: Int,
+private fun applyGridColumns(
+    grid: GridView<Adapter>,
+    columns: Int,
 ) {
-    fun apply(grid: GridView<Adapter>) {
-        grid.setFixedLaneCount(columns)
-    }
+    grid.setFixedLaneCount(columns)
 }

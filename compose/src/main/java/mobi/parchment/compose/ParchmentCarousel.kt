@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
+private val carouselHost = CollectionHost(::createCarousel, ::applyCarouselStyle)
+
 @Composable
 public fun ParchmentCarousel(
     carouselId: Long,
@@ -18,8 +20,14 @@ public fun ParchmentCarousel(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = CollectionBinding(carouselId, adapter, state, style::apply)
-    binding.Content(modifier, ::createCarousel)
+    carouselHost.Content(carouselId, adapter, state, style, modifier)
 }
 
 private fun createCarousel(context: Context): MaskedCarouselView<Adapter> = MaskedCarouselView(context)
+
+private fun applyCarouselStyle(
+    carousel: MaskedCarouselView<Adapter>,
+    style: CarouselStyle,
+) {
+    style.apply(carousel)
+}

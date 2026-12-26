@@ -4,12 +4,35 @@
 package mobi.parchment.compose
 
 import android.widget.Adapter
+import androidx.compose.runtime.Immutable
 import mobi.parchment.widget.adapterview.ParallaxOptions
 
+private const val HASH_MULTIPLIER = 31
+
+@Immutable
 public class ParallaxLayers(
     public val background: Adapter,
     public val foreground: Adapter,
     public val options: ParallaxOptions = ParallaxOptions.DEFAULT,
     public val motionEnabled: Boolean = true,
     public val hardwareBackgroundPlane: Boolean = false,
-)
+) {
+    public override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParallaxLayers) return false
+        return background === other.background &&
+            foreground === other.foreground &&
+            options == other.options &&
+            motionEnabled == other.motionEnabled &&
+            hardwareBackgroundPlane == other.hardwareBackgroundPlane
+    }
+
+    public override fun hashCode(): Int {
+        var result = System.identityHashCode(background)
+        result = HASH_MULTIPLIER * result + System.identityHashCode(foreground)
+        result = HASH_MULTIPLIER * result + options.hashCode()
+        result = HASH_MULTIPLIER * result + motionEnabled.hashCode()
+        result = HASH_MULTIPLIER * result + hardwareBackgroundPlane.hashCode()
+        return result
+    }
+}

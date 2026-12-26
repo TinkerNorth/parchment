@@ -14,6 +14,8 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup
 
+private val patternHost = CollectionHost(::createPatternGrid, ::applyPatternLayout, ::releasePatternGrid)
+
 @Composable
 public fun ParchmentPatternGrid(
     gridId: Long,
@@ -22,8 +24,7 @@ public fun ParchmentPatternGrid(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = CollectionBinding(gridId, adapter, state, PatternPolicy(layout)::apply)
-    binding.Content(modifier, ::createPatternGrid, ::releasePatternGrid)
+    patternHost.Content(gridId, adapter, state, layout, modifier)
 }
 
 private fun createPatternGrid(context: Context): GridPatternView<Adapter> =
@@ -37,15 +38,18 @@ private fun releasePatternGrid(grid: GridPatternView<Adapter>) {
     grid.setTag(R.id.parchment_compose_pattern_grid, null)
 }
 
+private fun applyPatternLayout(
+    grid: GridPatternView<Adapter>,
+    layout: SectionLayout,
+) {
+    if (grid.getTag(R.id.parchment_compose_pattern_grid) !== layout) {
+        grid.setSectionLayoutLookup(PatternPolicy(layout))
+        grid.setTag(R.id.parchment_compose_pattern_grid, layout)
+    }
+}
+
 private class PatternPolicy(
     private val layout: SectionLayout,
 ) : SectionLayoutLookup<Adapter> {
     override fun layoutFor(child: Adapter): SectionLayout = layout
-
-    fun apply(grid: GridPatternView<Adapter>) {
-        if (grid.getTag(R.id.parchment_compose_pattern_grid) !== layout) {
-            grid.setSectionLayoutLookup(this)
-            grid.setTag(R.id.parchment_compose_pattern_grid, layout)
-        }
-    }
 }

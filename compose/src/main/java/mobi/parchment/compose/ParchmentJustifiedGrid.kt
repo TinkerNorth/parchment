@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
 
+private val justifiedHost = CollectionHost(::createJustifiedGrid, ::applyRowHeight)
+
 @Composable
 public fun ParchmentJustifiedGrid(
     gridId: Long,
@@ -18,16 +20,14 @@ public fun ParchmentJustifiedGrid(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = CollectionBinding(gridId, adapter, state, RowHeight(targetRowHeightPx)::apply)
-    binding.Content(modifier, ::createJustifiedGrid)
+    justifiedHost.Content(gridId, adapter, state, targetRowHeightPx, modifier)
 }
 
 private fun createJustifiedGrid(context: Context): JustifiedGridView<Adapter> = JustifiedGridView(context)
 
-private class RowHeight(
-    private val targetRowHeightPx: Int,
+private fun applyRowHeight(
+    grid: JustifiedGridView<Adapter>,
+    targetRowHeightPx: Int,
 ) {
-    fun apply(grid: JustifiedGridView<Adapter>) {
-        grid.setTargetRowHeight(targetRowHeightPx)
-    }
+    grid.setTargetRowHeight(targetRowHeightPx)
 }

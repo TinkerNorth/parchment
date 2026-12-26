@@ -10,6 +10,8 @@ import androidx.compose.ui.Modifier
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 
+private val masonryHost = CollectionHost(::createMasonryGrid, ::applyMasonryColumns)
+
 @Composable
 public fun ParchmentMasonryGrid(
     gridId: Long,
@@ -18,16 +20,14 @@ public fun ParchmentMasonryGrid(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = CollectionBinding(gridId, adapter, state, MasonryColumns(columns)::apply)
-    binding.Content(modifier, ::createMasonryGrid)
+    masonryHost.Content(gridId, adapter, state, columns, modifier)
 }
 
 private fun createMasonryGrid(context: Context): MasonryGridView<Adapter> = MasonryGridView(context)
 
-private class MasonryColumns(
-    private val columns: Int,
+private fun applyMasonryColumns(
+    grid: MasonryGridView<Adapter>,
+    columns: Int,
 ) {
-    fun apply(grid: MasonryGridView<Adapter>) {
-        grid.setFixedLaneCount(columns)
-    }
+    grid.setFixedLaneCount(columns)
 }

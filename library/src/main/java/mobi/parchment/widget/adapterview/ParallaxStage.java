@@ -75,8 +75,12 @@ abstract class ParallaxStage extends FrameLayout {
      * @param options immutable parallax options
      */
     public void setOptions(final ParallaxOptions options) {
-        if (mOptions == Objects.requireNonNull(options, "options")) return;
-        mOptions = options;
+        final ParallaxOptions next = Objects.requireNonNull(options, "options");
+        final boolean unchanged = mOptions.equals(next);
+        mOptions = next;
+        if (unchanged) {
+            return;
+        }
         if (mHardwarePlane != null) {
             mHardwarePlane.markContentDirty();
         }

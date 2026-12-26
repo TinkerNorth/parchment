@@ -12,6 +12,8 @@ import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 
+private val listHost = CollectionHost<ListView<Adapter>, Unit>(::createList)
+
 @Composable
 public fun ParchmentList(
     listId: Long,
@@ -19,8 +21,7 @@ public fun ParchmentList(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
-    val binding = CollectionBinding<ListView<Adapter>>(listId, adapter, state)
-    binding.Content(modifier, ::createList)
+    listHost.Content(listId, adapter, state, Unit, modifier)
 }
 
 private fun createList(context: Context): ListView<Adapter> =
