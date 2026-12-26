@@ -166,6 +166,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
                 "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
+                ":parchment-compose-native:testDebugUnitTest", "--rerun", ":parchment-compose-native:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
                 ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
                 ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",

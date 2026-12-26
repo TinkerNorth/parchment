@@ -35,6 +35,7 @@ spotless {
             "website/recipes/**/*.kt",
             "website/tests/consumer/*/src/test/**/*.kt",
             "compose/src/**/*.kt",
+            "compose-native/src/**/*.kt",
             "coroutines/src/**/*.kt",
             "examples/compose/src/**/*.kt",
             "examples/compose/starter/src/**/*.kt",

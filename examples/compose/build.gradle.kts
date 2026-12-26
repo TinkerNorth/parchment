@@ -142,6 +142,7 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(project(":parchment-compose"))
+    androidTestImplementation(project(":parchment-compose-native"))
     androidTestImplementation(libs.activity)
     androidTestImplementation(libs.parchment.recyclerview)
     androidTestImplementation(shared.androidx.test.ext.junit)
@@ -205,6 +206,7 @@ if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null
                 ":" to listOf("Debug", "DebugAndroidTest"),
                 ":starter" to listOf("Debug", "DebugAndroidTest"),
                 ":parchment-compose" to listOf("Debug"),
+                ":parchment-compose-native" to listOf("Debug", "DebugUnitTest"),
                 ":parchment-coroutines" to listOf("Debug", "DebugUnitTest"),
                 ":paging-check" to listOf("DebugUnitTest"),
                 ":mosaic-trial" to listOf("Debug", "DebugUnitTest"),

@@ -327,6 +327,7 @@ class ChangeScopeTest(unittest.TestCase):
                 "compose/starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt",
             ),
             "compose": ("README.md", "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"),
+            "compose-native": ("build.gradle.kts", "src/main/java/mobi/parchment/compose/lazy/ParchmentState.kt"),
             "coroutines": ("README.md", "src/main/java/mobi/parchment/coroutines/ScrollAwait.kt"),
             "checks/compose": ("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
             "checks/coroutines": ("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
@@ -433,7 +434,7 @@ class ChangeScopeTest(unittest.TestCase):
         artifact = workflow.split("\n          name: test-results\n", 1)[1].split("\n\n", 1)[0]
         paths, retention = artifact.split("\n          retention-days: ")
         self.assertEqual("7", retention)
-        kotlin = ("coroutines", "checks/paging", "checks/mosaic-trial")
+        kotlin = ("coroutines", "compose-native", "checks/paging", "checks/mosaic-trial")
         html = ("library", "sample", "recyclerview", "adpf", *kotlin, "layout-compiler")
         self.assertCountEqual(
             [f"{project}/build/reports/tests/" for project in html]

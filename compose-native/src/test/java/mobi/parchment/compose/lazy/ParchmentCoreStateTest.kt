@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35, 36])
+public class ParchmentCoreStateTest {
+    private val alwaysAllowSaverScope = SaverScope { true }
+
+    @Test
+    public fun intervalSnapshotProvidesO1LookupAndRejectsDuplicateKeys() {
+        val snapshot = IntervalSnapshot.build(5) { index -> 100L + index * 10L }
+        assertEquals(5, snapshot.itemCount)
+        assertEquals(120L, snapshot.idAt(2))
+        assertEquals(0, snapshot.positionForStableId(100L))
+        assertEquals(4, snapshot.positionForStableId(140L))
+        assertEquals(-1, snapshot.positionForStableId(999L))
+
+        try {
+            IntervalSnapshot.build(4) { index -> if (index == 3) 10L else index.toLong() * 10L }
+            fail("Expected duplicate stable key to fail fast")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message.orEmpty().contains("Duplicate stable key 10"))
+        }
+    }
+
+    @Test
+    public fun patternScopeDirectSnapshotAvoidsReindexingAndPreservesLookup() {
+        val sparseCount = 262_144
+        val sparse =
+            object : ParchmentSnapshot {
+                override val itemCount: Int = sparseCount
+
+                override fun idAt(position: Int): Long = position.toLong() * 2L + 1L
+
+                override fun positionForStableId(stableId: Long): Int {
+                    if (stableId < 1L || (stableId and 1L) == 0L) return -1
+                    val candidate = ((stableId - 1L) / 2L).toInt()
+                    return if (candidate in 0 until sparseCount) candidate else -1
+                }
+            }
+        val provider =
+            PatternItemProvider.collect {
+                snapshot(sparse) { _ -> }
+            }
+        assertEquals(sparseCount, provider.itemCount)
+        assertEquals(524_287L, provider.getKey(sparseCount - 1))
+        assertEquals(sparseCount - 1, provider.getIndex(524_287L))
+        assertEquals(-1, provider.getIndex(2L))
+    }
+
+    @Test
+    public fun anchorResolvesStableIdFallsBackToOrdinalAndRoundTripsBundle() {
+        val snapshot = IntervalSnapshot.build(4) { index -> (index + 10).toLong() }
+        val moved = ParchmentAnchor(itemId = 12L, position = 0, edgeFromPadding = -17)
+        assertEquals(2, moved.positionIn(snapshot))
+        assertNull(moved.positionIn(null))
+
+        val deleted = ParchmentAnchor(itemId = 999L, position = 10, edgeFromPadding = -5)
+        assertEquals(3, deleted.positionIn(snapshot))
+        assertEquals(-1, deleted.positionIn(IntervalSnapshot.Empty))
+
+        val saved = with(ParchmentAnchor) { alwaysAllowSaverScope.save(moved) }
+        val restored = ParchmentAnchor.restore(saved)
+        assertEquals(moved, restored)
+    }
+
+    @Test
+    public fun stateSaverRoundTripsPosition64BitOffsetAndAnchor() {
+        val state = ParchmentState(initialFirstVisibleItemIndex = 12, initialFirstVisibleItemScrollOffset = -24)
+        val largeOffset = Int.MAX_VALUE.toLong() + 500_000L
+        state.scrollEngine.updateBounds(largeOffset + 10_000L)
+        state.scrollEngine.jumpTo(largeOffset)
+        val anchor = ParchmentAnchor(itemId = 88_001L, position = 42, edgeFromPadding = -19)
+        state.applyMeasureResult(
+            info = ParchmentLayoutInfo.Empty,
+            firstIndex = 42,
+            firstOffset = -19,
+            nextAnchor = anchor,
+        )
+
+        val saved = with(ParchmentState.Saver) { alwaysAllowSaverScope.save(state) }
+        assertNotNull(saved)
+        val restored = ParchmentState.Saver.restore(saved!!)
+        assertNotNull(restored)
+        assertEquals(42, restored!!.firstVisibleItemIndex)
+        assertEquals(-19, restored.firstVisibleItemScrollOffset)
+        assertEquals(largeOffset, restored.scrollOffsetPixels)
+        assertEquals(anchor, restored.anchor)
+        assertNull(restored.pendingTarget)
+    }
+
+    @Test
+    public fun sixtyFourBitScrollEngineAccumulatesSubpixelsBeyondIntMaxValue() {
+        val engine = SpatialScrollEngine()
+        var remeasures = 0
+        val host =
+            object : Remeasurement {
+                override fun forceRemeasure() {
+                    remeasures++
+                }
+            }
+        engine.onRemeasurementAvailable(host)
+        val base = Int.MAX_VALUE.toLong() + 1_000_000L
+        engine.updateBounds(base + 1_000L)
+        engine.jumpTo(base)
+        assertEquals(base, engine.offset)
+        assertTrue(engine.canScrollForward())
+        assertTrue(engine.canScrollBackward())
+
+        val before = remeasures
+        // Four 0.25px increments accumulate to exactly +1px without losing precision past Int.MAX_VALUE.
+        repeat(4) {
+            val consumed = engine.consume(0.25f)
+            assertEquals(0.25f, consumed, 1e-5f)
+        }
+        assertEquals(base + 1L, engine.offset)
+        assertEquals(before + 1, remeasures)
+        assertTrue(engine.lastScrolledForward)
+        assertFalse(engine.lastScrolledBackward)
+
+        // Reverse subpixel accumulation moves back cleanly to base.
+        repeat(4) {
+            val consumed = engine.consume(-0.25f)
+            assertEquals(-0.25f, consumed, 1e-5f)
+        }
+        assertEquals(base, engine.offset)
+        assertTrue(engine.lastScrolledBackward)
+    }
+
+    @Test
+    public fun singleOwnerAttachGuardRejectsConcurrentSecondHostAndAllowsReattach() {
+        val state = ParchmentState()
+        val resolver =
+            object : ScrollTargetResolver {
+                override val viewportExtent: Int = 600
+                override val itemCount: Int = 1_000_000
+
+                override fun scrollOffsetForItem(
+                    index: Int,
+                    edgeFromPadding: Int,
+                ): Long = (index.toLong() * 5_000L - edgeFromPadding).coerceAtLeast(0L)
+            }
+        val firstOwner = Any()
+        val secondOwner = Any()
+        state.attach(firstOwner, resolver)
+        state.attach(firstOwner, resolver)
+
+        try {
+            state.attach(secondOwner, resolver)
+            fail("Expected single-owner attach guard to fail")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().contains("one layout"))
+        }
+
+        // Stale detach from non-owner does not detach active owner.
+        state.detach(secondOwner)
+        try {
+            state.attach(secondOwner, resolver)
+            fail("Expected active owner to remain attached")
+        } catch (_: IllegalStateException) {
+            // Expected.
+        }
+
+        // Detaching active owner allows successor to attach cleanly.
+        state.detach(firstOwner)
+        state.attach(secondOwner, resolver)
+        state.scrollEngine.onRemeasurementAvailable(
+            object : Remeasurement {
+                override fun forceRemeasure() = Unit
+            },
+        )
+        state.scrollEngine.updateBounds(5_000_000_000L)
+
+        runBlocking {
+            state.scrollToItem(index = 600_000, scrollOffset = 0)
+        }
+        assertEquals(3_000_000_000L, state.scrollOffsetPixels)
+    }
+
+    @Test
+    public fun contentPaddingResolvesForVerticalHorizontalRtlAndReverseLayout() {
+        val density = Density(density = 2f)
+        val padding = PaddingValues(start = 10.dp, top = 20.dp, end = 30.dp, bottom = 40.dp)
+
+        val verticalLtr = density.resolveContentPadding(padding, Orientation.Vertical, LayoutDirection.Ltr, false)
+        assertEquals(40, verticalLtr.beforePx)
+        assertEquals(80, verticalLtr.afterPx)
+        assertEquals(20, verticalLtr.crossStartPx)
+        assertEquals(60, verticalLtr.crossEndPx)
+
+        val verticalReversed = density.resolveContentPadding(padding, Orientation.Vertical, LayoutDirection.Ltr, true)
+        assertEquals(80, verticalReversed.beforePx)
+        assertEquals(40, verticalReversed.afterPx)
+
+        val horizontalRtl = density.resolveContentPadding(padding, Orientation.Horizontal, LayoutDirection.Rtl, false)
+        assertEquals(20, horizontalRtl.beforePx)
+        assertEquals(60, horizontalRtl.afterPx)
+        assertEquals(40, horizontalRtl.crossStartPx)
+        assertEquals(80, horizontalRtl.crossEndPx)
+
+        val horizontalRtlReversed =
+            density.resolveContentPadding(padding, Orientation.Horizontal, LayoutDirection.Rtl, true)
+        assertEquals(60, horizontalRtlReversed.beforePx)
+        assertEquals(20, horizontalRtlReversed.afterPx)
+    }
+
+    @Test
+    public fun prefetcherTracksDirectionCancelsOnReversalAndClearsOnDispose() {
+        val prefetcher = ParchmentPrefetcher(lookaheadCount = 2)
+        val requested = mutableListOf<Int>()
+        prefetcher.update(
+            scrollDelta = 40L,
+            firstVisible = 0,
+            lastVisible = 5,
+            itemCount = 20,
+        ) { index ->
+            requested += index
+            Constraints.fixed(100, 100)
+        }
+        assertEquals(listOf(6, 7), requested)
+
+        // Scrolling backward immediately reverses lookahead to indices preceding firstVisible.
+        requested.clear()
+        prefetcher.update(
+            scrollDelta = -40L,
+            firstVisible = 4,
+            lastVisible = 9,
+            itemCount = 20,
+        ) { index ->
+            requested += index
+            Constraints.fixed(100, 100)
+        }
+        assertEquals(listOf(2, 3), requested)
+
+        // Disposing clears tracked handles so subsequent scroll schedules fresh requests.
+        prefetcher.cancelAll()
+        requested.clear()
+        prefetcher.update(
+            scrollDelta = -10L,
+            firstVisible = 4,
+            lastVisible = 9,
+            itemCount = 20,
+        ) { index ->
+            requested += index
+            Constraints.fixed(100, 100)
+        }
+        assertEquals(listOf(2, 3), requested)
+    }
+}

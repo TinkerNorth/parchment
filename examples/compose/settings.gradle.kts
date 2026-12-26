@@ -22,6 +22,8 @@ rootProject.name = "parchment-compose-example"
 include(":starter")
 include(":parchment-compose")
 project(":parchment-compose").projectDir = file("../../compose")
+include(":parchment-compose-native")
+project(":parchment-compose-native").projectDir = file("../../compose-native")
 include(":parchment-coroutines")
 project(":parchment-coroutines").projectDir = file("../../coroutines")
 if (providers.gradleProperty("checkPaging").orNull == "true") {

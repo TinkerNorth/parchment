@@ -15,7 +15,7 @@ from android_reports import (
 )
 
 
-PROJECTS = ("coroutines", "checks/paging", "checks/mosaic-trial")
+PROJECTS = ("coroutines", "compose-native", "checks/paging", "checks/mosaic-trial")
 
 
 def robolectric_sdks(file, config):
