@@ -192,9 +192,11 @@ internal class PatternLayoutController(
         padding: ResolvedContentPadding,
     ): PatternViewportSurface {
         val existing = surface
-        val reusable = isSurfaceReusable(existing, surfacePattern, currentConfig, provider.itemCount, breadth)
         val window =
-            if (reusable && existing != null) {
+            if (
+                existing != null &&
+                isSurfaceReusable(existing, surfacePattern, currentConfig, provider.itemCount, breadth)
+            ) {
                 existing
             } else {
                 val built =
@@ -208,6 +210,7 @@ internal class PatternLayoutController(
                 surfacePattern = currentConfig.pattern
                 built
             }
+        val reusable = window === existing
         val maxScroll = (window.length + padding.beforePx + padding.afterPx - viewportMain).coerceAtLeast(0L)
         state.scrollEngine.updateBounds(maxScroll)
         restorePendingOrAnchor(state, provider, window, reusable)

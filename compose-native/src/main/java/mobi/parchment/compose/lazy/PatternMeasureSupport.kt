@@ -73,13 +73,13 @@ internal class PlacementContext(
 }
 
 internal fun isSurfaceReusable(
-    existing: PatternViewportSurface?,
+    existing: PatternViewportSurface,
     surfacePattern: ParchmentPattern?,
     config: PatternLayoutConfig,
     itemCount: Int,
     breadth: Int,
 ): Boolean {
-    if (existing == null || surfacePattern != config.pattern) return false
+    if (surfacePattern != config.pattern) return false
     val geometryMatches = existing.breadth == breadth && existing.spacing == config.spacingPx
     return geometryMatches && existing.itemCount == itemCount && existing.ratio == config.ratio
 }
