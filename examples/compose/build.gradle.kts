@@ -83,6 +83,7 @@ val consumerSources =
             mapOf(
                 "upgrade" to listOf("settings.gradle.kts", "artifacts.gradle.kts", "app/build.gradle.kts", "client/build.gradle.kts"),
                 "compose" to listOf("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
+                "compose-native" to listOf("build.gradle.kts", "src/main/java/probe/lazy/Reader.kt"),
                 "coroutines" to listOf("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
                 "consumers" to listOf("record-inputs.gradle.kts", "settings.gradle.kts"),
             )
@@ -176,6 +177,7 @@ val detekt =
                     include("website/recipes/**/*.kt")
                     include("website/tests/consumer/*/src/test/**/*.kt")
                     include("checks/compose/**/*.kt", "checks/compose/**/*.kts")
+                    include("checks/compose-native/**/*.kt", "checks/compose-native/**/*.kts")
                     include("checks/coroutines/**/*.kt", "checks/coroutines/**/*.kts")
                     include("checks/consumers/**/*.kt", "checks/consumers/**/*.kts")
                 }

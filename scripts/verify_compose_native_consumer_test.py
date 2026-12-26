@@ -1,0 +1,314 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+"""Check that compose-native consumer verification catches drift, leaks, and missing calls."""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from check_maven_archives_test import _class_bytes  # noqa: E402
+from verify_compose_native_consumer import (  # noqa: E402
+    COMPANION,
+    CORE,
+    REQUIRED_READER_CALLS,
+    VERSION,
+    consume,
+    expected_graph,
+    stage,
+    verify_inputs,
+    verify_payload,
+    verify_reader,
+    verify_sibling_zero_foundation,
+    verify_sources,
+)
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROPERTIES = "META-INF/com/android/build/gradle/aar-metadata.properties"
+AAR_SETTINGS = """aarFormatVersion=1.0
+aarMetadataVersion=1.0
+minCompileSdk=37
+minCompileMinorSdk=1
+minCompileSdkExtension=0
+minAndroidGradlePluginVersion=1.0.0
+coreLibraryDesugaringEnabled=false
+"""
+MANIFEST = """<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="mobi.parchment.compose.lazy">
+    <uses-sdk android:minSdkVersion="24" />
+</manifest>"""
+
+
+def make_zip(entries: dict[str, bytes | str]) -> bytes:
+    output = io.BytesIO()
+    with ZipFile(output, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return output.getvalue()
+
+
+def synthetic_classes() -> dict[str, bytes]:
+    inventory = ROOT / "checks/consumers/compose-native-classes.txt"
+    names = [line for line in inventory.read_text(encoding="utf-8").splitlines() if line]
+    entries = {name: _class_bytes(name.removesuffix(".class"), 0x21) for name in names}
+    entries[f"META-INF/{COMPANION}.kotlin_module"] = b"metadata"
+    return entries
+
+
+def synthetic_payload() -> dict[str, bytes | str]:
+    return {
+        "AndroidManifest.xml": MANIFEST,
+        "R.txt": "",
+        PROPERTIES: AAR_SETTINGS,
+        "classes.jar": make_zip(synthetic_classes()),
+    }
+
+
+class ComposeNativeInputsTest(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.staged: dict[str, Path] = {}
+        for module in (CORE, COMPANION):
+            archive = self.root / f"{module}.aar"
+            archive.write_bytes(module.encode())
+            self.staged[module] = archive
+        self.lines: list[str] = []
+        for scope in ("releaseCompileClasspath", "releaseRuntimeClasspath"):
+            for module, archive in self.staged.items():
+                self.lines.append(f"{scope}\tmobi.parchment\t{module}\t{VERSION}\t{archive}")
+            self.lines.append(f"{scope}\tandroidx.compose.ui\tui-android\t1.13.1\tunused")
+            self.lines.append(f"{scope}\tandroidx.compose.runtime\truntime-android\t1.13.1\tunused")
+            self.lines.append(f"{scope}\tandroidx.compose.foundation\tfoundation-android\t1.13.1\tunused")
+            self.lines.append(f"{scope}\tandroidx.compose.foundation\tfoundation-layout-android\t1.13.1\tunused")
+        self.lines.append("releaseRuntimeClasspath\tandroidx.compose.runtime\truntime-saveable-android\t1.13.1\tunused")
+
+    def test_fresh_inputs_require_staged_aars_and_foundation(self) -> None:
+        verify_inputs(self.lines, self.staged)
+        without_foundation = [line for line in self.lines if "foundation-android" not in line]
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            verify_inputs(without_foundation, self.staged)
+
+    def test_forbidden_dependencies_fail_in_both_scopes(self) -> None:
+        forbidden = (
+            ("androidx.recyclerview", "recyclerview", "RecyclerView"),
+            ("androidx.paging", "paging-common-android", "Paging"),
+            ("mobi.parchment", "parchment-adpf", "Parchment"),
+            ("mobi.parchment", "parchment-recyclerview", "Parchment"),
+            ("mobi.parchment", "parchment-compose", "Parchment"),
+        )
+        for scope in ("releaseCompileClasspath", "releaseRuntimeClasspath"):
+            for group, module, label in forbidden:
+                row = f"{scope}\t{group}\t{module}\t{VERSION}\tunused"
+                with self.subTest(scope=scope, module=module), self.assertRaisesRegex(ValueError, label):
+                    verify_inputs(self.lines + [row], self.staged)
+
+    def test_changed_bytes_fail_even_with_matching_coordinates(self) -> None:
+        wrong = self.root / "wrong.aar"
+        wrong.write_bytes(b"different-bytes")
+        mutated = [self.lines[0].replace(str(self.staged[CORE]), str(wrong))] + self.lines[1:]
+        with self.assertRaisesRegex(ValueError, "bytes"):
+            verify_inputs(mutated, self.staged)
+
+    @patch("verify_compose_native_consumer.gradle", side_effect=InterruptedError)
+    def test_consume_supplies_only_requested_metadata_format(self, gradle_mock) -> None:
+        for archive in self.staged.values():
+            for suffix in (".module", ".pom"):
+                archive.with_suffix(suffix).write_bytes((archive.stem + suffix).encode())
+        for mode, suffix in (("metadata", ".module"), ("pom", ".pom")):
+            project = self.root / mode
+            with self.subTest(mode=mode):
+                with self.assertRaises(InterruptedError):
+                    consume(project, self.staged, True, mode)
+                gradle_mock.assert_called_with(project, True, "recordInputs", "assembleRelease")
+                for name, archive in self.staged.items():
+                    directory = project / "consumer-maven/mobi/parchment" / name / VERSION
+                    self.assertEqual(
+                        {p.name: p.read_bytes() for p in directory.iterdir()},
+                        {p.name: p.read_bytes() for p in (archive, archive.with_suffix(suffix))},
+                    )
+
+    @patch("verify_compose_native_consumer.gradle")
+    def test_consume_rejects_missing_metadata_and_invalid_modes(self, gradle_mock) -> None:
+        for mode, other in (("metadata", ".pom"), ("pom", ".module")):
+            for archive in self.staged.values():
+                archive.with_suffix(other).write_bytes(b"other")
+            with self.subTest(mode=mode), self.assertRaises(FileNotFoundError):
+                consume(self.root / mode, self.staged, True, mode)
+            for archive in self.staged.values():
+                archive.with_suffix(other).unlink()
+        for folder, mode in (("unknown", "unknown"), ("pom", "metadata"), ("metadata", "pom")):
+            with self.subTest(folder=folder, mode=mode), self.assertRaisesRegex(ValueError, "mode"):
+                consume(self.root / folder, self.staged, True, mode)
+        with self.assertRaisesRegex(ValueError, "artifacts"):
+            consume(self.root / "metadata", {CORE: self.staged[CORE]}, True, "metadata")
+        gradle_mock.assert_not_called()
+
+
+class ComposeNativePayloadAndGraphTest(unittest.TestCase):
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+
+    def check_payload(self, entries: dict[str, bytes | str]) -> None:
+        library = self.root / f"{COMPANION}-release.aar"
+        library.write_bytes(make_zip(entries))
+        verify_payload(library)
+
+    def test_valid_payload_passes_and_mutations_fail(self) -> None:
+        entries = synthetic_payload()
+        self.check_payload(entries)
+        with self.assertRaisesRegex(ValueError, "resource"):
+            self.check_payload(entries | {"R.txt": "int id extra 0x0\n"})
+        with self.assertRaisesRegex(ValueError, "metadata"):
+            self.check_payload(entries | {PROPERTIES: AAR_SETTINGS.replace("MinorSdk=1", "MinorSdk=0")})
+        with self.assertRaisesRegex(ValueError, "SDK requirements"):
+            self.check_payload(entries | {"AndroidManifest.xml": MANIFEST.replace("24", "21")})
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            self.check_payload(entries | {"AndroidManifest.xml": MANIFEST.replace("lazy", "other")})
+        jar = synthetic_classes()
+        extra_owner = "mobi/parchment/compose/lazy/UnexpectedProbe"
+        jar[extra_owner + ".class"] = _class_bytes(extra_owner, 0x21)
+        with self.assertRaises(ValueError):
+            self.check_payload(entries | {"classes.jar": make_zip(jar)})
+        empty_meta = synthetic_classes() | {f"META-INF/{COMPANION}.kotlin_module": b""}
+        with self.assertRaisesRegex(ValueError, "Empty Kotlin metadata"):
+            self.check_payload(entries | {"classes.jar": make_zip(empty_meta)})
+
+    def test_optional_baseline_profile_proguard_and_lint_jar_are_validated(self) -> None:
+        inventory = ROOT / "checks/consumers/compose-native-classes.txt"
+        sample_class = next(
+            line.removesuffix(".class")
+            for line in inventory.read_text(encoding="utf-8").splitlines()
+            if line.endswith(".class")
+        )
+        lint_registry = "mobi.parchment.lint.ParchmentIssueRegistry"
+        valid_lint = make_zip(
+            {
+                "META-INF/services/com.android.tools.lint.client.api.IssueRegistry": f"{lint_registry}\n",
+                f"{lint_registry.replace('.', '/')}.class": _class_bytes(lint_registry.replace(".", "/"), 0x21),
+            }
+        )
+        entries = synthetic_payload()
+        self.check_payload(
+            entries
+            | {
+                "proguard.txt": "-keep class mobi.parchment.compose.lazy.** { *; }\n",
+                "baseline-prof.txt": f"# Baseline rules\nL{sample_class};\nHSPLmobi/parchment/compose/lazy/**;->*(**)V\n",
+                "startup-prof.txt": f"L{sample_class};\n",
+                "lint.jar": valid_lint,
+            }
+        )
+
+        for bad_profile in (
+            b"",
+            b"not-valid-hrf\n",
+            b"Landroidx/compose/foundation/Lazy;\n",
+            b"Lmobi/parchment/compose/lazy/DeletedClassKt;\n",
+        ):
+            with self.subTest(bad_profile=bad_profile), self.assertRaises(ValueError):
+                self.check_payload(entries | {"baseline-prof.txt": bad_profile})
+
+        with self.assertRaises(ValueError):
+            self.check_payload(entries | {"proguard.txt": b""})
+        with self.assertRaises(ValueError):
+            self.check_payload(entries | {"lint.jar": b"not-a-zip"})
+        with self.assertRaises(ValueError):
+            self.check_payload(entries | {"stray.txt": b"unexpected"})
+
+    def test_sibling_zero_foundation_boundary_detects_leaks(self) -> None:
+        verify_sibling_zero_foundation()
+        consumers = self.root / "checks/consumers"
+        consumers.mkdir(parents=True)
+        (consumers / "compose.tsv").write_text("api\tandroidx.compose.ui:ui-android:1.13.1\tui.aar\n", encoding="utf-8")
+        (consumers / "coroutines.tsv").write_text("api\tmobi.parchment:parchment:0.0.0\tp.aar\n", encoding="utf-8")
+        with patch("verify_compose_native_consumer.ROOT", self.root):
+            verify_sibling_zero_foundation()
+            (consumers / "compose.tsv").write_text(
+                "api\tandroidx.compose.foundation:foundation-android:1.13.1\tfoundation.aar\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "Foundation leak"):
+                verify_sibling_zero_foundation()
+
+    def test_expected_graph_handles_compile_api_runtime_and_metadata_only(self) -> None:
+        meta = expected_graph("metadata")
+        pom = expected_graph("pom")
+        self.assertIn(("releaseCompileClasspath", "androidx.compose", "compose-bom", "2026.12.00"), meta["components"])
+        self.assertNotIn(("releaseCompileClasspath", "androidx.compose", "compose-bom", "2026.12.00"), pom["components"])
+        self.assertIn(("releaseCompileClasspath", "androidx.annotation", "annotation-jvm", "1.9.1"), meta["components"])
+        self.assertNotIn(("releaseRuntimeClasspath", "androidx.annotation", "annotation-jvm", "1.9.1"), meta["components"])
+        self.assertIn(("releaseRuntimeClasspath", "androidx.annotation", "annotation-jvm", "1.10.0"), meta["components"])
+        with self.assertRaisesRegex(ValueError, "mode"):
+            expected_graph("invalid")
+
+    def test_stage_rejects_mismatched_release_aar_bytes(self) -> None:
+        with (
+            patch("verify_compose_native_consumer.ROOT", self.root),
+            patch("verify_compose_native_consumer.gradle"),
+            patch("verify_compose_native_consumer.verify_payload"),
+            patch("verify_compose_native_consumer.verify_sources"),
+            patch("verify_compose_native_consumer.verify_sibling_zero_foundation"),
+        ):
+            repo = self.root / "repo"
+            staged = repo / "mobi/parchment" / COMPANION / VERSION / f"{COMPANION}-{VERSION}.aar"
+            release = self.root / "compose-native/build/outputs/aar" / f"{COMPANION}-release.aar"
+            for path in (staged, release):
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b"same-bytes")
+            stage(repo, True)
+            staged.write_bytes(b"stale-bytes")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                stage(repo, True)
+
+    def test_verify_sources_requires_exact_kotlin_sources(self) -> None:
+        source_dir = self.root / "compose-native/src/main/java/mobi/parchment/compose/lazy"
+        source_dir.mkdir(parents=True)
+        source_file = source_dir / "Sample.kt"
+        source_file.write_bytes(b"package mobi.parchment.compose.lazy\n")
+        archive = self.root / "sources.jar"
+        rel = "mobi/parchment/compose/lazy/Sample.kt"
+        archive.write_bytes(make_zip({"META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\n", rel: source_file.read_bytes()}))
+        with patch("verify_compose_native_consumer.ROOT", self.root):
+            verify_sources(archive)
+            archive.write_bytes(make_zip({"META-INF/MANIFEST.MF": b"Manifest-Version: 1.0\n", rel: b"mutated"}))
+            with self.assertRaisesRegex(ValueError, "differs"):
+                verify_sources(archive)
+
+    def test_verify_reader_matches_mangled_and_unmangled_invocations(self) -> None:
+        lines = []
+        for idx, (owner, fn) in enumerate(sorted(REQUIRED_READER_CALLS)):
+            if fn.startswith("Lazy") or fn == "ParchmentParallaxStage":
+                symbol = f'{owner}."{fn}-aB1_c2D":()V'
+            else:
+                symbol = f"{owner}.{fn}:()V"
+            lines.append(f"  {idx * 4}: invokestatic  #{idx + 1} // Method mobi/parchment/compose/lazy/{symbol}")
+        full_disasm = "\n".join(lines)
+        dummy = self.root / "reader.aar"
+        with patch("verify_compose_native_consumer.disassemble", return_value=full_disasm):
+            verify_reader(dummy, "metadata")
+        for drop_idx in range(len(lines)):
+            truncated = "\n".join(lines[:drop_idx] + lines[drop_idx + 1 :])
+            with (
+                self.subTest(dropped=lines[drop_idx]),
+                patch("verify_compose_native_consumer.disassemble", return_value=truncated),
+                self.assertRaisesRegex(ValueError, "lacks calls"),
+            ):
+                verify_reader(dummy, "metadata")
+
+
+if __name__ == "__main__":
+    unittest.main()

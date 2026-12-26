@@ -24,6 +24,7 @@ on:
       - "compose-native/**"
       - "coroutines/**"
       - "checks/compose/**"
+      - "checks/compose-native/**"
       - "checks/coroutines/**"
       - "checks/consumers/**"
       - "checks/paging/**"
