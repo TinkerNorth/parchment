@@ -234,10 +234,19 @@ test("Next masonry checks link to the matching gallery tests", () => {
         return body;
     }
     assertGalleryCommand(scroll, "mobi.parchment.compose.ScrolledMasonryTest");
-    assertGalleryCommand(
-        check("Scroll masonry with Android accessibility actions"),
-        "mobi.parchment.compose.MasonryAccessibilityTest",
+    const accessibility = check("Scroll masonry with Android accessibility actions");
+    assertGalleryCommand(accessibility, "mobi.parchment.compose.MasonryAccessibilityTest");
+    assert.match(accessibility, /Print 05[\s\S]*Print 04[\s\S]*Print 01[\s\S]*Print 02/);
+    assert.match(
+        accessibility,
+        /one visible Android node per named[\s\S]*caption covering its print’s center/,
     );
+    const accessibilitySource = git(
+        "show",
+        `${nextRef}:examples/compose/src/androidTest/java/mobi/parchment/compose/MasonryAccessibilityTest.kt`,
+    );
+    assert.match(accessibilitySource, /fun List<AccessibilityNodeInfo>\.uniqueCaption\(/);
+    assert.match(accessibilitySource, /fun AccessibilityNodeInfo\.covers\(/);
 
     const resize = check("Resize a masonry window");
     const path = "src/androidTest/java/mobi/parchment/compose/MasonryResizeTest.kt";
