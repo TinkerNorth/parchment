@@ -10,7 +10,9 @@ mobi/parchment/compose/CollectionHostKt.class
 mobi/parchment/compose/ComposeNestedFling.class
 mobi/parchment/compose/ComposeNestedFlingKt.class
 mobi/parchment/compose/ControllerScrollReceipt.class
+mobi/parchment/compose/HostControllerBridge$awaitScroll$2.class
 mobi/parchment/compose/HostControllerBridge.class
+mobi/parchment/compose/HostControllerBridgeKt.class
 mobi/parchment/compose/ParallaxLayers.class
 mobi/parchment/compose/ParallaxLayersKt.class
 mobi/parchment/compose/ParchmentCarouselController.class
@@ -20,12 +22,10 @@ mobi/parchment/compose/ParchmentCarouselKt.class
 mobi/parchment/compose/ParchmentComposeRow$RowHierarchyObserver.class
 mobi/parchment/compose/ParchmentComposeRow.class
 mobi/parchment/compose/ParchmentDensityKt.class
-mobi/parchment/compose/ParchmentGridController$smoothScrollToItemId$2.class
 mobi/parchment/compose/ParchmentGridController.class
 mobi/parchment/compose/ParchmentGridKt$gridHost$1.class
 mobi/parchment/compose/ParchmentGridKt$gridHost$2.class
 mobi/parchment/compose/ParchmentGridKt.class
-mobi/parchment/compose/ParchmentHostController$smoothScrollToPosition$2.class
 mobi/parchment/compose/ParchmentHostController.class
 mobi/parchment/compose/ParchmentItemCallbacks$Companion.class
 mobi/parchment/compose/ParchmentItemCallbacks.class
@@ -34,7 +34,6 @@ mobi/parchment/compose/ParchmentJustifiedGridController.class
 mobi/parchment/compose/ParchmentJustifiedGridKt$justifiedHost$1.class
 mobi/parchment/compose/ParchmentJustifiedGridKt$justifiedHost$2.class
 mobi/parchment/compose/ParchmentJustifiedGridKt.class
-mobi/parchment/compose/ParchmentListController$smoothScrollToItemId$2.class
 mobi/parchment/compose/ParchmentListController.class
 mobi/parchment/compose/ParchmentListKt$listHost$1.class
 mobi/parchment/compose/ParchmentListKt.class
@@ -51,12 +50,14 @@ mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$4$1.class
 mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$9$1.class
 mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$lambda$11$0$$inlined$onDispose$1.class
 mobi/parchment/compose/ParchmentParallaxKt.class
-mobi/parchment/compose/ParchmentPatternGridController$smoothScrollToItemId$2.class
 mobi/parchment/compose/ParchmentPatternGridController.class
 mobi/parchment/compose/ParchmentPatternGridKt$patternHost$1.class
 mobi/parchment/compose/ParchmentPatternGridKt$patternHost$2.class
 mobi/parchment/compose/ParchmentPatternGridKt$patternHost$3.class
 mobi/parchment/compose/ParchmentPatternGridKt.class
+mobi/parchment/compose/ParchmentPrefetchConfig$Companion.class
+mobi/parchment/compose/ParchmentPrefetchConfig.class
+mobi/parchment/compose/ParchmentPrefetchConfigKt.class
 mobi/parchment/compose/ParchmentPreviewKt.class
 mobi/parchment/compose/ParchmentShelfController.class
 mobi/parchment/compose/ParchmentShelfKt$shelfHost$1.class

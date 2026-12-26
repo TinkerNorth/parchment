@@ -31,6 +31,7 @@ import mobi.parchment.compose.ParchmentParallax
 import mobi.parchment.compose.ParchmentParallaxController
 import mobi.parchment.compose.ParchmentPatternGrid
 import mobi.parchment.compose.ParchmentPatternGridController
+import mobi.parchment.compose.ParchmentPrefetchConfig
 import mobi.parchment.compose.ParchmentShelf
 import mobi.parchment.compose.ParchmentShelfController
 import mobi.parchment.compose.carouselStyle
@@ -238,6 +239,9 @@ suspend fun probeControllers(state: ShelfStateStore): List<ScrollCompletion.Outc
     host.setItemChecked(0, false)
     host.restoreCheckedItemIds(longArrayOf())
     host.clearChoices()
+    host.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 1)
+    host.prefetchConfig = ParchmentPrefetchConfig.Disabled
+    host.prefetchConfig = null
     list.setFollowTailThreshold(0)
     list.clearFollowTailThreshold()
     list.setSnapAlignment(null)

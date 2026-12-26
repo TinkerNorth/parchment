@@ -4,9 +4,6 @@
 package mobi.parchment.compose
 
 import androidx.compose.runtime.Stable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ScrollState
@@ -57,6 +54,17 @@ public open class ParchmentHostController(
 
     public val isCheckedItemRestoreRequired: Boolean
         get() = bridge.isCheckedItemRestoreRequired
+
+    /**
+     * Opt-in prefetch and working-range configuration for the attached host. Defaults to `null`
+     * (disabled). Resetting to `null` or [ParchmentPrefetchConfig.Disabled] cancels active
+     * speculative preparations immediately.
+     */
+    public var prefetchConfig: ParchmentPrefetchConfig?
+        get() = bridge.prefetchConfig
+        set(value) {
+            bridge.updatePrefetchConfig(value)
+        }
 
     public fun scrollToPosition(position: Int) {
         attachedView?.scrollToPosition(position)
@@ -110,10 +118,7 @@ public open class ParchmentHostController(
      * stops only this wait.
      */
     public suspend fun smoothScrollToPosition(position: Int): Outcome? =
-        withContext(Dispatchers.Main.immediate) {
-            ensureActive()
-            val view = attachedView ?: return@withContext null
-            val receipt = ControllerScrollReceipt()
-            if (view.smoothScrollToPosition(position, receipt)) receipt.result.await() else null
+        bridge.awaitScroll { receipt ->
+            attachedView?.smoothScrollToPosition(position, receipt) == true
         }
 }

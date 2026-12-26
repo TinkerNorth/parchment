@@ -10,9 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
@@ -69,12 +66,8 @@ public class ParchmentPatternGridController(
         itemId: Long,
         alignment: SnapAlignment? = null,
     ): Outcome? =
-        withContext(Dispatchers.Main.immediate) {
-            ensureActive()
-            val grid = attachedPatternGrid ?: return@withContext null
-            val receipt = ControllerScrollReceipt()
-            val accepted = grid.smoothScrollToItemId(itemId, alignment, receipt)
-            if (accepted) receipt.result.await() else null
+        bridge.awaitScroll { receipt ->
+            attachedPatternGrid?.smoothScrollToItemId(itemId, alignment, receipt) == true
         }
 }
 
