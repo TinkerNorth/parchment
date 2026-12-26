@@ -8,18 +8,33 @@ import java.util.BitSet
 
 internal class PatternGroupSpec(
     val vertical: Boolean,
-    tiles: List<GridPatternItemDefinition>,
+    groupTiles: List<List<GridPatternItemDefinition>>,
 ) {
-    private val group: GridPatternGroupDefinition
+    private val groups: List<GridPatternGroupDefinition>
 
     val capacity: Int
-        get() = group.numberOfItems
+        get() {
+            var total = 0
+            for (group in groups) {
+                total += group.numberOfItems
+            }
+            return total
+        }
+
+    val groupCount: Int
+        get() = groups.size
 
     init {
-        require(tiles.isNotEmpty()) { "A pattern requires at least one tile definition." }
-        val source = GridPatternGroupDefinition(vertical, tiles.toList())
-        group = GridPatternGroupDefinition(source, vertical)
-        require(group.numberOfItems > 0) { "A pattern must place at least one tile." }
+        require(groupTiles.isNotEmpty()) { "A pattern requires at least one tile group." }
+        val built = ArrayList<GridPatternGroupDefinition>(groupTiles.size)
+        for (tiles in groupTiles) {
+            require(tiles.isNotEmpty()) { "Each pattern group requires at least one tile definition." }
+            val source = GridPatternGroupDefinition(vertical, tiles.toList())
+            val normalized = GridPatternGroupDefinition(source, vertical)
+            require(normalized.numberOfItems > 0) { "A pattern group must place at least one tile." }
+            built.add(normalized)
+        }
+        groups = built
     }
 
     fun measureSurface(
@@ -29,7 +44,7 @@ internal class PatternGroupSpec(
         ratio: Float,
     ): PatternViewportSurface {
         require(itemCount >= 0) { "Item count must be nonnegative." }
-        val template = PatternChapterIndex.Template(vertical, listOf(group))
+        val template = PatternChapterIndex.Template(vertical, groups)
         val chapters = PatternChapterIndex(template, intArrayOf(), itemCount)
         return PatternViewportSurface(chapters, vertical, breadth, spacing, ratio)
     }

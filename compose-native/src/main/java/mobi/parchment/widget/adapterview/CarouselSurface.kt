@@ -30,6 +30,9 @@ internal class CarouselSurface(
     val largeCount: Int
         get() = geometry.largeCount()
 
+    val step: Int
+        get() = geometry.step()
+
     val maxScroll: Long
         get() = geometry.maxScroll()
 

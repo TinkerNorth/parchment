@@ -19,14 +19,28 @@ import mobi.parchment.widget.adapterview.gridpatternview.PatternVisibleTile
 private const val DEFAULT_PREVIEW_WIDTH_DP = 360
 private const val DEFAULT_PREVIEW_HEIGHT_DP = 640
 
+internal class PatternLayoutFlags(
+    val reverseLayout: Boolean,
+    val clipToPadding: Boolean,
+    val circular: Boolean = false,
+)
+
 internal class PatternLayoutConfig(
     val pattern: ParchmentPattern,
     val spacingPx: Int,
     val ratio: Float,
     val contentPadding: PaddingValues,
-    val reverseLayout: Boolean,
-    val clipToPadding: Boolean,
-)
+    val flags: PatternLayoutFlags,
+) {
+    val reverseLayout: Boolean
+        get() = flags.reverseLayout
+
+    val clipToPadding: Boolean
+        get() = flags.clipToPadding
+
+    val circular: Boolean
+        get() = flags.circular
+}
 
 internal class MeasuredTilePlacement(
     val key: Long,
@@ -214,6 +228,45 @@ internal fun isBeyondViewport(
     val trailing = if (vertical) bounds.bottom else bounds.right
     val logicalForward = if (reverseLayout) !forward else forward
     return if (logicalForward) leading >= viewportExtent else trailing <= 0f
+}
+
+internal fun queryCircularPatternTiles(
+    window: PatternViewportSurface,
+    period: Long,
+    queryOffset: Long,
+    queryExtent: Int,
+): List<PatternVisibleTile> {
+    val valid = queryExtent > 0 && window.itemCount > 0 && period > 0L
+    if (!valid) return emptyList()
+    val wrapped = wrapCircularPosition(queryOffset, period)
+    val primary = window.visible(wrapped, queryExtent)
+    val overflow = (wrapped + queryExtent.toLong() - period).toInt()
+    val seamTiles = if (overflow > 0) window.visible(0L, overflow) else emptyList()
+    return if (seamTiles.isEmpty()) {
+        primary
+    } else {
+        val seen = HashSet<Int>(primary.size + seamTiles.size)
+        val merged = ArrayList<PatternVisibleTile>(primary.size + seamTiles.size)
+        for (tile in primary) {
+            seen.add(tile.position)
+            merged.add(tile)
+        }
+        val seamShift = (period - wrapped).toInt()
+        for (tile in seamTiles) {
+            if (seen.add(tile.position)) {
+                val shifted =
+                    PatternVisibleTile(
+                        position = tile.position,
+                        width = tile.width,
+                        height = tile.height,
+                        mainEdge = tile.mainEdge + seamShift,
+                        crossEdge = tile.crossEdge,
+                    )
+                merged.add(shifted)
+            }
+        }
+        merged
+    }
 }
 
 internal fun appendFocusTiles(

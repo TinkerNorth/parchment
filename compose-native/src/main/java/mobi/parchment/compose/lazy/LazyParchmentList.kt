@@ -16,14 +16,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
@@ -37,36 +32,53 @@ import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 private const val HASH_MULTIPLIER = 31
 
 /**
- * Progress-aware state exposed to sticky section headers in [LazyParchmentList].
+ * Progress-aware state exposed to top-level and 2-level nested sticky section headers in
+ * [LazyParchmentList].
  *
- * [pinProgress] is `0f` while unpinned in normal flow and approaches `1f` while pinned at the
- * leading edge.
+ * [pinProgress] is `0f` while unpinned in normal flow and approaches `1f` while pinned.
+ * [pushProgress] increases from `0f` to `1f` as an incoming section header pushes this header out.
  */
 @Immutable
 public class StickyHeaderState(
     public val key: Long,
     public val index: Int,
     public val pinProgress: Float,
+    public val parentHeaderIndex: Int = -1,
+    public val childHeaderIndex: Int = -1,
+    public val pushProgress: Float = 0f,
 ) {
+    public val level: Int
+        get() = if (parentHeaderIndex >= 0 && parentHeaderIndex != index) 1 else 0
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is StickyHeaderState) return false
-        return key == other.key && index == other.index && pinProgress == other.pinProgress
+        val idsMatch =
+            key == other.key &&
+                index == other.index &&
+                parentHeaderIndex == other.parentHeaderIndex &&
+                childHeaderIndex == other.childHeaderIndex
+        return idsMatch && pinProgress == other.pinProgress && pushProgress == other.pushProgress
     }
 
     override fun hashCode(): Int {
         var result = key.hashCode()
         result = HASH_MULTIPLIER * result + index
         result = HASH_MULTIPLIER * result + pinProgress.hashCode()
+        result = HASH_MULTIPLIER * result + parentHeaderIndex
+        result = HASH_MULTIPLIER * result + childHeaderIndex
+        result = HASH_MULTIPLIER * result + pushProgress.hashCode()
         return result
     }
 
-    override fun toString(): String = "StickyHeaderState(key=$key, index=$index, pinProgress=$pinProgress)"
+    override fun toString(): String =
+        "StickyHeaderState(key=$key, index=$index, level=$level, pinProgress=$pinProgress, pushProgress=$pushProgress)"
 }
 
 /**
- * Receiver scope for [LazyParchmentList] and [LazyParchmentShelf], adding progress-aware sticky
- * headers on top of [ParchmentPatternScope].
+ * Receiver scope for [LazyParchmentList] and [LazyParchmentShelf], adding 2-level progress-aware
+ * sticky headers, section footers, and non-interactive section decorations on top of
+ * [ParchmentPatternScope].
  */
 @ParchmentScopeMarker
 @Stable
@@ -76,11 +88,26 @@ public interface ParchmentListScope : ParchmentPatternScope {
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
     )
+
+    public fun nestedStickyHeader(
+        key: Long? = null,
+        contentType: Any? = null,
+        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
+    )
+
+    public fun sectionFooter(
+        key: Long? = null,
+        contentType: Any? = null,
+        content: @Composable ParchmentItemScope.() -> Unit,
+    )
+
+    public fun sectionDecoration(decoration: ParchmentSectionDecoration)
 }
 
 /**
  * Native Compose vertical list backed by Parchment's [ItemExtentProvider] / `ExtentSumTree`,
- * 64-bit scroll engine, progress-aware sticky headers, tail-follow, and item animations.
+ * 64-bit scroll engine, 2-level progress-aware sticky headers, section footers and silent
+ * decorations, tail-follow, opt-in circular wrapping, and item animations.
  */
 @Composable
 public fun LazyParchmentList(
@@ -91,6 +118,7 @@ public fun LazyParchmentList(
     spacing: Dp = 0.dp,
     extentProvider: ItemExtentProvider? = null,
     followTailThreshold: Dp = 0.dp,
+    circular: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
@@ -106,9 +134,10 @@ public fun LazyParchmentList(
         spacing = spacing,
         extentProvider = extentProvider,
         followTailThreshold = followTailThreshold,
+        circular = circular,
         flingBehavior = flingBehavior,
         userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
+        overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
         content = content,
     )
@@ -116,7 +145,7 @@ public fun LazyParchmentList(
 
 /**
  * Native Compose horizontal shelf supporting LTR/RTL layout direction, [ItemExtentProvider]
- * jump/heal extents, 64-bit scrolling, and item animations.
+ * jump/heal extents, 64-bit scrolling, opt-in circular wrapping, and item animations.
  */
 @Composable
 public fun LazyParchmentShelf(
@@ -126,6 +155,7 @@ public fun LazyParchmentShelf(
     reverseLayout: Boolean = false,
     spacing: Dp = 0.dp,
     extentProvider: ItemExtentProvider? = null,
+    circular: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
@@ -141,9 +171,10 @@ public fun LazyParchmentShelf(
         spacing = spacing,
         extentProvider = extentProvider,
         followTailThreshold = 0.dp,
+        circular = circular,
         flingBehavior = flingBehavior,
         userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
+        overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
         content = content,
     )
@@ -159,6 +190,7 @@ private fun ParchmentListLayout(
     spacing: Dp,
     extentProvider: ItemExtentProvider?,
     followTailThreshold: Dp,
+    circular: Boolean,
     flingBehavior: FlingBehavior,
     userScrollEnabled: Boolean,
     overscrollEffect: OverscrollEffect?,
@@ -186,7 +218,8 @@ private fun ParchmentListLayout(
         remember(state, providerState, stickyTracker) {
             ListLayoutController(state, providerState, stickyTracker, coroutineScope, graphicsContext)
         }
-    val config = ListLayoutConfig(orientation, spacingPx, extentProvider, followTailPx, contentPadding, reverseLayout)
+    val flags = ListLayoutFlags(reverseLayout, circular)
+    val config = ListLayoutConfig(orientation, spacingPx, extentProvider, followTailPx, contentPadding, flags)
     controller.sync(config, clipToPadding, isInspection, animationsDisabled)
 
     DisposableEffect(state, controller) {
@@ -213,29 +246,20 @@ private fun ParchmentListLayout(
             .parchmentSemantics(controller)
             .drawWithContent {
                 check(controller.animator.frameRevision >= 0)
+                val decorations = controller.currentProvider.sectionDecorations
+                drawSectionDecorations(state.layoutInfo, decorations, backgroundPass = true)
                 drawContent()
                 controller.animator.drawDisappearing(this)
+                drawSectionDecorations(state.layoutInfo, decorations, backgroundPass = false)
             }
     LazyLayout({ controller.currentProvider }, surfaceModifier, controller.prefetcher.prefetchState, controller)
 }
 
-internal class StickyPinTracker {
-    var pinnedIndex: Int by mutableIntStateOf(-1)
-    var pinnedKey: Long by mutableLongStateOf(0L)
-    var pinProgress: Float by mutableFloatStateOf(0f)
-
-    fun stateFor(
-        index: Int,
-        key: Long,
-    ): StickyHeaderState {
-        val progress = if (pinnedIndex == index && pinnedKey == key) pinProgress else 0f
-        return StickyHeaderState(key = key, index = index, pinProgress = progress)
-    }
-}
-
 internal class ListItemProvider(
     private val delegate: PatternItemProvider,
-    val stickyIndices: IntArray,
+    val stickyEntries: List<StickyHeaderEntry>,
+    val footerIndices: IntArray,
+    val sectionDecorations: List<SectionDecorationRange>,
 ) : LazyLayoutItemProvider by delegate,
     ParchmentSnapshot by delegate {
     override val itemCount: Int
@@ -247,7 +271,9 @@ internal class ListItemProvider(
             content: ParchmentListScope.() -> Unit,
         ): ListItemProvider {
             val inner = PatternContentCollector()
-            val stickyPositions = ArrayList<Int>()
+            val stickyList = ArrayList<StickyHeaderEntry>()
+            val footerList = ArrayList<Int>()
+            val decorationStarts = ArrayList<Pair<Int, ParchmentSectionDecoration>>()
             val scope =
                 object : ParchmentListScope, ParchmentPatternScope by inner {
                     override fun stickyHeader(
@@ -257,16 +283,63 @@ internal class ListItemProvider(
                     ) {
                         val position = inner.build().itemCount
                         val resolvedKey = key ?: position.toLong()
-                        stickyPositions.add(position)
+                        stickyList.add(StickyHeaderEntry(position, level = 0))
                         inner.item(key = resolvedKey, contentType = contentType) {
-                            content(tracker.stateFor(position, resolvedKey))
+                            content(tracker.stateFor(position, resolvedKey, level = 0))
                         }
+                    }
+
+                    override fun nestedStickyHeader(
+                        key: Long?,
+                        contentType: Any?,
+                        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
+                    ) {
+                        val position = inner.build().itemCount
+                        val resolvedKey = key ?: position.toLong()
+                        stickyList.add(StickyHeaderEntry(position, level = 1))
+                        inner.item(key = resolvedKey, contentType = contentType) {
+                            content(tracker.stateFor(position, resolvedKey, level = 1))
+                        }
+                    }
+
+                    override fun sectionFooter(
+                        key: Long?,
+                        contentType: Any?,
+                        content: @Composable ParchmentItemScope.() -> Unit,
+                    ) {
+                        val position = inner.build().itemCount
+                        val resolvedKey = key ?: position.toLong()
+                        footerList.add(position)
+                        inner.item(key = resolvedKey, contentType = contentType, content = content)
+                    }
+
+                    override fun sectionDecoration(decoration: ParchmentSectionDecoration) {
+                        val startPos = inner.build().itemCount
+                        decorationStarts.add(startPos to decoration)
                     }
                 }
             scope.content()
             val built = inner.build()
-            val array = IntArray(stickyPositions.size) { stickyPositions[it] }
-            return ListItemProvider(built, array)
+            val footers = IntArray(footerList.size) { footerList[it] }
+            val decorations = buildDecorationRanges(decorationStarts, built.itemCount)
+            return ListItemProvider(built, stickyList, footers, decorations)
+        }
+
+        private fun buildDecorationRanges(
+            starts: List<Pair<Int, ParchmentSectionDecoration>>,
+            totalItems: Int,
+        ): List<SectionDecorationRange> {
+            if (starts.isEmpty() || totalItems <= 0) return emptyList()
+            val result = ArrayList<SectionDecorationRange>(starts.size)
+            for (slot in starts.indices) {
+                val (start, decoration) = starts[slot]
+                val nextStart = if (slot + 1 < starts.size) starts[slot + 1].first else totalItems
+                val end = (nextStart - 1).coerceAtMost(totalItems - 1)
+                if (start <= end) {
+                    result.add(SectionDecorationRange(start, end, decoration))
+                }
+            }
+            return result
         }
     }
 }

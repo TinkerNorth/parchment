@@ -5,25 +5,64 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.PatternGroupSpec
 
 private const val HASH_MULTIPLIER = 31
 
 /**
- * Immutable pattern specification describing one repeating tile group for [LazyParchmentPattern]
- * or [LazyHorizontalParchmentPattern].
+ * Immutable tile group within a repeating [ParchmentPattern].
  */
 @Immutable
-public class ParchmentPattern(
+public class ParchmentPatternGroup(
     items: List<GridPatternItemDefinition>,
-    public val orientation: Orientation = Orientation.Vertical,
 ) {
     private val copiedItems: List<GridPatternItemDefinition> = items.toList()
-    internal val groupSpec: PatternGroupSpec = PatternGroupSpec(orientation == Orientation.Vertical, copiedItems)
+
+    init {
+        require(copiedItems.isNotEmpty()) { "A pattern group requires at least one tile definition." }
+    }
 
     public val items: List<GridPatternItemDefinition>
         get() = copiedItems
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentPatternGroup) return false
+        return samePatternTiles(copiedItems, other.copiedItems)
+    }
+
+    override fun hashCode(): Int = hashPatternTiles(copiedItems)
+
+    override fun toString(): String = "ParchmentPatternGroup(size=${copiedItems.size})"
+}
+
+/**
+ * Immutable pattern specification describing one or more repeating tile groups for
+ * [LazyParchmentPattern] or [LazyHorizontalParchmentPattern].
+ */
+@Immutable
+public class ParchmentPattern private constructor(
+    public val orientation: Orientation,
+    private val copiedGroups: List<ParchmentPatternGroup>,
+) {
+    public constructor(
+        items: List<GridPatternItemDefinition>,
+        orientation: Orientation = Orientation.Vertical,
+    ) : this(orientation, listOf(ParchmentPatternGroup(items)))
+
+    internal val groupSpec: PatternGroupSpec =
+        PatternGroupSpec(
+            vertical = orientation == Orientation.Vertical,
+            groupTiles = copiedGroups.map { it.items },
+        )
+
+    public val groups: List<ParchmentPatternGroup>
+        get() = copiedGroups
+
+    public val items: List<GridPatternItemDefinition>
+        get() = copiedGroups.first().items
 
     public val capacity: Int
         get() = groupSpec.capacity
@@ -31,34 +70,20 @@ public class ParchmentPattern(
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ParchmentPattern) return false
-        return orientation == other.orientation && sameTiles(copiedItems, other.copiedItems)
+        return orientation == other.orientation && copiedGroups == other.copiedGroups
     }
 
     override fun hashCode(): Int {
         var result = orientation.hashCode()
-        for (item in copiedItems) {
-            result = HASH_MULTIPLIER * result + item.top
-            result = HASH_MULTIPLIER * result + item.left
-            result = HASH_MULTIPLIER * result + item.height
-            result = HASH_MULTIPLIER * result + item.width
+        for (group in copiedGroups) {
+            result = HASH_MULTIPLIER * result + group.hashCode()
         }
         return result
     }
 
-    private fun sameTiles(
-        first: List<GridPatternItemDefinition>,
-        second: List<GridPatternItemDefinition>,
-    ): Boolean =
-        first.size == second.size &&
-            first.indices.all { index ->
-                val a = first[index]
-                val b = second[index]
-                val sameOrigin = a.top == b.top && a.left == b.left
-                val sameSize = a.height == b.height && a.width == b.width
-                sameOrigin && sameSize
-            }
-
-    override fun toString(): String = "ParchmentPattern(orientation=$orientation, capacity=$capacity)"
+    override fun toString(): String =
+        "ParchmentPattern(orientation=$orientation, groups=${copiedGroups.size}, " +
+            "capacity=$capacity)"
 
     public companion object {
         public fun vertical(items: List<GridPatternItemDefinition>): ParchmentPattern =
@@ -66,5 +91,69 @@ public class ParchmentPattern(
 
         public fun horizontal(items: List<GridPatternItemDefinition>): ParchmentPattern =
             ParchmentPattern(items = items, orientation = Orientation.Horizontal)
+
+        public fun groups(
+            groups: List<ParchmentPatternGroup>,
+            orientation: Orientation = Orientation.Vertical,
+        ): ParchmentPattern {
+            require(groups.isNotEmpty()) { "A pattern requires at least one group." }
+            return ParchmentPattern(orientation, groups.toList())
+        }
     }
+}
+
+/**
+ * DSL builder for constructing immutable multi-group [ParchmentPattern] specifications.
+ */
+@Stable
+public class ParchmentPatternBuilder(
+    private val orientation: Orientation = Orientation.Vertical,
+) {
+    private val builtGroups: MutableList<ParchmentPatternGroup> = ArrayList()
+
+    public fun group(items: List<GridPatternItemDefinition>) {
+        builtGroups.add(ParchmentPatternGroup(items))
+    }
+
+    public fun group(vararg items: GridPatternItemDefinition) {
+        builtGroups.add(ParchmentPatternGroup(items.toList()))
+    }
+
+    public fun build(): ParchmentPattern = ParchmentPattern.groups(builtGroups, orientation)
+}
+
+/**
+ * Builds an immutable multi-group [ParchmentPattern] using [ParchmentPatternBuilder].
+ */
+public fun parchmentPattern(
+    orientation: Orientation = Orientation.Vertical,
+    block: ParchmentPatternBuilder.() -> Unit,
+): ParchmentPattern {
+    val builder = ParchmentPatternBuilder(orientation)
+    builder.block()
+    return builder.build()
+}
+
+private fun samePatternTiles(
+    first: List<GridPatternItemDefinition>,
+    second: List<GridPatternItemDefinition>,
+): Boolean =
+    first.size == second.size &&
+        first.indices.all { index ->
+            val a = first[index]
+            val b = second[index]
+            val sameOrigin = a.top == b.top && a.left == b.left
+            val sameSize = a.height == b.height && a.width == b.width
+            sameOrigin && sameSize
+        }
+
+private fun hashPatternTiles(tiles: List<GridPatternItemDefinition>): Int {
+    var result = 1
+    for (item in tiles) {
+        result = HASH_MULTIPLIER * result + item.top
+        result = HASH_MULTIPLIER * result + item.left
+        result = HASH_MULTIPLIER * result + item.height
+        result = HASH_MULTIPLIER * result + item.width
+    }
+    return result
 }

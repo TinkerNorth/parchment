@@ -214,6 +214,13 @@ private class ParallaxStageResolver(
         viewportExtent = viewportPx
     }
 
+    override fun indexForKey(key: Any): Int =
+        if (key is Long) {
+            foreground?.entries?.indexOfFirst { it.id == key } ?: -1
+        } else {
+            -1
+        }
+
     override fun scrollOffsetForItem(
         index: Int,
         edgeFromPadding: Int,

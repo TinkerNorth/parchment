@@ -7,6 +7,7 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayout
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -42,14 +44,18 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import mobi.parchment.widget.adapterview.CarouselSurface
 import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
+import kotlin.math.abs
 
 private const val DEFAULT_PREFERRED_CARD_WIDTH_DP = 180
 private const val MAX_PREVIEW_DP = 48
+private const val DEFAULT_DENSITY_DPI = 160f
+private const val FOCAL_SETTLE_EPSILON_PX = 0.5
 
 /**
  * Native Compose masked carousel backed by Parchment's `CarouselGeometry`, clipping each card to
- * its exposed window while measuring full-width centered artwork and expanding offscreen cards for
- * D-pad / Tab focus traversal.
+ * its exposed window while measuring full-width centered artwork, expanding offscreen cards for
+ * D-pad / Tab focus traversal, and optionally snapping flings onto reachable focal offsets.
  */
 @Composable
 public fun LazyParchmentCarousel(
@@ -59,6 +65,7 @@ public fun LazyParchmentCarousel(
     state: ParchmentState = rememberParchmentState(),
     spacing: Dp = 0.dp,
     cornerRadius: Dp = 0.dp,
+    focalSnap: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
@@ -80,6 +87,15 @@ public fun LazyParchmentCarousel(
         }
     val controller = remember(state, providerState) { CarouselLayoutController(state, providerState) }
     controller.sync(CarouselLayoutConfig(preset, preferredPx, previewPx, spacingPx, isInspection))
+    val densityDpi = density.density * DEFAULT_DENSITY_DPI
+    val effectiveFling =
+        if (focalSnap) {
+            remember(state, controller, densityDpi) {
+                CarouselFocalSnapFlingBehavior(state, controller, densityDpi)
+            }
+        } else {
+            flingBehavior
+        }
 
     DisposableEffect(state, controller) {
         state.attach(controller, controller)
@@ -90,7 +106,7 @@ public fun LazyParchmentCarousel(
     }
 
     val scrollOptions =
-        ScrollSurfaceOptions(Orientation.Horizontal, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
+        ScrollSurfaceOptions(Orientation.Horizontal, false, effectiveFling, userScrollEnabled, overscrollEffect, false)
     val scrollModifier =
         modifier.parchmentScrollSurface(
             state,
@@ -167,6 +183,9 @@ private class CarouselLayoutController(
     val currentProvider: MaskedCarouselItemProvider
         get() = providerState.value
 
+    override val scrollHostState: ParchmentState
+        get() = state
+
     override val orientation: Orientation
         get() = Orientation.Horizontal
 
@@ -217,6 +236,14 @@ private class CarouselLayoutController(
         if (target == null) return false
         state.scrollEngine.jumpTo(target)
         return true
+    }
+
+    fun nearestFocalDelta(
+        projectedDelta: Double,
+        velocity: Float,
+    ): Double {
+        val current = surface ?: return 0.0
+        return nearestCarouselFocalDelta(current, state.scrollOffsetPixels, projectedDelta, velocity)
     }
 
     override fun <T> searchBeyondBounds(
@@ -320,5 +347,50 @@ private class CarouselLayoutController(
             for (window in windows) window.placeable.place(window.start, 0)
             focusPlaceable?.place(viewportSize.width, 0)
         }
+    }
+}
+
+internal fun nearestCarouselFocalDelta(
+    surface: CarouselSurface,
+    currentScrollOffset: Long,
+    projectedDelta: Double,
+    velocity: Float,
+): Double {
+    val step = surface.step.toLong()
+    val maxScroll = surface.maxScroll
+    if (step <= 0L || maxScroll <= 0L || surface.itemCount <= 0) return 0.0
+    val maxFocalIndex = (maxScroll / step).toInt()
+    val projectedScroll = (currentScrollOffset.toDouble() + projectedDelta).coerceIn(0.0, maxScroll.toDouble())
+    val lowerIndex = (projectedScroll.toLong() / step).toInt().coerceIn(0, maxFocalIndex)
+    val upperIndex = minOf(maxFocalIndex, lowerIndex + 1)
+    val lowerScroll = surface.focalScroll(lowerIndex)
+    val upperScroll = surface.focalScroll(upperIndex)
+    val distLower = abs(projectedScroll - lowerScroll.toDouble())
+    val distUpper = abs(upperScroll.toDouble() - projectedScroll)
+    val targetScroll =
+        when {
+            distLower < distUpper -> lowerScroll
+            distUpper < distLower -> upperScroll
+            velocity > 0f -> upperScroll
+            else -> lowerScroll
+        }
+    return (targetScroll - currentScrollOffset).toDouble()
+}
+
+@Stable
+private class CarouselFocalSnapFlingBehavior(
+    private val state: ParchmentState,
+    private val controller: CarouselLayoutController,
+    private val densityDpi: Float,
+) : FlingBehavior {
+    override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+        if (state.layoutInfo.visibleItemsInfo.isEmpty()) return 0f
+        val physics = ScrollPhysicsSurface()
+        val projectedDelta = projectCoastDistance(physics, initialVelocity, densityDpi)
+        val delta = controller.nearestFocalDelta(projectedDelta, initialVelocity)
+        if (abs(delta) >= FOCAL_SETTLE_EPSILON_PX) {
+            settleToTarget(physics, delta, initialVelocity, densityDpi)
+        }
+        return 0f
     }
 }

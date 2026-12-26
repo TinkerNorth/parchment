@@ -228,13 +228,12 @@ public class ParchmentCoreStateTest {
 
     @Test
     public fun prefetcherTracksDirectionCancelsOnReversalAndClearsOnDispose() {
-        val prefetcher = ParchmentPrefetcher(lookaheadCount = 2)
+        val prefetcher = ParchmentPrefetcher()
+        val config = ParchmentPrefetchConfig(lookaheadCount = 2)
         val requested = mutableListOf<Int>()
         prefetcher.update(
-            scrollDelta = 40L,
-            firstVisible = 0,
-            lastVisible = 5,
-            itemCount = 20,
+            window = PrefetchWindow(scrollDelta = 40L, firstVisible = 0, lastVisible = 5, itemCount = 20),
+            config = config,
         ) { index ->
             requested += index
             Constraints.fixed(100, 100)
@@ -244,10 +243,8 @@ public class ParchmentCoreStateTest {
         // Scrolling backward immediately reverses lookahead to indices preceding firstVisible.
         requested.clear()
         prefetcher.update(
-            scrollDelta = -40L,
-            firstVisible = 4,
-            lastVisible = 9,
-            itemCount = 20,
+            window = PrefetchWindow(scrollDelta = -40L, firstVisible = 4, lastVisible = 9, itemCount = 20),
+            config = config,
         ) { index ->
             requested += index
             Constraints.fixed(100, 100)
@@ -258,10 +255,8 @@ public class ParchmentCoreStateTest {
         prefetcher.cancelAll()
         requested.clear()
         prefetcher.update(
-            scrollDelta = -10L,
-            firstVisible = 4,
-            lastVisible = 9,
-            itemCount = 20,
+            window = PrefetchWindow(scrollDelta = -10L, firstVisible = 4, lastVisible = 9, itemCount = 20),
+            config = config,
         ) { index ->
             requested += index
             Constraints.fixed(100, 100)
