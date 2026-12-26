@@ -7884,6 +7884,13 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return false;
     }
 
+    final void clearPressedView() {
+        if (mPressedView != null) {
+            mPressedView.setPressed(false);
+            mPressedView = null;
+        }
+    }
+
     /**
      * Handles a click on the bound row at the given adapter position and item ID. The default
      * implementation briefly presses the row before the host delivers its item-click listener.

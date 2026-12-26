@@ -9,7 +9,6 @@ import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
-import android.widget.ListAdapter;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -226,13 +225,7 @@ final class CheckedItems {
     }
 
     private boolean enabled(final int position) {
-        final Adapter adapter = mHost.getAdapter();
-        return mHost.isEnabled()
-                && adapter != null
-                && position >= 0
-                && position < adapter.getCount()
-                && (!(adapter instanceof ListAdapter)
-                        || ((ListAdapter) adapter).isEnabled(position));
+        return mHost.isItemEnabled(null, position);
     }
 
     void set(final int position, final boolean checked) {

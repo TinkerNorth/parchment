@@ -32,6 +32,7 @@ import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.animation.LayoutAnimationController;
 import android.widget.Adapter;
+import android.widget.ListAdapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -1516,8 +1517,54 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         public void release() {}
     }
 
+    final boolean isPositionEnabled(final int position) {
+        if (mPassive || !isEnabled() || mAdapter == null) {
+            return false;
+        }
+        if (position < 0 || position >= mAdapter.getCount()) {
+            return false;
+        }
+        if (mAdapter instanceof ListAdapter && !((ListAdapter) mAdapter).isEnabled(position)) {
+            return false;
+        }
+        return true;
+    }
+
+    final boolean isRowViewEnabled(final View view) {
+        if (view == null || !view.isEnabled()) {
+            return false;
+        }
+        final View content = adapterContent(view);
+        return content == null || content.isEnabled();
+    }
+
+    final boolean isItemEnabled(final View view) {
+        if (!isRowViewEnabled(view)) {
+            return false;
+        }
+        final int position = getPositionForView(view);
+        return isPositionEnabled(position);
+    }
+
+    final boolean isItemEnabled(final View view, final int position) {
+        if (!isPositionEnabled(position)) {
+            return false;
+        }
+        if (view != null) {
+            return isRowViewEnabled(view);
+        }
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        final View boundRow =
+                layoutManager != null ? layoutManager.getViewForPosition(position) : null;
+        return boundRow == null || isRowViewEnabled(boundRow);
+    }
+
     @Override
     public boolean performItemClick(final View row, final int position, final long id) {
+        if (!isItemEnabled(row, position)) {
+            return false;
+        }
         return super.performItemClick(adapterContent(row), position, id);
     }
 
@@ -3067,9 +3114,50 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!enabled) {
             if (mEdges != null) mEdges.finish();
             cancelItemInteractions();
+            cancelActiveTouchOnDisable();
             discardFlingLayers(false);
         }
         super.setEnabled(enabled);
+    }
+
+    private void cancelActiveTouchOnDisable() {
+        final AdapterViewInitializer<Cell> initializer = mAdapterViewInitializer;
+        if (initializer == null) {
+            return;
+        }
+        final LayoutManager<Cell> layoutManager = initializer.getLayoutManager();
+        if (layoutManager != null) {
+            layoutManager.clearPressedView();
+        }
+        final ChildTouchGestureListener listener = initializer.getChildTouchListener();
+        listener.clearInitialTouchView();
+        final boolean activeTouch =
+                mPointerDown
+                        || listener.isAFingerDown()
+                        || mHasCoalescedDragPending
+                        || mMultiPointerThisGesture
+                        || hasNestedScrollingParent();
+        if (!activeTouch) {
+            return;
+        }
+        mTouchPredictionController.reset();
+        mHasCoalescedDragPending = false;
+        mStagedDragPredictionOffset = 0f;
+        sceneLayout().setDragAdmissionMargins(0, 0);
+        clearDragPredictionAndInvalidateIfNeeded();
+        listener.clearPendingScrollDisplacement();
+        if (mDispatchingTouch) {
+            mDiscardTouchUntilDown = true;
+            return;
+        }
+        final long now = SystemClock.uptimeMillis();
+        final MotionEvent cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0, 0, 0);
+        try {
+            dispatchCollectionTouch(cancel);
+        } finally {
+            cancel.recycle();
+        }
+        mDiscardTouchUntilDown = true;
     }
 
     final void cancelForGridReflow() {
@@ -4575,7 +4663,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean dispatchTouchEvent(final MotionEvent event) {
-        if (mPassive) return false;
+        if (mPassive || !isEnabled()) return false;
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             mGenericScroll.reset();
             if (mTabReveal != null) mTabReveal.cancel();
@@ -4890,18 +4978,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mDispatchingTouch = false;
         }
         if (action == MotionEvent.ACTION_DOWN) {
-            mNestedDrag.start();
-            if (mNestedDrag.hasNestedParent()) {
-                mTouchPredictionController.reset();
-            } else if (mTouchPredictionEnabled
-                    && !isNestedScrollingEnabled()
-                    && !mMultiPointerThisGesture
-                    && !mDisallowInterceptThisGesture) {
-                requestUnbufferedDispatchIfEligible(event);
+            if (isEnabled()) {
+                mNestedDrag.start();
+                if (mNestedDrag.hasNestedParent()) {
+                    mTouchPredictionController.reset();
+                } else if (mTouchPredictionEnabled
+                        && !isNestedScrollingEnabled()
+                        && !mMultiPointerThisGesture
+                        && !mDisallowInterceptThisGesture) {
+                    requestUnbufferedDispatchIfEligible(event);
+                }
+                mAdapterViewInitializer
+                        .getChildTouchListener()
+                        .setIsChildConsumingTouch(handled && !mHandledOwnTouch);
+            } else {
+                mPointerDown = false;
+                mDisallowInterceptThisGesture = false;
+                mMultiPointerThisGesture = false;
+                mUnbufferedRequestedThisGesture = false;
+                mHasLastTouchCrossAxis = false;
+                mNestedDrag.resetGestureState();
+                stopNestedScroll();
             }
-            mAdapterViewInitializer
-                    .getChildTouchListener()
-                    .setIsChildConsumingTouch(handled && !mHandledOwnTouch);
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             mPointerDown = false;
             mDisallowInterceptThisGesture = false;
@@ -4946,6 +5044,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
+        if (mPassive || !isEnabled()) return false;
         final int action = event.getActionMasked();
         final boolean wasMovingBeforeTouchEnd =
                 !mDispatchingTouch
@@ -5036,6 +5135,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean onInterceptTouchEvent(final MotionEvent event) {
+        if (mPassive || !isEnabled()) return false;
         final boolean consumed = observeGesture(event);
         if (consumed)
             mAdapterViewInitializer.getChildTouchListener().setIsChildConsumingTouch(false);
@@ -5044,16 +5144,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void onClick(final View view) {
-        if (mPassive) return;
+        final int clickModifiers = mClickModifiers;
+        mClickModifiers = 0;
+        if (mPassive || !isEnabled()) return;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
-        if (layoutManager == null || mAdapter == null) return;
+        if (layoutManager == null || mAdapter == null || !isRowViewEnabled(view)) return;
 
         final int position = getPositionForView(view);
-        if (position == INVALID_POSITION) return;
+        if (!isPositionEnabled(position)) return;
         final long id = mAdapter.getItemId(position);
         layoutManager.onItemClick(view, position, id);
-        if (mCheckedItems != null) mCheckedItems.click(position, mClickModifiers);
-        mClickModifiers = 0;
+        if (mCheckedItems != null) mCheckedItems.click(position, clickModifiers);
         performItemClick(view, position, id);
     }
 
@@ -5531,16 +5632,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean onLongClick(final View view) {
-        if (mPassive) return false;
-        if (mItemGestures != null && mItemGestures.pickUp(view)) return true;
-        final OnItemLongClickListener onItemLongClickListener = getOnItemLongClickListener();
-        if (onItemLongClickListener == null || view == null) return false;
+        if (mPassive || !isEnabled() || !isRowViewEnabled(view)) return false;
 
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         if (layoutManager == null || mAdapter == null) return false;
 
         final int position = getPositionForView(view);
-        if (position == android.widget.AdapterView.INVALID_POSITION) return false;
+        if (!isPositionEnabled(position)) return false;
+        if (mItemGestures != null && mItemGestures.pickUp(view)) return true;
+
+        final OnItemLongClickListener onItemLongClickListener = getOnItemLongClickListener();
+        if (onItemLongClickListener == null) return false;
 
         final long id = mAdapter.getItemId(position);
 
