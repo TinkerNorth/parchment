@@ -567,3 +567,21 @@ class RecordingTest(unittest.TestCase):
                 self.assertIn("unverified", result.stdout)
             else:
                 self.assertEqual("", result.stdout)
+
+    def test_recording_exposes_validated_runs_only_when_full_process_and_clock_checks_pass(self):
+        unvalidated = self.capture.check()
+        self.assertIsNone(unvalidated.validated_runs)
+        self.assertFalse(reader.is_verified_recording(unvalidated))
+
+        validated = reader.check_recording(
+            "test", 1, "60", SERIAL, self.folder, self.capture.sampler, self.capture.frozen,
+            processes=ProcessArchive(DEVICE, self.folder),
+        )
+        self.assertTrue(reader.is_verified_recording(validated))
+        self.assertEqual(48, len(validated.validated_runs))
+        self.assertEqual("test", validated.session)
+        self.assertEqual(1, validated.squares)
+        self.assertEqual("60", validated.hz)
+        self.assertEqual(DEVICE, validated.device.serial)
+        self.assertEqual(16, sum(run.phase == "primer" for run in validated.validated_runs))
+        self.assertEqual(32, sum(run.phase == "measure" for run in validated.validated_runs))

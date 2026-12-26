@@ -497,6 +497,21 @@ and saved extract with the raw stream, then passes the original marker
 intervals to the Activity, process, clock and telemetry checks. Review
 unrelated events retained between launches for possible interference.
 
+When the combined check with `--processes` completes, `check_recording`
+attaches immutable `validated_runs` to the returned `Recording`. Pass
+that verified `Recording` directly to `extract_paired_blocks` in
+`scripts/mosaic_pairs.py` to confirm every scheduled primer was checked,
+exclude primers from measured blocks, and pair `("items", "groups")`,
+`("AndroidView", "View")` and `("items", "View")` per block. Each paired
+block keeps all five validated callback markers, both the full
+navigation span (`navigation_end_ns - navigation_start_ns`) and the
+shared restore span (`restore_ns - navigation_start_ns`), `None`-safe
+ART and PSS readings, and frame deadline miss counts with their
+in-window denominators. `summarize_paired_effects` computes median, IQR
+and a `pass`, `regression` or `inconclusive` classification only against
+an explicit caller-supplied non-negative margin and defines no hardware
+decision margin.
+
 For a recording diagnostic alone, omit `--processes "$DEVICE_ID" "$DIR"`
 and keep the final directory argument. This can succeed with missing
 frames. Reject the session if any full check fails. Neither mode proves

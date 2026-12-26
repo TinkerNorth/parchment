@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Match scheduled mosaic launches to adb replies, Activity events and tagged telemetry offline."""
 
+from __future__ import annotations
+
 import argparse
 from contextlib import ExitStack
 from dataclasses import dataclass
@@ -11,8 +13,11 @@ import re
 
 from check_mosaic_launches import fields, payload, threadtime_patterns
 from check_mosaic_processes import ProcessArchive
+from check_mosaic_telemetry import TelemetryRun
+from check_mosaic_trial import STOPS
 from mosaic_clock import check_window, verify_install
 from mosaic_schedule import RATES, check_planned_runs
+from mosaic_snapshot import Device
 from mosaic_start import ACTIVITY, COMPONENT, PACKAGE, read_start
 
 
@@ -66,6 +71,40 @@ class ActivityPayload:
     killed_pid: int | None
     first: Event
     destroy: Event
+
+
+@dataclass(frozen=True)
+class ValidatedRun:
+    span_index: int
+    session: str
+    device: Device
+    run_id: str
+    hz: int
+    process: str
+    phase: str
+    round: int
+    block: int
+    period: int
+    renderer: str
+    telemetry: TelemetryRun
+    deadline_misses: int
+    frames_in_window: int
+    intended_before_start: int
+
+    @property
+    def navigation_ns(self) -> int:
+        return self.telemetry.navigation_end_ns - self.telemetry.navigation_start_ns
+
+    @property
+    def restore_span_ns(self) -> int:
+        return self.telemetry.restore_ns - self.telemetry.navigation_start_ns
+
+
+def frame_window_stats(body: tuple[str, ...], run: TelemetryRun) -> tuple[int, int, int]:
+    frames = [frame for frame in map(fields, body[len(STOPS):-1]) if frame["inWindow"]]
+    misses = sum(frame["durationNs"] > frame["deadlineNs"] for frame in frames)
+    intended_before_start = sum(frame["intendedVsyncNs"] < run.navigation_start_ns for frame in frames)
+    return misses, len(frames), intended_before_start
 
 
 def records(lines, *, utc=False, line_numbers=None):
@@ -223,12 +262,17 @@ def activity_payload(rows, forced, actual, server, token, task, *, utc=False):
 
 
 def check_activities(session, squares, hz, serial, plan, expectations, starts, events, *,
-                     processes=None, clocks=None, line_numbers=None, return_device=False):
+                     processes=None, clocks=None, line_numbers=None,
+                     return_device=False, return_runs=False):
+    if return_runs and (processes is None or clocks is None):
+        raise ValueError("return_runs requires both processes and clocks")
     replies = iter(starts)
     utc = clocks is not None
     stream = records(events, utc=utc, line_numbers=line_numbers)
     nonces, tokens = set(), set()
-    server = previous = window = None
+    server = previous = window = current = None
+    validated = []
+    span_index = 0
     if clocks is not None:
         if processes is None:
             raise ValueError("--clocks requires --processes")
@@ -237,7 +281,7 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         argv = verify_install(serial, session, sampler, commands)
 
     def read_activity(slot, actual):
-        nonlocal server, previous, window
+        nonlocal server, previous, window, current, span_index
         if not FIRST_APPLICATION_UID <= actual.uid <= LAST_APPLICATION_UID:
             raise ValueError("expected a user-zero application UID")
         reply = next(replies, None)
@@ -264,11 +308,34 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         if clocks is not None:
             window = check_window(window, commands, argv, begin, activity, end, previous, slot["forceStop"])
             window.check_wait(wait_ms)
+        device = previous.before.device if previous is not None else None
+        current = (span_index, dict(slot), actual, activity.body, device)
+        span_index += 1
         return activity.body
 
     def check_run(run):
         if window is not None:
             window.check(run)
+        if return_runs:
+            index, slot, actual, body, device = current
+            misses, frames_in_window, intended_before_start = frame_window_stats(body, run)
+            validated.append(ValidatedRun(
+                span_index=index,
+                session=session,
+                device=device,
+                run_id=actual.run_id,
+                hz=slot["hz"],
+                process=slot["process"],
+                phase=slot["phase"],
+                round=slot["round"],
+                block=slot["block"],
+                period=slot["period"],
+                renderer=run.renderer,
+                telemetry=run,
+                deadline_misses=misses,
+                frames_in_window=frames_in_window,
+                intended_before_start=intended_before_start,
+            ))
 
     check_planned_runs(session, squares, hz, plan, expectations, read_activity, check_run=check_run)
     if clocks is not None and next(commands, None) is not None:
@@ -277,6 +344,10 @@ def check_activities(session, squares, hz, serial, plan, expectations, starts, e
         raise ValueError("unexpected evidence after the last launch")
     if processes is not None:
         processes.check_count(len(nonces))
+        if return_device and return_runs:
+            return previous.before.device, tuple(validated)
+        if return_runs:
+            return tuple(validated)
         if return_device:
             return previous.before.device
 

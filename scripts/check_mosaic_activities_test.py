@@ -237,3 +237,10 @@ class MosaicActivitiesTest(unittest.TestCase):
         end = self.find("wm_finish_activity:") - 1
         warm = next(i for i in range(end, len(self.events)) if "MosaicTrial:" in self.events[i])
         self.reject(self.events[:warm] + self.events[start:end] + self.events[warm + end - start:])
+
+    def test_return_runs_requires_both_processes_and_clocks(self):
+        with self.assertRaisesRegex(ValueError, "return_runs"):
+            check_activities(
+                "test", 1, "60", SERIAL, iter(self.plan), iter(self.expected),
+                iter(self.starts), iter(self.events), return_runs=True,
+            )

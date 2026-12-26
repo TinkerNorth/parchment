@@ -2,8 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Check a saved mosaic reader session and optionally verify its scheduled Android launches."""
 
+from __future__ import annotations
+
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 import hashlib
 from io import BytesIO
 from itertools import accumulate
@@ -12,12 +14,14 @@ from pathlib import Path
 import re
 
 from check_mosaic_activities import (
-    CALLBACK_TAGS, PROCESS_EVENTS, check_activities, creation, host_marker, other_callback, other_process, records,
+    CALLBACK_TAGS, PROCESS_EVENTS, ValidatedRun, check_activities, creation, host_marker,
+    other_callback, other_process, records,
 )
 from check_mosaic_launches import fields
 from check_mosaic_processes import ProcessArchive
 from mosaic_clock import sample, verify_install
 from mosaic_schedule import RATES, match_launch, schedule
+from mosaic_snapshot import Device
 from mosaic_start import check_start
 
 
@@ -29,6 +33,7 @@ TAGS = (
 )
 INFO_TAGS = {item[:-2] for item in TAGS if item.endswith(":I")}
 BANNER = "--------- beginning of "
+_VERIFICATION_TOKEN = object()
 
 
 @dataclass(frozen=True)
@@ -37,10 +42,37 @@ class Recording:
     spans: tuple[tuple[int, int], ...]
     activity_lines: tuple[str, ...]
     gap_count: int
+    validated_runs: tuple[ValidatedRun, ...] | None = None
+    session: str | None = None
+    squares: int | None = None
+    hz: str | None = None
+    device: Device | None = None
+    _verification: tuple[object, str] | None = field(default=None, repr=False, compare=False)
 
     def activity_numbers(self):
         for start, stop in self.spans:
             yield from range(start + 1, stop + 1)
+
+
+def _seal(recording: Recording) -> tuple[object, str, int, str, Device, tuple[tuple[int, int], ...], str]:
+    return (
+        _VERIFICATION_TOKEN,
+        recording.session,
+        recording.squares,
+        recording.hz,
+        recording.device,
+        recording.spans,
+        digest(recording.extract),
+    )
+
+
+def is_verified_recording(recording: Recording) -> bool:
+    if not isinstance(recording, Recording):
+        return False
+    if (recording.validated_runs is None or recording.session is None
+            or recording.squares is None or recording.hz is None or recording.device is None):
+        return False
+    return recording._verification == _seal(recording)
 
 
 def digest(data):
@@ -307,10 +339,10 @@ def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256
             raise ValueError("expected an original process directory")
         plan = (canonical(slot).decode() + "\n" for slot in slots)
         try:
-            device = check_activities(
+            device, validated_runs = check_activities(
                 session, squares, hz, serial, plan, expected, starts, result.activity_lines,
                 processes=processes, clocks=(sampler, clocks), line_numbers=result.activity_numbers(),
-                return_device=preflight_receipts is not None,
+                return_device=True, return_runs=True,
             )
         except (OSError, ValueError) as error:
             raise ValueError(f"Activity check: {error}") from error
@@ -318,6 +350,16 @@ def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256
         if processes is None:
             raise ValueError("--preflight-receipts requires --processes")
         check_preflight_receipts(folder / "preflight", serial, device, binding, opened, *preflight_receipts)
+    if processes is not None:
+        result = replace(
+            result,
+            validated_runs=validated_runs,
+            session=session,
+            squares=squares,
+            hz=hz,
+            device=device,
+        )
+        result = replace(result, _verification=_seal(result))
     return result
 
 
