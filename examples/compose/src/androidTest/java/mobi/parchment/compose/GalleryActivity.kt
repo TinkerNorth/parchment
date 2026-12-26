@@ -50,6 +50,22 @@ import mobi.parchment.widget.adapterview.gridpatternview.centerFittedPattern
 
 private const val GALLERY_LINK = "parchment://gallery/"
 private const val SCENE = "scene"
+private const val REDUCED_MOTION = "reduced_motion"
+private const val STATE_REDUCED_MOTION = "gallery_reduced_motion"
+
+private val SCENES =
+    mapOf(
+        "pattern-views" to (GalleryLayout.PATTERN to R.id.gallery_views),
+        "pattern-compose" to (GalleryLayout.PATTERN to R.id.gallery_compose),
+        "masonry-views" to (GalleryLayout.MASONRY to R.id.gallery_views),
+        "masonry-compose" to (GalleryLayout.MASONRY to R.id.gallery_compose),
+        "justified-views" to (GalleryLayout.JUSTIFIED to R.id.gallery_views),
+        "justified-compose" to (GalleryLayout.JUSTIFIED to R.id.gallery_compose),
+        "carousel-views" to (GalleryLayout.CAROUSEL to R.id.gallery_views),
+        "carousel-compose" to (GalleryLayout.CAROUSEL to R.id.gallery_compose),
+        "parallax-views" to (GalleryLayout.PARALLAX to R.id.gallery_views),
+        "parallax-compose" to (GalleryLayout.PARALLAX to R.id.gallery_compose),
+    )
 
 private fun Intent.galleryScene(): String? {
     val link = dataString ?: return getStringExtra(SCENE)
@@ -76,6 +92,10 @@ class GalleryActivity :
     private val selected = mutableStateOf(GalleryLayout.PATTERN)
     private val compose = mutableStateOf(false)
     private val sample = mutableStateOf(false)
+    private val reducedMotion = mutableStateOf(false)
+
+    internal val isReducedMotionEnabled: Boolean
+        get() = reducedMotion.value
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -83,22 +103,26 @@ class GalleryActivity :
         findViewById<Spinner>(R.id.gallery_picker).onItemSelectedListener = this
         findViewById<RadioGroup>(R.id.gallery_renderer).setOnCheckedChangeListener(this)
         findViewById<CheckBox>(R.id.gallery_sample).setOnCheckedChangeListener(this)
+        reducedMotion.value =
+            savedInstanceState?.getBoolean(STATE_REDUCED_MOTION)
+                ?: intent.getBooleanExtra(REDUCED_MOTION, false)
         if (savedInstanceState == null) openScene()
         findViewById<ComposeView>(R.id.gallery_content).setContent {
-            Gallery(selected.value, compose.value, sample.value)
+            Gallery(selected.value, compose.value, sample.value, reducedMotion.value)
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(STATE_REDUCED_MOTION, reducedMotion.value)
+    }
+
     private fun openScene() {
-        val renderer =
-            when (intent.galleryScene()) {
-                "masonry-views" -> R.id.gallery_views
-                "masonry-compose" -> R.id.gallery_compose
-                else -> return
-            }
-        selected.value = GalleryLayout.MASONRY
-        findViewById<Spinner>(R.id.gallery_picker).setSelection(selected.value.ordinal)
+        val (layout, renderer) = SCENES[intent.galleryScene()] ?: return
+        selected.value = layout
+        findViewById<Spinner>(R.id.gallery_picker).setSelection(layout.ordinal)
         findViewById<RadioGroup>(R.id.gallery_renderer).check(renderer)
+        updateHint()
     }
 
     override fun onCheckedChanged(
@@ -144,10 +168,11 @@ private fun Gallery(
     layout: GalleryLayout,
     compose: Boolean,
     sample: Boolean,
+    reducedMotion: Boolean,
 ) {
     val count = if (sample) 5 else 48
     val strip = Modifier.fillMaxWidth().height(240.dp)
-    key(layout, compose, count) {
+    key(layout, compose, count, reducedMotion) {
         val cards = remember { GalleryCards(layout, itemCount = count) }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when (layout) {
@@ -158,7 +183,7 @@ private fun Gallery(
                 GalleryLayout.MASONRY -> MasonryPrints(cards, compose)
                 GalleryLayout.JUSTIFIED -> JustifiedPrints(cards, compose)
                 GalleryLayout.CAROUSEL -> CarouselPrints(cards, compose, strip)
-                GalleryLayout.PARALLAX -> LayeredPrints(cards, compose)
+                GalleryLayout.PARALLAX -> LayeredPrints(cards, compose, reducedMotion)
             }
         }
     }
@@ -172,14 +197,17 @@ private val tiles =
     )
 
 @Composable
-private fun PatternPrints(
+internal fun PatternPrints(
     cards: GalleryCards,
     compose: Boolean,
+    onReady: ((VerticalMosaic) -> Unit)? = null,
 ) {
     if (compose) {
         val pattern = remember { LazyMosaic(MosaicPattern(true, tiles), 0, 1f) }
         val frame = remember(cards) { Modifier.centerFittedPattern(pattern, cards.itemCount) }
-        remember(cards) { VerticalMosaic(pattern, cards) }.Content(frame)
+        val mosaic = remember(cards) { VerticalMosaic(pattern, cards) }
+        mosaic.Content(frame)
+        if (onReady != null) SideEffect { onReady(mosaic) }
     } else {
         val layout = remember { SectionLayout.mosaic(GridPatternGroupDefinition(true, tiles)) }
         ParchmentPatternGrid(0L, cards, layout, rememberShelfStateStore(), Modifier.fillMaxSize())
@@ -222,10 +250,11 @@ internal fun JustifiedPrints(
 }
 
 @Composable
-private fun CarouselPrints(
+internal fun CarouselPrints(
     cards: GalleryCards,
     compose: Boolean,
     modifier: Modifier,
+    onReady: ((NativeCarousel) -> Unit)? = null,
 ) {
     val style = with(LocalDensity.current) { CarouselStyle(Preset.MULTI_BROWSE, 180.dp.roundToPx(), 12.dp.toPx()) }
     if (compose) {
@@ -236,15 +265,18 @@ private fun CarouselPrints(
                 }
             }
         carousel.Content(modifier)
+        if (onReady != null) SideEffect { onReady(carousel) }
     } else {
         ParchmentCarousel(0L, cards, style, rememberShelfStateStore(), modifier)
     }
 }
 
 @Composable
-private fun LayeredPrints(
+internal fun LayeredPrints(
     cards: GalleryCards,
     compose: Boolean,
+    reducedMotion: Boolean = false,
+    onReady: ((PairedStage) -> Unit)? = null,
 ) {
     val backdrop =
         remember(cards) {
@@ -262,12 +294,17 @@ private fun LayeredPrints(
         val motion = rememberCoroutineScope().coroutineContext[MotionDurationScale]
         stage.Content(
             modifier = frame,
-            reducedMotion = motion?.scaleFactor == 0f,
+            reducedMotion = reducedMotion || motion?.scaleFactor == 0f,
             artwork = { backdrop.Item(it.toInt(), it) },
             text = { cards.Item(it.toInt(), it) },
         )
+        if (onReady != null) SideEffect { onReady(stage) }
     } else {
-        ParchmentParallax(0L, ParallaxLayers(backdrop, cards), rememberShelfStateStore(), frame)
+        val layers =
+            remember(backdrop, cards, reducedMotion) {
+                ParallaxLayers(backdrop, cards, motionEnabled = !reducedMotion)
+            }
+        ParchmentParallax(0L, layers, rememberShelfStateStore(), frame)
     }
 }
 
