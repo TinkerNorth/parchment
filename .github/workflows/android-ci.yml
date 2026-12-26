@@ -49,7 +49,7 @@ jobs:
           if [[ "$SCOPE" == docs-only ]]; then
             echo 'Verified docs/website-only pull request. Skipping heavy Android build, release rehearsal, and emulator shards; Documentation site, Version consistency, Security, and CodeQL workflows still run.' >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'Full Android validation including host build, strict Javadoc/archive checks, release rehearsal (PRs), and both API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Full Android validation including host build, strict Javadoc/archive checks, release rehearsal (PRs), and all six API 35 emulator shards.' >> "$GITHUB_STEP_SUMMARY"
           fi
 
   build:
@@ -173,12 +173,16 @@ jobs:
     outputs:
       shard_0: ${{ steps.report_ids.outputs.shard_0 }}
       shard_1: ${{ steps.report_ids.outputs.shard_1 }}
+      shard_2: ${{ steps.report_ids.outputs.shard_2 }}
+      shard_3: ${{ steps.report_ids.outputs.shard_3 }}
+      shard_4: ${{ steps.report_ids.outputs.shard_4 }}
+      shard_5: ${{ steps.report_ids.outputs.shard_5 }}
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1]
+        shard: [0, 1, 2, 3, 4, 5]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -201,26 +205,33 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build library test APKs
-        run: scripts/gradle-with-maven-retry.sh :library:assembleDebug :library:assembleDebugAndroidTest
-
-      - name: Check Compose and build the test and starter APKs
+      - name: Build Compose and starter test APKs
         if: matrix.shard == 0
-        run: scripts/gradle-with-maven-retry.sh --info --stacktrace -p examples/compose lintDebug assembleDebugAndroidTest :starter:assembleDebug
+        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose :assembleDebugAndroidTest :starter:assembleDebug :starter:assembleDebugAndroidTest
 
-      - name: Build ADPF test APKs
+      - name: Build library and ADPF test APKs
         if: matrix.shard == 1
-        run: scripts/gradle-with-maven-retry.sh :adpf:assembleDebug :adpf:assembleDebugAndroidTest
+        run: scripts/gradle-with-maven-retry.sh --console=plain :library:assembleDebug :library:assembleDebugAndroidTest :adpf:assembleDebug :adpf:assembleDebugAndroidTest
+
+      - name: Build library test APKs
+        if: matrix.shard == 2 || matrix.shard == 3 || matrix.shard == 4
+        run: scripts/gradle-with-maven-retry.sh --console=plain :library:assembleDebug :library:assembleDebugAndroidTest
+
+      - name: Build Compose test APKs
+        if: matrix.shard == 5
+        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose :assembleDebugAndroidTest
 
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        env:
+          ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: "5"
         with:
           api-level: 35
           target: default
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          emulator-options: -no-snapshot-save -no-window -noaudio -no-boot-anim -gpu swiftshader_indirect
+          emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -no-metrics -gpu swiftshader_indirect
           script: |
             adb shell input keyevent KEYCODE_WAKEUP
             adb shell wm dismiss-keyguard
@@ -242,13 +253,26 @@ jobs:
               cp "${files[@]}" "$destination/"
             fi
           }
-          gather_xml library library
-          if [[ "$SHARD" == 0 ]]; then
-            gather_xml examples/compose compose
-            gather_xml examples/compose/starter starter
-          else
-            gather_xml adpf adpf
-          fi
+          case "$SHARD" in
+            0)
+              gather_xml examples/compose compose
+              gather_xml examples/compose/starter starter
+              ;;
+            1)
+              gather_xml library library
+              gather_xml adpf adpf
+              ;;
+            2|3|4)
+              gather_xml library library
+              ;;
+            5)
+              gather_xml examples/compose compose
+              ;;
+            *)
+              echo "Unexpected shard: $SHARD" >&2
+              exit 2
+              ;;
+          esac
 
       - name: Upload shard reports
         id: reports
@@ -277,10 +301,10 @@ jobs:
           retention-days: 7
 
       - name: Upload Compose consumer test results
-        if: ${{ always() && !cancelled() && matrix.shard == 0 }}
+        if: ${{ always() && !cancelled() && (matrix.shard == 0 || matrix.shard == 5) }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: compose-consumer-test-results
+          name: compose-consumer-test-results-${{ matrix.shard }}
           path: examples/compose/build/reports/androidTests/
           retention-days: 7
 
@@ -320,6 +344,10 @@ jobs:
           DEVICES: ${{ needs.devices.result }}
           SHARD_0: ${{ needs.devices.outputs.shard_0 }}
           SHARD_1: ${{ needs.devices.outputs.shard_1 }}
+          SHARD_2: ${{ needs.devices.outputs.shard_2 }}
+          SHARD_3: ${{ needs.devices.outputs.shard_3 }}
+          SHARD_4: ${{ needs.devices.outputs.shard_4 }}
+          SHARD_5: ${{ needs.devices.outputs.shard_5 }}
         run: python3 -I scripts/ci_scope.py check
 
       - name: Download shard 0 JUnit XML
@@ -335,6 +363,34 @@ jobs:
         with:
           artifact-ids: ${{ needs.devices.outputs.shard_1 }}
           path: ${{ runner.temp }}/reports/device-xml-1
+
+      - name: Download shard 2 JUnit XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.devices.outputs.shard_2 }}
+          path: ${{ runner.temp }}/reports/device-xml-2
+
+      - name: Download shard 3 JUnit XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.devices.outputs.shard_3 }}
+          path: ${{ runner.temp }}/reports/device-xml-3
+
+      - name: Download shard 4 JUnit XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.devices.outputs.shard_4 }}
+          path: ${{ runner.temp }}/reports/device-xml-4
+
+      - name: Download shard 5 JUnit XML
+        if: needs.changes.outputs.scope != 'docs-only'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.devices.outputs.shard_5 }}
+          path: ${{ runner.temp }}/reports/device-xml-5
 
       - name: Require every API 35 test exactly once
         if: needs.changes.outputs.scope != 'docs-only'

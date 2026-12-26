@@ -386,10 +386,11 @@ class GalleryScenariosAndResizeTest {
     ): ComposeView {
         val screen = suspendCoroutine<GalleryActivity> { onActivity(it::resume) }
         val host = screen.findViewById<ComposeView>(R.id.gallery_content)
+        val expected = Triple(layout, renderer == R.id.gallery_compose, sample)
         withTimeout(8_000) {
             do {
                 awaitFrame()
-            } while (!host.isLaidOut || host.isLayoutRequested)
+            } while (screen.renderedScenario != expected || !host.isLaidOut || host.isLayoutRequested)
         }
         assertEquals(layout.ordinal, screen.findViewById<Spinner>(R.id.gallery_picker).selectedItemPosition)
         assertEquals(renderer, screen.findViewById<RadioGroup>(R.id.gallery_renderer).checkedRadioButtonId)

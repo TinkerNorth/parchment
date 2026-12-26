@@ -1155,3 +1155,365 @@ class DeviceTest(unittest.TestCase):
                 with self.assertRaises(SystemExit) as ctx:
                     device.main(argv)
             self.assertEqual(ctx.exception.code, 2)
+
+
+class ShardedUpgradeTest(unittest.TestCase):
+    @staticmethod
+    def _create_staged_dir(root, version="0.0.0-upgrade"):
+        staged_dir = root / "staged-out"
+        repo = staged_dir / "repo"
+        hashes = {}
+        for artifact in check.ARTIFACTS:
+            aar = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.aar"
+            aar.parent.mkdir(parents=True, exist_ok=True)
+            aar.write_bytes(f"staged-{artifact}-{version}".encode("utf-8"))
+            hashes[artifact] = check.digest(aar)
+        (staged_dir / "staged.json").write_text(
+            json.dumps({"version": version, "hashes": hashes}, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        return staged_dir, version, hashes, repo
+
+    @staticmethod
+    def _populate_part_dir(parts_root, group, version, candidate_hashes):
+        part_dir = parts_root / group
+        part_dir.mkdir(parents=True, exist_ok=True)
+        phases = {}
+        for phase in check.EXPECTED_GROUP_PHASES[group]:
+            if phase.startswith("control-"):
+                ver = phase.removeprefix("control-")
+                versions_map = dict(check.BASELINE_BY_VERSION[ver][2])
+            else:
+                versions_map = dict(candidate_hashes)
+            phase_entry = {
+                "versions": versions_map,
+                "clients": {"core": f"client-{group}-core", "bridge": f"client-{group}-bridge"},
+            }
+            for surface in check.SURFACES:
+                for variant in check.TYPES:
+                    key = surface + variant
+                    apk = part_dir / f"{phase}-{key}.apk"
+                    apk.write_bytes(f"apk-{phase}-{key}".encode("utf-8"))
+                    phase_entry[key] = {
+                        "bytes": apk.stat().st_size,
+                        "device_apis": [],
+                        "sha256": check.digest(apk),
+                    }
+            phases[phase] = phase_entry
+        payload = {
+            "group": group,
+            "candidate": {"version": version, "hashes": dict(candidate_hashes)},
+            "phases": phases,
+        }
+        (part_dir / "part.json").write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        return part_dir, payload
+
+    def test_gradle_uses_four_workers_without_daemon_or_configuration_cache(self):
+        with patch("check._run_gradle_once", return_value=(0, "ok")) as run_once:
+            check.gradle(Path("."), True, ":library:assembleRelease")
+        cmd = run_once.call_args.args[0]
+        self.assertIn("--no-daemon", cmd)
+        self.assertIn("--max-workers=4", cmd)
+        self.assertIn("--console=plain", cmd)
+        self.assertIn("--no-configuration-cache", cmd)
+        self.assertIn("--offline", cmd)
+
+    def test_stage_only_and_load_staged_round_trip_and_reject_tampering(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            output = root / "staged-bundle"
+
+            def fake_gradle(directory, offline, *args):
+                repo_arg = next(a for a in args if a.startswith("-Dmaven.repo.local="))
+                ver_arg = next(a for a in args if a.startswith("-PVERSION_NAME="))
+                repo = Path(repo_arg.split("=", 1)[1])
+                version = ver_arg.split("=", 1)[1]
+                for artifact in check.ARTIFACTS:
+                    aar = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.aar"
+                    aar.parent.mkdir(parents=True, exist_ok=True)
+                    aar.write_bytes(f"built-{artifact}".encode("utf-8"))
+
+            with patch("check.gradle", side_effect=fake_gradle), patch("sys.stdout", io.StringIO()):
+                check.main(["--stage-only", "--offline", "--output", str(output)])
+
+            version, hashes, repo = check.load_staged(output)
+            self.assertEqual(version, "0.0.0-upgrade")
+            self.assertEqual(repo, (output / "repo").resolve())
+            self.assertEqual(set(hashes), set(check.ARTIFACTS))
+
+            # Tampering with a staged AAR fails closed on re-hash.
+            target_aar = repo / "mobi/parchment/parchment/0.0.0-upgrade/parchment-0.0.0-upgrade.aar"
+            original_bytes = target_aar.read_bytes()
+            target_aar.write_bytes(b"tampered")
+            with self.assertRaisesRegex(ValueError, "Staged AAR digest mismatch"):
+                check.load_staged(output)
+            target_aar.write_bytes(original_bytes)
+
+            # Removing a staged AAR fails closed.
+            target_aar.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing staged AAR"):
+                check.load_staged(output)
+            target_aar.write_bytes(original_bytes)
+
+            # Malformed staged.json fails closed.
+            manifest_path = output / "staged.json"
+            original_manifest = manifest_path.read_text(encoding="utf-8")
+            for bad_payload, pattern in (
+                ({"version": "../escape", "hashes": hashes}, "Invalid staged version"),
+                ({"version": version, "hashes": {"parchment": hashes["parchment"]}}, "Unexpected staged artifacts"),
+                ({"version": version, "hashes": {**hashes, "parchment": "not-hex"}}, "Invalid SHA-256"),
+                ({"version": version, "hashes": hashes, "extra": 1}, "Malformed staged manifest"),
+            ):
+                with self.subTest(pattern=pattern):
+                    manifest_path.write_text(json.dumps(bad_payload), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        check.load_staged(output)
+            manifest_path.write_text(original_manifest, encoding="utf-8")
+
+    def test_sharded_groups_then_merge_parts_matches_device_bundle_schema(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            staged_dir, version, hashes, _ = self._create_staged_dir(root)
+            parts_dir = root / "parts"
+
+            def fake_compile(work, library, offline, api_level="2.4.0"):
+                return {
+                    "core": Path(f"/tmp/{work.name}-core.aar"),
+                    "bridge": Path(f"/tmp/{work.name}-bridge.aar"),
+                }
+
+            def fake_run_apps(work, library, clients, args):
+                phase_entry = {
+                    "versions": dict(library[1]),
+                    "clients": {surface: str(path) for surface, path in clients.items()},
+                }
+                for surface in check.SURFACES:
+                    for variant in check.TYPES:
+                        key = surface + variant
+                        apk_bytes = f"{work.name}-{key}".encode("utf-8")
+                        apk_path = args.output / f"{work.name}-{key}.apk"
+                        apk_path.write_bytes(apk_bytes)
+                        phase_entry[key] = {
+                            "bytes": len(apk_bytes),
+                            "device_apis": [],
+                            "sha256": check.digest(apk_path),
+                        }
+                return phase_entry
+
+            for group in check.GROUPS:
+                part_out = parts_dir / group
+                with (
+                    patch("check.HERE", root),
+                    patch("check.compile_clients", side_effect=fake_compile) as mock_compile,
+                    patch("check.run_apps", side_effect=fake_run_apps) as mock_run_apps,
+                    patch("check.verify_nullability") as mock_nullability,
+                    patch("sys.stdout", io.StringIO()),
+                ):
+                    check.main(
+                        [
+                            "--offline",
+                            "--staged-repo",
+                            str(staged_dir),
+                            "--group",
+                            group,
+                            "--output",
+                            str(part_out),
+                        ]
+                    )
+                mock_compile.assert_called_once()
+                self.assertEqual(mock_run_apps.call_count, len(check.EXPECTED_GROUP_PHASES[group]))
+                if group == "source":
+                    mock_nullability.assert_called_once()
+                else:
+                    mock_nullability.assert_not_called()
+
+            merged_dir = root / "merged-bundle"
+            with patch("sys.stdout", io.StringIO()):
+                check.main(["--merge-parts", str(parts_dir), "--output", str(merged_dir)])
+
+            manifest = json.loads((merged_dir / "results.json").read_text(encoding="utf-8"))
+            self.assertEqual(tuple(manifest.keys()), tuple(sorted(check.PHASES)))
+            with patch("device.prepare_device") as prep, patch("device.verify") as verify:
+                device.check_bundle(merged_dir, "emulator-5554", 35)
+            prep.assert_called_once_with("emulator-5554", 35)
+            self.assertEqual(verify.call_count, 28)
+
+    def test_merge_parts_rejects_missing_extra_mismatched_and_tampered_parts(self):
+        cand_hashes = {
+            "parchment": "a" * 64,
+            "parchment-recyclerview": "b" * 64,
+        }
+
+        def make_valid_parts(root):
+            parts = root / "parts"
+            for group in check.GROUPS:
+                self._populate_part_dir(parts, group, "0.0.0-upgrade", cand_hashes)
+            return parts
+
+        # 1. Missing group directory
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            for child in (parts / "3.1.0").iterdir():
+                child.unlink()
+            (parts / "3.1.0").rmdir()
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected or missing group"):
+                check.merge_parts(parts, out)
+
+        # 2. Stray file at parts root
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            (parts / "stray.json").write_text("{}", encoding="utf-8")
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected or missing group"):
+                check.merge_parts(parts, out)
+
+        # 3. Candidate digest mismatch across parts
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            self._populate_part_dir(
+                parts,
+                "source",
+                "0.0.0-upgrade",
+                {"parchment": "c" * 64, "parchment-recyclerview": "b" * 64},
+            )
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Candidate mismatch"):
+                check.merge_parts(parts, out)
+
+        # 4. Stray APK inside a part directory
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            (parts / "2.4.0/stray.apk").write_bytes(b"stray")
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected or missing files"):
+                check.merge_parts(parts, out)
+
+        # 5. Tampered APK bytes fail SHA-256 verification
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            (parts / "3.0.0/binary-3.0.0-bridgeRelease.apk").write_bytes(b"corrupted")
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "APK digest mismatch"):
+                check.merge_parts(parts, out)
+
+        # 6. Wrong baseline digest in control phase
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            part_path = parts / "2.4.0/part.json"
+            data = json.loads(part_path.read_text(encoding="utf-8"))
+            data["phases"]["control-2.4.0"]["versions"]["parchment"] = "f" * 64
+            part_path.write_text(json.dumps(data), encoding="utf-8")
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unexpected artifact digests"):
+                check.merge_parts(parts, out)
+
+        # 7. Binary client changed from control client
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            part_path = parts / "3.1.0/part.json"
+            data = json.loads(part_path.read_text(encoding="utf-8"))
+            data["phases"]["binary-3.1.0"]["clients"]["core"] = "mutated"
+            part_path.write_text(json.dumps(data), encoding="utf-8")
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "client changed during the runtime swap"):
+                check.merge_parts(parts, out)
+
+        # 8. Group label mismatch inside part.json
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            parts = make_valid_parts(root)
+            part_path = parts / "source/part.json"
+            data = json.loads(part_path.read_text(encoding="utf-8"))
+            data["group"] = "3.1.0"
+            part_path.write_text(json.dumps(data), encoding="utf-8")
+            out = root / "out"
+            out.mkdir()
+            with self.assertRaisesRegex(ValueError, "Mismatched group"):
+                check.merge_parts(parts, out)
+
+    def test_cli_rejects_invalid_sharded_flag_combinations(self):
+        invalid_invocations = (
+            ["--stage-only"],
+            ["--stage-only", "--output", "/tmp/x", "--serial", "emulator-5554"],
+            ["--group", "2.4.0"],
+            ["--staged-repo", "/tmp/staged"],
+            ["--merge-parts", "/tmp/parts"],
+            ["--merge-parts", "/tmp/parts", "--output", "/tmp/out", "--offline"],
+            ["--merge-parts", "/tmp/parts", "--output", "/tmp/out", "--serial", "emulator-5554"],
+            ["--stage-only", "--merge-parts", "/tmp/parts", "--output", "/tmp/out"],
+            ["--stage-only", "--staged-repo", "/tmp/s", "--group", "source", "--output", "/tmp/out"],
+            ["--staged-repo", "/tmp/s", "--group", "source", "--merge-parts", "/tmp/p", "--output", "/tmp/out"],
+        )
+        for argv in invalid_invocations:
+            with self.subTest(argv=argv), patch("sys.stderr", io.StringIO()):
+                with self.assertRaises(SystemExit) as ctx:
+                    check.main(argv)
+                self.assertEqual(ctx.exception.code, 2)
+
+    def test_upgrade_workflow_enforces_stage_once_four_way_clients_and_verified_merge(self):
+        upgrade_yml = (check.ROOT / ".github/workflows/upgrade.yml").read_text(encoding="utf-8")
+        for snippet in (
+            "workflow_call:",
+            "  stage:\n",
+            "python3 -B -m unittest discover -s checks/upgrade -p '*_test.py'",
+            "python3 -Bu checks/upgrade/check.py --stage-only --output build/upgrade-staged",
+            "name: consumer-upgrade-staged",
+            "  clients:\n",
+            "needs: stage",
+            'group: ["2.4.0", "3.0.0", "3.1.0", "source"]',
+            "python3 -Bu checks/upgrade/check.py --staged-repo build/upgrade-staged --group ${{ matrix.group }} --output build/upgrade-apks-${{ matrix.group }}",
+            "name: consumer-upgrade-apks-${{ matrix.group }}",
+            "  installed:\n",
+            "needs: clients",
+            "name: consumer-upgrade-apks-2.4.0",
+            "name: consumer-upgrade-apks-3.0.0",
+            "name: consumer-upgrade-apks-3.1.0",
+            "name: consumer-upgrade-apks-source",
+            "python3 -Bu checks/upgrade/check.py --merge-parts build/upgrade-apks-parts --output build/upgrade-apks",
+            'ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: "5"',
+        ):
+            with self.subTest(snippet=snippet):
+                self.assertIn(snippet, upgrade_yml)
+
+    def test_load_staged_resolves_relative_staged_dir_for_file_uri_usage(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            staged = root / "build/upgrade-staged"
+            repo = staged / "repo"
+            hashes = {}
+            for artifact in check.ARTIFACTS:
+                aar = repo / "mobi/parchment" / artifact / "0.0.0-upgrade" / f"{artifact}-0.0.0-upgrade.aar"
+                aar.parent.mkdir(parents=True, exist_ok=True)
+                aar.write_bytes(f"bytes-{artifact}".encode("utf-8"))
+                hashes[artifact] = check.digest(aar)
+            (staged / "staged.json").write_text(
+                json.dumps({"version": "0.0.0-upgrade", "hashes": hashes}),
+                encoding="utf-8",
+            )
+            previous_cwd = Path.cwd()
+            try:
+                os.chdir(root)
+                version, verified, resolved_repo = check.load_staged(Path("build/upgrade-staged"))
+            finally:
+                os.chdir(previous_cwd)
+            self.assertEqual(version, "0.0.0-upgrade")
+            self.assertEqual(verified, hashes)
+            self.assertTrue(resolved_repo.is_absolute())
+            self.assertTrue(resolved_repo.as_uri().startswith("file://"))

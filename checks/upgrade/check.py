@@ -49,6 +49,14 @@ BASELINES = (
     ),
 )
 SURFACES = {"core": ["parchment"], "bridge": list(ARTIFACTS)}
+GROUPS = ("2.4.0", "3.0.0", "3.1.0", "source")
+BASELINE_BY_VERSION = {
+    version: (version, api_level, digests) for version, api_level, digests in BASELINES
+}
+EXPECTED_GROUP_PHASES = {
+    **{version: (f"control-{version}", f"binary-{version}") for version, _, _ in BASELINES},
+    "source": ("source",),
+}
 PHASES = (
     "control-2.4.0",
     "binary-2.4.0",
@@ -171,7 +179,7 @@ def gradle(directory, offline, *args):
     command = [
         wrapper,
         "--no-daemon",
-        "--max-workers=2",
+        "--max-workers=4",
         "--console=plain",
         "--no-configuration-cache",
     ]
@@ -200,8 +208,8 @@ def gradle(directory, offline, *args):
         time.sleep(delay)
 
 
-def stage(work, offline):
-    repo = work / "staged"
+def stage(work, offline, repo=None):
+    repo = (work / "staged" if repo is None else Path(repo)).resolve()
     version = "0.0.0-upgrade"
     gradle(ROOT, offline, f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={version}",
            ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal")
@@ -210,6 +218,56 @@ def stage(work, offline):
         folder = repo / "mobi/parchment" / artifact / version
         hashes[artifact] = digest(folder / f"{artifact}-{version}.aar")
     return version, hashes, repo
+
+
+def stage_only(output, offline):
+    output = Path(output).resolve()
+    repo = output / "repo"
+    version, hashes, repo = stage(output, offline, repo=repo)
+    manifest = {"version": version, "hashes": hashes}
+    (output / "staged.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
+    print(f"Staged {version} artifacts into {repo}: {hashes}", flush=True)
+    return version, hashes, repo
+
+
+def load_staged(staged_dir):
+    staged_dir = Path(staged_dir).resolve()
+    manifest_path = staged_dir / "staged.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or set(manifest.keys()) != {"version", "hashes"}:
+        raise ValueError(f"Malformed staged manifest in {manifest_path}")
+    version = manifest["version"]
+    hashes = manifest["hashes"]
+    if (
+        not isinstance(version, str)
+        or not version.strip()
+        or "/" in version
+        or "\\" in version
+        or ".." in version
+    ):
+        raise ValueError(f"Invalid staged version in {manifest_path}: {version!r}")
+    if not isinstance(hashes, dict) or set(hashes.keys()) != set(ARTIFACTS):
+        raise ValueError(f"Unexpected staged artifacts in {manifest_path}: expected {list(ARTIFACTS)}")
+    repo = staged_dir / "repo"
+    if not repo.is_dir():
+        raise ValueError(f"Missing staged Maven repository directory: {repo}")
+    verified = {}
+    for artifact in ARTIFACTS:
+        expected_sha = hashes[artifact]
+        if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+            raise ValueError(f"Invalid SHA-256 for {artifact} in {manifest_path}: {expected_sha!r}")
+        aar = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.aar"
+        if not aar.is_file():
+            raise ValueError(f"Missing staged AAR: {aar}")
+        actual_sha = digest(aar)
+        if actual_sha != expected_sha:
+            raise ValueError(
+                f"Staged AAR digest mismatch for {artifact}: expected {expected_sha}, got {actual_sha}"
+            )
+        verified[artifact] = actual_sha
+    return version, verified, repo
 
 
 def verify_inputs(records, library, clients=None):
@@ -333,40 +391,224 @@ def run_apps(work, library, clients, args):
     return results
 
 
+def run_group(work, candidate, group, args):
+    if group in BASELINE_BY_VERSION:
+        version, api_level, digests = BASELINE_BY_VERSION[group]
+        baseline = (version, digests, None)
+        clients = compile_clients(
+            work / f"published-clients-{version}",
+            baseline,
+            args.offline,
+            api_level=api_level,
+        )
+        control_phase = f"control-{version}"
+        binary_phase = f"binary-{version}"
+        control_result = run_apps(work / control_phase, baseline, clients, args)
+        binary_result = run_apps(work / binary_phase, candidate, clients, args)
+        if binary_result["clients"] != control_result["clients"]:
+            raise ValueError(f"The {version} client changed during the runtime swap")
+        return {control_phase: control_result, binary_phase: binary_result}
+    if group == "source":
+        rebuilt = compile_clients(
+            work / "rebuilt-clients", candidate, args.offline, api_level="candidate"
+        )
+        source_result = run_apps(work / "source", candidate, rebuilt, args)
+        verify_nullability(work / "rebuilt-clients", candidate[2], candidate[0], args.offline)
+        return {"source": source_result}
+    raise ValueError(f"Unknown upgrade group: {group!r}")
+
+
+def _validate_candidate_block(candidate, label):
+    if not isinstance(candidate, dict) or set(candidate.keys()) != {"version", "hashes"}:
+        raise ValueError(f"Malformed candidate metadata in {label}")
+    version = candidate["version"]
+    hashes = candidate["hashes"]
+    if not isinstance(version, str) or not version.strip():
+        raise ValueError(f"Invalid candidate version in {label}: {version!r}")
+    if not isinstance(hashes, dict) or set(hashes.keys()) != set(ARTIFACTS):
+        raise ValueError(f"Unexpected candidate artifacts in {label}")
+    for artifact, sha in hashes.items():
+        if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+            raise ValueError(f"Invalid candidate SHA-256 for {artifact} in {label}: {sha!r}")
+    return {"version": version, "hashes": dict(hashes)}
+
+
+def merge_parts(parts_dir, output_dir):
+    if not parts_dir.is_dir():
+        raise ValueError(f"Parts directory does not exist: {parts_dir}")
+    entries = list(parts_dir.iterdir())
+    names = {entry.name for entry in entries}
+    if names != set(GROUPS) or any(not entry.is_dir() for entry in entries):
+        raise ValueError(
+            f"Unexpected or missing group directories in {parts_dir}: "
+            f"expected {list(GROUPS)}, got {sorted(names)}"
+        )
+
+    merged = {}
+    expected_candidate = None
+    for group in GROUPS:
+        part_dir = parts_dir / group
+        part_path = part_dir / "part.json"
+        if not part_path.is_file():
+            raise ValueError(f"Missing part manifest: {part_path}")
+        part = json.loads(part_path.read_text(encoding="utf-8"))
+        if not isinstance(part, dict) or set(part.keys()) != {"group", "candidate", "phases"}:
+            raise ValueError(f"Malformed part manifest: {part_path}")
+        if part["group"] != group:
+            raise ValueError(f"Mismatched group in {part_path}: expected {group!r}, got {part['group']!r}")
+        candidate = _validate_candidate_block(part["candidate"], part_path)
+        if expected_candidate is None:
+            expected_candidate = candidate
+        elif candidate != expected_candidate:
+            raise ValueError(
+                f"Candidate mismatch across parts in {part_path}: "
+                f"expected {expected_candidate}, got {candidate}"
+            )
+
+        phases = part["phases"]
+        expected_phases = EXPECTED_GROUP_PHASES[group]
+        if not isinstance(phases, dict) or set(phases.keys()) != set(expected_phases):
+            raise ValueError(
+                f"Unexpected phases in {part_path}: expected {list(expected_phases)}, "
+                f"got {sorted(phases) if isinstance(phases, dict) else type(phases).__name__}"
+            )
+
+        expected_files = {"part.json"}
+        for phase in expected_phases:
+            for surface in SURFACES:
+                for variant in TYPES:
+                    expected_files.add(f"{phase}-{surface}{variant}.apk")
+        actual_entries = list(part_dir.iterdir())
+        actual_names = {entry.name for entry in actual_entries}
+        if actual_names != expected_files or any(not entry.is_file() for entry in actual_entries):
+            raise ValueError(
+                f"Unexpected or missing files in {part_dir}: "
+                f"missing {sorted(expected_files - actual_names)}, "
+                f"unexpected {sorted(actual_names - expected_files)}"
+            )
+
+        for phase in expected_phases:
+            if not isinstance(phases[phase], dict):
+                raise ValueError(f"Malformed phase {phase!r} in {part_path}")
+
+        if group in BASELINE_BY_VERSION:
+            control_clients = phases[f"control-{group}"].get("clients")
+            binary_clients = phases[f"binary-{group}"].get("clients")
+            if (
+                not isinstance(control_clients, dict)
+                or set(control_clients.keys()) != set(SURFACES)
+                or any(not isinstance(v, str) or not v for v in control_clients.values())
+                or binary_clients != control_clients
+            ):
+                raise ValueError(f"The {group} client changed during the runtime swap in {part_path}")
+
+        for phase in expected_phases:
+            phase_result = phases[phase]
+            if phase.startswith("control-"):
+                baseline_ver = phase.removeprefix("control-")
+                expected_versions = BASELINE_BY_VERSION[baseline_ver][2]
+            else:
+                expected_versions = expected_candidate["hashes"]
+            if phase_result.get("versions") != expected_versions:
+                raise ValueError(
+                    f"Unexpected artifact digests for phase {phase!r} in {part_path}: "
+                    f"expected {expected_versions}, got {phase_result.get('versions')}"
+                )
+            for surface in SURFACES:
+                for variant in TYPES:
+                    key = surface + variant
+                    entry = phase_result.get(key)
+                    expected_sha = entry.get("sha256") if isinstance(entry, dict) else None
+                    if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
+                        raise ValueError(f"Missing or invalid APK sha256 for {phase}-{key} in {part_path}")
+                    src_apk = part_dir / f"{phase}-{key}.apk"
+                    actual_sha = digest(src_apk)
+                    if actual_sha != expected_sha:
+                        raise ValueError(
+                            f"APK digest mismatch for {src_apk}: expected {expected_sha}, got {actual_sha}"
+                        )
+                    shutil.copy2(src_apk, output_dir / src_apk.name)
+            merged[phase] = phase_result
+
+    if tuple(merged.keys()) != PHASES:
+        raise ValueError(f"Unexpected upgrade phases: expected {PHASES}, got {tuple(merged.keys())}")
+    report = json.dumps(merged, indent=2, sort_keys=True)
+    (output_dir / "results.json").write_text(report + "\n", encoding="utf-8")
+    return merged
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="Use cached Gradle dependencies")
     parser.add_argument("--serial", action="append", default=[],
                         help="Install, exercise and remove each APK on this test device. Repeat for more devices.")
-    parser.add_argument("--output", type=Path, help="Store 28 APKs and a digest manifest in a new directory")
+    parser.add_argument("--output", type=Path, help="Store outputs and digest manifest in a new directory")
+    parser.add_argument("--stage-only", action="store_true",
+                        help="Stage candidate library and recyclerview AARs plus staged.json into --output")
+    parser.add_argument("--staged-repo", type=Path,
+                        help="Directory produced by --stage-only containing repo/ and staged.json")
+    parser.add_argument("--group", choices=GROUPS,
+                        help="Run a single upgrade group against --staged-repo")
+    parser.add_argument("--merge-parts", type=Path,
+                        help="Verify and merge four per-group part directories into --output")
     args = parser.parse_args(argv)
+
+    group_mode = args.staged_repo is not None or args.group is not None
+    active_modes = sum(bool(flag) for flag in (args.stage_only, group_mode, args.merge_parts is not None))
+    if active_modes > 1:
+        parser.error("Choose at most one of --stage-only, --staged-repo/--group, or --merge-parts")
+    if args.stage_only:
+        if args.output is None:
+            parser.error("--stage-only requires --output")
+        if args.serial:
+            parser.error("--stage-only cannot be combined with --serial")
+    if group_mode:
+        if args.staged_repo is None or args.group is None:
+            parser.error("--staged-repo and --group must be supplied together")
+    if args.merge_parts is not None:
+        if args.output is None:
+            parser.error("--merge-parts requires --output")
+        if args.serial or args.offline:
+            parser.error("--merge-parts cannot be combined with --serial or --offline")
+
     if args.output:
         args.output.mkdir(parents=True)
+
+    if args.stage_only:
+        stage_only(args.output, args.offline)
+        return
+
+    if args.merge_parts is not None:
+        merged = merge_parts(args.merge_parts, args.output)
+        print(json.dumps(merged, indent=2, sort_keys=True))
+        print("Merged and verified all 4 upgrade groups (7 phases, 28 APKs).")
+        return
+
     build = HERE / "build"
     build.mkdir(exist_ok=True)
-    results = {}
     with tempfile.TemporaryDirectory(prefix="trial-", dir=build) as scratch:
         work = Path(scratch)
+        if group_mode:
+            candidate = load_staged(args.staged_repo)
+            group_results = run_group(work, candidate, args.group, args)
+            part_payload = {
+                "group": args.group,
+                "candidate": {"version": candidate[0], "hashes": candidate[1]},
+                "phases": group_results,
+            }
+            report = json.dumps(part_payload, indent=2, sort_keys=True)
+            if args.output:
+                (args.output / "part.json").write_text(report + "\n", encoding="utf-8")
+            print(report)
+            if not args.serial:
+                print("No devices selected. APK installation and minified runtime checks were skipped.")
+            print(f"Verified upgrade group {args.group}.")
+            return
+
+        results = {}
         candidate = stage(work, args.offline)
-        for version, api_level, digests in BASELINES:
-            baseline = (version, digests, None)
-            clients = compile_clients(
-                work / f"published-clients-{version}",
-                baseline,
-                args.offline,
-                api_level=api_level,
-            )
-            control_phase = f"control-{version}"
-            binary_phase = f"binary-{version}"
-            results[control_phase] = run_apps(work / control_phase, baseline, clients, args)
-            results[binary_phase] = run_apps(work / binary_phase, candidate, clients, args)
-            if results[binary_phase]["clients"] != results[control_phase]["clients"]:
-                raise ValueError(f"The {version} client changed during the runtime swap")
-        rebuilt = compile_clients(
-            work / "rebuilt-clients", candidate, args.offline, api_level="candidate"
-        )
-        results["source"] = run_apps(work / "source", candidate, rebuilt, args)
-        verify_nullability(work / "rebuilt-clients", candidate[2], candidate[0], args.offline)
+        for group in GROUPS:
+            results.update(run_group(work, candidate, group, args))
     if tuple(results.keys()) != PHASES:
         raise ValueError(f"Unexpected upgrade phases: expected {PHASES}, got {tuple(results.keys())}")
     report = json.dumps(results, indent=2, sort_keys=True)

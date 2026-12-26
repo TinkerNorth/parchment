@@ -19,7 +19,6 @@ import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
@@ -238,15 +237,12 @@ class HostControllerTest {
         assertNull(missingOutcome)
 
         val interrupted =
-            runBlocking {
-                val started = CompletableDeferred<Unit>()
+            runBlocking(Dispatchers.Main) {
                 val seek =
                     async(Dispatchers.Main.immediate) {
-                        started.complete(Unit)
                         controller.smoothScrollToPosition(30)
                     }
-                started.await()
-                activity.scenario.onActivity { controller.stopScroll() }
+                controller.stopScroll()
                 seek.await()
             }
         assertEquals(Outcome.INTERRUPTED, interrupted)
