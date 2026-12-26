@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.graphics.Matrix;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.View.OnClickListener;
@@ -20,6 +21,8 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private final OnClickListener mOnClickListener;
     private OnLongClickListener mOnLongClickListener;
     private final int mScaledTouchSlop;
+    private final float[] mTouchPoint = new float[2];
+    private final Matrix mInverseMatrix = new Matrix();
     private View mInitialTouchView;
     private boolean mIsChildConsumingTouch;
     private boolean mIsSingleTapUp;
@@ -243,28 +246,19 @@ public class ChildTouchGestureListener extends AdapterAnimator {
                         ? (AbstractAdapterView<?, ?>) viewGroup
                         : null;
         final int childCount = viewGroup.getChildCount();
+        final int scrollX = viewGroup.getScrollX();
+        final int scrollY = viewGroup.getScrollY();
 
         for (int p = 0; p < pointerCount; p++) {
-            final double touchX = event.getX(p);
-            final double touchY = event.getY(p);
+            final float touchX = event.getX(p);
+            final float touchY = event.getY(p);
 
             for (int i = childCount - 1; i >= 0; i--) {
                 final View child =
                         adapterView != null
                                 ? adapterView.childInDrawingOrder(childCount, i)
                                 : viewGroup.getChildAt(i);
-                if (child == null) {
-                    continue;
-                }
-                final float childLeft = child.getLeft();
-                final float childTop = child.getTop();
-                final float childRight = child.getWidth() + childLeft;
-                final float childBottom = child.getHeight() + childTop;
-
-                final boolean xFits = touchX >= childLeft && touchX <= childRight;
-                final boolean yFits = touchY >= childTop && touchY <= childBottom;
-
-                if (xFits && yFits) {
+                if (hitTestsChild(child, touchX, touchY, scrollX, scrollY)) {
                     if (isInteractiveTouchTarget(child)) {
                         mInitialTouchView = child;
                     }
@@ -273,6 +267,46 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             }
         }
         return super.onDown(event);
+    }
+
+    private boolean hitTestsChild(
+            final View child,
+            final float touchX,
+            final float touchY,
+            final int scrollX,
+            final int scrollY) {
+        if (child == null || child.getVisibility() != View.VISIBLE) {
+            return false;
+        }
+        final int width = child.getWidth();
+        final int height = child.getHeight();
+        if (width <= 0 || height <= 0) {
+            return false;
+        }
+        final float localX = touchX + scrollX - child.getLeft();
+        final float localY = touchY + scrollY - child.getTop();
+        final Matrix matrix = child.getMatrix();
+        final float mappedX;
+        final float mappedY;
+        if (matrix == null) {
+            mappedX = localX - child.getTranslationX();
+            mappedY = localY - child.getTranslationY();
+        } else if (matrix.isIdentity()) {
+            mappedX = localX;
+            mappedY = localY;
+        } else {
+            if (!matrix.invert(mInverseMatrix)) {
+                return false;
+            }
+            mTouchPoint[0] = localX;
+            mTouchPoint[1] = localY;
+            mInverseMatrix.mapPoints(mTouchPoint);
+            mappedX = mTouchPoint[0];
+            mappedY = mTouchPoint[1];
+        }
+        final boolean xFits = mappedX >= 0f && mappedX < width;
+        final boolean yFits = mappedY >= 0f && mappedY < height;
+        return xFits && yFits;
     }
 
     void clearInitialTouchView() {
