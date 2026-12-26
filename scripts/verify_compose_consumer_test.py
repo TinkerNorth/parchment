@@ -715,6 +715,16 @@ class ComposeMetadataTest(unittest.TestCase):
             {"group": "org.jetbrains.kotlin", "module": "kotlin-stdlib", "version": {"requires": self.versions["kotlin"]}},
         ]
         self.saveable_dep = {"group": "androidx.compose.runtime", "module": "runtime-saveable"}
+        self.core_dep = {
+            "group": "androidx.core",
+            "module": "core",
+            "version": {"requires": self.versions["androidxCore"]},
+        }
+        self.pooling_dep = {
+            "group": "androidx.customview",
+            "module": "customview-poolingcontainer",
+            "version": {"requires": self.versions["poolingContainer"]},
+        }
         self.xml = (
             '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
             '<groupId>mobi.parchment</groupId><artifactId>parchment-compose</artifactId>'
@@ -734,12 +744,21 @@ class ComposeMetadataTest(unittest.TestCase):
             f'<version>{self.versions["kotlin"]}</version><scope>compile</scope></dependency>'
             '<dependency><groupId>androidx.compose.runtime</groupId><artifactId>runtime-saveable</artifactId>'
             '<scope>runtime</scope></dependency>'
+            f'<dependency><groupId>androidx.core</groupId><artifactId>core</artifactId>'
+            f'<version>{self.versions["androidxCore"]}</version><scope>runtime</scope></dependency>'
+            '<dependency><groupId>androidx.customview</groupId><artifactId>customview-poolingcontainer</artifactId>'
+            f'<version>{self.versions["poolingContainer"]}</version><scope>runtime</scope></dependency>'
             '</dependencies></project>'
         )
         self.pom.write_text(self.xml, encoding="utf-8")
         self.variants = [
             self._variant("Api", "java-api", self.library, self.api_deps),
-            self._variant("Runtime", "java-runtime", self.library, [self.saveable_dep, *self.api_deps]),
+            self._variant(
+                "Runtime",
+                "java-runtime",
+                self.library,
+                [self.saveable_dep, self.core_dep, self.pooling_dep, *self.api_deps],
+            ),
             self._variant("Source", "java-runtime", self.sources),
         ]
         self.write_module(self.variants)

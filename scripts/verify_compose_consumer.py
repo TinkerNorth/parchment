@@ -155,6 +155,8 @@ def verify_compose_metadata(library):
     )
     runtime_deps = (
         ("androidx.compose.runtime", "runtime-saveable", None),
+        ("androidx.core", "core", versions["androidxCore"]),
+        ("androidx.customview", "customview-poolingcontainer", versions["poolingContainer"]),
     )
     verify_compose_pom(library.with_suffix(".pom"), identity, bom, compile_deps, runtime_deps)
     api_entries = (
@@ -172,6 +174,12 @@ def verify_compose_metadata(library):
     runtime_entries = (
         *api_entries,
         {"group": "androidx.compose.runtime", "module": "runtime-saveable"},
+        {"group": "androidx.core", "module": "core", "version": {"requires": versions["androidxCore"]}},
+        {
+            "group": "androidx.customview",
+            "module": "customview-poolingcontainer",
+            "version": {"requires": versions["poolingContainer"]},
+        },
     )
     verify_module_variants(
         library,

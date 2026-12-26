@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.View
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,6 +22,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
     private val create: (Context) -> V,
     private val configure: ((V, C) -> Unit)? = null,
     private val release: (V) -> Unit = ::releaseCollection,
+    private val nestedScrollAxis: Int = View.SCROLL_AXIS_VERTICAL,
 ) {
     @Composable
     fun Content(
@@ -61,9 +63,14 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
         config: C,
         modifier: Modifier,
         callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+        nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
     ) {
         if (LocalInspectionMode.current) {
             ParchmentPreviewPlaceholder(modifier)
+            return
+        }
+        if (nestedScroll != ParchmentNestedScroll.NONE) {
+            NestedContent(id, adapter, controller, config, modifier, callbacks, nestedScroll)
             return
         }
         val hostRef = remember { AttachedHostRef<V>() }
@@ -73,20 +80,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
             remember(id, adapter, state, config, controller) {
                 { view: V ->
                     hostRef.bind(view, controller)
-                    val pendingCallbacks = hostRef.callbacks
-                    if (!pendingCallbacks.multiSelectEnabled &&
-                        view.isMultiSelectEnabled &&
-                        !adapter.hasStableIds()
-                    ) {
-                        view.isMultiSelectEnabled = false
-                    }
-                    configure?.invoke(view, config)
-                    state.bind(id, view, adapter)
-                    controller.bridge.attach(view)
-                    controller.bridge.updateCallbacks(pendingCallbacks)
-                    if (view.isAttachedToWindow && view.isLayoutRequested) {
-                        view.postOnAnimation(view::requestLayout)
-                    }
+                    applyControlledBind(view, hostRef, id, adapter, config)
                 }
             }
         val cleanup =
@@ -97,9 +91,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
                     release(view)
                 }
             }
-        SideEffect {
-            controller.bridge.updateCallbacks(callbacks)
-        }
+        SideEffect { controller.bridge.updateCallbacks(callbacks) }
         DisposableEffect(controller) {
             onDispose {
                 val bound = hostRef.view
@@ -116,6 +108,88 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
             onRelease = cleanup,
             update = update,
         )
+    }
+
+    @Composable
+    private fun NestedContent(
+        id: Long,
+        adapter: Adapter,
+        controller: ParchmentHostController,
+        config: C,
+        modifier: Modifier,
+        callbacks: ParchmentItemCallbacks,
+        nestedScroll: ParchmentNestedScroll,
+    ) {
+        val hostRef = remember { AttachedHostRef<V>() }
+        hostRef.callbacks = callbacks
+        val state = controller.state
+        val factory =
+            remember(create, nestedScrollAxis) {
+                { context: Context -> ParchmentNestedScrollHost(context, create(context), nestedScrollAxis) }
+            }
+        val update =
+            remember(id, adapter, state, config, controller, nestedScroll) {
+                { host: ParchmentNestedScrollHost<V> ->
+                    val view = host.childView
+                    hostRef.bind(view, controller)
+                    if (view.adapter !== adapter) host.cancelActiveNestedTouch()
+                    applyControlledBind(view, hostRef, id, adapter, config)
+                    syncNestedFling(host, nestedScroll)
+                }
+            }
+        val cleanup =
+            remember(controller) {
+                { host: ParchmentNestedScrollHost<V> ->
+                    val view = host.childView
+                    host.cancelActiveNestedTouch()
+                    view.setNestedFlingConnection(null)
+                    controller.bridge.detach(view)
+                    hostRef.clear(view)
+                    release(view)
+                }
+            }
+        SideEffect { controller.bridge.updateCallbacks(callbacks) }
+        DisposableEffect(controller) {
+            onDispose {
+                val bound = hostRef.view
+                if (bound != null) {
+                    bound.setNestedFlingConnection(null)
+                    controller.bridge.detach(bound)
+                    hostRef.clearController(controller)
+                }
+            }
+        }
+        AndroidView(
+            factory = factory,
+            modifier = modifier,
+            onReset = cleanup,
+            onRelease = cleanup,
+            update = update,
+        )
+    }
+
+    private fun applyControlledBind(
+        view: V,
+        hostRef: AttachedHostRef<V>,
+        id: Long,
+        adapter: Adapter,
+        config: C,
+    ) {
+        val controller = requireNotNull(hostRef.controller)
+        val pendingCallbacks = hostRef.callbacks
+        if (!pendingCallbacks.multiSelectEnabled &&
+            view.isMultiSelectEnabled &&
+            !adapter.hasStableIds()
+        ) {
+            view.isMultiSelectEnabled = false
+        }
+        configure?.invoke(view, config)
+        controller.state.bind(id, view, adapter)
+        controller.bridge.attach(view)
+        controller.bridge.updateCallbacks(pendingCallbacks)
+        if (view.isAttachedToWindow && view.isLayoutRequested) {
+            view.postOnAnimation(view::requestLayout)
+        }
     }
 }
 
