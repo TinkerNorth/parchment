@@ -92,6 +92,7 @@ class ChangeScopeTest(unittest.TestCase):
             "library/gradle.lockfile",
             "recyclerview/README.md",
             "recyclerview/src/main/java/Foo.java",
+            "adpf/src/androidTest/java/mobi/parchment/adpf/AdpfInstrumentedTest.java",
             "sample/src/main/res/drawable/a.webp",
             "benchmark/README.md",
             "benchmark/scripts/suite.py",
@@ -350,8 +351,8 @@ class ChangeScopeTest(unittest.TestCase):
         step = workflow.split("\n      - name: Gather raw JUnit XML\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("SHARD: ${{ matrix.shard }}", step)
         script = step.split("run: |\n", 1)[1]
-        projects = ("library", "examples/compose", "examples/compose/starter")
-        for shard, labels in (("0", ("library", "compose", "starter")), ("1", ("library",))):
+        projects = ("library", "adpf", "examples/compose", "examples/compose/starter")
+        for shard, labels in (("0", ("library", "compose", "starter")), ("1", ("library", "adpf"))):
             with self.subTest(shard=shard), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 for project in projects:
@@ -377,6 +378,20 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("if: ${{ always() && !cancelled() && matrix.shard == 0 }}", steps[0])
         self.assertIn("uses: actions/upload-artifact@", steps[0])
         self.assertIn("path: examples/compose/starter/build/reports/androidTests/\n", steps[0])
+        self.assertIn("retention-days: 7\n", steps[0])
+
+    def test_shard_one_builds_adpf_apks_and_retains_the_adpf_html_report_for_seven_days(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        self.assertIn(
+            "if: matrix.shard == 1\n"
+            "        run: scripts/gradle-with-maven-retry.sh :adpf:assembleDebug :adpf:assembleDebugAndroidTest",
+            workflow,
+        )
+        steps = [step for step in workflow.split("\n      - name: ") if "name: adpf-test-results\n" in step]
+        self.assertEqual(1, len(steps))
+        self.assertIn("if: ${{ always() && !cancelled() && matrix.shard == 1 }}", steps[0])
+        self.assertIn("uses: actions/upload-artifact@", steps[0])
+        self.assertIn("path: adpf/build/reports/androidTests/\n", steps[0])
         self.assertIn("retention-days: 7\n", steps[0])
 
     def test_host_artifact_keeps_all_html_and_only_kotlin_jvm_xml(self):

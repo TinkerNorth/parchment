@@ -10,6 +10,7 @@ from unittest import mock
 from zipfile import ZipFile
 
 from check_maven_archives import (
+    ADPF_EXPECTED_JNI_SYMBOLS,
     ADPF_EXPECTED_SOS,
     LAYOUT_COMPILER_DESCRIPTOR,
     LAYOUT_COMPILER_IMPL_CLASS,
@@ -17,6 +18,7 @@ from check_maven_archives import (
     _parse_classfile,
     archive,
     check_aar_native_libs,
+    check_aar_proguard_rules,
     check_built,
     check_docs,
     check_elf32_binary,
@@ -34,6 +36,223 @@ from check_maven_archives import (
 )
 
 
+_DEFAULT_JNI_EXPORTS = (
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeIsSupported",
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeCreateSessionForCurrentThread",
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeNotifyWorkloadIncrease",
+    "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeCloseSession",
+)
+
+
+def _align4(size):
+    return (size + 3) & ~3
+
+
+def _elf_note_bytes(name_bytes, desc_bytes, note_type):
+    padded_name = name_bytes + b"\x00" * (_align4(len(name_bytes)) - len(name_bytes))
+    padded_desc = desc_bytes + b"\x00" * (_align4(len(desc_bytes)) - len(desc_bytes))
+    return struct.pack("<III", len(name_bytes), len(desc_bytes), note_type) + padded_name + padded_desc
+
+
+def _build_elf_binary(
+    *,
+    is_elf64,
+    ph_specs,
+    magic=b"\x7fELF",
+    ei_class=None,
+    ei_data=1,
+    e_phoff=None,
+    e_phentsize=None,
+    e_phnum=None,
+    include_gnu_stack=True,
+    gnu_stack_flags=6,
+    include_gnu_relro=True,
+    bind_now_mode="dt_flags_1",
+    needed=("libdl.so", "libc.so"),
+    exports=_DEFAULT_JNI_EXPORTS,
+    export_type=2,
+    extra_dynsym=(),
+    include_sections=True,
+    notes=((b"Android\x00", b"\x23\x00\x00\x00", 1),),
+    note_section_name=".note.android.ident",
+    include_pt_dynamic=True,
+):
+    """Build a synthetic little-endian ELF64 or ELF32 shared library with configurable security headers."""
+    ehdr_size = 64 if is_elf64 else 52
+    default_phent = 56 if is_elf64 else 32
+    shent_size = 64 if is_elf64 else 40
+    cls = (2 if is_elf64 else 1) if ei_class is None else ei_class
+    phoff = ehdr_size if e_phoff is None else e_phoff
+    phentsize = default_phent if e_phentsize is None else e_phentsize
+
+    # String table (.dynstr)
+    dynstr = bytearray(b"\x00")
+    str_offsets = {}
+
+    def add_dynstr(text):
+        if text not in str_offsets:
+            str_offsets[text] = len(dynstr)
+            dynstr.extend(text.encode("utf-8") + b"\x00")
+        return str_offsets[text]
+
+    # Build .dynamic payload
+    dyn_entries = []
+    for lib in needed:
+        dyn_entries.append((1, add_dynstr(lib)))  # DT_NEEDED
+    if bind_now_mode == "dt_bind_now":
+        dyn_entries.append((24, 0))  # DT_BIND_NOW
+    elif bind_now_mode == "dt_flags":
+        dyn_entries.append((30, 0x8))  # DT_FLAGS = DF_BIND_NOW
+    elif bind_now_mode == "dt_flags_1":
+        dyn_entries.append((0x6FFFFFFB, 0x1))  # DT_FLAGS_1 = DF_1_NOW
+    elif bind_now_mode == "none":
+        pass
+    else:
+        raise ValueError(f"Unknown bind_now_mode {bind_now_mode!r}")
+    dyn_entries.append((0, 0))  # DT_NULL
+    dyn_fmt = "<qQ" if is_elf64 else "<iI"
+    dyn_bytes = b"".join(struct.pack(dyn_fmt, tag, val) for tag, val in dyn_entries)
+
+    # Build .dynsym payload (entry 0 is STN_UNDEF, plus imported/local/exported entries)
+    def pack_sym(name_idx, bind, sym_type, shndx):
+        st_info = (bind << 4) | (sym_type & 0xF)
+        if is_elf64:
+            return struct.pack("<IBBHQQ", name_idx, st_info, 0, shndx, 0, 0)
+        return struct.pack("<IIIBBH", name_idx, 0, 0, st_info, 0, shndx)
+
+    dynsym = bytearray(pack_sym(0, 0, 0, 0))
+    # Add realistic undefined imports and a local symbol so the parser must filter properly.
+    dynsym.extend(pack_sym(add_dynstr("dlopen"), 1, 2, 0))
+    dynsym.extend(pack_sym(add_dynstr("local_helper"), 0, 2, 1))
+    for sym_name in exports:
+        dynsym.extend(pack_sym(add_dynstr(sym_name), 1, export_type, 1))
+    for sym_name, bind, sym_type, shndx in extra_dynsym:
+        dynsym.extend(pack_sym(add_dynstr(sym_name), bind, sym_type, shndx))
+
+    # Build note bytes
+    note_bytes = b"".join(_elf_note_bytes(n, d, t) for n, d, t in notes)
+
+    # Build .shstrtab
+    shstr = bytearray(b"\x00")
+    shstr_offsets = {}
+
+    def add_shstr(text):
+        if text not in shstr_offsets:
+            shstr_offsets[text] = len(shstr)
+            shstr.extend(text.encode("utf-8") + b"\x00")
+        return shstr_offsets[text]
+
+    name_dynstr = add_shstr(".dynstr")
+    name_dynamic = add_shstr(".dynamic")
+    name_dynsym = add_shstr(".dynsym")
+    name_note = add_shstr(note_section_name) if note_bytes else 0
+    name_shstrtab = add_shstr(".shstrtab")
+
+    # Program headers list
+    raw_phdrs = list(ph_specs)
+    has_pt_dynamic = any(spec[0] == 2 for spec in raw_phdrs)
+    if include_pt_dynamic and not has_pt_dynamic and raw_phdrs:
+        raw_phdrs.append((2, 6, 0, 0, 0, 8 if is_elf64 else 4))
+    if include_gnu_stack and raw_phdrs:
+        raw_phdrs.append((0x6474E551, gnu_stack_flags, 0, 0, 0, 0))
+    if include_gnu_relro and raw_phdrs:
+        raw_phdrs.append((0x6474E552, 4, 0, 0, 0, 1))
+    if note_bytes and raw_phdrs:
+        raw_phdrs.append((4, 4, 0, 0, len(note_bytes), 4))
+
+    phnum = len(raw_phdrs) if e_phnum is None else e_phnum
+    payload_start = max(ehdr_size, phoff + phentsize * len(raw_phdrs))
+    payload_start = (payload_start + 7) & ~7
+
+    # Lay out sections after program headers
+    cursor = payload_start
+    dynstr_off = cursor
+    cursor = (cursor + len(dynstr) + 7) & ~7
+    dynamic_off = cursor
+    cursor = (cursor + len(dyn_bytes) + 7) & ~7
+    dynsym_off = cursor
+    cursor = (cursor + len(dynsym) + 7) & ~7
+    note_off = cursor
+    if note_bytes:
+        cursor = (cursor + len(note_bytes) + 7) & ~7
+    shstr_off = cursor
+    cursor = (cursor + len(shstr) + 7) & ~7
+    shoff = cursor if include_sections else 0
+
+    # Assemble section headers
+    # 0: NULL, 1: .dynstr, 2: .dynamic, 3: .dynsym, [4: note], last: .shstrtab
+    shdrs = [
+        (0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+        (name_dynstr, 3, 2, 0, dynstr_off, len(dynstr), 0, 0, 1, 0),
+        (name_dynamic, 6, 3, 0, dynamic_off, len(dyn_bytes), 1, 0, 8 if is_elf64 else 4, 16 if is_elf64 else 8),
+        (name_dynsym, 11, 2, 0, dynsym_off, len(dynsym), 1, 2, 8 if is_elf64 else 4, 24 if is_elf64 else 16),
+    ]
+    if note_bytes:
+        shdrs.append((name_note, 7, 2, 0, note_off, len(note_bytes), 0, 0, 4, 0))
+    shstrndx = len(shdrs)
+    shdrs.append((name_shstrtab, 3, 0, 0, shstr_off, len(shstr), 0, 0, 1, 0))
+
+    ident = magic + bytes([cls, ei_data, 1]) + b"\x00" * 9
+    shnum = len(shdrs) if include_sections else 0
+    if is_elf64:
+        header = struct.pack(
+            "<16sHHIQQQIHHHHHH",
+            ident, 3, 183, 1, 0, phoff, shoff, 0, 64, phentsize, phnum, shent_size, shnum,
+            shstrndx if include_sections else 0,
+        )
+    else:
+        header = struct.pack(
+            "<16sHHIIIIIHHHHHH",
+            ident, 3, 40, 1, 0, phoff, shoff, 0, 52, phentsize, phnum, shent_size, shnum,
+            shstrndx if include_sections else 0,
+        )
+
+    out = bytearray(header)
+    if phoff > len(out):
+        out.extend(b"\x00" * (phoff - len(out)))
+    for p_type, p_flags, p_offset, p_vaddr, p_filesz, p_align in raw_phdrs:
+        actual_off = p_offset
+        actual_filesz = p_filesz
+        if p_type == 2:
+            actual_off, actual_filesz = dynamic_off, len(dyn_bytes)
+        elif p_type == 4:
+            actual_off, actual_filesz = note_off, len(note_bytes)
+        if is_elf64:
+            entry = struct.pack(
+                "<IIQQQQQQ", p_type, p_flags, actual_off, p_vaddr, p_vaddr, actual_filesz, actual_filesz, p_align
+            )
+        else:
+            entry = struct.pack(
+                "<IIIIIIII", p_type, actual_off, p_vaddr, p_vaddr, actual_filesz, actual_filesz, p_flags, p_align
+            )
+        if phentsize > len(entry):
+            entry += b"\x00" * (phentsize - len(entry))
+        out.extend(entry[:phentsize])
+
+    if e_phnum is not None and e_phnum > len(raw_phdrs):
+        # Intentionally truncated program header table test case.
+        return bytes(out)
+
+    def write_at(offset, blob):
+        if offset > len(out):
+            out.extend(b"\x00" * (offset - len(out)))
+        out[offset:offset + len(blob)] = blob
+
+    if include_sections:
+        write_at(dynstr_off, dynstr)
+        write_at(dynamic_off, dyn_bytes)
+        write_at(dynsym_off, dynsym)
+        if note_bytes:
+            write_at(note_off, note_bytes)
+        write_at(shstr_off, shstr)
+        sh_fmt = "<IIQQQQIIQQ" if is_elf64 else "<IIIIIIIIII"
+        sh_blob = b"".join(struct.pack(sh_fmt, *sh) for sh in shdrs)
+        write_at(shoff, sh_blob)
+    elif note_bytes:
+        write_at(note_off, note_bytes)
+    return bytes(out)
+
+
 def _elf64_bytes(
     pt_loads=((1, 0x4000),),
     *,
@@ -43,41 +262,28 @@ def _elf64_bytes(
     e_phoff=64,
     e_phentsize=56,
     e_phnum=None,
+    **kwargs,
 ):
-    """Build a minimal valid ELF64 binary with (p_type, p_align[, p_offset, p_vaddr]) headers."""
-    ident = magic + bytes([ei_class, ei_data, 1]) + b"\x00" * 9
-    phnum = len(pt_loads) if e_phnum is None else e_phnum
-    header = struct.pack(
-        "<16sHHIQQQIHHHHHH",
-        ident,
-        3,  # ET_DYN
-        183,  # EM_AARCH64
-        1,
-        0,
-        e_phoff,
-        0,
-        0,
-        64,
-        e_phentsize,
-        phnum,
-        0,
-        0,
-        0,
-    )
-    out = bytearray(header)
-    if e_phoff > len(out):
-        out.extend(b"\x00" * (e_phoff - len(out)))
+    """Build a synthetic ELF64 binary with (p_type, p_align[, p_offset, p_vaddr]) program headers."""
+    specs = []
     for seg in pt_loads:
         if len(seg) == 2:
             p_type, p_align = seg
             p_offset, p_vaddr = 0, 0
         else:
             p_type, p_align, p_offset, p_vaddr = seg
-        entry = struct.pack("<IIQQQQQQ", p_type, 5, p_offset, p_vaddr, p_vaddr, 0x100, 0x100, p_align)
-        if e_phentsize > len(entry):
-            entry += b"\x00" * (e_phentsize - len(entry))
-        out.extend(entry[:e_phentsize])
-    return bytes(out)
+        specs.append((p_type, 5, p_offset, p_vaddr, 0x100, p_align))
+    return _build_elf_binary(
+        is_elf64=True,
+        ph_specs=specs,
+        magic=magic,
+        ei_class=ei_class,
+        ei_data=ei_data,
+        e_phoff=e_phoff,
+        e_phentsize=e_phentsize,
+        e_phnum=e_phnum,
+        **kwargs,
+    )
 
 
 def _elf32_bytes(
@@ -89,36 +295,21 @@ def _elf32_bytes(
     e_phoff=52,
     e_phentsize=32,
     e_phnum=None,
+    **kwargs,
 ):
-    """Build a minimal valid ELF32 binary with the specified program header p_type values."""
-    ident = magic + bytes([ei_class, ei_data, 1]) + b"\x00" * 9
-    phnum = len(pt_types) if e_phnum is None else e_phnum
-    header = struct.pack(
-        "<16sHHIIIIIHHHHHH",
-        ident,
-        3,  # ET_DYN
-        40,  # EM_ARM
-        1,
-        0,
-        e_phoff,
-        0,
-        0,
-        52,
-        e_phentsize,
-        phnum,
-        0,
-        0,
-        0,
+    """Build a synthetic ELF32 binary with the specified program header p_type values."""
+    specs = [(p_type, 5, 0, 0, 0x100, 0x1000) for p_type in pt_types]
+    return _build_elf_binary(
+        is_elf64=False,
+        ph_specs=specs,
+        magic=magic,
+        ei_class=ei_class,
+        ei_data=ei_data,
+        e_phoff=e_phoff,
+        e_phentsize=e_phentsize,
+        e_phnum=e_phnum,
+        **kwargs,
     )
-    out = bytearray(header)
-    if e_phoff > len(out):
-        out.extend(b"\x00" * (e_phoff - len(out)))
-    for p_type in pt_types:
-        entry = struct.pack("<IIIIIIII", p_type, 0, 0, 0, 0x100, 0x100, 5, 0x1000)
-        if e_phentsize > len(entry):
-            entry += b"\x00" * (e_phentsize - len(entry))
-        out.extend(entry[:e_phentsize])
-    return bytes(out)
 
 
 def _utf8(text):
@@ -413,7 +604,7 @@ class MavenArchivesTest(unittest.TestCase):
                 with archive(self.prefix, variants, "sources"):
                     self.fail("Opened a mismatched artifact")
 
-    def _write_aar(self, path, classes, extra_entries=None):
+    def _write_aar(self, path, classes, extra_entries=None, proguard_rules="-keep class mobi.parchment.** { *; }\n"):
         classes_buf = io.BytesIO()
         with ZipFile(classes_buf, "w") as cj:
             for name, payload in classes.items():
@@ -421,6 +612,8 @@ class MavenArchivesTest(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         with ZipFile(path, "w") as aar:
             aar.writestr("classes.jar", classes_buf.getvalue())
+            if proguard_rules is not None:
+                aar.writestr("proguard.txt", proguard_rules)
             if extra_entries:
                 for name, payload in extra_entries.items():
                     aar.writestr(name, payload)
@@ -442,6 +635,9 @@ class MavenArchivesTest(unittest.TestCase):
         java_dir.mkdir(parents=True)
         bridge_src = "public class RecyclerParallaxView {}"
         (java_dir / "RecyclerParallaxView.java").write_text(bridge_src, encoding="utf-8")
+        (repo_root / "recyclerview/consumer-rules.pro").write_text(
+            "-keep class mobi.parchment.** { *; }\n", encoding="utf-8"
+        )
 
         m2 = self.root / "m2"
         bridge_dir = m2 / "mobi/parchment/parchment-recyclerview/3.0.0"
@@ -641,6 +837,10 @@ class MavenArchivesTest(unittest.TestCase):
         bridge_java_dir.mkdir(parents=True)
         bridge_src = "public class RecyclerParallaxView {}"
         (bridge_java_dir / "RecyclerParallaxView.java").write_text(bridge_src, encoding="utf-8")
+        for mod in ("library", "recyclerview"):
+            (repo_root / mod / "consumer-rules.pro").write_text(
+                "-keep class mobi.parchment.** { *; }\n", encoding="utf-8"
+            )
 
         core_classes = {
             "mobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView.class": _class_bytes(
@@ -756,6 +956,9 @@ class MavenArchivesTest(unittest.TestCase):
         adpf_java_dir.mkdir(parents=True)
         adpf_src = "public final class AdpfWorkloadHintSink {}"
         (adpf_java_dir / "AdpfWorkloadHintSink.java").write_text(adpf_src, encoding="utf-8")
+        (repo_root / "adpf/consumer-rules.pro").write_text(
+            "-keep class mobi.parchment.** { *; }\n", encoding="utf-8"
+        )
 
         core_classes = {
             "mobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView.class": _class_bytes(
@@ -997,6 +1200,129 @@ class MavenArchivesTest(unittest.TestCase):
             with self.subTest(case=label):
                 with self.assertRaisesRegex(ValueError, pattern):
                     check_elf32_binary(payload, f"{label}.so")
+
+    def test_adpf_elf64_and_elf32_enforce_nx_full_relro_needed_symbols_and_no_build_id(self):
+        self.assertEqual(ADPF_EXPECTED_JNI_SYMBOLS, frozenset(_DEFAULT_JNI_EXPORTS))
+        for label, builder, checker in (
+            ("elf64", _elf64_bytes, check_elf64_16kb_alignment),
+            ("elf32", _elf32_bytes, check_elf32_binary),
+        ):
+            # Passing controls: all 3 BIND_NOW encodings, allowed DT_NEEDED subsets, Android note without build-ID.
+            for mode in ("dt_bind_now", "dt_flags", "dt_flags_1"):
+                with self.subTest(arch=label, bind_now=mode):
+                    checker(builder(bind_now_mode=mode), f"{label}-{mode}.so")
+            for libs in (("libc.so",), ("libdl.so", "libc.so")):
+                with self.subTest(arch=label, needed=libs):
+                    checker(builder(needed=libs), f"{label}-needed.so")
+
+            # Negative controls for hardening, linkage, symbol surface, and build-ID.
+            cases = (
+                ("exec-stack", dict(gnu_stack_flags=7), "executable PT_GNU_STACK"),
+                ("missing-gnu-stack", dict(include_gnu_stack=False), "missing PT_GNU_STACK"),
+                ("missing-gnu-relro", dict(include_gnu_relro=False), "missing PT_GNU_RELRO"),
+                ("missing-bind-now", dict(bind_now_mode="none"), "BIND_NOW"),
+                ("forbidden-libandroid", dict(needed=("libc.so", "libdl.so", "libandroid.so")), r"libandroid\.so"),
+                ("forbidden-liblog", dict(needed=("libc.so", "liblog.so")), r"liblog\.so"),
+                ("forbidden-libcxx", dict(needed=("libc.so", "libc++_shared.so")), r"libc\+\+_shared\.so"),
+                ("empty-needed", dict(needed=()), "DT_NEEDED"),
+                ("leaked-extra-func", dict(exports=(*_DEFAULT_JNI_EXPORTS, "leaked_helper")), "leaked_helper"),
+                (
+                    "leaked-global-object",
+                    dict(extra_dynsym=(("leaked_state", 1, 1, 1),)),  # STB_GLOBAL, STT_OBJECT, defined
+                    "non-function|leaked_state",
+                ),
+                ("missing-jni-symbol", dict(exports=_DEFAULT_JNI_EXPORTS[:-1]), "nativeCloseSession"),
+                ("missing-sections", dict(include_sections=False), "section header"),
+                (
+                    "gnu-build-id-note",
+                    dict(
+                        notes=(
+                            (b"Android\x00", b"\x23\x00\x00\x00", 1),
+                            (b"GNU\x00", b"\xab" * 20, 3),
+                        ),
+                    ),
+                    "build-ID",
+                ),
+                (
+                    "gnu-build-id-section-name",
+                    dict(note_section_name=".note.gnu.build-id"),
+                    r"\.note\.gnu\.build-id",
+                ),
+            )
+            for case_name, kwargs, pattern in cases:
+                with self.subTest(arch=label, case=case_name):
+                    with self.assertRaisesRegex(ValueError, pattern):
+                        checker(builder(**kwargs), f"{label}-{case_name}.so")
+
+        # Also verify check_aar_native_libs rejects hardened/linkage/symbol violations inside an ADPF AAR.
+        for abi, bad_so, pattern in (
+            ("arm64-v8a", _elf64_bytes(gnu_stack_flags=7), "executable PT_GNU_STACK"),
+            ("x86_64", _elf64_bytes(bind_now_mode="none"), "BIND_NOW"),
+            ("armeabi-v7a", _elf32_bytes(needed=("libc.so", "libandroid.so")), r"libandroid\.so"),
+            ("x86", _elf32_bytes(exports=_DEFAULT_JNI_EXPORTS[:-1]), "nativeCloseSession"),
+        ):
+            with self.subTest(aar_abi=abi):
+                entries = self._valid_adpf_native_entries()
+                entries[f"jni/{abi}/libparchment_adpf.so"] = bad_so
+                aar_bad = self._write_aar(
+                    self.root / f"adpf-hardening-{abi}.aar",
+                    {"mobi/parchment/adpf/AdpfWorkloadHintSink.class": _class_bytes("mobi/parchment/adpf/AdpfWorkloadHintSink", 0x0001)},
+                    extra_entries=entries,
+                )
+                with self.assertRaisesRegex(ValueError, pattern):
+                    check_aar_native_libs("adpf", aar_bad)
+
+    def test_aar_proguard_rules_must_exist_be_non_empty_and_match_consumer_rules(self):
+        repo_root = self.root / "proguard-repo"
+        rules_text = "-keepclasseswithmembernames class mobi.parchment.Demo {\n    native <methods>;\n}\n"
+        for module in ("library", "recyclerview", "adpf"):
+            rules_path = repo_root / module / "consumer-rules.pro"
+            rules_path.parent.mkdir(parents=True, exist_ok=True)
+            rules_path.write_text(rules_text, encoding="utf-8")
+
+            valid_aar = self._write_aar(
+                self.root / f"{module}-valid-pro.aar",
+                {"mobi/parchment/Demo.class": _class_bytes("mobi/parchment/Demo", 0x0001)},
+                proguard_rules=rules_text,
+            )
+            check_aar_proguard_rules(module, valid_aar)
+            check_aar_proguard_rules(module, valid_aar, repo_root=repo_root)
+
+            # CRLF line endings normalize cleanly against LF consumer-rules.pro.
+            crlf_aar = self._write_aar(
+                self.root / f"{module}-crlf-pro.aar",
+                {"mobi/parchment/Demo.class": _class_bytes("mobi/parchment/Demo", 0x0001)},
+                proguard_rules=rules_text.replace("\n", "\r\n"),
+            )
+            check_aar_proguard_rules(module, crlf_aar, repo_root=repo_root)
+
+            missing_aar = self._write_aar(
+                self.root / f"{module}-missing-pro.aar",
+                {"mobi/parchment/Demo.class": _class_bytes("mobi/parchment/Demo", 0x0001)},
+                proguard_rules=None,
+            )
+            with self.assertRaisesRegex(ValueError, r"missing proguard\.txt"):
+                check_aar_proguard_rules(module, missing_aar, repo_root=repo_root)
+
+            empty_aar = self._write_aar(
+                self.root / f"{module}-empty-pro.aar",
+                {"mobi/parchment/Demo.class": _class_bytes("mobi/parchment/Demo", 0x0001)},
+                proguard_rules="   \n\t\n",
+            )
+            with self.assertRaisesRegex(ValueError, r"proguard\.txt.*empty"):
+                check_aar_proguard_rules(module, empty_aar, repo_root=repo_root)
+
+            stale_aar = self._write_aar(
+                self.root / f"{module}-stale-pro.aar",
+                {"mobi/parchment/Demo.class": _class_bytes("mobi/parchment/Demo", 0x0001)},
+                proguard_rules="-dontwarn other.**\n",
+            )
+            with self.assertRaisesRegex(ValueError, r"proguard\.txt differs"):
+                check_aar_proguard_rules(module, stale_aar, repo_root=repo_root)
+
+            rules_path.unlink()
+            with self.assertRaisesRegex(ValueError, "Missing consumer rules"):
+                check_aar_proguard_rules(module, valid_aar, repo_root=repo_root)
 
     def _central_portal_metadata_xml(self, omit=None):
         sections = {
