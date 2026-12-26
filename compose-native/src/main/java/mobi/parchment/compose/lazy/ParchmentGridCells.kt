@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * Lane sizing rule for [LazyParchmentGrid] and [LazyParchmentMasonryGrid].
+ */
+@Immutable
+public sealed class ParchmentGridCells {
+    @Immutable
+    public class Fixed(
+        public val count: Int,
+    ) : ParchmentGridCells() {
+        init {
+            require(count > 0) { "Grid column count must be positive." }
+        }
+
+        override fun equals(other: Any?): Boolean = this === other || (other is Fixed && count == other.count)
+
+        override fun hashCode(): Int = count
+
+        override fun toString(): String = "ParchmentGridCells.Fixed(count=$count)"
+    }
+
+    @Immutable
+    public class Adaptive(
+        public val minSize: Dp,
+    ) : ParchmentGridCells() {
+        init {
+            require(minSize > 0.dp) { "Adaptive minimum lane size must be positive." }
+        }
+
+        override fun equals(other: Any?): Boolean = this === other || (other is Adaptive && minSize == other.minSize)
+
+        override fun hashCode(): Int = minSize.hashCode()
+
+        override fun toString(): String = "ParchmentGridCells.Adaptive(minSize=$minSize)"
+    }
+}
