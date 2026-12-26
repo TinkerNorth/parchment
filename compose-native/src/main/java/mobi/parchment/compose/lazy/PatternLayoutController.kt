@@ -37,12 +37,16 @@ internal class PatternLayoutController(
     private var animationsDisabled: Boolean = false
     private var surface: PatternViewportSurface? by mutableStateOf(null)
     private var surfacePattern: ParchmentPattern? = null
+    private var circularInitialized: Boolean = false
     private var lastScrollOffset: Long? = null
     private var extraFocusEdge: Long? = null
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
+
+    override val scrollHostState: ParchmentState
+        get() = state
 
     override val orientation: Orientation
         get() = config?.pattern?.orientation ?: Orientation.Vertical
@@ -76,6 +80,9 @@ internal class PatternLayoutController(
         if (surfacePattern != nextConfig.pattern) {
             surface = null
         }
+        if (config?.circular != nextConfig.circular) {
+            circularInitialized = false
+        }
         config = nextConfig
         isInspection = inspection
         animationsDisabled = disableAnimations
@@ -90,9 +97,16 @@ internal class PatternLayoutController(
         index: Int,
         edgeFromPadding: Int,
     ): Long? {
-        val current = surface ?: return null
-        return if (current.itemCount == 0) {
+        val current = surface
+        val currentConfig = config
+        return if (current == null || currentConfig == null) {
+            null
+        } else if (current.itemCount == 0) {
             0L
+        } else if (currentConfig.circular && current.length > 0L) {
+            val period = (current.length + currentConfig.spacingPx.toLong()).coerceAtLeast(1L)
+            val targetInPeriod = current.tileStart(index) + edgeFromPadding.toLong()
+            nearestCircularOffset(state.scrollEngine.offset, period, targetInPeriod, state.scrollEngine.maximum)
         } else {
             (current.tileStart(index) + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
         }
@@ -171,7 +185,14 @@ internal class PatternLayoutController(
             } else {
                 viewportMain
             }
-        val tiles = appendFocusTiles(window.visible(queryOffset, queryExtent), window, queryOffset, extraFocusEdge)
+        val effectiveCircular = currentConfig.circular && window.length > 0L
+        val tiles =
+            if (effectiveCircular) {
+                val period = (window.length + currentConfig.spacingPx.toLong()).coerceAtLeast(1L)
+                queryCircularPatternTiles(window, period, queryOffset, queryExtent)
+            } else {
+                appendFocusTiles(window.visible(queryOffset, queryExtent), window, queryOffset, extraFocusEdge)
+            }
         val placement =
             PlacementContext(
                 vertical = vertical,
@@ -211,9 +232,38 @@ internal class PatternLayoutController(
                 built
             }
         val reusable = window === existing
-        val maxScroll = (window.length + padding.beforePx + padding.afterPx - viewportMain).coerceAtLeast(0L)
+        val effectiveCircular = currentConfig.circular && window.length > 0L
+        val maxScroll =
+            if (effectiveCircular) {
+                circularVirtualMaxScroll((window.length + currentConfig.spacingPx.toLong()).coerceAtLeast(1L))
+            } else {
+                (window.length + padding.beforePx + padding.afterPx - viewportMain).coerceAtLeast(0L)
+            }
         state.scrollEngine.updateBounds(maxScroll)
-        restorePendingOrAnchor(state, provider, window, reusable)
+        if (effectiveCircular) {
+            val period = (window.length + currentConfig.spacingPx.toLong()).coerceAtLeast(1L)
+            val pending = state.pendingTarget
+            if (pending != null) {
+                state.pendingTarget = null
+                state.scrollEngine.setOffsetSilently(
+                    circularCenterOffset(period) + window.tileStart(pending.index) + pending.scrollOffset.toLong(),
+                )
+                circularInitialized = true
+            } else if (!circularInitialized) {
+                val saved = state.anchor
+                val resolved = saved?.positionIn(provider)?.takeIf { it >= 0 }
+                val baseOffset =
+                    if (saved != null && resolved != null) {
+                        circularCenterOffset(period) + window.tileStart(resolved) - saved.edgeFromPadding.toLong()
+                    } else {
+                        circularCenterOffset(period)
+                    }
+                state.scrollEngine.setOffsetSilently(baseOffset)
+                circularInitialized = true
+            }
+        } else {
+            restorePendingOrAnchor(state, provider, window, reusable)
+        }
         return window
     }
 
@@ -254,12 +304,17 @@ internal class PatternLayoutController(
         )
 
         recordLayoutState(state, provider, tiles, infos, placement)
-        if (!isInspection && tiles.isNotEmpty()) {
+        if (!isInspection && tiles.isNotEmpty() && config?.circular != true) {
+            val prefetchWindow =
+                PrefetchWindow(
+                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    firstVisible = tiles.first().position,
+                    lastVisible = tiles.last().position,
+                    itemCount = provider.itemCount,
+                )
             prefetcher.update(
-                scrollDelta = state.scrollEngine.lastConsumedPixels,
-                firstVisible = tiles.first().position,
-                lastVisible = tiles.last().position,
-                itemCount = provider.itemCount,
+                window = prefetchWindow,
+                config = state.prefetchConfig,
                 constraintsFor = window::tileConstraints,
             )
         }

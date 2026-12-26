@@ -46,6 +46,9 @@ internal class SpatialGridController(
     val currentProvider: PatternItemProvider
         get() = providerState.value
 
+    override val scrollHostState: ParchmentState
+        get() = state
+
     override val orientation: Orientation
         get() = Orientation.Vertical
 
@@ -244,12 +247,14 @@ internal class SpatialGridController(
         recordSpatialState(state, frame, tiles, infos)
 
         if (!flags.isInspection && tiles.isNotEmpty()) {
-            prefetcher.update(
-                state.scrollEngine.lastConsumedPixels,
-                tiles.first().position,
-                tiles.last().position,
-                frame.provider.itemCount,
-            ) { pos ->
+            val window =
+                PrefetchWindow(
+                    state.scrollEngine.lastConsumedPixels,
+                    tiles.first().position,
+                    tiles.last().position,
+                    frame.provider.itemCount,
+                )
+            prefetcher.update(window, state.prefetchConfig) { pos ->
                 if (pos < indexSurface.packedCount()) null else null
             }
         }

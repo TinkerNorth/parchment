@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
@@ -41,12 +40,16 @@ internal class ListLayoutController(
     private var extentGeneration: Long = 0L
     private var previousCount: Int = 0
     private var previousMaxScroll: Long = 0L
+    private var circularInitialized: Boolean = false
     private var lastScrollOffset: Long? = null
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
 
     val currentProvider: ListItemProvider
         get() = providerState.value
+
+    override val scrollHostState: ParchmentState
+        get() = state
 
     override val orientation: Orientation
         get() = config?.orientation ?: Orientation.Vertical
@@ -78,6 +81,9 @@ internal class ListLayoutController(
         inspection: Boolean,
         disableAnimations: Boolean,
     ) {
+        if (config?.circular != nextConfig.circular) {
+            circularInitialized = false
+        }
         config = nextConfig
         clipToPadding = clip
         isInspection = inspection
@@ -93,12 +99,21 @@ internal class ListLayoutController(
         index: Int,
         edgeFromPadding: Int,
     ): Long? {
-        val current = extentSurface ?: return null
-        return if (current.itemCount == 0) {
+        val current = extentSurface
+        val currentConfig = config
+        return if (current == null || currentConfig == null) {
+            null
+        } else if (current.itemCount == 0) {
             0L
         } else {
             val bounded = index.coerceIn(0, current.itemCount - 1)
-            (current.startOf(bounded) + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
+            if (currentConfig.circular && current.itemCount > 1) {
+                val period = listCircularPeriod(current, currentConfig.spacingPx)
+                val targetInPeriod = current.startOf(bounded) + edgeFromPadding.toLong()
+                nearestCircularOffset(state.scrollEngine.offset, period, targetInPeriod, state.scrollEngine.maximum)
+            } else {
+                (current.startOf(bounded) + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
+            }
         }
     }
 
@@ -120,7 +135,9 @@ internal class ListLayoutController(
     ): T? {
         val host = state.scrollEngine.host
         val visible = state.layoutInfo.visibleItemsInfo
-        val target =
+        val count = currentProvider.itemCount
+        val circular = config?.circular == true && count > 1
+        val rawTarget =
             if (visible.isEmpty()) {
                 -1
             } else if (forward) {
@@ -128,7 +145,8 @@ internal class ListLayoutController(
             } else {
                 visible.first().index - 1
             }
-        if (host == null || target !in 0 until currentProvider.itemCount) return null
+        val target = if (circular && visible.isNotEmpty()) Math.floorMod(rawTarget, count) else rawTarget
+        if (host == null || target !in 0 until count) return null
         extraFocusIndex = target
         return try {
             host.forceRemeasure()
@@ -195,7 +213,8 @@ internal class ListLayoutController(
         val reusable = sameShape && sameMeta && existing.spacingPx == currentConfig.spacingPx
         val grew = previousCount > 0 && provider.itemCount > previousCount
         val tailGap = previousMaxScroll - state.scrollEngine.offset
-        val wasNearTail = currentConfig.followTailPx > 0 && grew && tailGap <= currentConfig.followTailPx.toLong()
+        val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
+        val wasNearTail = canFollow && grew && tailGap <= currentConfig.followTailPx.toLong()
         val surface =
             if (reusable) {
                 checkNotNull(existing)
@@ -212,31 +231,48 @@ internal class ListLayoutController(
                 extentGeneration = nextGen
                 built
             }
-        val contentSpan = surface.totalContentExtent() + padding.beforePx + padding.afterPx
-        val maxScroll = (contentSpan - viewportMain).coerceAtLeast(0L)
+        val effectiveCircular = currentConfig.circular && provider.itemCount > 1
+        val maxScroll =
+            if (effectiveCircular) {
+                circularVirtualMaxScroll(listCircularPeriod(surface, currentConfig.spacingPx))
+            } else {
+                val contentSpan = surface.totalContentExtent() + padding.beforePx + padding.afterPx
+                (contentSpan - viewportMain).coerceAtLeast(0L)
+            }
         state.scrollEngine.updateBounds(maxScroll)
-        restoreListOffset(state, provider, surface, reusable, wasNearTail)
+        if (effectiveCircular) {
+            val period = listCircularPeriod(surface, currentConfig.spacingPx)
+            circularInitialized = restoreCircularListOffset(state, provider, surface, period, circularInitialized)
+        } else {
+            restoreListOffset(state, provider, surface, reusable, wasNearTail)
+        }
         previousCount = provider.itemCount
-        previousMaxScroll = maxScroll
+        previousMaxScroll = state.scrollEngine.maximum
         return surface
     }
 
     private fun LazyLayoutMeasureScope.measureVisibleRows(pass: ListMeasurePass): MeasureResult {
         val offset = state.scrollEngine.offset
         val padding = pass.padding
-        val queryStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
-        val innerExtent = (pass.viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0)
-        val unclippedEnd = offset - padding.beforePx.toLong() + pass.viewportMain
-        val queryEnd = if (clipToPadding) offset + innerExtent else unclippedEnd
-
-        val measuredPositions = measureListWindow(pass, queryStart, queryEnd, offset)
+        val effectiveCircular = pass.config.circular && pass.provider.itemCount > 1
+        val measuredPositions =
+            if (effectiveCircular) {
+                measureCircularListWindow(pass, offset)
+            } else {
+                val queryStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
+                val innerExtent = (pass.viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0)
+                val unclippedEnd = offset - padding.beforePx.toLong() + pass.viewportMain
+                val queryEnd = if (clipToPadding) offset + innerExtent else unclippedEnd
+                measureFiniteListWindow(state, pass, queryStart, queryEnd, offset)
+            }
+        previousMaxScroll = state.scrollEngine.maximum
         if (extraFocusIndex in 0 until pass.provider.itemCount && extraFocusIndex !in measuredPositions) {
             val placeable = compose(extraFocusIndex).single().measure(pass.childConstraints)
             val mainCoord = (pass.surface.startOf(extraFocusIndex) - offset + padding.beforePx.toLong()).toInt()
             val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
             pass.rows.add(ListMeasuredRow(extraFocusIndex, pass.provider.idAt(extraFocusIndex), placeable, posOffset))
         }
-        applyStickyHeaderOverlay(pass, stickyTracker, offset)
+        applyNestedStickyHeaders(pass, stickyTracker, offset)
 
         val scrollDelta = lastScrollOffset?.let { offset - it } ?: 0L
         lastScrollOffset = offset
@@ -247,49 +283,18 @@ internal class ListLayoutController(
             }
         animator.prepareFrame(entries = pass.inputs, frame = frame)
         recordListState(state, pass)
-        if (!isInspection && pass.infos.isNotEmpty()) {
-            prefetcher.update(
-                state.scrollEngine.lastConsumedPixels,
-                pass.infos.first().index,
-                pass.infos.last().index,
-                pass.provider.itemCount,
-            ) { pass.childConstraints }
+        if (!isInspection && pass.infos.isNotEmpty() && !effectiveCircular) {
+            val window =
+                PrefetchWindow(
+                    state.scrollEngine.lastConsumedPixels,
+                    pass.infos.first().index,
+                    pass.infos.last().index,
+                    pass.provider.itemCount,
+                )
+            prefetcher.update(window, state.prefetchConfig) { pass.childConstraints }
         }
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             placeListRows(pass.rows, animator)
         }
-    }
-
-    private fun LazyLayoutMeasureScope.measureListWindow(
-        pass: ListMeasurePass,
-        queryStart: Long,
-        queryEnd: Long,
-        offset: Long,
-    ): Set<Int> {
-        val measuredPositions = HashSet<Int>()
-        var cursor = pass.surface.firstIndexAt(queryStart)
-        while (cursor < pass.provider.itemCount) {
-            val start = pass.surface.startOf(cursor)
-            if (start >= queryEnd && pass.rows.isNotEmpty()) break
-            val placeable = compose(cursor).single().measure(pass.childConstraints)
-            val measuredMain = if (pass.vertical) placeable.height else placeable.width
-            if (pass.surface.observeMeasured(cursor, measuredMain)) {
-                val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
-                val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
-                state.scrollEngine.updateBounds(updatedMax)
-                previousMaxScroll = updatedMax
-            }
-            val mainCoord = (start - offset + pass.padding.beforePx.toLong()).toInt()
-            val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
-            val key = pass.provider.idAt(cursor)
-            val size = IntSize(placeable.width, placeable.height)
-            val spec = placeable.parentData as? ParchmentItemAnimationSpec
-            pass.rows.add(ListMeasuredRow(cursor, key, placeable, posOffset))
-            pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
-            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, spec))
-            measuredPositions.add(cursor)
-            cursor++
-        }
-        return measuredPositions
     }
 }

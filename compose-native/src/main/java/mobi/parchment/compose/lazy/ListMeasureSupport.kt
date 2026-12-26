@@ -14,7 +14,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 
-private const val STICKY_Z_INDEX = 1f
+internal class ListLayoutFlags(
+    val reverseLayout: Boolean,
+    val circular: Boolean = false,
+)
 
 internal class ListLayoutConfig(
     val orientation: Orientation,
@@ -22,8 +25,14 @@ internal class ListLayoutConfig(
     val extentProvider: ItemExtentProvider?,
     val followTailPx: Int,
     val contentPadding: PaddingValues,
-    val reverseLayout: Boolean,
-)
+    val flags: ListLayoutFlags,
+) {
+    val reverseLayout: Boolean
+        get() = flags.reverseLayout
+
+    val circular: Boolean
+        get() = flags.circular
+}
 
 internal class ListMeasuredRow(
     val position: Int,
@@ -78,6 +87,43 @@ internal class ListMeasurePass(
     }
 }
 
+internal fun listCircularPeriod(
+    surface: ListExtentSurface,
+    spacingPx: Int,
+): Long = (surface.totalContentExtent() + spacingPx.toLong()).coerceAtLeast(1L)
+
+internal fun restoreCircularListOffset(
+    state: ParchmentState,
+    provider: ListItemProvider,
+    surface: ListExtentSurface,
+    period: Long,
+    alreadyInitialized: Boolean,
+): Boolean {
+    val pending = state.pendingTarget
+    val initialized =
+        if (pending != null) {
+            state.pendingTarget = null
+            val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
+            val target = circularCenterOffset(period) + surface.startOf(bounded) + pending.scrollOffset.toLong()
+            state.scrollEngine.setOffsetSilently(target)
+            true
+        } else if (!alreadyInitialized) {
+            val saved = state.anchor
+            val resolved = saved?.positionIn(provider)?.takeIf { it >= 0 }
+            val baseOffset =
+                if (saved != null && resolved != null) {
+                    circularCenterOffset(period) + surface.startOf(resolved) - saved.edgeFromPadding.toLong()
+                } else {
+                    circularCenterOffset(period)
+                }
+            state.scrollEngine.setOffsetSilently(baseOffset)
+            true
+        } else {
+            true
+        }
+    return initialized
+}
+
 internal fun restoreListOffset(
     state: ParchmentState,
     provider: ListItemProvider,
@@ -101,59 +147,69 @@ internal fun restoreListOffset(
     }
 }
 
-internal fun LazyLayoutMeasureScope.applyStickyHeaderOverlay(
+internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
+    state: ParchmentState,
     pass: ListMeasurePass,
-    tracker: StickyPinTracker,
+    queryStart: Long,
+    queryEnd: Long,
     offset: Long,
-) {
-    val indices = pass.provider.stickyIndices
-    val activeSlot = findActiveStickySlot(indices, pass, offset)
-    if (activeSlot < 0) {
-        tracker.pinnedIndex = -1
-        tracker.pinProgress = 0f
-        return
+): Set<Int> {
+    val measuredPositions = HashSet<Int>()
+    var cursor = pass.surface.firstIndexAt(queryStart)
+    while (cursor < pass.provider.itemCount) {
+        val start = pass.surface.startOf(cursor)
+        if (start >= queryEnd && pass.rows.isNotEmpty()) break
+        val placeable = compose(cursor).single().measure(pass.childConstraints)
+        val measuredMain = if (pass.vertical) placeable.height else placeable.width
+        if (pass.surface.observeMeasured(cursor, measuredMain)) {
+            val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
+            val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
+            state.scrollEngine.updateBounds(updatedMax)
+        }
+        val mainCoord = (start - offset + pass.padding.beforePx.toLong()).toInt()
+        val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
+        val key = pass.provider.idAt(cursor)
+        val size = IntSize(placeable.width, placeable.height)
+        val spec = placeable.parentData as? ParchmentItemAnimationSpec
+        pass.rows.add(ListMeasuredRow(cursor, key, placeable, posOffset))
+        pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
+        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, spec))
+        measuredPositions.add(cursor)
+        cursor++
     }
-    val headerPos = indices[activeSlot]
-    val headerKey = pass.provider.idAt(headerPos)
-    val existingIndex = pass.rows.indexOfFirst { it.position == headerPos }
-    val placeable =
-        if (existingIndex >= 0) {
-            pass.rows[existingIndex].placeable
-        } else {
-            compose(headerPos).single().measure(pass.childConstraints)
-        }
-    val headerHeight = placeable.height.coerceAtLeast(1)
-    val nextHeaderEdge =
-        if (activeSlot + 1 < indices.size) {
-            (pass.surface.startOf(indices[activeSlot + 1]) - offset + pass.padding.beforePx.toLong()).toInt()
-        } else {
-            Int.MAX_VALUE
-        }
-    val pinnedMain = minOf(pass.padding.beforePx, nextHeaderEdge - headerHeight)
-    val distancePinned = (offset - pass.surface.startOf(headerPos)).coerceAtLeast(0L)
-    val rawProgress = (distancePinned.toFloat() / headerHeight.toFloat()).coerceIn(0f, 1f)
-    val pushFraction = (pinnedMain - (pass.padding.beforePx - headerHeight)).toFloat() / headerHeight.toFloat()
-    val pushRatio = if (pinnedMain < pass.padding.beforePx) pushFraction.coerceIn(0f, 1f) else 1f
-    tracker.pinnedIndex = headerPos
-    tracker.pinnedKey = headerKey
-    tracker.pinProgress = (rawProgress * pushRatio).coerceIn(0f, 1f)
-
-    val pinnedOffset = pass.itemOffset(layoutDirection, pinnedMain, placeable)
-    val overlay = ListMeasuredRow(headerPos, headerKey, placeable, pinnedOffset, zIndex = STICKY_Z_INDEX)
-    if (existingIndex >= 0) pass.rows[existingIndex] = overlay else pass.rows.add(overlay)
+    return measuredPositions
 }
 
-private fun findActiveStickySlot(
-    indices: IntArray,
+internal fun LazyLayoutMeasureScope.measureCircularListWindow(
     pass: ListMeasurePass,
     offset: Long,
-): Int {
-    if (indices.isEmpty() || !pass.vertical) return -1
-    var active = -1
-    for (slot in indices.indices) {
-        if (pass.surface.startOf(indices[slot]) <= offset) active = slot else break
+): Set<Int> {
+    val count = pass.provider.itemCount
+    val period = listCircularPeriod(pass.surface, pass.config.spacingPx)
+    val wrappedStart = wrapCircularPosition(offset, period)
+    val measuredPositions = HashSet<Int>()
+    var cursor = pass.surface.firstIndexAt(wrappedStart)
+    var mainCoord = (pass.surface.startOf(cursor) - wrappedStart + pass.padding.beforePx.toLong()).toInt()
+    val limit = pass.viewportMain + pass.padding.afterPx
+    var safety = 0
+    while (mainCoord < limit && safety < count) {
+        val dataIndex = Math.floorMod(cursor, count)
+        if (dataIndex in measuredPositions) break
+        val placeable = compose(dataIndex).single().measure(pass.childConstraints)
+        val measuredMain = if (pass.vertical) placeable.height else placeable.width
+        val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
+        val key = pass.provider.idAt(dataIndex)
+        val size = IntSize(placeable.width, placeable.height)
+        val spec = placeable.parentData as? ParchmentItemAnimationSpec
+        pass.rows.add(ListMeasuredRow(dataIndex, key, placeable, posOffset))
+        pass.infos.add(ParchmentItemInfo(dataIndex, key, posOffset, size))
+        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, spec))
+        measuredPositions.add(dataIndex)
+        mainCoord += measuredMain + pass.config.spacingPx
+        cursor++
+        safety++
     }
-    return active
+    return measuredPositions
 }
 
 internal fun Placeable.PlacementScope.placeListRows(
@@ -196,7 +252,15 @@ internal fun recordListState(
 ) {
     val first = pass.infos.firstOrNull()
     val offset = state.scrollEngine.offset
-    val edgeFromPadding = if (first != null) (pass.surface.startOf(first.index) - offset).toInt() else 0
+    val edgeFromPadding =
+        if (first == null) {
+            0
+        } else if (pass.config.circular) {
+            val coord = if (pass.vertical) first.offset.y else first.offset.x
+            coord - pass.padding.beforePx
+        } else {
+            (pass.surface.startOf(first.index) - offset).toInt()
+        }
     val anchor = first?.let { ParchmentAnchor(pass.provider.idAt(it.index), it.index, edgeFromPadding) }
     val cfg = pass.config
     val axis = ParchmentAxisConfig(cfg.orientation, cfg.reverseLayout, pass.padding.beforePx, pass.padding.afterPx)

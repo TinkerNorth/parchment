@@ -38,6 +38,7 @@ public fun LazyParchmentPattern(
     reverseLayout: Boolean = false,
     spacing: Dp = 0.dp,
     ratio: Float = 1f,
+    circular: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
@@ -55,9 +56,10 @@ public fun LazyParchmentPattern(
         reverseLayout = reverseLayout,
         spacing = spacing,
         ratio = ratio,
+        circular = circular,
         flingBehavior = flingBehavior,
         userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
+        overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
         content = content,
     )
@@ -65,7 +67,8 @@ public fun LazyParchmentPattern(
 
 /**
  * Native Compose horizontal pattern grid supporting LTR/RTL layout direction, `reverseLayout`,
- * 64-bit pixel scrolling, anchor restoration, lookahead prefetch, semantics, and item animations.
+ * opt-in circular wrapping, 64-bit pixel scrolling, anchor restoration, lookahead prefetch,
+ * semantics, and item animations.
  */
 @Composable
 public fun LazyHorizontalParchmentPattern(
@@ -76,6 +79,7 @@ public fun LazyHorizontalParchmentPattern(
     reverseLayout: Boolean = false,
     spacing: Dp = 0.dp,
     ratio: Float = 1f,
+    circular: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
@@ -93,9 +97,10 @@ public fun LazyHorizontalParchmentPattern(
         reverseLayout = reverseLayout,
         spacing = spacing,
         ratio = ratio,
+        circular = circular,
         flingBehavior = flingBehavior,
         userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
+        overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
         content = content,
     )
@@ -110,6 +115,7 @@ private fun ParchmentPatternLayout(
     reverseLayout: Boolean,
     spacing: Dp,
     ratio: Float,
+    circular: Boolean,
     flingBehavior: FlingBehavior,
     userScrollEnabled: Boolean,
     overscrollEffect: OverscrollEffect?,
@@ -132,7 +138,8 @@ private fun ParchmentPatternLayout(
         remember(state, providerState) {
             PatternLayoutController(state, providerState, coroutineScope, graphicsContext)
         }
-    val config = PatternLayoutConfig(pattern, spacingPx, ratio, contentPadding, reverseLayout, clipToPadding)
+    val flags = PatternLayoutFlags(reverseLayout, clipToPadding, circular)
+    val config = PatternLayoutConfig(pattern, spacingPx, ratio, contentPadding, flags)
     controller.sync(config, isInspection, animationsDisabled)
 
     DisposableEffect(state, controller) {

@@ -27,6 +27,8 @@ internal interface ScrollTargetResolver {
     val viewportExtent: Int
     val itemCount: Int
 
+    fun indexForKey(key: Any): Int = -1
+
     fun scrollOffsetForItem(
         index: Int,
         edgeFromPadding: Int,
@@ -55,8 +57,12 @@ public class ParchmentState(
 
     public val interactionSource: MutableInteractionSource = MutableInteractionSource()
 
+    public var prefetchConfig: ParchmentPrefetchConfig by mutableStateOf(ParchmentPrefetchConfig.Default)
+
     internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
     internal var anchor: ParchmentAnchor? = null
+    internal var scrollCommandGeneration: Long = 0L
+    internal var targetResolver: ScrollTargetResolver? = null
     internal var pendingTarget: PendingScrollTarget? =
         if (initialFirstVisibleItemIndex > 0 || initialFirstVisibleItemScrollOffset != 0) {
             PendingScrollTarget(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
@@ -66,7 +72,6 @@ public class ParchmentState(
 
     private val scrollableState: ScrollableState = ScrollableState(scrollEngine::consume)
     private var attachedOwner: Any? = null
-    private var targetResolver: ScrollTargetResolver? = null
 
     public var firstVisibleItemIndex: Int by mutableIntStateOf(initialFirstVisibleItemIndex)
         private set
@@ -109,6 +114,7 @@ public class ParchmentState(
         scrollOffset: Int = 0,
     ) {
         require(index >= 0) { "Target index must be nonnegative." }
+        scrollCommandGeneration++
         scroll {
             val resolver = targetResolver
             val resolved = resolver?.scrollOffsetForItem(index, scrollOffset)
@@ -128,6 +134,7 @@ public class ParchmentState(
         scrollOffset: Int = 0,
     ) {
         require(index >= 0) { "Target index must be nonnegative." }
+        scrollCommandGeneration++
         scroll {
             val resolver = targetResolver
             val target = resolver?.scrollOffsetForItem(index, scrollOffset)
@@ -142,7 +149,7 @@ public class ParchmentState(
         }
     }
 
-    private suspend fun ScrollScope.animateToTarget(
+    internal suspend fun ScrollScope.animateToTarget(
         target: Long,
         viewportExtent: Int,
     ) {

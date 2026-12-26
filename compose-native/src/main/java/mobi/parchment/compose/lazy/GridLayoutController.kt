@@ -51,6 +51,9 @@ internal class GridLayoutController(
     val currentProvider: PatternItemProvider
         get() = providerState.value
 
+    override val scrollHostState: ParchmentState
+        get() = state
+
     override val orientation: Orientation
         get() = Orientation.Vertical
 
@@ -183,7 +186,16 @@ internal class GridLayoutController(
     ): GridSpanSurface {
         val existingSpans = spanSurface
         val existingBands = bandExtents
-        val reusable = canReuseGridSurface(existingSpans, existingBands, currentConfig, breadth, provider.itemCount)
+        val reusable =
+            existingSpans != null &&
+                existingBands != null &&
+                existingSpans.breadthPx == breadth &&
+                existingSpans.horizontalSpacingPx == currentConfig.horizontalSpacingPx &&
+                cachedFixedLanes == currentConfig.fixedLanes &&
+                cachedMinLanePx == currentConfig.minLanePx &&
+                cachedLookup === currentConfig.spanSizeLookup &&
+                cachedItemCount == provider.itemCount &&
+                existingBands.spacingPx == currentConfig.verticalSpacingPx
         val spans =
             if (reusable) {
                 checkNotNull(existingSpans)
@@ -210,20 +222,6 @@ internal class GridLayoutController(
         state.scrollEngine.updateBounds((totalSpan - viewportHeight).coerceAtLeast(0L))
         restoreGridOffset(state, provider, spans, bands, reusable)
         return spans
-    }
-
-    private fun canReuseGridSurface(
-        spans: GridSpanSurface?,
-        bands: ListExtentSurface?,
-        cfg: GridLayoutConfig,
-        breadth: Int,
-        itemCount: Int,
-    ): Boolean {
-        if (spans == null || bands == null) return false
-        val sameGeom = spans.breadthPx == breadth && spans.horizontalSpacingPx == cfg.horizontalSpacingPx
-        val sameLanes = cachedFixedLanes == cfg.fixedLanes && cachedMinLanePx == cfg.minLanePx
-        val sameData = cachedLookup === cfg.spanSizeLookup && cachedItemCount == itemCount
-        return sameGeom && sameLanes && sameData && bands.spacingPx == cfg.verticalSpacingPx
     }
 
     private fun LazyLayoutMeasureScope.measureVisibleBands(pass: GridMeasurePass): MeasureResult {
@@ -256,12 +254,14 @@ internal class GridLayoutController(
         animator.prepareFrame(entries = pass.inputs, frame = frame)
         recordGridState(state, pass)
         if (!isInspection && pass.infos.isNotEmpty()) {
-            prefetcher.update(
-                state.scrollEngine.lastConsumedPixels,
-                pass.infos.first().index,
-                pass.infos.last().index,
-                pass.provider.itemCount,
-            ) { pos ->
+            val window =
+                PrefetchWindow(
+                    state.scrollEngine.lastConsumedPixels,
+                    pass.infos.first().index,
+                    pass.infos.last().index,
+                    pass.provider.itemCount,
+                )
+            prefetcher.update(window, state.prefetchConfig) { pos ->
                 val width = pass.spans.spanWidth(pass.spans.lane(pos), pass.spans.span(pos))
                 Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity)
             }

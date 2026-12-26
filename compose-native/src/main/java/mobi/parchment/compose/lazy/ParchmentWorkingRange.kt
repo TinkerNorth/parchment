@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.runtime.Immutable
+
+private const val HASH_MULTIPLIER = 31
+internal const val DEFAULT_PREFETCH_LOOKAHEAD_COUNT = 2
+
+/**
+ * Snapshot of the active prefetch working range ahead of the visible viewport.
+ */
+@Immutable
+public class ParchmentWorkingRange(
+    public val firstIndex: Int,
+    public val lastIndex: Int,
+    public val direction: Int,
+) {
+    public val isEmpty: Boolean
+        get() = firstIndex > lastIndex
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentWorkingRange) return false
+        return firstIndex == other.firstIndex && lastIndex == other.lastIndex && direction == other.direction
+    }
+
+    override fun hashCode(): Int {
+        var result = firstIndex
+        result = HASH_MULTIPLIER * result + lastIndex
+        result = HASH_MULTIPLIER * result + direction
+        return result
+    }
+
+    override fun toString(): String =
+        "ParchmentWorkingRange(firstIndex=$firstIndex, lastIndex=$lastIndex, " +
+            "direction=$direction)"
+
+    public companion object {
+        public val Empty: ParchmentWorkingRange = ParchmentWorkingRange(firstIndex = 0, lastIndex = -1, direction = 0)
+    }
+}
+
+/**
+ * Opt-in observer notified whenever positions enter or exit a layout's lookahead working range.
+ */
+@Immutable
+public fun interface ParchmentWorkingRangeObserver {
+    public fun onWorkingRangeChanged(
+        entered: IntArray,
+        exited: IntArray,
+        range: ParchmentWorkingRange,
+    )
+}
+
+/**
+ * Immutable lookahead prefetch configuration applied to a [ParchmentState].
+ */
+@Immutable
+public class ParchmentPrefetchConfig(
+    public val lookaheadCount: Int = DEFAULT_PREFETCH_LOOKAHEAD_COUNT,
+    public val workingRangeObserver: ParchmentWorkingRangeObserver? = null,
+) {
+    init {
+        require(lookaheadCount >= 0) { "lookaheadCount must be nonnegative." }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentPrefetchConfig) return false
+        return lookaheadCount == other.lookaheadCount && workingRangeObserver == other.workingRangeObserver
+    }
+
+    override fun hashCode(): Int {
+        var result = lookaheadCount
+        result = HASH_MULTIPLIER * result + workingRangeObserver.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ParchmentPrefetchConfig(lookaheadCount=$lookaheadCount)"
+
+    public companion object {
+        public val Default: ParchmentPrefetchConfig = ParchmentPrefetchConfig()
+        public val Disabled: ParchmentPrefetchConfig = ParchmentPrefetchConfig(lookaheadCount = 0)
+    }
+}

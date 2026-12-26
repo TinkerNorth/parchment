@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.runtime.Immutable
+
+private const val HASH_MULTIPLIER = 31
+
+/**
+ * Immutable descriptor for one layer inside [ParchmentDepthBackdrop].
+ *
+ * [speed] scales signed scroll offset (for example `0f`, `0.25f`, `0.5f`); when [phaseWrapPx] is
+ * positive, travel wraps cleanly modulo [phaseWrapPx] in double precision without drift.
+ */
+@Immutable
+public class ParchmentDepthLayer(
+    public val speed: Float,
+    public val phaseWrapPx: Float = 0f,
+) {
+    init {
+        require(speed.isFinite()) { "Depth layer speed must be finite." }
+        require(phaseWrapPx >= 0f && phaseWrapPx.isFinite()) {
+            "Depth layer phaseWrapPx must be finite and nonnegative."
+        }
+    }
+
+    public fun resolveOffsetPx(
+        scrollOffsetPixels: Long,
+        reducedMotion: Boolean = false,
+    ): Float {
+        if (reducedMotion || speed == 0f) return 0f
+        val raw = scrollOffsetPixels.toDouble() * speed.toDouble()
+        val resolved =
+            if (phaseWrapPx > 0f) {
+                val wrap = phaseWrapPx.toDouble()
+                val remainder = raw % wrap
+                if (remainder < 0.0) remainder + wrap else remainder
+            } else {
+                raw
+            }
+        return resolved.toFloat()
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentDepthLayer) return false
+        return speed == other.speed && phaseWrapPx == other.phaseWrapPx
+    }
+
+    override fun hashCode(): Int = HASH_MULTIPLIER * speed.hashCode() + phaseWrapPx.hashCode()
+
+    override fun toString(): String = "ParchmentDepthLayer(speed=$speed, phaseWrapPx=$phaseWrapPx)"
+}
+
+/**
+ * Immutable validated list of [ParchmentDepthLayer] descriptors for [ParchmentDepthBackdrop].
+ */
+@Immutable
+public class ParchmentDepthLayerList(
+    layers: List<ParchmentDepthLayer>,
+) {
+    private val copied: List<ParchmentDepthLayer> = layers.toList()
+
+    public val size: Int
+        get() = copied.size
+
+    public operator fun get(index: Int): ParchmentDepthLayer = copied[index]
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentDepthLayerList) return false
+        return copied == other.copied
+    }
+
+    override fun hashCode(): Int = copied.hashCode()
+
+    override fun toString(): String = "ParchmentDepthLayerList(size=${copied.size})"
+
+    public companion object {
+        public val Empty: ParchmentDepthLayerList = ParchmentDepthLayerList(emptyList())
+
+        public fun of(vararg layers: ParchmentDepthLayer): ParchmentDepthLayerList =
+            if (layers.isEmpty()) {
+                Empty
+            } else {
+                ParchmentDepthLayerList(layers.asList())
+            }
+    }
+}
