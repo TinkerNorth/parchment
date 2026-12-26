@@ -92,16 +92,16 @@ public class AdapterViewManager {
         return new AdapterViewManager(true);
     }
 
-    final boolean usesExactItemDimensions() {
-        return mExactItemDimensions;
+    static boolean usesExactItemDimensions(final AdapterViewManager manager) {
+        return manager.mExactItemDimensions;
     }
 
     boolean tracksLayoutDirection() {
-        return mExactItemDimensions || rows() != null;
+        return mExactItemDimensions || mRows != null;
     }
 
-    final RowMeasurement rows() {
-        return mRows;
+    static RowMeasurement rows(final AdapterViewManager manager) {
+        return manager.mRows;
     }
 
     static final class BindingGeneration {
@@ -765,7 +765,7 @@ public class AdapterViewManager {
             return;
         }
         final View view = entry.mView;
-        if (rows() != null && view.getParent() == mDetachedHost && !isAttached(view)) {
+        if (mRows != null && view.getParent() == mDetachedHost && !isAttached(view)) {
             mDetachedHost.removeViewInAdapterView(view);
         }
         teardownParentBoundCache(view);
@@ -3158,7 +3158,7 @@ public class AdapterViewManager {
             final int position,
             final int widthMeasureSpec,
             final int heightMeasureSpec) {
-        if (rows() != null && viewGroup == mDetachedHost) {
+        if (mRows != null && viewGroup == mDetachedHost) {
             return mRows.obtain(position, widthMeasureSpec, heightMeasureSpec);
         }
         return getView(viewGroup, position, widthMeasureSpec, heightMeasureSpec, false);
@@ -3703,7 +3703,7 @@ public class AdapterViewManager {
             final View view, final int widthMeasureSpec, final int heightMeasureSpec) {
         final Entry entry = mAttached.get(view);
         if (entry != null) {
-            if (rows() != null && mRows.needsPassiveProbe(view)) {
+            if (mRows != null && mRows.needsPassiveProbe(view)) {
                 mRows.measureProbe(entry, widthMeasureSpec, heightMeasureSpec, true);
             } else {
                 measureEntry(entry, widthMeasureSpec, heightMeasureSpec);

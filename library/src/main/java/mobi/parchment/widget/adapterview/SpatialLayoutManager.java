@@ -266,7 +266,7 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     private View attachItem(final int position, final int child, final int generation) {
         final int width = getChildWidthMeasureSpec(position);
         final int height = getChildHeightMeasureSpec(position);
-        final boolean exact = mAdapterViewManager.usesExactItemDimensions();
+        final boolean exact = AdapterViewManager.usesExactItemDimensions(mAdapterViewManager);
         final View view;
         if (exact && mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL) {
             view = mAdapterViewManager.getView(mHost, position, width, height, true);

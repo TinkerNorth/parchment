@@ -757,7 +757,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final RowMeasurement rows =
                 mAdapterViewInitializer == null
                         ? null
-                        : mAdapterViewInitializer.getAdapterViewManager().rows();
+                        : AdapterViewManager.rows(mAdapterViewInitializer.getAdapterViewManager());
         return rows != null && rows.coalesceLayoutRequest();
     }
 
@@ -3009,7 +3009,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
 
         final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
-        if (mSceneHost == null && !mPassive && recycler.rows() == null) {
+        if (mSceneHost == null && !mPassive && AdapterViewManager.rows(recycler) == null) {
             measureCollection(layoutManager, widthMeasureSpec, heightMeasureSpec);
             return;
         }
@@ -4141,7 +4141,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutManager.setDragAdmissionMargins(leadMargin, trailMargin);
 
         final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
-        if (mSceneHost == null && recycler.rows() == null) {
+        if (mSceneHost == null && AdapterViewManager.rows(recycler) == null) {
             layoutManager.layout(this, animation, left, top, right, bottom, movementFrame);
         } else {
             recycler.beginSceneBindings();
@@ -5460,7 +5460,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         detachViewFromParent(view);
         mDetachedViews.add(view);
         mChildrenChanged = true;
-        if (!mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
+        if (mAdapterViewInitializer != null
+                && !mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
                 && !mDetachedCleanupPosted) {
             mDetachedCleanupPosted = true;
             if (mInMeasurePass) {
@@ -5583,7 +5584,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final boolean inOverlay = mItemTransitions != null && mItemTransitions.removed(view);
         // ViewGroup continues to draw a removed child until its legacy Animation finishes.
-        if (inOverlay || view.getAnimation() != null) {
+        if ((inOverlay || view.getAnimation() != null) && mAdapterViewInitializer != null) {
             mAdapterViewInitializer.getAdapterViewManager().discard(view);
         }
         mChildrenChanged = true;
