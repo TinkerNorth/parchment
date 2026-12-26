@@ -21,6 +21,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -84,7 +85,7 @@ class MasonryAccessibilityTest {
         assertTrue(preview.label, preview.artwork.center.y >= preview.clip.bottom)
         val forward = AccessibilityAction.ACTION_SCROLL_FORWARD
         val back = AccessibilityAction.ACTION_SCROLL_BACKWARD
-        val first = owner(grid, start.getValue(0L), forward)
+        val first = owner(grid, start.getValue(0L), forward, start.getValue(1L))
         assertFalse(back in first.actionList)
         assertTrue(first.performAction(forward.id))
 
@@ -92,12 +93,12 @@ class MasonryAccessibilityTest {
         assertFalse(0L in later)
         val revealed = later.getValue(4L)
         assertEquals(preview.label, revealed.label)
-        val next = owner(grid, revealed, back)
+        val next = owner(grid, revealed, back, later.getValue(3L))
         assertTrue(next.performAction(back.id))
 
         val returned = grid.atOffset(0L)
         assertEquals(start, returned)
-        val restored = owner(grid, returned.getValue(0L), forward)
+        val restored = owner(grid, returned.getValue(0L), forward, returned.getValue(1L))
         assertFalse(back in restored.actionList)
 
         val last =
@@ -126,20 +127,25 @@ class MasonryAccessibilityTest {
         grid: MasonrySession,
         print: GalleryPrint,
         action: AccessibilityAction,
+        neighbor: GalleryPrint? = null,
     ): AccessibilityNodeInfo {
-        val center = print.artwork.center
-        assertTrue(print.label, print.clip.contains(center))
-        val point =
+        val origin =
             withContext(Dispatchers.Main) {
-                val origin = IntArray(2)
-                grid.host.getLocationOnScreen(origin)
-                center + IntOffset(origin[0], origin[1])
+                val location = IntArray(2)
+                grid.host.getLocationOnScreen(location)
+                IntOffset(location[0], location[1])
             }
+        val points = mutableMapOf<String, IntOffset>()
+        for (card in listOfNotNull(print, neighbor)) {
+            val center = card.artwork.center
+            assertTrue(card.label, card.clip.contains(center))
+            assertNull("Duplicate print ${card.label}", points.put(card.label, center + origin))
+        }
         val owner =
             withTimeoutOrNull(8_000) {
                 while (isActive) {
                     awaitFrame()
-                    val label = rootInActiveWindow?.caption(print.label, point)
+                    val label = rootInActiveWindow?.caption(print.label, points)
                     val ancestors = generateSequence(label) { it.parent }
                     val match = ancestors.firstOrNull { it.refresh() && action in it.actionList }
                     if (match != null) return@withTimeoutOrNull match
@@ -147,12 +153,12 @@ class MasonryAccessibilityTest {
                 null
             }
         checkNotNull(owner) {
-            val label = rootInActiveWindow?.caption(print.label, point)
+            val label = rootInActiveWindow?.caption(print.label, points)
             if (label == null) {
-                "Missing Android caption ${print.label} at $point"
+                "Expected one visible Android caption at each center in $points"
             } else {
                 val path = generateSequence(label) { it.parent }.joinToString { "${it.className} ${it.actionList}" }
-                "No Android $action for ${print.label} at $point in $path"
+                "No Android $action for ${print.label} in $path"
             }
         }
         assertTrue("Android scroll owner of ${print.label}", owner.isScrollable)
@@ -161,14 +167,40 @@ class MasonryAccessibilityTest {
 
     private fun AccessibilityNodeInfo.caption(
         label: String,
-        point: IntOffset,
+        points: Map<String, IntOffset>,
     ): AccessibilityNodeInfo? {
-        if (!refresh()) return null
-        return if (isVisibleToUser && text?.toString() == label && covers(point)) {
-            this
-        } else {
-            (0 until childCount).firstNotNullOfOrNull { getChild(it)?.caption(label, point) }
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        if (!collectVisible(nodes)) return null
+        val captions = mutableMapOf<String, AccessibilityNodeInfo>()
+        for ((name, point) in points) {
+            val match = nodes.uniqueCaption(name)
+            if (match != null && match.covers(point)) captions[name] = match
         }
+        return if (captions.size == points.size) captions.getValue(label) else null
+    }
+
+    private fun List<AccessibilityNodeInfo>.uniqueCaption(name: String): AccessibilityNodeInfo? {
+        var match: AccessibilityNodeInfo? = null
+        for (node in this) {
+            val caption = node.text?.toString() == name
+            if (!caption && node.contentDescription?.toString() != name) continue
+            if (!caption || match != null) return null
+            match = node
+        }
+        return match
+    }
+
+    private fun AccessibilityNodeInfo.collectVisible(nodes: MutableList<AccessibilityNodeInfo>): Boolean {
+        if (!refresh()) return false
+        if (isVisibleToUser) nodes += this
+        return collectChildren(nodes)
+    }
+
+    private fun AccessibilityNodeInfo.collectChildren(nodes: MutableList<AccessibilityNodeInfo>): Boolean {
+        for (index in 0 until childCount) {
+            if (getChild(index)?.collectVisible(nodes) != true) return false
+        }
+        return true
     }
 
     private fun AccessibilityNodeInfo.covers(point: IntOffset): Boolean {

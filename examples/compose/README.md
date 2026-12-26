@@ -303,10 +303,12 @@ adb shell am instrument -w -e class mobi.parchment.compose.MasonryAccessibilityT
 ```
 
 The tests use the Android accessibility node for **Print 01** to find a
-scrollable ancestor. A forward action reveals **Print 05** in the next
-window. A backward action restores the first window. At **Print 48**,
-another forward action must be unavailable. The four tests cover the
-View and Compose layouts in both reading directions.
+scrollable ancestor. A forward action reveals **Print 05** beside
+**Print 04**. A backward action restores **Print 01** and **Print 02**.
+At each stop the tests check for one visible Android node per named
+caption covering its print’s center. The node can describe the text or
+the whole card. At **Print 48**, another forward action must be
+unavailable. The four tests cover both renderers in each reading direction.
 
 The Compose grid reports a vertical scroll range as it discovers the
 album. Reading the range does not require laying out the remaining
