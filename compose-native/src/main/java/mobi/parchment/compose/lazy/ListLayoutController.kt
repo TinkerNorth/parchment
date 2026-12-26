@@ -259,10 +259,12 @@ internal class ListLayoutController(
             if (effectiveCircular) {
                 measureCircularListWindow(pass, offset)
             } else {
-                val queryStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
+                val overscan = state.candidateOverscanPx.toLong()
+                val baseStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
+                val queryStart = (baseStart - overscan).coerceAtLeast(0L)
                 val innerExtent = (pass.viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0)
                 val unclippedEnd = offset - padding.beforePx.toLong() + pass.viewportMain
-                val queryEnd = if (clipToPadding) offset + innerExtent else unclippedEnd
+                val queryEnd = (if (clipToPadding) offset + innerExtent else unclippedEnd) + overscan
                 measureFiniteListWindow(state, pass, queryStart, queryEnd, offset)
             }
         previousMaxScroll = state.scrollEngine.maximum

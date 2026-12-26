@@ -17,20 +17,29 @@ import mobi.parchment.compose.lazy.LazyParchmentMasonryGrid
 import mobi.parchment.compose.lazy.LazyParchmentPager
 import mobi.parchment.compose.lazy.LazyParchmentPattern
 import mobi.parchment.compose.lazy.LazyParchmentShelf
+import mobi.parchment.compose.lazy.ParchmentCardTransformPolicy
 import mobi.parchment.compose.lazy.ParchmentDepthBackdrop
 import mobi.parchment.compose.lazy.ParchmentDepthLayerList
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentMorphContainer
 import mobi.parchment.compose.lazy.ParchmentMorphMode
+import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
 import mobi.parchment.compose.lazy.ParchmentParallaxStage
 import mobi.parchment.compose.lazy.ParchmentPattern
+import mobi.parchment.compose.lazy.ParchmentProjectedBounds
 import mobi.parchment.compose.lazy.ParchmentSceneList
 import mobi.parchment.compose.lazy.ParchmentSectionList
 import mobi.parchment.compose.lazy.ParchmentSectionScrubber
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.ParchmentTransformResult
+import mobi.parchment.compose.lazy.parchmentCardTransform
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
+
+private const val PROBE_OVERSCAN_PX = 120
+private const val PROBE_ITEM_EXTENT_PX = 100f
+private const val PROBE_VIEWPORT_EXTENT_PX = 200f
 
 @Composable
 fun PatternReader(
@@ -138,7 +147,9 @@ fun CarouselAndPagerReader(
 fun ParallaxAndDepthReader(
     foreground: ParchmentSceneList,
     background: ParchmentSceneList,
+    backgroundLayers: ParchmentParallaxLayerList,
     layers: ParchmentDepthLayerList,
+    policy: ParchmentCardTransformPolicy,
     modifier: Modifier = Modifier,
 ) {
     val state = rememberParchmentState()
@@ -150,8 +161,36 @@ fun ParallaxAndDepthReader(
         backgroundContent = { _ -> Box(modifier = Modifier) },
         foregroundContent = { _ -> Box(modifier = Modifier) },
     )
-    ParchmentDepthBackdrop(state = state, layers = layers, modifier = modifier) { _ ->
-        Box(modifier = Modifier)
+    ParchmentParallaxStage(
+        foregroundScenes = foreground,
+        backgroundLayers = backgroundLayers,
+        modifier = modifier,
+        state = state,
+        foregroundContent = { _ ->
+            Box(
+                modifier =
+                    Modifier.parchmentCardTransform(
+                        state = state,
+                        itemIndex = 0,
+                        policy = policy,
+                        candidateOverscanPx = PROBE_OVERSCAN_PX,
+                        cullOffscreen = true,
+                    ),
+            )
+        },
+    )
+    val projected =
+        ParchmentProjectedBounds.project(
+            0f,
+            0f,
+            PROBE_ITEM_EXTENT_PX,
+            PROBE_ITEM_EXTENT_PX,
+            ParchmentTransformResult.Identity,
+        )
+    if (projected.intersectsViewport(PROBE_VIEWPORT_EXTENT_PX, PROBE_VIEWPORT_EXTENT_PX)) {
+        ParchmentDepthBackdrop(state = state, layers = layers, modifier = modifier) { _ ->
+            Box(modifier = Modifier)
+        }
     }
 }
 

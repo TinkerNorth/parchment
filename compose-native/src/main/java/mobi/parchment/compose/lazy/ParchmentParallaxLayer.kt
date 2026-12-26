@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.layout.SubcomposeMeasureScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import mobi.parchment.widget.adapterview.ParallaxOptions
+import mobi.parchment.widget.adapterview.ParallaxPlaneStrip
+import mobi.parchment.widget.adapterview.ParallaxPoseResult
+import mobi.parchment.widget.adapterview.ParallaxSceneEntry
+import mobi.parchment.widget.adapterview.ParallaxSurface
+import kotlin.math.roundToLong
+
+private const val LAYER_HASH_MULTIPLIER = 31
+
+/**
+ * Immutable passive background layer descriptor for multi-layer [ParchmentParallaxStage].
+ *
+ * Each layer is driven by the same foreground scroll generation and reduced-motion gate, scaling
+ * its projected foreground offset by [depthFactor] (`0f` = fixed backdrop, `1f` = full projection)
+ * and cutting cleanly to the active isolated scene when reduced motion is enabled.
+ */
+@Immutable
+public class ParchmentParallaxLayer(
+    public val layerId: Int,
+    public val depthFactor: Float,
+    public val scenes: ParchmentSceneList,
+    public val spacing: Dp = 0.dp,
+    public val content: @Composable (sceneId: Long) -> Unit,
+) {
+    init {
+        require(depthFactor.isFinite() && depthFactor >= 0f) {
+            "Parallax layer depthFactor must be finite and nonnegative."
+        }
+        require(spacing >= 0.dp) { "Parallax layer spacing must be nonnegative." }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentParallaxLayer) return false
+        return layerId == other.layerId &&
+            depthFactor == other.depthFactor &&
+            scenes == other.scenes &&
+            spacing == other.spacing &&
+            content == other.content
+    }
+
+    override fun hashCode(): Int {
+        var result = layerId
+        result = LAYER_HASH_MULTIPLIER * result + depthFactor.hashCode()
+        result = LAYER_HASH_MULTIPLIER * result + scenes.hashCode()
+        result = LAYER_HASH_MULTIPLIER * result + spacing.hashCode()
+        result = LAYER_HASH_MULTIPLIER * result + content.hashCode()
+        return result
+    }
+
+    override fun toString(): String = "ParchmentParallaxLayer(id=$layerId, depth=$depthFactor, size=${scenes.size})"
+}
+
+/**
+ * Immutable validated list of passive [ParchmentParallaxLayer] strips drawn back-to-front behind
+ * the foreground plane in [ParchmentParallaxStage].
+ */
+@Immutable
+public class ParchmentParallaxLayerList(
+    layers: List<ParchmentParallaxLayer>,
+) {
+    private val copied: List<ParchmentParallaxLayer> = layers.toList()
+
+    init {
+        val seenIds = HashSet<Int>(copied.size)
+        for (layer in copied) {
+            require(seenIds.add(layer.layerId)) { "Duplicate parallax layerId ${layer.layerId}." }
+        }
+    }
+
+    public val layers: List<ParchmentParallaxLayer>
+        get() = copied
+
+    public val size: Int
+        get() = copied.size
+
+    public operator fun get(index: Int): ParchmentParallaxLayer = copied[index]
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentParallaxLayerList && copied == other.copied
+    }
+
+    override fun hashCode(): Int = copied.hashCode()
+
+    override fun toString(): String = "ParchmentParallaxLayerList(size=${copied.size})"
+
+    public companion object {
+        public fun of(vararg layers: ParchmentParallaxLayer): ParchmentParallaxLayerList {
+            val items = layers.asList()
+            return ParchmentParallaxLayerList(items)
+        }
+    }
+}
+
+internal fun resolveLayerProjectionOffset(
+    foregroundOffsetPx: Long,
+    maximumForegroundScrollPx: Long,
+    depthFactor: Float,
+    reducedMotion: Boolean,
+): Long {
+    val maxScroll = maximumForegroundScrollPx.coerceAtLeast(0L)
+    val raw =
+        when {
+            reducedMotion -> foregroundOffsetPx
+            depthFactor == 0f -> 0L
+            else -> (foregroundOffsetPx.toDouble() * depthFactor.toDouble()).roundToLong()
+        }
+    return raw.coerceIn(0L, maxScroll)
+}
+
+/**
+ * Multi-layer native Compose parallax stage rendering ordered passive [backgroundLayers] behind a
+ * single interactive foreground plane. All layers share one foreground scroll generation and one
+ * reduced-motion gate, and every background layer is hidden from focus and accessibility.
+ */
+@Composable
+public fun ParchmentParallaxStage(
+    foregroundScenes: ParchmentSceneList,
+    backgroundLayers: ParchmentParallaxLayerList,
+    modifier: Modifier = Modifier,
+    state: ParchmentState = rememberParchmentState(),
+    options: ParallaxOptions = ParallaxOptions.DEFAULT,
+    foregroundSpacing: Dp = 0.dp,
+    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
+    userScrollEnabled: Boolean = true,
+    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    foregroundContent: @Composable (sceneId: Long) -> Unit,
+) {
+    require(foregroundSpacing >= 0.dp) { "Parallax foreground spacing must be nonnegative." }
+    val density = LocalDensity.current
+    val fgEntries = rememberSceneEntries(foregroundScenes, density)
+    val preparedLayers = rememberPreparedLayers(backgroundLayers, density)
+    val coroutineScope = rememberCoroutineScope()
+    val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
+    val params =
+        MultiLayerStageParams(
+            fgEntries = fgEntries,
+            fgGapPx = with(density) { foregroundSpacing.roundToPx() },
+            layers = preparedLayers,
+            options = options,
+            flags = MultiLayerFlags(LocalInspectionMode.current, reducedMotion),
+        )
+    val resolver = remember(state) { ParallaxStageResolver(state) }
+
+    DisposableEffect(state, resolver) {
+        state.attach(resolver, resolver)
+        onDispose { state.detach(resolver) }
+    }
+
+    val scrollOptions =
+        ScrollSurfaceOptions(Orientation.Vertical, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
+    val surfaceModifier =
+        modifier.parchmentScrollSurface(
+            state = state,
+            engine = state.scrollEngine,
+            interactionSource = state.interactionSource,
+            contentPadding = PaddingValues(0.dp),
+            options = scrollOptions,
+        )
+
+    SubcomposeLayout(modifier = surfaceModifier) { constraints ->
+        measureMultiLayerStage(constraints, params, state, resolver, foregroundContent)
+    }
+}
+
+@Composable
+private fun rememberSceneEntries(
+    scenes: ParchmentSceneList,
+    density: Density,
+): List<ParallaxSceneEntry> =
+    remember(scenes, density) {
+        scenes.scenes.map { spec ->
+            ParallaxSceneEntry(spec.id, with(density) { spec.height.roundToPx().coerceAtLeast(1) })
+        }
+    }
+
+@Composable
+private fun rememberPreparedLayers(
+    backgroundLayers: ParchmentParallaxLayerList,
+    density: Density,
+): List<PreparedParallaxLayer> =
+    remember(backgroundLayers, density) {
+        backgroundLayers.layers.map { layer ->
+            PreparedParallaxLayer(
+                layerId = layer.layerId,
+                depthFactor = layer.depthFactor,
+                entries =
+                    layer.scenes.scenes.map { spec ->
+                        ParallaxSceneEntry(spec.id, with(density) { spec.height.roundToPx().coerceAtLeast(1) })
+                    },
+                gapPx = with(density) { layer.spacing.roundToPx() },
+                content = layer.content,
+            )
+        }
+    }
+
+private class PreparedParallaxLayer(
+    val layerId: Int,
+    val depthFactor: Float,
+    val entries: List<ParallaxSceneEntry>,
+    val gapPx: Int,
+    val content: @Composable (Long) -> Unit,
+)
+
+private class MultiLayerFlags(
+    val isInspection: Boolean,
+    val reducedMotion: Boolean,
+)
+
+private class MultiLayerStageParams(
+    val fgEntries: List<ParallaxSceneEntry>,
+    val fgGapPx: Int,
+    val layers: List<PreparedParallaxLayer>,
+    val options: ParallaxOptions,
+    val flags: MultiLayerFlags,
+)
+
+private fun SubcomposeMeasureScope.measureMultiLayerStage(
+    constraints: Constraints,
+    params: MultiLayerStageParams,
+    state: ParchmentState,
+    resolver: ParallaxStageResolver,
+    foregroundContent: @Composable (Long) -> Unit,
+): MeasureResult {
+    val size = resolveStageSize(constraints, params.flags.isInspection)
+    val fgStrip = ParallaxPlaneStrip(size.height, params.fgGapPx, params.fgEntries)
+    resolver.update(fgStrip, size.height)
+    state.scrollEngine.updateBounds(fgStrip.maximumScroll)
+    val pending = state.pendingTarget
+    if (pending != null && fgStrip.entries.isNotEmpty()) {
+        state.pendingTarget = null
+        val idx = pending.index.coerceIn(0, fgStrip.entries.lastIndex)
+        state.scrollEngine.setOffsetSilently(fgStrip.starts[idx] + pending.scrollOffset.toLong())
+    }
+    val offset = state.scrollEngine.offset
+    val children = ArrayList<StagePlacedChild>()
+    for (layer in params.layers) {
+        val bgStrip = ParallaxPlaneStrip(size.height, layer.gapPx, layer.entries)
+        val surface = ParallaxSurface(fgStrip, bgStrip, params.options)
+        val layerOffset =
+            resolveLayerProjectionOffset(offset, fgStrip.maximumScroll, layer.depthFactor, params.flags.reducedMotion)
+        val bgPose = surface.resolve(layerOffset, params.flags.reducedMotion)
+        if (bgPose != null) {
+            val spec = PlaneMeasureSpec(bgStrip, bgPose, size, decorative = true, layerId = layer.layerId)
+            measurePlane(spec, layer.content, children)
+        }
+    }
+    val fgSpec = PlaneMeasureSpec(fgStrip, ParallaxPoseResult(0, -offset, 0.0, false), size, decorative = false)
+    val fgInfos = measurePlane(fgSpec, foregroundContent, children)
+    val firstFg = fgInfos.firstOrNull()
+    val info =
+        ParchmentLayoutInfo(
+            fgInfos,
+            offset,
+            offset + size.height.toLong(),
+            fgStrip.entries.size,
+            size,
+            ParchmentAxisConfig(Orientation.Vertical),
+        )
+    state.applyMeasureResult(info, firstFg?.index ?: 0, 0, firstFg?.let { ParchmentAnchor(it.key, it.index, 0) })
+    return layout(size.width, size.height) {
+        for (child in children) {
+            if (child.subpixel == 0f) {
+                child.placeable.place(0, child.y)
+            } else {
+                child.placeable.placeWithLayer(0, child.y) { translationY = child.subpixel }
+            }
+        }
+    }
+}
