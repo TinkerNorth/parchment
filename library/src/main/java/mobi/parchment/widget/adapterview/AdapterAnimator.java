@@ -78,6 +78,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private ScrollCompletion mCompletion;
     private boolean mPositionChanged;
     private boolean mKeepItemAlignment;
+    private MagneticSnapPolicy mMagneticSnapPolicy;
 
     private boolean mComputedOffsetReady;
 
@@ -210,6 +211,47 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private void endTheFlingOnASnapPosition() {
         final long command = mItemCommand;
         final int finalOffset = mScrollAnimator.getFinalOffset();
+        if (mMagneticSnapPolicy != null) {
+            final float launchVelocity = mScrollAnimator.getLastFlingVelocity();
+            final int candidateAdjustment =
+                    mLayoutManagerBridge.getMagneticSnapAdjustment(
+                            mViewGroup, finalOffset, launchVelocity);
+            if (!isCurrentItemCommand(command)) return;
+            final int candidateTarget = finalOffset + candidateAdjustment;
+            final int target =
+                    mMagneticSnapPolicy.evaluateTarget(
+                            finalOffset, candidateTarget, launchVelocity);
+            if (target != finalOffset) {
+                if (mLayoutManagerBridge.hasFocalSnap()) {
+                    final int position = mLayoutManagerBridge.projectedFocalScrollItem(target);
+                    if (!isCurrentItemCommand(command)) return;
+                    mItemTarget = position;
+                } else if (mLayoutManagerBridge.snapsToItem()) {
+                    final int position =
+                            mLayoutManagerBridge.projectedScrollItem(mViewGroup, target);
+                    if (!isCurrentItemCommand(command)) return;
+                    mItemTarget = position;
+                }
+                if (mLayoutManagerBridge.hasPatternFlingTarget()) {
+                    mScrollAnimator.settleFlingAt(target);
+                } else {
+                    mScrollAnimator.settleFlingWithSpring(target);
+                }
+            }
+            return;
+        }
+        if (mLayoutManagerBridge.hasFocalSnap()) {
+            final float launchVelocity = mScrollAnimator.getLastFlingVelocity();
+            final int adjustment =
+                    mLayoutManagerBridge.getFocalFlingSnapAdjustment(finalOffset, launchVelocity);
+            if (!isCurrentItemCommand(command)) return;
+            final int target = finalOffset + adjustment;
+            final int position = mLayoutManagerBridge.projectedFocalScrollItem(target);
+            if (!isCurrentItemCommand(command)) return;
+            mItemTarget = position;
+            mScrollAnimator.settleFlingWithSpring(target);
+            return;
+        }
         final int adjustment = mLayoutManagerBridge.getFlingSnapAdjustment(mViewGroup, finalOffset);
         if (!isCurrentItemCommand(command)) return;
         final int target = finalOffset + adjustment;
@@ -344,7 +386,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private void moveToState(final State state) {
         if (!mScrollAnimator.isFinished()) mScrollAnimator.forceFinished(true);
 
-        final boolean isLeavingRest = mState.equals(State.notMoving);
+        final State previousState = mState;
+        final boolean isLeavingRest = previousState.equals(State.notMoving);
         final boolean isChangingHands = state.isAGesture() != mAnimation.isAGesture();
         final boolean needsAnAnimationOfItsOwn = isLeavingRest || isChangingHands;
         if (needsAnAnimationOfItsOwn) mAnimation.newAnimation(state.isAGesture());
@@ -359,11 +402,26 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (state != State.notMoving || mLayoutManagerBridge == null || mKeepItemAlignment) return;
 
         final long command = mItemCommand;
-        final int scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
+        final int scrollDistance;
+        final int target;
+        if (mMagneticSnapPolicy != null) {
+            if (previousState != State.scrolling) return;
+            final int candidate = mLayoutManagerBridge.getMagneticSnapAdjustment(mViewGroup, 0, 0f);
+            scrollDistance = mMagneticSnapPolicy.shouldCapture(candidate, 0f) ? candidate : 0;
+            target =
+                    mLayoutManagerBridge.hasFocalSnap()
+                            ? mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance)
+                            : mLayoutManagerBridge.projectedScrollItem(mViewGroup, scrollDistance);
+        } else if (mLayoutManagerBridge.hasFocalSnap()) {
+            scrollDistance = mLayoutManagerBridge.getFocalSnapDistance();
+            target = mLayoutManagerBridge.projectedFocalScrollItem(scrollDistance);
+        } else {
+            scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
+            target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
+        }
         if (scrollDistance == 0 || !isCurrentItemCommand(command)) return;
 
         moveToState(State.snapingTo);
-        final int target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
         snapIfCurrent(command, target, scrollDistance);
     }
 
@@ -778,6 +836,26 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
 
     final void setFlingFriction(final float friction) {
         mScrollAnimator.setFlingFriction(friction);
+    }
+
+    final float getFlingFriction() {
+        return mScrollAnimator.getFlingFriction();
+    }
+
+    final void setMaxSnapDurationMillis(final int durationMillis) {
+        mScrollAnimator.setMaxSnapDurationMillis(durationMillis);
+    }
+
+    final int getMaxSnapDurationMillis() {
+        return mScrollAnimator.getMaxSnapDurationMillis();
+    }
+
+    final void setMagneticSnapPolicy(final MagneticSnapPolicy policy) {
+        mMagneticSnapPolicy = policy;
+    }
+
+    final MagneticSnapPolicy getMagneticSnapPolicy() {
+        return mMagneticSnapPolicy;
     }
 
     final int flingVelocity() {

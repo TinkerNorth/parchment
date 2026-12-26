@@ -11,6 +11,21 @@ import java.util.Objects;
 
 /** Drives snap, seek, landing, and fling interpolation curves along one scroll axis. */
 public class ScrollAnimator {
+    /** Lower bound applied to finite positive fling friction coefficients. */
+    public static final float MIN_FLING_FRICTION = 0.001f;
+
+    /** Upper bound applied to finite positive fling friction coefficients. */
+    public static final float MAX_FLING_FRICTION = 1.0f;
+
+    /** Minimum allowed maximum snap-settling duration in milliseconds. */
+    public static final int MIN_SETTLE_DURATION_MS = 50;
+
+    /** Maximum allowed maximum snap-settling duration in milliseconds. */
+    public static final int MAX_SETTLE_DURATION_MS = 1000;
+
+    /** Default maximum snap-settling duration in milliseconds. */
+    public static final int DEFAULT_MAX_SNAP_DURATION_MS = 500;
+
     private static final float SNAP_MILLISECONDS_PER_INCH = 100f;
     private static final float SCROLL_TO_POSITION_MILLISECONDS_PER_INCH = 25f;
     // RecyclerView's LinearSmoothScroller stretches a snap's time by this ratio so a
@@ -20,7 +35,7 @@ public class ScrollAnimator {
     // through the same distance, so a landing that is to begin at the seek's speed takes twice
     // the seek's time.
     private static final float LANDING_TIME_RATIO = 0.5f;
-    private static final int MAX_SNAP_DURATION_MILLISECONDS = 500;
+    private static final int MAX_SNAP_DURATION_MILLISECONDS = DEFAULT_MAX_SNAP_DURATION_MS;
     private static final long NANOS_PER_MILLI = 1_000_000L;
     private static final double NANOS_PER_SECOND = 1_000_000_000.0;
     private static final long CLOCK_SYNC_TOLERANCE_NANOS = 50_000_000L;
@@ -37,7 +52,8 @@ public class ScrollAnimator {
     private final float mDensityDpi;
     private final float mSnapMillisecondsPerPixel;
     private final float mScrollToPositionMillisecondsPerPixel;
-    private float mFlingFriction = ViewConfiguration.getScrollFriction();
+    private float mFlingFriction = clampFlingFriction(ViewConfiguration.getScrollFriction());
+    private int mMaxSnapDurationMillis = MAX_SNAP_DURATION_MILLISECONDS;
     private double mLastFlingVelocity;
 
     /**
@@ -98,8 +114,7 @@ public class ScrollAnimator {
      * @param scrollDistance signed distance in pixels
      */
     public void snapTo(final int scrollDistance) {
-        final int duration =
-                Math.min(getSnapDuration(scrollDistance), MAX_SNAP_DURATION_MILLISECONDS);
+        final int duration = Math.min(getSnapDuration(scrollDistance), mMaxSnapDurationMillis);
         mPhysics.startDecelerate(scrollDistance, duration * NANOS_PER_MILLI, nowNanos());
     }
 
@@ -125,9 +140,7 @@ public class ScrollAnimator {
             final double matchedSeconds = (2.0 * Math.abs((double) target)) / Math.abs(velocity);
             final double matchedNanosDouble = matchedSeconds * NANOS_PER_SECOND;
             final long maxDecelNanos =
-                    Math.max(
-                            splineDurationNanos,
-                            (long) MAX_SNAP_DURATION_MILLISECONDS * NANOS_PER_MILLI);
+                    Math.max(splineDurationNanos, (long) mMaxSnapDurationMillis * NANOS_PER_MILLI);
             if (Double.isFinite(matchedNanosDouble) && matchedNanosDouble <= maxDecelNanos) {
                 final long matchedNanos = Math.max(1L, Math.round(matchedNanosDouble));
                 mPhysics.startDecelerate(target, matchedNanos, startNanos);
@@ -323,10 +336,40 @@ public class ScrollAnimator {
         mPhysics.setFinalOffset(finalOffset);
     }
 
+    private static float clampFlingFriction(final float friction) {
+        return Math.max(MIN_FLING_FRICTION, Math.min(MAX_FLING_FRICTION, friction));
+    }
+
     void setFlingFriction(final float friction) {
-        if (!(friction > 0) || Float.isInfinite(friction))
+        if (!(friction > 0f) || Float.isInfinite(friction)) {
             throw new IllegalArgumentException("Fling friction must be positive and finite");
-        mFlingFriction = friction;
+        }
+        mFlingFriction = clampFlingFriction(friction);
+    }
+
+    float getFlingFriction() {
+        return mFlingFriction;
+    }
+
+    void setMaxSnapDurationMillis(final int durationMillis) {
+        if (durationMillis < MIN_SETTLE_DURATION_MS || durationMillis > MAX_SETTLE_DURATION_MS) {
+            throw new IllegalArgumentException(
+                    "Max snap duration must be within ["
+                            + MIN_SETTLE_DURATION_MS
+                            + ", "
+                            + MAX_SETTLE_DURATION_MS
+                            + "]: "
+                            + durationMillis);
+        }
+        mMaxSnapDurationMillis = durationMillis;
+    }
+
+    int getMaxSnapDurationMillis() {
+        return mMaxSnapDurationMillis;
+    }
+
+    float getLastFlingVelocity() {
+        return (float) mLastFlingVelocity;
     }
 
     int currentSpeed() {

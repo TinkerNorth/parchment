@@ -24,6 +24,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     private boolean mAgslUnavailable;
     private boolean mSyncingWindowMasks;
     private boolean mNeedsWindowMaskResync;
+    private boolean mFocalSnapEnabled;
     private final Runnable mAgslUnavailableCallback = new AgslUnavailableCallback(this);
 
     MaskedCarouselLayout(
@@ -517,6 +518,95 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     boolean canScrollForInput(final int direction) {
         final int logical = rtl() ? -direction : direction;
         return logical > 0 ? mScroll < geometry().maxScroll() : logical < 0 && mScroll > 0;
+    }
+
+    boolean isFocalSnapEnabled() {
+        return mFocalSnapEnabled;
+    }
+
+    void setFocalSnapEnabled(final boolean enabled) {
+        mFocalSnapEnabled = enabled;
+    }
+
+    @Override
+    boolean hasFocalSnap() {
+        return mFocalSnapEnabled && getAdapterCount() > 0 && geometry().maxScroll() > 0L;
+    }
+
+    @Override
+    int getFocalSnapDistance() {
+        if (!hasFocalSnap()) {
+            return 0;
+        }
+        return nearestFocalAdjustment(0, 0f);
+    }
+
+    @Override
+    int getFocalFlingSnapAdjustment(final int displacement, final float velocityPxPerSec) {
+        if (!hasFocalSnap()) {
+            return 0;
+        }
+        return nearestFocalAdjustment(displacement, velocityPxPerSec);
+    }
+
+    @Override
+    int projectedFocalScrollItem(final int displacement) {
+        final CarouselGeometry g = geometry();
+        final int step = g.step();
+        if (step <= 0 || getAdapterCount() <= 0) {
+            return INVALID_POSITION;
+        }
+        final long projectedScroll =
+                g.clamp(mScroll + (rtl() ? (long) displacement : -(long) displacement));
+        final long targetScroll = nearestReachableFocalScroll(g, projectedScroll, 0f);
+        return (int) Math.min(getAdapterCount() - 1L, targetScroll / step);
+    }
+
+    @Override
+    int getMagneticSnapAdjustment(
+            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+        return nearestFocalAdjustment(displacement, velocityPxPerSec);
+    }
+
+    private int nearestFocalAdjustment(final int displacement, final float velocityPxPerSec) {
+        final CarouselGeometry g = geometry();
+        final int step = g.step();
+        if (step <= 0 || g.maxScroll() <= 0L || getAdapterCount() <= 0) {
+            return 0;
+        }
+        final long projectedScroll =
+                g.clamp(mScroll + (rtl() ? (long) displacement : -(long) displacement));
+        final float logicalScrollVelocity = rtl() ? velocityPxPerSec : -velocityPxPerSec;
+        final long targetScroll =
+                nearestReachableFocalScroll(g, projectedScroll, logicalScrollVelocity);
+        final long targetDisplacement = rtl() ? targetScroll - mScroll : mScroll - targetScroll;
+        return bounded(targetDisplacement - displacement);
+    }
+
+    private static long nearestReachableFocalScroll(
+            final CarouselGeometry geometry,
+            final long projectedScroll,
+            final float logicalScrollVelocity) {
+        final int step = geometry.step();
+        final long maxScroll = geometry.maxScroll();
+        if (step <= 0 || maxScroll <= 0L) {
+            return 0L;
+        }
+        final int maxFocalIndex = (int) (maxScroll / step);
+        final long clamped = geometry.clamp(projectedScroll);
+        final int lowerIndex = (int) Math.min(maxFocalIndex, clamped / step);
+        final int upperIndex = Math.min(maxFocalIndex, lowerIndex + 1);
+        final long lowerScroll = geometry.focalScroll(lowerIndex);
+        final long upperScroll = geometry.focalScroll(upperIndex);
+        final long distLower = clamped - lowerScroll;
+        final long distUpper = upperScroll - clamped;
+        if (distLower < distUpper) {
+            return lowerScroll;
+        }
+        if (distUpper < distLower) {
+            return upperScroll;
+        }
+        return logicalScrollVelocity > 0f ? upperScroll : lowerScroll;
     }
 
     @Override

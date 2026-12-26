@@ -33,4 +33,29 @@ public interface WorkloadHintSink {
      * @param reason scroll lifecycle transition that triggered this hint
      */
     void notifyWorkloadIncrease(boolean cpu, boolean gpu, @NonNull Reason reason);
+
+    /**
+     * Optionally notifies the sink of an upcoming GPU-heavy rendering burst (such as rounded shader
+     * masking, multi-plane parallax composition, or 3D card transforms).
+     *
+     * <p>The default implementation preserves source and binary compatibility with existing {@link
+     * WorkloadHintSink} implementations by delegating active GPU requests to {@link
+     * #notifyWorkloadIncrease(boolean, boolean, Reason)} with {@code cpu = false}, {@code gpu =
+     * true}, and {@link Reason#PROGRAMMATIC_JUMP}.
+     *
+     * @param gpu {@code true} to emit a GPU workload-increase hint; {@code false} is a no-op
+     * @param durationNanos nonnegative expected burst duration hint in nanoseconds ({@code 0L} when
+     *     unspecified)
+     * @throws IllegalArgumentException if {@code durationNanos} is negative
+     */
+    default void notifyGpuWorkloadIncrease(final boolean gpu, final long durationNanos) {
+        if (durationNanos < 0L) {
+            throw new IllegalArgumentException(
+                    "GPU workload duration must be nonnegative: " + durationNanos);
+        }
+        if (!gpu) {
+            return;
+        }
+        notifyWorkloadIncrease(false, true, Reason.PROGRAMMATIC_JUMP);
+    }
 }

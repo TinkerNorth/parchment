@@ -5773,6 +5773,91 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return projectedSnap(viewGroup, displacement, false);
     }
 
+    boolean hasFocalSnap() {
+        return false;
+    }
+
+    int getFocalSnapDistance() {
+        return 0;
+    }
+
+    int getFocalFlingSnapAdjustment(final int displacement, final float velocityPxPerSec) {
+        return 0;
+    }
+
+    int projectedFocalScrollItem(final int displacement) {
+        return INVALID_POSITION;
+    }
+
+    int getMagneticSnapAdjustment(
+            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+        if (mCells.isEmpty()
+                || mPendingReveal != null
+                || (displacement == 0 && mHoldingReveal)
+                || hasPendingJump()) {
+            return 0;
+        }
+        final SnapPositionInterface<Cell> snapInterface =
+                hasConfiguredReadingLine()
+                        ? mSnapPositionInterface
+                        : SnapPositionSelector.getSnapPositionInterface(
+                                SnapPosition.start,
+                                !isCircular() && mLayoutManagerAttributes.scrollWithinContent());
+        final int size = getSizeInsidePadding(viewGroup);
+        final int cellSpacing = getCellSpacing();
+        final int fittedSize = snapInterface.getFittedContentSize(this, mCells, size);
+        final Cell firstCell = mCells.get(0);
+        final Cell lastCell = mCells.get(mCells.size() - 1);
+        final int firstDistance =
+                snapInterface.getSnapToPixelDistance(this, mCells, size, firstCell, fittedSize);
+        final int lastDistance =
+                snapInterface.getSnapToPixelDistance(this, mCells, size, lastCell, fittedSize);
+
+        if (displacement > firstDistance) {
+            final int step = getCellSize(firstCell) + cellSpacing;
+            if (step <= 0) {
+                return firstDistance - displacement;
+            }
+            final int limit = getCellsBeforeFirst();
+            final int distance = displacement - firstDistance;
+            final int lowSteps = Math.min(distance / step, limit);
+            final int highSteps = Math.min(lowSteps + 1, limit);
+            final int lowTarget = firstDistance + lowSteps * step;
+            final int highTarget = firstDistance + highSteps * step;
+            final int chosen =
+                    MagneticSnapPolicy.preferCandidate(
+                            displacement, lowTarget, highTarget, velocityPxPerSec);
+            return chosen - displacement;
+        }
+
+        if (displacement < lastDistance) {
+            final int step = getCellSize(lastCell) + cellSpacing;
+            if (step <= 0) {
+                return lastDistance - displacement;
+            }
+            final int limit = getCellsAfterLast();
+            final int distance = lastDistance - displacement;
+            final int lowSteps = Math.min(distance / step, limit);
+            final int highSteps = Math.min(lowSteps + 1, limit);
+            final int lowTarget = lastDistance - lowSteps * step;
+            final int highTarget = lastDistance - highSteps * step;
+            final int chosen =
+                    MagneticSnapPolicy.preferCandidate(
+                            displacement, lowTarget, highTarget, velocityPxPerSec);
+            return chosen - displacement;
+        }
+
+        int nearestDistance = firstDistance;
+        for (final Cell cell : mCells) {
+            final int distance =
+                    snapInterface.getSnapToPixelDistance(this, mCells, size, cell, fittedSize);
+            nearestDistance =
+                    MagneticSnapPolicy.preferCandidate(
+                            displacement, nearestDistance, distance, velocityPxPerSec);
+        }
+        return nearestDistance - displacement;
+    }
+
     final int projectedScrollItem(final ViewGroup host, final int displacement) {
         if (mCells.isEmpty()) return INVALID_POSITION;
         if (displacement == 0) return currentScrollItem();

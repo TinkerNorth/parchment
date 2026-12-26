@@ -198,6 +198,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     static final long WORKLOAD_HINT_COOLDOWN_NANOS = 250_000_000L;
     static final long POST_IDLE_REST_NANOS = 100_000_000L;
     private WorkloadHintSink mWorkloadHintSink;
+    private boolean mGpuWorkloadHintsEnabled;
     private boolean mHasLastWorkloadHint;
     private long mLastWorkloadHintNanos;
     private boolean mHasLastMotionEnd;
@@ -2406,12 +2407,65 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
-     * Sets the positive platform friction coefficient for subsequent user flings.
+     * Sets the positive platform friction coefficient for subsequent user flings. Finite positive
+     * values are clamped to [{@link ScrollAnimator#MIN_FLING_FRICTION}, {@link
+     * ScrollAnimator#MAX_FLING_FRICTION}].
      *
      * @param friction positive finite fling friction coefficient
+     * @throws IllegalArgumentException if {@code friction} is non-positive, NaN, or infinite
      */
     public void setFlingFriction(final float friction) {
         mAdapterViewInitializer.getChildTouchListener().setFlingFriction(friction);
+    }
+
+    /**
+     * Returns the effective bounded fling friction coefficient applied to subsequent user flings.
+     *
+     * @return positive finite fling friction coefficient
+     */
+    public float getFlingFriction() {
+        return mAdapterViewInitializer.getChildTouchListener().getFlingFriction();
+    }
+
+    /**
+     * Sets the maximum duration in milliseconds for snap-settling animations.
+     *
+     * @param durationMillis maximum snap duration within [{@link
+     *     ScrollAnimator#MIN_SETTLE_DURATION_MS}, {@link ScrollAnimator#MAX_SETTLE_DURATION_MS}]
+     * @throws IllegalArgumentException if {@code durationMillis} is outside the supported bounds
+     */
+    public void setMaxSnapDurationMillis(final int durationMillis) {
+        mAdapterViewInitializer.getChildTouchListener().setMaxSnapDurationMillis(durationMillis);
+    }
+
+    /**
+     * Returns the maximum duration in milliseconds used for snap-settling animations.
+     *
+     * @return maximum snap duration in milliseconds
+     */
+    public int getMaxSnapDurationMillis() {
+        return mAdapterViewInitializer.getChildTouchListener().getMaxSnapDurationMillis();
+    }
+
+    /**
+     * Installs or clears an optional magnetic capture policy evaluated on drag release and fling
+     * launch. Defaults to {@code null}, leaving free-scroll and explicit snap behavior unchanged.
+     *
+     * @param policy magnetic capture policy, or {@code null} to disable magnetic capture
+     */
+    public void setMagneticSnapPolicy(@Nullable final MagneticSnapPolicy policy) {
+        mAdapterViewInitializer.getChildTouchListener().setMagneticSnapPolicy(policy);
+    }
+
+    /**
+     * Returns the installed magnetic capture policy, or {@code null} if magnetic capture is
+     * disabled.
+     *
+     * @return installed magnetic capture policy, or {@code null}
+     */
+    @Nullable
+    public MagneticSnapPolicy getMagneticSnapPolicy() {
+        return mAdapterViewInitializer.getChildTouchListener().getMagneticSnapPolicy();
     }
 
     /**
@@ -2553,6 +2607,56 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Nullable
     public WorkloadHintSink getWorkloadHintSink() {
         return mWorkloadHintSink;
+    }
+
+    /**
+     * Enables or disables optional GPU workload-increase hints on transient scroll bursts and
+     * explicit GPU burst notifications (for example, shader masking, multi-plane parallax, or 3D
+     * card transforms). Disabled by default so existing CPU-only hinting remains unchanged.
+     *
+     * @param enabled {@code true} to include GPU workload hints when a {@link WorkloadHintSink} is
+     *     installed, {@code false} for CPU-only hints
+     */
+    public void setGpuWorkloadHintsEnabled(final boolean enabled) {
+        mGpuWorkloadHintsEnabled = enabled;
+    }
+
+    /**
+     * Returns whether optional GPU workload-increase hints are enabled for this collection.
+     *
+     * @return {@code true} when GPU workload hints are enabled, {@code false} otherwise
+     */
+    public boolean isGpuWorkloadHintsEnabled() {
+        return mGpuWorkloadHintsEnabled;
+    }
+
+    /**
+     * Emits an optional GPU-only workload-increase burst hint to the installed {@link
+     * WorkloadHintSink} when {@link #isGpuWorkloadHintsEnabled()} is {@code true} and the
+     * collection is active, visible, enabled, non-empty, non-passive, outside cooldown, and not
+     * under {@code SEVERE} thermal throttling.
+     *
+     * @param durationNanos nonnegative expected GPU burst duration in nanoseconds ({@code 0L} when
+     *     unspecified)
+     * @throws IllegalArgumentException if {@code durationNanos} is negative
+     */
+    public void notifyGpuWorkloadIncrease(final long durationNanos) {
+        if (durationNanos < 0L) {
+            throw new IllegalArgumentException(
+                    "GPU workload duration must be nonnegative: " + durationNanos);
+        }
+        if (!mGpuWorkloadHintsEnabled) {
+            return;
+        }
+        final long nowNanos = nowFrameTimeNanos();
+        final ThermalGovernor.Tier thermalTier = mThermalGovernor.update(nowNanos);
+        if (!canDispatchWorkloadHint(thermalTier, nowNanos)) {
+            return;
+        }
+        final WorkloadHintSink sink = mWorkloadHintSink;
+        mHasLastWorkloadHint = true;
+        mLastWorkloadHintNanos = nowNanos;
+        sink.notifyGpuWorkloadIncrease(true, durationNanos);
     }
 
     @Override
@@ -5324,12 +5428,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return elapsed >= POST_IDLE_REST_NANOS;
     }
 
-    private void maybeNotifyWorkloadIncrease(
-            final WorkloadHintSink.Reason reason,
-            final ThermalGovernor.Tier thermalTier,
-            final long nowNanos) {
-        final WorkloadHintSink sink = mWorkloadHintSink;
-        if (sink == null
+    private boolean canDispatchWorkloadHint(
+            final ThermalGovernor.Tier thermalTier, final long nowNanos) {
+        if (mWorkloadHintSink == null
                 || mPassive
                 || !isAttachedToWindow()
                 || getVisibility() != View.VISIBLE
@@ -5338,17 +5439,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 || !isEnabled()
                 || getCount() == 0
                 || thermalTier == ThermalGovernor.Tier.SEVERE) {
-            return;
+            return false;
         }
         if (mHasLastWorkloadHint) {
             final long elapsed = nowNanos - mLastWorkloadHintNanos;
             if (elapsed < WORKLOAD_HINT_COOLDOWN_NANOS) {
-                return;
+                return false;
             }
         }
+        return true;
+    }
+
+    private void maybeNotifyWorkloadIncrease(
+            final WorkloadHintSink.Reason reason,
+            final ThermalGovernor.Tier thermalTier,
+            final long nowNanos) {
+        if (!canDispatchWorkloadHint(thermalTier, nowNanos)) {
+            return;
+        }
+        final WorkloadHintSink sink = mWorkloadHintSink;
         mHasLastWorkloadHint = true;
         mLastWorkloadHintNanos = nowNanos;
-        sink.notifyWorkloadIncrease(true, false, reason);
+        sink.notifyWorkloadIncrease(true, mGpuWorkloadHintsEnabled, reason);
     }
 
     private void clearPendingProgrammaticJumpVote() {
