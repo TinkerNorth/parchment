@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose
+
+import androidx.compose.runtime.Immutable
+
+private const val CALLBACKS_HASH_MULTIPLIER = 31
+
+/**
+ * Opt-in item click, long-click, and stable-ID multi-selection callbacks for Parchment Compose
+ * hosts.
+ */
+@Immutable
+public class ParchmentItemCallbacks(
+    public val onItemClick: ((position: Int, itemId: Long) -> Unit)? = null,
+    public val onItemLongClick: ((position: Int, itemId: Long) -> Boolean)? = null,
+    public val multiSelectEnabled: Boolean = false,
+    public val onCheckedItemsChanged: ((checkedIds: LongArray) -> Unit)? = null,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentItemCallbacks) return false
+        return onItemClick == other.onItemClick &&
+            onItemLongClick == other.onItemLongClick &&
+            multiSelectEnabled == other.multiSelectEnabled &&
+            onCheckedItemsChanged == other.onCheckedItemsChanged
+    }
+
+    override fun hashCode(): Int {
+        var result = onItemClick?.hashCode() ?: 0
+        result = CALLBACKS_HASH_MULTIPLIER * result + (onItemLongClick?.hashCode() ?: 0)
+        result = CALLBACKS_HASH_MULTIPLIER * result + multiSelectEnabled.hashCode()
+        return CALLBACKS_HASH_MULTIPLIER * result + (onCheckedItemsChanged?.hashCode() ?: 0)
+    }
+
+    public companion object {
+        public val None: ParchmentItemCallbacks = ParchmentItemCallbacks()
+    }
+}
