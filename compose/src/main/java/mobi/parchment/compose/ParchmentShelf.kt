@@ -14,7 +14,11 @@ import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 
-private val shelfHost = CollectionHost<ListView<Adapter>, Unit>(::createShelf)
+private val shelfHost =
+    CollectionHost<ListView<Adapter>, Unit>(
+        create = ::createShelf,
+        nestedScrollAxis = View.SCROLL_AXIS_HORIZONTAL,
+    )
 
 @Composable
 public fun ParchmentShelf(

@@ -3,9 +3,11 @@
 
 package probe.shelf
 
+import android.content.Context
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeViewContext
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -13,6 +15,7 @@ import mobi.parchment.compose.CarouselStyle
 import mobi.parchment.compose.ParallaxLayers
 import mobi.parchment.compose.ParchmentCarousel
 import mobi.parchment.compose.ParchmentCarouselController
+import mobi.parchment.compose.ParchmentComposeRow
 import mobi.parchment.compose.ParchmentGrid
 import mobi.parchment.compose.ParchmentGridController
 import mobi.parchment.compose.ParchmentHostController
@@ -23,6 +26,7 @@ import mobi.parchment.compose.ParchmentList
 import mobi.parchment.compose.ParchmentListController
 import mobi.parchment.compose.ParchmentMasonryGrid
 import mobi.parchment.compose.ParchmentMasonryGridController
+import mobi.parchment.compose.ParchmentNestedScroll
 import mobi.parchment.compose.ParchmentParallax
 import mobi.parchment.compose.ParchmentParallaxController
 import mobi.parchment.compose.ParchmentPatternGrid
@@ -87,8 +91,16 @@ fun ListReader(
             multiSelectEnabled = true,
             onCheckedItemsChanged = { _ -> },
         )
-    ParchmentList(id, adapter, controller, modifier = modifier, callbacks = callbacks)
-    ParchmentList(listId = id, adapter = adapter, controller = shared)
+    ParchmentList(
+        listId = id,
+        adapter = adapter,
+        controller = controller,
+        modifier = modifier,
+        callbacks = callbacks,
+        nestedScroll = ParchmentNestedScroll.DRAG_AND_FLING,
+    )
+    ParchmentList(listId = id, adapter = adapter, controller = shared, nestedScroll = ParchmentNestedScroll.DRAG)
+    ParchmentList(listId = id, adapter = adapter, controller = shared, nestedScroll = ParchmentNestedScroll.NONE)
 }
 
 @Composable
@@ -263,4 +275,18 @@ suspend fun probeControllers(state: ShelfStateStore): List<ScrollCompletion.Outc
     } else {
         emptyList()
     }
+}
+
+fun probeComposeRow(
+    context: Context,
+    composeViewContext: ComposeViewContext?,
+    itemKey: Long,
+): ParchmentComposeRow {
+    val row = ParchmentComposeRow(context)
+    row.setComposeViewContext(composeViewContext)
+    row.bindContent(itemKey) {}
+    if (row.hasComposition) {
+        row.onRowReleased()
+    }
+    return row
 }

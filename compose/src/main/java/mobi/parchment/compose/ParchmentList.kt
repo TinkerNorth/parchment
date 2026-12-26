@@ -38,8 +38,9 @@ public fun ParchmentList(
     controller: ParchmentListController,
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+    nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
 ) {
-    listHost.Content(listId, adapter, controller, Unit, modifier, callbacks)
+    listHost.Content(listId, adapter, controller, Unit, modifier, callbacks, nestedScroll)
 }
 
 @Stable

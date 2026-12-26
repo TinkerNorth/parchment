@@ -64,6 +64,8 @@ dependencies {
     api(libs.compose.runtime)
     api(libs.compose.ui)
     implementation(libs.compose.saveable)
+    implementation(libs.androidx.core)
+    implementation(libs.pooling.container)
 }
 
 if (verificationDirectory.isPresent) {
