@@ -330,6 +330,7 @@ class ChangeScopeTest(unittest.TestCase):
             "compose-native": ("build.gradle.kts", "src/main/java/mobi/parchment/compose/lazy/ParchmentState.kt"),
             "coroutines": ("README.md", "src/main/java/mobi/parchment/coroutines/ScrollAwait.kt"),
             "checks/compose": ("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
+            "checks/compose-native": ("build.gradle.kts", "src/main/java/probe/lazy/Reader.kt"),
             "checks/coroutines": ("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
             "checks/consumers": (
                 "settings.gradle.kts", "record-inputs.gradle.kts", "gradle.properties",
