@@ -158,6 +158,27 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     }
 
     /**
+     * Returns whether opt-in finite focal snapping is enabled for drag releases and flings. The
+     * default is {@code false}, preserving free carousel scrolling.
+     *
+     * @return {@code true} when drags and flings settle on reachable focal offsets
+     */
+    public boolean isFocalSnapEnabled() {
+        return mCarouselLayout.isFocalSnapEnabled();
+    }
+
+    /**
+     * Enables or disables opt-in finite focal snapping derived from reachable carousel focal
+     * offsets. Disabled by default so free carousel scrolling remains unchanged.
+     *
+     * @param enabled {@code true} to snap subsequent drag releases and flings to reachable focal
+     *     offsets, {@code false} for free scrolling
+     */
+    public void setFocalSnapEnabled(final boolean enabled) {
+        mCarouselLayout.setFocalSnapEnabled(enabled);
+    }
+
+    /**
      * Returns the card corner radius in pixels used to mask each carousel card window. The default
      * is {@code 0f} (rectangular clipping with zero mask overhead).
      *

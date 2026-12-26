@@ -108,4 +108,56 @@ public final class AdpfInstrumentedTest {
             assertEquals(dispatchedAfterClose, sink.getDispatchedHintCount());
         });
     }
+
+    @Test
+    public void adpfGpuWorkloadHintMatchesDeviceApiContract() {
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final Context context = instrumentation.getTargetContext();
+
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+            assertFalse(sink.isActive());
+            sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+            assertEquals(0, sink.getDispatchedHintCount());
+            assertEquals(0, sink.getGpuDispatchedHintCount());
+            assertEquals(0, sink.getGpuAcceptedHintCount());
+            assertFalse(AdpfNativeBridge.wasNativeLibraryLoadAttemptedForTest());
+            sink.close();
+            return;
+        }
+
+        instrumentation.runOnMainSync(new Api36GpuProbe(context));
+    }
+
+    private static final class Api36GpuProbe implements Runnable {
+        private final Context mContext;
+
+        Api36GpuProbe(final Context context) {
+            mContext = context;
+        }
+
+        @Override
+        public void run() {
+            final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+            final ListView<?> listView = new ListView<>(mContext);
+            assertFalse(listView.isGpuWorkloadHintsEnabled());
+            listView.setGpuWorkloadHintsEnabled(true);
+            assertTrue(listView.isGpuWorkloadHintsEnabled());
+            listView.setWorkloadHintSink(sink);
+
+            final boolean active = sink.isActive();
+            sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+            if (active) {
+                assertEquals(1, sink.getGpuDispatchedHintCount());
+            } else {
+                assertEquals(0, sink.getGpuDispatchedHintCount());
+            }
+
+            listView.setWorkloadHintSink(null);
+            sink.close();
+            final int afterClose = sink.getGpuDispatchedHintCount();
+            sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+            assertEquals(afterClose, sink.getGpuDispatchedHintCount());
+        }
+    }
 }

@@ -92,6 +92,39 @@ public class LayoutManagerBridge {
                         viewGroup, mLayoutManager.axisDelta(displacement)));
     }
 
+    boolean hasFocalSnap() {
+        return mLayoutManager != null && mLayoutManager.hasFocalSnap();
+    }
+
+    int getFocalSnapDistance(final ViewGroup viewGroup) {
+        if (mLayoutManager == null) return 0;
+        return mLayoutManager.axisDelta(mLayoutManager.getFocalSnapDistance(viewGroup));
+    }
+
+    int getFocalFlingSnapAdjustment(
+            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+        if (mLayoutManager == null) return 0;
+        final float logicalVelocity = mLayoutManager.axisDelta(1) * velocityPxPerSec;
+        return mLayoutManager.axisDelta(
+                mLayoutManager.getFocalFlingSnapAdjustment(
+                        viewGroup, mLayoutManager.axisDelta(displacement), logicalVelocity));
+    }
+
+    int projectedFocalScrollItem(final ViewGroup viewGroup, final int displacement) {
+        if (mLayoutManager == null) return LayoutManager.INVALID_POSITION;
+        return mLayoutManager.projectedFocalScrollItem(
+                viewGroup, mLayoutManager.axisDelta(displacement));
+    }
+
+    int getMagneticSnapAdjustment(
+            final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
+        if (mLayoutManager == null) return 0;
+        final float logicalVelocity = mLayoutManager.axisDelta(1) * velocityPxPerSec;
+        return mLayoutManager.axisDelta(
+                mLayoutManager.getMagneticSnapAdjustment(
+                        viewGroup, mLayoutManager.axisDelta(displacement), logicalVelocity));
+    }
+
     /**
      * Returns whether the layout manager currently has drawn items to scroll toward.
      *

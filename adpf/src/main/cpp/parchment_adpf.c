@@ -51,7 +51,8 @@ enum {
 enum {
     REASON_TOUCH_DOWN = 0,
     REASON_FLING_START = 1,
-    REASON_PROGRAMMATIC_JUMP = 2
+    REASON_PROGRAMMATIC_JUMP = 2,
+    REASON_GPU_BURST = 3
 };
 
 static pthread_once_t sResolveOnce = PTHREAD_ONCE_INIT;
@@ -119,6 +120,8 @@ static const char *reasonDebugName(jint reasonCode) {
             return "parchment_fling_start";
         case REASON_PROGRAMMATIC_JUMP:
             return "parchment_programmatic_jump";
+        case REASON_GPU_BURST:
+            return "parchment_gpu_burst";
         default:
             return NULL;
     }

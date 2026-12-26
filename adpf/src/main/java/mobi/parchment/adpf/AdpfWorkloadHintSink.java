@@ -57,6 +57,8 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     private int mDispatchedHintCount;
     private int mAcceptedHintCount;
     private int mRateLimitedHintCount;
+    private int mGpuDispatchedHintCount;
+    private int mGpuAcceptedHintCount;
     private int mLastResultCode = RESULT_UNAVAILABLE;
 
     private AdpfWorkloadHintSink(final AdpfNativeBridge.Ops ops, final long nativeSessionHandle) {
@@ -121,17 +123,38 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     public void notifyWorkloadIncrease(
             final boolean cpu, final boolean gpu, @NonNull final Reason reason) {
         Objects.requireNonNull(reason, "reason");
-        final int reasonCode = AdpfNativeBridge.toReasonCode(reason);
+        dispatchLocked(cpu, gpu, AdpfNativeBridge.toReasonCode(reason));
+    }
+
+    @Override
+    public void notifyGpuWorkloadIncrease(final boolean gpu, final long durationNanos) {
+        if (durationNanos < 0L) {
+            throw new IllegalArgumentException(
+                    "GPU workload duration must be nonnegative: " + durationNanos);
+        }
+        if (!gpu) {
+            return;
+        }
+        dispatchLocked(false, true, AdpfNativeBridge.REASON_GPU_BURST);
+    }
+
+    private void dispatchLocked(final boolean cpu, final boolean gpu, final int reasonCode) {
         synchronized (mLock) {
             if (mClosed || mOps == null || mNativeSessionHandle == 0L || (!cpu && !gpu)) {
                 return;
             }
             mDispatchedHintCount++;
+            if (gpu) {
+                mGpuDispatchedHintCount++;
+            }
             final int result =
                     mOps.notifyWorkloadIncrease(mNativeSessionHandle, cpu, gpu, reasonCode);
             mLastResultCode = result;
             if (result == RESULT_OK) {
                 mAcceptedHintCount++;
+                if (gpu) {
+                    mGpuAcceptedHintCount++;
+                }
             } else if (result == RESULT_RATE_LIMITED) {
                 mRateLimitedHintCount++;
             }
@@ -169,6 +192,28 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     public int getRateLimitedHintCount() {
         synchronized (mLock) {
             return mRateLimitedHintCount;
+        }
+    }
+
+    /**
+     * Returns the number of dispatched hints carrying {@code gpu = true}.
+     *
+     * @return dispatched GPU hint count
+     */
+    public int getGpuDispatchedHintCount() {
+        synchronized (mLock) {
+            return mGpuDispatchedHintCount;
+        }
+    }
+
+    /**
+     * Returns the number of dispatched GPU hints accepted with {@link #RESULT_OK}.
+     *
+     * @return accepted GPU hint count
+     */
+    public int getGpuAcceptedHintCount() {
+        synchronized (mLock) {
+            return mGpuAcceptedHintCount;
         }
     }
 

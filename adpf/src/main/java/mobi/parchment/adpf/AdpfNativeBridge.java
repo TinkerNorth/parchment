@@ -11,6 +11,7 @@ final class AdpfNativeBridge {
     static final int REASON_TOUCH_DOWN = 0;
     static final int REASON_FLING_START = 1;
     static final int REASON_PROGRAMMATIC_JUMP = 2;
+    static final int REASON_GPU_BURST = 3;
 
     private static final String LIBRARY_NAME = "parchment_adpf";
     private static final Object LOAD_LOCK = new Object();
