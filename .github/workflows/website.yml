@@ -21,6 +21,7 @@ on:
       - "layout-compiler/**"
       - "examples/**"
       - "compose/**"
+      - "compose-native/**"
       - "coroutines/**"
       - "checks/compose/**"
       - "checks/coroutines/**"

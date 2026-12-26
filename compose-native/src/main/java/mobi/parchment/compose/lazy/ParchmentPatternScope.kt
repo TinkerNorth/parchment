@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+
+private const val NO_POSITION = -1
+
+/**
+ * DSL marker isolating Parchment lazy scope builders.
+ */
+@DslMarker
+public annotation class ParchmentScopeMarker
+
+/**
+ * Receiver scope used to declare keyed items and immutable snapshots for Parchment pattern layouts.
+ */
+@ParchmentScopeMarker
+@Stable
+public interface ParchmentPatternScope {
+    public fun item(
+        key: Long? = null,
+        contentType: Any? = null,
+        content: @Composable ParchmentItemScope.() -> Unit,
+    )
+
+    public fun items(
+        count: Int,
+        key: ((index: Int) -> Long)? = null,
+        contentType: (index: Int) -> Any? = { null },
+        itemContent: @Composable ParchmentItemScope.(index: Int) -> Unit,
+    )
+
+    public fun snapshot(
+        snapshot: ParchmentSnapshot,
+        contentType: (position: Int) -> Any? = { null },
+        itemContent: @Composable ParchmentItemScope.(position: Int) -> Unit,
+    )
+}
+
+public inline fun <T> ParchmentPatternScope.items(
+    items: List<T>,
+    noinline key: ((item: T) -> Long)? = null,
+    crossinline contentType: (item: T) -> Any? = { null },
+    crossinline itemContent: @Composable ParchmentItemScope.(item: T) -> Unit,
+) {
+    items(
+        count = items.size,
+        key = if (key != null) { index -> key(items[index]) } else null,
+        contentType = { index -> contentType(items[index]) },
+    ) { index ->
+        itemContent(items[index])
+    }
+}
+
+public inline fun <T> ParchmentPatternScope.itemsIndexed(
+    items: List<T>,
+    noinline key: ((index: Int, item: T) -> Long)? = null,
+    crossinline contentType: (index: Int, item: T) -> Any? = { _, _ -> null },
+    crossinline itemContent: @Composable ParchmentItemScope.(index: Int, item: T) -> Unit,
+) {
+    items(
+        count = items.size,
+        key = if (key != null) { index -> key(index, items[index]) } else null,
+        contentType = { index -> contentType(index, items[index]) },
+    ) { index ->
+        itemContent(index, items[index])
+    }
+}
+
+internal class PatternSegment(
+    val startIndex: Int,
+    val count: Int,
+    val keyProvider: ((Int) -> Long)?,
+    val contentType: (Int) -> Any?,
+    val itemContent: @Composable ParchmentItemScope.(Int) -> Unit,
+    val backingSnapshot: ParchmentSnapshot? = null,
+)
+
+internal class PatternContentCollector : ParchmentPatternScope {
+    private val segments = mutableListOf<PatternSegment>()
+    private var totalCount = 0
+
+    override fun item(
+        key: Long?,
+        contentType: Any?,
+        content: @Composable ParchmentItemScope.() -> Unit,
+    ) {
+        val start = totalCount
+        segments +=
+            PatternSegment(
+                startIndex = start,
+                count = 1,
+                keyProvider = if (key != null) { _ -> key } else null,
+                contentType = { contentType },
+                itemContent = { content() },
+            )
+        totalCount = start + 1
+    }
+
+    override fun items(
+        count: Int,
+        key: ((index: Int) -> Long)?,
+        contentType: (index: Int) -> Any?,
+        itemContent: @Composable ParchmentItemScope.(index: Int) -> Unit,
+    ) {
+        require(count >= 0) { "Item count must be nonnegative." }
+        if (count == 0) return
+        val start = totalCount
+        segments +=
+            PatternSegment(
+                startIndex = start,
+                count = count,
+                keyProvider = key,
+                contentType = contentType,
+                itemContent = itemContent,
+            )
+        totalCount = start + count
+    }
+
+    override fun snapshot(
+        snapshot: ParchmentSnapshot,
+        contentType: (position: Int) -> Any?,
+        itemContent: @Composable ParchmentItemScope.(position: Int) -> Unit,
+    ) {
+        val count = snapshot.itemCount
+        require(count >= 0) { "Snapshot item count must be nonnegative." }
+        if (count == 0) return
+        val start = totalCount
+        segments +=
+            PatternSegment(
+                startIndex = start,
+                count = count,
+                keyProvider = snapshot::idAt,
+                contentType = contentType,
+                itemContent = itemContent,
+                backingSnapshot = snapshot,
+            )
+        totalCount = start + count
+    }
+
+    fun build(): PatternItemProvider {
+        val copied = segments.toList()
+        val snapshot = resolveSnapshot(copied, totalCount)
+        return PatternItemProvider(copied, snapshot)
+    }
+
+    private fun resolveSnapshot(
+        copied: List<PatternSegment>,
+        count: Int,
+    ): ParchmentSnapshot {
+        val direct = if (copied.size == 1) copied[0].backingSnapshot else null
+        return when {
+            count == 0 -> IntervalSnapshot.Empty
+            direct != null -> direct
+            else ->
+                IntervalSnapshot.build(count) { position ->
+                    val segment = findSegment(copied, position)
+                    val local = position - segment.startIndex
+                    segment.keyProvider?.invoke(local) ?: position.toLong()
+                }
+        }
+    }
+}
+
+@Immutable
+internal class PatternItemProvider(
+    private val segments: List<PatternSegment>,
+    val snapshot: ParchmentSnapshot,
+) : LazyLayoutItemProvider,
+    ParchmentSnapshot by snapshot {
+    override val itemCount: Int
+        get() = snapshot.itemCount
+
+    override fun getKey(index: Int): Any = snapshot.idAt(index)
+
+    override fun getIndex(key: Any): Int = if (key is Long) snapshot.positionForStableId(key) else NO_POSITION
+
+    override fun getContentType(index: Int): Any? {
+        val segment = findSegment(segments, index)
+        return segment.contentType(index - segment.startIndex)
+    }
+
+    @Composable
+    override fun Item(
+        index: Int,
+        key: Any,
+    ) {
+        val segment = findSegment(segments, index)
+        segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+    }
+
+    companion object {
+        fun collect(content: ParchmentPatternScope.() -> Unit): PatternItemProvider {
+            val collector = PatternContentCollector()
+            collector.content()
+            return collector.build()
+        }
+    }
+}
+
+internal fun findSegment(
+    segments: List<PatternSegment>,
+    position: Int,
+): PatternSegment {
+    var low = 0
+    var high = segments.lastIndex
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val segment = segments[mid]
+        when {
+            position < segment.startIndex -> high = mid - 1
+            position >= segment.startIndex + segment.count -> low = mid + 1
+            else -> return segment
+        }
+    }
+    throw IndexOutOfBoundsException("Index $position is outside declared item segments.")
+}

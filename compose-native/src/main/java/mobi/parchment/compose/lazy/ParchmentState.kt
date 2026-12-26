@@ -1,0 +1,259 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import android.os.Bundle
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.MutatePriority
+import androidx.compose.foundation.gestures.ScrollScope
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import kotlin.math.abs
+
+private const val DEFAULT_GLIDE_VIEWPORT_PX = 800
+private const val GLIDE_VIEWPORT_MULTIPLIER = 2L
+
+internal interface ScrollTargetResolver {
+    val viewportExtent: Int
+    val itemCount: Int
+
+    fun scrollOffsetForItem(
+        index: Int,
+        edgeFromPadding: Int,
+    ): Long?
+}
+
+internal class PendingScrollTarget(
+    val index: Int,
+    val scrollOffset: Int,
+)
+
+/**
+ * Hoistable, saveable scroll state for native Parchment lazy layouts.
+ *
+ * A [ParchmentState] owns a 64-bit pixel offset and enforces strict single-owner attachment so
+ * two active layouts cannot silently corrupt the same scroll position.
+ */
+@Stable
+public class ParchmentState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+) : ScrollableState {
+    init {
+        require(initialFirstVisibleItemIndex >= 0) { "Initial first visible index must be nonnegative." }
+    }
+
+    public val interactionSource: MutableInteractionSource = MutableInteractionSource()
+
+    internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
+    internal var anchor: ParchmentAnchor? = null
+    internal var pendingTarget: PendingScrollTarget? =
+        if (initialFirstVisibleItemIndex > 0 || initialFirstVisibleItemScrollOffset != 0) {
+            PendingScrollTarget(initialFirstVisibleItemIndex, initialFirstVisibleItemScrollOffset)
+        } else {
+            null
+        }
+
+    private val scrollableState: ScrollableState = ScrollableState(scrollEngine::consume)
+    private var attachedOwner: Any? = null
+    private var targetResolver: ScrollTargetResolver? = null
+
+    public var firstVisibleItemIndex: Int by mutableIntStateOf(initialFirstVisibleItemIndex)
+        private set
+
+    public var firstVisibleItemScrollOffset: Int by mutableIntStateOf(initialFirstVisibleItemScrollOffset)
+        private set
+
+    public var layoutInfo: ParchmentLayoutInfo by mutableStateOf(ParchmentLayoutInfo.Empty)
+        private set
+
+    public val scrollOffsetPixels: Long
+        get() = scrollEngine.offset
+
+    override val isScrollInProgress: Boolean
+        get() = scrollableState.isScrollInProgress
+
+    override val canScrollForward: Boolean
+        get() = scrollEngine.canScrollForward()
+
+    override val canScrollBackward: Boolean
+        get() = scrollEngine.canScrollBackward()
+
+    override val lastScrolledForward: Boolean
+        get() = scrollEngine.lastScrolledForward
+
+    override val lastScrolledBackward: Boolean
+        get() = scrollEngine.lastScrolledBackward
+
+    override suspend fun scroll(
+        scrollPriority: MutatePriority,
+        block: suspend ScrollScope.() -> Unit,
+    ) {
+        scrollableState.scroll(scrollPriority, block)
+    }
+
+    override fun dispatchRawDelta(delta: Float): Float = scrollableState.dispatchRawDelta(delta)
+
+    public suspend fun scrollToItem(
+        index: Int,
+        scrollOffset: Int = 0,
+    ) {
+        require(index >= 0) { "Target index must be nonnegative." }
+        scroll {
+            val resolver = targetResolver
+            val resolved = resolver?.scrollOffsetForItem(index, scrollOffset)
+            if (resolved != null) {
+                pendingTarget = null
+                scrollEngine.jumpTo(resolved)
+            } else {
+                pendingTarget = PendingScrollTarget(index, scrollOffset)
+                firstVisibleItemIndex = index
+                firstVisibleItemScrollOffset = scrollOffset
+            }
+        }
+    }
+
+    public suspend fun animateScrollToItem(
+        index: Int,
+        scrollOffset: Int = 0,
+    ) {
+        require(index >= 0) { "Target index must be nonnegative." }
+        scroll {
+            val resolver = targetResolver
+            val target = resolver?.scrollOffsetForItem(index, scrollOffset)
+            if (target == null) {
+                pendingTarget = PendingScrollTarget(index, scrollOffset)
+                firstVisibleItemIndex = index
+                firstVisibleItemScrollOffset = scrollOffset
+                return@scroll
+            }
+            pendingTarget = null
+            animateToTarget(target, resolver.viewportExtent)
+        }
+    }
+
+    private suspend fun ScrollScope.animateToTarget(
+        target: Long,
+        viewportExtent: Int,
+    ) {
+        val current = scrollEngine.offset
+        val totalDelta = target - current
+        if (totalDelta == 0L) return
+        val glideSpan = viewportExtent.coerceAtLeast(DEFAULT_GLIDE_VIEWPORT_PX).toLong() * GLIDE_VIEWPORT_MULTIPLIER
+        if (abs(totalDelta) > glideSpan) {
+            val approach = if (totalDelta > 0L) target - glideSpan else target + glideSpan
+            scrollEngine.jumpTo(approach)
+        }
+        val remaining = (target - scrollEngine.offset).toFloat()
+        var previous = 0f
+        animate(initialValue = 0f, targetValue = remaining) { value, _ ->
+            val consumed = scrollBy(value - previous)
+            previous += consumed
+        }
+        if (scrollEngine.offset != target) {
+            scrollEngine.jumpTo(target)
+        }
+    }
+
+    internal fun currentItemCount(): Int = targetResolver?.itemCount ?: layoutInfo.totalItemsCount
+
+    internal fun attach(
+        owner: Any,
+        resolver: ScrollTargetResolver,
+    ) {
+        check(attachedOwner == null || attachedOwner === owner) {
+            "ParchmentState can only be attached to one layout at a time."
+        }
+        attachedOwner = owner
+        targetResolver = resolver
+    }
+
+    internal fun detach(owner: Any) {
+        if (attachedOwner === owner) {
+            attachedOwner = null
+            targetResolver = null
+            scrollEngine.detachHost()
+        }
+    }
+
+    internal fun applyMeasureResult(
+        info: ParchmentLayoutInfo,
+        firstIndex: Int,
+        firstOffset: Int,
+        nextAnchor: ParchmentAnchor?,
+    ) {
+        layoutInfo = info
+        firstVisibleItemIndex = firstIndex
+        firstVisibleItemScrollOffset = firstOffset
+        anchor = nextAnchor
+    }
+
+    public companion object {
+        private const val KEY_INDEX = "index"
+        private const val KEY_OFFSET = "offset"
+        private const val KEY_SCROLL_PIXELS = "scroll_pixels"
+        private const val KEY_HAS_ANCHOR = "has_anchor"
+        private const val KEY_ANCHOR_ID = "anchor_id"
+        private const val KEY_ANCHOR_POSITION = "anchor_position"
+        private const val KEY_ANCHOR_EDGE = "anchor_edge"
+
+        public val Saver: Saver<ParchmentState, Bundle> =
+            object : Saver<ParchmentState, Bundle> {
+                override fun SaverScope.save(value: ParchmentState): Bundle {
+                    val bundle = Bundle()
+                    bundle.putInt(KEY_INDEX, value.firstVisibleItemIndex)
+                    bundle.putInt(KEY_OFFSET, value.firstVisibleItemScrollOffset)
+                    bundle.putLong(KEY_SCROLL_PIXELS, value.scrollOffsetPixels)
+                    val savedAnchor = value.anchor
+                    bundle.putBoolean(KEY_HAS_ANCHOR, savedAnchor != null)
+                    if (savedAnchor != null) {
+                        bundle.putLong(KEY_ANCHOR_ID, savedAnchor.itemId)
+                        bundle.putInt(KEY_ANCHOR_POSITION, savedAnchor.position)
+                        bundle.putInt(KEY_ANCHOR_EDGE, savedAnchor.edgeFromPadding)
+                    }
+                    return bundle
+                }
+
+                override fun restore(value: Bundle): ParchmentState {
+                    val state =
+                        ParchmentState(
+                            initialFirstVisibleItemIndex = value.getInt(KEY_INDEX),
+                            initialFirstVisibleItemScrollOffset = value.getInt(KEY_OFFSET),
+                        )
+                    state.scrollEngine.restoreSavedOffset(value.getLong(KEY_SCROLL_PIXELS))
+                    if (value.getBoolean(KEY_HAS_ANCHOR)) {
+                        state.anchor =
+                            ParchmentAnchor(
+                                itemId = value.getLong(KEY_ANCHOR_ID),
+                                position = value.getInt(KEY_ANCHOR_POSITION),
+                                edgeFromPadding = value.getInt(KEY_ANCHOR_EDGE),
+                            )
+                        state.pendingTarget = null
+                    }
+                    return state
+                }
+            }
+    }
+}
+
+@Composable
+public fun rememberParchmentState(
+    initialFirstVisibleItemIndex: Int = 0,
+    initialFirstVisibleItemScrollOffset: Int = 0,
+): ParchmentState =
+    rememberSaveable(saver = ParchmentState.Saver) {
+        ParchmentState(
+            initialFirstVisibleItemIndex = initialFirstVisibleItemIndex,
+            initialFirstVisibleItemScrollOffset = initialFirstVisibleItemScrollOffset,
+        )
+    }
