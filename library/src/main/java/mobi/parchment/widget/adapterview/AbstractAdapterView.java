@@ -178,6 +178,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final int[] mVisibleRangeScratch = new int[2];
     private final int[] mLandingRangeScratch = new int[2];
     private ItemGestures mItemGestures;
+    private ItemMotionPolicy mItemMotionPolicy;
+    private ParallaxMotionPreference mItemMotionPreference;
     private SceneHost mSceneHost;
     private CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
@@ -2224,6 +2226,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         mThermalGovernor.attach();
+        if (mItemMotionPolicy != null && mItemMotionPreference != null) {
+            mItemMotionPreference.observe();
+        }
         if (mFlingLayerCachingEnabled) {
             ensureFlingLayerCacheAttached();
         }
@@ -2317,6 +2322,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mWasMovingForWorkloadHint = false;
         clearPendingProgrammaticJumpVote();
         mFrameRateController.onDetached();
+        if (mItemMotionPreference != null) {
+            mItemMotionPreference.stop();
+        }
+        if (mItemMotionPolicy != null) {
+            resetAllItemMotion(mItemMotionPolicy);
+        }
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -2733,6 +2744,119 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final CollectionEdges edges() {
         return mEdges;
+    }
+
+    /**
+     * Installs or clears an opt-in per-item visual transform policy invoked after each layout and
+     * scroll frame.
+     *
+     * <p>Passing {@code null} restores all currently attached child views via {@link
+     * ItemMotionPolicy#reset(View)} and removes the motion observer so the default collection path
+     * carries zero overhead.
+     *
+     * @param policy motion policy to apply, or {@code null} to disable
+     */
+    @MainThread
+    public void setItemMotionPolicy(@Nullable final ItemMotionPolicy policy) {
+        if (mItemMotionPolicy == policy) {
+            return;
+        }
+        final ItemMotionPolicy previous = mItemMotionPolicy;
+        if (previous != null) {
+            resetAllItemMotion(previous);
+        }
+        mItemMotionPolicy = policy;
+        if (policy == null) {
+            if (mItemMotionPreference != null) {
+                if (isAttachedToWindow()) {
+                    mItemMotionPreference.stop();
+                }
+                mItemMotionPreference = null;
+            }
+            invalidate();
+            return;
+        }
+        if (mItemMotionPreference == null) {
+            mItemMotionPreference = new ParallaxMotionPreference(this);
+            if (isAttachedToWindow()) {
+                mItemMotionPreference.observe();
+            }
+        }
+        applyItemMotionPolicyIfNeeded();
+        invalidate();
+    }
+
+    /**
+     * Returns the currently installed per-item motion policy, or {@code null} if none is set.
+     *
+     * @return active {@link ItemMotionPolicy}, or {@code null}
+     */
+    @Nullable
+    public ItemMotionPolicy getItemMotionPolicy() {
+        return mItemMotionPolicy;
+    }
+
+    /** Re-evaluates the active {@link ItemMotionPolicy} across all attached child views. */
+    @MainThread
+    public void refreshItemMotion() {
+        if (mItemMotionPolicy == null) {
+            return;
+        }
+        applyItemMotionPolicyIfNeeded();
+        invalidate();
+    }
+
+    private void resetAllItemMotion(@NonNull final ItemMotionPolicy policy) {
+        final int count = getChildCount();
+        for (int index = 0; index < count; index++) {
+            final View child = getChildAt(index);
+            if (child != null) {
+                policy.reset(child);
+            }
+        }
+    }
+
+    private void applyItemMotionPolicyIfNeeded() {
+        final ItemMotionPolicy policy = mItemMotionPolicy;
+        if (policy == null || mAdapterViewInitializer == null) {
+            return;
+        }
+        final int count = getChildCount();
+        if (count == 0) {
+            return;
+        }
+        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        if (layoutManager == null) {
+            return;
+        }
+        final boolean vertical = layoutManager.isVerticalScroll();
+        final int viewportStart = vertical ? getPaddingTop() : getPaddingLeft();
+        final int viewportEnd =
+                vertical ? getHeight() - getPaddingBottom() : getWidth() - getPaddingRight();
+        final ChildTouchGestureListener touchListener =
+                mAdapterViewInitializer.getChildTouchListener();
+        final float velocity =
+                touchListener != null && touchListener.getState() == AdapterAnimator.State.flinging
+                        ? touchListener.flingVelocity()
+                        : 0f;
+        final boolean reducedMotion = ItemMotionPose.isSystemReducedMotion(getContext());
+        for (int index = 0; index < count; index++) {
+            final View child = getChildAt(index);
+            if (child == null) {
+                continue;
+            }
+            final int position = getPositionForView(child);
+            final ItemMotionPose pose =
+                    ItemMotionPose.measureForChild(
+                            child,
+                            position,
+                            viewportStart,
+                            viewportEnd,
+                            vertical,
+                            velocity,
+                            reducedMotion);
+            policy.apply(child, pose);
+        }
     }
 
     /**
@@ -3505,6 +3629,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         } finally {
             mInLayoutFrame = false;
         }
+        applyItemMotionPolicyIfNeeded();
         drainWorkingRangeSpecUpdatesAfterLayout();
         return applied;
     }
@@ -5551,6 +5676,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemGestures != null) {
             mItemGestures.removed(view);
         }
+        if (mItemMotionPolicy != null) {
+            mItemMotionPolicy.reset(view);
+        }
         if (mCheckedItems != null) {
             view.setActivated(false);
         }
@@ -5687,6 +5815,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             invalidate();
         }
         if (mItemGestures != null) mItemGestures.removed(view);
+        if (mItemMotionPolicy != null) mItemMotionPolicy.reset(view);
         if (mCheckedItems != null) view.setActivated(false);
         if (mPassive && view.getAnimation() != null) view.clearAnimation();
         if (takeDetachedView(view)) {
