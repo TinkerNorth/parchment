@@ -1,13 +1,35 @@
 """Write the Maven components inside the release for the fleet's SBOM cataloger."""
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
+import sys
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
-MARKER_GROUP = "mobi.parchment.layout-compiler"
-MARKER_ARTIFACT = "mobi.parchment.layout-compiler.gradle.plugin"
+
+def _load_release_manifest():
+    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
+    for name in ("release_manifest", "scripts.release_manifest"):
+        existing = sys.modules.get(name)
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve() == manifest_path:
+                return existing
+    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {manifest_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_manifest"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_MANIFEST = _load_release_manifest()
+_PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
+_PACKAGING_BY_SUFFIX = _MANIFEST.packaging_rules_by_suffix()
+MARKER_GROUP = _PLUGIN_MARKER.group_id
+MARKER_ARTIFACT = _PLUGIN_MARKER.artifact_id
 
 
 def component(group, artifact, version):
@@ -71,18 +93,12 @@ def _marker_component(marker_pom_path, plugin_coords, plugin_licenses):
 
 def inventory(pom_path, artifact_path, lock_path, marker_pom_path=None):
     suffix = artifact_path.suffix
-    if suffix == ".aar":
-        runtime_config = "releaseRuntimeClasspath"
-        purl_suffix = "?type=aar"
-        allowed_packaging = (None, "aar")
-    elif suffix == ".jar":
-        runtime_config = "runtimeClasspath"
-        purl_suffix = ""
-        allowed_packaging = (None, "jar")
-    else:
+    packaging_rule = _PACKAGING_BY_SUFFIX.get(suffix)
+    if packaging_rule is None:
         raise ValueError(f"Unsupported Maven artifact archive {artifact_path.name}")
+    runtime_config, purl_suffix, allowed_packaging = packaging_rule
 
-    if marker_pom_path is not None and suffix != ".jar":
+    if marker_pom_path is not None and suffix != _MANIFEST.default_plugin_artifact().primary_suffix:
         raise ValueError("--marker-pom is only supported for .jar plugin artifacts")
 
     pom = ET.parse(pom_path).getroot()

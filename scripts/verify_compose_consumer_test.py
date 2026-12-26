@@ -1,14 +1,19 @@
 """Check that consumer verification catches missing, swapped, and stale artifacts."""
 
+from copy import deepcopy
+import hashlib
 import io
+import json
 from pathlib import Path
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 from zipfile import ZipFile
 
 from verify_compose_consumer import (
-    VERSION, consume, stage, verify_coroutines, verify_inputs, verify_library, verify_reader, verify_sources,
+    VERSION, consume, stage, verify_compose_metadata, verify_coroutines, verify_inputs, verify_library,
+    verify_reader, verify_sources,
 )
 
 
@@ -148,8 +153,12 @@ class StagedArchivesTest(unittest.TestCase):
     def test_each_staged_companion_must_match_the_release_output(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch("verify_compose_consumer.ROOT", root))
-        for function in ("gradle", "verify_payload", "verify_library", "verify_coroutines", "verify_coroutines_metadata"):
-            self.enterContext(patch(f"verify_compose_consumer.{function}"))
+        mocks = {}
+        for function in (
+            "gradle", "verify_payload", "verify_library", "verify_compose_metadata",
+            "verify_coroutines", "verify_coroutines_metadata",
+        ):
+            mocks[function] = self.enterContext(patch(f"verify_compose_consumer.{function}"))
         repository = root / "repository"
         for module in ("compose", "coroutines"):
             name = f"parchment-{module}"
@@ -159,6 +168,8 @@ class StagedArchivesTest(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_bytes(name.encode())
         artifacts = stage(repository, True)
+        mocks["verify_compose_metadata"].assert_called_once_with(artifacts["parchment-compose"])
+        mocks["verify_coroutines_metadata"].assert_called_once_with(artifacts["parchment-coroutines"])
         for module in ("compose", "coroutines"):
             name = f"parchment-{module}"
             artifacts[name].write_bytes(b"wrong release")
@@ -238,6 +249,239 @@ class CompanionSourcesTest(ArchiveFixture):
             for module in self.modules:
                 with self.subTest(module=module, name=name), self.assertRaisesRegex(ValueError, "Duplicate"):
                     verify_sources(self.archive, module)
+
+
+def _synthetic_reader_classfile(
+    invokestatic_targets,
+    *,
+    decoy_strings=(),
+):
+    """Build a valid JVMS v61 classfile whose Code attribute invokes each (owner, name, desc) via invokestatic."""
+    import struct as _struct
+
+    pool = []
+
+    def add_utf8(text):
+        raw = text.encode("utf-8")
+        pool.append(_struct.pack(">BH", 1, len(raw)) + raw)
+        return len(pool)
+
+    def add_class(internal_name):
+        idx = add_utf8(internal_name)
+        pool.append(_struct.pack(">BH", 7, idx))
+        return len(pool)
+
+    def add_nat(name, desc):
+        n_idx = add_utf8(name)
+        d_idx = add_utf8(desc)
+        pool.append(_struct.pack(">BHH", 12, n_idx, d_idx))
+        return len(pool)
+
+    def add_methodref(owner, name, desc):
+        c_idx = add_class(owner)
+        nt_idx = add_nat(name, desc)
+        pool.append(_struct.pack(">BHH", 10, c_idx, nt_idx))
+        return len(pool)
+
+    def add_string(text):
+        u_idx = add_utf8(text)
+        pool.append(_struct.pack(">BH", 8, u_idx))
+        return len(pool)
+
+    this_cls = add_class("probe/shelf/ReaderKt")
+    super_cls = add_class("java/lang/Object")
+    code_attr_name = add_utf8("Code")
+    m_name = add_utf8("Reader")
+    m_desc = add_utf8("()V")
+
+    bytecode = bytearray()
+    for owner, name, desc in invokestatic_targets:
+        ref = add_methodref(owner, name, desc)
+        bytecode.append(0xB8)  # invokestatic
+        bytecode.extend(_struct.pack(">H", ref))
+    for decoy in decoy_strings:
+        s_ref = add_string(decoy)
+        bytecode.append(0x13)  # ldc_w
+        bytecode.extend(_struct.pack(">H", s_ref))
+        bytecode.append(0x57)  # pop
+    # Include a sipush with 0xB8 payload and a return to ensure non-instruction bytes cannot spoof invokestatic.
+    bytecode.extend(b"\x11\xb8\x01\x57\xb1")
+
+    code_payload = (
+        _struct.pack(">HHI", 4, 1, len(bytecode))
+        + bytes(bytecode)
+        + _struct.pack(">HH", 0, 0)
+    )
+    method_bytes = (
+        _struct.pack(">HHHH", 0x0009, m_name, m_desc, 1)
+        + _struct.pack(">HI", code_attr_name, len(code_payload))
+        + code_payload
+    )
+
+    out = bytearray(_struct.pack(">IHHH", 0xCAFEBABE, 0, 61, len(pool) + 1))
+    for entry in pool:
+        out.extend(entry)
+    out.extend(_struct.pack(">HHHH", 0x0031, this_cls, super_cls, 0))  # flags, this, super, 0 ifaces
+    out.extend(_struct.pack(">H", 0))  # 0 fields
+    out.extend(_struct.pack(">H", 1))  # 1 method
+    out.extend(method_bytes)
+    out.extend(_struct.pack(">H", 0))  # 0 class attributes
+    return bytes(out)
+
+
+class ReaderDescriptorTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+
+    def _write_reader_aar(self, classfile_bytes):
+        jar_buf = io.BytesIO()
+        with ZipFile(jar_buf, "w") as jar:
+            jar.writestr("probe/shelf/ReaderKt.class", classfile_bytes)
+        aar_path = self.root / "reader.aar"
+        with ZipFile(aar_path, "w") as aar:
+            aar.writestr("classes.jar", jar_buf.getvalue())
+        return aar_path
+
+    def test_extract_invokestatic_calls_handles_real_javac_bytecode_and_default_bridges(self):
+        import os as _os
+        import shutil as _shutil
+        import subprocess as _subprocess
+        from verify_compose_consumer import extract_invokestatic_calls, verify_expected_calls
+
+        javac = None
+        if _os.environ.get("JAVA_HOME"):
+            candidate = Path(_os.environ["JAVA_HOME"]) / "bin" / "javac"
+            if candidate.is_file():
+                javac = str(candidate)
+        if javac is None:
+            javac = _shutil.which("javac")
+        self.assertIsNotNone(javac, "javac is required to compile bytecode fixture")
+
+        src_dir = self.root / "src"
+        out_dir = self.root / "out"
+        (src_dir / "mobi/parchment/compose").mkdir(parents=True)
+        (src_dir / "probe/shelf").mkdir(parents=True)
+        out_dir.mkdir()
+        (src_dir / "mobi/parchment/compose/SampleKt.java").write_text(
+            "package mobi.parchment.compose;\n"
+            "public final class SampleKt {\n"
+            "    public static int compute(long id, String label) { return label.length() + (int) id; }\n"
+            "    public static void helper$default(int a, int b, int mask, Object unused) {}\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        (src_dir / "probe/shelf/Caller.java").write_text(
+            "package probe.shelf;\n"
+            "import mobi.parchment.compose.SampleKt;\n"
+            "public final class Caller {\n"
+            "    public static int run(int mode) {\n"
+            "        String decoy = \"invokestatic mobi/parchment/compose/FakeKt.fake:()V\";\n"
+            "        int acc = decoy.length();\n"
+            "        acc += 300;\n"
+            "        switch (mode) {\n"
+            "            case 0: acc += 1; break;\n"
+            "            case 1: acc += SampleKt.compute(1L, \"a\"); break;\n"
+            "            case 2: acc += 2; break;\n"
+            "            default: break;\n"
+            "        }\n"
+            "        switch (mode) {\n"
+            "            case 0: acc += 3; break;\n"
+            "            case 100: SampleKt.helper$default(1, 0, 2, null); break;\n"
+            "            default: break;\n"
+            "        }\n"
+            "        return acc;\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        _subprocess.run(
+            [
+                javac,
+                "-d",
+                str(out_dir),
+                str(src_dir / "mobi/parchment/compose/SampleKt.java"),
+                str(src_dir / "probe/shelf/Caller.java"),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        calls = extract_invokestatic_calls((out_dir / "probe/shelf/Caller.class").read_bytes())
+        expected = {
+            "SampleKt.compute": "(JLjava/lang/String;)I",
+            "SampleKt.helper$default": "(IIILjava/lang/Object;)V",
+        }
+        verify_expected_calls(calls, expected, owner_prefix="mobi/parchment/compose/", label="javac-test")
+        self.assertNotIn("mobi/parchment/compose/FakeKt.fake:()V", calls)
+
+        # Mutated parameter or return descriptor fails with clear mismatch diagnostic.
+        with self.assertRaisesRegex(ValueError, "descriptor mismatch.*SampleKt.compute"):
+            verify_expected_calls(
+                calls,
+                {"SampleKt.compute": "(ILjava/lang/String;)I"},
+                owner_prefix="mobi/parchment/compose/",
+                label="javac-test",
+            )
+        with self.assertRaisesRegex(ValueError, "descriptor mismatch.*SampleKt.helper\\$default"):
+            verify_expected_calls(
+                calls,
+                {"SampleKt.helper$default": "(IILjava/lang/Object;)V"},
+                owner_prefix="mobi/parchment/compose/",
+                label="javac-test",
+            )
+        with self.assertRaisesRegex(ValueError, "lacks calls.*SampleKt.missing"):
+            verify_expected_calls(
+                calls,
+                {"SampleKt.missing": "()V"},
+                owner_prefix="mobi/parchment/compose/",
+                label="javac-test",
+            )
+
+    def test_corrupt_or_truncated_classfile_raises_value_error(self):
+        from verify_compose_consumer import extract_invokestatic_calls
+
+        for bad in (b"", b"\xca\xfe\xba\xbe", b"not-a-classfile", _synthetic_reader_classfile([])[:-5]):
+            with self.subTest(size=len(bad)), self.assertRaises(ValueError):
+                extract_invokestatic_calls(bad)
+
+    def test_verify_reader_enforces_exact_descriptors_and_allows_additive_c08_overloads(self):
+        from check_companion_payloads import HOST_LAYOUTS
+        from verify_compose_consumer import COMPOSE_READER_CALLS
+
+        self.assertEqual(
+            set(COMPOSE_READER_CALLS),
+            {f"{name}Kt.{name}" for name in HOST_LAYOUTS} | {"ShelfStateKt.rememberShelfStateStore"},
+        )
+
+        all_targets = [
+            (f"mobi/parchment/compose/{sym.split('.')[0]}", sym.split(".")[1], desc)
+            for sym, desc in COMPOSE_READER_CALLS.items()
+        ]
+        # Include an additive C08 controller overload call to ensure forward compatibility.
+        with_c08_extra = [
+            *all_targets,
+            (
+                "mobi/parchment/compose/ParchmentListKt",
+                "ParchmentList",
+                "(JLandroid/widget/Adapter;Lmobi/parchment/compose/ParchmentListController;"
+                "Landroidx/compose/ui/Modifier;Lmobi/parchment/compose/ParchmentItemCallbacks;"
+                "Landroidx/compose/runtime/Composer;II)V",
+            ),
+        ]
+        aar_ok = self._write_reader_aar(_synthetic_reader_classfile(with_c08_extra))
+        verify_reader(aar_ok, "metadata")
+
+        # Mutating ANY single Compose host descriptor (while keeping identical method name) fails!
+        for index, (owner, name, desc) in enumerate(all_targets):
+            mutated_desc = desc.replace("II)V", "I)V") if desc.endswith("II)V") else desc.replace("I)", "J)")
+            mutated = list(all_targets)
+            mutated[index] = (owner, name, mutated_desc)
+            with self.subTest(mutated=f"{owner}.{name}"):
+                aar_bad = self._write_reader_aar(_synthetic_reader_classfile(mutated))
+                with self.assertRaisesRegex(ValueError, f"descriptor mismatch.*{name}"):
+                    verify_reader(aar_bad, "metadata")
 
 
 class CoroutinesArchiveTest(ArchiveFixture):
@@ -417,29 +661,26 @@ class ComposeArchiveTest(ArchiveFixture):
         with self.assertRaisesRegex(ValueError, "compiled"):
             verify_reader(self.library, "metadata")
 
-    @patch("verify_compose_consumer.subprocess.check_output")
-    def test_compiled_reader_must_call_every_host_and_saver(self, javap):
-        self.write_aar(["probe/shelf/ReaderKt.class"])
-        calls = {
-            "ShelfStateKt.rememberShelfStateStore",
-            "ParchmentShelfKt.ParchmentShelf",
-            "ParchmentListKt.ParchmentList",
-            "ParchmentGridKt.ParchmentGrid",
-            "ParchmentPatternGridKt.ParchmentPatternGrid",
-            "ParchmentMasonryGridKt.ParchmentMasonryGrid",
-            "ParchmentJustifiedGridKt.ParchmentJustifiedGrid",
-            "ParchmentCarouselKt.ParchmentCarousel",
-            "ParchmentParallaxKt.ParchmentParallax",
-        }
-        for missing in [None, *calls]:
-            javap.return_value = "\n".join(
-                f"  24: invokestatic #81   // Method mobi/parchment/compose/{call}:()V"
-                for call in calls - {missing}
+    def test_compiled_reader_must_call_every_host_and_saver(self):
+        from verify_compose_consumer import COMPOSE_READER_CALLS
+
+        calls = set(COMPOSE_READER_CALLS)
+        for missing in [None, *sorted(calls)]:
+            targets = [
+                (f"mobi/parchment/compose/{call.split('.')[0]}", call.split(".")[1], COMPOSE_READER_CALLS[call])
+                for call in sorted(calls - {missing})
+            ]
+            decoys = (
+                [f"invokestatic #17 // Method mobi/parchment/compose/{missing}:{COMPOSE_READER_CALLS[missing]}"]
+                if missing is not None
+                else []
             )
-            if missing is not None:
-                javap.return_value += (
-                    f"\n  50: ldc #87  // String invokestatic #17  // Method mobi/parchment/compose/{missing}:()V"
-                )
+            class_bytes = _synthetic_reader_classfile(targets, decoy_strings=decoys)
+            output = io.BytesIO()
+            with ZipFile(output, "w") as jar:
+                jar.writestr("probe/shelf/ReaderKt.class", class_bytes)
+            with ZipFile(self.library, "w") as aar:
+                aar.writestr("classes.jar", output.getvalue())
             for mode in ("metadata", "pom"):
                 with self.subTest(mode=mode, missing=missing):
                     if missing is None:
@@ -447,3 +688,204 @@ class ComposeArchiveTest(ArchiveFixture):
                     else:
                         with self.assertRaisesRegex(ValueError, missing):
                             verify_reader(self.library, mode)
+
+
+class ComposeMetadataTest(unittest.TestCase):
+    def setUp(self):
+        catalog = Path(__file__).resolve().parents[1] / "examples/compose/gradle/libs.versions.toml"
+        self.versions = tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.library = root / f"parchment-compose-{VERSION}.aar"
+        self.sources = root / f"parchment-compose-{VERSION}-sources.jar"
+        self.library.write_bytes(b"compiled-compose")
+        self.sources.write_bytes(b"compose-sources")
+        self.pom = self.library.with_suffix(".pom")
+        self.module = self.library.with_suffix(".module")
+        self.component = {"group": "mobi.parchment", "module": "parchment-compose", "version": VERSION}
+        self.api_deps = [
+            {"group": "mobi.parchment", "module": "parchment", "version": {"requires": VERSION}},
+            {
+                "group": "androidx.compose",
+                "module": "compose-bom",
+                "version": {"requires": self.versions["composeBom"]},
+                "attributes": {"org.gradle.category": "platform"},
+            },
+            {"group": "androidx.compose.runtime", "module": "runtime"},
+            {"group": "androidx.compose.ui", "module": "ui"},
+            {"group": "org.jetbrains.kotlin", "module": "kotlin-stdlib", "version": {"requires": self.versions["kotlin"]}},
+        ]
+        self.saveable_dep = {"group": "androidx.compose.runtime", "module": "runtime-saveable"}
+        self.xml = (
+            '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
+            '<groupId>mobi.parchment</groupId><artifactId>parchment-compose</artifactId>'
+            f'<version>{VERSION}</version><packaging>aar</packaging>'
+            '<dependencyManagement><dependencies><dependency>'
+            '<groupId>androidx.compose</groupId><artifactId>compose-bom</artifactId>'
+            f'<version>{self.versions["composeBom"]}</version><type>pom</type><scope>import</scope>'
+            '</dependency></dependencies></dependencyManagement>'
+            '<dependencies>'
+            f'<dependency><groupId>mobi.parchment</groupId><artifactId>parchment</artifactId>'
+            f'<version>{VERSION}</version><scope>compile</scope></dependency>'
+            '<dependency><groupId>androidx.compose.runtime</groupId><artifactId>runtime</artifactId>'
+            '<scope>compile</scope></dependency>'
+            '<dependency><groupId>androidx.compose.ui</groupId><artifactId>ui</artifactId>'
+            '<scope>compile</scope></dependency>'
+            f'<dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId>'
+            f'<version>{self.versions["kotlin"]}</version><scope>compile</scope></dependency>'
+            '<dependency><groupId>androidx.compose.runtime</groupId><artifactId>runtime-saveable</artifactId>'
+            '<scope>runtime</scope></dependency>'
+            '</dependencies></project>'
+        )
+        self.pom.write_text(self.xml, encoding="utf-8")
+        self.variants = [
+            self._variant("Api", "java-api", self.library, self.api_deps),
+            self._variant("Runtime", "java-runtime", self.library, [self.saveable_dep, *self.api_deps]),
+            self._variant("Source", "java-runtime", self.sources),
+        ]
+        self.write_module(self.variants)
+
+    def _variant(self, kind, usage, artifact, dependencies=()):
+        attributes = {"org.gradle.usage": usage, "org.gradle.dependency.bundling": "external"}
+        if kind == "Source":
+            attributes.update({"org.gradle.category": "documentation", "org.gradle.docstype": "sources"})
+        else:
+            attributes.update({"org.gradle.category": "library", "org.gradle.libraryelements": "aar"})
+        entry = {
+            "name": f"releaseVariantRelease{kind}Publication",
+            "attributes": attributes,
+            "files": [{
+                "name": artifact.name,
+                "url": artifact.name,
+                "size": artifact.stat().st_size,
+                "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+            }],
+        }
+        if dependencies:
+            entry["dependencies"] = deepcopy(dependencies)
+        return entry
+
+    def write_module(self, variants, component=None, version="1.1"):
+        data = {
+            "formatVersion": version,
+            "component": self.component if component is None else component,
+            "variants": variants,
+        }
+        self.module.write_text(json.dumps(data), encoding="utf-8")
+
+    def reject_variants(self, variants, pattern=None):
+        self.write_module(variants)
+        if pattern is None:
+            with self.assertRaises(ValueError):
+                verify_compose_metadata(self.library)
+        else:
+            with self.assertRaisesRegex(ValueError, pattern):
+                verify_compose_metadata(self.library)
+
+    def test_valid_compose_metadata_passes(self):
+        verify_compose_metadata(self.library)
+
+    def test_missing_pom_module_aar_or_sources_fails(self):
+        for path in (self.pom, self.module, self.library, self.sources):
+            with self.subTest(file=path.name):
+                original = path.read_bytes()
+                path.unlink()
+                try:
+                    with self.assertRaises(FileNotFoundError):
+                        verify_compose_metadata(self.library)
+                finally:
+                    path.write_bytes(original)
+
+    def test_pom_coordinates_packaging_bom_and_dependency_scopes(self):
+        saveable = (
+            '<dependency><groupId>androidx.compose.runtime</groupId>'
+            '<artifactId>runtime-saveable</artifactId><scope>runtime</scope></dependency>'
+        )
+        runtime_dep = (
+            '<dependency><groupId>androidx.compose.runtime</groupId>'
+            '<artifactId>runtime</artifactId><scope>compile</scope></dependency>'
+        )
+        for old, new in (
+            ("mobi.parchment", "wrong.group"),
+            ("parchment-compose", "other"),
+            (f"<version>{VERSION}</version><packaging>", "<version>9.9.9</version><packaging>"),
+            ("<packaging>aar</packaging>", "<packaging>jar</packaging>"),
+            (self.versions["composeBom"], "2020.01.00"),
+            ("<type>pom</type><scope>import</scope>", "<type>jar</type><scope>import</scope>"),
+            (saveable, saveable.replace("runtime</scope>", "compile</scope>")),
+            (runtime_dep, runtime_dep.replace("compile</scope>", "runtime</scope>")),
+            (saveable, ""),
+            (runtime_dep, runtime_dep.replace("</dependency>", "<optional>true</optional></dependency>")),
+        ):
+            with self.subTest(old=old, new=new):
+                self.pom.write_text(self.xml.replace(old, new, 1), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    verify_compose_metadata(self.library)
+
+    def test_pom_and_module_reject_foundation_recyclerview_and_paging_dependencies(self):
+        forbidden = (
+            ("androidx.compose.foundation", "foundation", "Foundation"),
+            ("androidx.compose.foundation", "foundation-android", "Foundation"),
+            ("androidx.recyclerview", "recyclerview", "RecyclerView"),
+            ("androidx.paging", "paging-common-android", "Paging"),
+        )
+        for group, artifact, label in forbidden:
+            dep_xml = (
+                f"<dependency><groupId>{group}</groupId><artifactId>{artifact}</artifactId>"
+                "<version>1.0.0</version><scope>runtime</scope></dependency>"
+            )
+            with self.subTest(target="pom", dep=f"{group}:{artifact}"):
+                self.pom.write_text(
+                    self.xml.replace("</dependencies></project>", dep_xml + "</dependencies></project>", 1),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(ValueError, label):
+                    verify_compose_metadata(self.library)
+            self.pom.write_text(self.xml, encoding="utf-8")
+
+            for variant_index in (0, 1):
+                with self.subTest(target="module", variant=variant_index, dep=f"{group}:{artifact}"):
+                    variants = deepcopy(self.variants)
+                    variants[variant_index]["dependencies"].append(
+                        {"group": group, "module": artifact, "version": {"requires": "1.0.0"}}
+                    )
+                    self.reject_variants(variants, label)
+
+    def test_module_variants_attributes_scopes_and_sha256_digests(self):
+        # Wrong component identity or formatVersion
+        for key in self.component:
+            with self.subTest(component_key=key), self.assertRaises(ValueError):
+                self.write_module(self.variants, self.component | {key: "wrong"})
+                verify_compose_metadata(self.library)
+        with self.subTest(formatVersion="2.0"), self.assertRaises(ValueError):
+            self.write_module(self.variants, version="2.0")
+            verify_compose_metadata(self.library)
+
+        # Missing or duplicate variants, wrong attributes, and mismatched file SHA-256
+        for index, entry in enumerate(self.variants):
+            with self.subTest(missing_variant=index):
+                self.reject_variants(self.variants[:index] + self.variants[index + 1:])
+            with self.subTest(duplicate_variant=index):
+                self.reject_variants([*self.variants, entry])
+            kind = "org.gradle.docstype" if index == 2 else "org.gradle.libraryelements"
+            for attr in ("org.gradle.category", "org.gradle.usage", "org.gradle.dependency.bundling", kind):
+                with self.subTest(variant=index, attr=attr):
+                    variants = deepcopy(self.variants)
+                    variants[index]["attributes"][attr] = "wrong"
+                    self.reject_variants(variants)
+            for key, value in (("name", "wrong"), ("url", "wrong"), ("size", 0), ("sha256", "0" * 64)):
+                with self.subTest(variant=index, file_key=key):
+                    variants = deepcopy(self.variants)
+                    variants[index]["files"][0][key] = value
+                    self.reject_variants(variants)
+
+        # runtime-saveable leaking onto java-api compile variant fails
+        with self.subTest(scope="saveable on java-api"):
+            variants = deepcopy(self.variants)
+            variants[0]["dependencies"].append(self.saveable_dep)
+            self.reject_variants(variants)
+
+        # Missing platform attribute on compose-bom fails
+        with self.subTest(bom="missing platform attribute"):
+            variants = deepcopy(self.variants)
+            del variants[0]["dependencies"][1]["attributes"]
+            self.reject_variants(variants)

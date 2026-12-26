@@ -1,19 +1,41 @@
 """Verify offline Gradle resolution of staged Maven sources and Javadoc archives."""
 import argparse
 import hashlib
+import importlib.util
 import json
+import os
 from pathlib import Path
+import re
+import shutil
 import subprocess
+import sys
 import tempfile
+from zipfile import BadZipFile, ZipFile
 
 from check_maven_archives import check_resolved_archives
 
-MODULES = (
-    ("library", "parchment"),
-    ("recyclerview", "parchment-recyclerview"),
-    ("adpf", "parchment-adpf"),
-    ("layout-compiler", "parchment-layout-compiler"),
-)
+
+def _load_release_manifest():
+    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
+    for name in ("release_manifest", "scripts.release_manifest"):
+        existing = sys.modules.get(name)
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve() == manifest_path:
+                return existing
+    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {manifest_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_manifest"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_MANIFEST = _load_release_manifest()
+_PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
+MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
+LAYOUT_COMPILER_PLUGIN_ID = _PLUGIN_MARKER.plugin_id
+MODULES = tuple((spec.module, spec.artifact_id) for spec in _MANIFEST.PUBLISHED_ARTIFACTS)
 
 SAMPLE_ROW_XML = """<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
@@ -53,6 +75,11 @@ def metadata_consumer_build_script(repo_dir, version, output_path):
     repo_uri = Path(repo_dir).resolve().as_uri()
     out_str = _kotlin_string(Path(output_path).resolve())
     version_str = _kotlin_string(version)
+    artifacts_kt = ", ".join(_kotlin_string(spec.artifact_id) for spec in _MANIFEST.PUBLISHED_ARTIFACTS)
+    javadoc_variants_kt = ", ".join(
+        f"{_kotlin_string(spec.artifact_id)} to {_kotlin_string(spec.javadoc_variant)}"
+        for spec in _MANIFEST.PUBLISHED_ARTIFACTS
+    )
     return f"""import org.gradle.api.attributes.Bundling
 import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.DocsType
@@ -64,7 +91,8 @@ repositories {{
     }}
 }}
 
-val artifacts = listOf("parchment", "parchment-recyclerview", "parchment-adpf", "parchment-layout-compiler")
+val artifacts = listOf({artifacts_kt})
+val javadocVariants = mapOf({javadoc_variants_kt})
 val versionName = {version_str}
 
 {_kotlin_json_helper()}
@@ -80,7 +108,7 @@ fun docsConfiguration(name: String, artifact: String, docsType: String) =
             attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
             attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objects.named(docsType))
         }}
-        dependencies.add(project.dependencies.create("mobi.parchment:$artifact:$versionName"))
+        dependencies.add(project.dependencies.create("{MAVEN_GROUP_ID}:$artifact:$versionName"))
     }}
 
 val configs = artifacts.associateWith {{ artifact ->
@@ -108,8 +136,7 @@ tasks.register("resolveCompanionArchives") {{
                     "Expected DocsType=$expectedDocsType for $artifact ($kind), got $resolvedDocsType (${{resolvedArtifact.variant.displayName}})"
                 }}
                 if (expectedDocsType == DocsType.JAVADOC) {{
-                    val expectedVariant =
-                        if (artifact == "parchment-layout-compiler") "javadocElements" else "releaseJavadocElements"
+                    val expectedVariant = javadocVariants.getValue(artifact)
                     require(resolvedArtifact.variant.displayName.contains(expectedVariant)) {{
                         "Expected $expectedVariant variant for $artifact, got ${{resolvedArtifact.variant.displayName}}"
                     }}
@@ -132,6 +159,7 @@ def pom_consumer_build_script(repo_dir, version, output_path):
     repo_uri = Path(repo_dir).resolve().as_uri()
     out_str = _kotlin_string(Path(output_path).resolve())
     version_str = _kotlin_string(version)
+    artifacts_kt = ", ".join(_kotlin_string(spec.artifact_id) for spec in _MANIFEST.PUBLISHED_ARTIFACTS)
     return f"""import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.api.artifacts.result.UnresolvedArtifactResult
 import org.gradle.jvm.JvmLibrary
@@ -148,7 +176,7 @@ repositories {{
     }}
 }}
 
-val artifacts = listOf("parchment", "parchment-recyclerview", "parchment-adpf", "parchment-layout-compiler")
+val artifacts = listOf({artifacts_kt})
 val versionName = {version_str}
 
 {_kotlin_json_helper()}
@@ -159,7 +187,7 @@ tasks.register("resolveCompanionArchives") {{
         lines.add("{{")
         artifacts.forEachIndexed {{ idx, artifact ->
             val result = dependencies.createArtifactResolutionQuery()
-                .forModule("mobi.parchment", artifact, versionName)
+                .forModule("{MAVEN_GROUP_ID}", artifact, versionName)
                 .withArtifacts(JvmLibrary::class.java, SourcesArtifact::class.java, JavadocArtifact::class.java)
                 .execute()
             val components = result.resolvedComponents.toList()
@@ -210,7 +238,7 @@ def gradle_plugin_consumer_build_script(version):
 import mobi.parchment.layoutcompiler.ParchmentLayoutCompilerExtension
 
 plugins {{
-    id("mobi.parchment.layout-compiler") version {version_str}
+    id("{LAYOUT_COMPILER_PLUGIN_ID}") version {version_str}
 }}
 
 parchmentLayoutCompiler {{
@@ -251,19 +279,279 @@ def verify_generated_factory(generated_path):
         raise ValueError(f"gradle-plugin: generated {path.name} unexpectedly fell back to LayoutInflater")
 
 
+_PACKAGE_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;", re.MULTILINE)
+_R_IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)\.R\s*;", re.MULTILINE)
+_R_REF_RE = re.compile(r"\bR\.(id|layout|string|dimen|color|drawable|style|attr)\.([A-Za-z_][A-Za-z0-9_]*)\b")
+_LOCAL_PROPERTIES_SDK_RE = re.compile(r"^\s*sdk\.dir\s*=\s*(.+?)\s*$")
+
+
+def _api_sort_key(platform_dir):
+    suffix = platform_dir.name.removeprefix("android-")
+    parts = suffix.split(".")
+    if parts and all(part.isdigit() for part in parts):
+        return (1, tuple(int(part) for part in parts), platform_dir.name)
+    return (0, (), platform_dir.name)
+
+
+def _read_sdk_dir_from_local_properties(repo_root):
+    if repo_root is None:
+        return None
+    props = Path(repo_root) / "local.properties"
+    if not props.is_file():
+        return None
+    for line in props.read_text(encoding="utf-8").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith(("#", "!")):
+            continue
+        match = _LOCAL_PROPERTIES_SDK_RE.match(line)
+        if match:
+            raw = match.group(1).replace("\\:", ":").replace("\\\\", "\\")
+            if raw:
+                return Path(raw)
+    return None
+
+
+def _find_android_jar(repo_root=None):
+    candidates = []
+    for env_name in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        value = os.environ.get(env_name, "").strip()
+        if value:
+            candidates.append(Path(value))
+    local_sdk = _read_sdk_dir_from_local_properties(repo_root)
+    if local_sdk is not None:
+        candidates.append(local_sdk)
+
+    for sdk_root in candidates:
+        platforms_dir = sdk_root / "platforms"
+        if not platforms_dir.is_dir():
+            continue
+        jars = [
+            (platform_dir, platform_dir / "android.jar")
+            for platform_dir in platforms_dir.iterdir()
+            if platform_dir.is_dir()
+            and platform_dir.name.startswith("android-")
+            and (platform_dir / "android.jar").is_file()
+        ]
+        if jars:
+            jars.sort(key=lambda item: _api_sort_key(item[0]))
+            return jars[-1][1]
+    return None
+
+
+def _find_javac(javac_executable=None):
+    if javac_executable is not None:
+        candidate = Path(javac_executable)
+        if not candidate.is_file():
+            raise ValueError(f"gradle-plugin: javac executable not found at {candidate}")
+        return str(candidate)
+    java_home = os.environ.get("JAVA_HOME", "").strip()
+    if java_home:
+        candidate = Path(java_home) / "bin" / "javac"
+        if candidate.is_file():
+            return str(candidate)
+    found = shutil.which("javac")
+    if not found:
+        raise ValueError("gradle-plugin: javac not found in JAVA_HOME or PATH")
+    return found
+
+
+def _write_java_source(src_root, rel_path, content):
+    target = src_root / rel_path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(content, encoding="utf-8")
+    return target
+
+
+def _write_android_compile_stubs(src_root):
+    stubs = {
+        "android/content/Context.java": "package android.content;\npublic class Context {}\n",
+        "android/view/View.java": (
+            "package android.view;\n"
+            "import android.content.Context;\n"
+            "public class View {\n"
+            "    public View(final Context context) {}\n"
+            "    public void setId(final int id) {}\n"
+            "    public void setLayoutParams(final ViewGroup.LayoutParams params) {}\n"
+            "}\n"
+        ),
+        "android/view/ViewGroup.java": (
+            "package android.view;\n"
+            "import android.content.Context;\n"
+            "public class ViewGroup extends View {\n"
+            "    public static class LayoutParams {\n"
+            "        public static final int MATCH_PARENT = -1;\n"
+            "        public static final int WRAP_CONTENT = -2;\n"
+            "        public LayoutParams(final int width, final int height) {}\n"
+            "    }\n"
+            "    public ViewGroup(final Context context) { super(context); }\n"
+            "    public void addView(final View child, final LayoutParams params) {}\n"
+            "}\n"
+        ),
+        "android/widget/LinearLayout.java": (
+            "package android.widget;\n"
+            "import android.content.Context;\n"
+            "import android.view.ViewGroup;\n"
+            "public class LinearLayout extends ViewGroup {\n"
+            "    public static final int HORIZONTAL = 0;\n"
+            "    public static final int VERTICAL = 1;\n"
+            "    public static class LayoutParams extends ViewGroup.LayoutParams {\n"
+            "        public LayoutParams(final int width, final int height) { super(width, height); }\n"
+            "    }\n"
+            "    public LinearLayout(final Context context) { super(context); }\n"
+            "    public void setOrientation(final int orientation) {}\n"
+            "}\n"
+        ),
+        "android/widget/FrameLayout.java": (
+            "package android.widget;\n"
+            "import android.content.Context;\n"
+            "import android.view.ViewGroup;\n"
+            "public class FrameLayout extends ViewGroup {\n"
+            "    public static class LayoutParams extends ViewGroup.LayoutParams {\n"
+            "        public LayoutParams(final int width, final int height) { super(width, height); }\n"
+            "    }\n"
+            "    public FrameLayout(final Context context) { super(context); }\n"
+            "}\n"
+        ),
+        "android/widget/RelativeLayout.java": (
+            "package android.widget;\n"
+            "import android.content.Context;\n"
+            "import android.view.ViewGroup;\n"
+            "public class RelativeLayout extends ViewGroup {\n"
+            "    public static class LayoutParams extends ViewGroup.LayoutParams {\n"
+            "        public LayoutParams(final int width, final int height) { super(width, height); }\n"
+            "    }\n"
+            "    public RelativeLayout(final Context context) { super(context); }\n"
+            "}\n"
+        ),
+        "android/widget/TextView.java": (
+            "package android.widget;\n"
+            "import android.content.Context;\n"
+            "import android.view.View;\n"
+            "public class TextView extends View {\n"
+            "    public TextView(final Context context) { super(context); }\n"
+            "}\n"
+        ),
+    }
+    return [_write_java_source(src_root, rel, body) for rel, body in sorted(stubs.items())]
+
+
+def _write_minimal_r_java(src_root, source_text):
+    r_import = _R_IMPORT_RE.search(source_text)
+    r_package = r_import.group(1) if r_import else "com.example"
+    grouped = {}
+    for kind, field_name in _R_REF_RE.findall(source_text):
+        grouped.setdefault(kind, set()).add(field_name)
+    if not grouped:
+        grouped["id"] = {"title"}
+
+    lines = [f"package {r_package};", "public final class R {"]
+    next_id = 0x7F010001
+    for kind in sorted(grouped):
+        lines.append(f"    public static final class {kind} {{")
+        for field_name in sorted(grouped[kind]):
+            lines.append(f"        public static final int {field_name} = 0x{next_id:08x};")
+            next_id += 1
+        lines.append("    }")
+    lines.append("}")
+    rel_path = f"{r_package.replace('.', '/')}/R.java"
+    return _write_java_source(src_root, rel_path, "\n".join(lines) + "\n")
+
+
+def compile_generated_factory(
+    generated_path,
+    core_aar_path,
+    *,
+    javac_executable=None,
+    android_jar=None,
+    repo_root=None,
+):
+    gen_path = Path(generated_path)
+    if not gen_path.is_file() or gen_path.stat().st_size == 0:
+        raise ValueError(f"gradle-plugin: missing generated factory at {gen_path}")
+    aar_path = Path(core_aar_path)
+    if not aar_path.is_file() or aar_path.stat().st_size == 0:
+        raise ValueError(f"gradle-plugin: missing core AAR at {aar_path}")
+
+    source_text = gen_path.read_text(encoding="utf-8")
+    pkg_match = _PACKAGE_RE.search(source_text)
+    if pkg_match is None:
+        raise ValueError(f"gradle-plugin: generated {gen_path.name} is missing a package declaration")
+    package_rel = pkg_match.group(1).replace(".", "/")
+
+    javac = _find_javac(javac_executable)
+    sdk_jar = Path(android_jar) if android_jar is not None else _find_android_jar(repo_root=repo_root)
+    if sdk_jar is not None and not sdk_jar.is_file():
+        raise ValueError(f"gradle-plugin: android.jar not found at {sdk_jar}")
+
+    with tempfile.TemporaryDirectory(prefix="parchment-factory-javac-") as tmp:
+        tmp_path = Path(tmp)
+        classes_jar = tmp_path / "classes.jar"
+        try:
+            with ZipFile(aar_path) as aar:
+                if "classes.jar" not in aar.namelist():
+                    raise ValueError(f"gradle-plugin: core AAR {aar_path.name} is missing classes.jar")
+                classes_jar.write_bytes(aar.read("classes.jar"))
+        except BadZipFile as error:
+            raise ValueError(f"gradle-plugin: core AAR {aar_path.name} is not a valid zip archive") from error
+
+        src_root = tmp_path / "src"
+        classes_out = tmp_path / "out"
+        classes_out.mkdir()
+
+        java_sources = [
+            _write_java_source(src_root, f"{package_rel}/{gen_path.name}", source_text),
+            _write_minimal_r_java(src_root, source_text),
+        ]
+        classpath_entries = [str(classes_jar)]
+        if sdk_jar is not None:
+            classpath_entries.append(str(sdk_jar))
+        else:
+            java_sources.extend(_write_android_compile_stubs(src_root))
+
+        command = [
+            javac,
+            "--release",
+            "17",
+            "-Xlint:all",
+            "-Werror",
+            "-proc:none",
+            "-cp",
+            os.pathsep.join(classpath_entries),
+            "-d",
+            str(classes_out),
+            *(str(src) for src in sorted(java_sources)),
+        ]
+        proc = subprocess.run(command, capture_output=True, text=True)
+        if proc.returncode != 0:
+            diagnostics = (proc.stderr or proc.stdout or "").strip()
+            raise ValueError(
+                f"gradle-plugin: javac failed compiling {gen_path.name} against {aar_path.name}:\n{diagnostics}"
+            )
+
+        expected_rel_class = f"{package_rel}/{gen_path.stem}.class"
+        compiled_class = classes_out / expected_rel_class
+        if not compiled_class.is_file() or compiled_class.read_bytes()[:4] != b"\xca\xfe\xba\xbe":
+            raise ValueError(
+                f"gradle-plugin: javac did not emit valid bytecode at {expected_rel_class}"
+            )
+        return expected_rel_class
+
+
 def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def verify_manifest(mode, manifest, repo_dir, version, repo_root, archive_checker=check_resolved_archives):
     counts = {}
-    for module, artifact in MODULES:
+    for spec in _MANIFEST.PUBLISHED_ARTIFACTS:
+        module = spec.module
+        artifact = spec.artifact_id
         entry = manifest.get(artifact)
         if not isinstance(entry, dict):
             raise ValueError(f"{mode}: missing resolved entry for {artifact}")
-        staged_dir = Path(repo_dir) / "mobi" / "parchment" / artifact / version
-        primary_suffix = ".jar" if module == "layout-compiler" else ".aar"
-        staged_primary = staged_dir / f"{artifact}-{version}{primary_suffix}"
+        staged_prefix = spec.staged_prefix(Path(repo_dir), version)
+        staged_dir = staged_prefix.parent
+        staged_primary = Path(f"{staged_prefix}{spec.primary_suffix}")
         resolved_paths = {}
         for kind in ("sources", "javadoc"):
             raw = entry.get(kind)
@@ -369,9 +657,13 @@ def verify_consumer_resolution(repo_dir, version, gradlew, repo_root):
         plugin_dir.mkdir()
         generated = _run_gradle_plugin_consumer(gradlew, repo_path, version, plugin_dir)
         verify_generated_factory(generated)
+        core_aar = (
+            repo_path / "mobi" / "parchment" / "parchment" / version / f"parchment-{version}.aar"
+        )
+        compile_generated_factory(generated, core_aar, repo_root=root_path)
         print(
             f"Verified offline gradle-plugin consumer resolution for {version}: "
-            f"mobi.parchment.layout-compiler ({generated.name})"
+            f"{LAYOUT_COMPILER_PLUGIN_ID} ({generated.name})"
         )
 
 

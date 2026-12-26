@@ -1,19 +1,43 @@
 """Check that the signed release bundle retains every Maven artifact, checksum, and SBOM component."""
 import argparse
 import hashlib
+import importlib.util
 import json
 from pathlib import Path
 import re
+import sys
 from zipfile import BadZipFile, ZipFile
 
-PLUGIN_DESCRIPTOR = "META-INF/gradle-plugins/mobi.parchment.layout-compiler.properties"
-MARKER_GROUP = "mobi.parchment.layout-compiler"
-MARKER_ARTIFACT = "mobi.parchment.layout-compiler.gradle.plugin"
-ARTIFACTS = (
-    ("parchment", ".aar", None),
-    ("parchment-recyclerview", ".aar", None),
-    ("parchment-adpf", ".aar", None),
-    ("parchment-layout-compiler", ".jar", (MARKER_GROUP, MARKER_ARTIFACT)),
+
+def _load_release_manifest():
+    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
+    for name in ("release_manifest", "scripts.release_manifest"):
+        existing = sys.modules.get(name)
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve() == manifest_path:
+                return existing
+    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {manifest_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_manifest"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_MANIFEST = _load_release_manifest()
+_PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
+MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
+PLUGIN_DESCRIPTOR = _PLUGIN_MARKER.descriptor
+MARKER_GROUP = _PLUGIN_MARKER.group_id
+MARKER_ARTIFACT = _PLUGIN_MARKER.artifact_id
+ARTIFACTS = tuple(
+    (
+        spec.artifact_id,
+        spec.primary_suffix,
+        (spec.marker.group_id, spec.marker.artifact_id) if spec.marker is not None else None,
+    )
+    for spec in _MANIFEST.PUBLISHED_ARTIFACTS
 )
 CHECKSUM_LINE = re.compile(r"^([0-9a-f]{64}) [ *](.+)$")
 
@@ -112,19 +136,18 @@ def _check_bundle_file(bundle, filename, checksums, *, expected_inventory_hash=N
 
 
 def check_maven_files(bundle, artifact, primary_suffix, marker_coords, seed, checksums):
-    primary = _find_component("mobi.parchment", artifact, seed)
+    spec = _MANIFEST.artifact_for_id(artifact)
+    primary = _find_component(spec.group_id, artifact, seed)
     version = primary.get("version")
     if not version:
         raise ValueError(f"Staging inventory omits version for {artifact}")
-    expected_purl = f"pkg:maven/mobi.parchment/{artifact}@{version}" + (
-        "?type=aar" if primary_suffix == ".aar" else ""
-    )
+    expected_purl = spec.purl(version)
     if primary.get("purl") != expected_purl:
         raise ValueError(
             f"Staging inventory PURL {primary.get('purl')!r} for {artifact} does not match {expected_purl!r}"
         )
     primary_hash = _component_sha256(primary, artifact)
-    for suffix in (primary_suffix, ".pom", "-sources.jar", "-javadoc.jar"):
+    for suffix in (primary_suffix, *spec.companion_suffixes):
         filename = f"{artifact}-{version}{suffix}"
         _check_bundle_file(
             bundle,
@@ -140,7 +163,11 @@ def check_maven_files(bundle, artifact, primary_suffix, marker_coords, seed, che
             raise ValueError(
                 f"Mismatched marker POM version {marker.get('version')!r} for {artifact} {version!r}"
             )
-        expected_marker_purl = f"pkg:maven/{marker_group}/{marker_artifact}@{version}?type=pom"
+        expected_marker_purl = (
+            spec.marker.purl(version)
+            if spec.marker is not None
+            else f"pkg:maven/{marker_group}/{marker_artifact}@{version}?type=pom"
+        )
         if marker.get("purl") != expected_marker_purl:
             raise ValueError(
                 f"Staging inventory PURL {marker.get('purl')!r} for {marker_artifact} "

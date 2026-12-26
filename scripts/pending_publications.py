@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 import filecmp
 import http.client
+import importlib.util
 import math
 from pathlib import Path
 import sys
@@ -13,41 +14,28 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
+def _load_release_manifest():
+    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
+    for name in ("release_manifest", "scripts.release_manifest"):
+        existing = sys.modules.get(name)
+        if existing is not None and getattr(existing, "__file__", None):
+            if Path(existing.__file__).resolve() == manifest_path:
+                return existing
+    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {manifest_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["release_manifest"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+_MANIFEST = _load_release_manifest()
+
 USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
-PUBLICATIONS = (
-    (
-        "library",
-        (("mobi/parchment/parchment", "parchment", (".aar", ".pom", "-sources.jar", "-javadoc.jar")),),
-    ),
-    (
-        "recyclerview",
-        (
-            (
-                "mobi/parchment/parchment-recyclerview",
-                "parchment-recyclerview",
-                (".aar", ".pom", "-sources.jar", "-javadoc.jar"),
-            ),
-        ),
-    ),
-    (
-        "adpf",
-        (("mobi/parchment/parchment-adpf", "parchment-adpf", (".aar", ".pom", "-sources.jar", "-javadoc.jar")),),
-    ),
-    (
-        "layout-compiler",
-        (
-            (
-                "mobi/parchment/parchment-layout-compiler",
-                "parchment-layout-compiler",
-                (".jar", ".pom", "-sources.jar", "-javadoc.jar"),
-            ),
-            (
-                "mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin",
-                "mobi.parchment.layout-compiler.gradle.plugin",
-                (".pom",),
-            ),
-        ),
-    ),
+PUBLICATIONS = tuple(
+    (spec.module, spec.publication_coordinates())
+    for spec in _MANIFEST.PUBLISHED_ARTIFACTS
 )
 RETRYABLE_TRANSPORT_ERRORS = (
     URLError,
