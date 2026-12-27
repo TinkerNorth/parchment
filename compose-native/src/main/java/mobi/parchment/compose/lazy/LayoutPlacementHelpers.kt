@@ -7,14 +7,18 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.LayoutDirection
 
 private const val SPECULAR_BAND_1_OFFSET = 0.08f
 private const val SPECULAR_BAND_1_SPAN = 0.22f
@@ -118,6 +122,7 @@ internal class CardSurfaceDrawNode(
     DrawModifierNode {
     private val reusableScope: ParchmentMotionTransformScope = ParchmentMotionTransformScope()
     private val reusablePose: MutableSpatialPose = MutableSpatialPose()
+    private val layerPaint: Paint = Paint()
 
     fun updateTarget(
         nextState: ParchmentState,
@@ -139,26 +144,55 @@ internal class CardSurfaceDrawNode(
         val item = info?.findVisibleItem(itemIndex)
         if (info == null || item == null) {
             drawContent()
-            return
+        } else {
+            val velocity = readLiveScrollVelocity(state)
+            reusablePose.density = sanitizeDensity(density)
+            populateSpatialPose(
+                info = info,
+                item = item,
+                velocityPxPerSec = velocity,
+                target = reusablePose,
+                isRtl = layoutDirection == LayoutDirection.Rtl,
+            )
+            evaluatePolicyIntoScope(policy, reusablePose, reusableScope)
+            if (reusableScope.visible) {
+                drawVisibleContentWithShading(info.orientation == Orientation.Horizontal)
+            }
         }
-        populateSpatialPose(info, item, velocityPxPerSec = 0f, target = reusablePose)
-        evaluatePolicyIntoScope(policy, reusablePose, reusableScope)
-        if (reusableScope.visible) {
+    }
+
+    private fun ContentDrawScope.drawVisibleContentWithShading(horizontal: Boolean) {
+        val dim = if (reusableScope.dimAlpha.isFinite()) reusableScope.dimAlpha.coerceIn(0f, 1f) else 0f
+        val spec =
+            if (reusableScope.specularIntensity.isFinite()) {
+                reusableScope.specularIntensity.coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        val hasShading = (dim > 0f || spec > 0f) && size.width > 0f && size.height > 0f
+        if (!hasShading) {
             drawContent()
-            drawSurfaceShading(reusableScope, info.orientation == Orientation.Horizontal)
+        } else {
+            val canvas = drawContext.canvas
+            canvas.saveLayer(Rect(Offset.Zero, size), layerPaint)
+            try {
+                drawContent()
+                drawSurfaceShading(dim, spec, horizontal)
+            } finally {
+                canvas.restore()
+            }
         }
     }
 }
 
 private fun ContentDrawScope.drawSurfaceShading(
-    scope: ParchmentMotionTransformScope,
+    dim: Float,
+    spec: Float,
     horizontal: Boolean,
 ) {
-    val dim = if (scope.dimAlpha.isFinite()) scope.dimAlpha.coerceIn(0f, 1f) else 0f
     if (dim > 0f) {
-        drawRect(color = Color.Black, alpha = dim)
+        drawRect(color = Color.Black, alpha = dim, blendMode = BlendMode.SrcAtop)
     }
-    val spec = if (scope.specularIntensity.isFinite()) scope.specularIntensity.coerceIn(0f, 1f) else 0f
     if (spec > 0f && size.width > 0f && size.height > 0f) {
         val w = size.width
         val h = size.height
@@ -166,13 +200,49 @@ private fun ContentDrawScope.drawSurfaceShading(
         val alpha2 = spec * SPECULAR_BAND_2_WEIGHT
         val alpha3 = spec * SPECULAR_BAND_3_WEIGHT
         if (horizontal) {
-            drawRect(Color.White, Offset(w * SPECULAR_BAND_1_OFFSET, 0f), Size(w * SPECULAR_BAND_1_SPAN, h), alpha1)
-            drawRect(Color.White, Offset(w * SPECULAR_BAND_2_OFFSET, 0f), Size(w * SPECULAR_BAND_2_SPAN, h), alpha2)
-            drawRect(Color.White, Offset(w * SPECULAR_BAND_3_OFFSET, 0f), Size(w * SPECULAR_BAND_3_SPAN, h), alpha3)
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(w * SPECULAR_BAND_1_OFFSET, 0f),
+                size = Size(w * SPECULAR_BAND_1_SPAN, h),
+                alpha = alpha1,
+                blendMode = BlendMode.SrcAtop,
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(w * SPECULAR_BAND_2_OFFSET, 0f),
+                size = Size(w * SPECULAR_BAND_2_SPAN, h),
+                alpha = alpha2,
+                blendMode = BlendMode.SrcAtop,
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(w * SPECULAR_BAND_3_OFFSET, 0f),
+                size = Size(w * SPECULAR_BAND_3_SPAN, h),
+                alpha = alpha3,
+                blendMode = BlendMode.SrcAtop,
+            )
         } else {
-            drawRect(Color.White, Offset(0f, h * SPECULAR_BAND_1_OFFSET), Size(w, h * SPECULAR_BAND_1_SPAN), alpha1)
-            drawRect(Color.White, Offset(0f, h * SPECULAR_BAND_2_OFFSET), Size(w, h * SPECULAR_BAND_2_SPAN), alpha2)
-            drawRect(Color.White, Offset(0f, h * SPECULAR_BAND_3_OFFSET), Size(w, h * SPECULAR_BAND_3_SPAN), alpha3)
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(0f, h * SPECULAR_BAND_1_OFFSET),
+                size = Size(w, h * SPECULAR_BAND_1_SPAN),
+                alpha = alpha1,
+                blendMode = BlendMode.SrcAtop,
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(0f, h * SPECULAR_BAND_2_OFFSET),
+                size = Size(w, h * SPECULAR_BAND_2_SPAN),
+                alpha = alpha2,
+                blendMode = BlendMode.SrcAtop,
+            )
+            drawRect(
+                color = Color.White,
+                topLeft = Offset(0f, h * SPECULAR_BAND_3_OFFSET),
+                size = Size(w, h * SPECULAR_BAND_3_SPAN),
+                alpha = alpha3,
+                blendMode = BlendMode.SrcAtop,
+            )
         }
     }
 }

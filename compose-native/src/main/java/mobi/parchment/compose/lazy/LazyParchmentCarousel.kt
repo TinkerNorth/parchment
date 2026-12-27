@@ -47,10 +47,14 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ParentDataModifierNode
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -149,9 +153,9 @@ public fun LazyParchmentCarousel(
     val effectiveOverscroll = if (options.circular) null else overscrollEffect
     val scrollOptions =
         ScrollSurfaceOptions(options.orientation, false, effectiveFling, userScrollEnabled, effectiveOverscroll, false)
-    val baseModifier = modifier.carouselSurfaceModifier(state, controller, scrollOptions)
-    val surfaceModifier =
-        if (options.tapToFocus) baseModifier.carouselTapToFocus(state, controller, coroutineScope) else baseModifier
+    val tapModifier =
+        if (options.tapToFocus) modifier.carouselTapToFocus(state, controller, coroutineScope) else modifier
+    val surfaceModifier = tapModifier.carouselSurfaceModifier(state, controller, scrollOptions)
     LazyLayout(
         itemProvider = { controller.currentProvider },
         modifier = surfaceModifier,
@@ -287,15 +291,19 @@ private fun Modifier.carouselTapToFocus(
     }
     return this.pointerInput(state, controller, jobHolder) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            val upChange = awaitCarouselTapWithinSlop(down, viewConfiguration.touchSlop)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+            val ignoreDown = down.isConsumed || currentEvent.changes.size > 1 || state.isScrollInProgress
+            val upChange = if (ignoreDown) null else awaitCarouselTapWithinSlop(down, viewConfiguration.touchSlop)
             val surface = controller.currentSurface
-            if (upChange != null && surface != null) {
-                val hitIndex = resolveTapToFocusIndex(state.layoutInfo, upChange.position, surface.fullWidth)
-                if (hitIndex >= 0) {
-                    upChange.consume()
-                    jobHolder.launchFocus(coroutineScope, state, hitIndex)
+            val hitIndex =
+                if (upChange != null && !upChange.isConsumed && surface != null) {
+                    resolveTapToFocusIndex(state.layoutInfo, upChange.position, surface.fullWidth)
+                } else {
+                    -1
                 }
+            if (upChange != null && hitIndex >= 0) {
+                upChange.consume()
+                jobHolder.launchFocus(coroutineScope, state, hitIndex)
             }
         }
     }
@@ -470,15 +478,20 @@ internal class MaskedCarouselItemProvider(
     ) {
         val longKey = key as? Long ?: delegate.idAt(index)
         val infoState = infoStore.stateFor(longKey)
+        val zIndexForwarder = remember(longKey) { CarouselZIndexForwarder() }
         Layout(
             content = {
                 CompositionLocalProvider(LocalParchmentCarouselItemInfo provides infoState) {
                     delegate.Item(index, key)
                 }
             },
-            modifier = Modifier.clip(maskShape).focusGroup(),
+            modifier =
+                Modifier
+                    .then(CarouselZIndexForwarderElement(zIndexForwarder))
+                    .clip(maskShape)
+                    .focusGroup(),
         ) { measurables, bounds ->
-            measureMaskedCard(index, measurables, bounds)
+            measureMaskedCard(index, measurables, bounds, zIndexForwarder)
         }
     }
 
@@ -486,6 +499,7 @@ internal class MaskedCarouselItemProvider(
         index: Int,
         measurables: List<Measurable>,
         bounds: Constraints,
+        zIndexForwarder: CarouselZIndexForwarder,
     ): MeasureResult {
         val vertical = options.orientation == Orientation.Vertical
         val shown = if (vertical) bounds.minHeight else bounds.minWidth
@@ -496,7 +510,7 @@ internal class MaskedCarouselItemProvider(
             } else {
                 Constraints.fixed(full, bounds.maxHeight)
             }
-        recordAnimationSpec(index, measurables)
+        recordChildParentData(index, measurables, zIndexForwarder)
         val shift = computeCarouselContentShiftPx(full, shown, options.itemMaskParallaxFactor)
         return when (measurables.size) {
             0 -> {
@@ -546,22 +560,58 @@ internal class MaskedCarouselItemProvider(
         }
     }
 
-    private fun recordAnimationSpec(
+    private fun recordChildParentData(
         index: Int,
         measurables: List<Measurable>,
+        zIndexForwarder: CarouselZIndexForwarder,
     ) {
         var foundSpec: ParchmentItemAnimationSpec? = null
+        var foundZProvider: ParchmentZIndexProvider? = null
         for (i in measurables.indices) {
-            val candidate = extractItemAnimationSpec(measurables[i].parentData)
-            if (candidate != null) {
-                foundSpec = candidate
-                break
+            val data = measurables[i].parentData
+            if (foundSpec == null) {
+                foundSpec = extractItemAnimationSpec(data)
+            }
+            if (foundZProvider == null) {
+                foundZProvider = extractZIndexProvider(data)
             }
         }
+        zIndexForwarder.delegate = foundZProvider
         if (foundSpec != null || itemAnimationSpecs.containsKey(index)) {
             itemAnimationSpecs[index] = foundSpec
         }
     }
+}
+
+internal class CarouselZIndexForwarder : ParchmentZIndexProvider {
+    var delegate: ParchmentZIndexProvider? = null
+
+    override fun resolveZIndex(): Float = delegate?.resolveZIndex() ?: 0f
+}
+
+private data class CarouselZIndexForwarderElement(
+    val forwarder: CarouselZIndexForwarder,
+) : ModifierNodeElement<CarouselZIndexForwarderNode>() {
+    override fun create(): CarouselZIndexForwarderNode = CarouselZIndexForwarderNode(forwarder)
+
+    override fun update(node: CarouselZIndexForwarderNode) {
+        node.forwarder = forwarder
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "carouselZIndexForwarder"
+    }
+}
+
+private class CarouselZIndexForwarderNode(
+    var forwarder: CarouselZIndexForwarder,
+) : Modifier.Node(),
+    ParentDataModifierNode {
+    override fun Density.modifyParentData(parentData: Any?): Any =
+        chainZIndexParentData(
+            parentData = parentData,
+            provider = forwarder,
+        )
 }
 
 internal class CarouselLayoutController(
@@ -697,7 +747,7 @@ internal class CarouselLayoutController(
                 else -> visible.first().index - 1
             }
         val target =
-            if (rawTarget >= 0 && isCircular && count > 1) {
+            if (visible.isNotEmpty() && isCircular && count > 1) {
                 Math.floorMod(rawTarget.toLong(), count.toLong()).toInt()
             } else {
                 rawTarget

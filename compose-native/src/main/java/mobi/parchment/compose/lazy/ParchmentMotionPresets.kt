@@ -11,7 +11,7 @@ import androidx.compose.ui.util.packFloats
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.max
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -20,9 +20,11 @@ private const val HALF = 0.5f
 private const val RIGHT_ANGLE_DEG = 90f
 private const val HALF_CIRCLE_DEG = 180f
 private const val DEG_TO_RAD = (PI / 180.0).toFloat()
+private const val RAD_TO_DEG = (180.0 / PI).toFloat()
 private const val HALF_PI_RAD = (PI * 0.5).toFloat()
 
 private const val DEFAULT_ARC_MAX_ROTATION_DEG = 18f
+private const val ARC_RADIUS_CLAMP_RATIO = 0.95
 private const val DEFAULT_COVER_FLOW_ROTATION_DEG = 35f
 private const val DEFAULT_COVER_FLOW_MIN_SCALE = 0.82f
 private const val DEFAULT_COVER_FLOW_MIN_ALPHA = 0.55f
@@ -39,21 +41,22 @@ private const val DEFAULT_COVER_FLOW_3D_OVERLAP = 0.28f
 private const val MAX_OVERLAP_COMPRESSION = 0.80f
 private const val DEFAULT_COVER_FLOW_3D_MAX_DIM = 0.35f
 private const val COVER_FLOW_3D_SPECULAR_MAX = 0.14f
+private const val COVER_FLOW_MAX_PULL_SLOPE_RATIO = 0.72f
 
-private const val DEFAULT_WHEEL_RADIUS_PX = 640f
+private const val AUTO_WHEEL_RADIUS_PX = 0f
+private const val CYLINDER_AUTO_RADIUS_VIEWPORT_FRACTION = 0.65f
+private const val CYLINDER_AUTO_RADIUS_ITEM_FACTOR = 1.15f
 private const val DEFAULT_WHEEL_MAX_ARC_DEG = 85f
 private const val DEFAULT_WHEEL_MIN_SCALE = 0.72f
 private const val WHEEL_MAX_DIM_ALPHA = 0.30f
 
 private const val DEFAULT_CUBE_MAX_DIM = 0.30f
 private const val DEFAULT_BOOK_MAX_DIM = 0.25f
-private const val BOOK_BACK_FACE_PROGRESS = -0.5f
 private const val BOOK_HALF_FLIP_SPAN = 0.5f
 private const val BOOK_FRONT_Z_BASE = 2f
 
 private const val DEFAULT_ACCORDION_MAX_DIM = 0.25f
 private const val ACCORDION_MAX_FOLD_DEG = 60f
-private const val ACCORDION_PULL_FACTOR = 0.5f
 private const val ACCORDION_SPECULAR_MAX = 0.10f
 
 private const val DEFAULT_HELIX_TWIST_DEG = 22f
@@ -80,9 +83,22 @@ private val ORIGIN_BOTTOM_CENTER = TransformOrigin(HALF, 1f)
 internal interface DirectLayerTransformPolicy : ParchmentCardTransformPolicy {
     fun applyDirect(
         scope: GraphicsLayerScope,
+        pose: MutableSpatialPose,
+    )
+
+    fun applyDirect(
+        scope: GraphicsLayerScope,
         centerDistancePx: Float,
         normalizedProgress: Float,
-    )
+    ) {
+        val scratch = MutableSpatialPose()
+        scratch.centerDistancePx = centerDistancePx
+        scratch.normalizedProgress = normalizedProgress
+        scratch.orientation = Orientation.Vertical
+        applyDirect(scope, scratch)
+    }
+
+    fun resolveZIndex(pose: MutableSpatialPose): Float = resolveZIndex(pose.normalizedProgress)
 
     fun resolveZIndex(normalizedProgress: Float): Float = 0f
 }
@@ -94,9 +110,10 @@ internal interface DirectLayerTransformPolicy : ParchmentCardTransformPolicy {
 @Immutable
 public object ParchmentMotionPresets {
     /**
-     * Curves items along a circular arc of [arcRadiusPx], tilting up to [maxRotationDeg]. Falls
-     * back cleanly to a straight [ParchmentTransformResult.Identity] layout when [arcRadiusPx] is
-     * non-positive/non-finite or reduced motion is active.
+     * Curves items perpendicular to the scroll axis along a circular arc of [arcRadiusPx]
+     * (`translationY` when horizontal, `translationX` when vertical), tilting up to
+     * [maxRotationDeg]. Falls back cleanly to a straight [ParchmentTransformResult.Identity] layout
+     * when [arcRadiusPx] is non-positive/non-finite or reduced motion is active.
      */
     public fun arcPath(
         arcRadiusPx: Float,
@@ -105,7 +122,9 @@ public object ParchmentMotionPresets {
 
     /**
      * Cover-flow 3D preset centering the active print at scale `1f` and highest `zIndex` while
-     * tilting leading and trailing neighbors symmetrically in opposite Y-rotation directions.
+     * tilting leading and trailing neighbors symmetrically in opposite cross-axis rotation
+     * directions (`rotationY` when horizontal, `rotationX` when vertical) with density- and
+     * bounds-aware perspective camera distance.
      */
     public fun coverFlow(
         maxRotationYDeg: Float = DEFAULT_COVER_FLOW_ROTATION_DEG,
@@ -121,9 +140,10 @@ public object ParchmentMotionPresets {
     }
 
     /**
-     * Stacked-deck preset exposing at most [visibleDepth] trailing cards behind the front card with
-     * progressive scale and Y-offset steps, collapsing to a flat [ParchmentTransformResult.Identity]
-     * under reduced motion.
+     * Orientation- and RTL-aware stacked-deck preset exposing at most [visibleDepth] trailing cards
+     * behind the front card with progressive [scaleStep], main-axis [offsetStepPx], and crisp
+     * quadratic depth fade, collapsing to a flat [ParchmentTransformResult.Identity] under reduced
+     * motion.
      */
     public fun stackedCards(
         visibleDepth: Int = DEFAULT_STACK_VISIBLE_DEPTH,
@@ -137,8 +157,8 @@ public object ParchmentMotionPresets {
     }
 
     /**
-     * Orientation-aware true 3D CoverFlow preset combining Y/X perspective rotation, inward
-     * trigonometric overlap pull, parent-level center-on-top z-ordering, depth dimming up to
+     * Orientation-aware true 3D CoverFlow preset combining Y/X perspective rotation, bounded
+     * monotonic inward overlap pull, parent-level center-on-top z-ordering, depth dimming up to
      * [maxDimAlpha], and subtle focal specular sheen.
      */
     public fun coverFlow3D(
@@ -159,18 +179,20 @@ public object ParchmentMotionPresets {
     }
 
     /**
-     * True 3D cylindrical drum preset projecting cards onto a wheel of [radiusPx] across
-     * `[-maxArcDegrees, +maxArcDegrees]` with `R * sin(theta) - centerDistance`, cosine z-ordering,
-     * and automatic back-face culling once `|theta| >= 90` degrees.
+     * True 3D convex cylindrical drum preset projecting cards onto a cylinder of [radiusPx]
+     * (default `0f` auto-scales to `maxOf(viewportExtent * 0.65f, itemExtent * 1.15f, 1f)`) via
+     * true arc-length angle `theta = centerDistance / R` across `[-min(maxArcDegrees, 90),
+     * +min(maxArcDegrees, 90)]` with unit center scroll derivative, cosine scaling across
+     * `[minScale, 1f]`, cosine z-ordering, and automatic back-face culling.
      */
     public fun cylindricalWheel(
-        radiusPx: Float = DEFAULT_WHEEL_RADIUS_PX,
+        radiusPx: Float = AUTO_WHEEL_RADIUS_PX,
         maxArcDegrees: Float = DEFAULT_WHEEL_MAX_ARC_DEG,
         minScale: Float = DEFAULT_WHEEL_MIN_SCALE,
         backFaceFade: Boolean = true,
         cameraDistance: Float = DEFAULT_COVER_FLOW_CAMERA_DISTANCE,
     ): ParchmentSpatialMotionPolicy {
-        require(radiusPx > 0f && radiusPx.isFinite()) { "radiusPx must be positive." }
+        require(radiusPx >= 0f && radiusPx.isFinite()) { "radiusPx must be nonnegative (0f for auto-radius)." }
         require(maxArcDegrees > 0f && maxArcDegrees <= HALF_CIRCLE_DEG) { "maxArcDegrees must be in (0, 180]." }
         require(minScale in 0f..1f) { "minScale must be in 0..1." }
         require(cameraDistance > 0f && cameraDistance.isFinite()) { "cameraDistance must be positive." }
@@ -179,7 +201,7 @@ public object ParchmentMotionPresets {
 
     /**
      * Edge-pivoted 3D cube transition rotating adjacent cards 90 degrees around their shared seam
-     * with depth dimming up to [maxDimAlpha].
+     * normalized by `maxOf(itemExtentPx, viewportExtentPx)` with depth dimming up to [maxDimAlpha].
      */
     public fun cardCube(
         cameraDistance: Float = DEFAULT_COVER_FLOW_CAMERA_DISTANCE,
@@ -191,9 +213,9 @@ public object ParchmentMotionPresets {
     }
 
     /**
-     * Spine-hinged 3D book page flip preset anchoring pages at center, flipping the active leaf
-     * around its leading spine with back-face culling past 90 degrees and depth shading on the
-     * underlying leaf.
+     * Spine-hinged 3D book page flip preset anchoring pages at center, flipping the outgoing leaf
+     * around its leading spine (RTL-, orientation-, and `reverseLayout`-aware) with back-face
+     * culling past 90 degrees while revealing the flat incoming leaf underneath.
      */
     public fun bookFlip(
         cameraDistance: Float = DEFAULT_COVER_FLOW_CAMERA_DISTANCE,
@@ -206,7 +228,7 @@ public object ParchmentMotionPresets {
 
     /**
      * Alternating V-fold accordion crease preset hinging even and odd cards on opposite seam edges
-     * with inward trigonometric compression and pleated depth shading.
+     * with free-edge trigonometric foreshortening compensation and pleated depth shading.
      */
     public fun accordionFold(
         cameraDistance: Float = DEFAULT_COVER_FLOW_CAMERA_DISTANCE,
@@ -219,7 +241,8 @@ public object ParchmentMotionPresets {
 
     /**
      * Helical 3D depth wheel preset combining cosine Z-depth scaling, cross-axis sinusoidal arc
-     * travel of [radialOffsetPx], and multi-axis radial tilt up to [twistDegrees].
+     * travel of [radialOffsetPx], and symmetric horizontal/vertical radial tilt up to
+     * [twistDegrees].
      */
     public fun helixDepthWheel(
         twistDegrees: Float = DEFAULT_HELIX_TWIST_DEG,
@@ -235,9 +258,10 @@ public object ParchmentMotionPresets {
     }
 
     /**
-     * Anchor-collapsed 3D card deck stack collapsing up to [visibleDepth] trailing cards in place
-     * with progressive [scaleStep], [offsetStepPx], and alternating [fanRotationDeg] while peeling
-     * the leading card smoothly off the top edge.
+     * Orientation- and RTL-aware anchor-collapsed 3D card deck stack collapsing up to
+     * [visibleDepth] trailing cards in place with shrinkage-compensated [offsetStepPx],
+     * progressive [scaleStep], and alternating [fanRotationDeg] while peeling the leading card
+     * smoothly off the front.
      */
     public fun cardDeckStack(
         visibleDepth: Int = DEFAULT_STACK_VISIBLE_DEPTH,
@@ -253,6 +277,44 @@ public object ParchmentMotionPresets {
     }
 }
 
+private fun sanitizeFinite(value: Float): Float = if (value.isFinite()) value else 0f
+
+private fun clampUnitProgress(progress: Float): Float = sanitizeFinite(progress).coerceIn(-1f, 1f)
+
+private fun isLogicalReversed(
+    horizontal: Boolean,
+    isRtl: Boolean,
+    reverseLayout: Boolean,
+): Boolean = if (horizontal) (isRtl xor reverseLayout) else reverseLayout
+
+private fun resolveItemOrViewportExtent(
+    itemExtentPx: Int,
+    viewportExtentPx: Int,
+): Float = (if (itemExtentPx > 0) itemExtentPx else viewportExtentPx).toFloat().coerceAtLeast(1f)
+
+private fun resolveFoldExtent(
+    itemExtentPx: Int,
+    viewportExtentPx: Int,
+): Float =
+    when {
+        itemExtentPx > 0 -> itemExtentPx.toFloat()
+        viewportExtentPx > 0 -> viewportExtentPx.toFloat() * HALF
+        else -> 0f
+    }
+
+private fun computeArcSagitta(
+    centerDistancePx: Float,
+    arcRadiusPx: Float,
+): Float {
+    val radius = arcRadiusPx.toDouble()
+    val safeDistance = if (centerDistancePx.isFinite()) abs(centerDistancePx.toDouble()) else 0.0
+    val clampedDist = minOf(safeDistance, radius * ARC_RADIUS_CLAMP_RATIO)
+    val radicand = maxOf(0.0, (radius - clampedDist) * (radius + clampedDist))
+    val denom = radius + sqrt(radicand)
+    val sagittaDouble = if (denom > 0.0) (clampedDist * clampedDist) / denom else 0.0
+    return if (sagittaDouble.isFinite()) sagittaDouble.toFloat() else 0f
+}
+
 @Immutable
 private class ArcPathPolicy(
     private val arcRadiusPx: Float,
@@ -262,24 +324,33 @@ private class ArcPathPolicy(
 
     override fun evaluate(pose: ParchmentMotionPose): ParchmentTransformResult {
         if (pose.reducedMotion || !valid) return ParchmentTransformResult.Identity
-        val clampedX = pose.centerDistancePx.coerceIn(-arcRadiusPx, arcRadiusPx)
-        val deflection = arcRadiusPx - sqrt(arcRadiusPx * arcRadiusPx - clampedX * clampedX)
-        val rotation = (pose.normalizedProgress * maxRotationDeg).coerceIn(-maxRotationDeg, maxRotationDeg)
+        val vertical = pose.orientation == Orientation.Vertical
+        val sagitta = computeArcSagitta(pose.centerDistancePx, arcRadiusPx)
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        val rotation = (if (vertical) -progress else progress) * maxRotationDeg
+        val translationPacked = if (vertical) packFloats(sagitta, 0f) else packFloats(0f, sagitta)
         return ParchmentTransformResult.ofPacked(
-            translationPacked = packFloats(0f, deflection),
+            translationPacked = translationPacked,
             rotationZCameraPacked = packFloats(rotation, ParchmentTransformResult.Identity.cameraDistance),
         )
     }
 
     override fun applyDirect(
         scope: GraphicsLayerScope,
-        centerDistancePx: Float,
-        normalizedProgress: Float,
+        pose: MutableSpatialPose,
     ) {
-        if (!valid) return
-        val clampedX = centerDistancePx.coerceIn(-arcRadiusPx, arcRadiusPx)
-        scope.translationY = arcRadiusPx - sqrt(arcRadiusPx * arcRadiusPx - clampedX * clampedX)
-        scope.rotationZ = (normalizedProgress * maxRotationDeg).coerceIn(-maxRotationDeg, maxRotationDeg)
+        if (!valid || pose.reducedMotion) return
+        val vertical = pose.orientation == Orientation.Vertical
+        val sagitta = computeArcSagitta(pose.centerDistancePx, arcRadiusPx)
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        if (vertical) {
+            scope.translationX = sagitta
+            scope.translationY = 0f
+        } else {
+            scope.translationX = 0f
+            scope.translationY = sagitta
+        }
+        scope.rotationZ = (if (vertical) -progress else progress) * maxRotationDeg
     }
 
     override fun equals(other: Any?): Boolean =
@@ -300,34 +371,45 @@ private class CoverFlowPolicy(
 
     override fun evaluate(pose: ParchmentMotionPose): ParchmentTransformResult {
         if (pose.reducedMotion) return ParchmentTransformResult.Identity
-        val fraction = abs(pose.normalizedProgress).coerceIn(0f, 1f)
-        val scale = 1f - (1f - minScale) * fraction
-        val alpha = 1f - (1f - minAlpha) * fraction
-        val angleY = -pose.normalizedProgress * maxRotationYDeg
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        val fraction = abs(progress)
+        val scale = (1f - (1f - minScale) * fraction).coerceAtLeast(0f)
+        val alpha = (1f - (1f - minAlpha) * fraction).coerceIn(0f, 1f)
+        val vertical = pose.orientation == Orientation.Vertical
+        val rotX = if (vertical) progress * maxRotationYDeg else 0f
+        val rotY = if (vertical) 0f else -progress * maxRotationYDeg
         val zOrder = 1f - fraction
         return ParchmentTransformResult.ofPacked(
             scalePacked = packFloats(scale, scale),
             alphaZPacked = packFloats(alpha, zOrder),
-            rotationXYPacked = packFloats(0f, angleY),
+            rotationXYPacked = packFloats(rotX, rotY),
             rotationZCameraPacked = packFloats(0f, clampedCameraDistance),
         )
     }
 
     override fun applyDirect(
         scope: GraphicsLayerScope,
-        centerDistancePx: Float,
-        normalizedProgress: Float,
+        pose: MutableSpatialPose,
     ) {
-        val fraction = abs(normalizedProgress).coerceIn(0f, 1f)
+        if (pose.reducedMotion) return
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        val fraction = abs(progress)
         val scale = (1f - (1f - minScale) * fraction).coerceAtLeast(0f)
+        val vertical = pose.orientation == Orientation.Vertical
         scope.scaleX = scale
         scope.scaleY = scale
         scope.alpha = (1f - (1f - minAlpha) * fraction).coerceIn(0f, 1f)
-        scope.rotationY = -normalizedProgress * maxRotationYDeg
-        scope.cameraDistance = clampedCameraDistance
+        if (vertical) {
+            scope.rotationX = progress * maxRotationYDeg
+            scope.rotationY = 0f
+        } else {
+            scope.rotationX = 0f
+            scope.rotationY = -progress * maxRotationYDeg
+        }
+        scope.cameraDistance = resolveSafeLayerCameraDistance(clampedCameraDistance, scope.density, scope.size)
     }
 
-    override fun resolveZIndex(normalizedProgress: Float): Float = 1f - abs(normalizedProgress).coerceIn(0f, 1f)
+    override fun resolveZIndex(normalizedProgress: Float): Float = 1f - abs(clampUnitProgress(normalizedProgress))
 
     override fun equals(other: Any?): Boolean =
         this === other ||
@@ -357,47 +439,80 @@ private class StackedCardsPolicy(
     override fun evaluate(pose: ParchmentMotionPose): ParchmentTransformResult =
         if (pose.reducedMotion) {
             ParchmentTransformResult.Identity
-        } else if (pose.normalizedProgress < 0f) {
-            val exitAlpha = (1f + pose.normalizedProgress).coerceIn(0f, 1f)
-            ParchmentTransformResult.ofPacked(
-                alphaZPacked = packFloats(exitAlpha, visibleDepth.toFloat() + 1f),
-            )
         } else {
-            val depthLimit = visibleDepth.toFloat()
-            val depth = (pose.normalizedProgress * depthLimit).coerceIn(0f, depthLimit)
+            evaluateStacked(pose)
+        }
+
+    private fun evaluateStacked(pose: ParchmentMotionPose): ParchmentTransformResult {
+        val vertical = pose.orientation == Orientation.Vertical
+        val logicalReversed = isLogicalReversed(!vertical, pose.isRtl, pose.reverseLayout)
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        val logicalProgress = if (logicalReversed) -progress else progress
+        val depthLimit = visibleDepth.toFloat()
+        return if (logicalProgress < 0f) {
+            val exitAlpha = (1f + logicalProgress).coerceIn(0f, 1f)
+            ParchmentTransformResult.ofPacked(alphaZPacked = packFloats(exitAlpha, depthLimit + 1f))
+        } else {
+            val depth = (logicalProgress * depthLimit).coerceIn(0f, depthLimit)
             val scale = (1f - depth * scaleStep).coerceAtLeast(MIN_STACK_SCALE)
-            val alpha = if (depth >= depthLimit) 0f else (1f - depth / depthLimit).coerceIn(0f, 1f)
+            val depthRatio = depth / depthLimit
+            val alpha = if (depth >= depthLimit) 0f else (1f - depthRatio * depthRatio).coerceIn(0f, 1f)
+            val signedOffset = if (logicalReversed) depth * offsetStepPx else -(depth * offsetStepPx)
+            val translationPacked = if (vertical) packFloats(0f, signedOffset) else packFloats(signedOffset, 0f)
             ParchmentTransformResult.ofPacked(
                 scalePacked = packFloats(scale, scale),
-                alphaZPacked = packFloats(alpha, depthLimit - depth),
-                translationPacked = packFloats(0f, depth * offsetStepPx),
+                alphaZPacked = packFloats(alpha, (depthLimit - depth).coerceAtLeast(0f)),
+                translationPacked = translationPacked,
             )
         }
+    }
 
     override fun applyDirect(
         scope: GraphicsLayerScope,
-        centerDistancePx: Float,
-        normalizedProgress: Float,
+        pose: MutableSpatialPose,
     ) {
-        if (normalizedProgress < 0f) {
-            scope.alpha = (1f + normalizedProgress).coerceIn(0f, 1f)
-        } else {
-            val depthLimit = visibleDepth.toFloat()
-            val depth = (normalizedProgress * depthLimit).coerceIn(0f, depthLimit)
-            val scale = (1f - depth * scaleStep).coerceAtLeast(MIN_STACK_SCALE)
-            scope.scaleX = scale
-            scope.scaleY = scale
-            scope.alpha = if (depth >= depthLimit) 0f else (1f - depth / depthLimit).coerceIn(0f, 1f)
-            scope.translationY = depth * offsetStepPx
+        if (pose.reducedMotion) return
+        val vertical = pose.orientation == Orientation.Vertical
+        val logicalReversed = isLogicalReversed(!vertical, pose.isRtl, pose.reverseLayout)
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        val logicalProgress = if (logicalReversed) -progress else progress
+        if (logicalProgress < 0f) {
+            scope.alpha = (1f + logicalProgress).coerceIn(0f, 1f)
+            scope.translationX = 0f
+            scope.translationY = 0f
+            return
         }
+        val depthLimit = visibleDepth.toFloat()
+        val depth = (logicalProgress * depthLimit).coerceIn(0f, depthLimit)
+        val scale = (1f - depth * scaleStep).coerceAtLeast(MIN_STACK_SCALE)
+        val depthRatio = depth / depthLimit
+        val signedOffset = if (logicalReversed) depth * offsetStepPx else -(depth * offsetStepPx)
+        scope.scaleX = scale
+        scope.scaleY = scale
+        scope.alpha = if (depth >= depthLimit) 0f else (1f - depthRatio * depthRatio).coerceIn(0f, 1f)
+        if (vertical) {
+            scope.translationX = 0f
+            scope.translationY = signedOffset
+        } else {
+            scope.translationX = signedOffset
+            scope.translationY = 0f
+        }
+    }
+
+    override fun resolveZIndex(pose: MutableSpatialPose): Float {
+        val vertical = pose.orientation == Orientation.Vertical
+        val logicalReversed = isLogicalReversed(!vertical, pose.isRtl, pose.reverseLayout)
+        val progress = clampUnitProgress(pose.normalizedProgress)
+        return resolveZIndex(if (logicalReversed) -progress else progress)
     }
 
     override fun resolveZIndex(normalizedProgress: Float): Float {
         val depthLimit = visibleDepth.toFloat()
-        return if (normalizedProgress < 0f) {
+        val progress = clampUnitProgress(normalizedProgress)
+        return if (progress < 0f) {
             depthLimit + 1f
         } else {
-            depthLimit - (normalizedProgress * depthLimit).coerceIn(0f, depthLimit)
+            (depthLimit - (progress * depthLimit).coerceIn(0f, depthLimit)).coerceAtLeast(0f)
         }
     }
 
@@ -433,7 +548,13 @@ private class CoverFlow3DPolicy(
             reset()
             return
         }
-        applyCoverFlow(pose.centerDistancePx, pose.normalizedProgress, pose.orientation == Orientation.Horizontal)
+        applyCoverFlow(
+            centerDistancePx = pose.centerDistancePx,
+            normalizedProgress = pose.normalizedProgress,
+            viewportExtentPx = pose.viewportExtentPx,
+            itemExtentPx = pose.itemExtentPx,
+            horizontal = pose.orientation == Orientation.Horizontal,
+        )
     }
 
     override fun ParchmentMotionTransformScope.evaluateDirect(pose: MutableSpatialPose) {
@@ -441,19 +562,45 @@ private class CoverFlow3DPolicy(
             reset()
             return
         }
-        applyCoverFlow(pose.centerDistancePx, pose.normalizedProgress, pose.orientation == Orientation.Horizontal)
+        applyCoverFlow(
+            centerDistancePx = pose.centerDistancePx,
+            normalizedProgress = pose.normalizedProgress,
+            viewportExtentPx = pose.viewportExtentPx,
+            itemExtentPx = pose.itemExtentPx,
+            horizontal = pose.orientation == Orientation.Horizontal,
+        )
     }
 
     private fun ParchmentMotionTransformScope.applyCoverFlow(
         centerDistancePx: Float,
         normalizedProgress: Float,
+        viewportExtentPx: Int,
+        itemExtentPx: Int,
         horizontal: Boolean,
     ) {
-        val p = normalizedProgress.coerceIn(-1f, 1f)
+        val safeCenterDist = sanitizeFinite(centerDistancePx)
+        val extent =
+            when {
+                itemExtentPx > 0 -> itemExtentPx.toFloat()
+                viewportExtentPx > 0 -> viewportExtentPx.toFloat() * HALF
+                else -> 0f
+            }
+        val halfViewport: Float
+        val p: Float
+        if (viewportExtentPx > 0) {
+            halfViewport = maxOf(viewportExtentPx.toFloat() * HALF, 1f)
+            val clampedDist = safeCenterDist.coerceIn(-halfViewport, halfViewport)
+            p = clampedDist / halfViewport
+        } else {
+            halfViewport = if (extent > 0f) extent else 1f
+            p = clampUnitProgress(normalizedProgress)
+        }
         val absP = abs(p)
         val angleDeg = -p * maxRotationDeg
-        val pull = -centerDistancePx * overlapCompressionFraction * abs(sin(angleDeg * DEG_TO_RAD))
+        val thetaRad = abs(angleDeg) * DEG_TO_RAD
+        val cosTheta = cos(thetaRad)
         val scale = 1f - (1f - minScale) * absP
+        val pull = computeMonotonicPull(p, scale, cosTheta, extent, halfViewport)
         scaleX = scale
         scaleY = scale
         alpha = 1f
@@ -474,6 +621,29 @@ private class CoverFlow3DPolicy(
             translationX = 0f
             translationY = pull
         }
+    }
+
+    private fun computeMonotonicPull(
+        progress: Float,
+        scale: Float,
+        cosTheta: Float,
+        extent: Float,
+        halfViewport: Float,
+    ): Float {
+        val absProgress = abs(progress)
+        val halfExtent = extent * HALF
+        val rawPullMag = ((1f - scale * cosTheta) + overlapCompressionFraction * absProgress) * halfExtent
+        val maxThetaRad = maxRotationDeg * DEG_TO_RAD
+        val sinMax = if (maxThetaRad >= HALF_PI_RAD) 1f else sin(maxThetaRad)
+        val maxSlopePerUnitP = ((1f - minScale) + maxThetaRad * sinMax + overlapCompressionFraction) * halfExtent
+        val maxAllowedSlope = COVER_FLOW_MAX_PULL_SLOPE_RATIO * halfViewport
+        val pullScale =
+            if (maxSlopePerUnitP > maxAllowedSlope && maxSlopePerUnitP > 0f) {
+                maxAllowedSlope / maxSlopePerUnitP
+            } else {
+                1f
+            }
+        return -sign(progress) * rawPullMag * pullScale
     }
 
     override fun equals(other: Any?): Boolean {
@@ -512,10 +682,10 @@ private class CylindricalWheelPolicy(
             return
         }
         applyWheel(
-            pose.centerDistancePx,
-            pose.normalizedProgress,
-            pose.viewportExtentPx,
-            pose.orientation == Orientation.Horizontal,
+            centerDistancePx = pose.centerDistancePx,
+            viewportExtentPx = pose.viewportExtentPx,
+            itemExtentPx = pose.itemExtentPx,
+            horizontal = pose.orientation == Orientation.Horizontal,
         )
     }
 
@@ -525,56 +695,66 @@ private class CylindricalWheelPolicy(
             return
         }
         applyWheel(
-            pose.centerDistancePx,
-            pose.normalizedProgress,
-            pose.viewportExtentPx,
-            pose.orientation == Orientation.Horizontal,
+            centerDistancePx = pose.centerDistancePx,
+            viewportExtentPx = pose.viewportExtentPx,
+            itemExtentPx = pose.itemExtentPx,
+            horizontal = pose.orientation == Orientation.Horizontal,
         )
     }
 
     private fun ParchmentMotionTransformScope.applyWheel(
         centerDistancePx: Float,
-        normalizedProgress: Float,
         viewportExtentPx: Int,
+        itemExtentPx: Int,
         horizontal: Boolean,
     ) {
-        val halfViewport = max(viewportExtentPx.toFloat() * HALF, 1f)
-        val rawProgress =
-            if (abs(centerDistancePx) > halfViewport) {
-                centerDistancePx / halfViewport
-            } else {
-                normalizedProgress
-            }
-        val thetaDeg = rawProgress * maxArcDegrees
-        if (abs(thetaDeg) >= RIGHT_ANGLE_DEG) {
+        val safeDist = sanitizeFinite(centerDistancePx)
+        val effectiveRadius = resolveWheelRadius(viewportExtentPx, itemExtentPx)
+        val thetaRad = safeDist / effectiveRadius
+        val maxVisibleRad = minOf(HALF_PI_RAD, maxArcDegrees * DEG_TO_RAD)
+        cameraDistance = clampedCamera
+        if (abs(thetaRad) >= maxVisibleRad) {
             visible = false
             alpha = 0f
             zIndex = -1f
             return
         }
-        val thetaRad = thetaDeg * DEG_TO_RAD
-        val cosTheta = cos(thetaRad)
-        val displacement = radiusPx * sin(thetaRad) - centerDistancePx
+        val cosTheta = cos(thetaRad).coerceAtLeast(0f)
+        val displacement = effectiveRadius * sin(thetaRad) - safeDist
+        val thetaDeg = thetaRad * RAD_TO_DEG
         val scale = minScale + (1f - minScale) * cosTheta
         scaleX = scale
         scaleY = scale
         alpha = if (backFaceFade) cosTheta.coerceIn(0f, 1f) else 1f
         zIndex = cosTheta
         dimAlpha = WHEEL_MAX_DIM_ALPHA * (1f - cosTheta)
-        cameraDistance = clampedCamera
         visible = true
         if (horizontal) {
             translationX = displacement
             translationY = 0f
-            rotationY = -thetaDeg
+            rotationY = thetaDeg
             rotationX = 0f
         } else {
             translationX = 0f
             translationY = displacement
-            rotationX = thetaDeg
+            rotationX = -thetaDeg
             rotationY = 0f
         }
     }
+
+    private fun resolveWheelRadius(
+        viewportExtentPx: Int,
+        itemExtentPx: Int,
+    ): Float =
+        if (radiusPx > 0f && radiusPx.isFinite()) {
+            radiusPx
+        } else {
+            maxOf(
+                viewportExtentPx.toFloat() * CYLINDER_AUTO_RADIUS_VIEWPORT_FRACTION,
+                itemExtentPx.toFloat() * CYLINDER_AUTO_RADIUS_ITEM_FACTOR,
+                1f,
+            )
+        }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -608,7 +788,12 @@ private class CardCubePolicy(
             reset()
             return
         }
-        applyCube(pose.normalizedProgress, pose.orientation == Orientation.Horizontal)
+        applyCube(
+            centerDistancePx = pose.centerDistancePx,
+            viewportExtentPx = pose.viewportExtentPx,
+            itemExtentPx = pose.itemExtentPx,
+            horizontal = pose.orientation == Orientation.Horizontal,
+        )
     }
 
     override fun ParchmentMotionTransformScope.evaluateDirect(pose: MutableSpatialPose) {
@@ -616,27 +801,53 @@ private class CardCubePolicy(
             reset()
             return
         }
-        applyCube(pose.normalizedProgress, pose.orientation == Orientation.Horizontal)
+        applyCube(
+            centerDistancePx = pose.centerDistancePx,
+            viewportExtentPx = pose.viewportExtentPx,
+            itemExtentPx = pose.itemExtentPx,
+            horizontal = pose.orientation == Orientation.Horizontal,
+        )
     }
 
     private fun ParchmentMotionTransformScope.applyCube(
-        normalizedProgress: Float,
+        centerDistancePx: Float,
+        viewportExtentPx: Int,
+        itemExtentPx: Int,
         horizontal: Boolean,
     ) {
-        val p = normalizedProgress.coerceIn(-1f, 1f)
-        val absP = abs(p)
+        val denom = maxOf(itemExtentPx, viewportExtentPx).toFloat().coerceAtLeast(1f)
+        val safeDist = sanitizeFinite(centerDistancePx)
+        val t = safeDist / denom
+        val absT = abs(t)
         cameraDistance = clampedCamera
-        dimAlpha = maxDimAlpha * absP
-        zIndex = 1f - absP
-        visible = absP < 1f
-        alpha = if (visible) 1f else 0f
+        if (absT >= 1f) {
+            visible = false
+            alpha = 0f
+            zIndex = -1f
+            dimAlpha = maxDimAlpha
+            return
+        }
+        dimAlpha = maxDimAlpha * absT
+        zIndex = 1f - absT
+        visible = true
+        alpha = 1f
         if (horizontal) {
-            transformOrigin = if (p < 0f) ORIGIN_RIGHT_CENTER else ORIGIN_LEFT_CENTER
-            rotationY = p * RIGHT_ANGLE_DEG
+            transformOrigin =
+                when {
+                    t < 0f -> ORIGIN_RIGHT_CENTER
+                    t > 0f -> ORIGIN_LEFT_CENTER
+                    else -> TransformOrigin.Center
+                }
+            rotationY = t * RIGHT_ANGLE_DEG
             rotationX = 0f
         } else {
-            transformOrigin = if (p < 0f) ORIGIN_BOTTOM_CENTER else ORIGIN_TOP_CENTER
-            rotationX = -p * RIGHT_ANGLE_DEG
+            transformOrigin =
+                when {
+                    t < 0f -> ORIGIN_BOTTOM_CENTER
+                    t > 0f -> ORIGIN_TOP_CENTER
+                    else -> TransformOrigin.Center
+                }
+            rotationX = -t * RIGHT_ANGLE_DEG
             rotationY = 0f
         }
     }
@@ -660,7 +871,14 @@ private class BookFlipPolicy(
             reset()
             return
         }
-        applyFlip(pose.centerDistancePx, pose.normalizedProgress, pose.orientation == Orientation.Horizontal)
+        val horizontal = pose.orientation == Orientation.Horizontal
+        val denom = resolveItemOrViewportExtent(pose.itemExtentPx, pose.viewportExtentPx)
+        applyFlip(
+            centerDistancePx = pose.centerDistancePx,
+            denomPx = denom,
+            horizontal = horizontal,
+            logicalReversed = isLogicalReversed(horizontal, pose.isRtl, pose.reverseLayout),
+        )
     }
 
     override fun ParchmentMotionTransformScope.evaluateDirect(pose: MutableSpatialPose) {
@@ -668,50 +886,84 @@ private class BookFlipPolicy(
             reset()
             return
         }
-        applyFlip(pose.centerDistancePx, pose.normalizedProgress, pose.orientation == Orientation.Horizontal)
+        val horizontal = pose.orientation == Orientation.Horizontal
+        val denom = resolveItemOrViewportExtent(pose.itemExtentPx, pose.viewportExtentPx)
+        applyFlip(
+            centerDistancePx = pose.centerDistancePx,
+            denomPx = denom,
+            horizontal = horizontal,
+            logicalReversed = isLogicalReversed(horizontal, pose.isRtl, pose.reverseLayout),
+        )
     }
 
     private fun ParchmentMotionTransformScope.applyFlip(
         centerDistancePx: Float,
-        normalizedProgress: Float,
+        denomPx: Float,
         horizontal: Boolean,
+        logicalReversed: Boolean,
     ) {
-        val p = normalizedProgress.coerceIn(-1f, 1f)
+        val safeDist = sanitizeFinite(centerDistancePx)
+        val logicalT = if (logicalReversed) (-safeDist / denomPx) else (safeDist / denomPx)
         cameraDistance = clampedCamera
-        transformOrigin = if (horizontal) ORIGIN_LEFT_CENTER else ORIGIN_TOP_CENTER
+        transformOrigin = resolveBookSpine(horizontal, logicalReversed)
         if (horizontal) {
-            translationX = -centerDistancePx
+            translationX = -safeDist
             translationY = 0f
         } else {
             translationX = 0f
-            translationY = -centerDistancePx
+            translationY = -safeDist
         }
-        if (p <= BOOK_BACK_FACE_PROGRESS) {
-            visible = false
-            alpha = 0f
-            zIndex = 0f
-            if (horizontal) rotationY = p * HALF_CIRCLE_DEG else rotationX = -p * HALF_CIRCLE_DEG
-        } else if (p <= 0f) {
-            val flipFraction = (-p / BOOK_HALF_FLIP_SPAN).coerceIn(0f, 1f)
-            visible = true
-            alpha = 1f
-            zIndex = BOOK_FRONT_Z_BASE + p
-            dimAlpha = maxDimAlpha * flipFraction
-            if (horizontal) {
-                rotationY = p * HALF_CIRCLE_DEG
-                rotationX = 0f
-            } else {
-                rotationX = -p * HALF_CIRCLE_DEG
-                rotationY = 0f
-            }
+        if (logicalT <= 0f) {
+            applyOutgoingFlip(logicalT, horizontal, logicalReversed)
         } else {
-            visible = p < 1f
-            alpha = if (visible) 1f else 0f
-            zIndex = 1f - p
-            dimAlpha = maxDimAlpha * p
+            applyUnderlyingLeaf(logicalT)
+        }
+    }
+
+    private fun resolveBookSpine(
+        horizontal: Boolean,
+        logicalReversed: Boolean,
+    ): TransformOrigin =
+        if (horizontal) {
+            if (logicalReversed) ORIGIN_RIGHT_CENTER else ORIGIN_LEFT_CENTER
+        } else {
+            if (logicalReversed) ORIGIN_BOTTOM_CENTER else ORIGIN_TOP_CENTER
+        }
+
+    private fun ParchmentMotionTransformScope.applyOutgoingFlip(
+        logicalT: Float,
+        horizontal: Boolean,
+        logicalReversed: Boolean,
+    ) {
+        val flip = (-logicalT).coerceIn(0f, 1f)
+        val angleSign = if (logicalReversed) 1f else -1f
+        if (horizontal) {
+            rotationY = angleSign * flip * HALF_CIRCLE_DEG
             rotationX = 0f
+        } else {
+            rotationX = -angleSign * flip * HALF_CIRCLE_DEG
             rotationY = 0f
         }
+        if (flip >= BOOK_HALF_FLIP_SPAN) {
+            visible = false
+            alpha = 0f
+            zIndex = -1f
+            return
+        }
+        visible = true
+        alpha = 1f
+        zIndex = BOOK_FRONT_Z_BASE - flip
+        dimAlpha = maxDimAlpha * (flip / BOOK_HALF_FLIP_SPAN).coerceIn(0f, 1f)
+    }
+
+    private fun ParchmentMotionTransformScope.applyUnderlyingLeaf(logicalT: Float) {
+        val clampedU = logicalT.coerceIn(0f, 1f)
+        visible = logicalT < 1f
+        alpha = if (visible) 1f else 0f
+        zIndex = if (visible) 1f - clampedU else -1f
+        dimAlpha = maxDimAlpha * clampedU
+        rotationX = 0f
+        rotationY = 0f
     }
 
     override fun equals(other: Any?): Boolean =
@@ -733,11 +985,13 @@ private class AccordionFoldPolicy(
             reset()
             return
         }
+        val extent = resolveFoldExtent(pose.itemExtentPx, pose.viewportExtentPx)
         applyFold(
-            pose.itemIndex,
-            pose.centerDistancePx,
-            pose.normalizedProgress,
-            pose.orientation == Orientation.Horizontal,
+            itemIndex = pose.itemIndex,
+            centerDistancePx = pose.centerDistancePx,
+            normalizedProgress = pose.normalizedProgress,
+            extent = extent,
+            horizontal = pose.orientation == Orientation.Horizontal,
         )
     }
 
@@ -746,11 +1000,13 @@ private class AccordionFoldPolicy(
             reset()
             return
         }
+        val extent = resolveFoldExtent(pose.itemExtentPx, pose.viewportExtentPx)
         applyFold(
-            pose.itemIndex,
-            pose.centerDistancePx,
-            pose.normalizedProgress,
-            pose.orientation == Orientation.Horizontal,
+            itemIndex = pose.itemIndex,
+            centerDistancePx = pose.centerDistancePx,
+            normalizedProgress = pose.normalizedProgress,
+            extent = extent,
+            horizontal = pose.orientation == Orientation.Horizontal,
         )
     }
 
@@ -758,14 +1014,22 @@ private class AccordionFoldPolicy(
         itemIndex: Int,
         centerDistancePx: Float,
         normalizedProgress: Float,
+        extent: Float,
         horizontal: Boolean,
     ) {
-        val absP = abs(normalizedProgress.coerceIn(-1f, 1f))
+        val safeDist = sanitizeFinite(centerDistancePx)
+        val absP = abs(clampUnitProgress(normalizedProgress))
         val evenItem = (itemIndex and 1) == 0
         val sign = if (evenItem) 1f else -1f
         val foldDeg = absP * ACCORDION_MAX_FOLD_DEG
         val foldRad = foldDeg * DEG_TO_RAD
-        val pull = -centerDistancePx * (1f - cos(foldRad)) * ACCORDION_PULL_FACTOR
+        val foreshorten = (1f - cos(foldRad)) * extent
+        val pull =
+            when {
+                evenItem && safeDist < 0f -> foreshorten
+                !evenItem && safeDist > 0f -> -foreshorten
+                else -> 0f
+            }
         val sinFold = sin(foldRad)
         cameraDistance = clampedCamera
         zIndex = 1f - absP
@@ -829,12 +1093,13 @@ private class HelixDepthWheelPolicy(
         normalizedProgress: Float,
         horizontal: Boolean,
     ) {
-        val p = normalizedProgress.coerceIn(-1f, 1f)
+        val safeDist = sanitizeFinite(centerDistancePx)
+        val p = clampUnitProgress(normalizedProgress)
         val helixRad = p * HALF_PI_RAD
-        val depthCos = cos(helixRad)
+        val depthCos = cos(helixRad).coerceAtLeast(0f)
         val scale = depthScale + (1f - depthScale) * depthCos
         val crossArc = radialOffsetPx * sin(helixRad)
-        val mainPull = -centerDistancePx * HELIX_PULL_FRACTION * (1f - depthCos)
+        val mainPull = -safeDist * HELIX_PULL_FRACTION * (1f - depthCos)
         scaleX = scale
         scaleY = scale
         alpha = (HELIX_MIN_ALPHA + (1f - HELIX_MIN_ALPHA) * depthCos).coerceIn(0f, 1f)
@@ -887,12 +1152,14 @@ private class CardDeckStackPolicy(
             reset()
             return
         }
+        val horizontal = pose.orientation == Orientation.Horizontal
+        val stepExtent = resolveItemOrViewportExtent(pose.itemExtentPx, pose.viewportExtentPx)
         applyDeck(
-            pose.itemIndex,
-            pose.centerDistancePx,
-            pose.normalizedProgress,
-            pose.itemExtentPx,
-            pose.orientation == Orientation.Horizontal,
+            itemIndex = pose.itemIndex,
+            centerDistancePx = pose.centerDistancePx,
+            stepExtent = stepExtent,
+            horizontal = horizontal,
+            logicalReversed = isLogicalReversed(horizontal, pose.isRtl, pose.reverseLayout),
         )
     }
 
@@ -901,44 +1168,46 @@ private class CardDeckStackPolicy(
             reset()
             return
         }
+        val horizontal = pose.orientation == Orientation.Horizontal
+        val stepExtent = resolveItemOrViewportExtent(pose.itemExtentPx, pose.viewportExtentPx)
         applyDeck(
-            pose.itemIndex,
-            pose.centerDistancePx,
-            pose.normalizedProgress,
-            pose.itemExtentPx,
-            pose.orientation == Orientation.Horizontal,
+            itemIndex = pose.itemIndex,
+            centerDistancePx = pose.centerDistancePx,
+            stepExtent = stepExtent,
+            horizontal = horizontal,
+            logicalReversed = isLogicalReversed(horizontal, pose.isRtl, pose.reverseLayout),
         )
     }
 
     private fun ParchmentMotionTransformScope.applyDeck(
         itemIndex: Int,
         centerDistancePx: Float,
-        normalizedProgress: Float,
-        itemExtentPx: Int,
+        stepExtent: Float,
         horizontal: Boolean,
+        logicalReversed: Boolean,
     ) {
         val depthLimit = visibleDepth.toFloat()
-        if (normalizedProgress < 0f || centerDistancePx < 0f) {
-            val peel = abs(normalizedProgress).coerceIn(0f, 1f)
+        val safeDist = sanitizeFinite(centerDistancePx)
+        val logicalDist = if (logicalReversed) -safeDist else safeDist
+        val signedDepth = logicalDist / stepExtent
+        val stackDirection = if (logicalReversed) -1f else 1f
+        if (signedDepth < 0f) {
+            val peel = (-signedDepth).coerceIn(0f, 1f)
             scaleX = 1f
             scaleY = 1f
             translationX = 0f
             translationY = 0f
-            rotationZ = -peel * fanRotationDeg * DECK_PEEL_ROTATION_MULTIPLIER
+            rotationZ = -stackDirection * peel * fanRotationDeg * DECK_PEEL_ROTATION_MULTIPLIER
             alpha = (1f - peel).coerceIn(0f, 1f)
             dimAlpha = 0f
-            zIndex = depthLimit + 1f
-            visible = alpha > 0f
+            zIndex = depthLimit + 1f + peel
+            visible = peel < 1f && alpha > 0f
             return
         }
-        val rawDepth =
-            if (itemExtentPx > 0) {
-                centerDistancePx / itemExtentPx.toFloat()
-            } else {
-                normalizedProgress * depthLimit
-            }
-        val clampedDepth = rawDepth.coerceIn(0f, depthLimit)
-        val anchorShift = -centerDistancePx + clampedDepth * offsetStepPx
+        val clampedDepth = signedDepth.coerceIn(0f, depthLimit)
+        val scale = (1f - clampedDepth * scaleStep).coerceAtLeast(MIN_STACK_SCALE)
+        val peekDisplacement = clampedDepth * offsetStepPx + HALF * stepExtent * (1f - scale)
+        val anchorShift = -safeDist + stackDirection * peekDisplacement
         if (horizontal) {
             translationX = anchorShift
             translationY = 0f
@@ -946,15 +1215,14 @@ private class CardDeckStackPolicy(
             translationX = 0f
             translationY = anchorShift
         }
-        val scale = (1f - clampedDepth * scaleStep).coerceAtLeast(MIN_STACK_SCALE)
         scaleX = scale
         scaleY = scale
-        val fanSign = if ((itemIndex and 1) == 0) 1f else -1f
+        val fanSign = if ((itemIndex and 1) == 0) stackDirection else -stackDirection
         rotationZ = fanSign * clampedDepth * fanRotationDeg
         zIndex = depthLimit - clampedDepth
         dimAlpha = (clampedDepth / depthLimit) * DECK_MAX_DIM_ALPHA
-        visible = rawDepth < depthLimit
-        alpha = if (visible) (depthLimit - rawDepth).coerceIn(0f, 1f) else 0f
+        visible = signedDepth < depthLimit
+        alpha = if (visible) (depthLimit - signedDepth).coerceIn(0f, 1f) else 0f
     }
 
     override fun equals(other: Any?): Boolean {

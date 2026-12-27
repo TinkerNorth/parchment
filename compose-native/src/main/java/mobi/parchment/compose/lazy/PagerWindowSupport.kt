@@ -49,13 +49,18 @@ internal fun publishEmptyPagerInfo(
 internal fun LazyLayoutMeasureScope.measurePagerPass(
     config: PagerLayoutConfig,
     frame: PagerMeasureFrame,
+    overscanPx: Int = 0,
 ): List<MeasuredPage> {
     val count = frame.provider.itemCount
     val totalSlots = if (frame.effectiveCircular) circularTotalSlots(count) else count.toLong()
     val strideLong = frame.viewport.stride.toLong()
-    val firstSlot = ((frame.currentOffset - frame.padding.beforePx.toLong()) / strideLong - 1L).coerceAtLeast(0L)
-    val endOffset = frame.currentOffset + frame.viewport.mainExtent.toLong()
-    val lastSlot = (endOffset / strideLong + 1L).coerceAtMost(totalSlots - 1L)
+    val overscan = overscanPx.coerceAtLeast(0)
+    val overscanLong = overscan.toLong()
+    val leadOffset = frame.currentOffset - frame.padding.beforePx.toLong() - overscanLong
+    val firstSlot = (Math.floorDiv(leadOffset, strideLong) - 1L).coerceAtLeast(0L)
+    val trailOffset =
+        frame.currentOffset - frame.padding.beforePx.toLong() + frame.viewport.mainExtent.toLong() + overscanLong
+    val lastSlot = (Math.floorDiv(trailOffset, strideLong) + 1L).coerceAtMost(totalSlots - 1L)
     val childConstraints = pagerChildConstraints(config.orientation, frame.viewport)
 
     val measured = ArrayList<MeasuredPage>()
@@ -63,7 +68,9 @@ internal fun LazyLayoutMeasureScope.measurePagerPass(
     var slot = firstSlot
     while (slot <= lastSlot) {
         val mainStart = (slot * strideLong - frame.currentOffset).toInt() + frame.padding.beforePx
-        val inViewport = mainStart + frame.viewport.pageMain > 0 && mainStart < frame.viewport.mainExtent
+        val inViewport =
+            mainStart + frame.viewport.pageMain > -overscan &&
+                mainStart < frame.viewport.mainExtent + overscan
         val dataIndex = if (frame.effectiveCircular) circularDataIndex(slot, count) else slot.toInt()
         if (inViewport && seenDataIndices.add(dataIndex)) {
             measurePageAt(frame, dataIndex, mainStart, childConstraints, isFocusExtra = false)?.let(measured::add)

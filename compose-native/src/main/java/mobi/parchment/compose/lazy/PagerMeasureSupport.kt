@@ -59,9 +59,9 @@ internal fun resolvePagerScrollOffsetForItem(
     return when {
         bounds.itemCount <= 0 || index !in 0 until bounds.itemCount -> null
         bounds.circular && bounds.itemCount > 1 -> {
-            val currentSlot = bounds.currentScrollOffset / stride
-            val targetSlot = nearestCircularSlot(currentSlot, index, bounds.itemCount)
-            (targetSlot * stride + edgeFromPadding.toLong()).coerceIn(0L, bounds.maxScrollOffset)
+            val period = bounds.itemCount.toLong() * stride
+            val targetInPeriod = index.toLong() * stride + edgeFromPadding.toLong()
+            nearestCircularOffset(bounds.currentScrollOffset, period, targetInPeriod, bounds.maxScrollOffset)
         }
         else -> (index.toLong() * stride + edgeFromPadding.toLong()).coerceIn(0L, bounds.maxScrollOffset)
     }

@@ -163,7 +163,7 @@ internal class PagerLayoutController(
                 else -> visible.first().index - 1
             }
         val target =
-            if (rawTarget >= 0 && config.circular && count > 1) {
+            if (visible.isNotEmpty() && isCircular && count > 1) {
                 circularDataIndex(rawTarget.toLong(), count)
             } else {
                 rawTarget
@@ -222,7 +222,7 @@ internal class PagerLayoutController(
                 effectiveCircular = config.circular && count > 1,
                 focus = PagerFocusRequest(extraFocusIndex, extraFocusForward),
             )
-        val measured = measurePagerPass(config, frame)
+        val measured = measurePagerPass(config, frame, overscanPx = state.candidateOverscanPx)
         val batch = collectPagerPlacements(measured, viewportSize, axis)
         prepareAndPublishFrame(frame, measured, batch, axis, disableAnims)
         return layout(width, height) {

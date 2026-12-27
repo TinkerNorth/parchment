@@ -84,6 +84,17 @@ internal class ListLayoutController(
     override val maxScrollOffset: Long
         get() = state.scrollEngine.maximum
 
+    override val isCircular: Boolean
+        get() = config?.circular == true && currentProvider.itemCount > 1
+
+    override val circularPeriod: Long
+        get() {
+            val cfg = config ?: return 0L
+            val surface = extentCache.current ?: return 0L
+            val valid = isCircular && surface.itemCount == currentProvider.itemCount
+            return if (valid) listCircularPeriod(surface, cfg.spacingPx) else 0L
+        }
+
     fun sync(
         nextConfig: ListLayoutConfig,
         clip: Boolean,
@@ -222,6 +233,10 @@ internal class ListLayoutController(
         if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
             pinToTailOnHeal = false
             lastFirstMeasured = -1
+            if (provider.itemCount == 0) {
+                circularInitialized = false
+                prefetcher.cancelAll()
+            }
             state.scrollEngine.updateBounds(0L)
             state.applyMeasureResult(emptyListInfo(currentConfig, padding, viewportSize), 0, 0, null)
             return layout(viewportSize.width, viewportSize.height) {}
@@ -266,10 +281,13 @@ internal class ListLayoutController(
         state.scrollEngine.updateBounds(maxScroll)
         if (effectiveCircular) {
             val period = listCircularPeriod(surface, currentConfig.spacingPx)
-            circularInitialized = restoreCircularListOffset(state, provider, surface, period, circularInitialized)
-            pendingSilentShift = 0L
+            val preserveOffset = circularInitialized && resolved.mode == ExtentReuseMode.UNCHANGED
+            val before = state.scrollEngine.offset
+            circularInitialized = restoreCircularListOffset(state, provider, surface, period, preserveOffset)
+            pendingSilentShift = if (preserveOffset) 0L else state.scrollEngine.offset - before
             pendingPrependAnchorPos = -1
         } else {
+            circularInitialized = false
             val restoreContext =
                 ListOffsetRestoreContext(
                     resolveResult = resolved,
@@ -296,8 +314,9 @@ internal class ListLayoutController(
         val scrollingUpAnchor = pendingPrependAnchorPos
         pendingSilentShift = 0L
         pendingPrependAnchorPos = -1
-        val programmaticJump = state.scrollCommandGeneration != lastMeasureCommandGeneration
-        lastMeasureCommandGeneration = state.scrollCommandGeneration
+        val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
+        val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
+        lastMeasureCommandGeneration = jumpGeneration
         pass.configureUpwardHeal(state, scrollingUpAnchor, programmaticJump, initialOffset)
 
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
@@ -326,6 +345,8 @@ internal class ListLayoutController(
                     pass.provider.itemCount,
                 )
             prefetcher.update(window, state.prefetchConfig) { pass.childConstraints }
+        } else if (effectiveCircular || pass.firstMeasured < 0) {
+            prefetcher.cancelAll()
         }
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             placeListRows(pass.rows, animator)
