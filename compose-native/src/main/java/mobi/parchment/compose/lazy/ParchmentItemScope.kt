@@ -54,17 +54,57 @@ internal data class ParchmentItemAnimationSpec(
         get() = fadeInSpec != null || placementSpec != null || fadeOutSpec != null
 }
 
+internal fun interface ParchmentZIndexProvider {
+    fun resolveZIndex(): Float
+}
+
+internal class ParchmentZIndexParentData(
+    val provider: ParchmentZIndexProvider,
+    val previous: Any,
+)
+
 internal class ParchmentCompositeParentData(
     val animationSpec: ParchmentItemAnimationSpec,
     val previous: Any,
 )
 
-internal fun extractItemAnimationSpec(parentData: Any?): ParchmentItemAnimationSpec? =
+internal fun chainZIndexParentData(
+    parentData: Any?,
+    provider: ParchmentZIndexProvider,
+): Any =
     when (parentData) {
-        is ParchmentItemAnimationSpec -> parentData
-        is ParchmentCompositeParentData -> parentData.animationSpec
-        else -> null
+        null, is ParchmentZIndexProvider -> provider
+        is ParchmentZIndexParentData -> ParchmentZIndexParentData(provider, parentData.previous)
+        else -> ParchmentZIndexParentData(provider, parentData)
     }
+
+internal fun extractItemAnimationSpec(parentData: Any?): ParchmentItemAnimationSpec? {
+    var cursor = parentData
+    var found: ParchmentItemAnimationSpec? = null
+    while (cursor != null && found == null) {
+        when (cursor) {
+            is ParchmentItemAnimationSpec -> found = cursor
+            is ParchmentCompositeParentData -> found = cursor.animationSpec
+            is ParchmentZIndexParentData -> cursor = cursor.previous
+            else -> cursor = null
+        }
+    }
+    return found
+}
+
+internal fun extractZIndexProvider(parentData: Any?): ParchmentZIndexProvider? {
+    var cursor = parentData
+    var found: ParchmentZIndexProvider? = null
+    while (cursor != null && found == null) {
+        when (cursor) {
+            is ParchmentZIndexProvider -> found = cursor
+            is ParchmentZIndexParentData -> found = cursor.provider
+            is ParchmentCompositeParentData -> cursor = cursor.previous
+            else -> cursor = null
+        }
+    }
+    return found
+}
 
 internal data class ParchmentItemAnimationElement(
     val fadeInSpec: FiniteAnimationSpec<Float>?,

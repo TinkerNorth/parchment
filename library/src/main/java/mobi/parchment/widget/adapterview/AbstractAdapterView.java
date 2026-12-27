@@ -9,6 +9,7 @@ import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.database.DataSetObserver;
 import android.graphics.Canvas;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
@@ -179,11 +180,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private ScrollTrajectoryPredictor mTrajectoryPredictor;
     private final int[] mVisibleRangeScratch = new int[2];
     private final int[] mLandingRangeScratch = new int[2];
+    private static final int[] EMPTY_INT_ARRAY = new int[0];
+    private static final float[] EMPTY_FLOAT_ARRAY = new float[0];
+    private static final boolean[] EMPTY_BOOLEAN_ARRAY = new boolean[0];
+
     private ItemGestures mItemGestures;
+    private CardDeckTouchController mCardDeckController;
     private ItemMotionPolicy mItemMotionPolicy;
     private ParallaxMotionPreference mItemMotionPreference;
     private View mLastSkippedPinnedHeading;
     private boolean mHasAppliedItemMotion;
+    private final MotionTransform3D mMotionScratch = new MotionTransform3D();
+    private int[] mMotionDrawOrder = EMPTY_INT_ARRAY;
+    private float[] mMotionZBuffer = EMPTY_FLOAT_ARRAY;
+    private float[] mMotionDimBuffer = EMPTY_FLOAT_ARRAY;
+    private float[] mMotionSpecularBuffer = EMPTY_FLOAT_ARRAY;
+    private boolean[] mMotionCulledBuffer = EMPTY_BOOLEAN_ARRAY;
+    private int mMotionChildCount;
+    private boolean mLayoutWantsDrawingOrder;
+    private boolean mHasMotionDrawOrder;
+    private boolean mHasMotionOverlay;
+    private boolean mHasMotionCulling;
+    private Paint mMotionOverlayPaint;
     private SceneHost mSceneHost;
     private CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
@@ -2862,6 +2880,43 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mLastSkippedPinnedHeading = null;
         mHasAppliedItemMotion = false;
+        clearMotionSpatialState();
+    }
+
+    private void clearMotionSpatialState() {
+        mMotionChildCount = 0;
+        mHasMotionDrawOrder = false;
+        mHasMotionOverlay = false;
+        mHasMotionCulling = false;
+        updateChildrenDrawingOrderEnabled();
+    }
+
+    private void ensureMotionBuffers(final int count) {
+        if (mMotionDrawOrder.length < count) {
+            final int capacity = Math.max(count, 8);
+            mMotionDrawOrder = new int[capacity];
+            mMotionZBuffer = new float[capacity];
+            mMotionDimBuffer = new float[capacity];
+            mMotionSpecularBuffer = new float[capacity];
+            mMotionCulledBuffer = new boolean[capacity];
+        }
+    }
+
+    private float resolveItemMotionVelocity(final boolean skipVelocity) {
+        if (skipVelocity || mAdapterViewInitializer == null) {
+            return 0f;
+        }
+        final ChildTouchGestureListener touchListener =
+                mAdapterViewInitializer.getChildTouchListener();
+        if (touchListener == null) {
+            return 0f;
+        }
+        if (touchListener.getState() == AdapterAnimator.State.scrolling) {
+            return mTrajectoryPredictor != null
+                    ? (float) mTrajectoryPredictor.dragVelocityPxPerSec()
+                    : 0f;
+        }
+        return touchListener.currentSignedVelocityPxPerSec();
     }
 
     private void applyItemMotionPolicyIfNeeded() {
@@ -2872,6 +2927,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int count = getChildCount();
         if (count == 0) {
             mLastSkippedPinnedHeading = null;
+            clearMotionSpatialState();
             return;
         }
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -2882,27 +2938,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int viewportStart = vertical ? getPaddingTop() : getPaddingLeft();
         final int viewportEnd =
                 vertical ? getHeight() - getPaddingBottom() : getWidth() - getPaddingRight();
-        final InternalItemMotionPolicy internalPolicy =
-                policy instanceof InternalItemMotionPolicy
-                        ? (InternalItemMotionPolicy) policy
-                        : null;
-        final float velocity;
-        if (internalPolicy != null) {
-            velocity = 0f;
-        } else {
-            final ChildTouchGestureListener touchListener =
-                    mAdapterViewInitializer.getChildTouchListener();
-            if (touchListener == null) {
-                velocity = 0f;
-            } else if (touchListener.getState() == AdapterAnimator.State.scrolling) {
-                velocity =
-                        mTrajectoryPredictor != null
-                                ? (float) mTrajectoryPredictor.dragVelocityPxPerSec()
-                                : 0f;
-            } else {
-                velocity = touchListener.currentSignedVelocityPxPerSec();
-            }
-        }
         final boolean reducedMotion = isItemMotionReduced();
         final View pinnedHeading = layoutManager.getPinnedHeading();
         if (pinnedHeading != null
@@ -2915,6 +2950,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             }
         }
         mLastSkippedPinnedHeading = pinnedHeading;
+        if (policy instanceof SpatialMotionPolicy) {
+            applySpatialMotionPolicy(
+                    (SpatialMotionPolicy) policy,
+                    count,
+                    viewportStart,
+                    viewportEnd,
+                    vertical,
+                    reducedMotion,
+                    pinnedHeading);
+            return;
+        }
+        if (mMotionChildCount != 0
+                || mHasMotionDrawOrder
+                || mHasMotionOverlay
+                || mHasMotionCulling) {
+            clearMotionSpatialState();
+        }
+        final InternalItemMotionPolicy internalPolicy =
+                policy instanceof InternalItemMotionPolicy
+                        ? (InternalItemMotionPolicy) policy
+                        : null;
+        final float velocity = resolveItemMotionVelocity(internalPolicy != null);
         final ItemTransitions itemTransitions = mItemTransitions;
         if (internalPolicy != null) {
             final float viewportExtent = Math.max(0f, (float) (viewportEnd - viewportStart));
@@ -2968,6 +3025,155 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             policy.apply(child, pose);
             mHasAppliedItemMotion = true;
         }
+    }
+
+    private void applySpatialMotionPolicy(
+            @NonNull final SpatialMotionPolicy spatialPolicy,
+            final int count,
+            final int viewportStart,
+            final int viewportEnd,
+            final boolean vertical,
+            final boolean reducedMotion,
+            @Nullable final View pinnedHeading) {
+        ensureMotionBuffers(count);
+        final MotionTransform3D.InternalSpatialEvaluator internalEvaluator =
+                spatialPolicy instanceof MotionTransform3D.InternalSpatialEvaluator
+                        ? (MotionTransform3D.InternalSpatialEvaluator) spatialPolicy
+                        : null;
+        final float velocity = resolveItemMotionVelocity(internalEvaluator != null);
+        final float viewportExtent = Math.max(0f, (float) (viewportEnd - viewportStart));
+        final float halfViewport = viewportExtent * 0.5f;
+        final float viewportCenter = viewportStart + halfViewport;
+        final float density = ItemMotionPose.displayDensity(this);
+        final ItemTransitions itemTransitions = mItemTransitions;
+        final MotionTransform3D scratch = mMotionScratch;
+
+        int pinnedIndex = -1;
+        boolean hasOverlay = false;
+        boolean hasCulling = false;
+        boolean hasFirstNonPinnedZ = false;
+        float firstNonPinnedZ = 0f;
+        boolean hasVaryingZ = false;
+
+        for (int index = 0; index < count; index++) {
+            final View child = getChildAt(index);
+            mMotionDrawOrder[index] = index;
+            if (child == null || child == pinnedHeading) {
+                if (child == pinnedHeading) {
+                    pinnedIndex = index;
+                }
+                mMotionZBuffer[index] = Float.POSITIVE_INFINITY;
+                mMotionDimBuffer[index] = 0f;
+                mMotionSpecularBuffer[index] = 0f;
+                mMotionCulledBuffer[index] = false;
+                continue;
+            }
+            if (itemTransitions != null && itemTransitions.isAnimating(child)) {
+                mMotionZBuffer[index] = 0f;
+                mMotionDimBuffer[index] = 0f;
+                mMotionSpecularBuffer[index] = 0f;
+                mMotionCulledBuffer[index] = false;
+                continue;
+            }
+            scratch.reset();
+            final int position = getPositionForView(child);
+            if (internalEvaluator != null) {
+                final float childStart = vertical ? child.getTop() : child.getLeft();
+                final float childEnd = vertical ? child.getBottom() : child.getRight();
+                final float childExtent = Math.max(0f, childEnd - childStart);
+                final float centerDistance = (childStart + (childExtent * 0.5f)) - viewportCenter;
+                final float normalized =
+                        halfViewport > 0f
+                                ? ItemMotionPose.clampProgress(centerDistance / halfViewport)
+                                : 0f;
+                internalEvaluator.evaluateRaw(
+                        position,
+                        normalized,
+                        centerDistance,
+                        viewportExtent,
+                        childExtent,
+                        velocity,
+                        vertical,
+                        reducedMotion,
+                        scratch);
+            } else {
+                final ItemMotionPose pose =
+                        ItemMotionPose.measureForChild(
+                                child,
+                                position,
+                                viewportStart,
+                                viewportEnd,
+                                vertical,
+                                velocity,
+                                reducedMotion);
+                spatialPolicy.evaluate(pose, scratch);
+            }
+            scratch.applyToView(child, density);
+            mHasAppliedItemMotion = true;
+
+            final float zOrder = scratch.getZOrder();
+            final float dimAlpha = scratch.getDimAlpha();
+            final float specular = scratch.getSpecularIntensity();
+            final boolean culled = !scratch.isVisible();
+
+            mMotionZBuffer[index] = zOrder;
+            mMotionDimBuffer[index] = dimAlpha;
+            mMotionSpecularBuffer[index] = specular;
+            mMotionCulledBuffer[index] = culled;
+
+            if (dimAlpha > 0f || specular > 0f) {
+                hasOverlay = true;
+            }
+            if (culled) {
+                hasCulling = true;
+            }
+            if (!hasFirstNonPinnedZ) {
+                hasFirstNonPinnedZ = true;
+                firstNonPinnedZ = zOrder;
+            } else if (Float.compare(zOrder, firstNonPinnedZ) != 0) {
+                hasVaryingZ = true;
+            }
+        }
+
+        if (hasOverlay && mMotionOverlayPaint == null) {
+            final Paint paint = new Paint();
+            paint.setStyle(Paint.Style.FILL);
+            mMotionOverlayPaint = paint;
+        }
+
+        mMotionChildCount = count;
+        mHasMotionOverlay = hasOverlay;
+        mHasMotionCulling = hasCulling;
+
+        final boolean needsDrawOrder = hasVaryingZ && count > 1;
+        if (needsDrawOrder) {
+            for (int i = 1; i < count; i++) {
+                final int keyIndex = mMotionDrawOrder[i];
+                final float keyZ = mMotionZBuffer[keyIndex];
+                int j = i - 1;
+                while (j >= 0 && mMotionZBuffer[mMotionDrawOrder[j]] > keyZ) {
+                    mMotionDrawOrder[j + 1] = mMotionDrawOrder[j];
+                    j--;
+                }
+                mMotionDrawOrder[j + 1] = keyIndex;
+            }
+            if (pinnedIndex >= 0 && mMotionDrawOrder[count - 1] != pinnedIndex) {
+                int pos = -1;
+                for (int i = 0; i < count; i++) {
+                    if (mMotionDrawOrder[i] == pinnedIndex) {
+                        pos = i;
+                        break;
+                    }
+                }
+                if (pos >= 0) {
+                    System.arraycopy(
+                            mMotionDrawOrder, pos + 1, mMotionDrawOrder, pos, count - 1 - pos);
+                    mMotionDrawOrder[count - 1] = pinnedIndex;
+                }
+            }
+        }
+        mHasMotionDrawOrder = needsDrawOrder;
+        updateChildrenDrawingOrderEnabled();
     }
 
     private boolean isItemMotionReduced() {
@@ -3579,7 +3785,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    final void setCardDeckTouchController(@Nullable final CardDeckTouchController controller) {
+        mCardDeckController = controller;
+        sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+    }
+
     private void cancelItemInteractions() {
+        if (mCardDeckController != null) mCardDeckController.cancelActiveInteraction();
         if (mItemGestures != null) mItemGestures.cancel();
         if (mItemTransitions != null) mItemTransitions.cancel();
     }
@@ -4642,6 +4854,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void setChildrenDrawingOrderEnabledForLayout(final boolean enabled) {
+        mLayoutWantsDrawingOrder = enabled;
+        updateChildrenDrawingOrderEnabled();
+    }
+
+    private void updateChildrenDrawingOrderEnabled() {
+        final boolean enabled = mLayoutWantsDrawingOrder || mHasMotionDrawOrder;
         if (isChildrenDrawingOrderEnabled() != enabled) {
             setChildrenDrawingOrderEnabled(enabled);
         }
@@ -4649,6 +4867,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
+        if (drawingPosition < 0 || drawingPosition >= childCount) {
+            return drawingPosition;
+        }
+        if (mHasMotionDrawOrder && mMotionChildCount == childCount) {
+            final int mapped = mMotionDrawOrder[drawingPosition];
+            if (mapped >= 0 && mapped < childCount) {
+                return mapped;
+            }
+        }
         if (mAdapterViewInitializer == null) {
             return drawingPosition;
         }
@@ -4666,6 +4893,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         : drawingPosition;
         if (index < 0 || index >= childCount) {
             index = drawingPosition;
+        }
+        if (mHasMotionCulling
+                && mMotionChildCount == childCount
+                && index >= 0
+                && index < childCount
+                && mMotionCulledBuffer[index]) {
+            return null;
         }
         return getChildAt(index);
     }
@@ -4749,6 +4983,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected boolean drawChild(final Canvas canvas, final View child, final long drawingTime) {
+        int motionChildIndex = -1;
+        if ((mHasMotionCulling || mHasMotionOverlay) && mMotionChildCount == getChildCount()) {
+            motionChildIndex = indexOfChild(child);
+            if (motionChildIndex >= 0
+                    && motionChildIndex < mMotionChildCount
+                    && mMotionCulledBuffer[motionChildIndex]) {
+                return false;
+            }
+        }
+        final float dimAlpha =
+                motionChildIndex >= 0 && motionChildIndex < mMotionChildCount
+                        ? mMotionDimBuffer[motionChildIndex]
+                        : 0f;
+        final float specularIntensity =
+                motionChildIndex >= 0 && motionChildIndex < mMotionChildCount
+                        ? mMotionSpecularBuffer[motionChildIndex]
+                        : 0f;
+        final boolean hasMotionOverlay = dimAlpha > 0f || specularIntensity > 0f;
+
         final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
         final boolean isPinnedHeading =
@@ -4757,7 +5010,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mFlingLayerCache != null) {
                 mFlingLayerCache.discardChild(child);
             }
-        } else if (mFlingLayerCache != null
+        } else if (!hasMotionOverlay
+                && mFlingLayerCache != null
                 && mFlingLayerCache.isActive()
                 && canvas.isHardwareAccelerated()) {
             final boolean vertical = layoutManager != null && layoutManager.isVerticalScroll();
@@ -4768,7 +5022,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             }
         }
         if (renderOffset == 0f) {
-            return super.drawChild(canvas, child, drawingTime);
+            final boolean more = super.drawChild(canvas, child, drawingTime);
+            if (hasMotionOverlay) {
+                drawMotionOverlay(canvas, child, dimAlpha, specularIntensity);
+            }
+            return more;
         }
         final float childOffset;
         if (isPinnedHeading) {
@@ -4786,7 +5044,56 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             } else {
                 canvas.translate(childOffset, 0f);
             }
-            return super.drawChild(canvas, child, drawingTime);
+            final boolean more = super.drawChild(canvas, child, drawingTime);
+            if (hasMotionOverlay) {
+                drawMotionOverlay(canvas, child, dimAlpha, specularIntensity);
+            }
+            return more;
+        } finally {
+            canvas.restoreToCount(save);
+        }
+    }
+
+    private void drawMotionOverlay(
+            final Canvas canvas,
+            final View child,
+            final float dimAlpha,
+            final float specularIntensity) {
+        final Paint paint = mMotionOverlayPaint;
+        if (paint == null || child.getVisibility() != VISIBLE) {
+            return;
+        }
+        final int width = child.getWidth();
+        final int height = child.getHeight();
+        if (width <= 0 || height <= 0) {
+            return;
+        }
+        final float childAlpha = child.getAlpha();
+        if (childAlpha <= 0f) {
+            return;
+        }
+        final int save = canvas.save();
+        try {
+            canvas.translate(child.getLeft(), child.getTop());
+            final Matrix matrix = child.getMatrix();
+            if (matrix != null && !matrix.isIdentity()) {
+                canvas.concat(matrix);
+            }
+            if (dimAlpha > 0f) {
+                final int alphaInt = Math.min(255, Math.round(255f * dimAlpha * childAlpha));
+                if (alphaInt > 0) {
+                    paint.setColor(alphaInt << 24);
+                    canvas.drawRect(0f, 0f, width, height, paint);
+                }
+            }
+            if (specularIntensity > 0f) {
+                final int alphaInt =
+                        Math.min(255, Math.round(255f * specularIntensity * childAlpha));
+                if (alphaInt > 0) {
+                    paint.setColor((alphaInt << 24) | 0x00FFFFFF);
+                    canvas.drawRect(0f, 0f, width, height, paint);
+                }
+            }
         } finally {
             canvas.restoreToCount(save);
         }
@@ -4983,11 +5290,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         if (mAccessibility != null) mAccessibility.describe(info);
+        if (mCardDeckController != null) mCardDeckController.populateAccessibilityNodeInfo(info);
     }
 
     @Override
     public boolean performAccessibilityAction(final int action, final Bundle arguments) {
         if (mPassive) return false;
+        if (mCardDeckController != null && mCardDeckController.performAccessibilityAction(action)) {
+            return true;
+        }
         final int direction = mAccessibility.direction(action);
         if (direction == 0) return super.performAccessibilityAction(action, arguments);
         if (!isEnabled() || !canScrollInDirection(direction)) return false;
@@ -5129,6 +5440,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
             mDiscardTouchUntilDown = false;
         }
+        if (mCardDeckController != null && mCardDeckController.onHostTouchEvent(event)) return true;
         if (mItemGestures != null && mItemGestures.touch(event)) return true;
         if (mCheckedItems == null || event.getActionMasked() != MotionEvent.ACTION_UP)
             return dispatchCollectionTouch(event);
@@ -5634,6 +5946,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final CellDivider cellDivider = mAdapterViewInitializer.getCellDivider();
         return (mPassive && layoutManager.isPassiveSceneIsolated())
                 || (mFlingLayerCache != null && mFlingLayerCache.isActive())
+                || (mItemMotionPolicy instanceof SpatialMotionPolicy)
+                || mHasMotionDrawOrder
+                || mHasMotionOverlay
+                || mHasMotionCulling
                 || cellDivider.hasDivider()
                 || layoutManager.hasVisibleSectionDecorations()
                 || mEdges.isActive()
@@ -5901,6 +6217,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 invalidate();
             }
         }
+        if (mCardDeckController != null) {
+            mCardDeckController.onHostChildRemoved(view);
+        }
         if (mItemGestures != null) {
             mItemGestures.removed(view);
         }
@@ -6045,6 +6364,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mFlingLayerCache != null && mFlingLayerCache.removeChild(view) && !mInLayoutFrame) {
             invalidate();
         }
+        if (mCardDeckController != null) mCardDeckController.onHostChildRemoved(view);
         if (mItemGestures != null) mItemGestures.removed(view);
         if (mItemMotionPolicy != null) mItemMotionPolicy.reset(view);
         if (mLastSkippedPinnedHeading == view) mLastSkippedPinnedHeading = null;

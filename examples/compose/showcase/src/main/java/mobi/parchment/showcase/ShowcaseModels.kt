@@ -34,6 +34,7 @@ internal enum class ShowcaseScreen(
     G3_PUBLICATION("g3", "G3 Issue"),
     G4_TRAVEL("g4", "G4 Travel"),
     G5_MEDIA("g5", "G5 Media"),
+    SPATIAL_GALLERY("g6", "G6 · 3D Spatial"),
     ;
 
     companion object {
@@ -114,4 +115,28 @@ internal data class ViewRowSpec(
     val label: String,
     val aspectRatio: Float = 1f,
     val tint: Long = COLOR_SURFACE,
+)
+
+internal enum class SpatialGalleryMode(
+    val code: String,
+    val label: String,
+    val testTag: String,
+    val isCircular: Boolean = false,
+) {
+    COVER_FLOW_3D("coverflow", "CoverFlow 3D", "spatial_mode_coverflow"),
+    CYLINDRICAL_WHEEL("wheel", "Cylindrical Wheel", "spatial_mode_wheel", isCircular = true),
+    CARD_CUBE("cube", "3D Cube", "spatial_mode_cube"),
+    BOOK_FLIP("book", "Book Flip", "spatial_mode_book"),
+    HELIX_DEPTH("helix", "Helix Depth", "spatial_mode_helix"),
+    CARD_DECK("deck", "Swipe Card Deck", "spatial_mode_deck"),
+}
+
+@Immutable
+internal data class SpatialArtifact(
+    val id: Long,
+    val title: String,
+    val subtitle: String,
+    val badge: String,
+    val tint: Long,
+    val accent: Long,
 )

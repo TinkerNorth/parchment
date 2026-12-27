@@ -141,6 +141,47 @@ class ShowcaseScreensTest {
     }
 
     @Test
+    fun g6SpatialGalleryModesCardDeckUndoAndEngineSwitch() {
+        launchShowcase(screen = "g6", engine = "native").use {
+            awaitStatus("g6:status", "g6:native mode=coverflow circular=false top=0 dismissed=0")
+            assertNotNull(awaitNode("spatial_stage"))
+            clickTag("spatial_mode_wheel")
+            awaitStatus("g6:status", "g6:native mode=wheel circular=true")
+            clickTag("spatial_mode_cube")
+            awaitStatus("g6:status", "g6:native mode=cube circular=false")
+            clickTag("spatial_mode_book")
+            awaitStatus("g6:status", "g6:native mode=book circular=false")
+            clickTag("spatial_mode_helix")
+            awaitStatus("g6:status", "g6:native mode=helix circular=false")
+            clickTag("spatial_mode_deck")
+            awaitStatus("g6:status", "g6:native mode=deck circular=false top=0 dismissed=0")
+            clickTag("spatial_deck_dismiss_right")
+            awaitStatus("g6:status", "g6:native mode=deck circular=false top=1 dismissed=1 action=dismiss:right")
+            clickTag("spatial_deck_dismiss_left")
+            awaitStatus("g6:status", "g6:native mode=deck circular=false top=2 dismissed=2 action=dismiss:left")
+            clickTag("spatial_deck_undo")
+            awaitStatus("g6:status", "g6:native mode=deck circular=false top=1 dismissed=1 action=undo")
+            clickTag("spatial_deck_undo")
+            awaitStatus("g6:status", "g6:native mode=deck circular=false top=0 dismissed=0 action=undo")
+            clickTag("engine:view")
+            awaitStatus("g6:status", "g6:view mode=deck")
+            assertNotNull(awaitNode("spatial_stage"))
+            clickTag("spatial_deck_dismiss_right")
+            awaitStatus("g6:status", "g6:view mode=deck circular=false top=1 dismissed=1 action=dismiss:right")
+            clickTag("spatial_deck_undo")
+            awaitStatus("g6:status", "g6:view mode=deck circular=false top=0 dismissed=0 action=undo")
+            clickTag("spatial_mode_coverflow")
+            awaitStatus("g6:status", "g6:view mode=coverflow")
+            clickTag("spatial_mode_wheel")
+            awaitStatus("g6:status", "g6:view mode=wheel circular=true")
+            clickTag("spatial_mode_cube")
+            awaitStatus("g6:status", "g6:view mode=cube")
+            clickTag("engine:native")
+            awaitStatus("g6:status", "g6:native mode=cube")
+        }
+    }
+
+    @Test
     fun activityRecreationPreservesSelectedScreenAndEngine() {
         launchShowcase(screen = "g1", engine = "native").use { scenario ->
             awaitStatus("g1:status", "g1:native")

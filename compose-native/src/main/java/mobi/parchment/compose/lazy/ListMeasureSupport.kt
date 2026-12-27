@@ -289,9 +289,10 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
             val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
             val key = pass.provider.idAt(cursor)
             val size = IntSize(measured.width, measured.height)
+            val animSpec = measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
             pass.rows.add(ListMeasuredRow(cursor, key, primary, posOffset, extraPlaceables = measured.extras))
             pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
-            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, measured.animationSpec))
+            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
         }
         cursor++
     }
@@ -355,9 +356,10 @@ internal fun LazyLayoutMeasureScope.measureCircularListWindow(
             val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
             val key = pass.provider.idAt(dataIndex)
             val size = IntSize(measured.width, measured.height)
+            val animSpec = measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
             pass.rows.add(ListMeasuredRow(dataIndex, key, primary, posOffset, extraPlaceables = measured.extras))
             pass.infos.add(ParchmentItemInfo(dataIndex, key, posOffset, size))
-            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, measured.animationSpec))
+            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
         }
         val step = measuredMain + pass.config.spacingPx
         if (step <= 0) {
@@ -401,10 +403,11 @@ internal fun Placeable.PlacementScope.placeListRows(
     if (!animator.hasActiveAnimations) {
         for (index in rows.indices) {
             val row = rows[index]
-            row.placeable.place(row.offset, zIndex = row.zIndex)
+            val z = resolvePlacedZIndex(row.placeable, row.zIndex)
+            row.placeable.place(row.offset, zIndex = z)
             val extras = row.extraPlaceables ?: continue
             for (i in extras.indices) {
-                extras[i].place(row.offset, zIndex = row.zIndex)
+                extras[i].place(row.offset, zIndex = z)
             }
         }
         return
@@ -413,23 +416,24 @@ internal fun Placeable.PlacementScope.placeListRows(
     check(revision >= 0)
     for (index in rows.indices) {
         val row = rows[index]
+        val z = resolvePlacedZIndex(row.placeable, row.zIndex)
         val animated = animator.placementFor(row.key, row.offset)
         val layer = animated.layer
         if (layer != null) {
             layer.alpha = animated.alpha
-            row.placeable.placeWithLayer(animated.offset, layer, zIndex = row.zIndex)
+            row.placeable.placeWithLayer(animated.offset, layer, zIndex = z)
         } else if (animated.alpha < 1f) {
-            row.placeable.placeWithLayer(animated.offset, zIndex = row.zIndex) { alpha = animated.alpha }
+            row.placeable.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
         } else {
-            row.placeable.place(animated.offset, zIndex = row.zIndex)
+            row.placeable.place(animated.offset, zIndex = z)
         }
         val extras = row.extraPlaceables ?: continue
         for (i in extras.indices) {
             val extra = extras[i]
             if (animated.alpha < 1f) {
-                extra.placeWithLayer(animated.offset, zIndex = row.zIndex) { alpha = animated.alpha }
+                extra.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
             } else {
-                extra.place(animated.offset, zIndex = row.zIndex)
+                extra.place(animated.offset, zIndex = z)
             }
         }
     }

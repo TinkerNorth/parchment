@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.util.packFloats
+
+private const val DEFAULT_SPATIAL_CAMERA_DISTANCE = 8f
+
+/**
+ * Allocation-free policy writing a 2D/3D graphics-layer transform, sibling z-order, depth dimming,
+ * focal specular sheen, and back-face visibility into a reusable [ParchmentMotionTransformScope].
+ */
+@Immutable
+public fun interface ParchmentSpatialMotionPolicy {
+    /** Evaluates this spatial policy for [pose], writing outputs into the receiver scope. */
+    public fun ParchmentMotionTransformScope.evaluate(pose: ParchmentMotionPose)
+}
+
+/**
+ * Reusable mutable 2D/3D graphics-layer transform receiver evaluated by a
+ * [ParchmentSpatialMotionPolicy] with zero per-frame allocations during scroll.
+ */
+@Stable
+public class ParchmentMotionTransformScope {
+    /** Horizontal layer translation in pixels. */
+    public var translationX: Float = 0f
+
+    /** Vertical layer translation in pixels. */
+    public var translationY: Float = 0f
+
+    /** Horizontal scale factor (`>= 0f`). */
+    public var scaleX: Float = 1f
+
+    /** Vertical scale factor (`>= 0f`). */
+    public var scaleY: Float = 1f
+
+    /** Rotation around the X axis in degrees. */
+    public var rotationX: Float = 0f
+
+    /** Rotation around the Y axis in degrees. */
+    public var rotationY: Float = 0f
+
+    /** Rotation around the Z axis in degrees. */
+    public var rotationZ: Float = 0f
+
+    /** Pivot origin around which scale and 3D rotation are applied. */
+    public var transformOrigin: TransformOrigin = TransformOrigin.Center
+
+    /** Opacity in `[0f, 1f]`. */
+    public var alpha: Float = 1f
+
+    /** Drawing and hit-test z-order index propagated to the parent lazy layout. */
+    public var zIndex: Float = 0f
+
+    /** Perspective camera distance multiplier (`>= 1f`). */
+    public var cameraDistance: Float = DEFAULT_SPATIAL_CAMERA_DISTANCE
+
+    /** Nonnegative layer shadow elevation in pixels. */
+    public var shadowElevation: Float = 0f
+
+    /** Whether content is clipped to the transformed layer bounds. */
+    public var clip: Boolean = false
+
+    /** Depth-dimming dark scrim opacity in `[0f, 1f]` drawn over item content. */
+    public var dimAlpha: Float = 0f
+
+    /** Subtle focal specular sheen intensity in `[0f, 1f]` drawn over item content. */
+    public var specularIntensity: Float = 0f
+
+    /** Whether item content should draw (`false` enables back-face culling). */
+    public var visible: Boolean = true
+
+    /** Resets all transform, depth-shading, and visibility fields to neutral identity values. */
+    public fun reset() {
+        translationX = 0f
+        translationY = 0f
+        scaleX = 1f
+        scaleY = 1f
+        rotationX = 0f
+        rotationY = 0f
+        rotationZ = 0f
+        transformOrigin = TransformOrigin.Center
+        alpha = 1f
+        zIndex = 0f
+        cameraDistance = DEFAULT_SPATIAL_CAMERA_DISTANCE
+        shadowElevation = 0f
+        clip = false
+        dimAlpha = 0f
+        specularIntensity = 0f
+        visible = true
+    }
+}
+
+internal class MutableSpatialPose {
+    var itemIndex: Int = 0
+    var centerDistancePx: Float = 0f
+    var normalizedProgress: Float = 0f
+    var visibleFraction: Float = 1f
+    var viewportExtentPx: Int = 1
+    var reducedMotion: Boolean = false
+    var orientation: Orientation = Orientation.Vertical
+    var itemExtentPx: Int = 0
+    var scrollVelocityPxPerSecond: Float = 0f
+}
+
+internal interface DirectSpatialMotionPolicy : ParchmentSpatialMotionPolicy {
+    fun ParchmentMotionTransformScope.evaluateDirect(pose: MutableSpatialPose)
+}
+
+/**
+ * Applies a zero-allocation 3D [ParchmentSpatialMotionPolicy] to an item, propagating live sibling
+ * [ParchmentMotionTransformScope.zIndex] to the parent lazy layout while rendering optional depth
+ * dimming, focal specular sheen, and back-face culling without recomposing items.
+ *
+ * Cuts cleanly to neutral identity when `MotionDurationScale == 0f`.
+ */
+public fun Modifier.parchmentSpatialMotion(
+    state: ParchmentState,
+    itemIndex: Int,
+    policy: ParchmentSpatialMotionPolicy,
+    cullOffscreen: Boolean = false,
+): Modifier =
+    this
+        .then(CardTransformElement(state, itemIndex, policy, candidateOverscanPx = 0, cullOffscreen = cullOffscreen))
+        .then(CardSurfaceDrawElement(state, itemIndex, policy))
+
+/** Returns a copy of this transform with updated [transformOrigin]. */
+public fun ParchmentTransformResult.withTransformOrigin(transformOrigin: TransformOrigin): ParchmentTransformResult =
+    ParchmentTransformResult(
+        base = this,
+        transformOrigin = transformOrigin,
+        shadowElevation = shadowElevation,
+        dimSpecularPacked = packFloats(dimAlpha, specularIntensity),
+        flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
+    )
+
+/** Returns a copy of this transform with nonnegative [shadowElevation] in pixels. */
+public fun ParchmentTransformResult.withShadowElevation(shadowElevation: Float): ParchmentTransformResult =
+    ParchmentTransformResult(
+        base = this,
+        transformOrigin = transformOrigin,
+        shadowElevation = shadowElevation,
+        dimSpecularPacked = packFloats(dimAlpha, specularIntensity),
+        flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
+    )
+
+/** Returns a copy of this transform with updated layer [clip] flag. */
+public fun ParchmentTransformResult.withClip(clip: Boolean): ParchmentTransformResult =
+    ParchmentTransformResult(
+        base = this,
+        transformOrigin = transformOrigin,
+        shadowElevation = shadowElevation,
+        dimSpecularPacked = packFloats(dimAlpha, specularIntensity),
+        flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
+    )
+
+/** Returns a copy of this transform with depth-dimming [dimAlpha] clamped to `[0f, 1f]`. */
+public fun ParchmentTransformResult.withDimAlpha(dimAlpha: Float): ParchmentTransformResult =
+    ParchmentTransformResult(
+        base = this,
+        transformOrigin = transformOrigin,
+        shadowElevation = shadowElevation,
+        dimSpecularPacked = packFloats(dimAlpha, specularIntensity),
+        flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
+    )
+
+/** Returns a copy of this transform with focal [specularIntensity] clamped to `[0f, 1f]`. */
+public fun ParchmentTransformResult.withSpecularIntensity(specularIntensity: Float): ParchmentTransformResult =
+    ParchmentTransformResult(
+        base = this,
+        transformOrigin = transformOrigin,
+        shadowElevation = shadowElevation,
+        dimSpecularPacked = packFloats(dimAlpha, specularIntensity),
+        flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
+    )
+
+/** Returns a copy of this transform with updated back-face culling [visible] flag. */
+public fun ParchmentTransformResult.withVisible(visible: Boolean): ParchmentTransformResult =
+    ParchmentTransformResult(
+        base = this,
+        transformOrigin = transformOrigin,
+        shadowElevation = shadowElevation,
+        dimSpecularPacked = packFloats(dimAlpha, specularIntensity),
+        flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
+    )
+
+internal fun transformSurfaceEquals(
+    first: ParchmentTransformResult,
+    second: ParchmentTransformResult,
+): Boolean =
+    first.transformOrigin == second.transformOrigin &&
+        first.shadowElevation == second.shadowElevation &&
+        first.clip == second.clip &&
+        first.dimAlpha == second.dimAlpha &&
+        first.specularIntensity == second.specularIntensity &&
+        first.visible == second.visible
