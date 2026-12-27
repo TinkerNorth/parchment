@@ -7,6 +7,14 @@ import android.widget.Adapter
 import androidx.compose.runtime.Immutable
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 
+/**
+ * Immutable pixel-based visual styling for [ParchmentCarousel].
+ *
+ * @property preset carousel sizing preset
+ * @property preferredCardWidthPx positive preferred card width in pixels
+ * @property cornerRadiusPx finite nonnegative corner mask radius in pixels
+ * @property hardwareShaderMasking whether hardware shader masking is preferred when supported
+ */
 @Immutable
 public data class CarouselStyle(
     public val preset: MaskedCarouselView.Preset,

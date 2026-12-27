@@ -14,6 +14,15 @@ import mobi.parchment.widget.adapterview.ShelfStateStore
 
 private val carouselHost = CollectionHost(::createCarousel, ::applyCarouselStyle)
 
+/**
+ * Hosts a Parchment [MaskedCarouselView] styled by [style] and backed by [state].
+ *
+ * @param carouselId stable state key for reading position restoration
+ * @param adapter adapter supplying carousel item views
+ * @param style immutable preset, card width, and corner radius configuration
+ * @param state state store persisting the reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentCarousel(
     carouselId: Long,
@@ -25,6 +34,16 @@ public fun ParchmentCarousel(
     carouselHost.Content(carouselId, adapter, state, style, modifier)
 }
 
+/**
+ * Hosts a controller-managed Parchment [MaskedCarouselView] styled by [style].
+ *
+ * @param carouselId stable state key for reading position restoration
+ * @param adapter adapter supplying carousel item views
+ * @param style immutable preset, card width, and corner radius configuration
+ * @param controller single-owner controller attached to this carousel
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item click, long-click, and multi-select callbacks
+ */
 @Composable
 public fun ParchmentCarousel(
     carouselId: Long,
@@ -37,20 +56,37 @@ public fun ParchmentCarousel(
     carouselHost.Content(carouselId, adapter, controller, style, modifier, callbacks)
 }
 
+/**
+ * Single-owner controller for [ParchmentCarousel] exposing active hardware shader masking state.
+ *
+ * @param state reading-position state store owned or shared by this controller
+ */
 @Stable
 public class ParchmentCarouselController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
+    /** Whether the attached carousel is currently using hardware shader masking. */
     public val isHardwareShaderMaskingActive: Boolean
         get() = (attachedView as? MaskedCarouselView<*>)?.isHardwareShaderMaskingActive ?: false
 }
 
+/**
+ * Remembers a [ParchmentCarouselController] backed by a saveable [ShelfStateStore].
+ *
+ * @return remembered [ParchmentCarouselController]
+ */
 @Composable
 public fun rememberParchmentCarouselController(): ParchmentCarouselController {
     val state = rememberShelfStateStore()
     return rememberParchmentCarouselController(state)
 }
 
+/**
+ * Remembers a [ParchmentCarouselController] bound to an existing [state] store.
+ *
+ * @param state shared or hoisted [ShelfStateStore]
+ * @return remembered [ParchmentCarouselController]
+ */
 @Composable
 public fun rememberParchmentCarouselController(state: ShelfStateStore): ParchmentCarouselController {
     val controller = remember(state) { ParchmentCarouselController(state) }

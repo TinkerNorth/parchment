@@ -47,6 +47,7 @@ public class ParchmentSectionDecoration(
     override fun toString(): String = "ParchmentSectionDecoration()"
 
     public companion object {
+        /** Empty section decoration with no background, overlay, or divider slots. */
         public val None: ParchmentSectionDecoration = ParchmentSectionDecoration()
     }
 }

@@ -25,6 +25,7 @@ public class ParchmentDepthLayer(
         }
     }
 
+    /** Resolves this layer's pixel offset for [scrollOffsetPixels], returning `0f` under [reducedMotion]. */
     public fun resolveOffsetPx(
         scrollOffsetPixels: Long,
         reducedMotion: Boolean = false,
@@ -62,9 +63,11 @@ public class ParchmentDepthLayerList(
 ) {
     private val copied: List<ParchmentDepthLayer> = layers.toList()
 
+    /** Number of layers in this list. */
     public val size: Int
         get() = copied.size
 
+    /** Returns the [ParchmentDepthLayer] at [index]. */
     public operator fun get(index: Int): ParchmentDepthLayer = copied[index]
 
     override fun equals(other: Any?): Boolean {
@@ -78,8 +81,10 @@ public class ParchmentDepthLayerList(
     override fun toString(): String = "ParchmentDepthLayerList(size=${copied.size})"
 
     public companion object {
+        /** Empty immutable layer list. */
         public val Empty: ParchmentDepthLayerList = ParchmentDepthLayerList(emptyList())
 
+        /** Creates a [ParchmentDepthLayerList] from ordered [layers]. */
         public fun of(vararg layers: ParchmentDepthLayer): ParchmentDepthLayerList =
             if (layers.isEmpty()) {
                 Empty

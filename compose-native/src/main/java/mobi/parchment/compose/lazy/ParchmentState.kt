@@ -55,8 +55,10 @@ public class ParchmentState(
         require(initialFirstVisibleItemIndex >= 0) { "Initial first visible index must be nonnegative." }
     }
 
+    /** [MutableInteractionSource] emitting scroll drag interactions for this layout. */
     public val interactionSource: MutableInteractionSource = MutableInteractionSource()
 
+    /** Lookahead prefetch and working-range configuration applied on scroll passes. */
     public var prefetchConfig: ParchmentPrefetchConfig by mutableStateOf(ParchmentPrefetchConfig.Default)
 
     private var candidateOverscanState: Int by mutableIntStateOf(0)
@@ -86,15 +88,19 @@ public class ParchmentState(
     private val scrollableState: ScrollableState = ScrollableState(scrollEngine::consume)
     private var attachedOwner: Any? = null
 
+    /** First currently visible item index in the attached layout. */
     public var firstVisibleItemIndex: Int by mutableIntStateOf(initialFirstVisibleItemIndex)
         private set
 
+    /** Nonnegative leading scroll offset in pixels of [firstVisibleItemIndex]. */
     public var firstVisibleItemScrollOffset: Int by mutableIntStateOf(initialFirstVisibleItemScrollOffset)
         private set
 
+    /** Latest snapshot-backed [ParchmentLayoutInfo] emitted by the attached measure pass. */
     public var layoutInfo: ParchmentLayoutInfo by mutableStateOf(ParchmentLayoutInfo.Empty)
         private set
 
+    /** Current 64-bit cumulative scroll offset in pixels. */
     public val scrollOffsetPixels: Long
         get() = scrollEngine.offset
 
@@ -122,6 +128,7 @@ public class ParchmentState(
 
     override fun dispatchRawDelta(delta: Float): Float = scrollableState.dispatchRawDelta(delta)
 
+    /** Jumps immediately to [index] with optional leading [scrollOffset] in pixels. */
     public suspend fun scrollToItem(
         index: Int,
         scrollOffset: Int = 0,
@@ -142,6 +149,7 @@ public class ParchmentState(
         }
     }
 
+    /** Smoothly animates scroll position to [index] with optional leading [scrollOffset] in pixels. */
     public suspend fun animateScrollToItem(
         index: Int,
         scrollOffset: Int = 0,
@@ -227,6 +235,7 @@ public class ParchmentState(
         private const val KEY_ANCHOR_POSITION = "anchor_position"
         private const val KEY_ANCHOR_EDGE = "anchor_edge"
 
+        /** Saveable `Bundle` [Saver] preserving 64-bit scroll offset and stable-ID reading anchor. */
         public val Saver: Saver<ParchmentState, Bundle> =
             object : Saver<ParchmentState, Bundle> {
                 override fun SaverScope.save(value: ParchmentState): Bundle {
@@ -266,6 +275,10 @@ public class ParchmentState(
     }
 }
 
+/**
+ * Remembers and saves a [ParchmentState] starting at [initialFirstVisibleItemIndex] and
+ * [initialFirstVisibleItemScrollOffset].
+ */
 @Composable
 public fun rememberParchmentState(
     initialFirstVisibleItemIndex: Int = 0,

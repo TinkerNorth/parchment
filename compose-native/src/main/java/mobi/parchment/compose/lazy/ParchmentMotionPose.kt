@@ -52,6 +52,7 @@ public class ParchmentMotionPose(
             "progress=$normalizedProgress, visible=$visibleFraction, reduced=$reducedMotion)"
 
     public companion object {
+        /** Computes a [ParchmentMotionPose] for visible [itemIndex] from [layoutInfo], or `null` if offscreen. */
         public fun compute(
             layoutInfo: ParchmentLayoutInfo,
             itemIndex: Int,
@@ -71,6 +72,7 @@ public class ParchmentMotionPose(
             )
         }
 
+        /** Computes a [ParchmentMotionPose] directly from pixel item and viewport bounds. */
         public fun computeForBounds(
             itemIndex: Int,
             itemStartPx: Int,

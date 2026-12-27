@@ -98,15 +98,19 @@ public class ParchmentLayoutInfo internal constructor(
         axisConfig = ParchmentAxisConfig(orientation = orientation),
     )
 
+    /** Primary scroll orientation of the layout. */
     public val orientation: Orientation
         get() = axisConfig.orientation
 
+    /** Whether items are laid out and scrolled in reverse direction. */
     public val reverseLayout: Boolean
         get() = axisConfig.reverseLayout
 
+    /** Leading main-axis content padding in pixels. */
     public val beforeContentPadding: Int
         get() = axisConfig.beforeContentPadding
 
+    /** Trailing main-axis content padding in pixels. */
     public val afterContentPadding: Int
         get() = axisConfig.afterContentPadding
 
@@ -137,6 +141,7 @@ public class ParchmentLayoutInfo internal constructor(
             "totalItemsCount=$totalItemsCount, viewportSize=$viewportSize, orientation=$orientation)"
 
     public companion object {
+        /** Empty layout snapshot emitted before the first measure pass. */
         public val Empty: ParchmentLayoutInfo =
             ParchmentLayoutInfo(
                 visibleItemsInfo = emptyList(),

@@ -59,6 +59,7 @@ public class ParchmentItemGestureConfig(
     }
 
     public companion object {
+        /** Disabled gesture configuration with drag and swipe turned off. */
         public val None: ParchmentItemGestureConfig = ParchmentItemGestureConfig()
     }
 }
@@ -86,6 +87,7 @@ public class ParchmentItemGestureCallbacks(
     }
 
     public companion object {
+        /** Empty gesture callbacks with no reorder or swipe handlers. */
         public val None: ParchmentItemGestureCallbacks = ParchmentItemGestureCallbacks()
     }
 }
@@ -98,21 +100,27 @@ public class ParchmentItemGestureState(
     public val state: ParchmentState,
     public val reducedMotion: Boolean = false,
 ) {
+    /** Stable key of the item currently being dragged, or `null` when idle. */
     public var activeDragKey: Long? by mutableStateOf(null)
         private set
 
+    /** Live horizontal drag translation in pixels for [activeDragKey]. */
     public var dragOffsetX: Float by mutableFloatStateOf(0f)
         private set
 
+    /** Live vertical drag translation in pixels for [activeDragKey]. */
     public var dragOffsetY: Float by mutableFloatStateOf(0f)
         private set
 
+    /** Live main-axis drag translation in pixels matching [state]'s layout orientation. */
     public val dragOffsetPx: Float
         get() = if (state.layoutInfo.orientation == Orientation.Vertical) dragOffsetY else dragOffsetX
 
+    /** Stable key of the item currently being horizontally swiped, or `null` when idle. */
     public var activeSwipeKey: Long? by mutableStateOf(null)
         private set
 
+    /** Live horizontal swipe displacement in pixels for [activeSwipeKey]. */
     public var swipeOffsetPx: Float by mutableFloatStateOf(0f)
         private set
 
@@ -262,6 +270,7 @@ internal fun resolveDropTargetIndex(
     return -1
 }
 
+/** Remembers a [ParchmentItemGestureState] bound to [state] and the active reduced-motion scale. */
 @Composable
 public fun rememberParchmentItemGestureState(state: ParchmentState): ParchmentItemGestureState {
     val scope = rememberCoroutineScope()

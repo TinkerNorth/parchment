@@ -9,6 +9,7 @@ analyzer_path="${PATH}${sdk:+:$sdk/cmdline-tools/latest/bin}"
 case "${1:-}" in
   build)
     python3 scripts/check_version_consistency.py
+    python3 -B scripts/check_kotlin_kdoc.py --strict
     python3 -m unittest discover -s scripts -p '*_test.py'
     scripts/gradle-with-maven-retry.sh --console=plain --no-configuration-cache resolveRuntimeDependencies
     scripts/gradle-with-maven-retry.sh --console=plain spotlessCheck :layout-compiler:check :lint:check \
@@ -43,6 +44,8 @@ case "${1:-}" in
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf
     python3 scripts/check_maven_archives.py --built layout-compiler
+    python3 -B scripts/check_aar_extras.py --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile
+    python3 -B scripts/verify_compose_native_consumer.py
     python3 -B scripts/verify_compose_consumer.py
     ;;
   instrumented)

@@ -50,15 +50,19 @@ public class ParchmentDragPayload(
  */
 @Stable
 public class ParchmentCrossCollectionDragState {
+    /** Currently dragged item payload, or `null` when idle. */
     public var activePayload: ParchmentDragPayload? by mutableStateOf(null)
         private set
 
+    /** Identifier of the collection currently hovered by the active drag, or `null`. */
     public var hoveredCollectionId: Any? by mutableStateOf(null)
         private set
 
+    /** Candidate drop index within [hoveredCollectionId], or `-1` when none. */
     public var hoveredTargetIndex: Int by mutableIntStateOf(-1)
         private set
 
+    /** Begins a cross-collection drag transfer for [itemKey] from [sourceCollectionId] at [sourceIndex]. */
     public fun beginTransfer(
         sourceCollectionId: Any,
         itemKey: Long,
@@ -69,6 +73,7 @@ public class ParchmentCrossCollectionDragState {
         hoveredTargetIndex = sourceIndex
     }
 
+    /** Updates the hovered [targetCollectionId] and candidate [targetIndex] while a transfer is active. */
     public fun updateTarget(
         targetCollectionId: Any,
         targetIndex: Int,
@@ -78,6 +83,7 @@ public class ParchmentCrossCollectionDragState {
         hoveredTargetIndex = targetIndex
     }
 
+    /** Commits the active transfer to [onTransfer] and clears transfer state; returns `true` if committed. */
     public fun commitTransfer(
         onTransfer: (
             payload: ParchmentDragPayload,
@@ -96,6 +102,7 @@ public class ParchmentCrossCollectionDragState {
         return valid
     }
 
+    /** Cancels any active transfer and clears hovered target state. */
     public fun cancelTransfer() {
         activePayload = null
         hoveredCollectionId = null
@@ -103,6 +110,7 @@ public class ParchmentCrossCollectionDragState {
     }
 }
 
+/** Remembers a hoisted [ParchmentCrossCollectionDragState] across recompositions. */
 @Composable
 public fun rememberParchmentCrossCollectionDragState(): ParchmentCrossCollectionDragState =
     remember {

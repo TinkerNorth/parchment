@@ -22,8 +22,10 @@ private const val NO_POSITION = -1
  */
 @Immutable
 public interface ParchmentSnapshot : StableIdLookup {
+    /** Total number of items in this immutable snapshot. */
     public val itemCount: Int
 
+    /** Returns the unique stable 64-bit ID for [position]. */
     public fun idAt(position: Int): Long
 }
 

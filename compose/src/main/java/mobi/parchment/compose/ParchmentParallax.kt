@@ -20,6 +20,15 @@ import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 
+/**
+ * Hosts a paired Parchment [ParallaxView] coordinating a passive background plane with an
+ * interactive foreground list backed by [state].
+ *
+ * @param pairId stable state key for reading position restoration
+ * @param layers paired foreground/background adapters and motion configuration
+ * @param state state store persisting the foreground reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentParallax(
     pairId: Long,
@@ -44,6 +53,16 @@ public fun ParchmentParallax(
     )
 }
 
+/**
+ * Hosts a controller-managed paired Parchment [ParallaxView] keeping the background plane passive
+ * while routing scroll, selection, and item callbacks strictly to the foreground plane.
+ *
+ * @param pairId stable state key for reading position restoration
+ * @param layers paired foreground/background adapters and motion configuration
+ * @param controller single-owner controller attached to this parallax stage
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional foreground item click, long-click, and multi-select callbacks
+ */
 @Composable
 public fun ParchmentParallax(
     pairId: Long,
@@ -93,12 +112,19 @@ public fun ParchmentParallax(
     )
 }
 
+/**
+ * Single-owner controller for [ParchmentParallax] attaching scroll and selection commands to the
+ * interactive foreground plane while exposing background hardware-layer status.
+ *
+ * @param state reading-position state store owned or shared by this controller
+ */
 @Stable
 public class ParchmentParallaxController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
     private var attachedStage: ParallaxView? = null
 
+    /** Whether the passive background plane is currently composited on a hardware layer. */
     public val isHardwareBackgroundPlaneActive: Boolean
         get() = attachedStage?.isHardwareBackgroundPlaneActive ?: false
 
@@ -119,12 +145,23 @@ public class ParchmentParallaxController(
     }
 }
 
+/**
+ * Remembers a [ParchmentParallaxController] backed by a saveable [ShelfStateStore].
+ *
+ * @return remembered [ParchmentParallaxController]
+ */
 @Composable
 public fun rememberParchmentParallaxController(): ParchmentParallaxController {
     val state = rememberShelfStateStore()
     return rememberParchmentParallaxController(state)
 }
 
+/**
+ * Remembers a [ParchmentParallaxController] bound to an existing [state] store.
+ *
+ * @param state shared or hoisted [ShelfStateStore]
+ * @return remembered [ParchmentParallaxController]
+ */
 @Composable
 public fun rememberParchmentParallaxController(state: ShelfStateStore): ParchmentParallaxController {
     val controller = remember(state) { ParchmentParallaxController(state) }

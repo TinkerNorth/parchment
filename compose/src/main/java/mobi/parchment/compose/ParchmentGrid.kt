@@ -19,6 +19,15 @@ import mobi.parchment.widget.adapterview.gridview.GridView
 
 private val gridHost = CollectionHost(::createGrid, ::applyGridColumns)
 
+/**
+ * Hosts a Parchment [GridView] with a fixed [columns] count backed by [state].
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying grid cell views
+ * @param columns positive fixed column count
+ * @param state state store persisting the reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentGrid(
     gridId: Long,
@@ -30,6 +39,16 @@ public fun ParchmentGrid(
     gridHost.Content(gridId, adapter, state, columns, modifier)
 }
 
+/**
+ * Hosts a controller-managed Parchment [GridView] with optional item callbacks.
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying grid cell views
+ * @param columns positive fixed column count
+ * @param controller single-owner controller attached to this grid
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item click, long-click, and multi-select callbacks
+ */
 @Composable
 public fun ParchmentGrid(
     gridId: Long,
@@ -42,6 +61,12 @@ public fun ParchmentGrid(
     gridHost.Content(gridId, adapter, controller, columns, modifier, callbacks)
 }
 
+/**
+ * Single-owner controller for [ParchmentGrid] supporting adaptive lane sizing, span lookups,
+ * snap alignment, and stable-ID smooth scrolling.
+ *
+ * @param state reading-position state store owned or shared by this controller
+ */
 @Stable
 public class ParchmentGridController(
     state: ShelfStateStore,
@@ -49,18 +74,34 @@ public class ParchmentGridController(
     private val attachedGrid: GridView<*>?
         get() = attachedView as? GridView<*>
 
+    /** Resolved active lane count of the attached grid, or `0` while detached. */
     public val resolvedLaneCount: Int
         get() = attachedGrid?.resolvedLaneCount ?: 0
 
+    /**
+     * Switches the attached grid to adaptive lane sizing with minimum lane width [minimumSizePx].
+     *
+     * @param minimumSizePx positive minimum lane size in pixels
+     */
     public fun setMinLaneSize(minimumSizePx: Int) {
         require(minimumSizePx > 0) { "Minimum lane size must be positive" }
         attachedGrid?.setMinLaneSize(minimumSizePx)
     }
 
+    /**
+     * Configures or clears a variable [GridSpanSizeLookup] on the attached grid.
+     *
+     * @param lookup span lookup, or `null` for uniform 1-span cells
+     */
     public fun setSpanSizeLookup(lookup: GridSpanSizeLookup?) {
         attachedGrid?.setSpanSizeLookup(lookup)
     }
 
+    /**
+     * Sets or clears snap alignment on the attached grid.
+     *
+     * @param alignment snap alignment rule, or `null` to disable snapping
+     */
     public fun setSnapAlignment(alignment: SnapAlignment?) {
         attachedGrid?.setSnapAlignment(alignment)
     }
@@ -82,12 +123,23 @@ public class ParchmentGridController(
         }
 }
 
+/**
+ * Remembers a [ParchmentGridController] backed by a saveable [ShelfStateStore].
+ *
+ * @return remembered [ParchmentGridController]
+ */
 @Composable
 public fun rememberParchmentGridController(): ParchmentGridController {
     val state = rememberShelfStateStore()
     return rememberParchmentGridController(state)
 }
 
+/**
+ * Remembers a [ParchmentGridController] bound to an existing [state] store.
+ *
+ * @param state shared or hoisted [ShelfStateStore]
+ * @return remembered [ParchmentGridController]
+ */
 @Composable
 public fun rememberParchmentGridController(state: ShelfStateStore): ParchmentGridController {
     val controller = remember(state) { ParchmentGridController(state) }

@@ -17,6 +17,7 @@ public class ParchmentWorkingRange(
     public val lastIndex: Int,
     public val direction: Int,
 ) {
+    /** Whether this working range contains zero item indices. */
     public val isEmpty: Boolean
         get() = firstIndex > lastIndex
 
@@ -38,6 +39,7 @@ public class ParchmentWorkingRange(
             "direction=$direction)"
 
     public companion object {
+        /** Empty working range sentinel (`firstIndex > lastIndex`). */
         public val Empty: ParchmentWorkingRange = ParchmentWorkingRange(firstIndex = 0, lastIndex = -1, direction = 0)
     }
 }
@@ -81,7 +83,10 @@ public class ParchmentPrefetchConfig(
     override fun toString(): String = "ParchmentPrefetchConfig(lookaheadCount=$lookaheadCount)"
 
     public companion object {
+        /** Default lookahead prefetch configuration (`lookaheadCount = 2`). */
         public val Default: ParchmentPrefetchConfig = ParchmentPrefetchConfig()
+
+        /** Prefetch configuration disabling speculative lookahead (`lookaheadCount = 0`). */
         public val Disabled: ParchmentPrefetchConfig = ParchmentPrefetchConfig(lookaheadCount = 0)
     }
 }

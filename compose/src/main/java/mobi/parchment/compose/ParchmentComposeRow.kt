@@ -48,6 +48,7 @@ public class ParchmentComposeRow
             addView(composeView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
 
+        /** Whether the internal [ComposeView] currently holds an active composition. */
         public val hasComposition: Boolean
             get() = composeView.hasComposition
 

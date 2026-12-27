@@ -74,12 +74,15 @@ public class ParchmentSceneList(
 ) {
     private val copied: List<ParchmentSceneSpec> = scenes.toList()
 
+    /** Ordered immutable list of scene specifications. */
     public val scenes: List<ParchmentSceneSpec>
         get() = copied
 
+    /** Number of scenes in this list. */
     public val size: Int
         get() = copied.size
 
+    /** Returns the [ParchmentSceneSpec] at [index]. */
     public operator fun get(index: Int): ParchmentSceneSpec = copied[index]
 
     override fun equals(other: Any?): Boolean {
@@ -92,6 +95,7 @@ public class ParchmentSceneList(
     override fun toString(): String = "ParchmentSceneList(size=${copied.size})"
 
     public companion object {
+        /** Creates an immutable [ParchmentSceneList] from ordered [scenes]. */
         public fun of(vararg scenes: ParchmentSceneSpec): ParchmentSceneList = ParchmentSceneList(scenes.asList())
     }
 }

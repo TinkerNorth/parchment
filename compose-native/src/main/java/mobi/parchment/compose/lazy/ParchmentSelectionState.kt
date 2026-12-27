@@ -33,9 +33,11 @@ public class ParchmentSelectionState(
 
     private val orderedSet = LinkedHashSet<Long>(initialSelectedKeys.size)
 
+    /** Snapshot-backed ordered list of currently selected stable 64-bit item keys. */
     public var selectedKeys: List<Long> by mutableStateOf(emptyList())
         private set
 
+    /** Whether saved selection state was truncated by [maxSavedKeys] and awaits app restoration. */
     public var isRestoreRequired: Boolean by mutableStateOf(initialRestoreRequired)
         private set
 
@@ -46,11 +48,14 @@ public class ParchmentSelectionState(
         selectedKeys = orderedSet.toList()
     }
 
+    /** Number of currently selected keys. */
     public val count: Int
         get() = selectedKeys.size
 
+    /** Returns `true` if stable [key] is currently selected. */
     public fun isSelected(key: Long): Boolean = key in orderedSet
 
+    /** Toggles the selection state of stable [key]. */
     public fun toggle(key: Long) {
         val removed = orderedSet.remove(key)
         if (!removed) {
@@ -59,6 +64,7 @@ public class ParchmentSelectionState(
         selectedKeys = orderedSet.toList()
     }
 
+    /** Sets the selection state of stable [key] to [selected]. */
     public fun setSelected(
         key: Long,
         selected: Boolean,
@@ -69,6 +75,7 @@ public class ParchmentSelectionState(
         }
     }
 
+    /** Selects the inclusive contiguous range between [fromKey] and [toKey] within [orderedKeys]. */
     public fun selectRange(
         orderedKeys: LongArray,
         fromKey: Long,
@@ -88,6 +95,7 @@ public class ParchmentSelectionState(
         }
     }
 
+    /** Clears all selected keys and resets [isRestoreRequired]. */
     public fun clear() {
         if (orderedSet.isNotEmpty()) {
             orderedSet.clear()
@@ -96,6 +104,7 @@ public class ParchmentSelectionState(
         isRestoreRequired = false
     }
 
+    /** Replaces the selection set with [keys] and clears [isRestoreRequired]. */
     public fun restoreSelectedKeys(keys: LongArray) {
         orderedSet.clear()
         for (key in keys) {
@@ -106,11 +115,13 @@ public class ParchmentSelectionState(
     }
 
     public companion object {
+        /** Default bounded cap on keys persisted inside [Saver]. */
         public const val DEFAULT_MAX_SAVED_KEYS: Int = 512
         private const val KEY_IDS = "ids"
         private const val KEY_MAX = "max"
         private const val KEY_TRUNCATED = "truncated"
 
+        /** Bounded `Bundle` [Saver] preserving selected keys and truncation flags across recreation. */
         public val Saver: Saver<ParchmentSelectionState, Bundle> =
             object : Saver<ParchmentSelectionState, Bundle> {
                 override fun SaverScope.save(value: ParchmentSelectionState): Bundle {
@@ -139,6 +150,7 @@ public class ParchmentSelectionState(
     }
 }
 
+/** Remembers and saves a [ParchmentSelectionState] bounded to [maxSavedKeys] across recreation. */
 @Composable
 public fun rememberParchmentSelectionState(maxSavedKeys: Int = DEFAULT_MAX_SAVED_KEYS): ParchmentSelectionState =
     rememberSaveable(maxSavedKeys, saver = ParchmentSelectionState.Saver) {

@@ -20,6 +20,15 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup
 
 private val patternHost = CollectionHost(::createPatternGrid, ::applyPatternLayout, ::releasePatternGrid)
 
+/**
+ * Hosts a Parchment [GridPatternView] laid out by [layout] and backed by [state].
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying tile views
+ * @param layout repeating mosaic or grid section layout definition
+ * @param state state store persisting the reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentPatternGrid(
     gridId: Long,
@@ -31,6 +40,16 @@ public fun ParchmentPatternGrid(
     patternHost.Content(gridId, adapter, state, layout, modifier)
 }
 
+/**
+ * Hosts a controller-managed Parchment [GridPatternView] laid out by [layout].
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying tile views
+ * @param layout repeating mosaic or grid section layout definition
+ * @param controller single-owner controller attached to this pattern grid
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item click, long-click, and multi-select callbacks
+ */
 @Composable
 public fun ParchmentPatternGrid(
     gridId: Long,
@@ -43,6 +62,12 @@ public fun ParchmentPatternGrid(
     patternHost.Content(gridId, adapter, controller, layout, modifier, callbacks)
 }
 
+/**
+ * Single-owner controller for [ParchmentPatternGrid] adding snap alignment and stable-ID smooth
+ * scrolling.
+ *
+ * @param state reading-position state store owned or shared by this controller
+ */
 @Stable
 public class ParchmentPatternGridController(
     state: ShelfStateStore,
@@ -50,6 +75,11 @@ public class ParchmentPatternGridController(
     private val attachedPatternGrid: GridPatternView<*>?
         get() = attachedView as? GridPatternView<*>
 
+    /**
+     * Sets or clears snap alignment on the attached pattern grid.
+     *
+     * @param alignment snap alignment rule, or `null` to disable snapping
+     */
     public fun setSnapAlignment(alignment: SnapAlignment?) {
         attachedPatternGrid?.setSnapAlignment(alignment)
     }
@@ -71,12 +101,23 @@ public class ParchmentPatternGridController(
         }
 }
 
+/**
+ * Remembers a [ParchmentPatternGridController] backed by a saveable [ShelfStateStore].
+ *
+ * @return remembered [ParchmentPatternGridController]
+ */
 @Composable
 public fun rememberParchmentPatternGridController(): ParchmentPatternGridController {
     val state = rememberShelfStateStore()
     return rememberParchmentPatternGridController(state)
 }
 
+/**
+ * Remembers a [ParchmentPatternGridController] bound to an existing [state] store.
+ *
+ * @param state shared or hoisted [ShelfStateStore]
+ * @return remembered [ParchmentPatternGridController]
+ */
 @Composable
 public fun rememberParchmentPatternGridController(state: ShelfStateStore): ParchmentPatternGridController {
     val controller = remember(state) { ParchmentPatternGridController(state) }

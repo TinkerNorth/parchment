@@ -73,36 +73,47 @@ public class ParchmentTransformResult private constructor(
     private val scaleAndOpacity: ScaleAndOpacity,
     private val spatial: SpatialPoseTransform,
 ) {
+    /** Horizontal scale factor (`>= 0f`). */
     public val scaleX: Float
         get() = scaleAndOpacity.scaleX
 
+    /** Vertical scale factor (`>= 0f`). */
     public val scaleY: Float
         get() = scaleAndOpacity.scaleY
 
+    /** Clamped opacity in `[0f, 1f]`. */
     public val alpha: Float
         get() = scaleAndOpacity.alpha
 
+    /** Drawing z-order index relative to sibling items. */
     public val zIndex: Float
         get() = scaleAndOpacity.zIndex
 
+    /** Horizontal layer translation in pixels. */
     public val translationX: Float
         get() = spatial.translationX
 
+    /** Vertical layer translation in pixels. */
     public val translationY: Float
         get() = spatial.translationY
 
+    /** Rotation around the X axis in degrees. */
     public val rotationX: Float
         get() = spatial.rotationX
 
+    /** Rotation around the Y axis in degrees. */
     public val rotationY: Float
         get() = spatial.rotationY
 
+    /** Rotation around the Z axis in degrees. */
     public val rotationZ: Float
         get() = spatial.rotationZ
 
+    /** Perspective camera distance multiplier (`>= 1f`). */
     public val cameraDistance: Float
         get() = spatial.cameraDistance
 
+    /** Returns a copy with nonnegative [scaleX] and [scaleY]. */
     public fun withScale(
         scaleX: Float,
         scaleY: Float = scaleX,
@@ -112,18 +123,21 @@ public class ParchmentTransformResult private constructor(
             spatial,
         )
 
+    /** Returns a copy with [alpha] clamped to `[0f, 1f]`. */
     public fun withAlpha(alpha: Float): ParchmentTransformResult =
         ParchmentTransformResult(
             ScaleAndOpacity(scaleX, scaleY, alpha.coerceIn(0f, 1f), zIndex),
             spatial,
         )
 
+    /** Returns a copy with updated drawing [zIndex]. */
     public fun withZIndex(zIndex: Float): ParchmentTransformResult =
         ParchmentTransformResult(
             ScaleAndOpacity(scaleX, scaleY, alpha, zIndex),
             spatial,
         )
 
+    /** Returns a copy with updated [translationX] and [translationY] in pixels. */
     public fun withTranslation(
         translationX: Float = this.translationX,
         translationY: Float = this.translationY,
@@ -133,6 +147,7 @@ public class ParchmentTransformResult private constructor(
             SpatialPoseTransform(translationX, translationY, rotationX, rotationY, rotationZ, cameraDistance),
         )
 
+    /** Returns a copy with updated [rotationX], [rotationY], and [rotationZ] in degrees. */
     public fun withRotation(
         rotationX: Float = this.rotationX,
         rotationY: Float = this.rotationY,
@@ -143,6 +158,7 @@ public class ParchmentTransformResult private constructor(
             SpatialPoseTransform(translationX, translationY, rotationX, rotationY, rotationZ, cameraDistance),
         )
 
+    /** Returns a copy with updated [cameraDistance] clamped to at least `1f`. */
     public fun withCameraDistance(cameraDistance: Float): ParchmentTransformResult =
         ParchmentTransformResult(
             scaleAndOpacity,
@@ -170,6 +186,7 @@ public class ParchmentTransformResult private constructor(
             "cameraDistance=$cameraDistance, zIndex=$zIndex)"
 
     public companion object {
+        /** Neutral identity transform applying no scale, translation, rotation, or alpha attenuation. */
         public val Identity: ParchmentTransformResult =
             ParchmentTransformResult(
                 ScaleAndOpacity(1f, 1f, 1f, 0f),

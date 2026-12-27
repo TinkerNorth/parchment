@@ -28,12 +28,15 @@ public class ParchmentProjectedBounds(
     public val right: Float,
     public val bottom: Float,
 ) {
+    /** Nonnegative horizontal span of these projected bounds in pixels. */
     public val width: Float
         get() = (right - left).coerceAtLeast(0f)
 
+    /** Nonnegative vertical span of these projected bounds in pixels. */
     public val height: Float
         get() = (bottom - top).coerceAtLeast(0f)
 
+    /** Returns `true` when these projected bounds intersect `[0, viewportWidth] x [0, viewportHeight]`. */
     public fun intersectsViewport(
         viewportWidth: Float,
         viewportHeight: Float,

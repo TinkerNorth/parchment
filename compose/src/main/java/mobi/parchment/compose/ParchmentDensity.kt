@@ -60,6 +60,16 @@ public fun rememberCarouselStyle(
     }
 }
 
+/**
+ * Hosts a Parchment [mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView] using a density-aware
+ * [targetRowHeight] in `Dp` backed by [state].
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying views and optional aspect ratios
+ * @param targetRowHeight positive finite target row height in `Dp`
+ * @param state state store persisting the reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentJustifiedGrid(
     gridId: Long,
@@ -78,6 +88,17 @@ public fun ParchmentJustifiedGrid(
     )
 }
 
+/**
+ * Hosts a controller-managed Parchment [mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView] using
+ * a density-aware [targetRowHeight] in `Dp`.
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying views and optional aspect ratios
+ * @param targetRowHeight positive finite target row height in `Dp`
+ * @param controller single-owner controller attached to the host
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item interaction and multi-selection callbacks
+ */
 @Composable
 public fun ParchmentJustifiedGrid(
     gridId: Long,
