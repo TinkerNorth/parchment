@@ -49,8 +49,9 @@ class ControllerCoroutineBridgeTest {
             assertNull(controller.smoothScrollToItemId(15L))
 
             // Attaching later must NOT replay the earlier rejected detached requests.
+            val adapter = BridgeRows(60)
             val host = ComposeView(screen)
-            host.setContent { ParchmentList(1L, BridgeRows(60), controller, Modifier.fillMaxSize()) }
+            host.setContent { ParchmentList(1L, adapter, controller, Modifier.fillMaxSize()) }
             screen.setContentView(host, ViewGroup.LayoutParams(360, 320))
             awaitCondition { controller.isAttached && controller.itemCount == 60 }
             repeat(3) { awaitFrame() }
@@ -62,10 +63,11 @@ class ControllerCoroutineBridgeTest {
         onMainScreen { screen ->
             val mounted = mutableStateOf(true)
             val controller = ParchmentListController(ShelfStateStore())
+            val adapter = BridgeRows(80)
             val host = ComposeView(screen)
             host.setContent {
                 if (mounted.value) {
-                    ParchmentList(2L, BridgeRows(80), controller, Modifier.fillMaxSize())
+                    ParchmentList(2L, adapter, controller, Modifier.fillMaxSize())
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(360, 320))

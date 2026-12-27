@@ -81,6 +81,15 @@ class CodeQLBuildTest(unittest.TestCase):
                     "clean",
                     "compileJava",
                 ]
+                lint_call = [
+                    "--console=plain",
+                    "--no-configuration-cache",
+                    "--no-build-cache",
+                    "-p",
+                    "lint",
+                    "clean",
+                    "compileJava",
+                ]
                 android_call = [
                     "--console=plain",
                     "--no-configuration-cache",
@@ -103,7 +112,7 @@ class CodeQLBuildTest(unittest.TestCase):
                     "clean",
                     ":checkAnalysisSources",
                 ]
-                phases = (plugin_call, android_call, kotlin_call)
+                phases = (plugin_call, lint_call, android_call, kotlin_call)
                 phase = 0
                 for index, call in enumerate(calls):
                     self.assertLess(phase, len(phases), calls)
@@ -117,19 +126,33 @@ class CodeQLBuildTest(unittest.TestCase):
 
     def test_rate_limit_retries_the_clean_traced_build_and_preserves_output(self):
         proc, count, delays = self.run_build(
-            [(9, RATE_LIMIT), (0, "PLUGIN BUILT"), (9, RATE_LIMIT), (0, "ANDROID BUILT"),
-             (9, RATE_LIMIT), (0, "BUILD SUCCESSFUL")]
+            [
+                (9, RATE_LIMIT),
+                (0, "PLUGIN BUILT"),
+                (9, RATE_LIMIT),
+                (0, "LINT BUILT"),
+                (9, RATE_LIMIT),
+                (0, "ANDROID BUILT"),
+                (9, RATE_LIMIT),
+                (0, "BUILD SUCCESSFUL"),
+            ]
         )
-        self.assertEqual((proc.returncode, count, delays), (0, 6, ["30", "30", "30"]))
+        self.assertEqual((proc.returncode, count, delays), (0, 8, ["30", "30", "30", "30"]))
         self.assertIn(RATE_LIMIT, proc.stdout)
         self.assertIn("PLUGIN BUILT", proc.stdout)
+        self.assertIn("LINT BUILT", proc.stdout)
         self.assertIn("BUILD SUCCESSFUL", proc.stdout)
 
     def test_repeated_rate_limits_return_the_final_failure(self):
         for label, outcomes, expected_count in (
             ("plugin", [(8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 3),
-            ("android", [(0, "plugin ok"), (8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 4),
-            ("kotlin", [(0, "plugin ok"), (0, "android ok"), (8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 5),
+            ("lint", [(0, "plugin ok"), (8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 4),
+            ("android", [(0, "plugin ok"), (0, "lint ok"), (8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)], 5),
+            (
+                "kotlin",
+                [(0, "plugin ok"), (0, "lint ok"), (0, "android ok"), (8, RATE_LIMIT), (9, RATE_LIMIT), (11, RATE_LIMIT)],
+                6,
+            ),
         ):
             with self.subTest(phase=label):
                 proc, count, delays = self.run_build(outcomes)
@@ -137,7 +160,10 @@ class CodeQLBuildTest(unittest.TestCase):
 
     def test_unrelated_failure_stops_immediately_even_after_an_earlier_rate_limit(self):
         for phase, prefix in (
-            ("plugin", []), ("android", [(0, "plugin ok")]), ("kotlin", [(0, "plugin ok"), (0, "android ok")]),
+            ("plugin", []),
+            ("lint", [(0, "plugin ok")]),
+            ("android", [(0, "plugin ok"), (0, "lint ok")]),
+            ("kotlin", [(0, "plugin ok"), (0, "lint ok"), (0, "android ok")]),
         ):
             for previous in ([], [(9, RATE_LIMIT)]):
                 with self.subTest(phase=phase, previous=bool(previous)):
@@ -186,15 +212,22 @@ class CodeQLBuildTest(unittest.TestCase):
       > Received status code 429 from server: Too Many Requests
 * Try:"""
         proc, count, delays = self.run_build(
-            [(7, double_429), (0, "PLUGIN OK"), (7, double_429), (0, "ANDROID OK"), (0, "BUILD SUCCESSFUL")]
+            [
+                (7, double_429),
+                (0, "PLUGIN OK"),
+                (0, "LINT OK"),
+                (7, double_429),
+                (0, "ANDROID OK"),
+                (0, "BUILD SUCCESSFUL"),
+            ]
         )
-        self.assertEqual((proc.returncode, count, delays), (0, 5, ["30", "30"]))
+        self.assertEqual((proc.returncode, count, delays), (0, 6, ["30", "30"]))
 
     def test_retries_identify_the_attempt_and_follow_a_head_request(self):
         proc, count, delays = self.run_build(
-            [(7, RATE_LIMIT.replace("GET", "HEAD")), (0, "plugin ok"), (0, "android ok"), (0, "kotlin ok")]
+            [(7, RATE_LIMIT.replace("GET", "HEAD")), (0, "plugin ok"), (0, "lint ok"), (0, "android ok"), (0, "kotlin ok")]
         )
-        self.assertEqual((proc.returncode, count, delays), (0, 4, ["30"]))
+        self.assertEqual((proc.returncode, count, delays), (0, 5, ["30"]))
         self.assertIn("attempt 2 of 3", proc.stderr)
 
     def test_retries_preserve_caller_arguments_verbatim_without_injecting_refresh_dependencies(self):
@@ -523,5 +556,7 @@ class CodeQLBuildTest(unittest.TestCase):
             )
 
     def test_success_needs_no_retry(self):
-        proc, count, delays = self.run_build([(0, "PLUGIN OK"), (0, "ANDROID OK"), (0, "BUILD SUCCESSFUL")])
-        self.assertEqual((proc.returncode, count, delays), (0, 3, []))
+        proc, count, delays = self.run_build(
+            [(0, "PLUGIN OK"), (0, "LINT OK"), (0, "ANDROID OK"), (0, "BUILD SUCCESSFUL")]
+        )
+        self.assertEqual((proc.returncode, count, delays), (0, 4, []))

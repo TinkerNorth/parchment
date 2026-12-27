@@ -35,6 +35,7 @@ if (providers.gradleProperty("checkMosaicTrial").orNull == "true") {
     include(":mosaic-trial")
     project(":mosaic-trial").projectDir = file("../../checks/mosaic-trial")
 }
+includeBuild("../../lint")
 includeBuild("../..") {
     dependencySubstitution {
         substitute(module("mobi.parchment:parchment")).using(project(":library"))

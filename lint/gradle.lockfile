@@ -1,0 +1,35 @@
+# This is a Gradle generated file for dependency locking.
+# Manual edits can break the build and are not advised.
+# This file is expected to be part of source control.
+# To regenerate this file, run: ./gradlew :dependencies --write-locks
+com.android.tools.build:manifest-merger:32.5.3=compileClasspath
+com.android.tools.external.com-intellij:intellij-core:32.5.3=compileClasspath
+com.android.tools.external.com-intellij:kotlin-compiler:32.5.3=compileClasspath
+com.android.tools.external.org-jetbrains:uast:32.5.3=compileClasspath
+com.android.tools.layoutlib:layoutlib-api:32.5.3=compileClasspath
+com.android.tools.lint:lint-api:32.5.3=compileClasspath
+com.android.tools.lint:lint-checks:32.5.3=compileClasspath
+com.android.tools.lint:lint-model:32.5.3=compileClasspath
+com.android.tools:annotations:32.5.3=compileClasspath
+com.android.tools:common:32.5.3=compileClasspath
+com.android.tools:repository:32.5.3=compileClasspath
+com.android.tools:sdk-common:32.5.3=compileClasspath
+com.android.tools:sdklib:32.5.3=compileClasspath
+com.google.code.findbugs:jsr305:3.0.2=compileClasspath
+com.google.errorprone:error_prone_annotations:2.36.0=compileClasspath
+com.google.guava:failureaccess:1.0.2=compileClasspath
+com.google.guava:guava:33.4.0-jre=compileClasspath
+com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava=compileClasspath
+com.google.j2objc:j2objc-annotations:3.0.0=compileClasspath
+commons-io:commons-io:2.16.1=compileClasspath
+net.sf.kxml:kxml2:2.3.0=compileClasspath
+org.checkerframework:checker-qual:3.43.0=compileClasspath
+org.jetbrains.kotlin:kotlin-reflect:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10=compileClasspath
+org.jetbrains.kotlin:kotlin-stdlib:2.2.10=compileClasspath
+org.jetbrains:annotations:13.0=compileClasspath
+org.ow2.asm:asm-commons:9.9=compileClasspath
+org.ow2.asm:asm-tree:9.9=compileClasspath
+org.ow2.asm:asm:9.9=compileClasspath
+empty=runtimeClasspath

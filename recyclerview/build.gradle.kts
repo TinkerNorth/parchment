@@ -30,6 +30,7 @@ dependencies {
     api(project(":library"))
     api(libs.recyclerview)
     implementation(libs.poolingcontainer)
+    lintPublish(libs.parchment.lint)
     testImplementation(libs.paging.runtime)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

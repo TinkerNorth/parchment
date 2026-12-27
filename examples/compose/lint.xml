@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<lint>
+    <!-- Intentional negative tests verifying single-owner IllegalStateException enforcement on
+         shared controllers across sibling Parchment hosts. -->
+    <issue id="ParchmentDuplicateHostController">
+        <ignore path="src/androidTest/java/mobi/parchment/compose/AllHostControllersTest.kt" />
+        <ignore path="src/androidTest/java/mobi/parchment/compose/HostControllerTest.kt" />
+    </issue>
+    <!-- Intentional stability test constructing fresh ParallaxLayers instances on each
+         recomposition to assert value equality skips AndroidView.update churn. -->
+    <issue id="ParchmentUnrememberedAdapter">
+        <ignore path="src/androidTest/java/mobi/parchment/compose/ComposeUpdateStabilityTest.kt" />
+    </issue>
+</lint>

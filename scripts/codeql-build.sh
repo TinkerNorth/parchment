@@ -5,6 +5,8 @@ set -euo pipefail
 "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
     --no-build-cache -p layout-compiler clean compileJava
 "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
+    --no-build-cache -p lint clean compileJava
+"$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
     --no-build-cache clean :recyclerview:resolveRuntimeDependencies \
     :library:assembleDebug :recyclerview:assembleDebug :adpf:assembleDebug :sample:assembleDebug
 exec "$(dirname "$0")/gradle-with-maven-retry.sh" --console=plain --no-configuration-cache \
