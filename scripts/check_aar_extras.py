@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 import io
 from pathlib import Path
 import re
+import struct
 import sys
 from zipfile import BadZipFile, ZipFile
 
@@ -109,7 +111,7 @@ def _consume_hrf_type(text: str, pos: int, *, allow_void: bool) -> int:
     raise ValueError(f"Unexpected type descriptor character {ch!r} in {text!r}")
 
 
-def _validate_hrf_member(member: str) -> None:
+def _parse_hrf_member(member: str) -> tuple[str, tuple[str, ...], str]:
     paren_open = member.find("(")
     if paren_open <= 0:
         raise ValueError(f"Malformed HRF method rule {member!r}: missing parameter list")
@@ -121,9 +123,12 @@ def _validate_hrf_member(member: str) -> None:
         raise ValueError(f"Unclosed parameter list in HRF method rule {member!r}")
 
     params = member[paren_open + 1 : paren_close]
+    param_tokens: list[str] = []
     pos = 0
     while pos < len(params):
-        pos = _consume_hrf_type(params, pos, allow_void=False)
+        end = _consume_hrf_type(params, pos, allow_void=False)
+        param_tokens.append(params[pos:end])
+        pos = end
 
     ret = member[paren_close + 1 :]
     if not ret:
@@ -131,9 +136,14 @@ def _validate_hrf_member(member: str) -> None:
     ret_end = _consume_hrf_type(ret, 0, allow_void=True)
     if ret_end != len(ret):
         raise ValueError(f"Trailing characters in HRF return type {ret!r}")
+    return method_name, tuple(param_tokens), ret
 
 
-def _wildcard_to_regex(internal_pattern: str) -> re.Pattern[str]:
+def _validate_hrf_member(member: str) -> None:
+    _parse_hrf_member(member)
+
+
+def _wildcard_to_regex(internal_pattern: str, *, allow_slash_for_single_star: bool = False) -> re.Pattern[str]:
     parts: list[str] = ["^"]
     idx = 0
     length = len(internal_pattern)
@@ -142,13 +152,293 @@ def _wildcard_to_regex(internal_pattern: str) -> re.Pattern[str]:
             parts.append(".*")
             idx += 2
         elif internal_pattern[idx] == "*":
-            parts.append("[^/]*")
+            parts.append(".*" if allow_slash_for_single_star else "[^/]*")
             idx += 1
         else:
             parts.append(re.escape(internal_pattern[idx]))
             idx += 1
     parts.append("$")
     return re.compile("".join(parts))
+
+
+def parse_class_methods(
+    data: bytes,
+    label: str = "<class>",
+) -> tuple[str, frozenset[tuple[str, str]]]:
+    """Parse (internal_class_name, frozenset[(method_name, descriptor)]) from JVMS classfile bytes."""
+    if len(data) < 10:
+        raise ValueError(f"{label} is truncated ({len(data)} bytes)")
+    magic, _, _, cp_count = struct.unpack_from(">IHHH", data, 0)
+    if magic != 0xCAFEBABE:
+        raise ValueError(f"{label} does not have a valid 0xCAFEBABE class header")
+    if cp_count < 1:
+        raise ValueError(f"{label} has invalid constant pool count {cp_count}")
+
+    pos = 10
+    cp: list[tuple[int | str, object] | None] = [None] * cp_count
+    index = 1
+    try:
+        while index < cp_count:
+            tag = data[pos]
+            pos += 1
+            if tag == 1:  # CONSTANT_Utf8
+                (length,) = struct.unpack_from(">H", data, pos)
+                pos += 2
+                end = pos + length
+                if end > len(data):
+                    raise ValueError(f"{label} has truncated CONSTANT_Utf8 at cp[{index}]")
+                cp[index] = ("Utf8", data[pos:end].decode("utf-8", "replace"))
+                pos = end
+            elif tag in (3, 4):  # Integer, Float
+                pos += 4
+            elif tag in (5, 6):  # Long, Double (occupy two constant pool slots)
+                pos += 8
+                if index + 1 >= cp_count:
+                    raise ValueError(f"{label} two-slot constant extends past cp_count at cp[{index}]")
+                index += 1
+            elif tag in (7, 8, 16, 19, 20):  # Class, String, MethodType, Module, Package
+                (ref,) = struct.unpack_from(">H", data, pos)
+                pos += 2
+                cp[index] = (tag, ref)
+            elif tag in (9, 10, 11, 12, 17, 18):  # Fieldref..InvokeDynamic
+                pos += 4
+            elif tag == 15:  # MethodHandle
+                pos += 3
+            else:
+                raise ValueError(f"{label} has unsupported constant pool tag {tag} at cp[{index}]")
+            if pos > len(data):
+                raise ValueError(f"{label} constant pool extends past EOF at cp[{index}]")
+            index += 1
+
+        _, this_class, _, iface_count = struct.unpack_from(">HHHH", data, pos)
+        pos += 8 + 2 * iface_count
+        if pos > len(data):
+            raise ValueError(f"{label} interfaces table extends past EOF")
+
+        (fields_count,) = struct.unpack_from(">H", data, pos)
+        pos += 2
+        for _ in range(fields_count):
+            _, _, _, attr_count = struct.unpack_from(">HHHH", data, pos)
+            pos += 8
+            for _ in range(attr_count):
+                _, attr_len = struct.unpack_from(">HI", data, pos)
+                pos += 6 + attr_len
+                if pos > len(data):
+                    raise ValueError(f"{label} field attribute extends past EOF")
+
+        (methods_count,) = struct.unpack_from(">H", data, pos)
+        pos += 2
+        methods: list[tuple[str, str]] = []
+        for _ in range(methods_count):
+            _, name_idx, desc_idx, attr_count = struct.unpack_from(">HHHH", data, pos)
+            pos += 8
+            name_entry = cp[name_idx] if 0 < name_idx < cp_count else None
+            desc_entry = cp[desc_idx] if 0 < desc_idx < cp_count else None
+            if (
+                name_entry is None
+                or name_entry[0] != "Utf8"
+                or desc_entry is None
+                or desc_entry[0] != "Utf8"
+            ):
+                raise ValueError(
+                    f"{label} method has invalid name/descriptor constant pool indices "
+                    f"({name_idx}, {desc_idx})"
+                )
+            methods.append((str(name_entry[1]), str(desc_entry[1])))
+            for _ in range(attr_count):
+                _, attr_len = struct.unpack_from(">HI", data, pos)
+                pos += 6 + attr_len
+                if pos > len(data):
+                    raise ValueError(f"{label} method attribute extends past EOF")
+    except (IndexError, struct.error) as error:
+        raise ValueError(f"{label} is truncated or malformed Java bytecode") from error
+
+    cls_entry = cp[this_class] if 0 < this_class < cp_count else None
+    if cls_entry is None or cls_entry[0] != 7:
+        raise ValueError(f"{label} has invalid this_class constant pool index {this_class}")
+    owner_idx = cls_entry[1]
+    owner_entry = cp[owner_idx] if isinstance(owner_idx, int) and 0 < owner_idx < cp_count else None
+    if owner_entry is None or owner_entry[0] != "Utf8":
+        raise ValueError(f"{label} has invalid this_class name index {owner_idx}")
+    return str(owner_entry[1]), frozenset(methods)
+
+
+def extract_jar_class_methods(
+    jar_bytes: bytes,
+    label: str = "classes.jar",
+) -> dict[str, frozenset[tuple[str, str]]]:
+    """Parse all .class entries in a JAR archive into internal_name -> {(name, descriptor)}."""
+    class_methods: dict[str, frozenset[tuple[str, str]]] = {}
+    with _open_verified_zip(jar_bytes, label) as classes_jar:
+        for entry in classes_jar.namelist():
+            if not entry.endswith(".class"):
+                continue
+            internal_name = entry[: -len(".class")]
+            _, methods = parse_class_methods(classes_jar.read(entry), f"{label}!{entry}")
+            class_methods[internal_name] = methods
+    return class_methods
+
+
+def _parse_jvm_method_descriptor(descriptor: str) -> tuple[tuple[str, ...], str]:
+    if not descriptor.startswith("("):
+        raise ValueError(f"Invalid JVM method descriptor {descriptor!r}")
+    close = descriptor.find(")", 1)
+    if close == -1:
+        raise ValueError(f"Unclosed JVM method descriptor {descriptor!r}")
+
+    def consume_jvm_type(text: str, pos: int, *, allow_void: bool) -> int:
+        if pos >= len(text):
+            raise ValueError(f"Truncated JVM type in {descriptor!r}")
+        ch = text[pos]
+        if ch in _PRIMITIVE_TYPES or (allow_void and ch == "V"):
+            return pos + 1
+        if ch == "[":
+            return consume_jvm_type(text, pos + 1, allow_void=False)
+        if ch == "L":
+            semi = text.find(";", pos + 1)
+            if semi == -1 or semi == pos + 1:
+                raise ValueError(f"Malformed JVM object type in {descriptor!r}")
+            return semi + 1
+        raise ValueError(f"Unexpected JVM descriptor character {ch!r} in {descriptor!r}")
+
+    params_str = descriptor[1:close]
+    params: list[str] = []
+    pos = 0
+    while pos < len(params_str):
+        end = consume_jvm_type(params_str, pos, allow_void=False)
+        params.append(params_str[pos:end])
+        pos = end
+
+    ret_str = descriptor[close + 1 :]
+    if not ret_str or consume_jvm_type(ret_str, 0, allow_void=True) != len(ret_str):
+        raise ValueError(f"Invalid JVM return type in {descriptor!r}")
+    return tuple(params), ret_str
+
+
+def _match_single_hrf_type(pattern: str, actual: str) -> bool:
+    if pattern in ("*", "**"):
+        return True
+    if pattern.startswith("["):
+        return actual.startswith("[") and _match_single_hrf_type(pattern[1:], actual[1:])
+    if pattern.startswith("L") and pattern.endswith(";"):
+        if not (actual.startswith("L") and actual.endswith(";")):
+            return False
+        if "*" not in pattern:
+            return pattern == actual
+        return _wildcard_to_regex(pattern[1:-1]).fullmatch(actual[1:-1]) is not None
+    return pattern == actual
+
+
+def _match_hrf_params(
+    pattern_tokens: tuple[str, ...],
+    actual_tokens: tuple[str, ...],
+) -> bool:
+    actual_len = len(actual_tokens)
+    dp = [False] * (actual_len + 1)
+    dp[0] = True
+    for pat in pattern_tokens:
+        if pat == "**":
+            for j in range(1, actual_len + 1):
+                if dp[j - 1]:
+                    dp[j] = True
+        else:
+            next_dp = [False] * (actual_len + 1)
+            for j in range(actual_len):
+                if dp[j] and _match_single_hrf_type(pat, actual_tokens[j]):
+                    next_dp[j + 1] = True
+            dp = next_dp
+    return dp[actual_len]
+
+
+def hrf_method_rule_matches_any(
+    member: str,
+    candidate_methods: Iterable[tuple[str, str]],
+) -> bool:
+    """Return True iff HRF member pattern matches at least one compiled (name, descriptor) pair."""
+    name_pattern, param_patterns, return_pattern = _parse_hrf_member(member)
+    desc_pattern = member[member.find("(") :]
+    exact_desc = None if "*" in desc_pattern else desc_pattern
+    match_any_desc = param_patterns == ("**",) and return_pattern in ("*", "**")
+
+    match_any_name = name_pattern in ("*", "**")
+    name_regex = (
+        None
+        if match_any_name or "*" not in name_pattern
+        else _wildcard_to_regex(name_pattern, allow_slash_for_single_star=True)
+    )
+
+    for actual_name, actual_desc in candidate_methods:
+        if not match_any_name:
+            if name_regex is not None:
+                if name_regex.fullmatch(actual_name) is None:
+                    continue
+            elif actual_name != name_pattern:
+                continue
+        if match_any_desc:
+            return True
+        if exact_desc is not None:
+            if actual_desc == exact_desc:
+                return True
+            continue
+        actual_params, actual_ret = _parse_jvm_method_descriptor(actual_desc)
+        if _match_single_hrf_type(return_pattern, actual_ret) and _match_hrf_params(
+            param_patterns, actual_params
+        ):
+            return True
+    return False
+
+
+def verify_profile_rules_against_bytecode(
+    rules: Iterable[ProfileRule],
+    class_methods: Mapping[str, frozenset[tuple[str, str]]],
+    *,
+    allowed_prefixes: tuple[str, ...] = DEFAULT_ALLOWED_PROFILE_PREFIXES,
+    classes_label: str = "classes.jar",
+) -> tuple[int, int]:
+    """Validate HRF rules against allowed packages and compiled class/method tables."""
+    if not allowed_prefixes:
+        raise ValueError("allowed_prefixes must contain at least one descriptor prefix")
+    class_count = 0
+    method_count = 0
+    for rule in rules:
+        if not any(rule.class_descriptor.startswith(prefix) for prefix in allowed_prefixes):
+            raise ValueError(
+                f"{rule.source_file}:{rule.line_number}: HRF rule targets disallowed package "
+                f"{rule.class_descriptor!r} (allowed: {', '.join(allowed_prefixes)})"
+            )
+        if rule.is_wildcard:
+            pattern = _wildcard_to_regex(rule.internal_name)
+            matched_classes = [cls_name for cls_name in class_methods if pattern.fullmatch(cls_name)]
+            if not matched_classes:
+                raise ValueError(
+                    f"{rule.source_file}:{rule.line_number}: Wildcard rule "
+                    f"{rule.class_descriptor!r} matched zero classes in {classes_label}"
+                )
+        else:
+            if rule.internal_name not in class_methods:
+                raise ValueError(
+                    f"{rule.source_file}:{rule.line_number}: Stale HRF rule references missing "
+                    f"class {rule.class_descriptor!r} not present in {classes_label}"
+                )
+            matched_classes = [rule.internal_name]
+
+        if rule.is_method:
+            assert rule.member is not None
+            candidate_methods = (
+                method
+                for cls_name in matched_classes
+                for method in class_methods[cls_name]
+            )
+            if not hrf_method_rule_matches_any(rule.member, candidate_methods):
+                full_rule = f"{rule.flags}{rule.class_descriptor}->{rule.member}"
+                raise ValueError(
+                    f"{rule.source_file}:{rule.line_number}: Unmatched HRF method rule "
+                    f"{full_rule!r} matched zero compiled methods in {classes_label}"
+                )
+            method_count += 1
+        else:
+            class_count += 1
+    return class_count, method_count
 
 
 def parse_hrf_profile(text: str, source_file: str = "baseline-prof.txt") -> tuple[ProfileRule, ...]:
@@ -232,43 +522,20 @@ def check_baseline_profile(
 
         if "classes.jar" not in names:
             raise ValueError(f"{path.name} is missing classes.jar needed to verify profile rules")
-        with _open_verified_zip(aar.read("classes.jar"), f"{path.name}!classes.jar") as classes_jar:
-            class_internal_names = frozenset(
-                entry[: -len(".class")]
-                for entry in classes_jar.namelist()
-                if entry.endswith(".class")
-            )
+        classes_label = f"{path.name}!classes.jar"
+        class_methods = extract_jar_class_methods(aar.read("classes.jar"), classes_label)
 
         all_rules: list[ProfileRule] = []
         for profile_name in found_files:
             content = aar.read(profile_name).decode("utf-8")
             all_rules.extend(parse_hrf_profile(content, source_file=f"{path.name}!{profile_name}"))
 
-    class_count = 0
-    method_count = 0
-    for rule in all_rules:
-        if not any(rule.class_descriptor.startswith(prefix) for prefix in allowed_prefixes):
-            raise ValueError(
-                f"{rule.source_file}:{rule.line_number}: HRF rule targets disallowed package "
-                f"{rule.class_descriptor!r} (allowed: {', '.join(allowed_prefixes)})"
-            )
-        if rule.is_wildcard:
-            pattern = _wildcard_to_regex(rule.internal_name)
-            if not any(pattern.fullmatch(cls_name) for cls_name in class_internal_names):
-                raise ValueError(
-                    f"{rule.source_file}:{rule.line_number}: Wildcard rule "
-                    f"{rule.class_descriptor!r} matched zero classes in {path.name}!classes.jar"
-                )
-        else:
-            if rule.internal_name not in class_internal_names:
-                raise ValueError(
-                    f"{rule.source_file}:{rule.line_number}: Stale HRF rule references missing "
-                    f"class {rule.class_descriptor!r} not present in {path.name}!classes.jar"
-                )
-        if rule.is_method:
-            method_count += 1
-        else:
-            class_count += 1
+    class_count, method_count = verify_profile_rules_against_bytecode(
+        all_rules,
+        class_methods,
+        allowed_prefixes=allowed_prefixes,
+        classes_label=classes_label,
+    )
 
     return BaselineProfileResult(
         present=True,

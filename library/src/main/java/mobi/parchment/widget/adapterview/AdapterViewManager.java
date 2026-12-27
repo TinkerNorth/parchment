@@ -935,6 +935,16 @@ public class AdapterViewManager {
         return entry == null || !entry.mHasId ? null : entry.mId;
     }
 
+    boolean hasRecordedId(final View view) {
+        final Entry entry = mAttached.get(view);
+        return entry != null && entry.mHasId;
+    }
+
+    long recordedIdValue(final View view) {
+        final Entry entry = mAttached.get(view);
+        return entry == null ? 0L : entry.mId;
+    }
+
     int findStableId(final Long id, final int previous) {
         if (id == null) {
             return LayoutManager.INVALID_POSITION;
@@ -1147,6 +1157,9 @@ public class AdapterViewManager {
             return false;
         }
         pool.mViews.addLast(new Entry(view, viewType));
+        if (mAdapter instanceof SectionAdapter) {
+            ((SectionAdapter) mAdapter).registerWarmedDonor(view, viewType);
+        }
         return true;
     }
 

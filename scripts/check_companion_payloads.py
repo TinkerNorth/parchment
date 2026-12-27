@@ -6,6 +6,12 @@ import re
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile
 
+from check_aar_extras import (
+    _wildcard_to_regex,
+    extract_jar_class_methods,
+    parse_hrf_profile,
+    verify_profile_rules_against_bytecode,
+)
 from check_maven_archives import _open_verified_zip, _parse_classfile
 
 
@@ -21,11 +27,7 @@ FORBIDDEN_LINT_PREFIXES = (
     "org/jetbrains/uast/",
     "com/intellij/",
 )
-_HRF_LINE_RE = re.compile(r"^(?P<flags>[A-Za-z]*)(?P<class_desc>L[^;\s]+;)(?:->(?P<member>.+))?$")
-_CLASS_INTERNAL_RE = re.compile(r"^[A-Za-z0-9_$*-]+(?:/[A-Za-z0-9_$*-]+)*$")
-_METHOD_NAME_RE = re.compile(r"^(?:<init>|<clinit>|\*{1,2}|[A-Za-z0-9_$*-]+)$")
 _FQCN_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$")
-_PRIMITIVE_TYPES = frozenset(("Z", "B", "C", "S", "I", "J", "F", "D"))
 SETTINGS = {
     "compose": ("mobi.parchment.compose.library", "24", 1),
     "coroutines": ("mobi.parchment.coroutines", "21", 0),
@@ -85,46 +87,6 @@ def verify_classes(data, module):
     return frozenset(name.removesuffix(".class") for name in classes if name.endswith(".class"))
 
 
-def _consume_hrf_type(text, pos, *, allow_void):
-    if pos >= len(text):
-        raise ValueError("Truncated HRF type descriptor")
-    if text.startswith("**", pos):
-        return pos + 2
-    ch = text[pos]
-    if ch == "*" or ch in _PRIMITIVE_TYPES or (allow_void and ch == "V"):
-        return pos + 1
-    if ch == "[":
-        return _consume_hrf_type(text, pos + 1, allow_void=False)
-    if ch == "L":
-        semi = text.find(";", pos + 1)
-        if semi == -1:
-            raise ValueError(f"Unterminated HRF object descriptor in {text!r}")
-        internal = text[pos + 1 : semi]
-        if not internal or "." in internal or not _CLASS_INTERNAL_RE.fullmatch(internal):
-            raise ValueError(f"Malformed HRF object descriptor L{internal};")
-        return semi + 1
-    raise ValueError(f"Unexpected HRF type character {ch!r} in {text!r}")
-
-
-def _validate_hrf_member(member):
-    paren_open = member.find("(")
-    if paren_open <= 0:
-        raise ValueError(f"Malformed HRF method rule {member!r}")
-    method_name = member[:paren_open]
-    if not _METHOD_NAME_RE.fullmatch(method_name):
-        raise ValueError(f"Invalid HRF method name {method_name!r}")
-    paren_close = member.find(")", paren_open + 1)
-    if paren_close == -1:
-        raise ValueError(f"Unclosed parameter list in HRF method rule {member!r}")
-    params = member[paren_open + 1 : paren_close]
-    pos = 0
-    while pos < len(params):
-        pos = _consume_hrf_type(params, pos, allow_void=False)
-    ret = member[paren_close + 1 :]
-    if not ret or _consume_hrf_type(ret, 0, allow_void=True) != len(ret):
-        raise ValueError(f"Invalid HRF return type in {member!r}")
-
-
 def verify_proguard(data, module):
     if b"\x00" in data:
         raise ValueError(f"{module} proguard.txt contains NUL bytes")
@@ -146,43 +108,40 @@ def verify_proguard(data, module):
         raise ValueError(f"Staged {module} consumer ProGuard rules differ from checkout")
 
 
-def verify_profile(data, filename, module, known_classes):
+def verify_profile(data, filename, module, known_classes, *, class_methods=None, classes_jar_bytes=None):
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError as error:
         raise ValueError(f"{module} {filename} is not valid UTF-8") from error
-    rule_count = 0
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
-        line = raw_line.strip()
-        if not line or line.startswith("#"):
-            continue
-        match = _HRF_LINE_RE.fullmatch(line)
-        if match is None:
-            raise ValueError(f"{module} {filename}:{line_no}: Invalid HRF rule syntax {line!r}")
-        flags = match.group("flags")
-        class_desc = match.group("class_desc")
-        member = match.group("member")
-        internal = class_desc[1:-1]
-        if "." in internal or not _CLASS_INTERNAL_RE.fullmatch(internal):
-            raise ValueError(f"{module} {filename}:{line_no}: Invalid class descriptor {class_desc!r}")
-        if not class_desc.startswith("Lmobi/parchment/"):
+    rules = parse_hrf_profile(text, source_file=f"{module} {filename}")
+    classes_label = f"parchment-{module}.aar!/classes.jar"
+    if class_methods is None and classes_jar_bytes is not None:
+        class_methods = extract_jar_class_methods(classes_jar_bytes, classes_label)
+    if class_methods is not None:
+        verify_profile_rules_against_bytecode(
+            rules,
+            class_methods,
+            classes_label=classes_label,
+        )
+        return
+    for rule in rules:
+        if not rule.class_descriptor.startswith("Lmobi/parchment/"):
             raise ValueError(
-                f"{module} {filename}:{line_no}: Profile rule targets disallowed package {class_desc!r}"
+                f"{rule.source_file}:{rule.line_number}: Profile rule targets disallowed package "
+                f"{rule.class_descriptor!r}"
             )
-        if member is None:
-            if flags:
-                raise ValueError(f"{module} {filename}:{line_no}: Class rule must not carry flags {flags!r}")
-        else:
-            if not flags or any(ch not in "HSP" for ch in flags) or len(set(flags)) != len(flags):
-                raise ValueError(f"{module} {filename}:{line_no}: Invalid HRF method flags {flags!r}")
-            _validate_hrf_member(member)
-        if "*" not in internal and internal not in known_classes:
+        if rule.is_wildcard:
+            pattern = _wildcard_to_regex(rule.internal_name)
+            if not any(pattern.fullmatch(cls_name) for cls_name in known_classes):
+                raise ValueError(
+                    f"{rule.source_file}:{rule.line_number}: Wildcard rule "
+                    f"{rule.class_descriptor!r} matched zero classes in {classes_label}"
+                )
+        elif rule.internal_name not in known_classes:
             raise ValueError(
-                f"{module} {filename}:{line_no}: Stale profile rule references missing class {internal!r}"
+                f"{rule.source_file}:{rule.line_number}: Stale profile rule references missing "
+                f"class {rule.internal_name!r}"
             )
-        rule_count += 1
-    if rule_count == 0:
-        raise ValueError(f"{module} {filename} contains zero HRF rules")
 
 
 def verify_lint_jar(data, module):
@@ -259,11 +218,23 @@ def verify_payload(library, module):
         if sorted(archive.read(AAR_METADATA).decode().splitlines()) != sorted(expected):
             raise ValueError(f"Unexpected {module} AAR metadata")
         verify_resources(archive, module, layouts)
-        known_classes = verify_classes(archive.read("classes.jar"), module)
+        classes_bytes = archive.read("classes.jar")
+        known_classes = verify_classes(classes_bytes, module)
         if "proguard.txt" in required_entries or "proguard.txt" in optional_present:
             verify_proguard(archive.read("proguard.txt"), module)
+        class_methods = (
+            extract_jar_class_methods(classes_bytes, f"parchment-{module}.aar!/classes.jar")
+            if any(name in optional_present for name in ("baseline-prof.txt", "startup-prof.txt"))
+            else None
+        )
         for profile_name in ("baseline-prof.txt", "startup-prof.txt"):
             if profile_name in optional_present:
-                verify_profile(archive.read(profile_name), profile_name, module, known_classes)
+                verify_profile(
+                    archive.read(profile_name),
+                    profile_name,
+                    module,
+                    known_classes,
+                    class_methods=class_methods,
+                )
         if "lint.jar" in optional_present:
             verify_lint_jar(archive.read("lint.jar"), module)

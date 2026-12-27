@@ -38,6 +38,29 @@ final class CheckedIds {
         return directIds(ids);
     }
 
+    static CheckedIds capture(final long[] keys, final int[] next, final int head, final int size) {
+        if (size > MAX_EXPANDED_IDS) return EXTERNAL;
+        if (size > MAX_DIRECT_IDS) {
+            final long[] runs = new long[MAX_RUN_WORDS];
+            int runWords = 0;
+            for (int slot = head; slot >= 0; slot = next[slot]) {
+                final long id = keys[slot];
+                if (runWords > 0 && append(runs, runWords, id)) continue;
+                if (runWords == runs.length) return EXTERNAL;
+                runs[runWords + FIRST_OFFSET] = id;
+                runs[runWords + LENGTH_OFFSET] = SINGLE_ID_LENGTH;
+                runWords += WORDS_PER_RUN;
+            }
+            return new CheckedIds(null, Arrays.copyOf(runs, runWords));
+        }
+        final long[] direct = new long[size];
+        int index = 0;
+        for (int slot = head; slot >= 0; slot = next[slot]) {
+            direct[index++] = keys[slot];
+        }
+        return new CheckedIds(direct, null);
+    }
+
     private static CheckedIds directIds(final Set<Long> ids) {
         final long[] keys = new long[ids.size()];
         int index = 0;

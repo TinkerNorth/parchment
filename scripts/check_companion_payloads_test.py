@@ -2,11 +2,12 @@
 
 import io
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 from zipfile import ZipFile
 
-from check_companion_payloads import verify_payload
+from check_companion_payloads import verify_payload, verify_profile
 from check_maven_archives_test import _class_bytes
 
 
@@ -34,10 +35,49 @@ def archive(entries):
     return out.getvalue()
 
 
-def classes(module):
+def _class_bytes_with_methods(internal_name, access_flags, methods=(("<init>", "()V"),)):
+    pool = []
+
+    def add_utf8(text):
+        raw = text.encode("utf-8")
+        pool.append(struct.pack(">BH", 1, len(raw)) + raw)
+        return len(pool)
+
+    def add_class(name):
+        pool.append(struct.pack(">BH", 7, add_utf8(name)))
+        return len(pool)
+
+    this_idx = add_class(internal_name)
+    super_idx = add_class("java/lang/Object")
+    encoded_methods = bytearray()
+    for method_name, method_desc in methods:
+        encoded_methods.extend(
+            struct.pack(">HHHH", 0x0001, add_utf8(method_name), add_utf8(method_desc), 0)
+        )
+
+    out = bytearray(struct.pack(">IHHH", 0xCAFEBABE, 0, 61, len(pool) + 1))
+    for entry in pool:
+        out.extend(entry)
+    out.extend(struct.pack(">HHHH", access_flags, this_idx, super_idx, 0))
+    out.extend(struct.pack(">H", 0))  # fields
+    out.extend(struct.pack(">H", len(methods)))
+    out.extend(encoded_methods)
+    out.extend(struct.pack(">H", 0))  # class attrs
+    return bytes(out)
+
+
+def classes(module, method_overrides=None):
     inventory = ROOT / f"checks/consumers/{module}-classes.txt"
     names = inventory.read_text(encoding="utf-8").splitlines()
-    entries = {name: _class_bytes(name.removesuffix(".class"), 0x21) for name in names}
+    overrides = method_overrides or {}
+    entries = {
+        name: _class_bytes_with_methods(
+            name.removesuffix(".class"),
+            0x21,
+            overrides.get(name, (("<init>", "()V"),)),
+        )
+        for name in names
+    }
     entries[f"META-INF/parchment-{module}.kotlin_module"] = b"metadata"
     return entries
 
@@ -222,12 +262,82 @@ class CompanionPayloadTest(unittest.TestCase):
             b"Lmobi/parchment/coroutines/ScrollAwaitKt;->run()V\n",  # missing flags on method rule
             b"Landroidx/core/Widget;\n",  # leaked external package
             b"Lmobi/parchment/coroutines/DeletedClassKt;\n",  # stale class absent from classes.jar
+            b"HSPLmobi/parchment/coroutines/ScrollAwaitKt;->missingMethod()V\n",  # dead method rule
             b"\xff\xfe",  # invalid UTF-8
         )
         for filename in ("baseline-prof.txt", "startup-prof.txt"):
             for bad in bad_profiles:
                 with self.subTest(filename=filename, bad=bad), self.assertRaises(ValueError):
                     self.check("coroutines", payload("coroutines") | {filename: bad})
+
+    def test_profile_method_rules_are_bytecode_verified_in_payload(self):
+        target_class = "mobi/parchment/coroutines/ScrollAwaitKt.class"
+        jar_with_mangled = archive(
+            classes(
+                "coroutines",
+                method_overrides={
+                    target_class: (
+                        ("<init>", "()V"),
+                        (
+                            "measure-0kLqBqw",
+                            "(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)"
+                            "Landroidx/compose/ui/layout/MeasureResult;",
+                        ),
+                    ),
+                },
+            )
+        )
+        base = payload("coroutines") | {"classes.jar": jar_with_mangled}
+
+        # Exact mangled method and ** wildcard pass.
+        self.check(
+            "coroutines",
+            base
+            | {
+                "baseline-prof.txt": (
+                    "Lmobi/parchment/coroutines/ScrollAwaitKt;\n"
+                    "HSPLmobi/parchment/coroutines/ScrollAwaitKt;->measure-0kLqBqw(**)"
+                    "Landroidx/compose/ui/layout/MeasureResult;\n"
+                    "HSPLmobi/parchment/coroutines/**;->*(**)V\n"
+                ),
+            },
+        )
+
+        # Dead unmangled method, wrong return type, and unmatched wildcard method all FAIL.
+        bad_rules = (
+            (
+                "dead-unmangled",
+                "HSPLmobi/parchment/coroutines/ScrollAwaitKt;->measure(**)"
+                "Landroidx/compose/ui/layout/MeasureResult;\n",
+            ),
+            (
+                "wrong-return",
+                "HSPLmobi/parchment/coroutines/ScrollAwaitKt;->measure-0kLqBqw(**)V\n",
+            ),
+            (
+                "unmatched-wildcard",
+                "HSPLmobi/parchment/coroutines/**;->*(**)F\n",
+            ),
+        )
+        for label, bad_rule in bad_rules:
+            with self.subTest(case=label), self.assertRaisesRegex(ValueError, "Unmatched HRF method rule"):
+                self.check("coroutines", base | {"baseline-prof.txt": bad_rule})
+
+        # 4-argument verify_profile (without class_methods) remains backward compatible and validates wildcards.
+        known = frozenset({"mobi/parchment/coroutines/ScrollAwaitKt"})
+        verify_profile(
+            b"Lmobi/parchment/coroutines/ScrollAwaitKt;\nHSPLmobi/parchment/coroutines/**;->*(**)V\n",
+            "baseline-prof.txt",
+            "coroutines",
+            known,
+        )
+        with self.assertRaisesRegex(ValueError, "matched zero classes"):
+            verify_profile(
+                b"Lmobi/parchment/missing/**;\n",
+                "baseline-prof.txt",
+                "coroutines",
+                known,
+            )
 
     def test_invalid_lint_jar_fails(self):
         service = "META-INF/services/com.android.tools.lint.client.api.IssueRegistry"

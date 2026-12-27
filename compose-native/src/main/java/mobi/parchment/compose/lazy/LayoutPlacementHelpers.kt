@@ -13,6 +13,10 @@ internal fun Placeable.PlacementScope.placeAnimatedItems(
         for (index in placed.indices) {
             val item = placed[index]
             item.placeable.place(item.offset)
+            val extras = item.extraPlaceables ?: continue
+            for (i in extras.indices) {
+                extras[i].place(item.offset)
+            }
         }
         return
     }
@@ -29,6 +33,15 @@ internal fun Placeable.PlacementScope.placeAnimatedItems(
             item.placeable.placeWithLayer(animated.offset) { alpha = animated.alpha }
         } else {
             item.placeable.place(animated.offset)
+        }
+        val extras = item.extraPlaceables ?: continue
+        for (i in extras.indices) {
+            val extra = extras[i]
+            if (animated.alpha < 1f) {
+                extra.placeWithLayer(animated.offset) { alpha = animated.alpha }
+            } else {
+                extra.place(animated.offset)
+            }
         }
     }
 }

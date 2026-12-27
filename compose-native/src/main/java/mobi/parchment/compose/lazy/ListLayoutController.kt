@@ -36,9 +36,7 @@ internal class ListLayoutController(
     private var clipToPadding: Boolean = false
     private var isInspection: Boolean = false
     private var animationsDisabled: Boolean = false
-    private var extentSurface: ListExtentSurface? = null
-    private var extentProviderRef: ItemExtentProvider? = null
-    private var extentGeneration: Long = 0L
+    private val extentCache = ListExtentCache()
     private var previousCount: Int = 0
     private var previousMaxScroll: Long = 0L
     private var circularInitialized: Boolean = false
@@ -104,7 +102,7 @@ internal class ListLayoutController(
         index: Int,
         edgeFromPadding: Int,
     ): Long? {
-        val current = extentSurface
+        val current = extentCache.current
         val currentConfig = config
         return if (current == null || currentConfig == null) {
             null
@@ -125,7 +123,7 @@ internal class ListLayoutController(
     override fun indexForKey(key: Any): Int = currentProvider.getIndex(key)
 
     override fun scrollToIndex(position: Int): Boolean {
-        val attached = state.scrollEngine.host != null && extentSurface != null
+        val attached = state.scrollEngine.host != null && extentCache.current != null
         val inBounds = position in 0 until currentProvider.itemCount && measuredViewportExtent > 0
         val target = if (attached && inBounds) scrollOffsetForItem(position, 0) else null
         if (target == null) return false
@@ -212,7 +210,7 @@ internal class ListLayoutController(
             return layout(viewportSize.width, viewportSize.height) {}
         }
 
-        val surface = ensureExtentSurface(currentConfig, provider, viewportMain, padding)
+        val surface = ensureExtentSurface(currentConfig, provider, viewportMain, breadth, padding)
         val childConstraints =
             if (vertical) {
                 Constraints(minWidth = breadth, maxWidth = breadth, minHeight = 0, maxHeight = Constraints.Infinity)
@@ -227,35 +225,16 @@ internal class ListLayoutController(
         currentConfig: ListLayoutConfig,
         provider: ListItemProvider,
         viewportMain: Int,
+        breadth: Int,
         padding: ResolvedContentPadding,
     ): ListExtentSurface {
-        val vertical = currentConfig.orientation == Orientation.Vertical
-        val nextGen = currentConfig.extentProvider?.getItemExtentGeneration(null, vertical) ?: 0L
-        val existing = extentSurface
-        val sameShape = existing != null && existing.itemCount == provider.itemCount
-        val sameMeta = extentProviderRef === currentConfig.extentProvider && extentGeneration == nextGen
-        val reusable = sameShape && sameMeta && existing.spacingPx == currentConfig.spacingPx
         val grew = previousCount > 0 && provider.itemCount > previousCount
         val tailGap = previousMaxScroll - state.scrollEngine.offset
         val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
         val wasNearTail = canFollow && grew && tailGap <= currentConfig.followTailPx.toLong()
         pinToTailOnHeal = wasNearTail
-        val surface =
-            if (reusable) {
-                checkNotNull(existing)
-            } else {
-                val built =
-                    ListExtentSurface(
-                        itemCount = provider.itemCount,
-                        spacingPx = currentConfig.spacingPx,
-                        provider = currentConfig.extentProvider,
-                        vertical = vertical,
-                    )
-                extentSurface = built
-                extentProviderRef = currentConfig.extentProvider
-                extentGeneration = nextGen
-                built
-            }
+        val preserved = extentCache.resolve(currentConfig, provider, breadth, state.anchor)
+        val surface = checkNotNull(extentCache.current)
         val effectiveCircular = currentConfig.circular && provider.itemCount > 1
         val maxScroll =
             if (effectiveCircular) {
@@ -269,7 +248,7 @@ internal class ListLayoutController(
             val period = listCircularPeriod(surface, currentConfig.spacingPx)
             circularInitialized = restoreCircularListOffset(state, provider, surface, period, circularInitialized)
         } else {
-            restoreListOffset(state, provider, surface, reusable, wasNearTail)
+            restoreListOffset(state, provider, surface, preserved, wasNearTail)
         }
         previousCount = provider.itemCount
         previousMaxScroll = state.scrollEngine.maximum
@@ -316,5 +295,86 @@ internal class ListLayoutController(
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
             placeListRows(pass.rows, animator)
         }
+    }
+}
+
+private class ListExtentCache {
+    var current: ListExtentSurface? = null
+        private set
+    private var providerRef: ItemExtentProvider? = null
+    private var generation: Long = 0L
+    private var breadthPx: Int = -1
+    private var vertical: Boolean = true
+    private var firstId: Long = 0L
+    private var lastId: Long = 0L
+
+    fun resolve(
+        config: ListLayoutConfig,
+        provider: ListItemProvider,
+        breadth: Int,
+        anchor: ParchmentAnchor?,
+    ): Boolean {
+        val isVertical = config.orientation == Orientation.Vertical
+        val nextGen = config.extentProvider?.getItemExtentGeneration(null, isVertical) ?: 0L
+        val existing = current
+        val preserved =
+            if (existing != null && matchesMeta(existing, config, nextGen, breadth, isVertical)) {
+                if (existing.itemCount == provider.itemCount) {
+                    true
+                } else if (canAppend(existing, provider, anchor)) {
+                    existing.appendItems(provider.itemCount - existing.itemCount)
+                    lastId = provider.idAt(provider.itemCount - 1)
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        if (!preserved) {
+            current =
+                ListExtentSurface(
+                    itemCount = provider.itemCount,
+                    spacingPx = config.spacingPx,
+                    provider = config.extentProvider,
+                    vertical = isVertical,
+                )
+            providerRef = config.extentProvider
+            generation = nextGen
+            breadthPx = breadth
+            vertical = isVertical
+            firstId = provider.idAt(0)
+            lastId = provider.idAt(provider.itemCount - 1)
+        }
+        return preserved
+    }
+
+    private fun matchesMeta(
+        existing: ListExtentSurface,
+        config: ListLayoutConfig,
+        nextGen: Long,
+        breadth: Int,
+        isVertical: Boolean,
+    ): Boolean =
+        providerRef === config.extentProvider &&
+            generation == nextGen &&
+            existing.spacingPx == config.spacingPx &&
+            breadthPx == breadth &&
+            vertical == isVertical
+
+    private fun canAppend(
+        existing: ListExtentSurface,
+        provider: ListItemProvider,
+        anchor: ParchmentAnchor?,
+    ): Boolean {
+        val oldCount = existing.itemCount
+        if (oldCount <= 0 || provider.itemCount <= oldCount) return false
+        val anchorStable =
+            anchor == null ||
+                (anchor.position in 0 until oldCount && provider.idAt(anchor.position) == anchor.itemId)
+        return provider.idAt(0) == firstId &&
+            provider.idAt(oldCount - 1) == lastId &&
+            anchorStable &&
+            existing.canAppend(provider.itemCount - oldCount)
     }
 }

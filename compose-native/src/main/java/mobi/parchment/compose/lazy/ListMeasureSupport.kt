@@ -398,9 +398,21 @@ internal fun Placeable.PlacementScope.placeListRows(
     rows: List<ListMeasuredRow>,
     animator: ParchmentItemAnimator,
 ) {
+    if (!animator.hasActiveAnimations) {
+        for (index in rows.indices) {
+            val row = rows[index]
+            row.placeable.place(row.offset, zIndex = row.zIndex)
+            val extras = row.extraPlaceables ?: continue
+            for (i in extras.indices) {
+                extras[i].place(row.offset, zIndex = row.zIndex)
+            }
+        }
+        return
+    }
     val revision = animator.frameRevision
     check(revision >= 0)
-    for (row in rows) {
+    for (index in rows.indices) {
+        val row = rows[index]
         val animated = animator.placementFor(row.key, row.offset)
         val layer = animated.layer
         if (layer != null) {

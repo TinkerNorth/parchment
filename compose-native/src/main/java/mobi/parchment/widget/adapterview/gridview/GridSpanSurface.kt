@@ -30,6 +30,14 @@ internal class GridSpanSurface(
         )
 
     private val spans: GridSpanIndex? = lookup?.let { GridSpanIndex(it, laneCount) }
+    private val baseLaneWidth: Int
+    private val extraLanePixels: Int
+
+    init {
+        val usable = (breadthPx - horizontalSpacingPx * (laneCount - 1)).coerceAtLeast(0)
+        baseLaneWidth = usable / laneCount
+        extraLanePixels = usable % laneCount
+    }
 
     fun band(position: Int): Int = spans?.band(position) ?: (position / laneCount)
 
@@ -55,23 +63,17 @@ internal class GridSpanSurface(
         }
 
     fun laneLeft(laneIndex: Int): Int {
-        val usable = (breadthPx - horizontalSpacingPx * (laneCount - 1)).coerceAtLeast(0)
-        val base = usable / laneCount
-        val extra = usable % laneCount
-        return laneIndex * (base + horizontalSpacingPx) + minOf(laneIndex, extra)
+        val stride = baseLaneWidth + horizontalSpacingPx
+        return laneIndex * stride + minOf(laneIndex, extraLanePixels)
     }
 
     fun spanWidth(
         laneIndex: Int,
         spanCount: Int,
     ): Int {
-        val usable = (breadthPx - horizontalSpacingPx * (laneCount - 1)).coerceAtLeast(0)
-        val base = usable / laneCount
-        val extra = usable % laneCount
-        var total = 0
-        for (slot in laneIndex until laneIndex + spanCount) {
-            total += base + if (slot < extra) 1 else 0
-        }
+        val extraCount =
+            (minOf(laneIndex + spanCount, extraLanePixels) - minOf(laneIndex, extraLanePixels)).coerceAtLeast(0)
+        val total = spanCount * baseLaneWidth + extraCount
         return (total + horizontalSpacingPx * (spanCount - 1)).coerceAtLeast(1)
     }
 }

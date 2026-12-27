@@ -17,6 +17,8 @@ final class CollectionEdges {
     private final CollectionEdgeEffectFactory mFactory;
     private EdgeEffect mLeading;
     private EdgeEffect mTrailing;
+    private boolean mLeadingPulled;
+    private boolean mTrailingPulled;
 
     CollectionEdges(
             final AbstractAdapterView<?, ?> host,
@@ -54,6 +56,8 @@ final class CollectionEdges {
         final float distance = Math.abs((float) remainder) / length;
         final EdgeEffect edge = effect(leading);
         edge.onPull(distance, displacement(crossAxisCoordPx, hasCrossAxisCoord, leading));
+        if (leading) mLeadingPulled = true;
+        else mTrailingPulled = true;
         mHost.postInvalidateOnAnimation();
     }
 
@@ -61,7 +65,9 @@ final class CollectionEdges {
         if (Build.VERSION.SDK_INT < 31 || distance == 0) return distance;
         final boolean leading = distance > 0;
         final EdgeEffect edge = leading ? mLeading : mTrailing;
-        if (edge == null || edge.getDistance() == 0) return distance;
+        if (edge == null) return distance;
+        final float before = edge.getDistance();
+        if (before == 0f) return distance;
         final int length = axisLength();
         if (length <= 0) return distance;
         final float released =
@@ -69,8 +75,15 @@ final class CollectionEdges {
                         -Math.abs((float) distance) / length, displacement(touch, leading));
         final int consumed =
                 Math.min(Math.abs(distance), Math.max(0, Math.round(released * length)));
-        if (edge.getDistance() == 0) edge.onRelease();
-        mHost.postInvalidateOnAnimation();
+        final float after = edge.getDistance();
+        if (after == 0f) {
+            if (leading) mLeadingPulled = false;
+            else mTrailingPulled = false;
+            edge.onRelease();
+        }
+        if (consumed > 0 || Float.compare(before, after) != 0) {
+            mHost.postInvalidateOnAnimation();
+        }
         return distance - (leading ? consumed : -consumed);
     }
 
@@ -122,13 +135,32 @@ final class CollectionEdges {
         return edge;
     }
 
+    private static boolean isEdgeActive(final EdgeEffect edge) {
+        if (edge == null) return false;
+        if (!edge.isFinished()) return true;
+        return Build.VERSION.SDK_INT >= 31 && edge.getDistance() != 0f;
+    }
+
     void release() {
-        if (mLeading != null) mLeading.onRelease();
-        if (mTrailing != null) mTrailing.onRelease();
-        if (mLeading != null || mTrailing != null) mHost.postInvalidateOnAnimation();
+        boolean released = false;
+        if (mLeading != null && (mLeadingPulled || isEdgeActive(mLeading))) {
+            mLeadingPulled = false;
+            mLeading.onRelease();
+            released = true;
+        }
+        if (mTrailing != null && (mTrailingPulled || isEdgeActive(mTrailing))) {
+            mTrailingPulled = false;
+            mTrailing.onRelease();
+            released = true;
+        }
+        if (released) {
+            mHost.postInvalidateOnAnimation();
+        }
     }
 
     void finish() {
+        mLeadingPulled = false;
+        mTrailingPulled = false;
         if (mLeading != null) mLeading.finish();
         if (mTrailing != null) mTrailing.finish();
     }

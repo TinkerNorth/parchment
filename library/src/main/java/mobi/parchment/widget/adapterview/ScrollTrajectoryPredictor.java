@@ -382,9 +382,45 @@ final class ScrollTrajectoryPredictor {
         final double baseOffset = oracle.predictOffsetAtNanos(nowNanos);
         final long endTimeNanos = safeAddNanos(nowNanos, remainingDurationNanos);
         final double endOffset = oracle.predictOffsetAtNanos(endTimeNanos);
-        final double signedSpan = endOffset - baseOffset;
+        return estimateEntryTimeNanos(
+                leadDistancePx,
+                nowNanos,
+                totalRemainingPx,
+                remainingDurationNanos,
+                oracle,
+                baseOffset,
+                endOffset - baseOffset);
+    }
+
+    /**
+     * Hoisted-endpoint overload of {@link #estimateEntryTimeNanos(double, long, double, long,
+     * ScrollAnimator)} avoiding repeated {@code baseOffset} and {@code endOffset} oracle queries
+     * across candidate loops.
+     */
+    static long estimateEntryTimeNanos(
+            final double leadDistancePx,
+            final long nowNanos,
+            final double totalRemainingPx,
+            final long remainingDurationNanos,
+            final ScrollAnimator oracle,
+            final double baseOffset,
+            final double signedSpan) {
+        if (Double.isNaN(leadDistancePx) || Double.isInfinite(leadDistancePx)) {
+            return Long.MAX_VALUE;
+        }
+        if (leadDistancePx <= 0.0) {
+            return 0L;
+        }
+        if (oracle == null
+                || remainingDurationNanos <= 0L
+                || Double.isNaN(totalRemainingPx)
+                || Double.isInfinite(totalRemainingPx)
+                || Math.abs(totalRemainingPx) < leadDistancePx) {
+            return Long.MAX_VALUE;
+        }
+
         final double absSpan = Math.abs(signedSpan);
-        if (absSpan < leadDistancePx || absSpan <= 0.0) {
+        if (!Double.isFinite(signedSpan) || absSpan < leadDistancePx || absSpan <= 0.0) {
             return Long.MAX_VALUE;
         }
 
@@ -477,6 +513,32 @@ final class ScrollTrajectoryPredictor {
                 leadDistancePx + Math.max(0, viewportExtentPx) + Math.max(0, itemExtentPx);
         return estimateEntryTimeNanos(
                 exitDistancePx, nowNanos, totalRemainingPx, remainingDurationNanos, oracle);
+    }
+
+    /** Hoisted-endpoint overload of {@link #estimateExitTimeNanos}. */
+    static long estimateExitTimeNanos(
+            final double leadDistancePx,
+            final int itemExtentPx,
+            final int viewportExtentPx,
+            final long nowNanos,
+            final double totalRemainingPx,
+            final long remainingDurationNanos,
+            final ScrollAnimator oracle,
+            final double baseOffset,
+            final double signedSpan) {
+        if (Double.isNaN(leadDistancePx) || Double.isInfinite(leadDistancePx)) {
+            return Long.MAX_VALUE;
+        }
+        final double exitDistancePx =
+                leadDistancePx + Math.max(0, viewportExtentPx) + Math.max(0, itemExtentPx);
+        return estimateEntryTimeNanos(
+                exitDistancePx,
+                nowNanos,
+                totalRemainingPx,
+                remainingDurationNanos,
+                oracle,
+                baseOffset,
+                signedSpan);
     }
 
     /**
@@ -689,6 +751,14 @@ final class ScrollTrajectoryPredictor {
         final int visLast = snapshot.getVisibleLast();
         final int dir = snapshot.getScrollDirection();
         final boolean forward = dir >= 0;
+        final boolean hasOracleSpan = oracle != null && remainingDurationNanos > 0L;
+        final double baseOffset = hasOracleSpan ? oracle.predictOffsetAtNanos(nowNanos) : 0.0;
+        final double signedSpan =
+                hasOracleSpan
+                        ? oracle.predictOffsetAtNanos(
+                                        safeAddNanos(nowNanos, remainingDurationNanos))
+                                - baseOffset
+                        : 0.0;
 
         planSettlingRange(
                 snapshot.getLandingFirst(),
@@ -707,9 +777,12 @@ final class ScrollTrajectoryPredictor {
                 remainingDurationNanos,
                 currentSpeedPxPerSec,
                 oracle,
+                baseOffset,
+                signedSpan,
                 totalPrepNanos,
                 uiPrepNanos,
-                frameIntervalNanos);
+                frameIntervalNanos,
+                TIER_LANDING);
         planSettlingRange(
                 snapshot.getDisplayFirst(),
                 snapshot.getDisplayLast(),
@@ -727,29 +800,37 @@ final class ScrollTrajectoryPredictor {
                 remainingDurationNanos,
                 currentSpeedPxPerSec,
                 oracle,
+                baseOffset,
+                signedSpan,
                 totalPrepNanos,
                 uiPrepNanos,
-                frameIntervalNanos);
-        planSettlingRange(
-                snapshot.getPreloadFirst(),
-                snapshot.getPreloadLast(),
-                snapshot,
-                visFirst,
-                visLast,
-                forward,
-                circular,
-                itemCount,
-                leadingEdgeRemainingPx,
-                averageItemExtentPx,
-                viewportExtentPx,
-                nowNanos,
-                totalRemainingPx,
-                remainingDurationNanos,
-                currentSpeedPxPerSec,
-                oracle,
-                totalPrepNanos,
-                uiPrepNanos,
-                frameIntervalNanos);
+                frameIntervalNanos,
+                TIER_DISPLAY);
+        if (!isFullAtOrAboveTier(TIER_DISPLAY)) {
+            planSettlingRange(
+                    snapshot.getPreloadFirst(),
+                    snapshot.getPreloadLast(),
+                    snapshot,
+                    visFirst,
+                    visLast,
+                    forward,
+                    circular,
+                    itemCount,
+                    leadingEdgeRemainingPx,
+                    averageItemExtentPx,
+                    viewportExtentPx,
+                    nowNanos,
+                    totalRemainingPx,
+                    remainingDurationNanos,
+                    currentSpeedPxPerSec,
+                    oracle,
+                    baseOffset,
+                    signedSpan,
+                    totalPrepNanos,
+                    uiPrepNanos,
+                    frameIntervalNanos,
+                    TIER_PRELOAD);
+        }
         return mCandidateCount;
     }
 
@@ -770,9 +851,12 @@ final class ScrollTrajectoryPredictor {
             final long remainingDurationNanos,
             final double currentSpeedPxPerSec,
             final ScrollAnimator oracle,
+            final double baseOffset,
+            final double signedSpan,
             final long totalPrepNanos,
             final long uiPrepNanos,
-            final long frameIntervalNanos) {
+            final long frameIntervalNanos,
+            final int passTier) {
         if (rangeFirst < 0 || rangeLast < rangeFirst) {
             return;
         }
@@ -783,19 +867,39 @@ final class ScrollTrajectoryPredictor {
         final int preFirst = snapshot.getPreloadFirst();
         final int preLast = snapshot.getPreloadLast();
         final double absRemaining = Math.abs(totalRemainingPx);
+        final long urgentHorizonNanos = URGENT_HORIZON_FRAMES * Math.max(1L, frameIntervalNanos);
 
-        final int start = forward ? rangeFirst : rangeLast;
+        int effectiveFirst = rangeFirst;
+        int effectiveLast = rangeLast;
+        if (passTier == TIER_PRELOAD && dispFirst >= 0 && dispLast >= dispFirst) {
+            if (forward && effectiveFirst >= dispFirst && effectiveFirst <= dispLast) {
+                effectiveFirst = dispLast + 1;
+            } else if (!forward && effectiveLast >= dispFirst && effectiveLast <= dispLast) {
+                effectiveLast = dispFirst - 1;
+            }
+            if (effectiveLast < effectiveFirst) {
+                return;
+            }
+        }
+
+        final int start = forward ? effectiveFirst : effectiveLast;
         final int step = forward ? 1 : -1;
-        final int count = rangeLast - rangeFirst + 1;
+        final int count = effectiveLast - effectiveFirst + 1;
         for (int i = 0; i < count; i++) {
             final int pos = start + i * step;
+            final boolean inLanding = landFirst >= 0 && pos >= landFirst && pos <= landLast;
+            if (passTier != TIER_LANDING && inLanding) {
+                continue;
+            }
+            final boolean inDisplay = dispFirst >= 0 && pos >= dispFirst && pos <= dispLast;
+            if (passTier == TIER_PRELOAD && inDisplay) {
+                continue;
+            }
             final int stepsAhead =
                     computeStepsAhead(pos, visFirst, visLast, forward, circular, itemCount);
             if (stepsAhead < 0) {
                 continue;
             }
-            final boolean inLanding = landFirst >= 0 && pos >= landFirst && pos <= landLast;
-            final boolean inDisplay = dispFirst >= 0 && pos >= dispFirst && pos <= dispLast;
             final boolean inPreload = preFirst >= 0 && pos >= preFirst && pos <= preLast;
             double leadDistancePx =
                     Math.max(
@@ -811,16 +915,34 @@ final class ScrollTrajectoryPredictor {
                             nowNanos,
                             totalRemainingPx,
                             remainingDurationNanos,
-                            oracle);
+                            oracle,
+                            baseOffset,
+                            signedSpan);
+            if (!circular) {
+                if (passTier == TIER_DISPLAY
+                        && isFullAtOrAboveTier(TIER_LANDING)
+                        && enterNanos > urgentHorizonNanos) {
+                    break;
+                }
+                if (passTier == TIER_PRELOAD
+                        && isFullAtOrAboveTier(TIER_PRELOAD)
+                        && (forward || enterNanos > worstCandidateEnterNanos())) {
+                    break;
+                }
+            }
             final long exitNanos =
-                    estimateExitTimeNanos(
-                            leadDistancePx,
-                            averageItemExtentPx,
-                            viewportExtentPx,
-                            nowNanos,
-                            totalRemainingPx,
-                            remainingDurationNanos,
-                            oracle);
+                    inLanding
+                            ? Long.MAX_VALUE
+                            : estimateExitTimeNanos(
+                                    leadDistancePx,
+                                    averageItemExtentPx,
+                                    viewportExtentPx,
+                                    nowNanos,
+                                    totalRemainingPx,
+                                    remainingDurationNanos,
+                                    oracle,
+                                    baseOffset,
+                                    signedSpan);
             offerCandidate(
                     pos,
                     enterNanos,
@@ -918,6 +1040,14 @@ final class ScrollTrajectoryPredictor {
         return Integer.compare(posA, posB);
     }
 
+    boolean isFullAtOrAboveTier(final int maxTier) {
+        return mCandidateCount >= MAX_CANDIDATES && mCandidateTiers[MAX_CANDIDATES - 1] <= maxTier;
+    }
+
+    long worstCandidateEnterNanos() {
+        return mCandidateCount > 0 ? mCandidateEnterNanos[mCandidateCount - 1] : Long.MAX_VALUE;
+    }
+
     int candidateCount() {
         return mCandidateCount;
     }
@@ -938,7 +1068,7 @@ final class ScrollTrajectoryPredictor {
         return mCandidateWorkerOnly[index];
     }
 
-    private static long safeAddNanos(final long base, final long delta) {
+    static long safeAddNanos(final long base, final long delta) {
         if (delta >= 0L && base > Long.MAX_VALUE - delta) {
             return Long.MAX_VALUE;
         }

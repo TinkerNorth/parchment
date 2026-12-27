@@ -35,11 +35,11 @@ public open class ParchmentHostController(
 
     /** First visible adapter position, or `-1` when empty or detached. */
     public val firstVisiblePosition: Int
-        get() = bridge.viewport.firstVisiblePosition
+        get() = bridge.firstVisiblePosition
 
     /** Last visible adapter position, or `-1` when empty or detached. */
     public val lastVisiblePosition: Int
-        get() = bridge.viewport.lastVisiblePosition
+        get() = bridge.lastVisiblePosition
 
     /** Leading visible child edge offset in pixels relative to host padding. */
     public val firstVisibleEdgePx: Int
@@ -51,11 +51,11 @@ public open class ParchmentHostController(
 
     /** Current item count reported by the attached adapter. */
     public val itemCount: Int
-        get() = bridge.viewport.itemCount
+        get() = bridge.itemCount
 
     /** Current scroll motion state of the attached host. */
     public val scrollState: ScrollState
-        get() = bridge.viewport.scrollState
+        get() = bridge.scrollState
 
     /** Snapshot-backed list of currently checked stable item IDs. */
     public val checkedItemIds: List<Long>

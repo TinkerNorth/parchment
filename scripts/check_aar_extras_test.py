@@ -19,13 +19,54 @@ from check_aar_extras import (
     ISSUE_REGISTRY_SERVICE,
     check_baseline_profile,
     check_embedded_lint_jar,
+    parse_class_methods,
 )
 
 SCRIPT_PATH = Path(__file__).resolve().with_name("check_aar_extras.py")
 
 
-def _minimal_class_bytes() -> bytes:
-    return struct.pack(">IHHH", 0xCAFEBABE, 0, 61, 1) + b"\x00" * 16
+def _utf8_cp(text: str) -> bytes:
+    raw = text.encode("utf-8")
+    return struct.pack(">BH", 1, len(raw)) + raw
+
+
+def _class_bytes(
+    internal_name: str,
+    methods: tuple[tuple[str, str], ...] = (("<init>", "()V"),),
+) -> bytes:
+    """Build a valid JVMS v61 classfile declaring the given (name, descriptor) methods."""
+    pool: list[bytes] = []
+
+    def add_utf8(value: str) -> int:
+        pool.append(_utf8_cp(value))
+        return len(pool)
+
+    def add_class(name: str) -> int:
+        name_idx = add_utf8(name)
+        pool.append(struct.pack(">BH", 7, name_idx))
+        return len(pool)
+
+    this_idx = add_class(internal_name)
+    super_idx = add_class("java/lang/Object")
+    encoded_methods = bytearray()
+    for method_name, method_desc in methods:
+        name_idx = add_utf8(method_name)
+        desc_idx = add_utf8(method_desc)
+        encoded_methods.extend(struct.pack(">HHHH", 0x0001, name_idx, desc_idx, 0))
+
+    out = bytearray(struct.pack(">IHHH", 0xCAFEBABE, 0, 61, len(pool) + 1))
+    for entry in pool:
+        out.extend(entry)
+    out.extend(struct.pack(">HHHH", 0x0021, this_idx, super_idx, 0))  # flags, this, super, ifaces=0
+    out.extend(struct.pack(">H", 0))  # fields=0
+    out.extend(struct.pack(">H", len(methods)))
+    out.extend(encoded_methods)
+    out.extend(struct.pack(">H", 0))  # class attrs=0
+    return bytes(out)
+
+
+def _minimal_class_bytes(internal_name: str = "mobi/parchment/Stub") -> bytes:
+    return _class_bytes(internal_name)
 
 
 def _make_jar_bytes(entries: dict[str, bytes | str]) -> bytes:
@@ -46,24 +87,51 @@ class CheckAarExtrasTest(unittest.TestCase):
         self,
         name: str = "parchment-release.aar",
         *,
-        classes: tuple[str, ...] = (
-            "mobi/parchment/widget/adapterview/ListView.class",
-            "mobi/parchment/widget/adapterview/GridPatternView.class",
-            "mobi/parchment/widget/adapterview/ListView$SavedState.class",
-        ),
+        classes: tuple[str, ...] | dict[str, tuple[tuple[str, str], ...]] | None = None,
         baseline_prof: str | None = None,
         startup_prof: str | None = None,
         lint_entries: dict[str, bytes | str] | None = None,
         raw_lint_bytes: bytes | None = None,
         include_classes_jar: bool = True,
     ) -> Path:
+        if classes is None:
+            class_map: dict[str, tuple[tuple[str, str], ...]] = {
+                "mobi/parchment/widget/adapterview/ListView.class": (
+                    ("<init>", "(Landroid/content/Context;)V"),
+                    ("onMeasure", "(II)V"),
+                    ("onLayout", "(ZIIII)V"),
+                ),
+                "mobi/parchment/widget/adapterview/GridPatternView.class": (
+                    ("<init>", "(Landroid/content/Context;)V"),
+                    ("onLayout", "(ZIIII)V"),
+                ),
+                "mobi/parchment/widget/adapterview/ListView$SavedState.class": (
+                    ("<init>", "()V"),
+                ),
+            }
+        elif isinstance(classes, dict):
+            class_map = classes
+        else:
+            class_map = {
+                cls: (
+                    ("<init>", "(Landroid/content/Context;)V"),
+                    ("onMeasure", "(II)V"),
+                    ("onLayout", "(ZIIII)V"),
+                )
+                for cls in classes
+            }
         aar_path = self.root / name
         with ZipFile(aar_path, "w") as aar:
             aar.writestr("AndroidManifest.xml", "<manifest package='mobi.parchment'/>")
             if include_classes_jar:
                 aar.writestr(
                     "classes.jar",
-                    _make_jar_bytes({cls: _minimal_class_bytes() for cls in classes}),
+                    _make_jar_bytes(
+                        {
+                            cls: _class_bytes(cls.removesuffix(".class"), methods)
+                            for cls, methods in class_map.items()
+                        }
+                    ),
                 )
             if baseline_prof is not None:
                 aar.writestr("baseline-prof.txt", baseline_prof)
@@ -178,6 +246,209 @@ class CheckAarExtrasTest(unittest.TestCase):
         aar_wild = self._write_aar("stale-wildcard.aar", baseline_prof=stale_wildcard)
         with self.assertRaisesRegex(ValueError, "matched zero classes"):
             check_baseline_profile(aar_wild, require_present=True)
+
+    def test_profile_verifies_exact_and_mangled_methods_against_bytecode(self) -> None:
+        controller_classes = {
+            "mobi/parchment/compose/lazy/ListLayoutController.class": (
+                ("<init>", "()V"),
+                (
+                    "measure-0kLqBqw",
+                    "(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)"
+                    "Landroidx/compose/ui/layout/MeasureResult;",
+                ),
+                ("sync", "([I[Ljava/lang/String;)Z"),
+            ),
+            "mobi/parchment/compose/lazy/EmptyFacadeKt.class": (),
+        }
+
+        # Exact mangled descriptor and ** argument wildcard both pass.
+        exact_profile = (
+            "Lmobi/parchment/compose/lazy/ListLayoutController;\n"
+            "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-0kLqBqw"
+            "(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)"
+            "Landroidx/compose/ui/layout/MeasureResult;\n"
+            "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-0kLqBqw(**)"
+            "Landroidx/compose/ui/layout/MeasureResult;\n"
+            "HSPLmobi/parchment/compose/lazy/ListLayoutController;->sync([I[Ljava/lang/String;)Z\n"
+            "HSPLmobi/parchment/compose/lazy/ListLayoutController;->sync([*[*)*\n"
+            "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-*(**)"
+            "Landroidx/compose/ui/layout/MeasureResult;\n"
+            "Lmobi/parchment/compose/lazy/EmptyFacadeKt;\n"
+        )
+        ok_aar = self._write_aar(
+            "exact-methods.aar",
+            classes=controller_classes,
+            baseline_prof=exact_profile,
+        )
+        result = check_baseline_profile(ok_aar, require_present=True)
+        self.assertEqual(result.class_count, 2)
+        self.assertEqual(result.method_count, 5)
+
+        # Dead unmangled method rule (measure vs measure-0kLqBqw) MUST FAIL loudly!
+        dead_unmangled = (
+            "Lmobi/parchment/compose/lazy/ListLayoutController;\n"
+            "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure(**)"
+            "Landroidx/compose/ui/layout/MeasureResult;\n"
+        )
+        dead_aar = self._write_aar(
+            "dead-unmangled.aar",
+            classes=controller_classes,
+            baseline_prof=dead_unmangled,
+        )
+        with self.assertRaisesRegex(
+            ValueError,
+            r"baseline-prof\.txt:2:.*Unmatched HRF method rule.*measure\(\*\*\)Landroidx/compose/ui/layout/MeasureResult;",
+        ):
+            check_baseline_profile(dead_aar, require_present=True)
+
+        # Wrong return type, wrong arg type, wrong single-star arity, and 0-method class all fail.
+        bad_method_rules = (
+            (
+                "wrong-return",
+                "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-0kLqBqw(**)V\n",
+            ),
+            (
+                "wrong-param-type",
+                "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-0kLqBqw"
+                "(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;I)"
+                "Landroidx/compose/ui/layout/MeasureResult;\n",
+            ),
+            (
+                "wrong-single-star-arity",
+                "HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-0kLqBqw(*)"
+                "Landroidx/compose/ui/layout/MeasureResult;\n",
+            ),
+            (
+                "wrong-array-element",
+                "HSPLmobi/parchment/compose/lazy/ListLayoutController;->sync([J[Ljava/lang/String;)Z\n",
+            ),
+            (
+                "zero-method-class-wildcard",
+                "HSPLmobi/parchment/compose/lazy/EmptyFacadeKt;->**(**)**\n",
+            ),
+        )
+        for label, bad_rule in bad_method_rules:
+            with self.subTest(case=label):
+                bad_aar = self._write_aar(
+                    f"bad-{label}.aar",
+                    classes=controller_classes,
+                    baseline_prof=bad_rule,
+                )
+                with self.assertRaisesRegex(ValueError, "Unmatched HRF method rule"):
+                    check_baseline_profile(bad_aar, require_present=True)
+
+        # startup-prof.txt method rules are verified just like baseline-prof.txt.
+        bad_startup_aar = self._write_aar(
+            "bad-startup-method.aar",
+            classes=controller_classes,
+            baseline_prof="Lmobi/parchment/compose/lazy/ListLayoutController;\n",
+            startup_prof=(
+                "SLmobi/parchment/compose/lazy/ListLayoutController;->measure(**)"
+                "Landroidx/compose/ui/layout/MeasureResult;\n"
+            ),
+        )
+        with self.assertRaisesRegex(ValueError, r"startup-prof\.txt:1:.*Unmatched HRF method rule"):
+            check_baseline_profile(bad_startup_aar, require_present=True)
+
+    def test_profile_wildcard_class_method_rules_match_and_fail_when_unmatched(self) -> None:
+        pkg_classes = {
+            "mobi/parchment/pkg/Empty.class": (),
+            "mobi/parchment/pkg/sub/Worker.class": (
+                ("compute", "(I)I"),
+                ("reset", "()V"),
+            ),
+        }
+        # Wildcard across subpackages matches Worker.reset()V.
+        ok_aar = self._write_aar(
+            "wild-ok.aar",
+            classes=pkg_classes,
+            baseline_prof="HSPLmobi/parchment/pkg/**;->*(**)V\n",
+        )
+        result = check_baseline_profile(ok_aar, require_present=True)
+        self.assertEqual(result.method_count, 1)
+
+        # Wildcard with no matching return type across all matched classes MUST FAIL.
+        no_match_aar = self._write_aar(
+            "wild-nomatch.aar",
+            classes=pkg_classes,
+            baseline_prof="HSPLmobi/parchment/pkg/**;->*(**)F\n",
+        )
+        with self.assertRaisesRegex(ValueError, "Unmatched HRF method rule"):
+            check_baseline_profile(no_match_aar, require_present=True)
+
+        # Single-star class wildcard does NOT cross subpackage boundary (only matches Empty).
+        single_star_aar = self._write_aar(
+            "wild-single-star.aar",
+            classes=pkg_classes,
+            baseline_prof="HSPLmobi/parchment/pkg/*;->*(**)V\n",
+        )
+        with self.assertRaisesRegex(ValueError, "Unmatched HRF method rule"):
+            check_baseline_profile(single_star_aar, require_present=True)
+
+    def test_parse_class_methods_handles_all_jvms_cp_tags_and_rejects_corrupt_bytes(self) -> None:
+        slots: list[bytes | None] = []
+
+        def add_entry(raw: bytes, two_slot: bool = False) -> int:
+            slots.append(raw)
+            idx = len(slots)
+            if two_slot:
+                slots.append(None)
+            return idx
+
+        def add_utf8(text: str) -> int:
+            return add_entry(_utf8_cp(text))
+
+        def add_class(name: str) -> int:
+            return add_entry(struct.pack(">BH", 7, add_utf8(name)))
+
+        super_idx = add_class("java/lang/Object")
+        iface_idx = add_class("java/lang/Runnable")
+        utf8_run = add_utf8("run")
+        utf8_void = add_utf8("()V")
+        utf8_field = add_utf8("COUNT")
+        utf8_int = add_utf8("I")
+        utf8_cv = add_utf8("ConstantValue")
+        utf8_code = add_utf8("Code")
+        int_idx = add_entry(struct.pack(">Bi", 3, 7))
+        add_entry(struct.pack(">Bf", 4, 1.5))
+        add_entry(struct.pack(">Bq", 5, 999999999999), two_slot=True)
+        add_entry(struct.pack(">Bd", 6, 3.14159), two_slot=True)
+        add_entry(struct.pack(">BH", 8, utf8_run))
+        nat_idx = add_entry(struct.pack(">BHH", 12, utf8_run, utf8_void))
+        add_entry(struct.pack(">BHH", 9, super_idx, nat_idx))
+        mref_idx = add_entry(struct.pack(">BHH", 10, super_idx, nat_idx))
+        add_entry(struct.pack(">BHH", 11, iface_idx, nat_idx))
+        add_entry(struct.pack(">BBH", 15, 6, mref_idx))
+        add_entry(struct.pack(">BH", 16, utf8_void))
+        add_entry(struct.pack(">BHH", 17, 0, nat_idx))
+        add_entry(struct.pack(">BHH", 18, 0, nat_idx))
+        add_entry(struct.pack(">BH", 19, add_utf8("mobi.parchment")))
+        add_entry(struct.pack(">BH", 20, add_utf8("mobi/parchment")))
+        this_idx = add_class("mobi/parchment/Complex")
+        utf8_mangled = add_utf8("measure-0kLqBqw")
+        utf8_mangled_desc = add_utf8("(J)I")
+
+        out = bytearray(struct.pack(">IHHH", 0xCAFEBABE, 0, 65, len(slots) + 1))
+        for entry in slots:
+            if entry is not None:
+                out.extend(entry)
+        out.extend(struct.pack(">HHHHH", 0x0021, this_idx, super_idx, 1, iface_idx))
+        # 1 field with ConstantValue attr
+        out.extend(struct.pack(">HHHHHHIH", 1, 0x0019, utf8_field, utf8_int, 1, utf8_cv, 2, int_idx))
+        # 2 methods, first with a 4-byte Code attribute
+        out.extend(struct.pack(">H", 2))
+        out.extend(struct.pack(">HHHH", 0x0001, utf8_run, utf8_void, 1))
+        out.extend(struct.pack(">HI4s", utf8_code, 4, b"\x00\x00\x00\x00"))
+        out.extend(struct.pack(">HHHH", 0x0001, utf8_mangled, utf8_mangled_desc, 0))
+        out.extend(struct.pack(">H", 0))
+
+        owner, methods = parse_class_methods(bytes(out), "Complex.class")
+        self.assertEqual(owner, "mobi/parchment/Complex")
+        self.assertEqual(methods, frozenset({("run", "()V"), ("measure-0kLqBqw", "(J)I")}))
+
+        for bad in (b"", b"NOTCLASS1234", bytes(out)[:15]):
+            with self.subTest(size=len(bad)), self.assertRaises(ValueError):
+                parse_class_methods(bad, "bad.class")
 
     def test_valid_lint_jar_passes_and_missing_lint_honors_require_present(self) -> None:
         aar_no_lint = self._write_aar()

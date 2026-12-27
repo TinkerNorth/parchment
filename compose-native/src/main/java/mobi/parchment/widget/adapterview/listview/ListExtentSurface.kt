@@ -13,15 +13,19 @@ private const val DEFAULT_ESTIMATED_EXTENT_PX = 96
  * lists jump and heal measured extents in logarithmic time.
  */
 internal class ListExtentSurface(
-    val itemCount: Int,
+    itemCount: Int,
     val spacingPx: Int,
     private val provider: ItemExtentProvider?,
     private val vertical: Boolean,
     private val defaultExtentPx: Int = DEFAULT_ESTIMATED_EXTENT_PX,
 ) {
+    private var count: Int = itemCount
     private val prefixMode: Boolean
     private val deltas: ExtentSumTree.SparseDeltaTree?
     private val tree: ExtentSumTree?
+
+    val itemCount: Int
+        get() = count
 
     init {
         require(itemCount >= 0 && spacingPx >= 0 && defaultExtentPx > 0) {
@@ -35,21 +39,47 @@ internal class ListExtentSurface(
         } else {
             deltas = null
             val built = ExtentSumTree()
-            populateInitialRuns(built)
+            appendRuns(built, 0, itemCount)
             tree = built
         }
     }
 
-    private fun populateInitialRuns(target: ExtentSumTree) {
-        if (itemCount == 0) return
+    fun canAppend(delta: Int): Boolean {
+        if (delta < 0 || delta > Int.MAX_VALUE - count) return false
+        return delta == 0 || !prefixMode || canUsePrefixMode(count + delta, provider, vertical)
+    }
+
+    fun appendItems(delta: Int) {
+        require(delta >= 0) { "Append delta must be nonnegative." }
+        if (delta == 0) return
+        require(delta <= Int.MAX_VALUE - count) { "Appended item count overflows Int." }
+        val startIndex = count
+        val nextCount = startIndex + delta
+        if (prefixMode) {
+            require(canUsePrefixMode(nextCount, provider, vertical)) {
+                "Prefix provider cannot serve appended item count $nextCount."
+            }
+        } else {
+            appendRuns(requireNotNull(tree), startIndex, nextCount)
+        }
+        count = nextCount
+    }
+
+    private fun appendRuns(
+        target: ExtentSumTree,
+        startIndex: Int,
+        endExclusive: Int,
+    ) {
+        val span = endExclusive - startIndex
+        if (span <= 0) return
         if (provider == null) {
-            val appended = target.appendRun(itemCount, defaultExtentPx.toLong() + spacingPx.toLong())
-            check(appended) { "Failed to initialize uniform extent tree." }
+            val appended = target.appendRun(span, defaultExtentPx.toLong() + spacingPx.toLong())
+            check(appended) { "Failed to append uniform extent run." }
             return
         }
         var runStep = -1L
         var runLen = 0
-        for (index in 0 until itemCount) {
+        for (index in startIndex until endExclusive) {
             val raw = provider.getItemExtent(index, null, vertical)
             val extent = if (raw > 0) raw else defaultExtentPx
             val step = extent.toLong() + spacingPx.toLong()
@@ -71,12 +101,12 @@ internal class ListExtentSurface(
     }
 
     fun totalContentExtent(): Long {
-        if (itemCount == 0) return 0L
-        return (startOf(itemCount) - spacingPx.toLong()).coerceAtLeast(0L)
+        if (count == 0) return 0L
+        return (startOf(count) - spacingPx.toLong()).coerceAtLeast(0L)
     }
 
     fun startOf(position: Int): Long {
-        val clamped = position.coerceIn(0, itemCount)
+        val clamped = position.coerceIn(0, count)
         if (clamped == 0) return 0L
         return if (prefixMode) {
             val raw = requireNotNull(provider).getItemExtentPrefix(clamped, null, vertical)
@@ -88,18 +118,18 @@ internal class ListExtentSurface(
     }
 
     fun extentOf(position: Int): Int {
-        if (position !in 0 until itemCount) return defaultExtentPx
+        if (position !in 0 until count) return defaultExtentPx
         val step = startOf(position + 1) - startOf(position)
         return (step - spacingPx.toLong()).coerceIn(1L, Int.MAX_VALUE.toLong()).toInt()
     }
 
     fun firstIndexAt(offset: Long): Int {
-        if (itemCount == 0 || offset <= 0L) return 0
+        if (count == 0 || offset <= 0L) return 0
         val target = offset + 1L
         return if (prefixMode) {
             findInPrefix(target)
         } else {
-            requireNotNull(tree).find(target).coerceIn(0, itemCount - 1)
+            requireNotNull(tree).find(target).coerceIn(0, count - 1)
         }
     }
 
@@ -107,7 +137,7 @@ internal class ListExtentSurface(
         position: Int,
         measuredExtentPx: Int,
     ): Boolean {
-        val valid = position in 0 until itemCount && measuredExtentPx > 0
+        val valid = position in 0 until count && measuredExtentPx > 0
         val previousExtent = if (valid) extentOf(position) else measuredExtentPx
         return if (!valid || previousExtent == measuredExtentPx) {
             false
@@ -121,7 +151,7 @@ internal class ListExtentSurface(
 
     private fun findInPrefix(minimumNextStart: Long): Int {
         var low = 0
-        var high = itemCount - 1
+        var high = count - 1
         while (low < high) {
             val mid = (low + high) ushr 1
             if (startOf(mid + 1) < minimumNextStart) {

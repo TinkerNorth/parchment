@@ -355,7 +355,8 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
 
     @Test
     public fun parallaxBinarySearchMatchesLinearScanAcrossTenThousandScenes() {
-        val entries = List(10_000) { idx -> ParallaxSceneEntry(idx.toLong() + 1L, 80 + (idx % 7) * 35) }
+        val sceneHeights = intArrayOf(80, 115, 150, 185, 220, 255, 290)
+        val entries = List(10_000) { idx -> ParallaxSceneEntry(idx.toLong() + 1L, sceneHeights[idx % 7]) }
         val strip = ParallaxPlaneStrip(viewportPx = 600, gapPx = 12, scenes = entries)
         val viewportHeight = 600
         val probeOrigins =
@@ -496,7 +497,7 @@ private fun publishSyntheticVerticalList(
     viewportHeight: Int,
     totalItems: Int,
 ) {
-    val offset = scrollY.toLong().coerceIn(0L, ((totalItems - 3) * itemHeight).toLong())
+    val offset = scrollY.toLong().coerceIn(0L, (totalItems - 3).toLong() * itemHeight.toLong())
     val first = (offset / itemHeight).toInt().coerceIn(0, totalItems - 1)
     val last = ((offset + viewportHeight) / itemHeight).toInt().coerceIn(first, totalItems - 1)
     val items =
@@ -504,7 +505,7 @@ private fun publishSyntheticVerticalList(
             ParchmentItemInfo(
                 index = idx,
                 key = idx.toLong(),
-                offset = IntOffset(0, (idx * itemHeight - offset).toInt()),
+                offset = IntOffset(0, (idx.toLong() * itemHeight.toLong() - offset).toInt()),
                 size = IntSize(200, itemHeight),
             )
         }

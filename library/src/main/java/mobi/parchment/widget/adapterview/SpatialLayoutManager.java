@@ -249,15 +249,24 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
         }
         for (int child = 0; child < visible; child++) {
             final int position = index.visiblePosition(child);
-            final View view;
-            if (child < mCells.size() && getPosition(mCells.get(child)) == position) {
-                view = mCells.get(child);
-            } else {
-                view = attachItem(position, child, generation);
-            }
+            final boolean existing =
+                    child < mCells.size() && getPosition(mCells.get(child)) == position;
+            final View view =
+                    existing ? mCells.get(child) : attachItem(position, child, generation);
             final int top = (int) (index.top(position) - mScrollY + getStartSizePadding());
             final int left = getStartBreadthPadding() + physicalLeft(index, position);
-            view.layout(left, top, left + view.getMeasuredWidth(), top + view.getMeasuredHeight());
+            final int width = view.getMeasuredWidth();
+            final int height = view.getMeasuredHeight();
+            if (existing
+                    && !view.isLayoutRequested()
+                    && view.isLaidOut()
+                    && view.getWidth() == width
+                    && view.getHeight() == height) {
+                getScrollDirectionManager()
+                        .offsetView(view, left - view.getLeft(), top - view.getTop());
+            } else {
+                view.layout(left, top, left + width, top + height);
+            }
             view.setSelected(isViewSelected(position));
             checkBindingGeneration(generation);
         }

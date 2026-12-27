@@ -116,10 +116,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         try {
             do {
                 mNeedsWindowMaskResync = false;
+                final boolean hostHwEligible = isHostHardwareEligible();
                 for (int i = 0; i < mHost.getChildCount(); i++) {
                     final View child = mHost.getChildAt(i);
                     if (child instanceof CarouselWindow) {
-                        syncWindowMask((CarouselWindow) child);
+                        syncWindowMask((CarouselWindow) child, hostHwEligible);
                     }
                 }
             } while (mNeedsWindowMaskResync);
@@ -132,19 +133,19 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return !mHost.hasSoftwareLayerInHierarchy() && mHost.isHardwareAccelerated();
     }
 
-    private void prepareWindowMask(final CarouselWindow window) {
+    private void prepareWindowMask(final CarouselWindow window, final boolean hostHwEligible) {
         window.updateMaskConfig(
                 mCornerRadiusPx,
                 mHardwareShaderMaskingEnabled && !mAgslUnavailable,
-                isHostHardwareEligible(),
+                hostHwEligible,
                 mAgslUnavailableCallback);
     }
 
-    private void syncWindowMask(final CarouselWindow window) {
+    private void syncWindowMask(final CarouselWindow window, final boolean hostHwEligible) {
         window.configureMask(
                 mCornerRadiusPx,
                 mHardwareShaderMaskingEnabled && !mAgslUnavailable,
-                isHostHardwareEligible(),
+                hostHwEligible,
                 mAgslUnavailableCallback);
     }
 
@@ -452,6 +453,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                 }
             }
         }
+        final boolean hostHwEligible = isHostHardwareEligible();
         int child = 0;
         for (int p = first; p < end && mHeight > 0; p++) {
             final int start = g.start(p, mScroll), last = g.end(p, mScroll);
@@ -473,7 +475,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             final int left = mHost.getPaddingLeft() + (rtl() ? mWidth - last : start);
             final int top = mHost.getPaddingTop();
             if (row instanceof CarouselWindow) {
-                prepareWindowMask((CarouselWindow) row);
+                prepareWindowMask((CarouselWindow) row, hostHwEligible);
             }
             row.layout(left, top, left + last - start, top + mHeight);
             if (row instanceof CarouselWindow) {

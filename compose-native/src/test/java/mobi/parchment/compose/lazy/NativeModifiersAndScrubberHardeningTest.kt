@@ -328,12 +328,12 @@ public class NativeModifiersAndScrubberHardeningTest {
         )
 
         // Direct category helper still observes state.isScrollInProgress when invoked explicitly.
-        var directHelperReads = 0
+        val directHelperReads = ArrayList<Any>()
         val category =
-            Snapshot.observe(readObserver = { directHelperReads++ }) {
+            Snapshot.observe(readObserver = { directHelperReads += it }) {
                 resolveParchmentFrameRateCategory(state, enabled = true)
             }
         assertNotNull(category)
-        assertTrue("resolveParchmentFrameRateCategory should read scroll state", directHelperReads > 0)
+        assertTrue("resolveParchmentFrameRateCategory should read scroll state", directHelperReads.isNotEmpty())
     }
 }

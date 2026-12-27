@@ -1,5 +1,6 @@
 mobi/parchment/compose/lazy/ActiveItemSlot.class
 mobi/parchment/compose/lazy/AnimationFrameContext.class
+mobi/parchment/compose/lazy/ArcPathPolicy.class
 mobi/parchment/compose/lazy/BackReturnElement.class
 mobi/parchment/compose/lazy/BackReturnGeometry.class
 mobi/parchment/compose/lazy/BackReturnNode.class
@@ -14,13 +15,17 @@ mobi/parchment/compose/lazy/CarouselLayoutConfig.class
 mobi/parchment/compose/lazy/CarouselLayoutController.class
 mobi/parchment/compose/lazy/CarouselMeasurePass.class
 mobi/parchment/compose/lazy/CarouselSurfaceCache.class
+mobi/parchment/compose/lazy/CoverFlowPolicy.class
 mobi/parchment/compose/lazy/DepthLayerOffsetElement.class
 mobi/parchment/compose/lazy/DepthLayerOffsetNode.class
+mobi/parchment/compose/lazy/DirectLayerTransformPolicy.class
 mobi/parchment/compose/lazy/DisappearingItemSlot.class
 mobi/parchment/compose/lazy/GridLayoutConfig.class
 mobi/parchment/compose/lazy/GridLayoutController.class
+mobi/parchment/compose/lazy/GridLayoutControllerKt.class
 mobi/parchment/compose/lazy/GridMeasurePass.class
 mobi/parchment/compose/lazy/GridMeasureSupportKt.class
+mobi/parchment/compose/lazy/GridSurfaceMeta.class
 mobi/parchment/compose/lazy/ImageParallaxElement.class
 mobi/parchment/compose/lazy/ImageParallaxNode.class
 mobi/parchment/compose/lazy/IntervalSnapshot$Companion.class
@@ -41,6 +46,7 @@ mobi/parchment/compose/lazy/LazyParchmentPagerKt.class
 mobi/parchment/compose/lazy/LazyParchmentPatternKt$ParchmentPatternLayout_lYrZsNM$lambda$5$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentPatternKt.class
 mobi/parchment/compose/lazy/ListCollectorScope.class
+mobi/parchment/compose/lazy/ListExtentCache.class
 mobi/parchment/compose/lazy/ListItemProvider$Companion.class
 mobi/parchment/compose/lazy/ListItemProvider.class
 mobi/parchment/compose/lazy/ListLayoutConfig.class
@@ -169,6 +175,7 @@ mobi/parchment/compose/lazy/ParchmentPatternScopeKt.class
 mobi/parchment/compose/lazy/ParchmentPrefetchConfig$Companion.class
 mobi/parchment/compose/lazy/ParchmentPrefetchConfig.class
 mobi/parchment/compose/lazy/ParchmentPrefetcher.class
+mobi/parchment/compose/lazy/ParchmentPrefetcherKt.class
 mobi/parchment/compose/lazy/ParchmentProjectedBounds$Companion.class
 mobi/parchment/compose/lazy/ParchmentProjectedBounds.class
 mobi/parchment/compose/lazy/ParchmentProjectedBoundsKt.class
@@ -260,7 +267,6 @@ mobi/parchment/compose/lazy/ResolvedContentPadding.class
 mobi/parchment/compose/lazy/ResolvedStickyHeader.class
 mobi/parchment/compose/lazy/SafeMeasuredContent$Companion.class
 mobi/parchment/compose/lazy/SafeMeasuredContent.class
-mobi/parchment/compose/lazy/ScaleAndOpacity.class
 mobi/parchment/compose/lazy/ScrollSurfaceOptions.class
 mobi/parchment/compose/lazy/ScrollTargetResolver$DefaultImpls.class
 mobi/parchment/compose/lazy/ScrollTargetResolver.class
@@ -283,10 +289,10 @@ mobi/parchment/compose/lazy/SpatialGridMode.class
 mobi/parchment/compose/lazy/SpatialJumpSpec.class
 mobi/parchment/compose/lazy/SpatialMeasureFrame.class
 mobi/parchment/compose/lazy/SpatialMeasureSupportKt.class
-mobi/parchment/compose/lazy/SpatialPoseTransform.class
 mobi/parchment/compose/lazy/SpatialScrollEngine.class
 mobi/parchment/compose/lazy/SpatialScrollEngineKt.class
 mobi/parchment/compose/lazy/SpatialSurfaceCache.class
+mobi/parchment/compose/lazy/StackedCardsPolicy.class
 mobi/parchment/compose/lazy/StageLayoutParams.class
 mobi/parchment/compose/lazy/StagePlacedChild.class
 mobi/parchment/compose/lazy/StageRenderers.class

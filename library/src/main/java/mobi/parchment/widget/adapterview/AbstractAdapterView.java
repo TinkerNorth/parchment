@@ -3,7 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -37,7 +36,6 @@ import android.widget.ListAdapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import java.util.Objects;
 import mobi.parchment.R;
@@ -169,6 +167,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private float mLastTouchCrossAxisPx;
     private boolean mHasLastTouchCrossAxis;
     private FrameRateController mFrameRateController;
+    private int mCachedRefreshDisplayId = -1;
+    private long mCachedDisplayFrameIntervalNanos;
     private ThermalGovernor mThermalGovernor;
     private ThermalGovernor.Tier mLastAppliedThermalTier = ThermalGovernor.Tier.NOMINAL;
     private int mConfiguredPrefetchCount;
@@ -1517,6 +1517,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
 
         @Override
+        public boolean supportsPrimitiveStableIds() {
+            return true;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return mHost.mAdapterViewInitializer.getAdapterViewManager().hasStableIds();
+        }
+
+        @Override
+        public boolean hasStableId(final View child) {
+            return mHost.mAdapterViewInitializer.getAdapterViewManager().hasRecordedId(child);
+        }
+
+        @Override
+        public long stableIdValue(final View child) {
+            return mHost.mAdapterViewInitializer.getAdapterViewManager().recordedIdValue(child);
+        }
+
+        @Override
         public View content(final View child) {
             return mHost.adapterContent(child);
         }
@@ -2224,6 +2244,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected void onConfigurationChanged(final Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        mCachedRefreshDisplayId = -1;
+        mCachedDisplayFrameIntervalNanos = 0L;
         mFrameRateController.onDisplayChanged();
     }
 
@@ -2326,6 +2348,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mLastMotionEndNanos = 0L;
         mWasMovingForWorkloadHint = false;
         clearPendingProgrammaticJumpVote();
+        mCachedRefreshDisplayId = -1;
+        mCachedDisplayFrameIntervalNanos = 0L;
         mFrameRateController.onDetached();
         if (mItemMotionPreference != null) {
             mItemMotionPreference.stop();
@@ -2858,18 +2882,26 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int viewportStart = vertical ? getPaddingTop() : getPaddingLeft();
         final int viewportEnd =
                 vertical ? getHeight() - getPaddingBottom() : getWidth() - getPaddingRight();
-        final ChildTouchGestureListener touchListener =
-                mAdapterViewInitializer.getChildTouchListener();
+        final InternalItemMotionPolicy internalPolicy =
+                policy instanceof InternalItemMotionPolicy
+                        ? (InternalItemMotionPolicy) policy
+                        : null;
         final float velocity;
-        if (touchListener == null) {
+        if (internalPolicy != null) {
             velocity = 0f;
-        } else if (touchListener.getState() == AdapterAnimator.State.scrolling) {
-            velocity =
-                    mTrajectoryPredictor != null
-                            ? (float) mTrajectoryPredictor.dragVelocityPxPerSec()
-                            : 0f;
         } else {
-            velocity = touchListener.currentSignedVelocityPxPerSec();
+            final ChildTouchGestureListener touchListener =
+                    mAdapterViewInitializer.getChildTouchListener();
+            if (touchListener == null) {
+                velocity = 0f;
+            } else if (touchListener.getState() == AdapterAnimator.State.scrolling) {
+                velocity =
+                        mTrajectoryPredictor != null
+                                ? (float) mTrajectoryPredictor.dragVelocityPxPerSec()
+                                : 0f;
+            } else {
+                velocity = touchListener.currentSignedVelocityPxPerSec();
+            }
         }
         final boolean reducedMotion = isItemMotionReduced();
         final View pinnedHeading = layoutManager.getPinnedHeading();
@@ -2884,6 +2916,38 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mLastSkippedPinnedHeading = pinnedHeading;
         final ItemTransitions itemTransitions = mItemTransitions;
+        if (internalPolicy != null) {
+            final float viewportExtent = Math.max(0f, (float) (viewportEnd - viewportStart));
+            final float halfViewport = viewportExtent * 0.5f;
+            final float viewportCenter = viewportStart + halfViewport;
+            for (int index = 0; index < count; index++) {
+                final View child = getChildAt(index);
+                if (child == null
+                        || child == pinnedHeading
+                        || (itemTransitions != null && itemTransitions.isAnimating(child))) {
+                    continue;
+                }
+                final float childStart = vertical ? child.getTop() : child.getLeft();
+                final float childEnd = vertical ? child.getBottom() : child.getRight();
+                final float childExtent = Math.max(0f, childEnd - childStart);
+                final float centerDistance = (childStart + (childExtent * 0.5f)) - viewportCenter;
+                final float normalized =
+                        halfViewport > 0f
+                                ? ItemMotionPose.clampProgress(centerDistance / halfViewport)
+                                : 0f;
+                internalPolicy.applyRaw(
+                        child,
+                        getPositionForView(child),
+                        normalized,
+                        centerDistance,
+                        viewportExtent,
+                        childExtent,
+                        vertical,
+                        reducedMotion);
+                mHasAppliedItemMotion = true;
+            }
+            return;
+        }
         for (int index = 0; index < count; index++) {
             final View child = getChildAt(index);
             if (child == null
@@ -2907,15 +2971,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private boolean isItemMotionReduced() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !Api26Animators.areAnimatorsEnabled()) {
+        final ParallaxMotionPreference preference = mItemMotionPreference;
+        if ((preference != null && !preference.isEnabled())
+                || ItemMotionPose.isAnimatorGloballyDisabled()) {
             return true;
         }
-        final ParallaxMotionPreference preference = mItemMotionPreference;
         if (preference != null) {
-            return !preference.isEnabled();
+            return false;
         }
-        return ItemMotionPose.isSystemReducedMotion(getContext());
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                && ItemMotionPose.isSystemReducedMotion(getContext());
     }
 
     /**
@@ -4190,8 +4255,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int averageItemExtentPx,
             final int adapterDir) {
         mTrajectoryPredictor.beginPlan();
-        final WorkingRangeSnapshot snapshot = mWorkingRangeTracker.getCurrentSnapshot();
-        if (snapshot.isEmpty() || averageItemExtentPx <= 0) {
+        if (mWorkingRangeTracker.isEmpty() || averageItemExtentPx <= 0) {
             return 0;
         }
         final AdapterViewManager recycler = mAdapterViewInitializer.getAdapterViewManager();
@@ -4203,16 +4267,41 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final boolean circular = layoutManager.isCircular();
         final int itemCount = getCount();
         final int visFirst =
-                mVisibleRangeScratch[0] >= 0 ? mVisibleRangeScratch[0] : snapshot.getVisibleFirst();
+                mVisibleRangeScratch[0] >= 0
+                        ? mVisibleRangeScratch[0]
+                        : mWorkingRangeTracker.visibleFirst();
         final int visLast =
-                mVisibleRangeScratch[1] >= 0 ? mVisibleRangeScratch[1] : snapshot.getVisibleLast();
+                mVisibleRangeScratch[1] >= 0
+                        ? mVisibleRangeScratch[1]
+                        : mWorkingRangeTracker.visibleLast();
+        final int landFirst = mWorkingRangeTracker.landingFirst();
+        final int landLast = mWorkingRangeTracker.landingLast();
+        final int dispFirst = mWorkingRangeTracker.displayFirst();
+        final int dispLast = mWorkingRangeTracker.displayLast();
+        final int preFirst = mWorkingRangeTracker.preloadFirst();
+        final int preLast = mWorkingRangeTracker.preloadLast();
+        final boolean hasOracleSpan = oracle != null && remainingDurationNanos > 0L;
+        final double baseOffset =
+                hasOracleSpan ? oracle.predictOffsetAtNanos(physicsTimeNanos) : 0.0;
+        final double signedSpan =
+                hasOracleSpan
+                        ? oracle.predictOffsetAtNanos(
+                                        ScrollTrajectoryPredictor.safeAddNanos(
+                                                physicsTimeNanos, remainingDurationNanos))
+                                - baseOffset
+                        : 0.0;
 
         offerSettlingRange(
                 layoutManager,
                 recycler,
-                snapshot,
-                snapshot.getLandingFirst(),
-                snapshot.getLandingLast(),
+                landFirst,
+                landLast,
+                landFirst,
+                landLast,
+                dispFirst,
+                dispLast,
+                preFirst,
+                preLast,
                 visFirst,
                 visLast,
                 forward,
@@ -4226,13 +4315,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 remainingDurationNanos,
                 currentSpeed,
                 oracle,
-                frameIntervalNanos);
+                baseOffset,
+                signedSpan,
+                frameIntervalNanos,
+                ScrollTrajectoryPredictor.TIER_LANDING);
         offerSettlingRange(
                 layoutManager,
                 recycler,
-                snapshot,
-                snapshot.getDisplayFirst(),
-                snapshot.getDisplayLast(),
+                dispFirst,
+                dispLast,
+                landFirst,
+                landLast,
+                dispFirst,
+                dispLast,
+                preFirst,
+                preLast,
                 visFirst,
                 visLast,
                 forward,
@@ -4246,36 +4343,54 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 remainingDurationNanos,
                 currentSpeed,
                 oracle,
-                frameIntervalNanos);
-        offerSettlingRange(
-                layoutManager,
-                recycler,
-                snapshot,
-                snapshot.getPreloadFirst(),
-                snapshot.getPreloadLast(),
-                visFirst,
-                visLast,
-                forward,
-                circular,
-                itemCount,
-                leadingRemainingPx,
-                averageItemExtentPx,
-                viewportPx,
-                physicsTimeNanos,
-                remainingPhysicalPx,
-                remainingDurationNanos,
-                currentSpeed,
-                oracle,
-                frameIntervalNanos);
+                baseOffset,
+                signedSpan,
+                frameIntervalNanos,
+                ScrollTrajectoryPredictor.TIER_DISPLAY);
+        if (!mTrajectoryPredictor.isFullAtOrAboveTier(ScrollTrajectoryPredictor.TIER_DISPLAY)) {
+            offerSettlingRange(
+                    layoutManager,
+                    recycler,
+                    preFirst,
+                    preLast,
+                    landFirst,
+                    landLast,
+                    dispFirst,
+                    dispLast,
+                    preFirst,
+                    preLast,
+                    visFirst,
+                    visLast,
+                    forward,
+                    circular,
+                    itemCount,
+                    leadingRemainingPx,
+                    averageItemExtentPx,
+                    viewportPx,
+                    physicsTimeNanos,
+                    remainingPhysicalPx,
+                    remainingDurationNanos,
+                    currentSpeed,
+                    oracle,
+                    baseOffset,
+                    signedSpan,
+                    frameIntervalNanos,
+                    ScrollTrajectoryPredictor.TIER_PRELOAD);
+        }
         return mTrajectoryPredictor.candidateCount();
     }
 
     private void offerSettlingRange(
             final LayoutManager<Cell> layoutManager,
             final AdapterViewManager recycler,
-            final WorkingRangeSnapshot snapshot,
             final int rangeFirst,
             final int rangeLast,
+            final int landFirst,
+            final int landLast,
+            final int dispFirst,
+            final int dispLast,
+            final int preFirst,
+            final int preLast,
             final int visFirst,
             final int visLast,
             final boolean forward,
@@ -4289,23 +4404,44 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final long remainingDurationNanos,
             final double currentSpeed,
             final ScrollAnimator oracle,
-            final long frameIntervalNanos) {
+            final double baseOffset,
+            final double signedSpan,
+            final long frameIntervalNanos,
+            final int passTier) {
         if (rangeFirst < 0 || rangeLast < rangeFirst) {
             return;
         }
-        final int landFirst = snapshot.getLandingFirst();
-        final int landLast = snapshot.getLandingLast();
-        final int dispFirst = snapshot.getDisplayFirst();
-        final int dispLast = snapshot.getDisplayLast();
-        final int preFirst = snapshot.getPreloadFirst();
-        final int preLast = snapshot.getPreloadLast();
+        int effectiveFirst = rangeFirst;
+        int effectiveLast = rangeLast;
+        if (passTier == ScrollTrajectoryPredictor.TIER_PRELOAD
+                && dispFirst >= 0
+                && dispLast >= dispFirst) {
+            if (forward && effectiveFirst >= dispFirst && effectiveFirst <= dispLast) {
+                effectiveFirst = dispLast + 1;
+            } else if (!forward && effectiveLast >= dispFirst && effectiveLast <= dispLast) {
+                effectiveLast = dispFirst - 1;
+            }
+            if (effectiveLast < effectiveFirst) {
+                return;
+            }
+        }
         final double absRemaining = Math.abs(remainingPhysicalPx);
+        final long urgentHorizonNanos =
+                ScrollTrajectoryPredictor.URGENT_HORIZON_FRAMES * Math.max(1L, frameIntervalNanos);
 
-        final int start = forward ? rangeFirst : rangeLast;
+        final int start = forward ? effectiveFirst : effectiveLast;
         final int step = forward ? 1 : -1;
-        final int count = rangeLast - rangeFirst + 1;
+        final int count = effectiveLast - effectiveFirst + 1;
         for (int index = 0; index < count; index++) {
             final int pos = start + index * step;
+            final boolean inLanding = landFirst >= 0 && pos >= landFirst && pos <= landLast;
+            if (passTier != ScrollTrajectoryPredictor.TIER_LANDING && inLanding) {
+                continue;
+            }
+            final boolean inDisplay = dispFirst >= 0 && pos >= dispFirst && pos <= dispLast;
+            if (passTier == ScrollTrajectoryPredictor.TIER_PRELOAD && inDisplay) {
+                continue;
+            }
             if (layoutManager.isPositionMaterialized(pos)) {
                 continue;
             }
@@ -4315,8 +4451,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (stepsAhead < 0) {
                 continue;
             }
-            final boolean inLanding = landFirst >= 0 && pos >= landFirst && pos <= landLast;
-            final boolean inDisplay = dispFirst >= 0 && pos >= dispFirst && pos <= dispLast;
             final boolean inPreload = preFirst >= 0 && pos >= preFirst && pos <= preLast;
 
             double leadDistancePx =
@@ -4333,16 +4467,37 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                             physicsTimeNanos,
                             remainingPhysicalPx,
                             remainingDurationNanos,
-                            oracle);
+                            oracle,
+                            baseOffset,
+                            signedSpan);
+            if (!circular) {
+                if (passTier == ScrollTrajectoryPredictor.TIER_DISPLAY
+                        && mTrajectoryPredictor.isFullAtOrAboveTier(
+                                ScrollTrajectoryPredictor.TIER_LANDING)
+                        && enterNanos > urgentHorizonNanos) {
+                    break;
+                }
+                if (passTier == ScrollTrajectoryPredictor.TIER_PRELOAD
+                        && mTrajectoryPredictor.isFullAtOrAboveTier(
+                                ScrollTrajectoryPredictor.TIER_PRELOAD)
+                        && (forward
+                                || enterNanos > mTrajectoryPredictor.worstCandidateEnterNanos())) {
+                    break;
+                }
+            }
             final long exitNanos =
-                    ScrollTrajectoryPredictor.estimateExitTimeNanos(
-                            leadDistancePx,
-                            averageItemExtentPx,
-                            viewportPx,
-                            physicsTimeNanos,
-                            remainingPhysicalPx,
-                            remainingDurationNanos,
-                            oracle);
+                    inLanding
+                            ? Long.MAX_VALUE
+                            : ScrollTrajectoryPredictor.estimateExitTimeNanos(
+                                    leadDistancePx,
+                                    averageItemExtentPx,
+                                    viewportPx,
+                                    physicsTimeNanos,
+                                    remainingPhysicalPx,
+                                    remainingDurationNanos,
+                                    oracle,
+                                    baseOffset,
+                                    signedSpan);
             final long totalPrepNanos = recycler.estimateRemainingPrepNanos(pos);
             final long uiPrepNanos = recycler.estimateUiPrepNanos(pos);
             mTrajectoryPredictor.offerCandidate(
@@ -4363,11 +4518,23 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private long displayFrameIntervalNanos() {
         final Display display = getDisplay();
-        final float rate = display == null ? 0f : display.getRefreshRate();
-        if (rate > 0f && !Float.isNaN(rate) && !Float.isInfinite(rate)) {
-            return (long) (1_000_000_000.0 / (double) rate);
+        if (display == null) {
+            mCachedRefreshDisplayId = -1;
+            mCachedDisplayFrameIntervalNanos = 0L;
+            return 16_666_667L;
         }
-        return 16_666_667L;
+        final int displayId = display.getDisplayId();
+        if (mCachedRefreshDisplayId == displayId && mCachedDisplayFrameIntervalNanos > 0L) {
+            return mCachedDisplayFrameIntervalNanos;
+        }
+        final float rate = display.getRefreshRate();
+        final long interval =
+                rate > 0f && !Float.isNaN(rate) && !Float.isInfinite(rate)
+                        ? (long) (1_000_000_000.0 / (double) rate)
+                        : 16_666_667L;
+        mCachedRefreshDisplayId = displayId;
+        mCachedDisplayFrameIntervalNanos = interval;
+        return interval;
     }
 
     private void reportTheSelectionAtRest(final LayoutManager<Cell> layoutManager) {
@@ -6237,15 +6404,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void removeDeferredDiscard(final Runnable action) {
             mView.removeCallbacks(action);
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private static final class Api26Animators {
-        private Api26Animators() {}
-
-        static boolean areAnimatorsEnabled() {
-            return ValueAnimator.areAnimatorsEnabled();
         }
     }
 }

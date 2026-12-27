@@ -56,7 +56,8 @@ public final class BaselineProfileRulesTest {
         final String[] siblingPaths =
                 new String[] {
                     "../recyclerview/src/main/baseline-prof.txt",
-                    "../compose/src/main/baseline-prof.txt"
+                    "../compose/src/main/baseline-prof.txt",
+                    "../compose-native/src/main/baseline-prof.txt"
                 };
         for (int fileIndex = 0; fileIndex < siblingPaths.length; fileIndex++) {
             final File profile = resolveProfileFile(siblingPaths[fileIndex]);
@@ -73,6 +74,9 @@ public final class BaselineProfileRulesTest {
                 assertTrue(
                         "Sibling rule must stay inside mobi.parchment: " + line,
                         classDescriptor.startsWith("Lmobi/parchment/"));
+                assertTrue(
+                        "Class descriptor must end with ';': " + line,
+                        classDescriptor.endsWith(";"));
                 assertFalse(
                         "Descriptor must use '/' not '.': " + line, classDescriptor.contains("."));
             }

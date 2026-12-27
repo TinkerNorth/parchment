@@ -2,19 +2,21 @@
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 #
 # ART Baseline Profile for mobi.parchment:parchment (:library)
-# Hot startup, layout, scroll, fling, touch, recycling, and geometry classes.
+# Hot startup, layout, scroll, fling, physics, prediction, prefetch, recycling,
+# hardware acceleration, visual motion, and geometry classes.
 
 # Core collection host & lifecycle
 Lmobi/parchment/widget/adapterview/AbstractAdapterView;
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->onMeasure(II)V
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->onLayout(ZIIII)V
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->dispatchDraw(Landroid/graphics/Canvas;)V
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->onTouchEvent(Landroid/view/MotionEvent;)Z
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->setAdapter(Landroid/widget/Adapter;)V
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->scrollToPosition(I)V
 HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->**(**)**
 
-# Layout manager, recycling, and scroll physics
+# Layout manager, recycling, prefetch, and scroll physics
 Lmobi/parchment/widget/adapterview/LayoutManager;
 HSPLmobi/parchment/widget/adapterview/LayoutManager;->**(**)**
 Lmobi/parchment/widget/adapterview/LayoutManagerAttributes;
@@ -23,20 +25,62 @@ Lmobi/parchment/widget/adapterview/LayoutManagerState;
 Lmobi/parchment/widget/adapterview/StableLayoutManagerState;
 Lmobi/parchment/widget/adapterview/AdapterViewManager;
 HSPLmobi/parchment/widget/adapterview/AdapterViewManager;->**(**)**
+Lmobi/parchment/widget/adapterview/BoundViewCache;
+HSPLmobi/parchment/widget/adapterview/BoundViewCache;->**(**)**
+Lmobi/parchment/widget/adapterview/PreparedRowJob;
+HSPLmobi/parchment/widget/adapterview/PreparedRowJob;->**(**)**
+Lmobi/parchment/widget/adapterview/AdjacentPrefetch;
+HSPLmobi/parchment/widget/adapterview/AdjacentPrefetch;->**(**)**
+Lmobi/parchment/widget/adapterview/AdjacentPrefetch$TimelinePrefetch;
+HSPLmobi/parchment/widget/adapterview/AdjacentPrefetch$TimelinePrefetch;->**(**)**
+Lmobi/parchment/widget/adapterview/ScrollDirectionManager;
+HSPLmobi/parchment/widget/adapterview/ScrollDirectionManager;->**(**)**
+Lmobi/parchment/widget/adapterview/ScrollListenerDispatcher;
+HSPLmobi/parchment/widget/adapterview/ScrollListenerDispatcher;->**(**)**
+Lmobi/parchment/widget/adapterview/ViewportObservers;
+HSPLmobi/parchment/widget/adapterview/ViewportObservers;->**(**)**
 Lmobi/parchment/widget/adapterview/ScrollAnimator;
 HSPLmobi/parchment/widget/adapterview/ScrollAnimator;->**(**)**
+Lmobi/parchment/widget/adapterview/ScrollPhysics;
+HSPLmobi/parchment/widget/adapterview/ScrollPhysics;->**(**)**
+Lmobi/parchment/widget/adapterview/ScrollTrajectoryPredictor;
+HSPLmobi/parchment/widget/adapterview/ScrollTrajectoryPredictor;->**(**)**
+Lmobi/parchment/widget/adapterview/TouchPredictionController;
+HSPLmobi/parchment/widget/adapterview/TouchPredictionController;->**(**)**
+Lmobi/parchment/widget/adapterview/VsyncFrameScheduler;
+HSPLmobi/parchment/widget/adapterview/VsyncFrameScheduler;->**(**)**
+Lmobi/parchment/widget/adapterview/FrameRateController;
+HSPLmobi/parchment/widget/adapterview/FrameRateController;->**(**)**
+Lmobi/parchment/widget/adapterview/ThermalGovernor;
+HSPLmobi/parchment/widget/adapterview/ThermalGovernor;->**(**)**
+Lmobi/parchment/widget/adapterview/FlingLayerCache;
+HSPLmobi/parchment/widget/adapterview/FlingLayerCache;->**(**)**
+Lmobi/parchment/widget/adapterview/FlingLayerCache$Api29LayerHandle;
+HSPLmobi/parchment/widget/adapterview/FlingLayerCache$Api29LayerHandle;->**(**)**
 Lmobi/parchment/widget/adapterview/AdapterAnimator;
 HSPLmobi/parchment/widget/adapterview/AdapterAnimator;->**(**)**
 Lmobi/parchment/widget/adapterview/ChildTouchGestureListener;
 HSPLmobi/parchment/widget/adapterview/ChildTouchGestureListener;->**(**)**
 
-# State, selection, and working range
+# State, selection, working range, and visual motion
 Lmobi/parchment/widget/adapterview/ShelfStateStore;
 HSPLmobi/parchment/widget/adapterview/ShelfStateStore;->**(**)**
 Lmobi/parchment/widget/adapterview/CheckedItems;
 Lmobi/parchment/widget/adapterview/CheckedItemsState;
 Lmobi/parchment/widget/adapterview/WorkingRangeTracker;
 HSPLmobi/parchment/widget/adapterview/WorkingRangeTracker;->**(**)**
+Lmobi/parchment/widget/adapterview/ItemMotionPose;
+HSPLmobi/parchment/widget/adapterview/ItemMotionPose;->**(**)**
+Lmobi/parchment/widget/adapterview/CardTransformPresets;
+HSPLmobi/parchment/widget/adapterview/CardTransformPresets;->**(**)**
+Lmobi/parchment/widget/adapterview/ImageCropParallax;
+HSPLmobi/parchment/widget/adapterview/ImageCropParallax;->**(**)**
+Lmobi/parchment/widget/adapterview/DepthBackdropRenderer;
+HSPLmobi/parchment/widget/adapterview/DepthBackdropRenderer;->**(**)**
+Lmobi/parchment/widget/adapterview/MagneticSnapPolicy;
+HSPLmobi/parchment/widget/adapterview/MagneticSnapPolicy;->**(**)**
+Lmobi/parchment/widget/adapterview/BlurEffects;
+HSPLmobi/parchment/widget/adapterview/BlurEffects;->**(**)**
 
 # Linear, grid, and pattern collections
 Lmobi/parchment/widget/adapterview/listview/ListView;
@@ -44,6 +88,8 @@ Lmobi/parchment/widget/adapterview/listview/ListLayoutManager;
 HSPLmobi/parchment/widget/adapterview/listview/ListLayoutManager;->**(**)**
 Lmobi/parchment/widget/adapterview/listview/ExtentSumTree;
 HSPLmobi/parchment/widget/adapterview/listview/ExtentSumTree;->**(**)**
+Lmobi/parchment/widget/adapterview/listview/ItemExtentIndex;
+HSPLmobi/parchment/widget/adapterview/listview/ItemExtentIndex;->**(**)**
 Lmobi/parchment/widget/adapterview/gridview/GridView;
 Lmobi/parchment/widget/adapterview/gridview/GridLayoutManager;
 HSPLmobi/parchment/widget/adapterview/gridview/GridLayoutManager;->**(**)**
@@ -56,6 +102,10 @@ Lmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;
 HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;->**(**)**
 Lmobi/parchment/widget/adapterview/gridpatternview/PatternChapterIndex;
 HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternChapterIndex;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/SectionDecorations;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/SectionDecorations;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/SectionDrawBounds;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/SectionDrawBounds;->**(**)**
 
 # Spatial collections: masonry, justified, carousel, and parallax
 Lmobi/parchment/widget/adapterview/SpatialLayoutManager;
@@ -69,8 +119,15 @@ Lmobi/parchment/widget/adapterview/JustifiedLayoutManager;
 Lmobi/parchment/widget/adapterview/JustifiedIndex;
 HSPLmobi/parchment/widget/adapterview/JustifiedIndex;->**(**)**
 Lmobi/parchment/widget/adapterview/MaskedCarouselView;
+Lmobi/parchment/widget/adapterview/MaskedCarouselLayout;
+HSPLmobi/parchment/widget/adapterview/MaskedCarouselLayout;->**(**)**
+Lmobi/parchment/widget/adapterview/CarouselWindow;
+HSPLmobi/parchment/widget/adapterview/CarouselWindow;->**(**)**
 Lmobi/parchment/widget/adapterview/CarouselGeometry;
 HSPLmobi/parchment/widget/adapterview/CarouselGeometry;->**(**)**
 Lmobi/parchment/widget/adapterview/ParallaxStage;
+HSPLmobi/parchment/widget/adapterview/ParallaxStage;->**(**)**
+Lmobi/parchment/widget/adapterview/HardwareParallaxPlane;
+HSPLmobi/parchment/widget/adapterview/HardwareParallaxPlane;->**(**)**
 Lmobi/parchment/widget/adapterview/ParallaxProjection;
 HSPLmobi/parchment/widget/adapterview/ParallaxProjection;->**(**)**

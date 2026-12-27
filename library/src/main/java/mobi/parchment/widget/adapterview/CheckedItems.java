@@ -9,12 +9,8 @@ import android.view.View;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.LinkedHashMap;
-import java.util.Map;
-import java.util.Set;
+import android.widget.ListAdapter;
+import java.util.Arrays;
 
 /** Stable keys are the selection; ordinal hints keep range and edit lookups local. */
 final class CheckedItems {
@@ -22,17 +18,15 @@ final class CheckedItems {
             "Multi-selection requires stable adapter IDs.";
     private static final String UNIQUE_IDS_REQUIRED =
             "Multi-selection requires unique stable adapter IDs.";
-    private static final int NO_CAPACITY = 0;
     private static final int DEFAULT_HASH_CAPACITY = 16;
-    private static final long HASH_LOAD_NUMERATOR = 4L;
-    private static final long HASH_LOAD_DENOMINATOR = 3L;
-    private static final long HASH_CAPACITY_MARGIN = 1L;
+    private static final int NONE = -1;
 
     private final AbstractAdapterView<?, ?> mHost;
     private final AdapterViewManager mBindings;
-    private Map<Long, Integer> mChecked = new LinkedHashMap<>();
-    private Map<Long, Integer> mRangeBase;
-    private Long mAnchor;
+    private LongIntTable mChecked = new LongIntTable();
+    private LongIntTable mRangeBase;
+    private boolean mHasAnchor;
+    private long mAnchor;
     private int mAnchorPosition;
     private boolean mAwaitingRestore;
     private boolean mRestoreRequired;
@@ -50,15 +44,12 @@ final class CheckedItems {
     }
 
     long[] ids() {
-        final long[] ids = new long[mChecked.size()];
-        int index = 0;
-        for (final Long id : mChecked.keySet()) ids[index++] = id;
-        return ids;
+        return mChecked.toKeyArray();
     }
 
     CheckedIds snapshot() {
         if (mRestoreRequired) return CheckedIds.EXTERNAL;
-        return CheckedIds.capture(mChecked.keySet());
+        return mChecked.captureSnapshot();
     }
 
     boolean restoreRequired() {
@@ -66,8 +57,10 @@ final class CheckedItems {
     }
 
     boolean checked(final int position) {
-        final Long id = mBindings.stableIdAt(position);
-        return id != null && mChecked.containsKey(id);
+        if (mChecked.isEmpty() || !mBindings.hasStableIdAt(position)) {
+            return false;
+        }
+        return mChecked.containsKey(mBindings.stableIdValueAt(position));
     }
 
     void restoreState(final long[] ids) {
@@ -81,7 +74,7 @@ final class CheckedItems {
     void requireRestore() {
         mHost.installCheckedItems(this);
         endRange();
-        mChecked = new LinkedHashMap<>();
+        mChecked = new LongIntTable();
         mRestoreRequired = true;
         mAwaitingRestore = false;
         final boolean visibleChanged = redraw();
@@ -91,7 +84,7 @@ final class CheckedItems {
     }
 
     void restore(final long[] ids) {
-        final Map<Long, Integer> restored = new LinkedHashMap<>(hashCapacity(ids.length));
+        final LongIntTable restored = new LongIntTable(ids.length);
         for (final long id : ids) {
             restored.put(id, LayoutManager.INVALID_POSITION);
         }
@@ -148,80 +141,72 @@ final class CheckedItems {
     }
 
     private void collectPositions(
-            final Map<Long, Integer> checked,
+            final LongIntTable checked,
             final AdapterUpdate update,
             final Reconciliation reconciliation) {
-        for (final Map.Entry<Long, Integer> entry : checked.entrySet()) {
-            final Long key = entry.getKey();
-            final int oldPosition = entry.getValue();
+        for (int slot = checked.head(); slot != NONE; slot = checked.next(slot)) {
+            final long key = checked.keyAt(slot);
+            final int oldPosition = checked.valueAt(slot);
             final int candidate =
                     update != null && oldPosition >= 0
                             ? update.mapPosition(oldPosition)
                             : oldPosition;
-            final Long stableId = candidate >= 0 ? mBindings.stableIdAt(candidate) : null;
-            final boolean matchesCandidate = key.equals(stableId);
+            final boolean matchesCandidate =
+                    candidate >= 0
+                            && mBindings.hasStableIdAt(candidate)
+                            && mBindings.stableIdValueAt(candidate) == key;
             if (matchesCandidate) {
                 if (candidate != oldPosition) {
-                    reconciliation.recordUpdated(key, candidate);
+                    reconciliation.recordUpdated(slot, candidate);
                 }
             } else {
-                reconciliation.recordMissing(key);
+                reconciliation.recordMissing(slot);
             }
         }
     }
 
-    private void resolveMissing(
-            final Map<Long, Integer> checked, final Reconciliation reconciliation) {
+    private void resolveMissing(final LongIntTable checked, final Reconciliation reconciliation) {
         final Adapter adapter = mHost.getAdapter();
         if (adapter == null || !adapter.hasStableIds()) return;
         if (adapter instanceof StableIdLookup) {
-            resolveIndexed(reconciliation);
+            reconciliation.resolveIndexed(checked, mBindings);
         } else {
             resolveByScan(adapter, checked, reconciliation);
         }
     }
 
-    private void resolveIndexed(final Reconciliation reconciliation) {
-        final Iterator<Long> keys = reconciliation.missing().iterator();
-        while (keys.hasNext()) {
-            final Long key = keys.next();
-            final int position = mBindings.findStableId(key, LayoutManager.INVALID_POSITION);
-            if (position >= 0) {
-                reconciliation.recordUpdated(key, position);
-                keys.remove();
-            }
-        }
-    }
-
     private void resolveByScan(
             final Adapter adapter,
-            final Map<Long, Integer> checked,
+            final LongIntTable checked,
             final Reconciliation reconciliation) {
         final int count = adapter.getCount();
-        final Map<Long, Integer> found = new HashMap<>(hashCapacity(checked.size()));
+        final int slotLimit = checked.slotLimit();
+        final boolean[] seen = new boolean[slotLimit];
+        final int[] foundPositions = new int[slotLimit];
         for (int pos = 0; pos < count; pos++) {
             final long key = adapter.getItemId(pos);
-            final boolean tracked = checked.containsKey(key);
-            if (!tracked) continue;
-            final Integer previous = found.put(key, pos);
-            if (previous != null) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
+            final int slot = checked.findSlot(key);
+            if (slot == NONE) continue;
+            if (seen[slot]) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
+            seen[slot] = true;
+            foundPositions[slot] = pos;
         }
-        final Set<Long> missing = reconciliation.missing();
-        for (final Map.Entry<Long, Integer> entry : found.entrySet()) {
-            final Long key = entry.getKey();
-            if (missing.remove(key)) {
-                reconciliation.recordUpdated(key, entry.getValue());
-            }
-        }
+        reconciliation.resolveFromScan(seen, foundPositions);
     }
 
     boolean bind(final View row) {
         final boolean before = row.isActivated();
-        final Long id = mBindings.getBoundId(row);
-        final boolean activated = id != null && mChecked.containsKey(id);
-        row.setActivated(activated);
-        final boolean after = row.isActivated();
-        return before != after;
+        final boolean activated;
+        if (mChecked.isEmpty() || !mBindings.hasStableIds() || !mBindings.hasRecordedId(row)) {
+            activated = false;
+        } else {
+            activated = mChecked.containsKey(mBindings.recordedIdValue(row));
+        }
+        if (before != activated) {
+            row.setActivated(activated);
+            return row.isActivated() != before;
+        }
+        return false;
     }
 
     private boolean enabled(final int position) {
@@ -234,6 +219,7 @@ final class CheckedItems {
         final long id = mHost.getItemIdAtPosition(position);
         if (checked) mChecked.put(id, position);
         else mChecked.remove(id);
+        mHasAnchor = true;
         mAnchor = id;
         mAnchorPosition = position;
         changed();
@@ -244,13 +230,14 @@ final class CheckedItems {
         mAwaitingRestore = false;
         endRange();
         if (mChecked.isEmpty()) return;
-        mChecked = new LinkedHashMap<>();
+        mChecked = new LongIntTable();
         changed();
     }
 
     void endRange() {
         mRangeBase = null;
-        mAnchor = null;
+        mHasAnchor = false;
+        mAnchor = 0L;
     }
 
     boolean key(final KeyEvent event, final CollectionNavigation navigation) {
@@ -299,17 +286,24 @@ final class CheckedItems {
 
     private void selectAll() {
         endRange();
+        final Adapter adapter = mHost.getAdapter();
+        if (adapter == null || !mHost.isEnabled()) return;
+        final int count = adapter.getCount();
+        if (count <= 0) return;
         final int previous = mChecked.size();
-        final int count = mHost.getCount();
         final boolean presized = mChecked.isEmpty() && count > DEFAULT_HASH_CAPACITY;
         if (presized) {
-            mChecked = new LinkedHashMap<>(hashCapacity(count));
+            mChecked = new LongIntTable(count);
         }
+        final ListAdapter listAdapter =
+                adapter instanceof ListAdapter ? (ListAdapter) adapter : null;
         for (int pos = 0; pos < count; pos++) {
-            if (enabled(pos)) mChecked.put(mHost.getItemIdAtPosition(pos), pos);
+            if (listAdapter == null || listAdapter.isEnabled(pos)) {
+                mChecked.put(adapter.getItemId(pos), pos);
+            }
         }
         if (presized && mChecked.isEmpty()) {
-            mChecked = new LinkedHashMap<>();
+            mChecked = new LongIntTable();
         }
         if (previous != mChecked.size()) changed();
     }
@@ -320,7 +314,7 @@ final class CheckedItems {
     }
 
     void click(final int position, final int modifiers) {
-        if ((modifiers & KeyEvent.META_SHIFT_ON) != 0 && mAnchor != null && enabled(position)) {
+        if ((modifiers & KeyEvent.META_SHIFT_ON) != 0 && mHasAnchor && enabled(position)) {
             range(mAnchorPosition, position, (modifiers & KeyEvent.META_CTRL_ON) != 0);
         } else {
             set(position, !checked(position));
@@ -328,18 +322,25 @@ final class CheckedItems {
     }
 
     private void range(final int start, final int end, final boolean additive) {
+        final Adapter adapter = mHost.getAdapter();
+        if (adapter == null || !mHost.isEnabled()) return;
+        final int count = adapter.getCount();
         if (mRangeBase == null) {
-            mRangeBase =
-                    additive ? new LinkedHashMap<>(mChecked) : new LinkedHashMap<Long, Integer>();
-            mAnchor = mHost.getItemIdAtPosition(start);
+            mRangeBase = additive ? mChecked.copy() : new LongIntTable();
+            mAnchor = start >= 0 && start < count ? adapter.getItemId(start) : 0L;
+            mHasAnchor = true;
             mAnchorPosition = start;
         }
         mChecked.clear();
         mChecked.putAll(mRangeBase);
-        for (int pos = Math.min(mAnchorPosition, end);
-                pos <= Math.max(mAnchorPosition, end);
-                pos++) {
-            if (enabled(pos)) mChecked.put(mHost.getItemIdAtPosition(pos), pos);
+        final int from = Math.max(0, Math.min(mAnchorPosition, end));
+        final int to = Math.min(count - 1, Math.max(mAnchorPosition, end));
+        final ListAdapter listAdapter =
+                adapter instanceof ListAdapter ? (ListAdapter) adapter : null;
+        for (int pos = from; pos <= to; pos++) {
+            if (listAdapter == null || listAdapter.isEnabled(pos)) {
+                mChecked.put(adapter.getItemId(pos), pos);
+            }
         }
         changed();
     }
@@ -403,53 +404,317 @@ final class CheckedItems {
         return changed;
     }
 
-    private static int hashCapacity(final int expectedSize) {
-        if (expectedSize <= NO_CAPACITY) return NO_CAPACITY;
-        final long needed =
-                ((long) expectedSize * HASH_LOAD_NUMERATOR) / HASH_LOAD_DENOMINATOR
-                        + HASH_CAPACITY_MARGIN;
-        return (int) Math.min(needed, Integer.MAX_VALUE);
+    /**
+     * Zero-boxing insertion-ordered primitive {@code long -> int} hash table preserving exact
+     * insertion order with O(1) lookup, update, and removal.
+     */
+    private static final class LongIntTable {
+        private long[] mKeys;
+        private int[] mValues;
+        private int[] mOrderPrev;
+        private int[] mOrderNext;
+        private int[] mBuckets;
+        private int[] mBucketNext;
+        private int mHead = NONE;
+        private int mTail = NONE;
+        private int mFreeHead = NONE;
+        private int mSlotLimit;
+        private int mSize;
+
+        LongIntTable() {}
+
+        LongIntTable(final int expectedSize) {
+            if (expectedSize > 0) {
+                growEntries(expectedSize);
+                mBuckets = new int[bucketCapacityFor(expectedSize)];
+                Arrays.fill(mBuckets, NONE);
+            }
+        }
+
+        int size() {
+            return mSize;
+        }
+
+        boolean isEmpty() {
+            return mSize == 0;
+        }
+
+        int head() {
+            return mHead;
+        }
+
+        int next(final int slot) {
+            return mOrderNext[slot];
+        }
+
+        long keyAt(final int slot) {
+            return mKeys[slot];
+        }
+
+        int valueAt(final int slot) {
+            return mValues[slot];
+        }
+
+        void setValueAt(final int slot, final int value) {
+            mValues[slot] = value;
+        }
+
+        int slotLimit() {
+            return mSlotLimit;
+        }
+
+        boolean containsKey(final long key) {
+            return findSlot(key) != NONE;
+        }
+
+        int findSlot(final long key) {
+            if (mSize == 0 || mBuckets == null) return NONE;
+            int slot = mBuckets[mix(key) & (mBuckets.length - 1)];
+            while (slot != NONE) {
+                if (mKeys[slot] == key) return slot;
+                slot = mBucketNext[slot];
+            }
+            return NONE;
+        }
+
+        void put(final long key, final int value) {
+            if (mBuckets != null && mSize > 0) {
+                int existing = mBuckets[mix(key) & (mBuckets.length - 1)];
+                while (existing != NONE) {
+                    if (mKeys[existing] == key) {
+                        mValues[existing] = value;
+                        return;
+                    }
+                    existing = mBucketNext[existing];
+                }
+            }
+            final int slot;
+            if (mFreeHead != NONE) {
+                slot = mFreeHead;
+                mFreeHead = mOrderNext[slot];
+            } else {
+                if (mKeys == null || mSlotLimit == mKeys.length) {
+                    growEntries(mKeys == null ? DEFAULT_HASH_CAPACITY : mKeys.length * 2);
+                }
+                slot = mSlotLimit++;
+            }
+            if (mBuckets == null || mSize + 1 > ((mBuckets.length * 3) >>> 2)) {
+                rehash(bucketCapacityFor(mSize + 1));
+            }
+            final int bucket = mix(key) & (mBuckets.length - 1);
+            mKeys[slot] = key;
+            mValues[slot] = value;
+            mBucketNext[slot] = mBuckets[bucket];
+            mBuckets[bucket] = slot;
+            mOrderPrev[slot] = mTail;
+            mOrderNext[slot] = NONE;
+            if (mTail != NONE) {
+                mOrderNext[mTail] = slot;
+            } else {
+                mHead = slot;
+            }
+            mTail = slot;
+            mSize++;
+        }
+
+        boolean remove(final long key) {
+            final int slot = findSlot(key);
+            if (slot == NONE) return false;
+            removeSlot(slot);
+            return true;
+        }
+
+        void removeSlot(final int slot) {
+            final int bucket = mix(mKeys[slot]) & (mBuckets.length - 1);
+            int prevBucket = NONE;
+            int curr = mBuckets[bucket];
+            while (curr != NONE) {
+                if (curr == slot) {
+                    if (prevBucket == NONE) {
+                        mBuckets[bucket] = mBucketNext[curr];
+                    } else {
+                        mBucketNext[prevBucket] = mBucketNext[curr];
+                    }
+                    break;
+                }
+                prevBucket = curr;
+                curr = mBucketNext[curr];
+            }
+            final int prev = mOrderPrev[slot];
+            final int next = mOrderNext[slot];
+            if (prev != NONE) {
+                mOrderNext[prev] = next;
+            } else {
+                mHead = next;
+            }
+            if (next != NONE) {
+                mOrderPrev[next] = prev;
+            } else {
+                mTail = prev;
+            }
+            mOrderNext[slot] = mFreeHead;
+            mFreeHead = slot;
+            mSize--;
+        }
+
+        void clear() {
+            mHead = NONE;
+            mTail = NONE;
+            mFreeHead = NONE;
+            mSlotLimit = 0;
+            mSize = 0;
+            if (mBuckets != null) {
+                Arrays.fill(mBuckets, NONE);
+            }
+        }
+
+        LongIntTable copy() {
+            final LongIntTable clone = new LongIntTable(mSize);
+            for (int slot = mHead; slot != NONE; slot = mOrderNext[slot]) {
+                clone.put(mKeys[slot], mValues[slot]);
+            }
+            return clone;
+        }
+
+        void putAll(final LongIntTable other) {
+            if (other.mSize == 0) return;
+            for (int slot = other.mHead; slot != NONE; slot = other.mOrderNext[slot]) {
+                put(other.mKeys[slot], other.mValues[slot]);
+            }
+        }
+
+        long[] toKeyArray() {
+            final long[] out = new long[mSize];
+            int index = 0;
+            for (int slot = mHead; slot != NONE; slot = mOrderNext[slot]) {
+                out[index++] = mKeys[slot];
+            }
+            return out;
+        }
+
+        CheckedIds captureSnapshot() {
+            if (mSize == 0) return CheckedIds.capture(null, null, NONE, 0);
+            return CheckedIds.capture(mKeys, mOrderNext, mHead, mSize);
+        }
+
+        private void growEntries(final int newCapacity) {
+            final int cap = Math.max(DEFAULT_HASH_CAPACITY, newCapacity);
+            if (mKeys == null) {
+                mKeys = new long[cap];
+                mValues = new int[cap];
+                mOrderPrev = new int[cap];
+                mOrderNext = new int[cap];
+                mBucketNext = new int[cap];
+            } else {
+                mKeys = Arrays.copyOf(mKeys, cap);
+                mValues = Arrays.copyOf(mValues, cap);
+                mOrderPrev = Arrays.copyOf(mOrderPrev, cap);
+                mOrderNext = Arrays.copyOf(mOrderNext, cap);
+                mBucketNext = Arrays.copyOf(mBucketNext, cap);
+            }
+        }
+
+        private void rehash(final int newBucketCount) {
+            final int[] buckets = new int[newBucketCount];
+            Arrays.fill(buckets, NONE);
+            final int mask = newBucketCount - 1;
+            for (int slot = mHead; slot != NONE; slot = mOrderNext[slot]) {
+                final int b = mix(mKeys[slot]) & mask;
+                mBucketNext[slot] = buckets[b];
+                buckets[b] = slot;
+            }
+            mBuckets = buckets;
+        }
+
+        private static int mix(final long key) {
+            long h = key ^ (key >>> 32);
+            h ^= (h >>> 16);
+            return (int) h;
+        }
+
+        private static int bucketCapacityFor(final int expectedSize) {
+            final long needed = ((long) expectedSize * 4L) / 3L + 1L;
+            if (needed <= DEFAULT_HASH_CAPACITY) return DEFAULT_HASH_CAPACITY;
+            if (needed >= (1L << 30)) return 1 << 30;
+            final int cap = Integer.highestOneBit((int) (needed - 1L)) << 1;
+            return Math.max(DEFAULT_HASH_CAPACITY, cap);
+        }
     }
 
     private static final class Reconciliation {
-        private final int mExpectedCapacity;
-        private Map<Long, Integer> mUpdatedPositions;
-        private Set<Long> mMissing;
+        private final int mInitialCapacity;
+        private int[] mUpdatedSlots;
+        private int[] mUpdatedPositions;
+        private int mUpdatedCount;
+        private int[] mMissingSlots;
+        private int mMissingCount;
 
-        private Reconciliation(final int expectedCapacity) {
-            mExpectedCapacity = expectedCapacity;
+        private Reconciliation(final int initialCapacity) {
+            mInitialCapacity = Math.max(DEFAULT_HASH_CAPACITY, initialCapacity);
         }
 
-        private void recordUpdated(final Long key, final int position) {
-            if (mUpdatedPositions == null) {
-                mUpdatedPositions = new HashMap<>(hashCapacity(mExpectedCapacity));
+        private void recordUpdated(final int slot, final int position) {
+            if (mUpdatedSlots == null) {
+                mUpdatedSlots = new int[mInitialCapacity];
+                mUpdatedPositions = new int[mInitialCapacity];
+            } else if (mUpdatedCount == mUpdatedSlots.length) {
+                final int next = mUpdatedSlots.length * 2;
+                mUpdatedSlots = Arrays.copyOf(mUpdatedSlots, next);
+                mUpdatedPositions = Arrays.copyOf(mUpdatedPositions, next);
             }
-            mUpdatedPositions.put(key, position);
+            mUpdatedSlots[mUpdatedCount] = slot;
+            mUpdatedPositions[mUpdatedCount] = position;
+            mUpdatedCount++;
         }
 
-        private void recordMissing(final Long key) {
-            if (mMissing == null) {
-                mMissing = new HashSet<>(hashCapacity(mExpectedCapacity));
+        private void recordMissing(final int slot) {
+            if (mMissingSlots == null) {
+                mMissingSlots = new int[mInitialCapacity];
+            } else if (mMissingCount == mMissingSlots.length) {
+                mMissingSlots = Arrays.copyOf(mMissingSlots, mMissingSlots.length * 2);
             }
-            mMissing.add(key);
+            mMissingSlots[mMissingCount++] = slot;
         }
 
         private boolean hasMissing() {
-            return mMissing != null && !mMissing.isEmpty();
+            return mMissingCount > 0;
         }
 
-        private Set<Long> missing() {
-            return mMissing;
-        }
-
-        private void applyTo(final Map<Long, Integer> checked) {
-            if (mUpdatedPositions != null) {
-                for (final Map.Entry<Long, Integer> entry : mUpdatedPositions.entrySet()) {
-                    checked.put(entry.getKey(), entry.getValue());
+        private void resolveIndexed(final LongIntTable checked, final AdapterViewManager bindings) {
+            int write = 0;
+            for (int i = 0; i < mMissingCount; i++) {
+                final int slot = mMissingSlots[i];
+                final int position =
+                        bindings.findStableIdPrimitive(
+                                checked.keyAt(slot), LayoutManager.INVALID_POSITION);
+                if (position >= 0) {
+                    recordUpdated(slot, position);
+                } else {
+                    mMissingSlots[write++] = slot;
                 }
             }
-            if (mMissing != null) {
-                checked.keySet().removeAll(mMissing);
+            mMissingCount = write;
+        }
+
+        private void resolveFromScan(final boolean[] seen, final int[] foundPositions) {
+            int write = 0;
+            for (int i = 0; i < mMissingCount; i++) {
+                final int slot = mMissingSlots[i];
+                if (seen[slot]) {
+                    recordUpdated(slot, foundPositions[slot]);
+                } else {
+                    mMissingSlots[write++] = slot;
+                }
+            }
+            mMissingCount = write;
+        }
+
+        private void applyTo(final LongIntTable checked) {
+            for (int i = 0; i < mUpdatedCount; i++) {
+                checked.setValueAt(mUpdatedSlots[i], mUpdatedPositions[i]);
+            }
+            for (int i = 0; i < mMissingCount; i++) {
+                checked.removeSlot(mMissingSlots[i]);
             }
         }
     }

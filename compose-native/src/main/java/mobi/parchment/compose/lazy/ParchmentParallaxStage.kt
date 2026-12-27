@@ -269,8 +269,9 @@ private fun parallaxEntriesMatch(
     next: List<ParallaxSceneEntry>,
 ): Boolean {
     if (previous === next) return true
-    var matches = previous != null && previous.size == next.size
-    if (matches && previous != null) {
+    var matches = false
+    if (previous != null && previous.size == next.size) {
+        matches = true
         for (i in previous.indices) {
             if (previous[i].id != next[i].id || previous[i].heightPx != next[i].heightPx) {
                 matches = false
