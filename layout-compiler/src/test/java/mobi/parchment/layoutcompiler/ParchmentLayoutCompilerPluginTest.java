@@ -192,6 +192,262 @@ public final class ParchmentLayoutCompilerPluginTest {
     }
 
     @Test
+    public void resolveIncludedLayoutFilesAndQualifiedTreesTrackOnlyTransitiveIncludes()
+            throws IOException {
+        final Project project =
+                ProjectBuilder.builder().withProjectDir(tempFolder.getRoot()).build();
+        final Path highRes = tempFolder.newFolder("narrow-high").toPath();
+        final Path lowRes = tempFolder.newFolder("narrow-low").toPath();
+
+        // Configured root 'card' includes 'header' (which highRes overrides to include 'merge_wrap'
+        // -> 'badge', replacing lowRes's 'old_badge').
+        final Path lowCard = lowRes.resolve("layout/card.xml");
+        final Path lowHeader = lowRes.resolve("layout/header.xml");
+        final Path highHeader = highRes.resolve("layout/header.xml");
+        final Path lowMerge = lowRes.resolve("layout/merge_wrap.xml");
+        final Path lowBadge = lowRes.resolve("layout/badge.xml");
+        final Path lowOldBadge = lowRes.resolve("layout/old_badge.xml");
+        final Path lowUnrelated = lowRes.resolve("layout/unrelated_screen.xml");
+        final Path lowStandalone = lowRes.resolve("layout/standalone.xml");
+
+        final Path highQualBadge = highRes.resolve("layout-sw600dp/badge.xml");
+        final Path lowQualUnrelated = lowRes.resolve("layout-land/unrelated_screen.xml");
+        final Path lowQualOldBadge = lowRes.resolve("layout-land/old_badge.xml");
+        final Path lowQualCard = lowRes.resolve("layout-land/card.xml");
+
+        Files.createDirectories(lowCard.getParent());
+        Files.createDirectories(highHeader.getParent());
+        Files.createDirectories(highQualBadge.getParent());
+        Files.createDirectories(lowQualUnrelated.getParent());
+
+        Files.writeString(
+                lowCard,
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/header\" />\n"
+                        + "</LinearLayout>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                lowHeader,
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/old_badge\" />\n"
+                        + "</FrameLayout>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                highHeader,
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <include layout=\"@layout/merge_wrap\" />\n"
+                        + "</FrameLayout>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                lowMerge,
+                "<merge xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <include layout=\"@layout/badge\" />\n"
+                        + "</merge>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(lowBadge, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowOldBadge, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowUnrelated, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowStandalone, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(highQualBadge, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowQualUnrelated, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowQualOldBadge, "<View/>", StandardCharsets.UTF_8);
+        Files.writeString(lowQualCard, "<View/>", StandardCharsets.UTF_8);
+
+        final Directory highDir = project.getLayout().getProjectDirectory().dir("narrow-high");
+        final Directory lowDir = project.getLayout().getProjectDirectory().dir("narrow-low");
+        final List<Collection<Directory>> layers = List.of(List.of(highDir), List.of(lowDir));
+
+        // 1. Narrowed included base files contain ONLY badge, header (from highRes), merge_wrap.
+        final List<File> includedFiles =
+                ParchmentLayoutCompilerPlugin.resolveIncludedLayoutFiles(
+                        layers, Map.of("card", "CardFactory"));
+        assertThat(includedFiles)
+                .extracting(File::toPath)
+                .containsExactly(
+                        lowBadge.toRealPath(), highHeader.toRealPath(), lowMerge.toRealPath());
+
+        // 2. Narrowed included qualified trees match ONLY layout-sw600dp/badge.xml (never
+        // unrelated_screen.xml, old_badge.xml, or card.xml).
+        final List<FileTree> includedQualTrees =
+                ParchmentLayoutCompilerPlugin.resolveIncludedQualifiedLayoutTrees(
+                        layers, Map.of("card", "CardFactory"));
+        final List<Path> matchedQual = new ArrayList<>();
+        for (final FileTree tree : includedQualTrees) {
+            for (final File f : tree.getFiles()) {
+                matchedQual.add(f.toPath().toRealPath());
+            }
+        }
+        assertThat(matchedQual).containsExactly(highQualBadge.toRealPath());
+
+        // 3. Configured layout with zero <include> tags tracks zero included files/trees.
+        assertThat(
+                        ParchmentLayoutCompilerPlugin.resolveIncludedLayoutFiles(
+                                layers, Map.of("standalone", "StandaloneFactory")))
+                .isEmpty();
+        assertThat(
+                        ParchmentLayoutCompilerPlugin.resolveIncludedQualifiedLayoutTrees(
+                                layers, Map.of("standalone", "StandaloneFactory")))
+                .isEmpty();
+
+        // 4. Cycles, missing includes, framework refs, invalid paths, and XXE/malformed XML never
+        // break configuration-phase input discovery.
+        final Path cycA = lowRes.resolve("layout/cyc_a.xml");
+        final Path cycB = lowRes.resolve("layout/cyc_b.xml");
+        final Path xxeLayout = lowRes.resolve("layout/xxe_layout.xml");
+        Files.writeString(
+                cycA,
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <include layout=\"@layout/cyc_b\" />\n"
+                        + "    <include layout=\"@layout/does_not_exist\" />\n"
+                        + "    <include layout=\"@android:layout/simple_list_item_1\" />\n"
+                        + "    <include layout=\"@layout/../evil\" />\n"
+                        + "</FrameLayout>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                cycB,
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+                        + "    <include layout=\"@layout/cyc_a\" />\n"
+                        + "</FrameLayout>\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(
+                xxeLayout,
+                "<?xml version=\"1.0\"?>\n"
+                        + "<!DOCTYPE a [ <!ENTITY b SYSTEM \"file:///etc/passwd\"> ]>\n"
+                        + "<View/>\n",
+                StandardCharsets.UTF_8);
+
+        assertThat(
+                        ParchmentLayoutCompilerPlugin.resolveIncludedLayoutFiles(
+                                layers,
+                                Map.of("cyc_a", "CycAFactory", "xxe_layout", "XxeLayoutFactory")))
+                .extracting(File::toPath)
+                .containsExactly(cycB.toRealPath());
+    }
+
+    @Test
+    public void testKitNarrowedIncludeInputsPreserveBuildCacheWhenUnrelatedLayoutsChange()
+            throws IOException {
+        final Path projectDir = tempFolder.newFolder("testkit-narrow-cache").toPath();
+        final Path cacheDir = tempFolder.newFolder("local-narrow-cache").toPath();
+        writeSettingsWithLocalBuildCache(projectDir, cacheDir);
+
+        final Path layoutDir = projectDir.resolve("src/main/res/layout");
+        final Path landDir = projectDir.resolve("src/main/res/layout-land");
+        Files.createDirectories(layoutDir);
+        Files.createDirectories(landDir);
+
+        Files.writeString(
+                layoutDir.resolve("tile.xml"),
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"180dp\">\n"
+                        + "    <include layout=\"@layout/badge\" />\n"
+                        + "</FrameLayout>\n",
+                StandardCharsets.UTF_8);
+        final Path badgeFile = layoutDir.resolve("badge.xml");
+        Files.writeString(
+                badgeFile,
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:text=\"V1\" />\n",
+                StandardCharsets.UTF_8);
+        final Path unrelatedBase = layoutDir.resolve("unrelated_screen.xml");
+        final Path unrelatedLand = landDir.resolve("unrelated_screen.xml");
+        Files.writeString(unrelatedBase, "<View/>\n", StandardCharsets.UTF_8);
+        Files.writeString(unrelatedLand, "<View/>\n", StandardCharsets.UTF_8);
+
+        Files.writeString(
+                projectDir.resolve("build.gradle.kts"),
+                "import mobi.parchment.layoutcompiler.GenerateLayoutFactoriesTask\n"
+                    + "import mobi.parchment.layoutcompiler.ParchmentLayoutCompilerExtension\n\n"
+                    + "plugins {\n"
+                    + "    id(\"mobi.parchment.layout-compiler\")\n"
+                    + "}\n\n"
+                    + "parchmentLayoutCompiler {\n"
+                    + "    packageName.set(\"com.example.generated\")\n"
+                    + "    layout(\"tile\")\n"
+                    + "}\n\n"
+                    + "val ext = extensions.getByType<ParchmentLayoutCompilerExtension>()\n"
+                    + "tasks.register<GenerateLayoutFactoriesTask>(\"generateFactories\") {\n"
+                    + "    outputPackage.set(ext.packageName.orElse(\"com.example.generated\"))\n"
+                    + "    rPackage.set(\"com.example\")\n"
+                    + "    layouts.set(ext.layouts)\n"
+                    + "    fallbackToLayoutInflater.set(ext.fallbackToLayoutInflater)\n"
+                    + "    layoutFiles.from(layout.projectDirectory.file(\"src/main/res/layout/tile.xml\"))\n"
+                    + "    qualifiedLayoutFiles.from(layout.projectDirectory.dir(\"src/main/res\").asFileTree.matching"
+                    + " { include(\"layout-*/tile.xml\") })\n"
+                    + "    includedLayoutFiles.from(layout.projectDirectory.file(\"src/main/res/layout/badge.xml\"))\n"
+                    + "    includedQualifiedLayoutFiles.from(layout.projectDirectory.dir(\"src/main/res\").asFileTree.matching"
+                    + " { include(\"layout-*/badge.xml\") })\n"
+                    + "    outputDirectory.set(layout.buildDirectory.dir(\"generated/parchment\"))\n"
+                    + "}\n",
+                StandardCharsets.UTF_8);
+
+        final BuildResult first =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .build();
+        assertThat(first.task(":generateFactories").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+
+        // Editing unrelated layouts in both res/layout/ and res/layout-land/ must NOT bust build
+        // cache or configuration cache.
+        Files.writeString(unrelatedBase, "<FrameLayout/>\n", StandardCharsets.UTF_8);
+        Files.writeString(unrelatedLand, "<FrameLayout/>\n", StandardCharsets.UTF_8);
+        deleteDirectory(projectDir.resolve("build/generated"));
+        final BuildResult cached =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .build();
+        assertThat(cached.task(":generateFactories").getOutcome())
+                .isEqualTo(TaskOutcome.FROM_CACHE);
+        assertThat(cached.getOutput()).contains("Configuration cache entry reused.");
+
+        // Editing transitively included badge.xml MUST invalidate cache and regenerate.
+        Files.writeString(
+                badgeFile,
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:text=\"V2\" />\n",
+                StandardCharsets.UTF_8);
+        final BuildResult updated =
+                GradleRunner.create()
+                        .withProjectDir(projectDir.toFile())
+                        .withPluginClasspath()
+                        .withArguments(
+                                "generateFactories",
+                                "--build-cache",
+                                "--configuration-cache",
+                                "--stacktrace")
+                        .build();
+        assertThat(updated.task(":generateFactories").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
+        final Path tileFactory =
+                projectDir.resolve(
+                        "build/generated/parchment/com/example/generated/TileFactory.java");
+        assertThat(Files.readString(tileFactory, StandardCharsets.UTF_8))
+                .contains("v1.setText(\"V2\");");
+    }
+
+    @Test
     public void
             testKitInlinesIncludesInvalidatesOnIncludedEditsAndDetectsTransitiveQualifiedOverrides()
                     throws IOException {

@@ -215,7 +215,7 @@ public final class LayoutJavaGenerator {
                         rPackage,
                         includeResolver);
         final ExpandedElement expandedRoot = ctx.expandRoot(root);
-        ctx.emitElement(expandedRoot, null, null);
+        ctx.emitElement(expandedRoot, null, null, null);
         return ctx.renderSource();
     }
 
@@ -480,7 +480,17 @@ public final class LayoutJavaGenerator {
         private int nextViewIndex;
         private boolean rootNeedsMargins;
         private boolean needsChildLayoutParams;
-        private boolean needsWrapDefStyleAttr;
+        private boolean needsApplyTextDefStyleFallback;
+        private boolean needsStyledCompoundButton;
+        private boolean needsStyledButtonAnimator;
+        private boolean needsApplyImageButtonDefStyleFallback;
+        private boolean needsApplyScrollViewDefStyleFallback;
+        private boolean needsCreateStyledProgressBar;
+        private boolean needsApplyViewStyleOverrides;
+        private boolean needsSameTypedValue;
+        private boolean needsHasStylePadding;
+        private boolean needsExistingPaddingStart;
+        private boolean needsExistingPaddingEnd;
         private boolean needsResolveThemeResId;
         private boolean needsResolveThemeDimenPx;
         private boolean needsResolveThemeDimenFloat;
@@ -873,7 +883,10 @@ public final class LayoutJavaGenerator {
         }
 
         private void emitElement(
-                final ExpandedElement element, final String parentVar, final ViewKind parentKind) {
+                final ExpandedElement element,
+                final String parentVar,
+                final ViewKind parentKind,
+                final Boolean parentRtl) {
             final String previousSource = sourceName;
             sourceName = element.sourceName;
             try {
@@ -994,8 +1007,17 @@ public final class LayoutJavaGenerator {
                             line);
                 }
 
+                final Boolean elementRtl = resolveElementRtl(androidAttrs, parentRtl);
+
                 emitViewAttributes(
-                        varName, tag, kind, resolvedStyleExpr, styleIsDynamic, androidAttrs, line);
+                        varName,
+                        tag,
+                        kind,
+                        resolvedStyleExpr,
+                        styleIsDynamic,
+                        elementRtl,
+                        androidAttrs,
+                        line);
 
                 if (!isRoot) {
                     emitChildAttachment(
@@ -1011,11 +1033,30 @@ public final class LayoutJavaGenerator {
                 }
 
                 for (final ExpandedElement child : element.children) {
-                    emitElement(child, varName, kind);
+                    emitElement(child, varName, kind, elementRtl);
                 }
             } finally {
                 sourceName = previousSource;
             }
+        }
+
+        private static Boolean resolveElementRtl(
+                final Map<String, XmlAttribute> androidAttrs, final Boolean parentRtl) {
+            final XmlAttribute dirAttr = androidAttrs.get("layoutDirection");
+            if (dirAttr == null) {
+                return parentRtl;
+            }
+            final String val = dirAttr.getValue();
+            if ("rtl".equals(val)) {
+                return Boolean.TRUE;
+            }
+            if ("ltr".equals(val)) {
+                return Boolean.FALSE;
+            }
+            if ("locale".equals(val)) {
+                return null;
+            }
+            return parentRtl;
         }
 
         private ViewKind resolveViewKind(final String tag, final int line) {
@@ -1183,43 +1224,127 @@ public final class LayoutJavaGenerator {
                 final ViewKind kind,
                 final String styleExpr,
                 final boolean styleIsDynamic) {
-            body.append("        final ")
-                    .append(typeName)
-                    .append(' ')
-                    .append(varName)
-                    .append(" = ");
             if (kind == ViewKind.CUSTOM) {
-                body.append("new ").append(typeName).append("(context, null);\n");
+                body.append("        final ")
+                        .append(typeName)
+                        .append(' ')
+                        .append(varName)
+                        .append(" = new ")
+                        .append(typeName)
+                        .append("(context, null);\n");
                 return;
             }
             if (styleExpr == null) {
-                body.append("new ").append(typeName).append("(context);\n");
-                return;
-            }
-            final String contextExpr;
-            if (kind.defStyleAttr != null) {
-                markNeedsWrapDefStyleAttr();
-                contextExpr = "wrapDefStyleAttr(context, " + kind.defStyleAttr + ")";
-            } else {
-                contextExpr = "context";
-            }
-            if (styleIsDynamic) {
-                body.append(styleExpr)
-                        .append(" != 0 ? new ")
+                body.append("        final ")
                         .append(typeName)
-                        .append('(')
-                        .append(contextExpr)
-                        .append(", null, 0, ")
-                        .append(styleExpr)
-                        .append(") : new ")
+                        .append(' ')
+                        .append(varName)
+                        .append(" = new ")
                         .append(typeName)
                         .append("(context);\n");
-            } else {
-                body.append("new ")
+                return;
+            }
+            if (kind.defStyleAttr == null) {
+                body.append("        final ")
                         .append(typeName)
+                        .append(' ')
+                        .append(varName)
+                        .append(" = ");
+                if (styleIsDynamic) {
+                    body.append(styleExpr)
+                            .append(" != 0 ? new ")
+                            .append(typeName)
+                            .append("(context, null, 0, ")
+                            .append(styleExpr)
+                            .append(") : new ")
+                            .append(typeName)
+                            .append("(context);\n");
+                } else {
+                    body.append("new ")
+                            .append(typeName)
+                            .append("(context, null, 0, ")
+                            .append(styleExpr)
+                            .append(");\n");
+                }
+                return;
+            }
+            if (kind == ViewKind.PROGRESS_BAR) {
+                markNeedsCreateStyledProgressBar();
+                body.append("        final ")
+                        .append(typeName)
+                        .append(' ')
+                        .append(varName)
+                        .append(" = ");
+                if (styleIsDynamic) {
+                    body.append(styleExpr)
+                            .append(" != 0 ? createStyledProgressBar(context, ")
+                            .append(styleExpr)
+                            .append(") : new ProgressBar(context);\n");
+                } else {
+                    body.append("createStyledProgressBar(context, ")
+                            .append(styleExpr)
+                            .append(");\n");
+                }
+                return;
+            }
+            final String fallbackHelper;
+            if (kind.isTextViewFamily()) {
+                markNeedsApplyTextDefStyleFallback(kind);
+                fallbackHelper = "applyTextDefStyleFallback";
+            } else if (kind == ViewKind.IMAGE_BUTTON) {
+                markNeedsApplyImageButtonDefStyleFallback();
+                fallbackHelper = "applyImageButtonDefStyleFallback";
+            } else {
+                markNeedsApplyScrollViewDefStyleFallback();
+                fallbackHelper = "applyScrollViewDefStyleFallback";
+            }
+            if (styleIsDynamic) {
+                body.append("        final ")
+                        .append(typeName)
+                        .append(' ')
+                        .append(varName)
+                        .append(";\n");
+                body.append("        if (").append(styleExpr).append(" != 0) {\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(" = new ")
+                        .append(typeName)
+                        .append("(context, null, 0, ")
+                        .append(styleExpr)
+                        .append(");\n");
+                body.append("            ")
+                        .append(fallbackHelper)
                         .append('(')
-                        .append(contextExpr)
-                        .append(", null, 0, ")
+                        .append(varName)
+                        .append(", context, ")
+                        .append(kind.defStyleAttr)
+                        .append(", ")
+                        .append(styleExpr)
+                        .append(");\n");
+                body.append("        } else {\n");
+                body.append("            ")
+                        .append(varName)
+                        .append(" = new ")
+                        .append(typeName)
+                        .append("(context);\n");
+                body.append("        }\n");
+            } else {
+                body.append("        final ")
+                        .append(typeName)
+                        .append(' ')
+                        .append(varName)
+                        .append(" = new ")
+                        .append(typeName)
+                        .append("(context, null, 0, ")
+                        .append(styleExpr)
+                        .append(");\n");
+                body.append("        ")
+                        .append(fallbackHelper)
+                        .append('(')
+                        .append(varName)
+                        .append(", context, ")
+                        .append(kind.defStyleAttr)
+                        .append(", ")
                         .append(styleExpr)
                         .append(");\n");
             }
@@ -1256,10 +1381,83 @@ public final class LayoutJavaGenerator {
             return dim.code;
         }
 
-        private void markNeedsWrapDefStyleAttr() {
-            needsWrapDefStyleAttr = true;
+        private void markNeedsSameTypedValue() {
+            needsSameTypedValue = true;
             imports.add("android.util.TypedValue");
-            imports.add("android.view.ContextThemeWrapper");
+        }
+
+        private void markNeedsHasStylePadding() {
+            needsHasStylePadding = true;
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.os.Build");
+        }
+
+        private void markNeedsExistingPaddingStart() {
+            needsExistingPaddingStart = true;
+        }
+
+        private void markNeedsExistingPaddingEnd() {
+            needsExistingPaddingEnd = true;
+        }
+
+        private void markNeedsApplyViewStyleOverrides() {
+            needsApplyViewStyleOverrides = true;
+            markNeedsExistingPaddingStart();
+            markNeedsExistingPaddingEnd();
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.os.Build");
+        }
+
+        private void markNeedsCreateStyledProgressBar() {
+            needsCreateStyledProgressBar = true;
+            markNeedsApplyViewStyleOverrides();
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.widget.ProgressBar");
+        }
+
+        private void markNeedsApplyTextDefStyleFallback(final ViewKind kind) {
+            needsApplyTextDefStyleFallback = true;
+            markNeedsSameTypedValue();
+            markNeedsHasStylePadding();
+            markNeedsApplyTextAppearance();
+            markNeedsApplyStyleTextAppearanceOverrides();
+            imports.add("android.content.res.ColorStateList");
+            imports.add("android.content.res.Resources");
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.graphics.Typeface");
+            imports.add("android.os.Build");
+            imports.add("android.util.TypedValue");
+            imports.add("android.view.Gravity");
+            imports.add("android.widget.TextView");
+            if (kind.isCompoundButton()) {
+                needsStyledCompoundButton = true;
+                imports.add("android.widget.CompoundButton");
+            }
+            if (kind == ViewKind.BUTTON) {
+                needsStyledButtonAnimator = true;
+                imports.add("android.animation.AnimatorInflater");
+            }
+        }
+
+        private void markNeedsApplyImageButtonDefStyleFallback() {
+            needsApplyImageButtonDefStyleFallback = true;
+            markNeedsSameTypedValue();
+            markNeedsHasStylePadding();
+            imports.add("android.animation.AnimatorInflater");
+            imports.add("android.content.res.Resources");
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.util.TypedValue");
+            imports.add("android.widget.ImageButton");
+            imports.add("android.widget.ImageView");
+        }
+
+        private void markNeedsApplyScrollViewDefStyleFallback() {
+            needsApplyScrollViewDefStyleFallback = true;
+            markNeedsSameTypedValue();
+            markNeedsHasStylePadding();
+            imports.add("android.content.res.Resources");
+            imports.add("android.content.res.TypedArray");
+            imports.add("android.util.TypedValue");
         }
 
         private void markNeedsResolveThemeResId() {
@@ -1348,7 +1546,7 @@ public final class LayoutJavaGenerator {
 
         private void markNeedsApplyDefaultTextSize() {
             needsApplyDefaultTextSize = true;
-            markNeedsWrapDefStyleAttr();
+            imports.add("android.content.res.Resources");
             imports.add("android.content.res.TypedArray");
             imports.add("android.util.TypedValue");
             imports.add("android.widget.TextView");
@@ -1357,8 +1555,10 @@ public final class LayoutJavaGenerator {
         private void markNeedsApplyStyleTextAppearanceOverrides() {
             needsApplyStyleTextAppearanceOverrides = true;
             imports.add("android.content.res.ColorStateList");
+            imports.add("android.content.res.Resources");
             imports.add("android.content.res.TypedArray");
             imports.add("android.graphics.Typeface");
+            imports.add("android.os.Build");
             imports.add("android.util.TypedValue");
             imports.add("android.widget.TextView");
         }
@@ -2086,6 +2286,7 @@ public final class LayoutJavaGenerator {
                 final ViewKind kind,
                 final String resolvedStyleExpr,
                 final boolean styleIsDynamic,
+                final Boolean effectiveRtl,
                 final Map<String, XmlAttribute> attrs,
                 final int line) {
             final boolean hasStyle = resolvedStyleExpr != null;
@@ -2199,7 +2400,7 @@ public final class LayoutJavaGenerator {
 
             // 4. android:padding* (all 9, exact AOSP precedence & RTL preservation)
             if (hasAny(attrs, PADDING_ATTRS)) {
-                emitPadding(varName, kind, hasStyle, attrs, line);
+                emitPadding(varName, tag, kind, hasStyle, effectiveRtl, attrs, line);
             }
 
             // 5. android:foreground & android:foregroundGravity (foreground ALWAYS before gravity)
@@ -2749,11 +2950,28 @@ public final class LayoutJavaGenerator {
                                 .append(mode)
                                 .append(");\n");
                     }
-                } else if (Boolean.TRUE.equals(singleLine)) {
+                } else if (Boolean.TRUE.equals(singleLine) && kind != ViewKind.EDIT_TEXT) {
                     imports.add("android.text.TextUtils");
-                    body.append("        ")
-                            .append(varName)
-                            .append(".setEllipsize(TextUtils.TruncateAt.END);\n");
+                    if (kind == ViewKind.CUSTOM) {
+                        imports.add("android.widget.EditText");
+                        final String viewAlias = varName + "SingleLineView";
+                        body.append("        final View ")
+                                .append(viewAlias)
+                                .append(" = ")
+                                .append(varName)
+                                .append(";\n");
+                        body.append("        if (!(")
+                                .append(viewAlias)
+                                .append(" instanceof EditText)) {\n");
+                        body.append("            ")
+                                .append(varName)
+                                .append(".setEllipsize(TextUtils.TruncateAt.END);\n");
+                        body.append("        }\n");
+                    } else {
+                        body.append("        ")
+                                .append(varName)
+                                .append(".setEllipsize(TextUtils.TruncateAt.END);\n");
+                    }
                 }
 
                 if (Boolean.TRUE.equals(allCaps)) {
@@ -3393,14 +3611,17 @@ public final class LayoutJavaGenerator {
          * View.resolvePadding()} semantics: {@code padding} beats {@code paddingHorizontal}, {@code
          * paddingVertical}, and {@code Left/Top/Right/Bottom}; {@code paddingHorizontal} beats
          * {@code Left/Right}; {@code paddingVertical} beats {@code Top/Bottom}; {@code
-         * paddingStart}/{@code paddingEnd} override the respective relative edge and ignore {@code
-         * Left/Right}; vertical-only padding on styled/custom views preserves RTL relative padding
-         * via {@code isPaddingRelative()}.
+         * paddingStart}/{@code paddingEnd} override the respective relative edge (mixing with
+         * {@code Left/Right} is rejected strictly); unresolved {@code ?attr} aggregate padding
+         * preserves existing/fallback padding; and partial relative or vertical-only padding on
+         * styled/background/custom views preserves RTL layout direction accurately before attach.
          */
         private void emitPadding(
                 final String varName,
+                final String tag,
                 final ViewKind kind,
                 final boolean hasStyle,
+                final Boolean effectiveRtl,
                 final Map<String, XmlAttribute> attrs,
                 final int line) {
             // Validate every specified padding attribute up front even when overridden.
@@ -3408,7 +3629,15 @@ public final class LayoutJavaGenerator {
             for (final String key : PADDING_ATTRS) {
                 final XmlAttribute attr = attrs.get(key);
                 if (attr != null) {
-                    dims.put(key, parseDimPx(attr.getValue(), key, false, line));
+                    final int unresolvedThemeDefault =
+                            ("padding".equals(key)
+                                            || "paddingHorizontal".equals(key)
+                                            || "paddingVertical".equals(key))
+                                    ? -1
+                                    : 0;
+                    dims.put(
+                            key,
+                            parseDimPx(attr.getValue(), key, false, unresolvedThemeDefault, line));
                 }
             }
 
@@ -3423,59 +3652,266 @@ public final class LayoutJavaGenerator {
             final DimExpr end = dims.get("paddingEnd");
 
             final boolean relative = start != null || end != null;
-            final boolean verticalOnly =
-                    !relative && all == null && horiz == null && left == null && right == null;
+            final boolean hasPhysicalHorizontal = left != null || right != null;
+            if (relative && hasPhysicalHorizontal) {
+                throw LayoutCompilationException.unsupported(
+                        sourceName,
+                        line,
+                        "Cannot mix relative (paddingStart/paddingEnd) and physical"
+                                + " (paddingLeft/paddingRight) padding attributes on <"
+                                + tag
+                                + ">.");
+            }
+
+            final boolean hasBackground =
+                    attrs.containsKey("background")
+                            && !"@null".equals(attrs.get("background").getValue())
+                            && !attrs.get("background").getValue().startsWith("#");
+
+            if (all != null && all.sign == SignKind.NON_NEGATIVE_LITERAL) {
+                if (relative) {
+                    final int allUses = (start == null ? 1 : 0) + (end == null ? 1 : 0) + 2;
+                    final String baseAll =
+                            emitSharedLocalIndented("        ", all, allUses, varName + "Padding");
+                    final String startExpr = start != null ? emitDim(start) : baseAll;
+                    final String endExpr = end != null ? emitDim(end) : baseAll;
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setPaddingRelative(")
+                            .append(startExpr)
+                            .append(", ")
+                            .append(baseAll)
+                            .append(", ")
+                            .append(endExpr)
+                            .append(", ")
+                            .append(baseAll)
+                            .append(");\n");
+                } else {
+                    final String p =
+                            emitSharedLocalIndented("        ", all, 4, varName + "Padding");
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setPadding(")
+                            .append(p)
+                            .append(", ")
+                            .append(p)
+                            .append(", ")
+                            .append(p)
+                            .append(", ")
+                            .append(p)
+                            .append(");\n");
+                }
+                return;
+            }
+
+            if (all != null && all.sign == SignKind.RUNTIME_DIMEN) {
+                final String val =
+                        emitLocalIntIndented("        ", varName + "Padding", emitDim(all));
+                body.append("        if (").append(val).append(" >= 0) {\n");
+                if (relative) {
+                    final String startExpr = start != null ? emitDim(start) : val;
+                    final String endExpr = end != null ? emitDim(end) : val;
+                    body.append("            ")
+                            .append(varName)
+                            .append(".setPaddingRelative(")
+                            .append(startExpr)
+                            .append(", ")
+                            .append(val)
+                            .append(", ")
+                            .append(endExpr)
+                            .append(", ")
+                            .append(val)
+                            .append(");\n");
+                } else {
+                    body.append("            ")
+                            .append(varName)
+                            .append(".setPadding(")
+                            .append(val)
+                            .append(", ")
+                            .append(val)
+                            .append(", ")
+                            .append(val)
+                            .append(", ")
+                            .append(val)
+                            .append(");\n");
+                }
+                final boolean hasFallback =
+                        horiz != null
+                                || vert != null
+                                || start != null
+                                || end != null
+                                || left != null
+                                || top != null
+                                || right != null
+                                || bottom != null;
+                if (hasFallback) {
+                    body.append("        } else {\n");
+                    emitNonAllPadding(
+                            varName,
+                            kind,
+                            hasStyle,
+                            hasBackground,
+                            effectiveRtl,
+                            horiz,
+                            vert,
+                            start,
+                            end,
+                            left,
+                            top,
+                            right,
+                            bottom,
+                            "            ");
+                }
+                body.append("        }\n");
+                return;
+            }
+
+            emitNonAllPadding(
+                    varName,
+                    kind,
+                    hasStyle,
+                    hasBackground,
+                    effectiveRtl,
+                    horiz,
+                    vert,
+                    start,
+                    end,
+                    left,
+                    top,
+                    right,
+                    bottom,
+                    "        ");
+        }
+
+        private void emitNonAllPadding(
+                final String varName,
+                final ViewKind kind,
+                final boolean hasStyle,
+                final boolean hasBackground,
+                final Boolean effectiveRtl,
+                final DimExpr horiz,
+                final DimExpr vert,
+                final DimExpr start,
+                final DimExpr end,
+                final DimExpr left,
+                final DimExpr top,
+                final DimExpr right,
+                final DimExpr bottom,
+                final String indent) {
+            final boolean relative = start != null || end != null;
+            final boolean horizIsRuntime = horiz != null && horiz.sign == SignKind.RUNTIME_DIMEN;
+            final boolean vertIsRuntime = vert != null && vert.sign == SignKind.RUNTIME_DIMEN;
+            final boolean mayHaveExistingPadding =
+                    hasStyle
+                            || hasBackground
+                            || kind == ViewKind.CUSTOM
+                            || kind.defStyleAttr != null;
 
             if (relative) {
-                final int allUses =
-                        (all != null ? 1 : 0)
-                                * ((start == null ? 1 : 0) + (end == null ? 1 : 0) + 2);
-                final int horizUses =
-                        (all == null && horiz != null)
-                                ? (start == null ? 1 : 0) + (end == null ? 1 : 0)
-                                : 0;
-                final int vertUses = (all == null && vert != null) ? 2 : 0;
+                final String baseHoriz;
+                if (horizIsRuntime && (start == null || end == null)) {
+                    baseHoriz =
+                            emitLocalIntIndented(
+                                    indent, varName + "PaddingHorizontal", emitDim(horiz));
+                } else if (horiz != null && (start == null || end == null)) {
+                    final int horizUses = (start == null ? 1 : 0) + (end == null ? 1 : 0);
+                    baseHoriz =
+                            emitSharedLocalIndented(
+                                    indent, horiz, horizUses, varName + "PaddingHorizontal");
+                } else {
+                    baseHoriz = null;
+                }
+                final String baseVert;
+                if (vertIsRuntime) {
+                    baseVert =
+                            emitLocalIntIndented(
+                                    indent, varName + "PaddingVertical", emitDim(vert));
+                } else if (vert != null) {
+                    baseVert =
+                            emitSharedLocalIndented(indent, vert, 2, varName + "PaddingVertical");
+                } else {
+                    baseVert = null;
+                }
 
-                final String baseAll = emitSharedLocal(all, allUses, varName + "Padding");
-                final String baseHoriz =
-                        emitSharedLocal(horiz, horizUses, varName + "PaddingHorizontal");
-                final String baseVert =
-                        emitSharedLocal(vert, vertUses, varName + "PaddingVertical");
+                final String startExpr;
+                if (start != null) {
+                    startExpr = emitDim(start);
+                } else if (baseHoriz != null) {
+                    if (horizIsRuntime) {
+                        final String fallback =
+                                existingRelativePaddingExpr(
+                                        varName, true, mayHaveExistingPadding, effectiveRtl);
+                        startExpr =
+                                baseHoriz
+                                        + " >= 0 ? "
+                                        + baseHoriz
+                                        + " : "
+                                        + parenthesizeIfTernary(fallback);
+                    } else {
+                        startExpr = baseHoriz;
+                    }
+                } else {
+                    startExpr =
+                            existingRelativePaddingExpr(
+                                    varName, true, mayHaveExistingPadding, effectiveRtl);
+                }
 
-                final String startExpr =
-                        start != null
-                                ? emitDim(start)
-                                : (baseAll != null
-                                        ? baseAll
-                                        : (baseHoriz != null
-                                                ? baseHoriz
-                                                : varName + ".getPaddingStart()"));
-                final String endExpr =
-                        end != null
-                                ? emitDim(end)
-                                : (baseAll != null
-                                        ? baseAll
-                                        : (baseHoriz != null
-                                                ? baseHoriz
-                                                : varName + ".getPaddingEnd()"));
-                final String topExpr =
-                        baseAll != null
-                                ? baseAll
-                                : (baseVert != null
-                                        ? baseVert
-                                        : (top != null
-                                                ? emitDim(top)
-                                                : varName + ".getPaddingTop()"));
-                final String bottomExpr =
-                        baseAll != null
-                                ? baseAll
-                                : (baseVert != null
-                                        ? baseVert
-                                        : (bottom != null
-                                                ? emitDim(bottom)
-                                                : varName + ".getPaddingBottom()"));
+                final String endExpr;
+                if (end != null) {
+                    endExpr = emitDim(end);
+                } else if (baseHoriz != null) {
+                    if (horizIsRuntime) {
+                        final String fallback =
+                                existingRelativePaddingExpr(
+                                        varName, false, mayHaveExistingPadding, effectiveRtl);
+                        endExpr =
+                                baseHoriz
+                                        + " >= 0 ? "
+                                        + baseHoriz
+                                        + " : "
+                                        + parenthesizeIfTernary(fallback);
+                    } else {
+                        endExpr = baseHoriz;
+                    }
+                } else {
+                    endExpr =
+                            existingRelativePaddingExpr(
+                                    varName, false, mayHaveExistingPadding, effectiveRtl);
+                }
 
-                body.append("        ")
+                final String topExpr;
+                if (baseVert != null) {
+                    topExpr =
+                            vertIsRuntime
+                                    ? baseVert
+                                            + " >= 0 ? "
+                                            + baseVert
+                                            + " : "
+                                            + (top != null
+                                                    ? emitDim(top)
+                                                    : varName + ".getPaddingTop()")
+                                    : baseVert;
+                } else {
+                    topExpr = top != null ? emitDim(top) : varName + ".getPaddingTop()";
+                }
+
+                final String bottomExpr;
+                if (baseVert != null) {
+                    bottomExpr =
+                            vertIsRuntime
+                                    ? baseVert
+                                            + " >= 0 ? "
+                                            + baseVert
+                                            + " : "
+                                            + (bottom != null
+                                                    ? emitDim(bottom)
+                                                    : varName + ".getPaddingBottom()")
+                                    : baseVert;
+                } else {
+                    bottomExpr = bottom != null ? emitDim(bottom) : varName + ".getPaddingBottom()";
+                }
+
+                body.append(indent)
                         .append(varName)
                         .append(".setPaddingRelative(")
                         .append(startExpr)
@@ -3489,111 +3925,156 @@ public final class LayoutJavaGenerator {
                 return;
             }
 
+            final boolean preserveRelative =
+                    hasStyle || kind == ViewKind.CUSTOM || kind.defStyleAttr != null;
+            final boolean verticalOnly = horiz == null && left == null && right == null;
             if (verticalOnly) {
-                final boolean preserveRelative =
-                        hasStyle || kind == ViewKind.CUSTOM || kind.defStyleAttr != null;
-                final String baseVert =
-                        emitSharedLocal(vert, vert != null ? 2 : 0, varName + "PaddingVertical");
-                String topExpr =
-                        baseVert != null
-                                ? baseVert
-                                : (top != null ? emitDim(top) : varName + ".getPaddingTop()");
-                String bottomExpr =
-                        baseVert != null
-                                ? baseVert
-                                : (bottom != null
-                                        ? emitDim(bottom)
-                                        : varName + ".getPaddingBottom()");
-                if (preserveRelative) {
-                    if (baseVert == null && top != null && isNonTrivialExpr(topExpr)) {
-                        topExpr = emitLocalIntIndented("        ", varName + "PaddingTop", topExpr);
-                    }
-                    if (baseVert == null && bottom != null && isNonTrivialExpr(bottomExpr)) {
-                        bottomExpr =
-                                emitLocalIntIndented(
-                                        "        ", varName + "PaddingBottom", bottomExpr);
-                    }
-                    body.append("        if (").append(varName).append(".isPaddingRelative()) {\n");
-                    body.append("            ")
-                            .append(varName)
-                            .append(".setPaddingRelative(")
-                            .append(varName)
-                            .append(".getPaddingStart(), ")
-                            .append(topExpr)
-                            .append(", ")
-                            .append(varName)
-                            .append(".getPaddingEnd(), ")
-                            .append(bottomExpr)
-                            .append(");\n");
-                    body.append("        } else {\n");
-                    body.append("            ")
-                            .append(varName)
-                            .append(".setPadding(")
-                            .append(varName)
-                            .append(".getPaddingLeft(), ")
-                            .append(topExpr)
-                            .append(", ")
-                            .append(varName)
-                            .append(".getPaddingRight(), ")
-                            .append(bottomExpr)
-                            .append(");\n");
-                    body.append("        }\n");
-                } else {
-                    body.append("        ")
-                            .append(varName)
-                            .append(".setPadding(")
-                            .append(varName)
-                            .append(".getPaddingLeft(), ")
-                            .append(topExpr)
-                            .append(", ")
-                            .append(varName)
-                            .append(".getPaddingRight(), ")
-                            .append(bottomExpr)
-                            .append(");\n");
-                }
+                emitVerticalOnlyPadding(
+                        varName, preserveRelative, vert, vertIsRuntime, top, bottom, indent);
                 return;
             }
 
-            // Physical horizontal padding (padding > paddingHorizontal > paddingLeft/Right)
-            if (all != null) {
-                final String p = emitSharedLocal(all, 4, varName + "Padding");
-                body.append("        ")
+            if (horizIsRuntime && left == null && right == null) {
+                final String hVar =
+                        emitLocalIntIndented(indent, varName + "PaddingHorizontal", emitDim(horiz));
+                final String vVar =
+                        vertIsRuntime
+                                ? emitLocalIntIndented(
+                                        indent, varName + "PaddingVertical", emitDim(vert))
+                                : (vert != null
+                                        ? emitSharedLocalIndented(
+                                                indent, vert, 2, varName + "PaddingVertical")
+                                        : null);
+                final boolean hasVertical = vert != null || top != null || bottom != null;
+                body.append(indent).append("if (").append(hVar).append(" >= 0) {\n");
+                final String topExpr =
+                        vVar != null
+                                ? (vertIsRuntime
+                                        ? vVar
+                                                + " >= 0 ? "
+                                                + vVar
+                                                + " : "
+                                                + (top != null
+                                                        ? emitDim(top)
+                                                        : varName + ".getPaddingTop()")
+                                        : vVar)
+                                : (top != null ? emitDim(top) : varName + ".getPaddingTop()");
+                final String bottomExpr =
+                        vVar != null
+                                ? (vertIsRuntime
+                                        ? vVar
+                                                + " >= 0 ? "
+                                                + vVar
+                                                + " : "
+                                                + (bottom != null
+                                                        ? emitDim(bottom)
+                                                        : varName + ".getPaddingBottom()")
+                                        : vVar)
+                                : (bottom != null
+                                        ? emitDim(bottom)
+                                        : varName + ".getPaddingBottom()");
+                body.append(indent)
+                        .append("    ")
                         .append(varName)
                         .append(".setPadding(")
-                        .append(p)
+                        .append(hVar)
                         .append(", ")
-                        .append(p)
+                        .append(topExpr)
                         .append(", ")
-                        .append(p)
+                        .append(hVar)
                         .append(", ")
-                        .append(p)
+                        .append(bottomExpr)
                         .append(");\n");
+                if (hasVertical) {
+                    if (vertIsRuntime && top == null && bottom == null) {
+                        body.append(indent).append("} else if (").append(vVar).append(" >= 0) {\n");
+                        emitVerticalPaddingCall(
+                                varName, preserveRelative, vVar, vVar, indent + "    ");
+                    } else {
+                        body.append(indent).append("} else {\n");
+                        emitVerticalPaddingResolved(
+                                varName,
+                                preserveRelative,
+                                vVar,
+                                vertIsRuntime,
+                                top,
+                                bottom,
+                                indent + "    ");
+                    }
+                }
+                body.append(indent).append("}\n");
                 return;
             }
 
             final String baseHoriz =
-                    emitSharedLocal(horiz, horiz != null ? 2 : 0, varName + "PaddingHorizontal");
+                    horizIsRuntime
+                            ? emitLocalIntIndented(
+                                    indent, varName + "PaddingHorizontal", emitDim(horiz))
+                            : emitSharedLocalIndented(
+                                    indent,
+                                    horiz,
+                                    horiz != null ? 2 : 0,
+                                    varName + "PaddingHorizontal");
             final String baseVert =
-                    emitSharedLocal(vert, vert != null ? 2 : 0, varName + "PaddingVertical");
+                    vertIsRuntime
+                            ? emitLocalIntIndented(
+                                    indent, varName + "PaddingVertical", emitDim(vert))
+                            : emitSharedLocalIndented(
+                                    indent,
+                                    vert,
+                                    vert != null ? 2 : 0,
+                                    varName + "PaddingVertical");
 
             final String leftExpr =
                     baseHoriz != null
-                            ? baseHoriz
+                            ? (horizIsRuntime
+                                    ? baseHoriz
+                                            + " >= 0 ? "
+                                            + baseHoriz
+                                            + " : "
+                                            + (left != null
+                                                    ? emitDim(left)
+                                                    : varName + ".getPaddingLeft()")
+                                    : baseHoriz)
                             : (left != null ? emitDim(left) : varName + ".getPaddingLeft()");
             final String rightExpr =
                     baseHoriz != null
-                            ? baseHoriz
+                            ? (horizIsRuntime
+                                    ? baseHoriz
+                                            + " >= 0 ? "
+                                            + baseHoriz
+                                            + " : "
+                                            + (right != null
+                                                    ? emitDim(right)
+                                                    : varName + ".getPaddingRight()")
+                                    : baseHoriz)
                             : (right != null ? emitDim(right) : varName + ".getPaddingRight()");
             final String topExpr =
                     baseVert != null
-                            ? baseVert
+                            ? (vertIsRuntime
+                                    ? baseVert
+                                            + " >= 0 ? "
+                                            + baseVert
+                                            + " : "
+                                            + (top != null
+                                                    ? emitDim(top)
+                                                    : varName + ".getPaddingTop()")
+                                    : baseVert)
                             : (top != null ? emitDim(top) : varName + ".getPaddingTop()");
             final String bottomExpr =
                     baseVert != null
-                            ? baseVert
+                            ? (vertIsRuntime
+                                    ? baseVert
+                                            + " >= 0 ? "
+                                            + baseVert
+                                            + " : "
+                                            + (bottom != null
+                                                    ? emitDim(bottom)
+                                                    : varName + ".getPaddingBottom()")
+                                    : baseVert)
                             : (bottom != null ? emitDim(bottom) : varName + ".getPaddingBottom()");
 
-            body.append("        ")
+            body.append(indent)
                     .append(varName)
                     .append(".setPadding(")
                     .append(leftExpr)
@@ -3606,13 +4087,178 @@ public final class LayoutJavaGenerator {
                     .append(");\n");
         }
 
-        private String emitSharedLocal(final DimExpr dim, final int uses, final String localName) {
+        private void emitVerticalOnlyPadding(
+                final String varName,
+                final boolean preserveRelative,
+                final DimExpr vert,
+                final boolean vertIsRuntime,
+                final DimExpr top,
+                final DimExpr bottom,
+                final String indent) {
+            if (vertIsRuntime) {
+                final String vVar =
+                        emitLocalIntIndented(indent, varName + "PaddingVertical", emitDim(vert));
+                if (top == null && bottom == null) {
+                    body.append(indent).append("if (").append(vVar).append(" >= 0) {\n");
+                    emitVerticalPaddingCall(varName, preserveRelative, vVar, vVar, indent + "    ");
+                    body.append(indent).append("}\n");
+                    return;
+                }
+                emitVerticalPaddingResolved(
+                        varName, preserveRelative, vVar, true, top, bottom, indent);
+                return;
+            }
+            final String baseVert =
+                    emitSharedLocalIndented(
+                            indent, vert, vert != null ? 2 : 0, varName + "PaddingVertical");
+            emitVerticalPaddingResolved(
+                    varName, preserveRelative, baseVert, false, top, bottom, indent);
+        }
+
+        private void emitVerticalPaddingResolved(
+                final String varName,
+                final boolean preserveRelative,
+                final String baseVert,
+                final boolean vertIsRuntime,
+                final DimExpr top,
+                final DimExpr bottom,
+                final String indent) {
+            String topExpr =
+                    baseVert != null
+                            ? (vertIsRuntime
+                                    ? baseVert
+                                            + " >= 0 ? "
+                                            + baseVert
+                                            + " : "
+                                            + (top != null
+                                                    ? emitDim(top)
+                                                    : varName + ".getPaddingTop()")
+                                    : baseVert)
+                            : (top != null ? emitDim(top) : varName + ".getPaddingTop()");
+            String bottomExpr =
+                    baseVert != null
+                            ? (vertIsRuntime
+                                    ? baseVert
+                                            + " >= 0 ? "
+                                            + baseVert
+                                            + " : "
+                                            + (bottom != null
+                                                    ? emitDim(bottom)
+                                                    : varName + ".getPaddingBottom()")
+                                    : baseVert)
+                            : (bottom != null ? emitDim(bottom) : varName + ".getPaddingBottom()");
+            if (preserveRelative) {
+                if ((baseVert == null || vertIsRuntime)
+                        && (top != null || vertIsRuntime)
+                        && (isNonTrivialExpr(topExpr) || topExpr.contains("?"))) {
+                    topExpr = emitLocalIntIndented(indent, varName + "PaddingTop", topExpr);
+                }
+                if ((baseVert == null || vertIsRuntime)
+                        && (bottom != null || vertIsRuntime)
+                        && (isNonTrivialExpr(bottomExpr) || bottomExpr.contains("?"))) {
+                    bottomExpr =
+                            emitLocalIntIndented(indent, varName + "PaddingBottom", bottomExpr);
+                }
+            }
+            emitVerticalPaddingCall(varName, preserveRelative, topExpr, bottomExpr, indent);
+        }
+
+        private void emitVerticalPaddingCall(
+                final String varName,
+                final boolean preserveRelative,
+                final String topExpr,
+                final String bottomExpr,
+                final String indent) {
+            if (preserveRelative) {
+                body.append(indent)
+                        .append("if (")
+                        .append(varName)
+                        .append(".isPaddingRelative()) {\n");
+                body.append(indent)
+                        .append("    ")
+                        .append(varName)
+                        .append(".setPaddingRelative(")
+                        .append(varName)
+                        .append(".getPaddingStart(), ")
+                        .append(topExpr)
+                        .append(", ")
+                        .append(varName)
+                        .append(".getPaddingEnd(), ")
+                        .append(bottomExpr)
+                        .append(");\n");
+                body.append(indent).append("} else {\n");
+                body.append(indent)
+                        .append("    ")
+                        .append(varName)
+                        .append(".setPadding(")
+                        .append(varName)
+                        .append(".getPaddingLeft(), ")
+                        .append(topExpr)
+                        .append(", ")
+                        .append(varName)
+                        .append(".getPaddingRight(), ")
+                        .append(bottomExpr)
+                        .append(");\n");
+                body.append(indent).append("}\n");
+            } else {
+                body.append(indent)
+                        .append(varName)
+                        .append(".setPadding(")
+                        .append(varName)
+                        .append(".getPaddingLeft(), ")
+                        .append(topExpr)
+                        .append(", ")
+                        .append(varName)
+                        .append(".getPaddingRight(), ")
+                        .append(bottomExpr)
+                        .append(");\n");
+            }
+        }
+
+        private String existingRelativePaddingExpr(
+                final String varName,
+                final boolean isStart,
+                final boolean mayHaveExistingPadding,
+                final Boolean effectiveRtl) {
+            if (!mayHaveExistingPadding) {
+                return varName + (isStart ? ".getPaddingStart()" : ".getPaddingEnd()");
+            }
+            if (Boolean.TRUE.equals(effectiveRtl)) {
+                return varName
+                        + ".isPaddingRelative() ? "
+                        + varName
+                        + (isStart ? ".getPaddingStart() : " : ".getPaddingEnd() : ")
+                        + varName
+                        + (isStart ? ".getPaddingRight()" : ".getPaddingLeft()");
+            }
+            if (Boolean.FALSE.equals(effectiveRtl)) {
+                return varName
+                        + ".isPaddingRelative() ? "
+                        + varName
+                        + (isStart ? ".getPaddingStart() : " : ".getPaddingEnd() : ")
+                        + varName
+                        + (isStart ? ".getPaddingLeft()" : ".getPaddingRight()");
+            }
+            if (isStart) {
+                markNeedsExistingPaddingStart();
+                return "existingPaddingStart(" + varName + ", context)";
+            }
+            markNeedsExistingPaddingEnd();
+            return "existingPaddingEnd(" + varName + ", context)";
+        }
+
+        private static String parenthesizeIfTernary(final String expr) {
+            return expr.contains("?") ? "(" + expr + ")" : expr;
+        }
+
+        private String emitSharedLocalIndented(
+                final String indent, final DimExpr dim, final int uses, final String localName) {
             if (dim == null || uses <= 0) {
                 return null;
             }
             final String expr = emitDim(dim);
             if (uses > 1 && isNonTrivialExpr(expr)) {
-                return emitLocalIntIndented("        ", localName, expr);
+                return emitLocalIntIndented(indent, localName, expr);
             }
             return expr;
         }
@@ -4346,19 +4992,6 @@ public final class LayoutJavaGenerator {
             return String.format(Locale.ROOT, "0x%08X", argb);
         }
 
-        private static int hexDigit(final char ch) {
-            if (ch >= '0' && ch <= '9') {
-                return ch - '0';
-            }
-            if (ch >= 'a' && ch <= 'f') {
-                return 10 + (ch - 'a');
-            }
-            if (ch >= 'A' && ch <= 'F') {
-                return 10 + (ch - 'A');
-            }
-            return -1;
-        }
-
         private LayoutCompilationException invalidValue(
                 final String fullAttrName, final String value, final int line) {
             return LayoutCompilationException.unsupported(
@@ -4420,8 +5053,32 @@ public final class LayoutJavaGenerator {
             if (needsChildLayoutParams) {
                 appendChildLayoutParamsHelper(out);
             }
-            if (needsWrapDefStyleAttr) {
-                appendWrapDefStyleAttrHelper(out);
+            if (needsApplyTextDefStyleFallback) {
+                appendApplyTextDefStyleFallbackHelper(out);
+            }
+            if (needsApplyImageButtonDefStyleFallback) {
+                appendApplyImageButtonDefStyleFallbackHelper(out);
+            }
+            if (needsApplyScrollViewDefStyleFallback) {
+                appendApplyScrollViewDefStyleFallbackHelper(out);
+            }
+            if (needsCreateStyledProgressBar) {
+                appendCreateStyledProgressBarHelper(out);
+            }
+            if (needsApplyViewStyleOverrides) {
+                appendApplyViewStyleOverridesHelper(out);
+            }
+            if (needsSameTypedValue) {
+                appendSameTypedValueHelper(out);
+            }
+            if (needsHasStylePadding) {
+                appendHasStylePaddingHelper(out);
+            }
+            if (needsExistingPaddingStart) {
+                appendExistingPaddingStartHelper(out);
+            }
+            if (needsExistingPaddingEnd) {
+                appendExistingPaddingEndHelper(out);
             }
             if (needsResolveThemeResId) {
                 appendResolveThemeResIdHelper(out);
@@ -4526,18 +5183,1038 @@ public final class LayoutJavaGenerator {
             out.append("    }\n");
         }
 
-        private void appendWrapDefStyleAttrHelper(final StringBuilder out) {
-            out.append("\n    private static Context wrapDefStyleAttr(\n");
-            out.append("            final Context context, final int defStyleAttr) {\n");
-            out.append("        final TypedValue tv = new TypedValue();\n");
-            out.append("        if (context.getTheme() != null\n");
-            out.append(
-                    "                && context.getTheme().resolveAttribute(defStyleAttr, tv,"
-                            + " true)\n");
-            out.append("                && tv.resourceId != 0) {\n");
-            out.append("            return new ContextThemeWrapper(context, tv.resourceId);\n");
+        private void appendApplyTextDefStyleFallbackHelper(final StringBuilder out) {
+            int nextIdx = 10;
+            final int buttonIdx = needsStyledCompoundButton ? nextIdx++ : -1;
+            final int minWidthIdx = nextIdx++;
+            final int minHeightIdx = nextIdx++;
+            final int allCapsIdx = nextIdx++;
+            final int fontFamilyIdx = nextIdx++;
+            final int animatorIdx = needsStyledButtonAnimator ? nextIdx++ : -1;
+            final int breakStrategyIdx = nextIdx++;
+            final int hyphenationIdx = nextIdx++;
+            final int fontWeightIdx = nextIdx++;
+
+            out.append("\n    private static void applyTextDefStyleFallback(\n");
+            out.append("            final TextView view,\n");
+            out.append("            final Context context,\n");
+            out.append("            final int defStyleAttr,\n");
+            out.append("            final int styleResId) {\n");
+            out.append("        final Resources.Theme theme = context.getTheme();\n");
+            out.append("        if (theme == null) {\n");
+            out.append("            return;\n");
             out.append("        }\n");
-            out.append("        return context;\n");
+            out.append("        final TypedValue defStyleTv = new TypedValue();\n");
+            out.append(
+                    "        if (!theme.resolveAttribute(defStyleAttr, defStyleTv, true)\n"
+                            + "                || defStyleTv.resourceId == 0) {\n");
+            out.append("            return;\n");
+            out.append("        }\n");
+            out.append(
+                    "        final Resources.Theme scratch ="
+                            + " context.getResources().newTheme();\n");
+            out.append("        scratch.setTo(theme);\n");
+            out.append("        scratch.applyStyle(defStyleTv.resourceId, true);\n");
+            out.append("        final int[] attrs;\n");
+            out.append("        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            appendTextDefStyleBaseAttrs(out);
+            out.append("                        android.R.attr.breakStrategy,\n");
+            out.append("                        android.R.attr.hyphenationFrequency,\n");
+            out.append("                        android.R.attr.textFontWeight,\n");
+            out.append("                    };\n");
+            out.append("        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            appendTextDefStyleBaseAttrs(out);
+            out.append("                        android.R.attr.breakStrategy,\n");
+            out.append("                        android.R.attr.hyphenationFrequency,\n");
+            out.append("                    };\n");
+            out.append("        } else {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            appendTextDefStyleBaseAttrs(out);
+            out.append("                    };\n");
+            out.append("        }\n");
+            out.append(
+                    "        final TypedArray merged = scratch.obtainStyledAttributes(null, attrs,"
+                            + " 0, styleResId);\n");
+            out.append("        try {\n");
+            out.append(
+                    "            final TypedArray base =\n"
+                            + "                    context.obtainStyledAttributes(null, attrs, 0,"
+                            + " styleResId);\n");
+            out.append("            try {\n");
+            out.append("                final TypedValue mVal = new TypedValue();\n");
+            out.append("                final TypedValue bVal = new TypedValue();\n");
+            out.append("                final boolean hasMBg = merged.getValue(6, mVal);\n");
+            out.append("                final boolean hasBBg = base.getValue(6, bVal);\n");
+            out.append("                if (!sameTypedValue(hasMBg, mVal, hasBBg, bVal)) {\n");
+            out.append(
+                    "                    final boolean styleHasPadding = hasStylePadding(context,"
+                            + " styleResId);\n");
+            out.append(
+                    "                    final boolean wasRel = styleHasPadding &&"
+                            + " view.isPaddingRelative();\n");
+            out.append("                    final int p0 =\n");
+            out.append("                            styleHasPadding\n");
+            out.append(
+                    "                                    ? (wasRel ? view.getPaddingStart() :"
+                            + " view.getPaddingLeft())\n");
+            out.append("                                    : 0;\n");
+            out.append(
+                    "                    final int pTop = styleHasPadding ? view.getPaddingTop()"
+                            + " : 0;\n");
+            out.append("                    final int p2 =\n");
+            out.append("                            styleHasPadding\n");
+            out.append(
+                    "                                    ? (wasRel ? view.getPaddingEnd() :"
+                            + " view.getPaddingRight())\n");
+            out.append("                                    : 0;\n");
+            out.append(
+                    "                    final int pBottom = styleHasPadding ?"
+                            + " view.getPaddingBottom() : 0;\n");
+            out.append("                    if (hasMBg) {\n");
+            out.append("                        final int bgResId = merged.getResourceId(6, 0);\n");
+            out.append("                        view.setBackground(\n");
+            out.append(
+                    "                                bgResId != 0 ? context.getDrawable(bgResId) :"
+                            + " merged.getDrawable(6));\n");
+            out.append("                    } else {\n");
+            out.append("                        view.setBackground(null);\n");
+            out.append("                    }\n");
+            out.append("                    if (styleHasPadding) {\n");
+            out.append("                        if (wasRel) {\n");
+            out.append(
+                    "                            view.setPaddingRelative(p0, pTop, p2,"
+                            + " pBottom);\n");
+            out.append("                        } else {\n");
+            out.append("                            view.setPadding(p0, pTop, p2, pBottom);\n");
+            out.append("                        }\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMTa = merged.getValue(0, mVal);\n");
+            out.append("                final boolean hasBTa = base.getValue(0, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMTa, mVal, hasBTa, bVal) && hasMTa)"
+                            + " {\n");
+            out.append("                    final int ap = merged.getResourceId(0, 0);\n");
+            out.append("                    if (ap != 0) {\n");
+            out.append(
+                    "                        final Typeface styleTypeface ="
+                            + " view.getTypeface();\n");
+            out.append("                        applyTextAppearance(view, context, ap);\n");
+            out.append(
+                    "                        applyStyleTextAppearanceOverrides(\n"
+                            + "                                view, context, styleResId,"
+                            + " styleTypeface, true);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMSize = merged.getValue(1, mVal);\n");
+            out.append("                final boolean hasBSize = base.getValue(1, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMSize, mVal, hasBSize, bVal) &&"
+                            + " hasMSize) {\n");
+            out.append(
+                    "                    final int textSize = merged.getDimensionPixelSize(1,"
+                            + " -1);\n");
+            out.append("                    if (textSize >= 0) {\n");
+            out.append(
+                    "                        view.setTextSize(TypedValue.COMPLEX_UNIT_PX,"
+                            + " textSize);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append(
+                            "                final boolean fontChanged =\n"
+                                    + "                        !sameTypedValue(\n"
+                                    + "                                merged.getValue(")
+                    .append(fontFamilyIdx)
+                    .append(", mVal),\n")
+                    .append("                                mVal,\n")
+                    .append("                                base.getValue(")
+                    .append(fontFamilyIdx)
+                    .append(", bVal),\n")
+                    .append("                                bVal)\n")
+                    .append("                                || !sameTypedValue(\n")
+                    .append("                                        merged.getValue(2, mVal),\n")
+                    .append("                                        mVal,\n")
+                    .append("                                        base.getValue(2, bVal),\n")
+                    .append("                                        bVal)\n")
+                    .append("                                || !sameTypedValue(\n")
+                    .append("                                        merged.getValue(3, mVal),\n")
+                    .append("                                        mVal,\n")
+                    .append("                                        base.getValue(3, bVal),\n")
+                    .append("                                        bVal)\n")
+                    .append(
+                            "                                || (Build.VERSION.SDK_INT >="
+                                    + " Build.VERSION_CODES.P\n")
+                    .append("                                        && attrs.length > ")
+                    .append(fontWeightIdx)
+                    .append("\n")
+                    .append("                                        && !sameTypedValue(\n")
+                    .append("                                                merged.getValue(")
+                    .append(fontWeightIdx)
+                    .append(", mVal),\n")
+                    .append("                                                mVal,\n")
+                    .append("                                                base.getValue(")
+                    .append(fontWeightIdx)
+                    .append(", bVal),\n")
+                    .append("                                                bVal));\n");
+            out.append("                if (fontChanged) {\n");
+            out.append("                    final int typefaceIndex = merged.getInt(2, -1);\n");
+            out.append("                    final int styleIndex = merged.getInt(3, -1);\n");
+            out.append("                    final int fontWeight =\n");
+            out.append(
+                            "                            Build.VERSION.SDK_INT >="
+                                    + " Build.VERSION_CODES.P && attrs.length > ")
+                    .append(fontWeightIdx)
+                    .append("\n")
+                    .append("                                    ? merged.getInt(")
+                    .append(fontWeightIdx)
+                    .append(", -1)\n")
+                    .append("                                    : -1;\n");
+            out.append("                    Typeface fontTf = null;\n");
+            out.append(
+                            "                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O"
+                                    + " && merged.hasValue(")
+                    .append(fontFamilyIdx)
+                    .append(")) {\n");
+            out.append("                        try {\n");
+            out.append("                            fontTf = merged.getFont(")
+                    .append(fontFamilyIdx)
+                    .append(");\n");
+            out.append(
+                    "                        } catch (final UnsupportedOperationException\n"
+                            + "                                | Resources.NotFoundException"
+                            + " ignored) {\n");
+            out.append("                        }\n");
+            out.append("                    }\n");
+            out.append("                    final String fontFamily =\n");
+            out.append("                            fontTf == null ? merged.getString(")
+                    .append(fontFamilyIdx)
+                    .append(") : null;\n");
+            out.append("                    if (fontTf != null || fontFamily != null) {\n");
+            out.append("                        final Typeface baseTf =\n");
+            out.append("                                fontTf != null\n");
+            out.append("                                        ? fontTf\n");
+            out.append(
+                    "                                        : Typeface.create(fontFamily,"
+                            + " Typeface.NORMAL);\n");
+            out.append("                        final int resolvedStyle =\n");
+            out.append("                                styleIndex >= 0\n");
+            out.append("                                        ? styleIndex\n");
+            out.append("                                        : (view.getTypeface() != null\n");
+            out.append(
+                    "                                                ?"
+                            + " view.getTypeface().getStyle()\n");
+            out.append("                                                : Typeface.NORMAL);\n");
+            out.append(
+                    "                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P"
+                            + " && fontWeight >= 0) {\n");
+            out.append("                            view.setTypeface(\n");
+            out.append("                                    Typeface.create(\n");
+            out.append("                                            baseTf,\n");
+            out.append("                                            Math.min(1000, fontWeight),\n");
+            out.append(
+                    "                                            (resolvedStyle &"
+                            + " Typeface.ITALIC) != 0));\n");
+            out.append("                        } else {\n");
+            out.append("                            view.setTypeface(baseTf, resolvedStyle);\n");
+            out.append("                        }\n");
+            out.append(
+                    "                    } else if (typefaceIndex >= 0 || styleIndex >= 0 ||"
+                            + " fontWeight >= 0) {\n");
+            out.append("                        final Typeface tfBase;\n");
+            out.append("                        if (typefaceIndex == 0) {\n");
+            out.append("                            tfBase = null;\n");
+            out.append("                        } else if (typefaceIndex == 1) {\n");
+            out.append("                            tfBase = Typeface.SANS_SERIF;\n");
+            out.append("                        } else if (typefaceIndex == 2) {\n");
+            out.append("                            tfBase = Typeface.SERIF;\n");
+            out.append("                        } else if (typefaceIndex == 3) {\n");
+            out.append("                            tfBase = Typeface.MONOSPACE;\n");
+            out.append("                        } else {\n");
+            out.append("                            tfBase = view.getTypeface();\n");
+            out.append("                        }\n");
+            out.append("                        final int resolvedStyle =\n");
+            out.append("                                styleIndex >= 0\n");
+            out.append("                                        ? styleIndex\n");
+            out.append("                                        : (view.getTypeface() != null\n");
+            out.append(
+                    "                                                ?"
+                            + " view.getTypeface().getStyle()\n");
+            out.append("                                                : Typeface.NORMAL);\n");
+            out.append(
+                    "                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P"
+                            + " && fontWeight >= 0) {\n");
+            out.append("                            view.setTypeface(\n");
+            out.append("                                    Typeface.create(\n");
+            out.append("                                            tfBase,\n");
+            out.append("                                            Math.min(1000, fontWeight),\n");
+            out.append(
+                    "                                            (resolvedStyle &"
+                            + " Typeface.ITALIC) != 0));\n");
+            out.append("                        } else if (styleIndex == Typeface.NORMAL) {\n");
+            out.append("                            view.setTypeface(\n");
+            out.append("                                    typefaceIndex < 0 && tfBase != null\n");
+            out.append(
+                    "                                            ? Typeface.create(tfBase,"
+                            + " Typeface.NORMAL)\n");
+            out.append("                                            : tfBase,\n");
+            out.append("                                    Typeface.NORMAL);\n");
+            out.append("                        } else if (styleIndex >= 0) {\n");
+            out.append("                            view.setTypeface(tfBase, styleIndex);\n");
+            out.append("                        } else {\n");
+            out.append("                            view.setTypeface(tfBase, resolvedStyle);\n");
+            out.append("                        }\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMColor = merged.getValue(4, mVal);\n");
+            out.append("                final boolean hasBColor = base.getValue(4, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMColor, mVal, hasBColor, bVal) &&"
+                            + " hasMColor) {\n");
+            out.append(
+                    "                    final ColorStateList textColor ="
+                            + " merged.getColorStateList(4);\n");
+            out.append("                    if (textColor != null) {\n");
+            out.append("                        view.setTextColor(textColor);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMAllCaps = merged.getValue(")
+                    .append(allCapsIdx)
+                    .append(", mVal);\n");
+            out.append("                final boolean hasBAllCaps = base.getValue(")
+                    .append(allCapsIdx)
+                    .append(", bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMAllCaps, mVal, hasBAllCaps, bVal) &&"
+                            + " hasMAllCaps) {\n");
+            out.append("                    view.setAllCaps(merged.getBoolean(")
+                    .append(allCapsIdx)
+                    .append(", false));\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMGrav = merged.getValue(5, mVal);\n");
+            out.append("                final boolean hasBGrav = base.getValue(5, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMGrav, mVal, hasBGrav, bVal) &&"
+                            + " hasMGrav) {\n");
+            out.append(
+                    "                    view.setGravity(merged.getInt(5, Gravity.TOP |"
+                            + " Gravity.START));\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMFoc = merged.getValue(7, mVal);\n");
+            out.append("                final boolean hasBFoc = base.getValue(7, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMFoc, mVal, hasBFoc, bVal) && hasMFoc)"
+                            + " {\n");
+            out.append("                    view.setFocusable(merged.getBoolean(7, false));\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMFocTouch = merged.getValue(8, mVal);\n");
+            out.append("                final boolean hasBFocTouch = base.getValue(8, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMFocTouch, mVal, hasBFocTouch, bVal)"
+                            + " && hasMFocTouch) {\n");
+            out.append(
+                    "                    view.setFocusableInTouchMode(merged.getBoolean(8,"
+                            + " false));\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMClick = merged.getValue(9, mVal);\n");
+            out.append("                final boolean hasBClick = base.getValue(9, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMClick, mVal, hasBClick, bVal) &&"
+                            + " hasMClick) {\n");
+            out.append("                    view.setClickable(merged.getBoolean(9, false));\n");
+            out.append("                }\n");
+            if (needsStyledCompoundButton) {
+                out.append("                if (view instanceof CompoundButton) {\n");
+                out.append("                    final boolean hasMBtn = merged.getValue(")
+                        .append(buttonIdx)
+                        .append(", mVal);\n");
+                out.append("                    final boolean hasBBtn = base.getValue(")
+                        .append(buttonIdx)
+                        .append(", bVal);\n");
+                out.append(
+                        "                    if (!sameTypedValue(hasMBtn, mVal, hasBBtn, bVal))"
+                                + " {\n");
+                out.append("                        if (hasMBtn) {\n");
+                out.append("                            final int btnResId = merged.getResourceId(")
+                        .append(buttonIdx)
+                        .append(", 0);\n");
+                out.append(
+                        "                            ((CompoundButton) view).setButtonDrawable(\n");
+                out.append(
+                                "                                    btnResId != 0\n"
+                                        + "                                            ?"
+                                        + " context.getDrawable(btnResId)\n"
+                                        + "                                            :"
+                                        + " merged.getDrawable(")
+                        .append(buttonIdx)
+                        .append("));\n");
+                out.append("                        } else {\n");
+                out.append(
+                        "                            ((CompoundButton)"
+                                + " view).setButtonDrawable(null);\n");
+                out.append("                        }\n");
+                out.append("                    }\n");
+                out.append("                }\n");
+            }
+            out.append("                final boolean hasMMinW = merged.getValue(")
+                    .append(minWidthIdx)
+                    .append(", mVal);\n");
+            out.append("                final boolean hasBMinW = base.getValue(")
+                    .append(minWidthIdx)
+                    .append(", bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMMinW, mVal, hasBMinW, bVal) &&"
+                            + " hasMMinW) {\n");
+            out.append("                    final int minW = merged.getDimensionPixelSize(")
+                    .append(minWidthIdx)
+                    .append(", -1);\n");
+            out.append("                    if (minW >= 0) {\n");
+            out.append("                        view.setMinimumWidth(minW);\n");
+            out.append("                        view.setMinWidth(minW);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMMinH = merged.getValue(")
+                    .append(minHeightIdx)
+                    .append(", mVal);\n");
+            out.append("                final boolean hasBMinH = base.getValue(")
+                    .append(minHeightIdx)
+                    .append(", bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMMinH, mVal, hasBMinH, bVal) &&"
+                            + " hasMMinH) {\n");
+            out.append("                    final int minH = merged.getDimensionPixelSize(")
+                    .append(minHeightIdx)
+                    .append(", -1);\n");
+            out.append("                    if (minH >= 0) {\n");
+            out.append("                        view.setMinimumHeight(minH);\n");
+            out.append("                        view.setMinHeight(minH);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            if (needsStyledButtonAnimator) {
+                out.append("                final boolean hasMAnim = merged.getValue(")
+                        .append(animatorIdx)
+                        .append(", mVal);\n");
+                out.append("                final boolean hasBAnim = base.getValue(")
+                        .append(animatorIdx)
+                        .append(", bVal);\n");
+                out.append(
+                        "                if (!sameTypedValue(hasMAnim, mVal, hasBAnim, bVal))"
+                                + " {\n");
+                out.append(
+                                "                    final int animRes = hasMAnim ?"
+                                        + " merged.getResourceId(")
+                        .append(animatorIdx)
+                        .append(", 0) : 0;\n");
+                out.append("                    view.setStateListAnimator(\n");
+                out.append(
+                        "                            animRes != 0\n"
+                                + "                                    ?"
+                                + " AnimatorInflater.loadStateListAnimator(context, animRes)\n"
+                                + "                                    : null);\n");
+                out.append("                }\n");
+            }
+            out.append(
+                            "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&"
+                                    + " attrs.length > ")
+                    .append(breakStrategyIdx)
+                    .append(") {\n");
+            out.append("                    final boolean hasMBreak = merged.getValue(")
+                    .append(breakStrategyIdx)
+                    .append(", mVal);\n");
+            out.append("                    final boolean hasBBreak = base.getValue(")
+                    .append(breakStrategyIdx)
+                    .append(", bVal);\n");
+            out.append(
+                    "                    if (!sameTypedValue(hasMBreak, mVal, hasBBreak, bVal) &&"
+                            + " hasMBreak) {\n");
+            out.append("                        view.setBreakStrategy(merged.getInt(")
+                    .append(breakStrategyIdx)
+                    .append(", 0));\n");
+            out.append("                    }\n");
+            out.append("                    final boolean hasMHyphen = merged.getValue(")
+                    .append(hyphenationIdx)
+                    .append(", mVal);\n");
+            out.append("                    final boolean hasBHyphen = base.getValue(")
+                    .append(hyphenationIdx)
+                    .append(", bVal);\n");
+            out.append(
+                    "                    if (!sameTypedValue(hasMHyphen, mVal, hasBHyphen, bVal)"
+                            + " && hasMHyphen) {\n");
+            out.append("                        view.setHyphenationFrequency(merged.getInt(")
+                    .append(hyphenationIdx)
+                    .append(", 0));\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("            } finally {\n");
+            out.append("                base.recycle();\n");
+            out.append("            }\n");
+            out.append("        } finally {\n");
+            out.append("            merged.recycle();\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendTextDefStyleBaseAttrs(final StringBuilder out) {
+            out.append("                        android.R.attr.textAppearance,\n");
+            out.append("                        android.R.attr.textSize,\n");
+            out.append("                        android.R.attr.typeface,\n");
+            out.append("                        android.R.attr.textStyle,\n");
+            out.append("                        android.R.attr.textColor,\n");
+            out.append("                        android.R.attr.gravity,\n");
+            out.append("                        android.R.attr.background,\n");
+            out.append("                        android.R.attr.focusable,\n");
+            out.append("                        android.R.attr.focusableInTouchMode,\n");
+            out.append("                        android.R.attr.clickable,\n");
+            if (needsStyledCompoundButton) {
+                out.append("                        android.R.attr.button,\n");
+            }
+            out.append("                        android.R.attr.minWidth,\n");
+            out.append("                        android.R.attr.minHeight,\n");
+            out.append("                        android.R.attr.textAllCaps,\n");
+            out.append("                        android.R.attr.fontFamily,\n");
+            if (needsStyledButtonAnimator) {
+                out.append("                        android.R.attr.stateListAnimator,\n");
+            }
+        }
+
+        private void appendApplyImageButtonDefStyleFallbackHelper(final StringBuilder out) {
+            out.append("\n    private static void applyImageButtonDefStyleFallback(\n");
+            out.append("            final ImageButton view,\n");
+            out.append("            final Context context,\n");
+            out.append("            final int defStyleAttr,\n");
+            out.append("            final int styleResId) {\n");
+            out.append("        final Resources.Theme theme = context.getTheme();\n");
+            out.append("        if (theme == null) {\n");
+            out.append("            return;\n");
+            out.append("        }\n");
+            out.append("        final TypedValue defStyleTv = new TypedValue();\n");
+            out.append(
+                    "        if (!theme.resolveAttribute(defStyleAttr, defStyleTv, true)\n"
+                            + "                || defStyleTv.resourceId == 0) {\n");
+            out.append("            return;\n");
+            out.append("        }\n");
+            out.append(
+                    "        final Resources.Theme scratch ="
+                            + " context.getResources().newTheme();\n");
+            out.append("        scratch.setTo(theme);\n");
+            out.append("        scratch.applyStyle(defStyleTv.resourceId, true);\n");
+            out.append("        final int[] attrs = {\n");
+            out.append("            android.R.attr.background,\n");
+            out.append("            android.R.attr.focusable,\n");
+            out.append("            android.R.attr.clickable,\n");
+            out.append("            android.R.attr.scaleType,\n");
+            out.append("            android.R.attr.minWidth,\n");
+            out.append("            android.R.attr.minHeight,\n");
+            out.append("            android.R.attr.stateListAnimator,\n");
+            out.append("        };\n");
+            out.append(
+                    "        final TypedArray merged = scratch.obtainStyledAttributes(null, attrs,"
+                            + " 0, styleResId);\n");
+            out.append("        try {\n");
+            out.append(
+                    "            final TypedArray base =\n"
+                            + "                    context.obtainStyledAttributes(null, attrs, 0,"
+                            + " styleResId);\n");
+            out.append("            try {\n");
+            out.append("                final TypedValue mVal = new TypedValue();\n");
+            out.append("                final TypedValue bVal = new TypedValue();\n");
+            out.append("                final boolean hasMBg = merged.getValue(0, mVal);\n");
+            out.append("                final boolean hasBBg = base.getValue(0, bVal);\n");
+            out.append("                if (!sameTypedValue(hasMBg, mVal, hasBBg, bVal)) {\n");
+            out.append(
+                    "                    final boolean styleHasPadding = hasStylePadding(context,"
+                            + " styleResId);\n");
+            out.append(
+                    "                    final boolean wasRel = styleHasPadding &&"
+                            + " view.isPaddingRelative();\n");
+            out.append("                    final int p0 =\n");
+            out.append("                            styleHasPadding\n");
+            out.append(
+                    "                                    ? (wasRel ? view.getPaddingStart() :"
+                            + " view.getPaddingLeft())\n");
+            out.append("                                    : 0;\n");
+            out.append(
+                    "                    final int pTop = styleHasPadding ? view.getPaddingTop()"
+                            + " : 0;\n");
+            out.append("                    final int p2 =\n");
+            out.append("                            styleHasPadding\n");
+            out.append(
+                    "                                    ? (wasRel ? view.getPaddingEnd() :"
+                            + " view.getPaddingRight())\n");
+            out.append("                                    : 0;\n");
+            out.append(
+                    "                    final int pBottom = styleHasPadding ?"
+                            + " view.getPaddingBottom() : 0;\n");
+            out.append("                    if (hasMBg) {\n");
+            out.append("                        final int bgResId = merged.getResourceId(0, 0);\n");
+            out.append("                        view.setBackground(\n");
+            out.append(
+                    "                                bgResId != 0 ? context.getDrawable(bgResId) :"
+                            + " merged.getDrawable(0));\n");
+            out.append("                    } else {\n");
+            out.append("                        view.setBackground(null);\n");
+            out.append("                    }\n");
+            out.append("                    if (styleHasPadding) {\n");
+            out.append("                        if (wasRel) {\n");
+            out.append(
+                    "                            view.setPaddingRelative(p0, pTop, p2,"
+                            + " pBottom);\n");
+            out.append("                        } else {\n");
+            out.append("                            view.setPadding(p0, pTop, p2, pBottom);\n");
+            out.append("                        }\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMFoc = merged.getValue(1, mVal);\n");
+            out.append("                final boolean hasBFoc = base.getValue(1, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMFoc, mVal, hasBFoc, bVal) && hasMFoc)"
+                            + " {\n");
+            out.append("                    view.setFocusable(merged.getBoolean(1, false));\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMClick = merged.getValue(2, mVal);\n");
+            out.append("                final boolean hasBClick = base.getValue(2, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMClick, mVal, hasBClick, bVal) &&"
+                            + " hasMClick) {\n");
+            out.append("                    view.setClickable(merged.getBoolean(2, false));\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMScale = merged.getValue(3, mVal);\n");
+            out.append("                final boolean hasBScale = base.getValue(3, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMScale, mVal, hasBScale, bVal) &&"
+                            + " hasMScale) {\n");
+            out.append("                    final int scaleIdx = merged.getInt(3, -1);\n");
+            out.append("                    final ImageView.ScaleType[] scaleTypes = {\n");
+            out.append("                        ImageView.ScaleType.MATRIX,\n");
+            out.append("                        ImageView.ScaleType.FIT_XY,\n");
+            out.append("                        ImageView.ScaleType.FIT_START,\n");
+            out.append("                        ImageView.ScaleType.FIT_CENTER,\n");
+            out.append("                        ImageView.ScaleType.FIT_END,\n");
+            out.append("                        ImageView.ScaleType.CENTER,\n");
+            out.append("                        ImageView.ScaleType.CENTER_CROP,\n");
+            out.append("                        ImageView.ScaleType.CENTER_INSIDE,\n");
+            out.append("                    };\n");
+            out.append(
+                    "                    if (scaleIdx >= 0 && scaleIdx < scaleTypes.length) {\n");
+            out.append("                        view.setScaleType(scaleTypes[scaleIdx]);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMMinW = merged.getValue(4, mVal);\n");
+            out.append("                final boolean hasBMinW = base.getValue(4, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMMinW, mVal, hasBMinW, bVal) &&"
+                            + " hasMMinW) {\n");
+            out.append(
+                    "                    final int minW = merged.getDimensionPixelSize(4, -1);\n");
+            out.append("                    if (minW >= 0) {\n");
+            out.append("                        view.setMinimumWidth(minW);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMMinH = merged.getValue(5, mVal);\n");
+            out.append("                final boolean hasBMinH = base.getValue(5, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMMinH, mVal, hasBMinH, bVal) &&"
+                            + " hasMMinH) {\n");
+            out.append(
+                    "                    final int minH = merged.getDimensionPixelSize(5, -1);\n");
+            out.append("                    if (minH >= 0) {\n");
+            out.append("                        view.setMinimumHeight(minH);\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMAnim = merged.getValue(6, mVal);\n");
+            out.append("                final boolean hasBAnim = base.getValue(6, bVal);\n");
+            out.append("                if (!sameTypedValue(hasMAnim, mVal, hasBAnim, bVal)) {\n");
+            out.append(
+                    "                    final int animRes = hasMAnim ? merged.getResourceId(6, 0)"
+                            + " : 0;\n");
+            out.append("                    view.setStateListAnimator(\n");
+            out.append(
+                    "                            animRes != 0\n"
+                            + "                                    ?"
+                            + " AnimatorInflater.loadStateListAnimator(context, animRes)\n"
+                            + "                                    : null);\n");
+            out.append("                }\n");
+            out.append("            } finally {\n");
+            out.append("                base.recycle();\n");
+            out.append("            }\n");
+            out.append("        } finally {\n");
+            out.append("            merged.recycle();\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyScrollViewDefStyleFallbackHelper(final StringBuilder out) {
+            out.append("\n    private static void applyScrollViewDefStyleFallback(\n");
+            out.append("            final View view,\n");
+            out.append("            final Context context,\n");
+            out.append("            final int defStyleAttr,\n");
+            out.append("            final int styleResId) {\n");
+            out.append("        final Resources.Theme theme = context.getTheme();\n");
+            out.append("        if (theme == null) {\n");
+            out.append("            return;\n");
+            out.append("        }\n");
+            out.append("        final TypedValue defStyleTv = new TypedValue();\n");
+            out.append(
+                    "        if (!theme.resolveAttribute(defStyleAttr, defStyleTv, true)\n"
+                            + "                || defStyleTv.resourceId == 0) {\n");
+            out.append("            return;\n");
+            out.append("        }\n");
+            out.append(
+                    "        final Resources.Theme scratch ="
+                            + " context.getResources().newTheme();\n");
+            out.append("        scratch.setTo(theme);\n");
+            out.append("        scratch.applyStyle(defStyleTv.resourceId, true);\n");
+            out.append("        final int[] attrs = {\n");
+            out.append("            android.R.attr.background,\n");
+            out.append("            android.R.attr.scrollbars,\n");
+            out.append("        };\n");
+            out.append(
+                    "        final TypedArray merged = scratch.obtainStyledAttributes(null, attrs,"
+                            + " 0, styleResId);\n");
+            out.append("        try {\n");
+            out.append(
+                    "            final TypedArray base =\n"
+                            + "                    context.obtainStyledAttributes(null, attrs, 0,"
+                            + " styleResId);\n");
+            out.append("            try {\n");
+            out.append("                final TypedValue mVal = new TypedValue();\n");
+            out.append("                final TypedValue bVal = new TypedValue();\n");
+            out.append("                final boolean hasMBg = merged.getValue(0, mVal);\n");
+            out.append("                final boolean hasBBg = base.getValue(0, bVal);\n");
+            out.append("                if (!sameTypedValue(hasMBg, mVal, hasBBg, bVal)) {\n");
+            out.append(
+                    "                    final boolean styleHasPadding = hasStylePadding(context,"
+                            + " styleResId);\n");
+            out.append(
+                    "                    final boolean wasRel = styleHasPadding &&"
+                            + " view.isPaddingRelative();\n");
+            out.append("                    final int p0 =\n");
+            out.append("                            styleHasPadding\n");
+            out.append(
+                    "                                    ? (wasRel ? view.getPaddingStart() :"
+                            + " view.getPaddingLeft())\n");
+            out.append("                                    : 0;\n");
+            out.append(
+                    "                    final int pTop = styleHasPadding ? view.getPaddingTop()"
+                            + " : 0;\n");
+            out.append("                    final int p2 =\n");
+            out.append("                            styleHasPadding\n");
+            out.append(
+                    "                                    ? (wasRel ? view.getPaddingEnd() :"
+                            + " view.getPaddingRight())\n");
+            out.append("                                    : 0;\n");
+            out.append(
+                    "                    final int pBottom = styleHasPadding ?"
+                            + " view.getPaddingBottom() : 0;\n");
+            out.append("                    if (hasMBg) {\n");
+            out.append("                        final int bgResId = merged.getResourceId(0, 0);\n");
+            out.append("                        view.setBackground(\n");
+            out.append(
+                    "                                bgResId != 0 ? context.getDrawable(bgResId) :"
+                            + " merged.getDrawable(0));\n");
+            out.append("                    } else {\n");
+            out.append("                        view.setBackground(null);\n");
+            out.append("                    }\n");
+            out.append("                    if (styleHasPadding) {\n");
+            out.append("                        if (wasRel) {\n");
+            out.append(
+                    "                            view.setPaddingRelative(p0, pTop, p2,"
+                            + " pBottom);\n");
+            out.append("                        } else {\n");
+            out.append("                            view.setPadding(p0, pTop, p2, pBottom);\n");
+            out.append("                        }\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                final boolean hasMBars = merged.getValue(1, mVal);\n");
+            out.append("                final boolean hasBBars = base.getValue(1, bVal);\n");
+            out.append(
+                    "                if (!sameTypedValue(hasMBars, mVal, hasBBars, bVal) &&"
+                            + " hasMBars) {\n");
+            out.append("                    final int scrollbars = merged.getInt(1, 0);\n");
+            out.append(
+                    "                    view.setHorizontalScrollBarEnabled((scrollbars &"
+                            + " 0x00000100) != 0);\n");
+            out.append(
+                    "                    view.setVerticalScrollBarEnabled((scrollbars &"
+                            + " 0x00000200) != 0);\n");
+            out.append("                }\n");
+            out.append("            } finally {\n");
+            out.append("                base.recycle();\n");
+            out.append("            }\n");
+            out.append("        } finally {\n");
+            out.append("            merged.recycle();\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendCreateStyledProgressBarHelper(final StringBuilder out) {
+            out.append("\n    private static ProgressBar createStyledProgressBar(\n");
+            out.append("            final Context context, final int styleResId) {\n");
+            out.append("        final int[] coreAttrs = {\n");
+            out.append("            android.R.attr.indeterminateOnly,\n");
+            out.append("            android.R.attr.indeterminateDrawable,\n");
+            out.append("            android.R.attr.progressDrawable,\n");
+            out.append("        };\n");
+            out.append("        final boolean hasCoreStyle;\n");
+            out.append(
+                    "        final TypedArray ta = context.obtainStyledAttributes(styleResId,"
+                            + " coreAttrs);\n");
+            out.append("        try {\n");
+            out.append(
+                    "            hasCoreStyle = ta.hasValue(0) || ta.hasValue(1) ||"
+                            + " ta.hasValue(2);\n");
+            out.append("        } finally {\n");
+            out.append("            ta.recycle();\n");
+            out.append("        }\n");
+            out.append("        if (hasCoreStyle) {\n");
+            out.append("            return new ProgressBar(context, null, 0, styleResId);\n");
+            out.append("        }\n");
+            out.append(
+                    "        final ProgressBar view =\n"
+                            + "                new ProgressBar(context, null,"
+                            + " android.R.attr.progressBarStyle, 0);\n");
+            out.append("        applyViewStyleOverrides(view, context, styleResId);\n");
+            out.append("        return view;\n");
+            out.append("    }\n");
+        }
+
+        private void appendApplyViewStyleOverridesHelper(final StringBuilder out) {
+            out.append("\n    private static void applyViewStyleOverrides(\n");
+            out.append(
+                    "            final View view, final Context context, final int styleResId)"
+                            + " {\n");
+            out.append("        final int[] attrs;\n");
+            out.append("        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            out.append("                        android.R.attr.background,\n");
+            out.append("                        android.R.attr.padding,\n");
+            out.append("                        android.R.attr.paddingLeft,\n");
+            out.append("                        android.R.attr.paddingTop,\n");
+            out.append("                        android.R.attr.paddingRight,\n");
+            out.append("                        android.R.attr.paddingBottom,\n");
+            out.append("                        android.R.attr.paddingStart,\n");
+            out.append("                        android.R.attr.paddingEnd,\n");
+            out.append("                        android.R.attr.paddingHorizontal,\n");
+            out.append("                        android.R.attr.paddingVertical,\n");
+            out.append("                    };\n");
+            out.append("        } else {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            out.append("                        android.R.attr.background,\n");
+            out.append("                        android.R.attr.padding,\n");
+            out.append("                        android.R.attr.paddingLeft,\n");
+            out.append("                        android.R.attr.paddingTop,\n");
+            out.append("                        android.R.attr.paddingRight,\n");
+            out.append("                        android.R.attr.paddingBottom,\n");
+            out.append("                        android.R.attr.paddingStart,\n");
+            out.append("                        android.R.attr.paddingEnd,\n");
+            out.append("                    };\n");
+            out.append("        }\n");
+            out.append(
+                    "        final TypedArray ta = context.obtainStyledAttributes(styleResId,"
+                            + " attrs);\n");
+            out.append("        try {\n");
+            out.append("            if (ta.hasValue(0)) {\n");
+            out.append("                final int bgResId = ta.getResourceId(0, 0);\n");
+            out.append("                view.setBackground(\n");
+            out.append(
+                    "                        bgResId != 0 ? context.getDrawable(bgResId) :"
+                            + " ta.getDrawable(0));\n");
+            out.append("            }\n");
+            out.append("            final int padding = ta.getDimensionPixelSize(1, -1);\n");
+            out.append("            final int start = ta.getDimensionPixelSize(6, -1);\n");
+            out.append("            final int end = ta.getDimensionPixelSize(7, -1);\n");
+            out.append(
+                    "            final int horiz = attrs.length > 8 ?"
+                            + " ta.getDimensionPixelSize(8, -1) : -1;\n");
+            out.append(
+                    "            final int vert = attrs.length > 9 ?"
+                            + " ta.getDimensionPixelSize(9, -1) : -1;\n");
+            out.append("            final int left = ta.getDimensionPixelSize(2, -1);\n");
+            out.append("            final int top = ta.getDimensionPixelSize(3, -1);\n");
+            out.append("            final int right = ta.getDimensionPixelSize(4, -1);\n");
+            out.append("            final int bottom = ta.getDimensionPixelSize(5, -1);\n");
+            out.append("            if (start >= 0 || end >= 0) {\n");
+            out.append("                final int pStart =\n");
+            out.append("                        start >= 0\n");
+            out.append("                                ? start\n");
+            out.append("                                : (padding >= 0\n");
+            out.append("                                        ? padding\n");
+            out.append("                                        : (horiz >= 0\n");
+            out.append("                                                ? horiz\n");
+            out.append(
+                    "                                                :"
+                            + " existingPaddingStart(view, context)));\n");
+            out.append("                final int pEnd =\n");
+            out.append("                        end >= 0\n");
+            out.append("                                ? end\n");
+            out.append("                                : (padding >= 0\n");
+            out.append("                                        ? padding\n");
+            out.append("                                        : (horiz >= 0\n");
+            out.append("                                                ? horiz\n");
+            out.append(
+                    "                                                :"
+                            + " existingPaddingEnd(view, context)));\n");
+            out.append("                final int pTop =\n");
+            out.append("                        padding >= 0\n");
+            out.append("                                ? padding\n");
+            out.append("                                : (vert >= 0\n");
+            out.append("                                        ? vert\n");
+            out.append(
+                    "                                        : (top >= 0 ? top :"
+                            + " view.getPaddingTop()));\n");
+            out.append("                final int pBottom =\n");
+            out.append("                        padding >= 0\n");
+            out.append("                                ? padding\n");
+            out.append("                                : (vert >= 0\n");
+            out.append("                                        ? vert\n");
+            out.append(
+                    "                                        : (bottom >= 0 ? bottom :"
+                            + " view.getPaddingBottom()));\n");
+            out.append("                view.setPaddingRelative(pStart, pTop, pEnd, pBottom);\n");
+            out.append("            } else if (padding >= 0) {\n");
+            out.append("                view.setPadding(padding, padding, padding, padding);\n");
+            out.append(
+                    "            } else if (horiz >= 0 || left >= 0 || right >= 0 || vert >= 0 ||"
+                            + " top >= 0 || bottom >= 0) {\n");
+            out.append(
+                    "                final int pTop = vert >= 0 ? vert : (top >= 0 ? top :"
+                            + " view.getPaddingTop());\n");
+            out.append(
+                    "                final int pBottom =\n"
+                            + "                        vert >= 0 ? vert : (bottom >= 0 ? bottom :"
+                            + " view.getPaddingBottom());\n");
+            out.append(
+                    "                if (horiz < 0 && left < 0 && right < 0 &&"
+                            + " view.isPaddingRelative()) {\n");
+            out.append(
+                    "                    view.setPaddingRelative(\n"
+                            + "                            view.getPaddingStart(), pTop,"
+                            + " view.getPaddingEnd(), pBottom);\n");
+            out.append("                } else {\n");
+            out.append(
+                    "                    final int pLeft =\n"
+                            + "                            horiz >= 0 ? horiz : (left >= 0 ? left"
+                            + " : view.getPaddingLeft());\n");
+            out.append(
+                    "                    final int pRight =\n"
+                            + "                            horiz >= 0 ? horiz : (right >= 0 ?"
+                            + " right : view.getPaddingRight());\n");
+            out.append("                    view.setPadding(pLeft, pTop, pRight, pBottom);\n");
+            out.append("                }\n");
+            out.append("            }\n");
+            out.append("        } finally {\n");
+            out.append("            ta.recycle();\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendSameTypedValueHelper(final StringBuilder out) {
+            out.append("\n    private static boolean sameTypedValue(\n");
+            out.append(
+                    "            final boolean hasA,\n"
+                            + "            final TypedValue a,\n"
+                            + "            final boolean hasB,\n"
+                            + "            final TypedValue b) {\n");
+            out.append("        if (hasA != hasB) {\n");
+            out.append("            return false;\n");
+            out.append("        }\n");
+            out.append("        if (!hasA) {\n");
+            out.append("            return true;\n");
+            out.append("        }\n");
+            out.append("        if (a.type != b.type || a.resourceId != b.resourceId) {\n");
+            out.append("            return false;\n");
+            out.append("        }\n");
+            out.append("        if (a.type == TypedValue.TYPE_STRING) {\n");
+            out.append(
+                    "            final String sa = a.string != null ? a.string.toString() :"
+                            + " null;\n");
+            out.append(
+                    "            final String sb = b.string != null ? b.string.toString() :"
+                            + " null;\n");
+            out.append("            return Objects.equals(sa, sb);\n");
+            out.append("        }\n");
+            out.append("        return a.data == b.data;\n");
+            out.append("    }\n");
+        }
+
+        private void appendHasStylePaddingHelper(final StringBuilder out) {
+            out.append("\n    private static boolean hasStylePadding(\n");
+            out.append("            final Context context, final int styleResId) {\n");
+            out.append("        final int[] attrs;\n");
+            out.append("        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            out.append("                        android.R.attr.padding,\n");
+            out.append("                        android.R.attr.paddingLeft,\n");
+            out.append("                        android.R.attr.paddingTop,\n");
+            out.append("                        android.R.attr.paddingRight,\n");
+            out.append("                        android.R.attr.paddingBottom,\n");
+            out.append("                        android.R.attr.paddingStart,\n");
+            out.append("                        android.R.attr.paddingEnd,\n");
+            out.append("                        android.R.attr.paddingHorizontal,\n");
+            out.append("                        android.R.attr.paddingVertical,\n");
+            out.append("                    };\n");
+            out.append("        } else {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            out.append("                        android.R.attr.padding,\n");
+            out.append("                        android.R.attr.paddingLeft,\n");
+            out.append("                        android.R.attr.paddingTop,\n");
+            out.append("                        android.R.attr.paddingRight,\n");
+            out.append("                        android.R.attr.paddingBottom,\n");
+            out.append("                        android.R.attr.paddingStart,\n");
+            out.append("                        android.R.attr.paddingEnd,\n");
+            out.append("                    };\n");
+            out.append("        }\n");
+            out.append(
+                    "        final TypedArray ta = context.obtainStyledAttributes(styleResId,"
+                            + " attrs);\n");
+            out.append("        try {\n");
+            out.append("            for (int i = 0; i < attrs.length; i++) {\n");
+            out.append("                if (ta.hasValue(i)) {\n");
+            out.append("                    return true;\n");
+            out.append("                }\n");
+            out.append("            }\n");
+            out.append("            return false;\n");
+            out.append("        } finally {\n");
+            out.append("            ta.recycle();\n");
+            out.append("        }\n");
+            out.append("    }\n");
+        }
+
+        private void appendExistingPaddingStartHelper(final StringBuilder out) {
+            out.append("\n    private static int existingPaddingStart(\n");
+            out.append("            final View view, final Context context) {\n");
+            out.append("        if (view.isPaddingRelative()) {\n");
+            out.append("            return view.getPaddingStart();\n");
+            out.append("        }\n");
+            out.append(
+                    "        return"
+                            + " context.getResources().getConfiguration().getLayoutDirection()\n"
+                            + "                        == View.LAYOUT_DIRECTION_RTL\n"
+                            + "                ? view.getPaddingRight()\n"
+                            + "                : view.getPaddingLeft();\n");
+            out.append("    }\n");
+        }
+
+        private void appendExistingPaddingEndHelper(final StringBuilder out) {
+            out.append("\n    private static int existingPaddingEnd(\n");
+            out.append("            final View view, final Context context) {\n");
+            out.append("        if (view.isPaddingRelative()) {\n");
+            out.append("            return view.getPaddingEnd();\n");
+            out.append("        }\n");
+            out.append(
+                    "        return"
+                            + " context.getResources().getConfiguration().getLayoutDirection()\n"
+                            + "                        == View.LAYOUT_DIRECTION_RTL\n"
+                            + "                ? view.getPaddingLeft()\n"
+                            + "                : view.getPaddingRight();\n");
             out.append("    }\n");
         }
 
@@ -5145,13 +6822,29 @@ public final class LayoutJavaGenerator {
             out.append("            ap = textAppearanceResId > 0 ? textAppearanceResId : -1;\n");
             out.append("        } else {\n");
             out.append("            final int[] taAttr = {android.R.attr.textAppearance};\n");
+            out.append("            final TypedArray sa;\n");
+            out.append("            final Resources.Theme theme = context.getTheme();\n");
+            out.append("            final TypedValue tv = new TypedValue();\n");
+            out.append("            if (defStyleAttr != 0\n");
+            out.append("                    && styleResId != 0\n");
+            out.append("                    && theme != null\n");
+            out.append("                    && theme.resolveAttribute(defStyleAttr, tv, true)\n");
+            out.append("                    && tv.resourceId != 0) {\n");
             out.append(
-                    "            final Context base =\n"
-                            + "                    defStyleAttr != 0 ? wrapDefStyleAttr(context,"
-                            + " defStyleAttr) : context;\n");
+                    "                final Resources.Theme scratch ="
+                            + " context.getResources().newTheme();\n");
+            out.append("                scratch.setTo(theme);\n");
+            out.append("                scratch.applyStyle(tv.resourceId, true);\n");
             out.append(
-                    "            final TypedArray sa = base.obtainStyledAttributes(null, taAttr,"
-                            + " 0, styleResId);\n");
+                    "                sa = scratch.obtainStyledAttributes(null, taAttr, 0,"
+                            + " styleResId);\n");
+            out.append("            } else {\n");
+            out.append(
+                    "                sa =\n"
+                            + "                        context.obtainStyledAttributes(\n"
+                            + "                                null, taAttr, defStyleAttr,"
+                            + " styleResId);\n");
+            out.append("            }\n");
             out.append("            try {\n");
             out.append("                ap = sa.getResourceId(0, -1);\n");
             out.append("            } finally {\n");
@@ -5181,24 +6874,49 @@ public final class LayoutJavaGenerator {
             out.append("            final int styleResId,\n");
             out.append("            final Typeface styleTypeface,\n");
             out.append("            final boolean applyTextSize) {\n");
-            out.append("        final int[] attrs = {\n");
-            out.append("            android.R.attr.textSize,\n");
-            out.append("            android.R.attr.typeface,\n");
-            out.append("            android.R.attr.textStyle,\n");
-            out.append("            android.R.attr.textColor,\n");
-            out.append("            android.R.attr.textColorHighlight,\n");
-            out.append("            android.R.attr.textColorHint,\n");
-            out.append("            android.R.attr.textColorLink,\n");
-            out.append("            android.R.attr.shadowColor,\n");
-            out.append("            android.R.attr.shadowDx,\n");
-            out.append("            android.R.attr.shadowDy,\n");
-            out.append("            android.R.attr.shadowRadius,\n");
-            out.append("            android.R.attr.textAllCaps,\n");
-            out.append("            android.R.attr.fontFamily,\n");
-            out.append("            android.R.attr.elegantTextHeight,\n");
-            out.append("            android.R.attr.letterSpacing,\n");
-            out.append("            android.R.attr.fontFeatureSettings,\n");
-            out.append("        };\n");
+            out.append("        final int[] attrs;\n");
+            out.append("        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            out.append("                        android.R.attr.textSize,\n");
+            out.append("                        android.R.attr.typeface,\n");
+            out.append("                        android.R.attr.textStyle,\n");
+            out.append("                        android.R.attr.textColor,\n");
+            out.append("                        android.R.attr.textColorHighlight,\n");
+            out.append("                        android.R.attr.textColorHint,\n");
+            out.append("                        android.R.attr.textColorLink,\n");
+            out.append("                        android.R.attr.shadowColor,\n");
+            out.append("                        android.R.attr.shadowDx,\n");
+            out.append("                        android.R.attr.shadowDy,\n");
+            out.append("                        android.R.attr.shadowRadius,\n");
+            out.append("                        android.R.attr.textAllCaps,\n");
+            out.append("                        android.R.attr.fontFamily,\n");
+            out.append("                        android.R.attr.elegantTextHeight,\n");
+            out.append("                        android.R.attr.letterSpacing,\n");
+            out.append("                        android.R.attr.fontFeatureSettings,\n");
+            out.append("                        android.R.attr.textFontWeight,\n");
+            out.append("                    };\n");
+            out.append("        } else {\n");
+            out.append("            attrs =\n");
+            out.append("                    new int[] {\n");
+            out.append("                        android.R.attr.textSize,\n");
+            out.append("                        android.R.attr.typeface,\n");
+            out.append("                        android.R.attr.textStyle,\n");
+            out.append("                        android.R.attr.textColor,\n");
+            out.append("                        android.R.attr.textColorHighlight,\n");
+            out.append("                        android.R.attr.textColorHint,\n");
+            out.append("                        android.R.attr.textColorLink,\n");
+            out.append("                        android.R.attr.shadowColor,\n");
+            out.append("                        android.R.attr.shadowDx,\n");
+            out.append("                        android.R.attr.shadowDy,\n");
+            out.append("                        android.R.attr.shadowRadius,\n");
+            out.append("                        android.R.attr.textAllCaps,\n");
+            out.append("                        android.R.attr.fontFamily,\n");
+            out.append("                        android.R.attr.elegantTextHeight,\n");
+            out.append("                        android.R.attr.letterSpacing,\n");
+            out.append("                        android.R.attr.fontFeatureSettings,\n");
+            out.append("                    };\n");
+            out.append("        }\n");
             out.append(
                     "        final TypedArray ta = context.obtainStyledAttributes(styleResId,"
                             + " attrs);\n");
@@ -5213,23 +6931,51 @@ public final class LayoutJavaGenerator {
             out.append("            }\n");
             out.append("            final int typefaceIndex = ta.getInt(1, -1);\n");
             out.append("            final int styleIndex = ta.getInt(2, -1);\n");
+            out.append(
+                    "            final int fontWeight = attrs.length > 16 ? ta.getInt(16, -1) :"
+                            + " -1;\n");
             out.append("            if (ta.hasValue(12)) {\n");
+            out.append("                Typeface fontTf = null;\n");
+            out.append("                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {\n");
+            out.append("                    try {\n");
+            out.append("                        fontTf = ta.getFont(12);\n");
+            out.append(
+                    "                    } catch (final UnsupportedOperationException\n"
+                            + "                            | Resources.NotFoundException ignored)"
+                            + " {\n");
+            out.append("                    }\n");
+            out.append("                }\n");
+            out.append("                if (fontTf == null) {\n");
+            out.append("                    final String fontFamily = ta.getString(12);\n");
+            out.append("                    fontTf =\n");
+            out.append("                            fontFamily != null\n");
+            out.append(
+                    "                                    ? Typeface.create(fontFamily,"
+                            + " Typeface.NORMAL)\n");
+            out.append("                                    : styleTypeface;\n");
+            out.append("                }\n");
             out.append("                final int resolvedStyle =\n");
             out.append("                        styleIndex >= 0\n");
             out.append("                                ? styleIndex\n");
             out.append("                                : (view.getTypeface() != null\n");
             out.append("                                        ? view.getTypeface().getStyle()\n");
             out.append("                                        : Typeface.NORMAL);\n");
-            out.append("                if (resolvedStyle == Typeface.NORMAL) {\n");
             out.append(
-                    "                    view.setTypeface(\n"
-                            + "                            Typeface.create(styleTypeface,"
-                            + " Typeface.NORMAL),\n"
-                            + "                            Typeface.NORMAL);\n");
+                    "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&"
+                            + " fontWeight >= 0) {\n");
+            out.append("                    view.setTypeface(\n");
+            out.append("                            Typeface.create(\n");
+            out.append("                                    fontTf,\n");
+            out.append("                                    Math.min(1000, fontWeight),\n");
+            out.append(
+                    "                                    (resolvedStyle & Typeface.ITALIC) !="
+                            + " 0));\n");
             out.append("                } else {\n");
-            out.append("                    view.setTypeface(styleTypeface, resolvedStyle);\n");
+            out.append("                    view.setTypeface(fontTf, resolvedStyle);\n");
             out.append("                }\n");
-            out.append("            } else if (typefaceIndex >= 0 || styleIndex >= 0) {\n");
+            out.append(
+                    "            } else if (typefaceIndex >= 0 || styleIndex >= 0 || fontWeight >="
+                            + " 0) {\n");
             out.append("                final Typeface base;\n");
             out.append("                if (typefaceIndex == 0) {\n");
             out.append("                    base = null;\n");
@@ -5242,18 +6988,34 @@ public final class LayoutJavaGenerator {
             out.append("                } else {\n");
             out.append("                    base = view.getTypeface();\n");
             out.append("                }\n");
-            out.append("                if (styleIndex == Typeface.NORMAL) {\n");
+            out.append("                final int resolvedStyle =\n");
+            out.append("                        styleIndex >= 0\n");
+            out.append("                                ? styleIndex\n");
+            out.append("                                : (view.getTypeface() != null\n");
+            out.append("                                        ? view.getTypeface().getStyle()\n");
+            out.append("                                        : Typeface.NORMAL);\n");
             out.append(
-                    "                    view.setTypeface(Typeface.create(base, Typeface.NORMAL),"
-                            + " Typeface.NORMAL);\n");
+                    "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P &&"
+                            + " fontWeight >= 0) {\n");
+            out.append("                    view.setTypeface(\n");
+            out.append("                            Typeface.create(\n");
+            out.append("                                    base,\n");
+            out.append("                                    Math.min(1000, fontWeight),\n");
+            out.append(
+                    "                                    (resolvedStyle & Typeface.ITALIC) !="
+                            + " 0));\n");
+            out.append("                } else if (styleIndex == Typeface.NORMAL) {\n");
+            out.append("                    view.setTypeface(\n");
+            out.append("                            typefaceIndex < 0 && base != null\n");
+            out.append(
+                    "                                    ? Typeface.create(base,"
+                            + " Typeface.NORMAL)\n");
+            out.append("                                    : base,\n");
+            out.append("                            Typeface.NORMAL);\n");
             out.append("                } else if (styleIndex >= 0) {\n");
             out.append("                    view.setTypeface(base, styleIndex);\n");
             out.append("                } else {\n");
-            out.append("                    final int currentStyle =\n");
-            out.append("                            view.getTypeface() != null\n");
-            out.append("                                    ? view.getTypeface().getStyle()\n");
-            out.append("                                    : Typeface.NORMAL;\n");
-            out.append("                    view.setTypeface(base, currentStyle);\n");
+            out.append("                    view.setTypeface(base, resolvedStyle);\n");
             out.append("                }\n");
             out.append("            }\n");
             out.append("            final ColorStateList textColor = ta.getColorStateList(3);\n");
@@ -5330,6 +7092,19 @@ public final class LayoutJavaGenerator {
         return Float.toString(value) + "f";
     }
 
+    private static int hexDigit(final char ch) {
+        if (ch >= '0' && ch <= '9') {
+            return ch - '0';
+        }
+        if (ch >= 'a' && ch <= 'f') {
+            return 10 + (ch - 'a');
+        }
+        if (ch >= 'A' && ch <= 'F') {
+            return 10 + (ch - 'A');
+        }
+        return -1;
+    }
+
     private static String unescapeAndroidString(final String value) {
         if (value.indexOf('\\') < 0) {
             return value;
@@ -5348,6 +7123,17 @@ public final class LayoutJavaGenerator {
                     out.append('\t');
                     i++;
                     continue;
+                }
+                if (next == 'u' && i + 5 < value.length()) {
+                    final int d0 = hexDigit(value.charAt(i + 2));
+                    final int d1 = hexDigit(value.charAt(i + 3));
+                    final int d2 = hexDigit(value.charAt(i + 4));
+                    final int d3 = hexDigit(value.charAt(i + 5));
+                    if (d0 >= 0 && d1 >= 0 && d2 >= 0 && d3 >= 0) {
+                        out.append((char) ((d0 << 12) | (d1 << 8) | (d2 << 4) | d3));
+                        i += 5;
+                        continue;
+                    }
                 }
                 if (next == '\\' || next == '\'' || next == '"' || next == '@' || next == '?') {
                     out.append(next);
@@ -5388,7 +7174,14 @@ public final class LayoutJavaGenerator {
                     out.append("\\f");
                     break;
                 default:
-                    if (c < 0x20 || c == 0x7F) {
+                    if (c < 0x20
+                            || c == 0x7F
+                            || Character.isISOControl(c)
+                            || Character.isSurrogate(c)
+                            || c == '\u2028'
+                            || c == '\u2029'
+                            || (c >= '\u202A' && c <= '\u202E')
+                            || (c >= '\u2066' && c <= '\u2069')) {
                         out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
                     } else {
                         out.append(c);

@@ -13,6 +13,7 @@ import mobi.parchment.widget.adapterview.ScrollCompletion;
 
 /** Tracks a single smooth scroller through its final RecyclerView deceleration. */
 final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implements Runnable {
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private final PatternLayoutManager mLayout;
     private final RecyclerView mHost;
     private final RecyclerView.Adapter<?> mAdapter;
@@ -101,8 +102,21 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
     }
 
     private void settle() {
-        final boolean reached = mDestination == mLayout.scrollDestination(0);
+        final long current = mLayout.scrollDestination(0);
+        boolean reached = mDestination == current;
+        if (!reached
+                && mHost.getOnFlingListener() instanceof PatternSnapHelper
+                && mPosition >= 0
+                && mPosition < mLayout.getItemCount()) {
+            final long snapped =
+                    mLayout.scrollDestination(clampDelta(mLayout.snapDistance(mPosition)));
+            reached = current == snapped;
+        }
         finish(reached ? ScrollCompletion.Outcome.COMPLETED : ScrollCompletion.Outcome.INTERRUPTED);
+    }
+
+    private static int clampDelta(final long distance) {
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, distance));
     }
 
     void finish(final ScrollCompletion.Outcome outcome) {
@@ -110,7 +124,7 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         mOutcome = outcome;
         mLayout.finished(this);
         mAdapter.unregisterAdapterDataObserver(this);
-        new Handler(Looper.getMainLooper()).post(this);
+        MAIN_HANDLER.post(this);
     }
 
     @Override
@@ -150,6 +164,23 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         @Override
         protected void onTargetFound(
                 final View target, final RecyclerView.State state, final Action action) {
+            if (mRequest.mHost.getOnFlingListener() instanceof PatternSnapHelper) {
+                final int position = mRequest.mLayout.getPosition(target);
+                final int delta = clampDelta(mRequest.mLayout.snapDistance(position));
+                mRequest.mFound = true;
+                mRequest.mDestination = mRequest.mLayout.scrollDestination(delta);
+                final int time = calculateTimeForDeceleration(Math.abs(delta));
+                if (time > 0) {
+                    if (mRequest.mLayout.canScrollVertically()) {
+                        action.update(0, delta, time, mDecelerateInterpolator);
+                    } else {
+                        action.update(delta, 0, time, mDecelerateInterpolator);
+                    }
+                } else if (mRequest.mHost.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) {
+                    action.update(0, 0, 1, mDecelerateInterpolator);
+                }
+                return;
+            }
             final int visibleAdjustment =
                     mRequest.mLayout.canScrollVertically()
                             ? calculateDyToMakeVisible(target, getVerticalSnapPreference())

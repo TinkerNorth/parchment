@@ -13,23 +13,33 @@ import com.android.tools.lint.detector.api.Scope;
 import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiType;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jetbrains.uast.UBlockExpression;
 import org.jetbrains.uast.UCallExpression;
+import org.jetbrains.uast.UClass;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
+import org.jetbrains.uast.UExpressionList;
 import org.jetbrains.uast.UIfExpression;
 import org.jetbrains.uast.ULambdaExpression;
-import org.jetbrains.uast.UNamedExpression;
+import org.jetbrains.uast.UMethod;
+import org.jetbrains.uast.UReturnExpression;
+import org.jetbrains.uast.USwitchClauseExpression;
+import org.jetbrains.uast.USwitchClauseExpressionWithBody;
 import org.jetbrains.uast.USwitchExpression;
+import org.jetbrains.uast.UThrowExpression;
 import org.jetbrains.uast.visitor.AbstractUastVisitor;
 
 /**
  * Flags passing the same single-owner Parchment controller or {@code ParchmentState} instance to
- * two sibling {@code Parchment*} / {@code LazyParchment*} hosts in the same non-exclusive block.
+ * two sibling {@code Parchment*} / {@code LazyParchment*} hosts in the same non-exclusive
+ * composition scope.
  *
  * <p>Mutually exclusive branches ({@code if}/{@code else}, {@code when}) and multi-host {@code
  * ShelfStateStore} instances are intentionally allowed.
@@ -51,38 +61,33 @@ public final class ParchmentDuplicateHostControllerDetector extends Detector
                     new Implementation(
                             ParchmentDuplicateHostControllerDetector.class, Scope.JAVA_FILE_SCOPE));
 
-    private static final String SHARED_STATE_STORE_SIMPLE = "ShelfStateStore";
-    private static final String SHARED_STATE_STORE_FQCN =
-            "mobi.parchment.widget.adapterview.ShelfStateStore";
+    private static final Set<String> SHARED_STATE_STORE_TYPES =
+            Collections.unmodifiableSet(
+                    new HashSet<String>(
+                            Arrays.asList(
+                                    "mobi.parchment.widget.adapterview.ShelfStateStore",
+                                    "ShelfStateStore")));
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
-        return Collections.<Class<? extends UElement>>singletonList(UBlockExpression.class);
+        return Arrays.<Class<? extends UElement>>asList(UMethod.class, ULambdaExpression.class);
     }
 
     @Override
     public UElementHandler createUastHandler(final JavaContext context) {
-        return new DuplicateControllerBlockHandler(context);
+        return new DuplicateControllerHandler(context);
     }
 
     private static boolean isSingleOwnerControllerArg(
             final UCallExpression call, final UExpression rawArg) {
-        final UExpression value =
-                rawArg instanceof UNamedExpression
-                        ? ((UNamedExpression) rawArg).getExpression()
-                        : rawArg;
+        final UExpression value = ParchmentLintSupport.unwrapArgument(rawArg);
         final PsiType type = value.getExpressionType();
         if (type != null) {
-            final String canonical = type.getCanonicalText();
-            if (SHARED_STATE_STORE_FQCN.equals(canonical)
-                    || SHARED_STATE_STORE_SIMPLE.equals(canonical)) {
+            if (ParchmentLintSupport.isTypeAssignableTo(type, SHARED_STATE_STORE_TYPES)) {
                 return false;
             }
             if (ParchmentLintSupport.isTypeAssignableTo(
                     type, ParchmentLintSupport.SINGLE_OWNER_CONTROLLER_TYPES)) {
-                return true;
-            }
-            if (canonical.endsWith("Controller") || canonical.endsWith(".ParchmentState")) {
                 return true;
             }
         }
@@ -102,61 +107,186 @@ public final class ParchmentDuplicateHostControllerDetector extends Detector
         return false;
     }
 
-    private static boolean isLayoutContainerLambda(final UElement element) {
-        if (!(element instanceof ULambdaExpression)) {
+    private static boolean isRepeatingLambda(final ULambdaExpression lambda) {
+        final UCallExpression enclosing = ParchmentLintSupport.enclosingCallForLambda(lambda);
+        if (enclosing == null) {
             return false;
         }
-        final UElement parent = element.getUastParent();
-        if (!(parent instanceof UCallExpression)) {
-            return false;
-        }
-        final String name = ParchmentLintSupport.callName((UCallExpression) parent);
-        return "Column".equals(name) || "Row".equals(name) || "Box".equals(name);
+        final String name = ParchmentLintSupport.callName(enclosing);
+        return name != null && ParchmentLintSupport.REPEATING_LAMBDA_METHODS.contains(name);
     }
 
-    private static final class DuplicateControllerBlockHandler extends UElementHandler {
+    private static boolean isDescendableLambda(final ULambdaExpression lambda) {
+        if (isRepeatingLambda(lambda)) {
+            return false;
+        }
+        return ParchmentLintSupport.isComposableLambda(lambda)
+                || ParchmentLintSupport.isTransparentInlineLambda(lambda);
+    }
+
+    private static boolean endsWithReturnOrThrow(final UExpression expr) {
+        if (expr == null) {
+            return false;
+        }
+        final UExpression unwrapped = ParchmentLintSupport.unwrapParentheses(expr);
+        if (unwrapped instanceof UReturnExpression || unwrapped instanceof UThrowExpression) {
+            return true;
+        }
+        if (unwrapped instanceof UBlockExpression) {
+            final List<UExpression> statements = ((UBlockExpression) unwrapped).getExpressions();
+            return !statements.isEmpty()
+                    && endsWithReturnOrThrow(statements.get(statements.size() - 1));
+        }
+        if (unwrapped instanceof UExpressionList) {
+            final List<UExpression> statements = ((UExpressionList) unwrapped).getExpressions();
+            return !statements.isEmpty()
+                    && endsWithReturnOrThrow(statements.get(statements.size() - 1));
+        }
+        return false;
+    }
+
+    private static final class DuplicateControllerHandler extends UElementHandler {
         private final JavaContext mContext;
 
-        DuplicateControllerBlockHandler(final JavaContext context) {
+        DuplicateControllerHandler(final JavaContext context) {
             mContext = context;
         }
 
         @Override
-        public void visitBlockExpression(final UBlockExpression node) {
-            if (isLayoutContainerLambda(node.getUastParent())) {
+        public void visitMethod(final UMethod node) {
+            if (!ParchmentLintSupport.hasComposableAnnotation(node.getUAnnotations())) {
                 return;
             }
-            final Map<String, UCallExpression> seenByOwner = new HashMap<String, UCallExpression>();
-            final List<UExpression> expressions = node.getExpressions();
-            for (int i = 0; i < expressions.size(); i++) {
-                expressions.get(i).accept(new NonBranchingHostScanner(mContext, seenByOwner));
+            final UExpression body = node.getUastBody();
+            if (body == null) {
+                return;
             }
+            body.accept(
+                    new ComposableHostScanner(mContext, new HashMap<String, UCallExpression>()));
+        }
+
+        @Override
+        public void visitLambdaExpression(final ULambdaExpression node) {
+            if (!ParchmentLintSupport.isComposableLambda(node)) {
+                return;
+            }
+            // Only scan top-level composable lambdas (such as setContent { ... }) or repeating
+            // item lambdas (items { ... }) that outer scanners do not descend into.
+            if (ParchmentLintSupport.isInsideComposable(node) && !isRepeatingLambda(node)) {
+                return;
+            }
+            final UExpression body = node.getBody();
+            if (body == null) {
+                return;
+            }
+            body.accept(
+                    new ComposableHostScanner(mContext, new HashMap<String, UCallExpression>()));
         }
     }
 
-    private static final class NonBranchingHostScanner extends AbstractUastVisitor {
+    private static final class ComposableHostScanner extends AbstractUastVisitor {
         private final JavaContext mContext;
         private final Map<String, UCallExpression> mSeenByOwner;
 
-        NonBranchingHostScanner(
+        ComposableHostScanner(
                 final JavaContext context, final Map<String, UCallExpression> seenByOwner) {
             mContext = context;
             mSeenByOwner = seenByOwner;
         }
 
         @Override
+        public boolean visitClass(final UClass node) {
+            return true;
+        }
+
+        @Override
+        public boolean visitMethod(final UMethod node) {
+            return true;
+        }
+
+        @Override
         public boolean visitIfExpression(final UIfExpression node) {
+            final UExpression condition = node.getCondition();
+            if (condition != null) {
+                condition.accept(this);
+            }
+            final UExpression thenExpr = node.getThenExpression();
+            final Map<String, UCallExpression> thenMap =
+                    new HashMap<String, UCallExpression>(mSeenByOwner);
+            if (thenExpr != null) {
+                thenExpr.accept(new ComposableHostScanner(mContext, thenMap));
+            }
+            final UExpression elseExpr = node.getElseExpression();
+            final Map<String, UCallExpression> elseMap =
+                    new HashMap<String, UCallExpression>(mSeenByOwner);
+            if (elseExpr != null) {
+                elseExpr.accept(new ComposableHostScanner(mContext, elseMap));
+            }
+            if (thenExpr != null && !endsWithReturnOrThrow(thenExpr)) {
+                mSeenByOwner.putAll(thenMap);
+            }
+            if (elseExpr != null && !endsWithReturnOrThrow(elseExpr)) {
+                mSeenByOwner.putAll(elseMap);
+            }
             return true;
         }
 
         @Override
         public boolean visitSwitchExpression(final USwitchExpression node) {
+            final UExpression expr = node.getExpression();
+            if (expr != null) {
+                expr.accept(this);
+            }
+            final UExpressionList body = node.getBody();
+            if (body != null) {
+                final Map<String, UCallExpression> merged =
+                        new HashMap<String, UCallExpression>(mSeenByOwner);
+                final List<UExpression> clauses = body.getExpressions();
+                for (int i = 0; i < clauses.size(); i++) {
+                    final UExpression clause = clauses.get(i);
+                    if (clause instanceof USwitchClauseExpressionWithBody) {
+                        final USwitchClauseExpressionWithBody withBody =
+                                (USwitchClauseExpressionWithBody) clause;
+                        final List<UExpression> caseValues = withBody.getCaseValues();
+                        for (int j = 0; j < caseValues.size(); j++) {
+                            caseValues.get(j).accept(this);
+                        }
+                        final UExpression guard = withBody.getGuard();
+                        if (guard != null) {
+                            guard.accept(this);
+                        }
+                        final UExpressionList clauseBody = withBody.getBody();
+                        if (clauseBody != null) {
+                            final Map<String, UCallExpression> branchMap =
+                                    new HashMap<String, UCallExpression>(mSeenByOwner);
+                            clauseBody.accept(new ComposableHostScanner(mContext, branchMap));
+                            if (!endsWithReturnOrThrow(clauseBody)) {
+                                merged.putAll(branchMap);
+                            }
+                        }
+                    } else if (clause instanceof USwitchClauseExpression) {
+                        final List<UExpression> caseValues =
+                                ((USwitchClauseExpression) clause).getCaseValues();
+                        for (int j = 0; j < caseValues.size(); j++) {
+                            caseValues.get(j).accept(this);
+                        }
+                    } else {
+                        final Map<String, UCallExpression> branchMap =
+                                new HashMap<String, UCallExpression>(mSeenByOwner);
+                        clause.accept(new ComposableHostScanner(mContext, branchMap));
+                        if (!endsWithReturnOrThrow(clause)) {
+                            merged.putAll(branchMap);
+                        }
+                    }
+                }
+                mSeenByOwner.putAll(merged);
+            }
             return true;
         }
 
         @Override
         public boolean visitLambdaExpression(final ULambdaExpression node) {
-            return !isLayoutContainerLambda(node);
+            return !isDescendableLambda(node);
         }
 
         @Override
@@ -171,10 +301,7 @@ public final class ParchmentDuplicateHostControllerDetector extends Detector
                 if (!isSingleOwnerControllerArg(node, rawArg)) {
                     continue;
                 }
-                final UExpression value =
-                        rawArg instanceof UNamedExpression
-                                ? ((UNamedExpression) rawArg).getExpression()
-                                : rawArg;
+                final UExpression value = ParchmentLintSupport.unwrapArgument(rawArg);
                 final String key = ParchmentLintSupport.resolveVariableKey(value);
                 if (key == null) {
                     continue;

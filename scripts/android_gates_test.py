@@ -212,7 +212,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_aar_extras --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar adpf/build/outputs/aar/adpf-release.aar --require-lint",
                 "check_aar_extras --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint",
-                "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile",
+                "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint",
                 "check_footprint_budgets --check",
                 "verify_compose_native_consumer",
                 "verify_compose_consumer",

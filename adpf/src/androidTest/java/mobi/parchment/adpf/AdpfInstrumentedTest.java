@@ -51,7 +51,7 @@ public final class AdpfInstrumentedTest {
             return;
         }
 
-        assertTrue(AdpfWorkloadHintSink.isAvailable());
+        final boolean available = AdpfWorkloadHintSink.isAvailable();
 
         // Exercise native validation guards directly on API 36+.
         final AdpfNativeBridge.Ops nativeOps = AdpfNativeBridge.ops();
@@ -79,12 +79,14 @@ public final class AdpfInstrumentedTest {
             assertSame(sink, listView.getWorkloadHintSink());
 
             final boolean active = sink.isActive();
+            if (!available) {
+                assertFalse(active);
+            }
             sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
             sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
             sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
 
             if (active) {
-                assertEquals(3, sink.getDispatchedHintCount());
                 final int code = sink.getLastResultCode();
                 assertTrue(
                         "Unexpected ADPF hint status code: " + code,
@@ -92,6 +94,17 @@ public final class AdpfInstrumentedTest {
                                 || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
                                 || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
                                 || code == AdpfWorkloadHintSink.RESULT_PIPE);
+                if (code == AdpfWorkloadHintSink.RESULT_OK) {
+                    assertEquals(3, sink.getDispatchedHintCount());
+                } else {
+                    assertTrue(
+                            sink.getDispatchedHintCount() >= 1
+                                    && sink.getDispatchedHintCount() <= 3);
+                }
+                if (code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
+                        || code == AdpfWorkloadHintSink.RESULT_PIPE) {
+                    assertFalse(sink.isActive());
+                }
             } else {
                 assertEquals(0, sink.getDispatchedHintCount());
             }

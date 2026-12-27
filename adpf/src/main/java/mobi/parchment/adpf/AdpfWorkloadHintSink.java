@@ -4,6 +4,7 @@
 package mobi.parchment.adpf;
 
 import android.os.Build;
+import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import java.util.Objects;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
@@ -15,9 +16,15 @@ import mobi.parchment.widget.adapterview.WorkloadHintSink;
  *
  * <p>On API levels below 36, this class never loads {@code libparchment_adpf.so}: {@link
  * #isAvailable()} returns {@code false} and {@link #create()} returns an inactive no-op sink. On
- * API 36 and later, {@link #create()} binds a native performance-hint session to the calling thread
- * with an initial target work duration of {@code 0} nanoseconds so it does not compete with HWUI's
- * frame timing loop.
+ * API 36 and later, {@link #create()} binds a native performance-hint session to the calling
+ * thread's Linux TID with an initial target work duration of {@code 0} nanoseconds so it does not
+ * compete with HWUI's frame timing loop. Always call {@link #create()} on the UI thread that drives
+ * the target Parchment collection so hints boost the UI thread rather than a background worker.
+ *
+ * <p>If the Power HAL reports a permanent failure ({@link #RESULT_NOT_SUPPORTED} or {@link
+ * #RESULT_PIPE}), the sink trips an internal circuit breaker and short-circuits subsequent hints
+ * without paying cross-process Binder IPC. If the HAL reports {@link #RESULT_RATE_LIMITED}, the
+ * sink suppresses further dispatches during a lightweight 50&nbsp;ms monotonic cooldown window.
  *
  * <p>Install the sink on a collection via {@link
  * AbstractAdapterView#setWorkloadHintSink(WorkloadHintSink)}, clear it on teardown with {@code
@@ -38,7 +45,10 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     /** ADPF HAL rate-limited the hint ({@code EBUSY}). */
     public static final int RESULT_RATE_LIMITED = -3;
 
-    /** Device Power HAL does not support workload-increase hints ({@code ENOTSUP}). */
+    /**
+     * Device Power HAL does not support or permit workload-increase hints ({@code ENOTSUP} or
+     * {@code EPERM}).
+     */
     public static final int RESULT_NOT_SUPPORTED = -4;
 
     /** IPC communication with the Power HAL failed ({@code EPIPE}). */
@@ -50,10 +60,30 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     /** Unrecognized error status returned by the native ADPF call. */
     public static final int RESULT_UNKNOWN = -7;
 
+    /** Monotonic cooldown applied after {@link #RESULT_RATE_LIMITED} (50 ms). */
+    static final long RATE_LIMIT_COOLDOWN_NANOS = 50_000_000L;
+
+    interface Clock {
+        long elapsedRealtimeNanos();
+    }
+
+    private static final Clock SYSTEM_CLOCK =
+            new Clock() {
+                @Override
+                public long elapsedRealtimeNanos() {
+                    return SystemClock.elapsedRealtimeNanos();
+                }
+            };
+
+    private static volatile Clock sClockOverride;
+
     private final Object mLock = new Object();
     private final AdpfNativeBridge.Ops mOps;
     private long mNativeSessionHandle;
     private boolean mClosed;
+    private boolean mDisabledByHal;
+    private boolean mInRateLimitCooldown;
+    private long mLastRateLimitedNanos;
     private int mDispatchedHintCount;
     private int mAcceptedHintCount;
     private int mRateLimitedHintCount;
@@ -66,14 +96,26 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
         mNativeSessionHandle = nativeSessionHandle;
     }
 
+    static void setClockForTest(final Clock clock) {
+        sClockOverride = clock;
+    }
+
+    private static long nowNanos() {
+        final Clock override = sClockOverride;
+        return override != null
+                ? override.elapsedRealtimeNanos()
+                : SYSTEM_CLOCK.elapsedRealtimeNanos();
+    }
+
     /**
-     * Reports whether the current Android runtime and native library expose API 36+ ADPF
-     * workload-increase hints.
+     * Reports whether the current Android runtime, native library, and device Power HAL expose API
+     * 36+ ADPF workload-increase hints.
      *
      * <p>Returns {@code false} immediately on API levels below 36 without attempting to load {@code
      * libparchment_adpf.so}.
      *
-     * @return {@code true} if native ADPF workload-increase symbols resolved cleanly on API 36+
+     * @return {@code true} if native ADPF workload-increase symbols resolved cleanly and a Power
+     *     HAL manager is available on API 36+
      */
     public static boolean isAvailable() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
@@ -86,9 +128,12 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
      * Creates a workload-hint sink backed by an ADPF performance-hint session bound to the calling
      * thread, or a safe inactive no-op sink when unavailable.
      *
-     * <p>Call this method on the UI thread that drives the target Parchment collection. The session
-     * is created with {@code initialTargetWorkDurationNanos = 0} so it forwards burst hints without
-     * running a competing work-duration loop. Never throws.
+     * <p>Must be called on the UI thread that drives the target Parchment collection: the native
+     * {@code APerformanceHint_createSession} call binds the session to the calling thread's Linux
+     * TID ({@code gettid()}). Creating the sink on a background thread would bind the session to
+     * that worker thread instead of the UI thread. The session is created with {@code
+     * initialTargetWorkDurationNanos = 0} so it forwards burst hints without running a competing
+     * work-duration loop. Never throws.
      *
      * @return active or safely inactive {@link AdpfWorkloadHintSink} owned by the caller
      */
@@ -109,13 +154,16 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     }
 
     /**
-     * Reports whether this sink currently holds an open native ADPF session.
+     * Reports whether this sink currently holds an active native ADPF session that can dispatch
+     * hints.
      *
-     * @return {@code true} if a native session is open and {@link #close()} has not been called
+     * @return {@code true} if a native session is open, {@link #close()} has not been called, and
+     *     the sink has not been disabled by a terminal HAL failure ({@link #RESULT_NOT_SUPPORTED}
+     *     or {@link #RESULT_PIPE})
      */
     public boolean isActive() {
         synchronized (mLock) {
-            return !mClosed && mOps != null && mNativeSessionHandle != 0L;
+            return !mClosed && !mDisabledByHal && mOps != null && mNativeSessionHandle != 0L;
         }
     }
 
@@ -126,6 +174,19 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
         dispatchLocked(cpu, gpu, AdpfNativeBridge.toReasonCode(reason));
     }
 
+    /**
+     * Forwards a GPU workload-increase burst hint to the native ADPF session.
+     *
+     * <p>{@code durationNanos} is validated to be nonnegative per the {@link WorkloadHintSink}
+     * contract, but Android 16's {@code APerformanceHint_notifyWorkloadIncrease(session, cpu, gpu,
+     * debugName)} API does not accept a duration parameter, so {@code durationNanos} is a validated
+     * pass-through that is not forwarded to the native call.
+     *
+     * @param gpu {@code true} to emit a GPU workload-increase hint; {@code false} is a no-op
+     * @param durationNanos nonnegative expected burst duration in nanoseconds (validated only; not
+     *     forwarded to Android 16 ADPF)
+     * @throws IllegalArgumentException if {@code durationNanos} is negative
+     */
     @Override
     public void notifyGpuWorkloadIncrease(final boolean gpu, final long durationNanos) {
         if (durationNanos < 0L) {
@@ -140,8 +201,18 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
 
     private void dispatchLocked(final boolean cpu, final boolean gpu, final int reasonCode) {
         synchronized (mLock) {
-            if (mClosed || mOps == null || mNativeSessionHandle == 0L || (!cpu && !gpu)) {
+            if (mClosed
+                    || mDisabledByHal
+                    || mOps == null
+                    || mNativeSessionHandle == 0L
+                    || (!cpu && !gpu)) {
                 return;
+            }
+            if (mInRateLimitCooldown) {
+                if (nowNanos() - mLastRateLimitedNanos < RATE_LIMIT_COOLDOWN_NANOS) {
+                    return;
+                }
+                mInRateLimitCooldown = false;
             }
             mDispatchedHintCount++;
             if (gpu) {
@@ -157,6 +228,10 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
                 }
             } else if (result == RESULT_RATE_LIMITED) {
                 mRateLimitedHintCount++;
+                mInRateLimitCooldown = true;
+                mLastRateLimitedNanos = nowNanos();
+            } else if (result == RESULT_NOT_SUPPORTED || result == RESULT_PIPE) {
+                mDisabledByHal = true;
             }
         }
     }

@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
-private val carouselHost = CollectionHost(::createCarousel, ::applyCarouselStyle)
+private val carouselHost = CollectionHost(::createCarousel, ::applyCarouselStyle, ::releaseCarousel)
 
 /**
  * Hosts a Parchment [MaskedCarouselView] styled by [style] and backed by [state].
@@ -100,4 +100,9 @@ private fun applyCarouselStyle(
     style: CarouselStyle,
 ) {
     style.apply(carousel)
+}
+
+private fun releaseCarousel(carousel: MaskedCarouselView<Adapter>) {
+    carousel.isHardwareShaderMaskingEnabled = false
+    releaseCollection(carousel)
 }

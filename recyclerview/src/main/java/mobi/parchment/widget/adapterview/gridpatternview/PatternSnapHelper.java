@@ -149,18 +149,23 @@ public final class PatternSnapHelper extends SnapHelper {
         if (!(layout instanceof PatternLayoutManager)) return null;
         final PatternLayoutManager pattern = (PatternLayoutManager) layout;
         View nearest = null;
+        View pinnedFallback = null;
         long distance = Long.MAX_VALUE;
         for (int index = 0; index < layout.getChildCount(); index++) {
             final View child = layout.getChildAt(index);
             final int position = layout.getPosition(child);
             if (!pattern.isPositionVisible(position)) continue;
+            if (pattern.isPinnedHeaderOriginOffScreen(position)) {
+                pinnedFallback = child;
+                continue;
+            }
             final long delta = Math.abs(pattern.snapDistance(position));
             if (delta < distance) {
                 nearest = child;
                 distance = delta;
             }
         }
-        return nearest;
+        return nearest != null ? nearest : pinnedFallback;
     }
 
     @Override

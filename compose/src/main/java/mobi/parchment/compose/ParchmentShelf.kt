@@ -17,6 +17,7 @@ import mobi.parchment.widget.adapterview.listview.ListView
 private val shelfHost =
     CollectionHost<ListView<Adapter>, Unit>(
         create = ::createShelf,
+        release = ::releaseShelf,
         nestedScrollAxis = View.SCROLL_AXIS_HORIZONTAL,
     )
 
@@ -39,13 +40,15 @@ public fun ParchmentShelf(
 }
 
 /**
- * Hosts a controller-managed horizontal Parchment shelf ([ListView]) with optional item callbacks.
+ * Hosts a controller-managed horizontal Parchment shelf ([ListView]) with optional item callbacks
+ * and same-axis nested scroll handoff.
  *
  * @param shelfId stable state key for reading position restoration
  * @param adapter adapter supplying horizontal item views
  * @param controller single-owner controller attached to this shelf
  * @param modifier layout modifier applied to the host
  * @param callbacks optional item click, long-click, and multi-select callbacks
+ * @param nestedScroll opt-in same-axis nested drag/fling sharing mode
  */
 @Composable
 public fun ParchmentShelf(
@@ -54,8 +57,41 @@ public fun ParchmentShelf(
     controller: ParchmentShelfController,
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+    nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
 ) {
-    shelfHost.Content(shelfId, adapter, controller, Unit, modifier, callbacks)
+    shelfHost.Content(shelfId, adapter, controller, Unit, modifier, callbacks, nestedScroll)
+}
+
+/**
+ * Binary-compatibility overload forwarding precompiled callers to the [ParchmentShelf] overload
+ * supporting `nestedScroll`.
+ *
+ * @param shelfId stable state key for reading position restoration
+ * @param adapter adapter supplying horizontal item views
+ * @param controller single-owner controller attached to this shelf
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item click, long-click, and multi-select callbacks
+ */
+@Deprecated(
+    message = "Binary compatibility overload for callers compiled before nestedScroll was added.",
+    level = DeprecationLevel.HIDDEN,
+)
+@Composable
+public fun ParchmentShelf(
+    shelfId: Long,
+    adapter: Adapter,
+    controller: ParchmentShelfController,
+    modifier: Modifier = Modifier,
+    callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+) {
+    ParchmentShelf(
+        shelfId = shelfId,
+        adapter = adapter,
+        controller = controller,
+        modifier = modifier,
+        callbacks = callbacks,
+        nestedScroll = ParchmentNestedScroll.NONE,
+    )
 }
 
 /**
@@ -93,3 +129,9 @@ public fun rememberParchmentShelfController(state: ShelfStateStore): ParchmentSh
 
 private fun createShelf(context: Context): ListView<Adapter> =
     View.inflate(context, R.layout.compose_shelf, null).findViewById(R.id.compose_shelf)
+
+private fun releaseShelf(shelf: ListView<Adapter>) {
+    shelf.clearFollowTailThreshold()
+    shelf.setSnapAlignment(null)
+    releaseCollection(shelf)
+}

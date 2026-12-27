@@ -61,6 +61,9 @@ public class ParchmentComposeRow
          * the row's composition before window attachment.
          */
         public fun setComposeViewContext(context: ComposeViewContext?) {
+            if (viewContext != context && composeView.hasComposition) {
+                composeView.disposeComposition()
+            }
             viewContext = context
             if (context != null && contentInstalled && !composeView.hasComposition) {
                 composeView.createComposition(context)
@@ -87,14 +90,23 @@ public class ParchmentComposeRow
                     }
                 }
             }
-            val hostContext = viewContext
-            if (hostContext != null && !composeView.hasComposition) {
-                composeView.createComposition(hostContext)
+            if (!composeView.hasComposition) {
+                val hostContext = viewContext
+                if (hostContext != null) {
+                    composeView.createComposition(hostContext)
+                } else if (composeView.isAttachedToWindow) {
+                    composeView.createComposition()
+                }
             }
+        }
+
+        override fun onRowUnbound() {
+            boundSlot = null
         }
 
         override fun onRowReleased() {
             boundSlot = null
+            viewContext = null
             callPoolingContainerOnRelease()
         }
 
@@ -127,7 +139,7 @@ public class ParchmentComposeRow
         }
     }
 
-private class BoundRowSlot(
+private data class BoundRowSlot(
     val itemKey: Any,
     val content: @Composable () -> Unit,
 )

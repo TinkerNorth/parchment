@@ -44,12 +44,14 @@ public final class AdpfWorkloadHintSinkTest {
     public void setUp() {
         AdpfNativeBridge.setOpsForTest(null);
         AdpfNativeBridge.resetNativeLoadStateForTest();
+        AdpfWorkloadHintSink.setClockForTest(null);
     }
 
     @After
     public void tearDown() {
         AdpfNativeBridge.setOpsForTest(null);
         AdpfNativeBridge.resetNativeLoadStateForTest();
+        AdpfWorkloadHintSink.setClockForTest(null);
     }
 
     @Test
@@ -107,6 +109,8 @@ public final class AdpfWorkloadHintSinkTest {
         final FakeOps ops = new FakeOps();
         ops.mNextHandle = 0x1234ABCDL;
         AdpfNativeBridge.setOpsForTest(ops);
+        final FakeClock clock = new FakeClock(1_000_000_000L);
+        AdpfWorkloadHintSink.setClockForTest(clock);
 
         final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
         assertThat(sink.isActive()).isTrue();
@@ -139,34 +143,29 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
         assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_RATE_LIMITED);
 
-        // NOT_SUPPORTED -> PROGRAMMATIC_JUMP (2)
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
-        sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
-        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
-        assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
-        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
+        // Advance past the rate-limit cooldown before dispatching the next hint.
+        clock.advanceNanos(AdpfWorkloadHintSink.RATE_LIMIT_COOLDOWN_NANOS);
 
-        // PIPE
-        ops.mNextResult = AdpfWorkloadHintSink.RESULT_PIPE;
-        sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.TOUCH_DOWN);
-        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_PIPE);
-
-        // INVALID_ARG
+        // INVALID_ARG -> FLING_START (1) does not trip the permanent HAL circuit breaker.
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_INVALID_ARG;
         sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
         assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_INVALID_ARG);
+        assertThat(sink.isActive()).isTrue();
 
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(5);
+        // NOT_SUPPORTED -> PROGRAMMATIC_JUMP (2) trips the HAL circuit breaker.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
         assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
         assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
+        assertThat(sink.isActive()).isFalse();
 
-        assertThat(ops.mDispatches).hasSize(5);
+        assertThat(ops.mDispatches).hasSize(4);
         assertDispatch(ops.mDispatches.get(0), 0x1234ABCDL, true, false, 0);
         assertDispatch(ops.mDispatches.get(1), 0x1234ABCDL, true, false, 1);
-        assertDispatch(ops.mDispatches.get(2), 0x1234ABCDL, false, true, 2);
-        assertDispatch(ops.mDispatches.get(3), 0x1234ABCDL, true, true, 0);
-        assertDispatch(ops.mDispatches.get(4), 0x1234ABCDL, true, false, 1);
+        assertDispatch(ops.mDispatches.get(2), 0x1234ABCDL, true, false, 1);
+        assertDispatch(ops.mDispatches.get(3), 0x1234ABCDL, false, true, 2);
 
         // Idempotent close and post-close no-op.
         sink.close();
@@ -177,8 +176,143 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL);
 
         sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
+        assertThat(ops.mDispatches).hasSize(4);
+
+        // PIPE on a fresh session records RESULT_PIPE and trips the HAL circuit breaker.
+        ops.mNextHandle = 0x5678L;
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_PIPE;
+        final AdpfWorkloadHintSink pipeSink = AdpfWorkloadHintSink.create();
+        pipeSink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(pipeSink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_PIPE);
+        assertThat(pipeSink.isActive()).isFalse();
+        assertDispatch(ops.mDispatches.get(4), 0x5678L, true, true, 0);
+        pipeSink.close();
+        assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL, 0x5678L);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_notSupportedTripsCircuitBreakerAndShortCircuitsSubsequentHints() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x1111L;
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        assertThat(sink.isActive()).isTrue();
+
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
+        assertThat(sink.isActive()).isFalse();
+
+        // Subsequent CPU and GPU hints must short-circuit without crossing into native IPC.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getGpuDispatchedHintCount()).isZero();
+        assertThat(sink.getAcceptedHintCount()).isZero();
+        assertThat(ops.mDispatches).hasSize(1);
+
+        // Closing still releases the native session handle cleanly.
+        sink.close();
+        assertThat(ops.mClosedHandles).containsExactly(0x1111L);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_pipeFailureTripsCircuitBreakerAndShortCircuitsSubsequentHints() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x2222L;
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_PIPE;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        assertThat(sink.isActive()).isTrue();
+
+        sink.notifyGpuWorkloadIncrease(true, 12_000_000L);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_PIPE);
+        assertThat(sink.isActive()).isFalse();
+
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        sink.notifyGpuWorkloadIncrease(true, 12_000_000L);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(ops.mDispatches).hasSize(1);
+
+        sink.close();
+        assertThat(ops.mClosedHandles).containsExactly(0x2222L);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_rateLimitedAppliesMonotonicCooldownAndRecoversAfterExpiry() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x3333L;
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_RATE_LIMITED;
+        AdpfNativeBridge.setOpsForTest(ops);
+        final FakeClock clock = new FakeClock(10_000_000_000L);
+        AdpfWorkloadHintSink.setClockForTest(clock);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.isActive()).isTrue();
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_RATE_LIMITED);
+        assertThat(ops.mDispatches).hasSize(1);
+
+        // Suppressed throughout the 50 ms cooldown window.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        clock.advanceNanos(25_000_000L);
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        clock.advanceNanos(24_999_999L);
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getGpuDispatchedHintCount()).isZero();
+        assertThat(ops.mDispatches).hasSize(1);
+
+        // At exact cooldown expiry (50 ms), dispatch resumes and succeeds.
+        clock.advanceNanos(1L);
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_OK);
+        assertThat(ops.mDispatches).hasSize(2);
+
+        // Subsequent hints dispatch immediately once cooldown has cleared.
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getGpuAcceptedHintCount()).isEqualTo(1);
+        assertThat(ops.mDispatches).hasSize(3);
+
+        // A second EBUSY re-arms a fresh 50 ms cooldown window.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_RATE_LIMITED;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
+        assertThat(sink.getRateLimitedHintCount()).isEqualTo(2);
+
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        clock.advanceNanos(AdpfWorkloadHintSink.RATE_LIMIT_COOLDOWN_NANOS - 1L);
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
+
+        clock.advanceNanos(1L);
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
         assertThat(sink.getDispatchedHintCount()).isEqualTo(5);
-        assertThat(ops.mDispatches).hasSize(5);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(3);
+
+        sink.close();
+        assertThat(ops.mClosedHandles).containsExactly(0x3333L);
     }
 
     @Test
@@ -494,6 +628,23 @@ public final class AdpfWorkloadHintSinkTest {
         @Override
         public void closeSession(final long sessionHandle) {
             mClosedHandles.add(sessionHandle);
+        }
+    }
+
+    private static final class FakeClock implements AdpfWorkloadHintSink.Clock {
+        private long mNowNanos;
+
+        FakeClock(final long initialNanos) {
+            mNowNanos = initialNanos;
+        }
+
+        void advanceNanos(final long deltaNanos) {
+            mNowNanos += deltaNanos;
+        }
+
+        @Override
+        public long elapsedRealtimeNanos() {
+            return mNowNanos;
         }
     }
 }

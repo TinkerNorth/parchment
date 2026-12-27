@@ -10,6 +10,7 @@ import android.view.View
 import android.widget.Adapter
 import android.widget.FrameLayout
 import androidx.core.view.NestedScrollingChildHelper
+import androidx.core.view.NestedScrollingParentHelper
 import androidx.core.view.ViewCompat
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 
@@ -33,12 +34,19 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
 ) : FrameLayout(context) {
     internal lateinit var childView: V
         private set
+    internal val hasChildView: Boolean
+        get() = ::childView.isInitialized
     private var axis: Int = View.SCROLL_AXIS_VERTICAL
     private var vertical: Boolean = true
     private val helper = NestedScrollingChildHelper(this)
+    private val parentHelper = NestedScrollingParentHelper(this)
     private val location = IntArray(2)
+    private val nestedOffset = IntArray(2)
     private var previousOrigin = 0
     private var adjustment = 0
+    private var inTouchDispatch = false
+    private var disallowInterceptRequested = false
+    internal var cancellingTouch = false
     internal var flingConnection: ComposeNestedFling? = null
 
     init {
@@ -54,39 +62,37 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         addView(child, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    fun cancelActiveNestedTouch() {
-        if (!::childView.isInitialized || !childView.hasNestedScrollingParent()) return
-        val time = SystemClock.uptimeMillis()
-        val cancel = MotionEvent.obtain(time, time, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
-        try {
-            super.dispatchTouchEvent(cancel)
-        } finally {
-            cancel.recycle()
-        }
-    }
-
     override fun onDetachedFromWindow() {
         cancelActiveNestedTouch()
         super.onDetachedFromWindow()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (cancellingTouch) return super.dispatchTouchEvent(event)
         val start = event.actionMasked == MotionEvent.ACTION_DOWN
+        if (start) disallowInterceptRequested = false
         getLocationInWindow(location)
         val before = if (vertical) location[1] else location[0]
         adjustment = if (start) 0 else adjustment + before - previousOrigin
-        val adjusted = MotionEvent.obtain(event)
-        try {
-            if (vertical) {
-                adjusted.offsetLocation(0f, adjustment.toFloat())
+        previousOrigin = before
+        val wasInTouchDispatch = inTouchDispatch
+        inTouchDispatch = true
+        val dispatched =
+            if (adjustment == 0) {
+                event
             } else {
-                adjusted.offsetLocation(adjustment.toFloat(), 0f)
+                MotionEvent.obtain(event).apply {
+                    offsetLocation(
+                        if (vertical) 0f else adjustment.toFloat(),
+                        if (vertical) adjustment.toFloat() else 0f,
+                    )
+                }
             }
-            return super.dispatchTouchEvent(adjusted)
+        return try {
+            super.dispatchTouchEvent(dispatched)
         } finally {
-            getLocationInWindow(location)
-            previousOrigin = if (vertical) location[1] else location[0]
-            adjusted.recycle()
+            if (dispatched !== event) dispatched.recycle()
+            inTouchDispatch = wasInTouchDispatch
         }
     }
 
@@ -103,7 +109,11 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         child: View,
         target: View,
         axes: Int,
-    ) = Unit
+    ) {
+        parentHelper.onNestedScrollAccepted(child, target, axes)
+    }
+
+    override fun getNestedScrollAxes(): Int = parentHelper.nestedScrollAxes
 
     override fun onNestedPreScroll(
         target: View,
@@ -112,7 +122,13 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         consumed: IntArray,
     ) {
         requestDisallowInterceptTouchEvent(true)
-        helper.dispatchNestedPreScroll(dx, dy, consumed, null, ViewCompat.TYPE_TOUCH)
+        disallowInterceptRequested = true
+        nestedOffset[0] = 0
+        nestedOffset[1] = 0
+        helper.dispatchNestedPreScroll(dx, dy, consumed, nestedOffset, ViewCompat.TYPE_TOUCH)
+        if (inTouchDispatch) {
+            previousOrigin += if (vertical) nestedOffset[1] else nestedOffset[0]
+        }
     }
 
     override fun onNestedScroll(
@@ -122,14 +138,19 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         dxUnconsumed: Int,
         dyUnconsumed: Int,
     ) {
+        nestedOffset[0] = 0
+        nestedOffset[1] = 0
         helper.dispatchNestedScroll(
             dxConsumed,
             dyConsumed,
             dxUnconsumed,
             dyUnconsumed,
-            null,
+            nestedOffset,
             ViewCompat.TYPE_TOUCH,
         )
+        if (inTouchDispatch) {
+            previousOrigin += if (vertical) nestedOffset[1] else nestedOffset[0]
+        }
     }
 
     override fun onNestedPreFling(
@@ -146,7 +167,25 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
     ): Boolean = helper.dispatchNestedFling(velocityX, velocityY, consumed)
 
     override fun onStopNestedScroll(target: View) {
+        parentHelper.onStopNestedScroll(target)
         helper.stopNestedScroll(ViewCompat.TYPE_TOUCH)
-        requestDisallowInterceptTouchEvent(false)
+        if (disallowInterceptRequested) {
+            disallowInterceptRequested = false
+            requestDisallowInterceptTouchEvent(false)
+        }
+    }
+}
+
+internal fun ParchmentNestedScrollHost<*>.cancelActiveNestedTouch() {
+    if (!hasChildView || !childView.hasNestedScrollingParent()) return
+    val time = SystemClock.uptimeMillis()
+    val cancel = MotionEvent.obtain(time, time, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+    cancellingTouch = true
+    try {
+        val dispatched = dispatchTouchEvent(cancel)
+        if (!dispatched) return
+    } finally {
+        cancellingTouch = false
+        cancel.recycle()
     }
 }

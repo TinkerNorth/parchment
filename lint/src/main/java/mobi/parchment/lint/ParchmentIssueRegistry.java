@@ -20,10 +20,12 @@ public final class ParchmentIssueRegistry extends IssueRegistry {
             Collections.unmodifiableList(
                     Arrays.asList(
                             ParchmentUnrememberedAdapterDetector.ISSUE,
+                            ParchmentUnrememberedStateDetector.ISSUE,
                             ParchmentConstantShelfIdDetector.ISSUE,
                             ParchmentMutatedPatternDefinitionDetector.ISSUE,
                             ParchmentUnclosedAdpfSinkDetector.ISSUE,
-                            ParchmentDuplicateHostControllerDetector.ISSUE));
+                            ParchmentDuplicateHostControllerDetector.ISSUE,
+                            ParchmentMissingStableKeyDetector.ISSUE));
 
     private static final Vendor VENDOR =
             new Vendor(

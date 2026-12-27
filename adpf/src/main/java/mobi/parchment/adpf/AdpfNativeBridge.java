@@ -16,8 +16,8 @@ final class AdpfNativeBridge {
     private static final String LIBRARY_NAME = "parchment_adpf";
     private static final Object LOAD_LOCK = new Object();
 
-    private static boolean sLoadAttempted;
-    private static boolean sLoaded;
+    private static volatile boolean sLoadAttempted;
+    private static volatile boolean sLibraryLoaded;
     private static volatile Ops sOpsOverride;
 
     interface Ops {
@@ -119,22 +119,27 @@ final class AdpfNativeBridge {
     static void resetNativeLoadStateForTest() {
         synchronized (LOAD_LOCK) {
             sLoadAttempted = false;
-            sLoaded = false;
+            sLibraryLoaded = false;
         }
     }
 
     private static boolean ensureLibraryLoaded() {
+        if (sLoadAttempted) {
+            return sLibraryLoaded;
+        }
         synchronized (LOAD_LOCK) {
             if (!sLoadAttempted) {
-                sLoadAttempted = true;
+                boolean loaded;
                 try {
                     System.loadLibrary(LIBRARY_NAME);
-                    sLoaded = true;
+                    loaded = true;
                 } catch (final UnsatisfiedLinkError | SecurityException ignored) {
-                    sLoaded = false;
+                    loaded = false;
                 }
+                sLibraryLoaded = loaded;
+                sLoadAttempted = true;
             }
-            return sLoaded;
+            return sLibraryLoaded;
         }
     }
 

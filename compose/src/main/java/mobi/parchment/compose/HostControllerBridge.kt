@@ -40,6 +40,7 @@ internal class HostControllerBridge :
         private set
 
     private var callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None
+    private var callbacksAppliedView: AbstractAdapterView<*, *>? = null
     private var appliedMultiSelect: Boolean = false
     private var activeScrollReceipt: ControllerScrollReceipt? = null
 
@@ -53,12 +54,14 @@ internal class HostControllerBridge :
         }
         if (current === view) return
         attachedView = view
+        callbacksAppliedView = null
         isAttached = true
         viewport = view.viewportState
         view.addOnViewportChangedListener(this)
         view.setOnCheckedItemsChangedListener(this)
         appliedMultiSelect = view.isMultiSelectEnabled
         updateCallbacks(callbacks)
+        syncCheckedState(view)
         applyPrefetch(view, prefetchConfig)
     }
 
@@ -77,6 +80,7 @@ internal class HostControllerBridge :
         activeScrollReceipt?.complete(Outcome.INTERRUPTED)
         activeScrollReceipt = null
         attachedView = null
+        callbacksAppliedView = null
         appliedMultiSelect = false
         isAttached = false
         viewport = ViewportState.EMPTY
@@ -94,7 +98,8 @@ internal class HostControllerBridge :
     suspend fun awaitScroll(submit: (ScrollCompletion) -> Boolean): Outcome? =
         withContext(Dispatchers.Main.immediate) {
             ensureActive()
-            if (attachedView == null) return@withContext null
+            val view = attachedView
+            if (view == null || !view.isAttachedToWindow) return@withContext null
             val receipt = ControllerScrollReceipt()
             if (!submit(receipt)) return@withContext null
             activeScrollReceipt = receipt
@@ -106,8 +111,14 @@ internal class HostControllerBridge :
         }
 
     fun updateCallbacks(next: ParchmentItemCallbacks) {
+        val view = attachedView
+        if (view == null) {
+            callbacks = next
+            return
+        }
+        if (callbacksAppliedView === view && callbacks == next) return
         callbacks = next
-        val view = attachedView ?: return
+        callbacksAppliedView = view
         val wantClick = next.onItemClick != null
         if (wantClick && view.onItemClickListener !== this) {
             view.onItemClickListener = this
@@ -123,14 +134,15 @@ internal class HostControllerBridge :
         if (next.multiSelectEnabled != appliedMultiSelect) {
             view.isMultiSelectEnabled = next.multiSelectEnabled
             appliedMultiSelect = next.multiSelectEnabled
+            syncCheckedState(view)
         }
-        syncCheckedState(view)
     }
 
     fun syncCheckedState(
         view: AbstractAdapterView<*, *>,
         ids: LongArray = view.checkedItemIds,
     ) {
+        appliedMultiSelect = view.isMultiSelectEnabled
         isCheckedItemRestoreRequired = view.isCheckedItemRestoreRequired
         checkedItemIds = if (ids.isEmpty()) emptyList() else ids.toList()
     }

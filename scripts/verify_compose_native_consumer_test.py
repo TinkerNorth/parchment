@@ -67,12 +67,16 @@ def synthetic_classes() -> dict[str, bytes]:
 
 
 def synthetic_payload() -> dict[str, bytes | str]:
-    return {
+    payload: dict[str, bytes | str] = {
         "AndroidManifest.xml": MANIFEST,
         "R.txt": "",
         PROPERTIES: AAR_SETTINGS,
         "classes.jar": make_zip(synthetic_classes()),
     }
+    consumer_rules = ROOT / "compose-native/consumer-rules.pro"
+    if consumer_rules.is_file():
+        payload["proguard.txt"] = consumer_rules.read_bytes()
+    return payload
 
 
 class ComposeNativeInputsTest(unittest.TestCase):
@@ -206,7 +210,6 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
         self.check_payload(
             entries
             | {
-                "proguard.txt": "-keep class mobi.parchment.compose.lazy.** { *; }\n",
                 "baseline-prof.txt": f"# Baseline rules\nL{sample_class};\nHSPLmobi/parchment/compose/lazy/**;->*(**)V\n",
                 "startup-prof.txt": f"L{sample_class};\n",
                 "lint.jar": valid_lint,

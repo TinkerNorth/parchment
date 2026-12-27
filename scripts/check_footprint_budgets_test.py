@@ -237,12 +237,12 @@ class FootprintBudgetsTest(unittest.TestCase):
         repo_root = Path(__file__).resolve().parents[1]
         budgets = load_budgets(repo_root / "checks/budgets/footprint.json")
         self.assertEqual(
-            {"library", "recyclerview", "adpf", "layout-compiler", "compose", "compose-native", "coroutines"},
+            {"library", "recyclerview", "adpf", "layout-compiler", "lint", "compose", "compose-native", "coroutines"},
             {b.module for b in budgets},
         )
-        # Core library, adpf, and layout-compiler must enforce exact 0 runtime dependencies.
+        # Core library, adpf, layout-compiler, and lint must enforce exact 0 runtime dependencies.
         by_name = {b.module: b for b in budgets}
-        for zero_dep in ("library", "adpf", "layout-compiler"):
+        for zero_dep in ("library", "adpf", "layout-compiler", "lint"):
             self.assertEqual(0, by_name[zero_dep].max_runtime_deps)
 
         # Validate real repo lockfiles in --lockfiles-only mode (no built AARs required).
@@ -259,6 +259,7 @@ class FootprintBudgetsTest(unittest.TestCase):
         self.assertEqual(0, report_res.returncode, report_res.stderr)
         self.assertIn("| library |", report_res.stdout)
         self.assertIn("| layout-compiler |", report_res.stdout)
+        self.assertIn("| lint |", report_res.stdout)
 
         json_res = subprocess.run(
             [sys.executable, "-B", script, "--report", "--format", "json", "--lockfiles-only", "--repo", str(repo_root)],
@@ -266,7 +267,7 @@ class FootprintBudgetsTest(unittest.TestCase):
         )
         self.assertEqual(0, json_res.returncode, json_res.stderr)
         parsed_json = json.loads(json_res.stdout)
-        self.assertEqual(7, len(parsed_json["modules"]))
+        self.assertEqual(8, len(parsed_json["modules"]))
 
         check_res = subprocess.run(
             [sys.executable, "-B", script, "--check", "--lockfiles-only", "--repo", str(repo_root)],

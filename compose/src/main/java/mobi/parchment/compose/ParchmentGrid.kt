@@ -7,17 +7,20 @@ import android.content.Context
 import android.view.View
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import mobi.parchment.compose.library.R
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import mobi.parchment.widget.adapterview.gridview.GridView
 
-private val gridHost = CollectionHost(::createGrid, ::applyGridColumns)
+private val gridHost = CollectionHost(::createGrid, ::applyGridColumns, ::releaseGrid)
+private val controlledGridHost = CollectionHost(::createGrid, ::applyControlledGridColumns, ::releaseGrid)
 
 /**
  * Hosts a Parchment [GridView] with a fixed [columns] count backed by [state].
@@ -58,7 +61,14 @@ public fun ParchmentGrid(
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
 ) {
-    gridHost.Content(gridId, adapter, controller, columns, modifier, callbacks)
+    controlledGridHost.Content(
+        gridId,
+        adapter,
+        controller,
+        ControlledGridConfig(columns, controller),
+        modifier,
+        callbacks,
+    )
 }
 
 /**
@@ -71,6 +81,11 @@ public fun ParchmentGrid(
 public class ParchmentGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
+    private var minLaneSizePx: Int? = null
+    private var observedFixedColumns: Int = 0
+    private var spanSizeLookup: GridSpanSizeLookup? = null
+    private var snapAlignment: SnapAlignment? = null
+
     private val attachedGrid: GridView<*>?
         get() = attachedView as? GridView<*>
 
@@ -85,7 +100,20 @@ public class ParchmentGridController(
      */
     public fun setMinLaneSize(minimumSizePx: Int) {
         require(minimumSizePx > 0) { "Minimum lane size must be positive" }
+        minLaneSizePx = minimumSizePx
+        if (attachedView == null) {
+            observedFixedColumns = 0
+        }
         attachedGrid?.setMinLaneSize(minimumSizePx)
+    }
+
+    /** Clears adaptive minimum lane sizing and restores the host's fixed column count. */
+    public fun clearMinLaneSize() {
+        minLaneSizePx = null
+        val columns = observedFixedColumns
+        if (columns > 0) {
+            attachedGrid?.setFixedLaneCount(columns)
+        }
     }
 
     /**
@@ -94,6 +122,7 @@ public class ParchmentGridController(
      * @param lookup span lookup, or `null` for uniform 1-span cells
      */
     public fun setSpanSizeLookup(lookup: GridSpanSizeLookup?) {
+        spanSizeLookup = lookup
         attachedGrid?.setSpanSizeLookup(lookup)
     }
 
@@ -103,6 +132,7 @@ public class ParchmentGridController(
      * @param alignment snap alignment rule, or `null` to disable snapping
      */
     public fun setSnapAlignment(alignment: SnapAlignment?) {
+        snapAlignment = alignment
         attachedGrid?.setSnapAlignment(alignment)
     }
 
@@ -121,6 +151,29 @@ public class ParchmentGridController(
         bridge.awaitScroll { receipt ->
             attachedGrid?.smoothScrollToItemId(itemId, alignment, receipt) == true
         }
+
+    internal fun applyColumns(
+        grid: GridView<*>,
+        columns: Int,
+    ) {
+        val previousColumns = observedFixedColumns
+        observedFixedColumns = columns
+        if (previousColumns != 0 && previousColumns != columns) {
+            minLaneSizePx = null
+        }
+        val adaptiveMin = minLaneSizePx
+        if (adaptiveMin != null) {
+            grid.setMinLaneSize(adaptiveMin)
+        } else {
+            grid.setFixedLaneCount(columns)
+        }
+    }
+
+    internal fun applyGridSettings(view: AbstractAdapterView<*, *>) {
+        val grid = view as? GridView<*> ?: return
+        grid.setSpanSizeLookup(spanSizeLookup)
+        grid.setSnapAlignment(snapAlignment)
+    }
 }
 
 /**
@@ -155,3 +208,23 @@ private fun applyGridColumns(
 ) {
     grid.setFixedLaneCount(columns)
 }
+
+private fun applyControlledGridColumns(
+    grid: GridView<Adapter>,
+    config: ControlledGridConfig,
+) {
+    config.controller.applyColumns(grid, config.columns)
+}
+
+private fun releaseGrid(grid: GridView<Adapter>) {
+    grid.setSpanSizeLookup(null)
+    grid.setSnapAlignment(null)
+    grid.setFixedLaneCount(1)
+    releaseCollection(grid)
+}
+
+@Immutable
+private data class ControlledGridConfig(
+    val columns: Int,
+    val controller: ParchmentGridController,
+)
