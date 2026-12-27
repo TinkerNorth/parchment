@@ -3,9 +3,12 @@
 
 package mobi.parchment.compose
 
+import android.animation.ValueAnimator
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.Build
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -53,6 +56,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import mobi.parchment.compose.library.R as CompanionResources
 
@@ -89,7 +93,12 @@ class GalleryScenariosAndResizeTest {
             val compose = ParallaxReplay(screen, compose = true, reducedMotion = false).play()
             assertEquals(views.size, compose.size)
             for (index in views.indices) {
-                assertEquals("Parallax stop $index", views[index], compose[index])
+                assertEquals("Parallax foreground stop $index", views[index].foreground, compose[index].foreground)
+                assertBackdropEdgesMatch(
+                    "Parallax backdrop stop $index",
+                    views[index].backdropEdges,
+                    compose[index].backdropEdges,
+                )
             }
         }
 
@@ -208,10 +217,13 @@ class GalleryScenariosAndResizeTest {
             runBlocking(Dispatchers.Main) {
                 val host = scenario.awaitReadyContent(GalleryLayout.PARALLAX, R.id.gallery_views)
                 val foreground = host.awaitParallaxForeground(48)
+                val anchorEdge = centerParallaxScene(host, foreground, scene = 12)
                 val beforeStrips = backdropStrips(host)
                 assertEquals(37, foreground.scrollByPixels(37))
-                host.awaitPhotoLayout(compose = false) { foreground.scrollOffsetPixels == 37L }
-                assertEquals(-37, galleryViews(host, foreground).getValue(0L).artwork.top)
+                host.awaitPhotoLayout(compose = false) {
+                    galleryViews(host, foreground)[12L]?.artwork?.top == anchorEdge - 37
+                }
+                assertEquals(anchorEdge - 37, galleryViews(host, foreground).getValue(12L).artwork.top)
                 assertEquals("Reduced motion keeps backdrop stationary", beforeStrips, backdropStrips(host))
             }
             scenario.recreate()
@@ -228,19 +240,17 @@ class GalleryScenariosAndResizeTest {
         ActivityScenario.launch<GalleryActivity>(sceneExtra("parallax-views")).use { scenario ->
             val screen = scenario.awaitActivity()
             assertFalse(screen.isReducedMotionEnabled)
-            val systemMotion =
-                Settings.Global.getFloat(
-                    screen.contentResolver,
-                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                    1f,
-                ) > 0f
+            val systemMotion = systemMotionEnabled(screen)
             runBlocking(Dispatchers.Main) {
                 val host = scenario.awaitReadyContent(GalleryLayout.PARALLAX, R.id.gallery_views)
                 val foreground = host.awaitParallaxForeground(48)
+                val anchorEdge = centerParallaxScene(host, foreground, scene = 12)
                 val beforeStrips = backdropStrips(host)
                 assertEquals(37, foreground.scrollByPixels(37))
-                host.awaitPhotoLayout(compose = false) { foreground.scrollOffsetPixels == 37L }
-                assertEquals(-37, galleryViews(host, foreground).getValue(0L).artwork.top)
+                host.awaitPhotoLayout(compose = false) {
+                    galleryViews(host, foreground)[12L]?.artwork?.top == anchorEdge - 37
+                }
+                assertEquals(anchorEdge - 37, galleryViews(host, foreground).getValue(12L).artwork.top)
                 if (systemMotion) {
                     assertNotEquals("Normal motion moves backdrop strips", beforeStrips, backdropStrips(host))
                 } else {
@@ -248,6 +258,20 @@ class GalleryScenariosAndResizeTest {
                 }
             }
         }
+    }
+
+    private suspend fun centerParallaxScene(
+        host: ComposeView,
+        foreground: ListView<*>,
+        scene: Int,
+    ): Int {
+        val sceneHeightPx = (160 * host.resources.displayMetrics.density).roundToInt()
+        val anchorEdge = (foreground.height - sceneHeightPx) / 2
+        foreground.scrollToPositionWithOffset(scene, anchorEdge)
+        host.awaitPhotoLayout(compose = false) {
+            galleryViews(host, foreground)[scene.toLong()]?.artwork?.top == anchorEdge
+        }
+        return anchorEdge
     }
 
     private fun checkHeightOnlyResize(compose: Boolean) =
@@ -693,12 +717,7 @@ private class ParallaxReplay(
 
     suspend fun play(): List<ParallaxStop> {
         mount()
-        val systemMotion =
-            Settings.Global.getFloat(
-                screen.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) > 0f
+        val systemMotion = systemMotionEnabled(screen)
         val first = snapshot()
         assertEquals(
             0,
@@ -714,15 +733,25 @@ private class ParallaxReplay(
                 .getValue(0L)
                 .artwork.top,
         )
-        if (reducedMotion || !systemMotion) {
-            assertEquals("Reduced motion holds backdrop before midpoint", first.backdropEdges, step1.backdropEdges)
-        } else {
-            assertNotEquals("Continuous parallax shifts backdrop", first.backdropEdges, step1.backdropEdges)
-        }
         move(sceneHeightPx)
         val step2 = snapshot()
         move(-37)
         val reversed = snapshot()
+        if (reducedMotion || !systemMotion) {
+            assertEquals("Reduced motion holds backdrop before midpoint", first.backdropEdges, step1.backdropEdges)
+            assertEquals(
+                "Reduced motion holds backdrop before midpoint after scene scroll",
+                step2.backdropEdges,
+                reversed.backdropEdges,
+            )
+        } else {
+            assertNotEquals(
+                "Continuous parallax clears leading content clamp",
+                first.backdropEdges,
+                step2.backdropEdges,
+            )
+            assertNotEquals("Continuous parallax shifts backdrop", step2.backdropEdges, reversed.backdropEdges)
+        }
         move(-sceneHeightPx)
         assertEquals(first, snapshot())
         jumpToScene(12)
@@ -784,5 +813,34 @@ private class ParallaxReplay(
     private fun snapshot(): ParallaxStop {
         val fg = if (compose) galleryCompose(host) else galleryViews(host, foreground())
         return ParallaxStop(fg, backdropStrips(host))
+    }
+}
+
+private fun systemMotionEnabled(context: Context): Boolean {
+    val scale =
+        Settings.Global.getFloat(
+            context.contentResolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f,
+        )
+    return scale > 0f && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ValueAnimator.areAnimatorsEnabled())
+}
+
+/**
+ * `ParallaxStage` snaps settled idle views to integer pixels while [PairedStage] retains subpixel
+ * graphics-layer translation (`<= 0.5 px`), so rasterized backdrop strip edges may differ by at
+ * most 1 px under continuous parallax.
+ */
+private fun assertBackdropEdgesMatch(
+    label: String,
+    expected: List<Int>,
+    actual: List<Int>,
+) {
+    assertEquals("$label edge count (expected=$expected actual=$actual)", expected.size, actual.size)
+    for (i in expected.indices) {
+        assertTrue(
+            "$label edge[$i] expected=${expected[i]} actual=${actual[i]} (expected=$expected actual=$actual)",
+            abs(expected[i] - actual[i]) <= 1,
+        )
     }
 }
