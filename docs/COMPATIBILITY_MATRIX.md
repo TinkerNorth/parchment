@@ -29,33 +29,58 @@ against the version catalogs, module build scripts, and `website/versions.json` 
 | `parchment-layout-compiler` | `:layout-compiler` | Maven Central (`3.1.0`, plugin `mobi.parchment.layout-compiler`) | `N/A` | `N/A` | `17` | None (pure Java Gradle plugin) | Zero runtime dependencies (Gradle & AGP `9.5.3` compile-only APIs) | None (pure Java) |
 | `parchment-coroutines` | `coroutines` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `21` | `37` | `17` | Kotlin `2.2` language/API (`kotlin-stdlib:2.2.10`), built with Kotlin `2.4.21` | `parchment`, `kotlin-stdlib:2.2.10`, `kotlinx-coroutines-core:1.9.0`, `kotlinx-coroutines-android:1.9.0` (`checks/consumers/coroutines.tsv`) | None (pure Kotlin) |
 | `parchment-compose` | `compose` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `24` | `37.1` | `17` | Kotlin `2.4.21`, Compose BOM `2026.12.00` | `parchment`, Compose BOM `2026.12.00` (`runtime`, `ui`, `runtime-saveable`); zero `foundation`/`recyclerview`/`paging` (`checks/consumers/compose.tsv`) | None (pure Kotlin) |
+| `parchment-compose-native` | `compose-native` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `24` | `37.1` | `17` | Kotlin `2.4.21`, Compose BOM `2026.12.00` | `parchment`, Compose BOM `2026.12.00` (`runtime`, `ui`, `foundation`, `saveable`, `animation`); zero `parchment-compose`/`recyclerview`/`paging` (`checks/consumers/compose-native.tsv`) | None (pure Kotlin) |
+| `parchment-bom` | `:bom` | Source-staged (pre-release; not on Maven Central) | `N/A` | `N/A` | `N/A` | None (Gradle `java-platform` constraints-only BOM) | Pure version constraints aligning `parchment`, `parchment-recyclerview`, `parchment-adpf`, and `parchment-layout-compiler` (Kotlin companions join once promoted to Maven Central) | None (metadata-only platform) |
 
 ## Tested consumer matrix
 
 - **Upgrade compatibility emulators (`.github/workflows/upgrade.yml`):** Unmodified and
   recompiled Android consumer APKs (`checks/upgrade/`) verified across API **21**, **23**,
-  **35**, and **37** covering both `:library` (`core`) and `:recyclerview` (`bridge`).
-- **Android CI device shards (`.github/workflows/android-ci.yml`):** Instrumented tests
-  and starter APK launch verification run on API **35** emulators across two shards with
-  exact JUnit XML inventory verification.
-- **Isolated offline consumer builds (`scripts/verify_consumer_archives.py` and
-  `scripts/verify_compose_consumer.py`):**
+  **35**, and **37** covering both `:library` (`core`) and `:recyclerview` (`bridge`) in a
+  4-way parallel matrix (`2.4.0`, `3.0.0`, `3.1.0`, `source`).
+- **Android CI device shards (`.github/workflows/android-ci.yml`):** 1,116 instrumented
+  tests across `:library`, `:adpf`, `examples/compose`, `:starter`, and `:showcase`
+  (`G1–G5`) plus starter APK launch verification run on API **35** emulators across six
+  parallel shards (4 `:library` + 2 Compose) with exact JUnit XML inventory verification.
+- **Isolated offline consumer builds (`scripts/verify_consumer_archives.py`,
+  `scripts/verify_compose_consumer.py`, `scripts/verify_compose_native_consumer.py`, and
+  `scripts/verify_bom_consumer.py`):**
   - Published artifacts (`parchment`, `parchment-recyclerview`, `parchment-adpf`,
     `parchment-layout-compiler` + Gradle plugin marker) verified in offline consumer builds.
   - `parchment-coroutines` verified across **both** Maven `.pom` and Gradle `.module`
     metadata with both the bundled Kotlin **2.2** consumer compiler (`mv=[2,2,0]`) and the
     current Kotlin **2.4.21** consumer compiler (`mv=[2,4,0]`).
   - `parchment-compose` verified across **both** Maven `.pom` and Gradle `.module`
-    metadata, confirming compiled `invokestatic` bytecode calls and exact classpath graphs
-    against `checks/consumers/compose.tsv` and `checks/consumers/coroutines.tsv`.
-- **Native 16 KB page-size readiness (`:adpf`):** `scripts/check_maven_archives.py` verifies
-  all four ABIs (`arm64-v8a`, `x86_64`, `armeabi-v7a`, `x86`), 16 KB power-of-two `PT_LOAD`
-  alignment (`0x4000`) and mmap congruence on 64-bit ELF binaries, and zero stray `.so`
-  libraries in pure-Java AARs.
+    metadata, confirming compiled `invokestatic` bytecode calls, zero Compose Foundation
+    leakage, and exact classpath graphs against `checks/consumers/compose.tsv` and
+    `checks/consumers/coroutines.tsv`.
+  - `parchment-compose-native` verified across **both** Maven `.pom` and Gradle `.module`
+    metadata, confirming compiled `invokestatic` bytecode calls, sibling zero-Foundation
+    isolation, and exact classpath graphs against `checks/consumers/compose-native.tsv`.
+  - `parchment-bom` verified via `scripts/check_bom_artifact.py` and
+    `scripts/verify_bom_consumer.py` confirming a pure constraints-only `java-platform`
+    publication with zero leaked direct dependencies.
+- **AAR extras, footprint budgets, Kotlin KDoc, and offline rehearsal:**
+  - `scripts/check_aar_extras.py` validates bundled ART `baseline-prof.txt` profiles in
+    `library`, `recyclerview`, `compose`, and `compose-native` and embedded Android Lint
+    `lint.jar` (`lint/` composite build) in `library`, `recyclerview`, `adpf`, and `compose`.
+  - `scripts/check_footprint_budgets.py` enforces empirical archive byte, `d8` DEX method,
+    per-ABI native `.so`, and `gradle.lockfile` runtime dependency budgets across all seven
+    modules (`checks/budgets/footprint.json`).
+  - `scripts/check_kotlin_kdoc.py --strict` verifies complete KDoc coverage across all
+    public Kotlin declarations in `coroutines`, `compose`, and `compose-native`.
+  - `scripts/rehearse_release_gates.py` runs all automated offline release-readiness gates
+    against a staged repository while explicitly reporting maintainer signing/publication,
+    Stable docs promotion, physical hardware cadence trials, and manual TalkBack/Switch
+    Access checks as pending.
+- **Native 16 KB page-size readiness (`:adpf`):** `scripts/check_maven_archives.py` and
+  `scripts/check_16kb_alignment.py` verify all four ABIs (`arm64-v8a`, `x86_64`,
+  `armeabi-v7a`, `x86`), 16 KB power-of-two `PT_LOAD` alignment (`0x4000`) and mmap
+  congruence on 64-bit ELF binaries, and zero stray `.so` libraries in pure-Java AARs.
 
-## Upcoming staged artifacts
+## Release promotion boundary
 
-Planned companion modules such as a native Compose renderer module and an optional bill of
-materials remain in development and are not published on Maven Central. They stay out of
-published installation instructions and out of the verified compatibility table above until
-their build scripts, consumer tests, and release verification gates are merged.
+`parchment-coroutines`, `parchment-compose`, `parchment-compose-native`, and `parchment-bom`
+are source-staged in this repository and are **not** yet published on Maven Central. They
+remain out of published Stable (`3.1.0`) installation instructions until maintainer signing,
+Maven Central publication, release tagging, and Stable documentation promotion are executed.

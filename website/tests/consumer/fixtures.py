@@ -65,6 +65,16 @@ def git_show(ref, path):
     )
 
 
+def git_list_tree(ref, directory):
+    output = subprocess.check_output(
+        ["git", "ls-tree", "-r", "--name-only", ref, "--", directory],
+        cwd=ROOT,
+        env=git_env(),
+        encoding="utf-8",
+    )
+    return [line for line in output.splitlines() if line]
+
+
 def git_object_type(spec):
     result = subprocess.run(
         ["git", "cat-file", "-t", spec],
@@ -499,17 +509,23 @@ def compose(root, blocks, ref):
     module = root / "compose"
     source = "examples/compose/"
     share = "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"
-    put(root / "gradle/compose.versions.toml", git_show(ref, source + "gradle/libs.versions.toml"))
+    compose_catalog = git_show(ref, source + "gradle/libs.versions.toml")
+    put(root / "gradle/compose.versions.toml", compose_catalog)
     layout = "src/main/res/layout/compose_shelf.xml"
     library = git_object_type(f"{ref}:compose/{share}") == "blob"
-    host = "compose/" if library else source
     namespace = "mobi.parchment.compose.library" if library else "mobi.parchment.compose"
-    for path in (share, layout):
-        put(module / path, git_show(ref, host + path))
-    if git_object_type(f"{ref}:compose") == "tree":
-        state = "src/main/java/mobi/parchment/compose/ShelfState.kt"
-        put(module / state, git_show(ref, "compose/" + state))
-    put(module / "src/main/AndroidManifest.xml", "<manifest/>")
+    if library:
+        for full_path in git_list_tree(ref, "compose/src/main"):
+            rel_path = full_path.removeprefix("compose/")
+            put(module / rel_path, git_show(ref, full_path))
+    else:
+        for path in (share, layout):
+            put(module / path, git_show(ref, source + path))
+        if git_object_type(f"{ref}:compose") == "tree":
+            state = "src/main/java/mobi/parchment/compose/ShelfState.kt"
+            put(module / state, git_show(ref, "compose/" + state))
+    if not (module / "src/main/AndroidManifest.xml").exists():
+        put(module / "src/main/AndroidManifest.xml", "<manifest/>")
     put(
         module / "src/main/java/mobi/parchment/compose/PrintShelf.kt",
         f"""// SPDX-License-Identifier: Apache-2.0
@@ -529,6 +545,14 @@ import androidx.compose.ui.Modifier
         if "\ndependencies {" in core_decl
         else core_decl
     )
+    extra_deps = []
+    if re.search(r"^\s*compose-runtime\s*=", compose_catalog, re.MULTILINE):
+        extra_deps.append("    implementation(ui.compose.runtime)")
+    if re.search(r"^\s*androidx-core\s*=", compose_catalog, re.MULTILINE):
+        extra_deps.append("    implementation(ui.androidx.core)")
+    if re.search(r"^\s*pooling-container\s*=", compose_catalog, re.MULTILINE):
+        extra_deps.append("    implementation(ui.pooling.container)")
+    extra_deps_block = ("\n" + "\n".join(extra_deps)) if extra_deps else ""
     put(
         module / "build.gradle.kts",
         f"""plugins {{
@@ -554,7 +578,7 @@ kotlin {{
 dependencies {{
     implementation(platform(ui.compose.bom))
     implementation(ui.compose.ui)
-    implementation(ui.compose.saveable)
+    implementation(ui.compose.saveable){extra_deps_block}
 }}""",
     )
 

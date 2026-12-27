@@ -11,6 +11,8 @@ import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 from check_compatibility_matrix import (
     EXPECTED_ARTIFACTS,
     check_compatibility_matrix,
@@ -35,6 +37,8 @@ COPY_PATHS = (
     "layout-compiler/build.gradle.kts",
     "coroutines/build.gradle.kts",
     "compose/build.gradle.kts",
+    "compose-native/build.gradle.kts",
+    "bom/build.gradle.kts",
 )
 
 
@@ -62,6 +66,9 @@ class CompatibilityMatrixTest(unittest.TestCase):
         self.assertEqual(truth.toolchain["stableVersion"], "3.1.0")
         self.assertEqual(truth.artifacts["parchment-compose"].min_sdk, "24")
         self.assertEqual(truth.artifacts["parchment-compose"].compile_sdk, "37.1")
+        self.assertEqual(truth.artifacts["parchment-compose-native"].min_sdk, "24")
+        self.assertEqual(truth.artifacts["parchment-compose-native"].compile_sdk, "37.1")
+        self.assertEqual(truth.artifacts["parchment-bom"].min_sdk, "N/A")
 
     def test_mutated_min_sdk_fails_with_exact_field_diff(self) -> None:
         catalog = self.repo / "gradle/libs.versions.toml"
