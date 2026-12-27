@@ -21,7 +21,15 @@ internal class GridLayoutConfig(
     val verticalSpacingPx: Int,
     val spanSizeLookup: GridSpanSizeLookup?,
     val contentPadding: PaddingValues,
-)
+) {
+    var hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None
+        private set
+
+    fun withHingeBounds(bounds: ParchmentHingeBounds): GridLayoutConfig {
+        hingeBounds = bounds
+        return this
+    }
+}
 
 internal class GridLayoutFlags(
     val reverseLayout: Boolean = false,
@@ -56,6 +64,14 @@ internal class GridMeasurePass(
     val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
     var upwardAnchorBand: Int = -1
     var silentOffsetShift: Long = 0L
+    var paneGeometry: GridPaneGeometry? = null
+
+    fun laneLeft(lane: Int): Int = paneGeometry?.laneLeft(lane) ?: spans.laneLeft(lane)
+
+    fun spanWidth(
+        lane: Int,
+        span: Int,
+    ): Int = paneGeometry?.spanWidth(lane, span) ?: spans.spanWidth(lane, span)
 
     fun shiftRecordedY(dy: Int) {
         if (dy == 0) return
@@ -159,11 +175,11 @@ internal fun LazyLayoutMeasureScope.measureGridBand(
     var maxHeight = 1
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
-        val width = pass.spans.spanWidth(lane, pass.spans.span(pos))
+        val width = pass.spanWidth(lane, pass.spans.span(pos))
         val measured = measureItemSafely(pos, Constraints(width, width, 0, Constraints.Infinity))
         val primary = measured.primary ?: continue
         if (measured.height > maxHeight) maxHeight = measured.height
-        val rawLeft = pass.padding.crossStartPx + pass.spans.laneLeft(lane)
+        val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
         val x = if (layoutDirection == LayoutDirection.Rtl) pass.viewportSize.width - rawLeft - width else rawLeft
         val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
         val itemOffset = IntOffset(x, y)
@@ -190,7 +206,7 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
     var maxHeight = 1
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
-        val width = pass.spans.spanWidth(lane, pass.spans.span(pos))
+        val width = pass.spanWidth(lane, pass.spans.span(pos))
         val measured = measureItemSafely(pos, Constraints(width, width, 0, Constraints.Infinity))
         val primary = measured.primary ?: continue
         if (measured.height > maxHeight) maxHeight = measured.height
@@ -200,7 +216,7 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
             } else {
                 maxOf(rawMainCoord, pass.viewportSize.height)
             }
-        val rawLeft = pass.padding.crossStartPx + pass.spans.laneLeft(lane)
+        val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
         val x = if (layoutDirection == LayoutDirection.Rtl) pass.viewportSize.width - rawLeft - width else rawLeft
         val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
         val key = pass.provider.idAt(pos)

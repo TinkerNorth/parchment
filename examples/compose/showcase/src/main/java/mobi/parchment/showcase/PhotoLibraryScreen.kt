@@ -3,13 +3,9 @@
 
 package mobi.parchment.showcase
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,10 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -60,17 +52,18 @@ import mobi.parchment.compose.lazy.ParchmentMorphContainer
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
 import mobi.parchment.compose.lazy.ParchmentPinchZoomState
+import mobi.parchment.compose.lazy.ParchmentSelectionState
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.maskClipFade
-import mobi.parchment.compose.lazy.parchmentBackReturnTransition
+import mobi.parchment.compose.lazy.parchmentDragRangeSelect
+import mobi.parchment.compose.lazy.parchmentHapticDetents
 import mobi.parchment.compose.lazy.parchmentPinchToZoom
 import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
 import mobi.parchment.compose.lazy.rememberParchmentBackReturnState
 import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
+import mobi.parchment.compose.lazy.rememberParchmentSelectionState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.rememberShelfStateStore
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 
 private const val PHOTO_PREPEND_ID_BASE: Long = 2900L
 private const val PHOTO_MIN_COLUMNS: Int = 1
@@ -86,6 +79,7 @@ private const val PHOTO_GRID_CARD_HEIGHT_DP: Int = 112
 private const val PHOTO_VIEW_ID_BASE: Long = 220L
 private const val BACK_SCRUB_MID: Float = 0.5f
 private const val PHOTO_CAROUSEL_PARALLAX: Float = 0.5f
+private const val LASSO_DEMO_COUNT: Int = 3
 
 private val photoColumnTiers: IntArray =
     intArrayOf(PHOTO_MIN_COLUMNS, PHOTO_INITIAL_COLUMNS, PHOTO_THREE_COLUMNS, PHOTO_MAX_COLUMNS)
@@ -102,38 +96,10 @@ private val photoIndicatorColors: ParchmentIndicatorColors =
         inactiveColor = Color(COLOR_BORDER),
     )
 
-private enum class PhotoToolbarAction {
-    PREPEND,
-    DROP_SELECTED,
-    OPEN_DETAIL,
-    BACK_CANCEL,
-    BACK_COMMIT,
-    ZOOM_IN,
-    ZOOM_OUT,
-}
-
-private enum class PhotoCarouselPreset(
-    val preset: MaskedCarouselView.Preset,
-    val label: String,
-) {
-    CENTERED_HERO(MaskedCarouselView.Preset.CENTERED_HERO, "Centered Hero"),
-    HERO(MaskedCarouselView.Preset.HERO, "Hero"),
-    MULTI_BROWSE(MaskedCarouselView.Preset.MULTI_BROWSE, "Multi-Browse"),
-    UNCONTAINED(MaskedCarouselView.Preset.UNCONTAINED, "Uncontained"),
-    FULL_SCREEN(MaskedCarouselView.Preset.FULL_SCREEN, "Full Screen"),
-    ;
-
-    val code: String
-        get() = preset.name.lowercase()
-
-    val testTag: String
-        get() = "g2:preset_$code"
-}
-
-@Immutable
-private data class PhotoCarouselConfig(
-    val preset: PhotoCarouselPreset = PhotoCarouselPreset.CENTERED_HERO,
-    val autoPlayEnabled: Boolean = false,
+@Stable
+private data class PhotoInteractionState(
+    val zoomState: ParchmentPinchZoomState,
+    val selectionState: ParchmentSelectionState,
 )
 
 @Stable
@@ -142,7 +108,7 @@ private data class PhotoStageInput(
     val photos: List<PhotoEntry>,
     val selectedId: Long?,
     val carousel: PhotoCarouselConfig,
-    val zoomState: ParchmentPinchZoomState,
+    val interactions: PhotoInteractionState,
 )
 
 @Stable
@@ -155,6 +121,48 @@ private class PhotoLibraryUiState(
     var selectedId: Long? by mutableStateOf(initialPhotos.firstOrNull()?.id)
     var detailOpen: Boolean by mutableStateOf(false)
     var prependCount: Int by mutableIntStateOf(0)
+
+    fun prependNewPhoto() {
+        prependCount++
+        val ordinal = prependCount
+        val added =
+            PhotoEntry(
+                id = PHOTO_PREPEND_ID_BASE + ordinal,
+                title = "New #$ordinal",
+                aspectRatio = aspectRatioForIndex(ordinal),
+                tint = tintForIndex(ordinal),
+            )
+        photos = listOf(added) + photos
+    }
+
+    fun dropSelected(selectionState: ParchmentSelectionState) {
+        val id = selectedId ?: return
+        photos = photos.filterNot { it.id == id }
+        selectionState.setSelected(id, false)
+        selectedId = photos.firstOrNull()?.id
+        detailOpen = false
+    }
+
+    fun openDetail(backState: ParchmentBackReturnState) {
+        if (photos.any { it.id == selectedId }) {
+            backState.reset()
+            detailOpen = true
+        }
+    }
+
+    fun finishBack(
+        backState: ParchmentBackReturnState,
+        commit: Boolean,
+    ) {
+        if (!detailOpen) return
+        backState.updateProgress(BACK_SCRUB_MID)
+        if (commit) {
+            backState.commit()
+            detailOpen = false
+        } else {
+            backState.cancel()
+        }
+    }
 }
 
 @Composable
@@ -170,6 +178,8 @@ internal fun PhotoLibraryScreen(
             columnTiers = photoColumnTiers,
             initialColumns = PHOTO_INITIAL_COLUMNS,
         )
+    val selectionState = rememberParchmentSelectionState()
+    val interactions = PhotoInteractionState(zoomState, selectionState)
     val selected = uiState.photos.firstOrNull { it.id == uiState.selectedId }
     val carouselSuffix =
         if (uiState.mode == ParchmentMorphMode.CAROUSEL) {
@@ -180,22 +190,24 @@ internal fun PhotoLibraryScreen(
     val status =
         "g2:${engine.code} mode=${uiState.mode.name.lowercase()} count=${uiState.photos.size} " +
             "sel=${selected?.id ?: 0L} detail=${if (uiState.detailOpen) "open" else "closed"} " +
-            "back=${backState.isCommitted}$carouselSuffix cols=${zoomState.columnCount}"
-    val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel, zoomState)
+            "back=${backState.isCommitted}$carouselSuffix cols=${zoomState.columnCount} " +
+            "selCount=${selectionState.selectedKeys.size}"
+    val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel, interactions)
+    val toolbarState = PhotoToolbarState(uiState.mode, uiState.carousel, selectionState.selectedKeys.isNotEmpty())
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp)) {
         ShowcaseStatusBar(status = status, tag = "g2:status")
         PhotoToolbar(
-            mode = uiState.mode,
-            carousel = uiState.carousel,
+            state = toolbarState,
             onModeChange = { uiState.mode = it },
             onCarouselChange = { uiState.carousel = it },
-            onAction = { action -> applyPhotoAction(uiState, backState, zoomState, action) },
+            onAction = { action -> applyPhotoAction(uiState, backState, interactions, action) },
         )
         Box(Modifier.fillMaxSize()) {
             PhotoStageHost(engine, loadState, stage, { uiState.selectedId = it }) {
                 uiState.photos = buildPhotoAlbum()
                 uiState.selectedId = uiState.photos.firstOrNull()?.id
+                selectionState.clear()
                 onLoadStateChange(FeedLoadState.READY)
             }
             if (uiState.detailOpen && selected != null) {
@@ -211,113 +223,31 @@ internal fun PhotoLibraryScreen(
 private fun applyPhotoAction(
     uiState: PhotoLibraryUiState,
     backState: ParchmentBackReturnState,
-    zoomState: ParchmentPinchZoomState,
+    interactions: PhotoInteractionState,
     action: PhotoToolbarAction,
 ) {
     when (action) {
-        PhotoToolbarAction.PREPEND -> {
-            uiState.prependCount++
-            val ordinal = uiState.prependCount
-            val added =
-                PhotoEntry(
-                    id = PHOTO_PREPEND_ID_BASE + ordinal,
-                    title = "New #$ordinal",
-                    aspectRatio = aspectRatioForIndex(ordinal),
-                    tint = tintForIndex(ordinal),
-                )
-            uiState.photos = listOf(added) + uiState.photos
-        }
-        PhotoToolbarAction.DROP_SELECTED -> {
-            uiState.selectedId?.let { id ->
-                uiState.photos = uiState.photos.filterNot { it.id == id }
-                uiState.selectedId = uiState.photos.firstOrNull()?.id
-                uiState.detailOpen = false
-            }
-        }
-        PhotoToolbarAction.OPEN_DETAIL -> {
-            if (uiState.photos.any { it.id == uiState.selectedId }) {
-                backState.reset()
-                uiState.detailOpen = true
-            }
-        }
-        PhotoToolbarAction.BACK_CANCEL -> {
-            if (uiState.detailOpen) {
-                backState.updateProgress(BACK_SCRUB_MID)
-                backState.cancel()
-            }
-        }
-        PhotoToolbarAction.BACK_COMMIT -> {
-            if (uiState.detailOpen) {
-                backState.updateProgress(BACK_SCRUB_MID)
-                backState.commit()
-                uiState.detailOpen = false
-            }
-        }
-        PhotoToolbarAction.ZOOM_IN -> {
-            if (zoomState.zoomIn()) uiState.detailOpen = false
-        }
-        PhotoToolbarAction.ZOOM_OUT -> {
-            if (zoomState.zoomOut()) uiState.detailOpen = false
-        }
+        PhotoToolbarAction.PREPEND -> uiState.prependNewPhoto()
+        PhotoToolbarAction.DROP_SELECTED -> uiState.dropSelected(interactions.selectionState)
+        PhotoToolbarAction.OPEN_DETAIL -> uiState.openDetail(backState)
+        PhotoToolbarAction.BACK_CANCEL -> uiState.finishBack(backState, commit = false)
+        PhotoToolbarAction.BACK_COMMIT -> uiState.finishBack(backState, commit = true)
+        PhotoToolbarAction.ZOOM_IN -> if (interactions.zoomState.zoomIn()) uiState.detailOpen = false
+        PhotoToolbarAction.ZOOM_OUT -> if (interactions.zoomState.zoomOut()) uiState.detailOpen = false
+        PhotoToolbarAction.LASSO_DEMO -> applyLassoDemo(uiState.photos, interactions.selectionState)
     }
 }
 
-@Composable
-private fun PhotoToolbar(
-    mode: ParchmentMorphMode,
-    carousel: PhotoCarouselConfig,
-    onModeChange: (ParchmentMorphMode) -> Unit,
-    onCarouselChange: (PhotoCarouselConfig) -> Unit,
-    onAction: (PhotoToolbarAction) -> Unit,
+private fun applyLassoDemo(
+    photos: List<PhotoEntry>,
+    selectionState: ParchmentSelectionState,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-        ) {
-            ShowcaseChip("Pattern", mode == ParchmentMorphMode.GRID, "g2:mode_pattern") {
-                onModeChange(ParchmentMorphMode.GRID)
-            }
-            ShowcaseChip("Masonry", mode == ParchmentMorphMode.MASONRY, "g2:mode_masonry") {
-                onModeChange(ParchmentMorphMode.MASONRY)
-            }
-            ShowcaseChip("Justified", mode == ParchmentMorphMode.JUSTIFIED, "g2:mode_justified") {
-                onModeChange(ParchmentMorphMode.JUSTIFIED)
-            }
-            ShowcaseChip("Carousel", mode == ParchmentMorphMode.CAROUSEL, "g2:mode_carousel") {
-                onModeChange(ParchmentMorphMode.CAROUSEL)
-            }
-            ShowcaseChip("Prepend", tag = "g2:prepend") { onAction(PhotoToolbarAction.PREPEND) }
-            ShowcaseChip("Drop Sel", tag = "g2:drop_sel") { onAction(PhotoToolbarAction.DROP_SELECTED) }
-            ShowcaseChip("Detail", tag = "g2:detail") { onAction(PhotoToolbarAction.OPEN_DETAIL) }
-            ShowcaseChip("Back Cancel", tag = "g2:back_cancel") { onAction(PhotoToolbarAction.BACK_CANCEL) }
-            ShowcaseChip("Back Commit", tag = "g2:back_commit") { onAction(PhotoToolbarAction.BACK_COMMIT) }
-            ShowcaseChip("Cols -", tag = "g2:zoom_in") { onAction(PhotoToolbarAction.ZOOM_IN) }
-            ShowcaseChip("Cols +", tag = "g2:zoom_out") { onAction(PhotoToolbarAction.ZOOM_OUT) }
-        }
-        if (mode == ParchmentMorphMode.CAROUSEL) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-            ) {
-                for (option in PhotoCarouselPreset.entries) {
-                    ShowcaseChip(
-                        label = option.label,
-                        selected = carousel.preset == option,
-                        tag = option.testTag,
-                        onClick = { onCarouselChange(carousel.copy(preset = option)) },
-                    )
-                }
-                ShowcaseChip(
-                    label = if (carousel.autoPlayEnabled) "Pause" else "Auto-Play",
-                    selected = carousel.autoPlayEnabled,
-                    tag = "g2:carousel_autoplay",
-                    onClick = { onCarouselChange(carousel.copy(autoPlayEnabled = !carousel.autoPlayEnabled)) },
-                )
-            }
-        }
+    if (selectionState.selectedKeys.size >= LASSO_DEMO_COUNT) {
+        selectionState.clear()
+    } else if (photos.isNotEmpty()) {
+        val orderedKeys = LongArray(photos.size) { photos[it].id }
+        val endIndex = (LASSO_DEMO_COUNT - 1).coerceAtMost(orderedKeys.lastIndex)
+        selectionState.selectRange(orderedKeys, orderedKeys[0], orderedKeys[endIndex])
     }
 }
 
@@ -356,25 +286,24 @@ private fun PhotoNativeStage(
     val state = rememberParchmentState()
     val pattern = remember { buildPhotoPattern() }
     val photos = stage.photos
-    val selectedId = stage.selectedId
+    val selectionState = stage.interactions.selectionState
+    val orderedKeys = remember(photos) { photos.map { it.id } }
     val ratios = remember(photos) { ItemAspectRatios { pos -> photos[pos].aspectRatio } }
     val gap = SHOWCASE_GAP_SM_DP.dp
+    val lassoHapticMod =
+        Modifier
+            .fillMaxSize()
+            .parchmentHapticDetents(state)
+            .parchmentDragRangeSelect(
+                state = state,
+                selectionState = selectionState,
+                orderedKeys = { orderedKeys },
+            )
 
     ParchmentMorphContainer(mode = stage.mode, state = state, modifier = Modifier.fillMaxSize()) { activeMode ->
         when (activeMode) {
             ParchmentMorphMode.MASONRY ->
-                LazyParchmentMasonryGrid(
-                    ParchmentGridCells.Fixed(stage.zoomState.columnCount),
-                    ratios,
-                    Modifier.fillMaxSize().parchmentPinchToZoom(state, stage.zoomState),
-                    state,
-                    horizontalSpacing = gap,
-                    verticalSpacing = gap,
-                ) {
-                    items(count = photos.size, key = { photos[it].id }) { idx ->
-                        PhotoCard(photos[idx], photos[idx].id == selectedId, Modifier.animateItem(), onSelect)
-                    }
-                }
+                PhotoNativeMasonry(state, stage, ratios, lassoHapticMod, onSelect)
             ParchmentMorphMode.JUSTIFIED ->
                 LazyParchmentJustifiedGrid(
                     PHOTO_JUSTIFIED_ROW_DP.dp,
@@ -384,17 +313,48 @@ private fun PhotoNativeStage(
                     spacing = gap,
                 ) {
                     items(count = photos.size, key = { photos[it].id }) { idx ->
-                        PhotoCard(photos[idx], photos[idx].id == selectedId, Modifier.animateItem(), onSelect)
+                        val photo = photos[idx]
+                        val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
+                        PhotoCard(photo, selected, Modifier.animateItem(), onSelect)
                     }
                 }
             ParchmentMorphMode.CAROUSEL -> PhotoNativeCarousel(state, stage, onSelect)
             else ->
-                LazyParchmentPattern(pattern, Modifier.fillMaxSize(), state, spacing = gap) {
+                LazyParchmentPattern(pattern, lassoHapticMod, state, spacing = gap) {
                     items(count = photos.size, key = { photos[it].id }) { idx ->
+                        val photo = photos[idx]
+                        val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
                         val cardMod = Modifier.animateItem().animateMorphBounds()
-                        PhotoCard(photos[idx], photos[idx].id == selectedId, cardMod, onSelect)
+                        PhotoCard(photo, selected, cardMod, onSelect)
                     }
                 }
+        }
+    }
+}
+
+@Composable
+private fun PhotoNativeMasonry(
+    state: ParchmentState,
+    stage: PhotoStageInput,
+    ratios: ItemAspectRatios,
+    modifier: Modifier,
+    onSelect: (Long) -> Unit,
+) {
+    val photos = stage.photos
+    val selectionState = stage.interactions.selectionState
+    val gap = SHOWCASE_GAP_SM_DP.dp
+    LazyParchmentMasonryGrid(
+        ParchmentGridCells.Fixed(stage.interactions.zoomState.columnCount),
+        ratios,
+        modifier.parchmentPinchToZoom(state, stage.interactions.zoomState),
+        state,
+        horizontalSpacing = gap,
+        verticalSpacing = gap,
+    ) {
+        items(count = photos.size, key = { photos[it].id }) { idx ->
+            val photo = photos[idx]
+            val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
+            PhotoCard(photo, selected, Modifier.animateItem(), onSelect)
         }
     }
 }
@@ -466,7 +426,7 @@ private fun PhotoViewStage(stage: PhotoStageInput) {
             ParchmentMasonryGrid(
                 PHOTO_VIEW_ID_BASE + 1L,
                 adapter,
-                stage.zoomState.columnCount,
+                stage.interactions.zoomState.columnCount,
                 store,
                 Modifier.fillMaxSize(),
             )
@@ -504,7 +464,8 @@ private fun PhotoFoundationStage(
 ) {
     val photos = stage.photos
     val selectedId = stage.selectedId
-    val columns = stage.zoomState.columnCount
+    val selectionState = stage.interactions.selectionState
+    val columns = stage.interactions.zoomState.columnCount
     when (stage.mode) {
         ParchmentMorphMode.MASONRY -> {
             LazyVerticalStaggeredGrid(
@@ -514,7 +475,8 @@ private fun PhotoFoundationStage(
                 verticalItemSpacing = SHOWCASE_GAP_SM_DP.dp,
             ) {
                 items(items = photos, key = { it.id }) { photo ->
-                    PhotoCard(photo, photo.id == selectedId, Modifier.aspectRatio(photo.aspectRatio), onSelect)
+                    val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
+                    PhotoCard(photo, selected, Modifier.aspectRatio(photo.aspectRatio), onSelect)
                 }
             }
         }
@@ -525,7 +487,8 @@ private fun PhotoFoundationStage(
             ) {
                 items(items = photos, key = { it.id }) { photo ->
                     val cardMod = Modifier.width(PHOTO_CAROUSEL_CARD_DP.dp).height(PHOTO_CAROUSEL_HEIGHT_DP.dp)
-                    PhotoCard(photo, photo.id == selectedId, cardMod, onSelect)
+                    val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
+                    PhotoCard(photo, selected, cardMod, onSelect)
                 }
             }
         }
@@ -537,77 +500,10 @@ private fun PhotoFoundationStage(
                 verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
             ) {
                 items(items = photos, key = { it.id }) { photo ->
-                    PhotoCard(photo, photo.id == selectedId, Modifier.height(PHOTO_GRID_CARD_HEIGHT_DP.dp), onSelect)
+                    val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
+                    PhotoCard(photo, selected, Modifier.height(PHOTO_GRID_CARD_HEIGHT_DP.dp), onSelect)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PhotoCard(
-    photo: PhotoEntry,
-    selected: Boolean,
-    modifier: Modifier,
-    onSelect: (Long) -> Unit,
-    captionOverlay: Boolean = false,
-) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
-    val borderColor = if (selected) Color(COLOR_ACCENT) else Color(COLOR_BORDER)
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(Color(photo.tint))
-                .border(SHOWCASE_BORDER_DP.dp, borderColor, shape)
-                .clickable { onSelect(photo.id) }
-                .padding(SHOWCASE_GAP_SM_DP.dp),
-    ) {
-        if (captionOverlay) {
-            Column(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .maskClipFade()
-                        .clip(shape)
-                        .background(Color(COLOR_SURFACE))
-                        .padding(SHOWCASE_GAP_SM_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-            ) {
-                BasicText(text = photo.title, style = ShowcaseTitleStyle)
-                BasicText(text = "Ratio ${photo.aspectRatio}", style = ShowcaseMutedStyle)
-            }
-        } else {
-            BasicText(text = photo.title, style = ShowcaseBodyStyle)
-        }
-    }
-}
-
-@Composable
-private fun PhotoDetailOverlay(
-    photo: PhotoEntry,
-    backState: ParchmentBackReturnState,
-    onClose: () -> Unit,
-) {
-    val shape = RoundedCornerShape(PHOTO_CORNER_DP.dp)
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .parchmentBackReturnTransition(backState)
-                .clip(shape)
-                .background(Color(photo.tint))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_ACCENT), shape)
-                .padding(SHOWCASE_GAP_MD_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-    ) {
-        BasicText(text = "Detail: ${photo.title} (id=${photo.id})", style = ShowcaseTitleStyle)
-        BasicText(
-            text = "Aspect ratio ${photo.aspectRatio} • Back progress ${backState.progress}",
-            style = ShowcaseBodyStyle,
-        )
-        ShowcaseChip(label = "Close Detail", tag = "g2:close_detail", onClick = onClose)
     }
 }

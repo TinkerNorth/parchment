@@ -33,6 +33,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private View mInitialTouchView;
     private boolean mIsChildConsumingTouch;
     private boolean mIsSingleTapUp;
+    private boolean mDispatchingSingleTapUp;
 
     /**
      * Creates a child-touch gesture listener.
@@ -262,7 +263,12 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         mIsSingleTapUp = true;
         final View target = mInitialTouchView;
         if (!mIsChildConsumingTouch && isInteractiveTouchTarget(target)) {
-            onItemClick(target);
+            mDispatchingSingleTapUp = true;
+            try {
+                onItemClick(target);
+            } finally {
+                mDispatchingSingleTapUp = false;
+            }
             return super.onSingleTapUp(motionEvent, target);
         }
         if (target != null) {
@@ -273,6 +279,14 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             return false;
         }
         return super.onSingleTapUp(motionEvent);
+    }
+
+    final boolean isDispatchingSingleTapUp() {
+        return mDispatchingSingleTapUp;
+    }
+
+    final void snapToTapTarget(final View view) {
+        super.onSingleTapUp(null, view);
     }
 
     @Override

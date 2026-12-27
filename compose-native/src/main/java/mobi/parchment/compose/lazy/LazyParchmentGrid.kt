@@ -87,7 +87,10 @@ public fun LazyParchmentGrid(
         remember(state, providerState) {
             GridLayoutController(state, providerState, coroutineScope, graphicsContext)
         }
-    val config = GridLayoutConfig(fixedLanes, minLanePx, hSpacingPx, vSpacingPx, spanSizeLookup, contentPadding)
+    val hingeBounds = LocalParchmentHingeBounds.current
+    val config =
+        GridLayoutConfig(fixedLanes, minLanePx, hSpacingPx, vSpacingPx, spanSizeLookup, contentPadding)
+            .withHingeBounds(hingeBounds)
     val prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend)
     val flags = GridLayoutFlags(reverseLayout, clipToPadding, isInspection, animationsDisabled, prependOptions)
     controller.sync(config, flags)

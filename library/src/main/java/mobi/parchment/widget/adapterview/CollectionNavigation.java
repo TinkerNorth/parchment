@@ -23,12 +23,15 @@ final class CollectionNavigation {
     }
 
     boolean move(final int key) {
+        if (!mView.isEnabled() || !mLayout.hasAScrollTarget()) return false;
+        if (isPageOrBoundaryKey(key)) {
+            return movePageOrBoundary(key);
+        }
         final boolean horizontal =
                 key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
         final boolean vertical =
                 key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
-        if (!horizontal && !vertical || !mView.isEnabled() || !mLayout.hasAScrollTarget())
-            return false;
+        if (!horizontal && !vertical) return false;
         final boolean physicalForward =
                 key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_DOWN;
         final boolean along = vertical == mLayout.isVerticalScroll();
@@ -55,6 +58,119 @@ final class CollectionNavigation {
         if (target == LayoutManager.INVALID_POSITION) return false;
         mView.focusItem(target, direction);
         return true;
+    }
+
+    static boolean isPageOrBoundaryKey(final int key) {
+        return key == KeyEvent.KEYCODE_PAGE_UP
+                || key == KeyEvent.KEYCODE_PAGE_DOWN
+                || key == KeyEvent.KEYCODE_MOVE_HOME
+                || key == KeyEvent.KEYCODE_MOVE_END;
+    }
+
+    private boolean movePageOrBoundary(final int key) {
+        final int count = mView.getCount();
+        if (count <= 0) return false;
+        if (key == KeyEvent.KEYCODE_MOVE_HOME || key == KeyEvent.KEYCODE_MOVE_END) {
+            final boolean toEnd = key == KeyEvent.KEYCODE_MOVE_END;
+            final int target =
+                    toEnd
+                            ? findEnabledInDirection(count - 1, -1, count)
+                            : findEnabledInDirection(0, 1, count);
+            if (target == LayoutManager.INVALID_POSITION) return false;
+            mView.focusItem(target, axisFocusDirection(toEnd));
+            return true;
+        }
+        boolean forward = key == KeyEvent.KEYCODE_PAGE_DOWN;
+        if (mLayout.getScrollDirectionManager().reversedFromReadingLine()) {
+            forward = !forward;
+        }
+        final int direction = axisFocusDirection(forward);
+        final View focused = mView.findFocus();
+        final int focusedPosition = mView.getPositionForView(focused);
+        final int source =
+                focusedPosition == LayoutManager.INVALID_POSITION
+                        ? mView.getSelectedItemPosition()
+                        : focusedPosition;
+        final int step = computePageStep();
+        final int target;
+        if (source == LayoutManager.INVALID_POSITION) {
+            final int anchor =
+                    forward ? mView.getFirstVisiblePosition() : mView.getLastVisiblePosition();
+            if (anchor < 0 || anchor >= count) {
+                target = firstEnabled(forward);
+            } else {
+                final int stepped = resolvePageTarget(anchor, step, forward, count);
+                target =
+                        stepped != LayoutManager.INVALID_POSITION ? stepped : firstEnabled(forward);
+            }
+        } else {
+            target = resolvePageTarget(source, step, forward, count);
+        }
+        if (target == LayoutManager.INVALID_POSITION) return false;
+        mView.focusItem(target, direction);
+        return true;
+    }
+
+    private int computePageStep() {
+        final int firstVisible = mView.getFirstVisiblePosition();
+        final int lastVisible = mView.getLastVisiblePosition();
+        if (firstVisible < 0 || lastVisible < firstVisible) {
+            return Math.max(1, mView.getChildCount());
+        }
+        final int drawnSpan = lastVisible - firstVisible + 1;
+        if (drawnSpan <= 1) return 1;
+        final int viewportSize = mLayout.getSizeInsidePadding(mView);
+        if (viewportSize <= 0) return drawnSpan;
+        final View firstView = mLayout.getViewForPosition(firstVisible);
+        final View lastView = mLayout.getViewForPosition(lastVisible);
+        if (firstView == null || lastView == null) return drawnSpan;
+        final ScrollDirectionManager axis = mLayout.getScrollDirectionManager();
+        final int coveredPx = axis.getViewEnd(lastView) - axis.getViewStart(firstView);
+        if (coveredPx <= viewportSize) return drawnSpan;
+        final int estimated =
+                (int) Math.round((double) drawnSpan * (double) viewportSize / (double) coveredPx);
+        return Math.max(1, estimated);
+    }
+
+    private int resolvePageTarget(
+            final int source, final int pageStep, final boolean forward, final int count) {
+        final int step = Math.max(1, pageStep);
+        if (mLayout.isCircular()) {
+            final int start = Math.floorMod(source + (forward ? step : -step), count);
+            final int dir = forward ? 1 : -1;
+            for (int visited = 0; visited < count; visited++) {
+                final int candidate = Math.floorMod(start + dir * visited, count);
+                if (candidate != source && enabled(candidate)) return candidate;
+            }
+            return LayoutManager.INVALID_POSITION;
+        }
+        final int raw = forward ? Math.min(count - 1, source + step) : Math.max(0, source - step);
+        if (raw == source) return LayoutManager.INVALID_POSITION;
+        final int dir = forward ? 1 : -1;
+        for (int candidate = raw; candidate >= 0 && candidate < count; candidate += dir) {
+            if (candidate != source && enabled(candidate)) return candidate;
+        }
+        for (int candidate = raw - dir;
+                forward ? candidate > source : candidate < source;
+                candidate -= dir) {
+            if (enabled(candidate)) return candidate;
+        }
+        return LayoutManager.INVALID_POSITION;
+    }
+
+    private int findEnabledInDirection(final int start, final int delta, final int count) {
+        for (int position = start; position >= 0 && position < count; position += delta) {
+            if (enabled(position)) return position;
+        }
+        return LayoutManager.INVALID_POSITION;
+    }
+
+    private int axisFocusDirection(final boolean forward) {
+        final boolean physicalForward = mLayout.axisDelta(1) < 0 ? !forward : forward;
+        if (mLayout.isVerticalScroll()) {
+            return physicalForward ? View.FOCUS_DOWN : View.FOCUS_UP;
+        }
+        return physicalForward ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
     }
 
     private static int focusDirection(final int key) {

@@ -98,7 +98,9 @@ internal fun ShowcaseScreenBar(
 @Composable
 internal fun ShowcaseEngineBar(
     active: ShowcaseEngine,
+    foldPosture: ShowcaseFoldPosture,
     onSelect: (ShowcaseEngine) -> Unit,
+    onCycleFold: () -> Unit,
 ) {
     Row(
         modifier =
@@ -115,6 +117,12 @@ internal fun ShowcaseEngineBar(
                 onClick = { onSelect(engine) },
             )
         }
+        ShowcaseChip(
+            label = foldPosture.label,
+            selected = foldPosture != ShowcaseFoldPosture.FLAT,
+            tag = "showcase:fold_toggle",
+            onClick = onCycleFold,
+        )
     }
 }
 

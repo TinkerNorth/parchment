@@ -138,6 +138,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private SnapPositionInterface<Cell> mSnapPositionInterface;
     private SnapAlignment mAlignment;
     private SnapPositionInterface<Cell> mSeekLine;
+    private int mMaxFlingItems;
+    private boolean mTapToSnapExplicit;
+    private boolean mTapToSnapEnabled;
+    @Nullable private FoldHingeBounds mFoldHingeBounds;
     private boolean mAlignCircularItems;
     private int mAlignmentTarget = INVALID_POSITION;
     private boolean mBindingSelection;
@@ -209,6 +213,55 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         updateSnapStrategy();
         return true;
     }
+
+    final void setMaxFlingItems(final int maxItems) {
+        if (maxItems < 0) {
+            throw new IllegalArgumentException("maxFlingItems must be >= 0");
+        }
+        mMaxFlingItems = maxItems;
+    }
+
+    final int getMaxFlingItems() {
+        return mMaxFlingItems;
+    }
+
+    final void setTapToSnapEnabled(final boolean enabled) {
+        mTapToSnapExplicit = true;
+        mTapToSnapEnabled = enabled;
+    }
+
+    final boolean isTapToSnapEnabled() {
+        return mTapToSnapEnabled;
+    }
+
+    final boolean shouldSnapOnTap() {
+        return mTapToSnapExplicit ? mTapToSnapEnabled : isSnapToPosition();
+    }
+
+    final boolean setFoldHingeBounds(@Nullable final FoldHingeBounds bounds) {
+        if (Objects.equals(mFoldHingeBounds, bounds)) {
+            return false;
+        }
+        mFoldHingeBounds = bounds;
+        onFoldHingeBoundsChanged();
+        return true;
+    }
+
+    /**
+     * Returns the currently installed foldable hinge geometry, or {@code null} if none is set.
+     *
+     * @return foldable hinge bounds, or {@code null}
+     */
+    @Nullable
+    protected final FoldHingeBounds getFoldHingeBounds() {
+        return mFoldHingeBounds;
+    }
+
+    /**
+     * Called when {@link #getFoldHingeBounds()} changes so subclasses can invalidate cached
+     * metrics.
+     */
+    protected void onFoldHingeBoundsChanged() {}
 
     private void updateSnapStrategy() {
         final boolean bounded = !isCircular() && mLayoutManagerAttributes.scrollWithinContent();
@@ -3888,6 +3941,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getSnapToPixelDistance(size, cell);
     }
 
+    final int getTapSnapDistanceForView(final int size, final View view) {
+        final Cell cell = getCellContainingView(view);
+        if (cell == null) return 0;
+        if (hasConfiguredReadingLine()) {
+            return getSnapToPixelDistance(size, cell);
+        }
+        final boolean bounded = !isCircular() && mLayoutManagerAttributes.scrollWithinContent();
+        final SnapPositionInterface<Cell> fallback =
+                SnapPositionSelector.getSnapPositionInterface(SnapPosition.center, bounded);
+        return fallback.getSnapToPixelDistance(this, mCells, size, cell);
+    }
+
     private Cell getCellContainingView(final View view) {
         for (final Cell cell : mCells) {
             final int count = getCellViewCount(cell);
@@ -5875,6 +5940,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final long highTarget = (long) firstDistance + highSteps * step;
             final long chosen =
                     preferSnapCandidate(displacement, lowTarget, highTarget, velocityPxPerSec);
+            if (mMaxFlingItems > 0) {
+                final long chosenSteps = chosen == highTarget ? highSteps : lowSteps;
+                return clampSnapAdjustmentToMaxFlingItems(
+                        snapInterface, size, fittedSize, displacement, -chosenSteps);
+            }
             return drawingCoordinate(chosen - (long) displacement);
         }
 
@@ -5891,18 +5961,102 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final long highTarget = (long) lastDistance - highSteps * step;
             final long chosen =
                     preferSnapCandidate(displacement, lowTarget, highTarget, velocityPxPerSec);
+            if (mMaxFlingItems > 0) {
+                final long chosenSteps = chosen == highTarget ? highSteps : lowSteps;
+                return clampSnapAdjustmentToMaxFlingItems(
+                        snapInterface,
+                        size,
+                        fittedSize,
+                        displacement,
+                        (long) (mCells.size() - 1) + chosenSteps);
+            }
             return drawingCoordinate(chosen - (long) displacement);
         }
 
         int nearestDistance = firstDistance;
-        for (final Cell cell : mCells) {
+        int nearestIndex = 0;
+        for (int index = 0; index < mCells.size(); index++) {
+            final Cell cell = mCells.get(index);
             final int distance =
                     snapInterface.getSnapToPixelDistance(this, mCells, size, cell, fittedSize);
-            nearestDistance =
+            final int preferred =
                     MagneticSnapPolicy.preferCandidate(
                             displacement, nearestDistance, distance, velocityPxPerSec);
+            if (preferred != nearestDistance) {
+                nearestDistance = preferred;
+                nearestIndex = index;
+            }
+        }
+        if (mMaxFlingItems > 0) {
+            return clampSnapAdjustmentToMaxFlingItems(
+                    snapInterface, size, fittedSize, displacement, nearestIndex);
         }
         return drawingCoordinate((long) nearestDistance - (long) displacement);
+    }
+
+    private int clampSnapAdjustmentToMaxFlingItems(
+            final SnapPositionInterface<Cell> snapInterface,
+            final int size,
+            final int fittedSize,
+            final int displacement,
+            final long rawCellIndex) {
+        final int anchorIndex = findNearestCellIndex(snapInterface, size, fittedSize);
+        final long minCell =
+                Math.max(-((long) getCellsBeforeFirst()), (long) anchorIndex - mMaxFlingItems);
+        final long maxCell =
+                Math.min(
+                        (long) (mCells.size() - 1) + (long) getCellsAfterLast(),
+                        (long) anchorIndex + mMaxFlingItems);
+        final long clampedCell = Math.max(minCell, Math.min(maxCell, rawCellIndex));
+        return drawingCoordinate(
+                targetDistanceForCellIndex(snapInterface, size, fittedSize, clampedCell)
+                        - (long) displacement);
+    }
+
+    private int findNearestCellIndex(
+            final SnapPositionInterface<Cell> snapInterface, final int size, final int fittedSize) {
+        if (snapInterface == mSnapPositionInterface) {
+            return getNearestCellIndexToSnapPosition(size, fittedSize);
+        }
+        int nearestIndex = 0;
+        int nearestDistance =
+                snapInterface.getCellSettleDistance(this, mCells, size, mCells.get(0), fittedSize);
+        for (int index = 1; index < mCells.size(); index++) {
+            final int candidateDistance =
+                    snapInterface.getCellSettleDistance(
+                            this, mCells, size, mCells.get(index), fittedSize);
+            if (candidateDistance < nearestDistance) {
+                nearestDistance = candidateDistance;
+                nearestIndex = index;
+            }
+        }
+        return nearestIndex;
+    }
+
+    private long targetDistanceForCellIndex(
+            final SnapPositionInterface<Cell> snapInterface,
+            final int size,
+            final int fittedSize,
+            final long cellIndex) {
+        final int drawnCount = mCells.size();
+        if (cellIndex >= 0L && cellIndex < drawnCount) {
+            return snapInterface.getSnapToPixelDistance(
+                    this, mCells, size, mCells.get((int) cellIndex), fittedSize);
+        }
+        final int cellSpacing = getCellSpacing();
+        if (cellIndex < 0L) {
+            final Cell firstCell = mCells.get(0);
+            final int firstDistance =
+                    snapInterface.getSnapToPixelDistance(this, mCells, size, firstCell, fittedSize);
+            final long step = Math.max(0L, (long) getCellSize(firstCell) + (long) cellSpacing);
+            return (long) firstDistance + (-cellIndex) * step;
+        }
+        final Cell lastCell = mCells.get(drawnCount - 1);
+        final int lastDistance =
+                snapInterface.getSnapToPixelDistance(this, mCells, size, lastCell, fittedSize);
+        final long step = Math.max(0L, (long) getCellSize(lastCell) + (long) cellSpacing);
+        final long extra = cellIndex - (drawnCount - 1L);
+        return (long) lastDistance - extra * step;
     }
 
     private static long preferSnapCandidate(
@@ -5975,6 +6129,64 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final Cell lastCell = mCells.get(mCells.size() - 1);
         final int firstDistance = getSnapToPixelDistance(size, firstCell, fittedSize);
         final int lastDistance = getSnapToPixelDistance(size, lastCell, fittedSize);
+
+        if (mMaxFlingItems > 0) {
+            final long rawCellIndex;
+            if (displacement > firstDistance) {
+                final long step = (long) getCellSize(firstCell) + (long) cellSpacing;
+                final long steps =
+                        step <= 0L
+                                ? 0L
+                                : getExtrapolationSteps(
+                                        (long) displacement - (long) firstDistance,
+                                        step,
+                                        getCellsBeforeFirst());
+                rawCellIndex = -steps;
+            } else if (displacement < lastDistance) {
+                final long step = (long) getCellSize(lastCell) + (long) cellSpacing;
+                final long steps =
+                        step <= 0L
+                                ? 0L
+                                : getExtrapolationSteps(
+                                        (long) lastDistance - (long) displacement,
+                                        step,
+                                        getCellsAfterLast());
+                rawCellIndex = (long) (mCells.size() - 1) + steps;
+            } else {
+                int nearestDistance = firstDistance;
+                int nearestIndex = 0;
+                for (int index = 0; index < mCells.size(); index++) {
+                    final int distance =
+                            getSnapToPixelDistance(size, mCells.get(index), fittedSize);
+                    final boolean isNearer =
+                            Math.abs((long) distance - (long) displacement)
+                                    < Math.abs((long) nearestDistance - (long) displacement);
+                    if (isNearer) {
+                        nearestIndex = index;
+                        nearestDistance = distance;
+                    }
+                }
+                rawCellIndex = nearestIndex;
+            }
+            final int anchorIndex = getNearestCellIndexToSnapPosition(size, fittedSize);
+            final long minCell =
+                    Math.max(-((long) getCellsBeforeFirst()), (long) anchorIndex - mMaxFlingItems);
+            final long maxCell =
+                    Math.min(
+                            (long) (mCells.size() - 1) + (long) getCellsAfterLast(),
+                            (long) anchorIndex + mMaxFlingItems);
+            final long clampedCell = Math.max(minCell, Math.min(maxCell, rawCellIndex));
+            if (item) {
+                if (clampedCell >= 0L && clampedCell < mCells.size()) {
+                    return getRepresentativePosition(mCells.get((int) clampedCell));
+                }
+                return projectedPosition((long) mStartCellPosition + clampedCell);
+            }
+            final long targetDistance =
+                    targetDistanceForCellIndex(
+                            mSnapPositionInterface, size, fittedSize, clampedCell);
+            return drawingCoordinate(targetDistance - (long) displacement);
+        }
 
         if (displacement > firstDistance) {
             final long step = (long) getCellSize(firstCell) + (long) cellSpacing;

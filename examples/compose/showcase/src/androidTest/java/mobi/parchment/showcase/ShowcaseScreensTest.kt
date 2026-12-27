@@ -305,6 +305,54 @@ class ShowcaseScreensTest {
         }
     }
 
+    @Test
+    fun g3PublicationAccordionCollapseExpandAndFoldPostureToggle() {
+        launchShowcase(screen = "g3", engine = "native").use {
+            awaitStatus("g3:status", "g3:native mode=issue rows=10")
+            awaitStatus("g3:status", "exp=3")
+            clickTag("g3:chapter_0")
+            awaitStatus("g3:status", "exp=2")
+            clickTag("g3:chapter_0")
+            awaitStatus("g3:status", "exp=3")
+
+            awaitStatus("showcase:fold_toggle", "Fold: Flat")
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Book")
+            awaitStatus("g3:status", "g3:native mode=issue rows=10")
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Tabletop")
+            awaitStatus("g3:status", "g3:native mode=issue rows=10")
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Flat")
+            awaitStatus("g3:status", "exp=3")
+        }
+    }
+
+    @Test
+    fun g2PhotosLassoSelectionAndFoldBookPosture() {
+        launchShowcase(screen = "g2", engine = "native").use {
+            awaitStatus("g2:status", "g2:native mode=grid count=18")
+            awaitStatus("g2:status", "selCount=0")
+            clickTag("g2:lasso_demo")
+            awaitStatus("g2:status", "selCount=3")
+
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Book")
+            awaitStatus("g2:status", "g2:native mode=grid count=18")
+            awaitStatus("g2:status", "selCount=3")
+
+            clickTag("g2:mode_masonry")
+            awaitStatus("g2:status", "g2:native mode=masonry count=18")
+            awaitStatus("g2:status", "selCount=3")
+
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Tabletop")
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Flat")
+            awaitStatus("g2:status", "g2:native mode=masonry count=18")
+        }
+    }
+
     private fun launchShowcase(
         screen: String,
         engine: String,

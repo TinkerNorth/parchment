@@ -82,8 +82,12 @@ internal class GridLayoutController(
         nextConfig: GridLayoutConfig,
         nextFlags: GridLayoutFlags,
     ) {
+        val hingeChanged = config != null && config?.hingeBounds != nextConfig.hingeBounds
         config = nextConfig
         flags = nextFlags
+        if (hingeChanged) {
+            state.scrollEngine.host?.forceRemeasure()
+        }
     }
 
     fun dispose() {
@@ -184,6 +188,8 @@ internal class GridLayoutController(
         val spans = ensureSurfaces(currentConfig, provider, breadth, viewportSize.height, padding)
         val pass =
             GridMeasurePass(provider, spans, checkNotNull(bandExtents), viewportSize, padding, flags.reverseLayout)
+        pass.paneGeometry =
+            resolveGridPaneGeometry(currentConfig.hingeBounds, viewportSize.width, padding, layoutDirection, spans)
         return measureVisibleBands(pass)
     }
 
@@ -261,7 +267,7 @@ internal class GridLayoutController(
                     pass.provider.itemCount,
                 )
             prefetcher.update(window, state.prefetchConfig) { pos ->
-                val width = pass.spans.spanWidth(pass.spans.lane(pos), pass.spans.span(pos))
+                val width = pass.spanWidth(pass.spans.lane(pos), pass.spans.span(pos))
                 Constraints(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = Constraints.Infinity)
             }
         }

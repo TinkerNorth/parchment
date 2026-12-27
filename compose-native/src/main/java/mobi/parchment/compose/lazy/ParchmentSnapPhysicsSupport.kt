@@ -39,6 +39,8 @@ internal class SnapFlingConfig(
 internal class SnapDeltaOptions(
     val layoutDirection: LayoutDirection = LayoutDirection.Ltr,
     val isCircular: Boolean = false,
+    val targetResolver: ScrollTargetResolver? = null,
+    val currentScrollOffset: Long = 0L,
 ) {
     companion object {
         val Default: SnapDeltaOptions = SnapDeltaOptions()
@@ -64,7 +66,7 @@ private class PhysicsLoopCursor(
     var lastFrameNanos: Long,
 )
 
-private class SnapAxisMetrics(
+internal class SnapAxisMetrics(
     val info: ParchmentLayoutInfo,
     val alignment: SnapAlignment,
     val viewportMain: Int,
@@ -79,6 +81,177 @@ private class SnapAxisMetrics(
         val itemStart = logicalMain - info.beforeContentPadding
         val alignedEdge = ScrollPhysicsSurface.alignedStart(alignment, paddedExtent, itemExtent.toLong())
         return itemStart.toDouble() - alignedEdge.toDouble()
+    }
+
+    fun itemMainExtent(item: ParchmentItemInfo): Int =
+        when (info.orientation) {
+            Orientation.Vertical -> item.size.height
+            Orientation.Horizontal -> item.size.width
+        }
+
+    fun scanVisibleAnchor(visible: List<ParchmentItemInfo>): VisibleAnchorScan {
+        var anchorIndex = visible[0].index
+        var anchorDelta = Double.POSITIVE_INFINITY
+        var anchorDistance = Double.POSITIVE_INFINITY
+        var anchorExtent = itemMainExtent(visible[0])
+        var minDelta = Double.POSITIVE_INFINITY
+        var maxDelta = Double.NEGATIVE_INFINITY
+        for (item in visible) {
+            val deltaToAlign = deltaToAlign(item)
+            if (deltaToAlign < minDelta) minDelta = deltaToAlign
+            if (deltaToAlign > maxDelta) maxDelta = deltaToAlign
+            val distance = abs(deltaToAlign)
+            if (distance < anchorDistance) {
+                anchorDistance = distance
+                anchorIndex = item.index
+                anchorDelta = deltaToAlign
+                anchorExtent = itemMainExtent(item)
+            }
+        }
+        return VisibleAnchorScan(
+            anchor = SnapAnchorCandidate(anchorIndex, anchorDelta, anchorExtent),
+            minVisibleDelta = minDelta,
+            maxVisibleDelta = maxDelta,
+        )
+    }
+
+    fun bestVisibleCandidate(
+        visible: List<ParchmentItemInfo>,
+        anchor: SnapAnchorCandidate,
+        projectedDelta: Double,
+        maxCellsPerFling: Int,
+        isCircular: Boolean,
+    ): Pair<Double, Double> {
+        var bestDelta = anchor.delta
+        var bestScore = Double.POSITIVE_INFINITY
+        val total = info.totalItemsCount
+        for (item in visible) {
+            val rawStep = abs(item.index - anchor.index)
+            val step = if (isCircular && total > 0) minOf(rawStep, abs(total - rawStep)) else rawStep
+            if (maxCellsPerFling > 0 && step > maxCellsPerFling) continue
+            val deltaToAlign = deltaToAlign(item)
+            val score = abs(deltaToAlign - projectedDelta)
+            if (score < bestScore) {
+                bestScore = score
+                bestDelta = deltaToAlign
+            }
+        }
+        return bestDelta to bestScore
+    }
+}
+
+internal class SnapAnchorCandidate(
+    val index: Int,
+    val delta: Double,
+    val extent: Int,
+)
+
+internal class VisibleAnchorScan(
+    val anchor: SnapAnchorCandidate,
+    val minVisibleDelta: Double,
+    val maxVisibleDelta: Double,
+)
+
+private class OffscreenSnapResolver(
+    private val metrics: SnapAxisMetrics,
+    private val anchor: SnapAnchorCandidate,
+    private val options: SnapDeltaOptions,
+) {
+    private val resolver: ScrollTargetResolver? = options.targetResolver
+    private val totalCount: Int = resolver?.itemCount?.takeIf { it > 0 } ?: metrics.info.totalItemsCount
+    private val circular: Boolean = options.isCircular && totalCount > 1
+    private val edgeFromPadding: Int =
+        (-ScrollPhysicsSurface.alignedStart(metrics.alignment, metrics.paddedExtent, anchor.extent.toLong()))
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+    private val period: Long = if (circular) (resolver as? ParchmentSemantics)?.circularPeriod ?: 0L else 0L
+
+    fun resolveBestDelta(
+        projectedDelta: Double,
+        maxCellsPerFling: Int,
+    ): Double? {
+        if (resolver == null || totalCount <= 0) return null
+        val (lowStep, highStep) = resolveStepBounds(projectedDelta, maxCellsPerFling)
+        return searchClosestStep(lowStep, highStep, projectedDelta)
+    }
+
+    private fun resolveStepBounds(
+        projectedDelta: Double,
+        maxCellsPerFling: Int,
+    ): Pair<Int, Int> {
+        val forward = projectedDelta >= anchor.delta
+        val available =
+            when {
+                circular -> totalCount / 2
+                forward -> (totalCount - 1 - anchor.index).coerceAtLeast(0)
+                else -> anchor.index.coerceAtLeast(0)
+            }
+        val limit = if (maxCellsPerFling > 0) minOf(maxCellsPerFling, available) else available
+        return if (forward) 0 to limit else -limit to 0
+    }
+
+    private fun searchClosestStep(
+        lowStep: Int,
+        highStep: Int,
+        projectedDelta: Double,
+    ): Double? {
+        var lo = lowStep
+        var hi = highStep
+        while (lo < hi) {
+            val mid = lo + (hi - lo) / 2
+            val midDelta = evaluateStepDelta(mid)
+            if (midDelta == null) {
+                lo = hi
+                break
+            }
+            if (midDelta < projectedDelta) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        val atLo = evaluateStepDelta(lo)
+        val atPrev = if (lo > lowStep) evaluateStepDelta(lo - 1) else null
+        return when {
+            atLo == null -> atPrev
+            atPrev == null -> atLo
+            abs(atPrev - projectedDelta) < abs(atLo - projectedDelta) -> atPrev
+            else -> atLo
+        }
+    }
+
+    private fun evaluateStepDelta(step: Int): Double? {
+        val targetIndex =
+            if (circular) {
+                Math.floorMod(anchor.index + step, totalCount)
+            } else {
+                (anchor.index + step).coerceIn(0, totalCount - 1)
+            }
+        val visibleItem = if (step == 0 || circular) null else metrics.info.findVisibleItem(targetIndex)
+        val rawDelta =
+            when {
+                step == 0 -> anchor.delta
+                visibleItem != null -> metrics.deltaToAlign(visibleItem)
+                else ->
+                    resolver
+                        ?.scrollOffsetForItem(targetIndex, edgeFromPadding)
+                        ?.let { (it - options.currentScrollOffset).toDouble() }
+            }
+        return rawDelta?.let { unwrapCircularDelta(it, step) }
+    }
+
+    private fun unwrapCircularDelta(
+        rawDelta: Double,
+        step: Int,
+    ): Double {
+        if (period <= 0L || step == 0) return rawDelta
+        val periodD = period.toDouble()
+        val halfPeriod = periodD * SNAP_CENTER_FRACTION
+        return when {
+            step > 0 && rawDelta < anchor.delta - halfPeriod -> rawDelta + periodD
+            step < 0 && rawDelta > anchor.delta + halfPeriod -> rawDelta - periodD
+            else -> rawDelta
+        }
     }
 }
 
@@ -255,35 +428,17 @@ internal fun computeSnapDelta(
     val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, options.layoutDirection)
     val metrics = SnapAxisMetrics(info, alignment, viewportMain, paddedExtent, mirrored)
 
-    var anchorIndex = visible[0].index
-    var anchorDelta = Double.POSITIVE_INFINITY
-    var anchorDistance = Double.POSITIVE_INFINITY
-    for (item in visible) {
-        val deltaToAlign = metrics.deltaToAlign(item)
-        val distance = abs(deltaToAlign)
-        if (distance < anchorDistance) {
-            anchorDistance = distance
-            anchorIndex = item.index
-            anchorDelta = deltaToAlign
-        }
-    }
-
-    var bestDelta = anchorDelta
-    var bestScore = Double.POSITIVE_INFINITY
-    for (item in visible) {
-        val rawStep = abs(item.index - anchorIndex)
-        val step =
-            if (options.isCircular && info.totalItemsCount > 0) {
-                minOf(rawStep, abs(info.totalItemsCount - rawStep))
-            } else {
-                rawStep
-            }
-        if (maxCellsPerFling > 0 && step > maxCellsPerFling) continue
-        val deltaToAlign = metrics.deltaToAlign(item)
-        val score = abs(deltaToAlign - projectedDelta)
-        if (score < bestScore) {
-            bestScore = score
-            bestDelta = deltaToAlign
+    val scan = metrics.scanVisibleAnchor(visible)
+    val (bestVisibleDelta, bestVisibleScore) =
+        metrics.bestVisibleCandidate(visible, scan.anchor, projectedDelta, maxCellsPerFling, options.isCircular)
+    val beyondVisible = projectedDelta < scan.minVisibleDelta || projectedDelta > scan.maxVisibleDelta
+    var bestDelta = bestVisibleDelta
+    if (options.targetResolver != null && (maxCellsPerFling > 0 || beyondVisible)) {
+        val offscreenDelta =
+            OffscreenSnapResolver(metrics, scan.anchor, options)
+                .resolveBestDelta(projectedDelta, maxCellsPerFling)
+        if (offscreenDelta != null && abs(offscreenDelta - projectedDelta) < bestVisibleScore) {
+            bestDelta = offscreenDelta
         }
     }
     return bestDelta

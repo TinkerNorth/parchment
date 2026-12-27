@@ -10,10 +10,15 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
+import androidx.annotation.NonNull;
 import java.util.Arrays;
 
-/** Stable keys are the selection; ordinal hints keep range and edit lookups local. */
-final class CheckedItems {
+/**
+ * Manages stable-ID multi-selection state for an {@link AbstractAdapterView}.
+ *
+ * <p>Stable keys are the selection; ordinal hints keep range and edit lookups local.
+ */
+public final class CheckedItems {
     private static final String STABLE_IDS_REQUIRED =
             "Multi-selection requires stable adapter IDs.";
     private static final String UNIQUE_IDS_REQUIRED =
@@ -54,6 +59,102 @@ final class CheckedItems {
 
     boolean restoreRequired() {
         return mRestoreRequired;
+    }
+
+    /**
+     * Returns whether the item at {@code position} is currently checked.
+     *
+     * @param position adapter item position
+     * @return {@code true} if the item is checked
+     */
+    public boolean isChecked(final int position) {
+        return checked(position);
+    }
+
+    /**
+     * Updates the checked state of an enabled item at {@code position}.
+     *
+     * @param position adapter item position
+     * @param checked {@code true} to check the item, {@code false} to uncheck it
+     */
+    public void setChecked(final int position, final boolean checked) {
+        set(position, checked);
+    }
+
+    /**
+     * Returns the number of currently checked items.
+     *
+     * @return checked item count
+     */
+    public int getCheckedCount() {
+        return mChecked.size();
+    }
+
+    /**
+     * Returns a snapshot of the checked stable item IDs in selection order.
+     *
+     * @return array of checked stable item IDs
+     */
+    @NonNull
+    public long[] getCheckedIds() {
+        return ids();
+    }
+
+    /** Clears all checked items and any active range anchor. */
+    public void clearChoices() {
+        clear();
+    }
+
+    static final class LassoSnapshot {
+        private final LongIntTable mTable;
+
+        private LassoSnapshot(final LongIntTable table) {
+            mTable = table;
+        }
+    }
+
+    LassoSnapshot captureLassoSnapshot() {
+        return new LassoSnapshot(mChecked.copy());
+    }
+
+    int applyLassoRange(
+            final LassoSnapshot snapshot,
+            final int anchorPosition,
+            final int currentPosition,
+            final boolean targetChecked) {
+        final Adapter adapter = mHost.getAdapter();
+        if (adapter == null || !mHost.isEnabled()) {
+            return mChecked.size();
+        }
+        final int count = adapter.getCount();
+        if (count <= 0) {
+            return mChecked.size();
+        }
+        endRange();
+        mChecked.clear();
+        mChecked.putAll(snapshot.mTable);
+        final int from = Math.max(0, Math.min(anchorPosition, currentPosition));
+        final int to = Math.min(count - 1, Math.max(anchorPosition, currentPosition));
+        final ListAdapter listAdapter =
+                adapter instanceof ListAdapter ? (ListAdapter) adapter : null;
+        for (int pos = from; pos <= to; pos++) {
+            if (listAdapter == null || listAdapter.isEnabled(pos)) {
+                final long id = adapter.getItemId(pos);
+                if (targetChecked) {
+                    mChecked.put(id, pos);
+                } else {
+                    mChecked.remove(id);
+                }
+            }
+        }
+        mHasAnchor = true;
+        mAnchorPosition = anchorPosition;
+        mAnchor =
+                anchorPosition >= 0 && anchorPosition < count
+                        ? adapter.getItemId(anchorPosition)
+                        : 0L;
+        changed();
+        return mChecked.size();
     }
 
     boolean checked(final int position) {
