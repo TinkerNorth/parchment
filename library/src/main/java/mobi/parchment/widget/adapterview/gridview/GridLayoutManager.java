@@ -6,9 +6,12 @@ package mobi.parchment.widget.adapterview.gridview;
 import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
+import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
@@ -69,6 +72,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
     protected void invalidatePixelIndex() {
         super.invalidatePixelIndex();
         mSpans = mSpanLookup == null ? null : new GridSpanIndex(mSpanLookup, mLaneCount);
+    }
+
+    @Override
+    protected void onFoldHingeBoundsChanged() {
+        invalidatePixelIndex();
     }
 
     @Override
@@ -209,8 +217,101 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return isVerticalScroll() ? 0 : measuredSlotBreadth(position);
     }
 
+    private int currentMeasureHostWidth() {
+        final int spec = getWidthMeasureSpec();
+        if (View.MeasureSpec.getMode(spec) != View.MeasureSpec.UNSPECIFIED) {
+            return View.MeasureSpec.getSize(spec);
+        }
+        return getViewGroup().getMeasuredWidth();
+    }
+
+    @Nullable
+    private FoldHingeBounds activeVerticalHinge(final int hostWidthPx) {
+        if (!isVerticalScroll() || mLaneCount < 2 || hostWidthPx <= 0) {
+            return null;
+        }
+        final FoldHingeBounds hinge = getFoldHingeBounds();
+        if (hinge == null || hinge.isEmpty() || !hinge.isVerticalHinge() || !hinge.isSeparating()) {
+            return null;
+        }
+        final int startPad = getStartBreadthPadding();
+        final int endPad = getEndBreadthPadding();
+        final int leftAvail = hinge.leftPaneWidth(hostWidthPx) - startPad;
+        final int rightStart = hinge.rightPaneStart(hostWidthPx);
+        final int rightAvail = (hostWidthPx - endPad) - rightStart;
+        if (leftAvail <= 0 || rightAvail <= 0) {
+            return null;
+        }
+        final int leftLanes = hinge.computeLeftLaneCount(hostWidthPx, mLaneCount);
+        return leftLanes >= 1 && leftLanes < mLaneCount ? hinge : null;
+    }
+
+    private int hingeSlotStart(
+            @NonNull final FoldHingeBounds hinge, final int lane, final int hostWidthPx) {
+        final int startPad = getStartBreadthPadding();
+        final int endPad = getEndBreadthPadding();
+        final int spacing = getCellSpacing();
+        final int leftLanes = hinge.computeLeftLaneCount(hostWidthPx, mLaneCount);
+        if (lane < leftLanes) {
+            final long leftAvail = Math.max(0L, (long) hinge.leftPaneWidth(hostWidthPx) - startPad);
+            final long pitch = Math.max(0L, leftAvail + spacing);
+            return (int) (startPad + (pitch * lane) / leftLanes);
+        }
+        final int rightLanes = mLaneCount - leftLanes;
+        final int rightLaneIndex = lane - leftLanes;
+        final int rightStart = hinge.rightPaneStart(hostWidthPx);
+        final long rightAvail = Math.max(0L, (long) (hostWidthPx - endPad) - rightStart);
+        final long pitch = Math.max(0L, rightAvail + spacing);
+        return (int) (rightStart + (pitch * rightLaneIndex) / rightLanes);
+    }
+
+    private int hingeSlotEnd(
+            @NonNull final FoldHingeBounds hinge, final int lane, final int hostWidthPx) {
+        final int startPad = getStartBreadthPadding();
+        final int endPad = getEndBreadthPadding();
+        final int spacing = getCellSpacing();
+        final int leftLanes = hinge.computeLeftLaneCount(hostWidthPx, mLaneCount);
+        if (lane < leftLanes) {
+            final long leftAvail = Math.max(0L, (long) hinge.leftPaneWidth(hostWidthPx) - startPad);
+            final long pitch = Math.max(0L, leftAvail + spacing);
+            final long end = startPad + (pitch * (lane + 1L)) / leftLanes - spacing;
+            return (int) Math.max(hingeSlotStart(hinge, lane, hostWidthPx), end);
+        }
+        final int rightLanes = mLaneCount - leftLanes;
+        final int rightLaneIndex = lane - leftLanes;
+        final int rightStart = hinge.rightPaneStart(hostWidthPx);
+        final long rightAvail = Math.max(0L, (long) (hostWidthPx - endPad) - rightStart);
+        final long pitch = Math.max(0L, rightAvail + spacing);
+        final long end = rightStart + (pitch * (rightLaneIndex + 1L)) / rightLanes - spacing;
+        return (int) Math.max(hingeSlotStart(hinge, lane, hostWidthPx), end);
+    }
+
+    private int hingeLaneWidth(
+            @NonNull final FoldHingeBounds hinge,
+            final int startLane,
+            final int span,
+            final int hostWidthPx) {
+        final int clampedStart = Math.max(0, Math.min(mLaneCount - 1, startLane));
+        final int clampedEnd =
+                Math.max(
+                        clampedStart,
+                        Math.min(mLaneCount - 1, clampedStart + Math.max(1, span) - 1));
+        final int size =
+                hingeSlotEnd(hinge, clampedEnd, hostWidthPx)
+                        - hingeSlotStart(hinge, clampedStart, hostWidthPx);
+        return Math.min(MAX_MEASURE_SPEC_SIZE, Math.max(0, size));
+    }
+
     @Override
     protected int getChildWidthMeasureSpecSize(final int position) {
+        final int hostWidth = currentMeasureHostWidth();
+        final FoldHingeBounds hinge = activeVerticalHinge(hostWidth);
+        if (hinge != null) {
+            if (mSpans == null) {
+                return hingeLaneWidth(hinge, position % mLaneCount, 1, hostWidth);
+            }
+            return hingeLaneWidth(hinge, mSpans.lane(position), mSpans.span(position), hostWidth);
+        }
         if (mSpans == null) return getMaxMeasureWidth();
         return isVerticalScroll() ? measuredSlotBreadth(position) : 0;
     }
@@ -220,12 +321,22 @@ public class GridLayoutManager extends LayoutManager<Group> {
         final int generation = bindingGeneration();
         final int clears = passiveClearCount();
         final boolean uniform = mSpans == null;
-        final int slotWidth = uniform ? getChildWidthMeasureSpec() : 0;
+        final int hostWidth = currentMeasureHostWidth();
+        final FoldHingeBounds hinge = activeVerticalHinge(hostWidth);
+        final int widthMode = View.MeasureSpec.getMode(getWidthMeasureSpec());
+        final int slotWidth = uniform && hinge == null ? getChildWidthMeasureSpec() : 0;
         final int slotHeight = uniform ? getChildHeightMeasureSpec() : 0;
         final int count = group.getNumberOfItems();
         for (int index = 0; index < count; index++) {
             final int position = group.firstPosition() + index;
-            final int width = uniform ? slotWidth : getChildWidthMeasureSpec(position);
+            final int width;
+            if (uniform && hinge != null) {
+                width =
+                        View.MeasureSpec.makeMeasureSpec(
+                                hingeLaneWidth(hinge, index, 1, hostWidth), widthMode);
+            } else {
+                width = uniform ? slotWidth : getChildWidthMeasureSpec(position);
+            }
             final int height = uniform ? slotHeight : getChildHeightMeasureSpec(position);
             mAdapterViewManager.measureView(group.getView(index), width, height);
             if (generation != bindingGeneration() || clears != passiveClearCount()) return;
@@ -371,7 +482,15 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     protected int prefetchWidthMeasureSpec(final int position) {
-        return mSpans != null ? getChildWidthMeasureSpec(position) : getChildWidthMeasureSpec();
+        if (mSpans != null) return getChildWidthMeasureSpec(position);
+        final int hostWidth = currentMeasureHostWidth();
+        final FoldHingeBounds hinge = activeVerticalHinge(hostWidth);
+        if (hinge != null) {
+            return View.MeasureSpec.makeMeasureSpec(
+                    hingeLaneWidth(hinge, position % mLaneCount, 1, hostWidth),
+                    View.MeasureSpec.getMode(getWidthMeasureSpec()));
+        }
+        return getChildWidthMeasureSpec();
     }
 
     @Override
@@ -427,13 +546,24 @@ public class GridLayoutManager extends LayoutManager<Group> {
                         ? adapterPosition
                                 + Math.min(getNumberOfViewsPerCell(), count - adapterPosition)
                         : mSpans.first(mSpans.band(adapterPosition) + 1, count);
-        final int slotWidth = uniform ? getChildWidthMeasureSpec() : 0;
+        final int hostWidth = currentMeasureHostWidth();
+        final FoldHingeBounds hinge = activeVerticalHinge(hostWidth);
+        final int widthMode = View.MeasureSpec.getMode(getWidthMeasureSpec());
+        final int slotWidth = uniform && hinge == null ? getChildWidthMeasureSpec() : 0;
         final int slotHeight = uniform ? getChildHeightMeasureSpec() : 0;
         final Group group = obtainGroup(uniform ? 0 : adapterPosition);
         boolean complete = false;
         try {
             for (int position = adapterPosition; position < limit; position++) {
-                final int width = uniform ? slotWidth : getChildWidthMeasureSpec(position);
+                final int laneIndex = position - adapterPosition;
+                final int width;
+                if (uniform && hinge != null) {
+                    width =
+                            View.MeasureSpec.makeMeasureSpec(
+                                    hingeLaneWidth(hinge, laneIndex, 1, hostWidth), widthMode);
+                } else {
+                    width = uniform ? slotWidth : getChildWidthMeasureSpec(position);
+                }
                 final int height = uniform ? slotHeight : getChildHeightMeasureSpec(position);
                 group.addView(mAdapterViewManager.getView(mViewGroup, position, width, height));
             }
@@ -500,6 +630,23 @@ public class GridLayoutManager extends LayoutManager<Group> {
             final int first,
             final int breadth,
             final int spacing) {
+        final FoldHingeBounds hinge = activeVerticalHinge(breadth);
+        if (hinge != null) {
+            for (int index = 0; index < group.getNumberOfItems(); index++) {
+                final View view = group.getView(index);
+                final int slotStart = hingeSlotStart(hinge, index, breadth);
+                final int slotEnd = hingeSlotEnd(hinge, index, breadth);
+                final int childBreadth = getViewBreadth(view);
+                final int aligned =
+                        getBreadthOffset(Math.max(0, slotEnd - slotStart), childBreadth);
+                final int left = slotStart + aligned;
+                if (!layoutChild(
+                        view, first + index, start, size, left, left + childBreadth, spacing)) {
+                    return;
+                }
+            }
+            return;
+        }
         int offset = uniformBreadthStart(breadth, group.getBreadth(spacing));
         for (int index = 0; index < group.getNumberOfItems(); index++) {
             final View view = group.getView(index);
@@ -537,6 +684,26 @@ public class GridLayoutManager extends LayoutManager<Group> {
             final int first,
             final int breadth,
             final int spacing) {
+        final FoldHingeBounds hinge = activeVerticalHinge(breadth);
+        if (hinge != null) {
+            for (int index = 0; index < group.getNumberOfItems(); index++) {
+                final int position = first + index;
+                final View view = group.getView(index);
+                final int lane = mSpans.lane(position);
+                final int span = mSpans.span(position);
+                final int endLane = Math.min(mLaneCount - 1, lane + Math.max(1, span) - 1);
+                final int slotStart = hingeSlotStart(hinge, lane, breadth);
+                final int slotEnd = hingeSlotEnd(hinge, endLane, breadth);
+                final int childBreadth = getViewBreadth(view);
+                final int aligned =
+                        getBreadthOffset(Math.max(0, slotEnd - slotStart), childBreadth);
+                final int left = slotStart + aligned;
+                if (!layoutChild(view, position, start, size, left, left + childBreadth, spacing)) {
+                    return;
+                }
+            }
+            return;
+        }
         final long gridBreadth = layoutBreadth(breadth);
         for (int index = 0; index < group.getNumberOfItems(); index++) {
             final int position = first + index;

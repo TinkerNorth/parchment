@@ -4,39 +4,96 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.animation.animateBounds
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalInspectionMode
+import kotlinx.coroutines.delay
+
+private const val MORPH_SETTLE_DELAY_MS = 300L
+private const val SUBPIXEL_ROUND_LIMIT = 0.5
+private const val SUBPIXEL_EPSILON = 1e-4
 
 /**
  * Target layout mode for live cross-layout morphing inside [ParchmentMorphContainer].
  */
 @Immutable
 public enum class ParchmentMorphMode {
+    /** Single-column vertical or horizontal list layout. */
     LIST,
+
+    /** Fixed or adaptive multi-lane grid layout. */
     GRID,
+
+    /** Variable-height staggered masonry grid layout. */
     MASONRY,
+
+    /** Balanced full-width justified row grid layout. */
     JUSTIFIED,
+
+    /** Masked Material-style horizontal or vertical carousel layout. */
     CAROUSEL,
 }
 
+internal class MorphTransitionState(
+    initialMode: ParchmentMorphMode,
+) {
+    var currentMode: ParchmentMorphMode by mutableStateOf(initialMode)
+    var isTransitioning: Boolean by mutableStateOf(false)
+    var pendingSubpixelFraction: Double = 0.0
+}
+
+internal class MorphAnchorSnapshot(
+    val anchor: ParchmentAnchor?,
+    val subpixelFraction: Double,
+)
+
 /**
- * Receiver scope provided inside [ParchmentMorphContainer] for applying lookahead bounds
- * animations that snap instantaneously when reduced motion or preview inspection mode is active.
+ * Receiver scope provided inside [ParchmentMorphContainer] for observing live morph state and
+ * applying lookahead bounds animations that snap instantaneously when reduced motion or preview
+ * inspection mode is active.
+ *
+ * @param lookaheadScope shared Compose [LookaheadScope] coordinating cross-layout bounds motion
+ * @param isReducedMotion `true` when preview inspection mode or `MotionDurationScale == 0f`
+ *   disables animations
+ * @param transitionState internal snapshot-backed transition state exposing [currentMode] and
+ *   [isTransitioning]
  */
 @Stable
 public class ParchmentMorphScope internal constructor(
     private val lookaheadScope: LookaheadScope,
     public val isReducedMotion: Boolean,
+    private val transitionState: MorphTransitionState = MorphTransitionState(ParchmentMorphMode.LIST),
 ) {
-    /** Animates layout bounds across morph switches, or snaps instantaneously under [isReducedMotion]. */
+    /** Currently active [ParchmentMorphMode] hosted inside this [ParchmentMorphContainer]. */
+    public val currentMode: ParchmentMorphMode
+        get() = transitionState.currentMode
+
+    /**
+     * `true` while a live cross-layout morph transition is animating toward [currentMode], and
+     * `false` once settled or whenever [isReducedMotion] is `true`.
+     */
+    public val isTransitioning: Boolean
+        get() = transitionState.isTransitioning && !isReducedMotion
+
+    /**
+     * Animates layout bounds across morph switches, or snaps instantaneously under
+     * [isReducedMotion].
+     *
+     * @return a [Modifier] applying shared lookahead bounds animation when motion is enabled
+     */
     public fun Modifier.animateMorphBounds(): Modifier =
         if (isReducedMotion) {
             this
@@ -45,13 +102,62 @@ public class ParchmentMorphScope internal constructor(
         }
 }
 
-private class MorphModeTracker(
-    var mode: ParchmentMorphMode,
-)
+internal fun preserveMorphAnchorOnModeSwitch(
+    state: ParchmentState,
+    transitionState: MorphTransitionState,
+    nextMode: ParchmentMorphMode,
+    reducedMotion: Boolean,
+): MorphAnchorSnapshot {
+    val resolvedAnchor = state.anchor ?: synthesizeLeadingAnchor(state.layoutInfo)
+    val rawFraction = state.scrollEngine.fraction
+    val safeFraction = if (rawFraction.isFinite()) rawFraction else 0.0
+    if (resolvedAnchor != null) {
+        state.anchor = resolvedAnchor
+    } else if (state.pendingTarget == null) {
+        val preserveOrdinal = state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset != 0
+        if (preserveOrdinal) {
+            state.pendingTarget = PendingScrollTarget(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        }
+    }
+    transitionState.currentMode = nextMode
+    transitionState.pendingSubpixelFraction = safeFraction
+    transitionState.isTransitioning = !reducedMotion
+    return MorphAnchorSnapshot(resolvedAnchor, safeFraction)
+}
+
+internal fun restoreMorphSubpixelOffset(
+    state: ParchmentState,
+    fraction: Double,
+) {
+    if (!fraction.isFinite() || fraction == 0.0) return
+    val maxMagnitude = SUBPIXEL_ROUND_LIMIT - SUBPIXEL_EPSILON
+    val clamped = fraction.coerceIn(-maxMagnitude, maxMagnitude)
+    if (state.scrollEngine.fraction == 0.0 && state.scrollEngine.host != null) {
+        val consumed = state.dispatchRawDelta(clamped.toFloat())
+        check(consumed.isFinite())
+    }
+}
+
+private fun synthesizeLeadingAnchor(info: ParchmentLayoutInfo): ParchmentAnchor? {
+    val first = info.visibleItemsInfo.firstOrNull() ?: return null
+    val vertical = info.orientation == Orientation.Vertical
+    val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
+    val itemCoord = if (vertical) first.offset.y else first.offset.x
+    val itemExtent = if (vertical) first.size.height else first.size.width
+    val mainCoord = if (info.reverseLayout) viewportMain - itemCoord - itemExtent else itemCoord
+    val edgeFromPadding = mainCoord - info.beforeContentPadding
+    return ParchmentAnchor(itemId = first.key, position = first.index, edgeFromPadding = edgeFromPadding)
+}
 
 /**
  * Wraps cross-layout switches (`LIST`, `GRID`, `MASONRY`, `JUSTIFIED`, `CAROUSEL`) in a shared
- * [LookaheadScope] while preserving [state]'s leading item anchor across live mode transitions.
+ * [LookaheadScope] while preserving [state]'s exact leading item anchor key, signed edge, and
+ * sub-pixel scroll offset across live mode transitions.
+ *
+ * @param mode active [ParchmentMorphMode] determining which layout is currently displayed
+ * @param state hoistable [ParchmentState] shared across all layout modes in the container
+ * @param modifier layout modifier applied to the morph container
+ * @param content composable receiving [ParchmentMorphScope] and the active [ParchmentMorphMode]
  */
 @Composable
 public fun ParchmentMorphContainer(
@@ -60,19 +166,35 @@ public fun ParchmentMorphContainer(
     modifier: Modifier = Modifier,
     content: @Composable ParchmentMorphScope.(ParchmentMorphMode) -> Unit,
 ) {
-    val tracker = remember(state) { MorphModeTracker(mode) }
-    if (tracker.mode != mode) {
-        tracker.mode = mode
-        val preserveAnchor = state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset != 0
-        if (state.pendingTarget == null && preserveAnchor) {
-            state.pendingTarget = PendingScrollTarget(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
-        }
-    }
     val coroutineScope = rememberCoroutineScope()
     val reduced = LocalInspectionMode.current || coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+    val transitionState = remember(state) { MorphTransitionState(mode) }
+    if (transitionState.currentMode != mode) {
+        val snapshot = preserveMorphAnchorOnModeSwitch(state, transitionState, mode, reduced)
+        check(snapshot.subpixelFraction.isFinite())
+    } else if (reduced && transitionState.isTransitioning) {
+        transitionState.isTransitioning = false
+    }
+    LaunchedEffect(state, mode, reduced) {
+        val fraction = transitionState.pendingSubpixelFraction
+        if (fraction != 0.0) {
+            withFrameNanos { }
+            restoreMorphSubpixelOffset(state, fraction)
+            transitionState.pendingSubpixelFraction = 0.0
+        }
+        if (transitionState.isTransitioning) {
+            if (!reduced) {
+                delay(MORPH_SETTLE_DELAY_MS)
+            }
+            transitionState.isTransitioning = false
+        }
+    }
     Box(modifier = modifier) {
         LookaheadScope {
-            val morphScope = remember(this, reduced) { ParchmentMorphScope(this, reduced) }
+            val morphScope =
+                remember(this, reduced, transitionState) {
+                    ParchmentMorphScope(this, reduced, transitionState)
+                }
             morphScope.content(mode)
         }
     }

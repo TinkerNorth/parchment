@@ -187,6 +187,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private ItemGestures mItemGestures;
     private CardDeckTouchController mCardDeckController;
     private GridPinchZoomController mPinchZoomController;
+    private DragRangeSelectController mDragRangeSelectController;
+    @Nullable private HapticDetentConfig mHapticDetentConfig;
+    @Nullable private HapticDetentController mHapticDetentController;
+    private int mLastHapticSnapItem = INVALID_POSITION;
+    private long mLastHapticScrollNanos;
     private ItemMotionPolicy mItemMotionPolicy;
     private ParallaxMotionPreference mItemMotionPreference;
     private View mLastSkippedPinnedHeading;
@@ -1867,6 +1872,40 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         viewportChanged();
         mLastSettledItem = INVALID_POSITION;
         mHasScrollLayout = false;
+        mLastHapticSnapItem = INVALID_POSITION;
+        mLastHapticScrollNanos = 0L;
+    }
+
+    private void maybeEmitSnapCrossingHaptic(final int displacement, final ScrollState state) {
+        final HapticDetentController controller = mHapticDetentController;
+        if (controller == null || mPassive || !mHasScrollLayout) {
+            return;
+        }
+        final int current = sceneLayout().currentScrollItem();
+        if (current == INVALID_POSITION) {
+            mLastHapticSnapItem = INVALID_POSITION;
+            mLastHapticScrollNanos = 0L;
+            return;
+        }
+        final long nowNanos = nowFrameTimeNanos();
+        if (mLastHapticSnapItem == INVALID_POSITION) {
+            mLastHapticSnapItem = current;
+            mLastHapticScrollNanos = state == ScrollState.idle ? 0L : nowNanos;
+            return;
+        }
+        if (current != mLastHapticSnapItem) {
+            float velocityPxPerSec = 0f;
+            if (displacement != 0
+                    && mLastHapticScrollNanos != 0L
+                    && nowNanos > mLastHapticScrollNanos) {
+                final long dtNanos = nowNanos - mLastHapticScrollNanos;
+                velocityPxPerSec =
+                        (float) (Math.abs((double) displacement) * 1_000_000_000.0 / dtNanos);
+            }
+            controller.trigger(this, HapticDetentType.SNAP_TICK, velocityPxPerSec);
+            mLastHapticSnapItem = current;
+        }
+        mLastHapticScrollNanos = (state == ScrollState.idle && displacement == 0) ? 0L : nowNanos;
     }
 
     /**
@@ -1903,6 +1942,104 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     protected final void setCellSnapAlignment(final SnapAlignment alignment) {
         if (sceneLayout().setCellSnapAlignment(alignment)) requestLayout();
+    }
+
+    /**
+     * Caps snap fling target travel to at most {@code maxItems} cells from the currently
+     * snap-nearest cell without requiring pager mode. Pass {@code 0} for unbounded snap flings.
+     *
+     * @param maxItems nonnegative cell delta ceiling ({@code 0} means unbounded)
+     * @throws IllegalArgumentException if {@code maxItems < 0}
+     */
+    public final void setMaxFlingItems(final int maxItems) {
+        sceneLayout().setMaxFlingItems(maxItems);
+    }
+
+    /**
+     * Returns the maximum cell delta allowed per snap fling, or {@code 0} when unbounded.
+     *
+     * @return nonnegative snap fling cell cap
+     */
+    public final int getMaxFlingItems() {
+        return sceneLayout().getMaxFlingItems();
+    }
+
+    /**
+     * Enables or disables smooth tap-to-snap alignment when tapping an off-alignment visible item.
+     *
+     * @param enabled {@code true} to smoothly snap tapped items onto the configured reading line
+     */
+    public final void setTapToSnapEnabled(final boolean enabled) {
+        sceneLayout().setTapToSnapEnabled(enabled);
+    }
+
+    /**
+     * Returns whether tap-to-snap alignment is enabled.
+     *
+     * @return {@code true} if tapping an off-alignment visible item snaps it to the reading line
+     */
+    public final boolean isTapToSnapEnabled() {
+        return sceneLayout().isTapToSnapEnabled();
+    }
+
+    /**
+     * Configures opt-in velocity-aware haptic detents for snap crossings, item gestures, and paired
+     * scrubbers. Pass {@code null} or {@link HapticDetentConfig#disabled()} to turn haptics off.
+     *
+     * @param config haptic detent configuration, or {@code null} to disable
+     */
+    public final void setHapticDetentConfig(@Nullable final HapticDetentConfig config) {
+        mHapticDetentConfig = config;
+        mHapticDetentController =
+                config != null && config.isEnabled() ? new HapticDetentController(config) : null;
+        mLastHapticSnapItem =
+                mHasScrollLayout ? sceneLayout().currentScrollItem() : INVALID_POSITION;
+        mLastHapticScrollNanos = 0L;
+    }
+
+    /**
+     * Returns the currently installed haptic detent configuration, or {@code null} when disabled.
+     *
+     * @return installed {@link HapticDetentConfig}, or {@code null}
+     */
+    @Nullable
+    public final HapticDetentConfig getHapticDetentConfig() {
+        return mHapticDetentConfig;
+    }
+
+    @Nullable
+    final HapticDetentController getHapticDetentController() {
+        return mHapticDetentController;
+    }
+
+    /**
+     * Supplies foldable display hinge geometry in host-view pixel coordinates so supporting layouts
+     * (such as {@link mobi.parchment.widget.adapterview.gridview.GridView}) can partition panes
+     * around a separating hinge. Pass {@code null} or {@link FoldHingeBounds#NONE} to clear.
+     *
+     * @param bounds foldable hinge bounds in host coordinates, or {@code null}
+     */
+    public final void setFoldHingeBounds(@Nullable final FoldHingeBounds bounds) {
+        if (sceneLayout().setFoldHingeBounds(bounds)) {
+            requestLayout();
+        }
+    }
+
+    /**
+     * Returns the currently installed foldable hinge geometry, or {@code null} if none is set.
+     *
+     * @return installed {@link FoldHingeBounds}, or {@code null}
+     */
+    @Nullable
+    public final FoldHingeBounds getFoldHingeBounds() {
+        return sceneLayout().getFoldHingeBounds();
+    }
+
+    final long exactScrollOffset() {
+        if (mPassive || getCount() == 0) {
+            return UNKNOWN_SCROLL_OFFSET;
+        }
+        return sceneLayout().exactScrollOffset();
     }
 
     /**
@@ -2304,6 +2441,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public boolean isMultiSelectEnabled() {
         return mCheckedItems != null;
+    }
+
+    /**
+     * Returns the active {@link CheckedItems} store when multi-selection mode is enabled, or {@code
+     * null} when multi-selection is disabled.
+     *
+     * @return active {@link CheckedItems} instance, or {@code null}
+     */
+    @Nullable
+    public final CheckedItems getCheckedItems() {
+        return mCheckedItems;
     }
 
     @Override
@@ -3814,6 +3962,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         clearDragPredictionAndInvalidateIfNeeded();
         discardFlingLayers(false);
         if (mItemGestures != null) mItemGestures.cancel();
+        if (mDragRangeSelectController != null) mDragRangeSelectController.cancelActiveSelection();
         mNestedDrag.stopFling();
         listener.clearPendingScrollDisplacement();
         listener.discreteScroll(0);
@@ -3866,9 +4015,19 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mPinchZoomController;
     }
 
+    final void setDragRangeSelectController(@Nullable final DragRangeSelectController controller) {
+        mDragRangeSelectController = controller;
+    }
+
+    @Nullable
+    final DragRangeSelectController getDragRangeSelectController() {
+        return mDragRangeSelectController;
+    }
+
     private void cancelItemInteractions() {
         if (mPinchZoomController != null) mPinchZoomController.cancelActiveInteraction();
         if (mCardDeckController != null) mCardDeckController.cancelActiveInteraction();
+        if (mDragRangeSelectController != null) mDragRangeSelectController.cancelActiveSelection();
         if (mItemGestures != null) mItemGestures.cancel();
         if (mItemTransitions != null) mItemTransitions.cancel();
     }
@@ -4254,6 +4413,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             }
         }
         commitScrollItems(scrollStateAtTheEnd);
+        maybeEmitSnapCrossingHaptic(frameDisplacement, scrollStateAtTheEnd);
         scheduleScrollAccessibilityEvent(frameDisplacement);
         if (scrollStateAtTheEnd == ScrollState.idle && mScrollAccessibilityEventPending) {
             flushScrollAccessibilityEvent();
@@ -5210,6 +5370,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public boolean onKeyDown(final int keyCode, final KeyEvent event) {
+        if (!mPassive
+                && event != null
+                && event.hasNoModifiers()
+                && CollectionNavigation.isPageOrBoundaryKey(keyCode)
+                && mNavigation.move(keyCode)) {
+            return true;
+        }
+        return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
     public View focusSearch(final int direction) {
         if (mTabReveal != null) mTabReveal.searching(this, direction);
         return super.focusSearch(direction);
@@ -5473,6 +5645,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mFrameRateController.onIdle();
         }
         commitScrollItems(ScrollState.idle);
+        maybeEmitSnapCrossingHaptic(applied != 0 ? applied : frame, ScrollState.idle);
         scheduleScrollAccessibilityEvent(applied != 0 ? applied : frame);
         mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(this);
@@ -5526,6 +5699,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPinchZoomController != null && mPinchZoomController.onHostTouchEvent(event))
             return true;
         if (mCardDeckController != null && mCardDeckController.onHostTouchEvent(event)) return true;
+        if (mDragRangeSelectController != null
+                && mDragRangeSelectController.onHostTouchEvent(event)) return true;
         if (mItemGestures != null && mItemGestures.touch(event)) return true;
         if (mCheckedItems == null || event.getActionMasked() != MotionEvent.ACTION_UP)
             return dispatchCollectionTouch(event);
@@ -6011,6 +6186,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutManager.onItemClick(view, position, id);
         if (mCheckedItems != null) mCheckedItems.click(position, clickModifiers);
         performItemClick(view, position, id);
+        if (layoutManager.isTapToSnapEnabled()
+                && !mAdapterViewInitializer.getChildTouchListener().isDispatchingSingleTapUp()) {
+            final int size = layoutManager.getSizeInsidePadding(this);
+            if (layoutManager.getTapSnapDistanceForView(size, view) != 0) {
+                mAdapterViewInitializer.getChildTouchListener().snapToTapTarget(view);
+            }
+        }
     }
 
     private boolean hasEnabledScrollBar() {
@@ -6526,6 +6708,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int position = getPositionForView(view);
         if (!isPositionEnabled(position)) return false;
         if (mItemGestures != null && mItemGestures.pickUp(view)) return true;
+        if (mDragRangeSelectController != null
+                && mDragRangeSelectController.onItemLongClick(position)) return true;
 
         final OnItemLongClickListener onItemLongClickListener = getOnItemLongClickListener();
         if (onItemLongClickListener == null) return false;

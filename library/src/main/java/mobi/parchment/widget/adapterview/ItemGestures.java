@@ -14,6 +14,11 @@ import android.widget.ListAdapter;
 import mobi.parchment.R;
 
 final class ItemGestures implements Runnable {
+    private static final long MAX_FRAME_DELTA_NANOS = 32_000_000L;
+    private static final long DEFAULT_FRAME_DELTA_NANOS = 16_666_667L;
+    private static final float MIN_AUTO_SCROLL_SPEED_PX_PER_SEC = 480f;
+    private static final float AUTO_SCROLL_SPEED_DP_PER_SEC = 960f;
+
     private enum State {
         IDLE,
         TRACKING,
@@ -27,15 +32,21 @@ final class ItemGestures implements Runnable {
     private final LayoutManager<?> mLayout;
     private final boolean mVertical;
     private final int mSlop;
+    private final float mMaxAutoScrollSpeedPxPerSec;
     private State mState = State.IDLE;
     private View mRow;
     private View mDropTarget;
-    private int mDropPosition;
+    private int mDropPosition = LayoutManager.INVALID_POSITION;
     private int mPosition;
     private float mStartX, mStartY, mX, mY, mTranslationX, mTranslationY;
     private float mTranslationZ;
     private boolean mOwnsTouch;
-    private int mEdgeStep;
+    private int mEdgeDirection;
+    private float mEdgeProximity;
+    private float mAutoScrollRemainder;
+    private long mLastAutoScrollNanos;
+    private boolean mAutoScrollScheduled;
+    private boolean mSwipeThresholdCrossed;
     private int mScrolled;
 
     ItemGestures(
@@ -48,6 +59,10 @@ final class ItemGestures implements Runnable {
         mLayout = layout;
         mVertical = layout.isVerticalScroll();
         mSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
+        final float rawDensity = view.getResources().getDisplayMetrics().density;
+        final float density = rawDensity > 0f && Float.isFinite(rawDensity) ? rawDensity : 1f;
+        mMaxAutoScrollSpeedPxPerSec =
+                Math.max(MIN_AUTO_SCROLL_SPEED_PX_PER_SEC, AUTO_SCROLL_SPEED_DP_PER_SEC * density);
     }
 
     boolean touch(final MotionEvent event) {
@@ -137,6 +152,7 @@ final class ItemGestures implements Runnable {
         row.setTranslationZ(front - row.getElevation() + 1f);
         final ViewParent parent = mView.getParent();
         if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        triggerHaptic(HapticDetentType.DRAG_START);
         return true;
     }
 
@@ -147,41 +163,147 @@ final class ItemGestures implements Runnable {
             if (mState == State.DRAGGING || !mVertical)
                 mRow.setTranslationY(mTranslationY + mY - mStartY - (mVertical ? mScrolled : 0));
         }
+        if (mState == State.SWIPING) {
+            if (mRow != null) {
+                final float distance = crossDistance();
+                final int breadth = mVertical ? mRow.getWidth() : mRow.getHeight();
+                final boolean crossed = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
+                if (crossed && !mSwipeThresholdCrossed) {
+                    mSwipeThresholdCrossed = true;
+                    triggerHaptic(HapticDetentType.SWIPE_THRESHOLD);
+                } else if (!crossed && mSwipeThresholdCrossed) {
+                    mSwipeThresholdCrossed = false;
+                }
+            }
+            return;
+        }
         if (mState != State.DRAGGING) return;
         final int length = mVertical ? mView.getHeight() : mView.getWidth();
         final float coordinate = mVertical ? mY : mX;
         final int zone = Math.min(2 * mSlop, length / 4);
-        if (coordinate < zone) mEdgeStep = Math.max(1, zone / 2);
-        else if (coordinate > length - zone) mEdgeStep = -Math.max(1, zone / 2);
-        else mEdgeStep = 0;
-        mView.removeCallbacks(this);
-        if (mEdgeStep != 0) mView.postOnAnimation(this);
+        final float proximity = computeAutoScrollProximity(coordinate, length, zone);
+        final int direction;
+        if (proximity > 0f && coordinate < zone) direction = 1;
+        else if (proximity > 0f && coordinate > length - zone) direction = -1;
+        else direction = 0;
+
+        if (direction == 0) {
+            stopAutoScroll();
+        } else {
+            if (direction != mEdgeDirection) {
+                mAutoScrollRemainder = 0f;
+                mLastAutoScrollNanos = 0L;
+            }
+            mEdgeDirection = direction;
+            mEdgeProximity = proximity;
+            if (!mAutoScrollScheduled) {
+                mAutoScrollScheduled = true;
+                mView.postOnAnimation(this);
+            }
+        }
         updateDropTarget();
+    }
+
+    static float computeAutoScrollProximity(
+            final float coordinate, final int length, final int zone) {
+        if (length <= 0 || zone <= 0) return 0f;
+        final float distFromEdge;
+        if (coordinate < zone) {
+            distFromEdge = Math.max(0f, coordinate);
+        } else if (coordinate > length - zone) {
+            distFromEdge = Math.max(0f, length - coordinate);
+        } else {
+            return 0f;
+        }
+        final float raw = (zone - distFromEdge) / (float) zone;
+        return Math.max(0f, Math.min(1f, raw));
+    }
+
+    static float computeAutoScrollSpeedPxPerSec(
+            final float proximity, final float maxSpeedPxPerSec) {
+        final float clamped = Math.max(0f, Math.min(1f, proximity));
+        return maxSpeedPxPerSec * clamped * clamped;
+    }
+
+    static long computeClampedFrameDeltaNanos(final long lastNanos, final long nowNanos) {
+        if (lastNanos == 0L) {
+            return DEFAULT_FRAME_DELTA_NANOS;
+        }
+        final long delta = nowNanos - lastNanos;
+        if (delta <= 0L) {
+            return 0L;
+        }
+        return Math.min(delta, MAX_FRAME_DELTA_NANOS);
+    }
+
+    private void stopAutoScroll() {
+        mView.removeCallbacks(this);
+        mAutoScrollScheduled = false;
+        mEdgeDirection = 0;
+        mEdgeProximity = 0f;
+        mAutoScrollRemainder = 0f;
+        mLastAutoScrollNanos = 0L;
     }
 
     @Override
     public void run() {
-        if (mState != State.DRAGGING || !mView.canScrollInDirection(-Integer.signum(mEdgeStep)))
-            return;
-        final int applied = mView.scrollForInput(mEdgeStep);
-        if (applied == 0 || mState != State.DRAGGING) return;
+        mAutoScrollScheduled = false;
+        if (stepAutoScroll(System.nanoTime())) {
+            mAutoScrollScheduled = true;
+            mView.postOnAnimation(this);
+        }
+    }
+
+    boolean stepAutoScroll(final long nowNanos) {
+        if (mState != State.DRAGGING
+                || mEdgeDirection == 0
+                || mEdgeProximity <= 0f
+                || !mView.canScrollInDirection(-mEdgeDirection)) {
+            mLastAutoScrollNanos = 0L;
+            mAutoScrollRemainder = 0f;
+            return false;
+        }
+        final long dtNanos = computeClampedFrameDeltaNanos(mLastAutoScrollNanos, nowNanos);
+        mLastAutoScrollNanos = nowNanos;
+        final float speedPxPerSec =
+                computeAutoScrollSpeedPxPerSec(mEdgeProximity, mMaxAutoScrollSpeedPxPerSec);
+        mAutoScrollRemainder += mEdgeDirection * speedPxPerSec * (dtNanos * 1e-9f);
+        final int step = (int) mAutoScrollRemainder;
+        mAutoScrollRemainder -= step;
+        if (step == 0) {
+            return true;
+        }
+        final int applied = mView.scrollForInput(step);
+        if (applied == 0 || mState != State.DRAGGING) return false;
         if (mRow != null) {
             mScrolled += applied;
             if (mVertical) mRow.setTranslationY(mTranslationY + mY - mStartY - mScrolled);
             else mRow.setTranslationX(mTranslationX + mX - mStartX - mScrolled);
         }
-        mView.postOnAnimation(this);
         updateDropTarget();
+        return mState == State.DRAGGING;
     }
 
     private void updateDropTarget() {
         final View target = hit(mRow);
-        final int to = target == null ? -1 : mView.getPositionForView(target);
+        final int to =
+                target == null ? LayoutManager.INVALID_POSITION : mView.getPositionForView(target);
         final boolean accepted = isDestination(to);
         if (mState != State.DRAGGING) return;
+        final boolean targetChanged = accepted && (mDropTarget == null || to != mDropPosition);
         mDropTarget = accepted ? target : null;
-        mDropPosition = to;
+        mDropPosition = accepted ? to : LayoutManager.INVALID_POSITION;
+        if (targetChanged) {
+            triggerHaptic(HapticDetentType.SNAP_TICK);
+        }
         mView.invalidate();
+    }
+
+    private void triggerHaptic(final HapticDetentType type) {
+        final HapticDetentController controller = mView.getHapticDetentController();
+        if (controller != null) {
+            controller.trigger(mView, type);
+        }
     }
 
     boolean hasActiveDropTarget() {
@@ -222,8 +344,10 @@ final class ItemGestures implements Runnable {
         final int breadth = mVertical ? mRow.getWidth() : mRow.getHeight();
         final boolean complete = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
         cancel();
-        if (complete && eligible(from) && mListener.canSwipe(from, direction))
+        if (complete && eligible(from) && mListener.canSwipe(from, direction)) {
+            triggerHaptic(HapticDetentType.CONFIRM);
             mListener.onSwipe(from, direction);
+        }
     }
 
     private float crossDistance() {
@@ -265,9 +389,10 @@ final class ItemGestures implements Runnable {
     }
 
     void cancel() {
-        mView.removeCallbacks(this);
+        stopAutoScroll();
         if (mDropTarget != null) mView.invalidate();
         mDropTarget = null;
+        mDropPosition = LayoutManager.INVALID_POSITION;
         if (mState == State.DRAGGING || mOwnsTouch) {
             final ViewParent parent = mView.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
@@ -276,7 +401,7 @@ final class ItemGestures implements Runnable {
         mState = State.IDLE;
         mRow = null;
         mOwnsTouch = false;
-        mEdgeStep = 0;
+        mSwipeThresholdCrossed = false;
         mScrolled = 0;
     }
 

@@ -34,10 +34,10 @@ public class LayoutManagerBridge {
         final boolean requestLayout = mLayoutManager.setSelected(view);
         if (requestLayout) viewGroup.requestLayout();
 
-        if (!mLayoutManager.isSnapToPosition()) return 0;
+        if (!mLayoutManager.shouldSnapOnTap()) return 0;
 
         final int size = mLayoutManager.getSizeInsidePadding(viewGroup);
-        final int distance = mLayoutManager.getSnapToPixelDistanceForView(size, view);
+        final int distance = mLayoutManager.getTapSnapDistanceForView(size, view);
         return mLayoutManager.axisDelta(distance);
     }
 

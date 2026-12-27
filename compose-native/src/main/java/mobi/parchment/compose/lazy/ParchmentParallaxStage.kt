@@ -20,8 +20,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -128,6 +130,7 @@ public fun ParchmentParallaxStage(
 ) {
     require(foregroundSpacing >= 0.dp && backgroundSpacing >= 0.dp) { "Parallax spacing must be nonnegative." }
     val density = LocalDensity.current
+    val hingeBounds = LocalParchmentHingeBounds.current
     val stageParams =
         StageLayoutParams(
             fgEntries =
@@ -145,7 +148,7 @@ public fun ParchmentParallaxStage(
             fgGapPx = with(density) { foregroundSpacing.roundToPx() },
             bgGapPx = with(density) { backgroundSpacing.roundToPx() },
             options = options,
-            isInspection = LocalInspectionMode.current,
+            environment = StageEnvironment(LocalInspectionMode.current, hingeBounds),
         )
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
@@ -179,16 +182,21 @@ public fun ParchmentParallaxStage(
     }
 }
 
-private class StageLayoutParams(
+internal class StageEnvironment(
+    val isInspection: Boolean,
+    val hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None,
+)
+
+internal class StageLayoutParams(
     val fgEntries: List<ParallaxSceneEntry>,
     val bgEntries: List<ParallaxSceneEntry>,
     val fgGapPx: Int,
     val bgGapPx: Int,
     val options: ParallaxOptions,
-    val isInspection: Boolean,
+    val environment: StageEnvironment,
 )
 
-private class StageRenderers(
+internal class StageRenderers(
     val reducedMotion: Boolean,
     val backgroundContent: @Composable (Long) -> Unit,
     val foregroundContent: @Composable (Long) -> Unit,
@@ -253,12 +261,14 @@ internal class ParallaxSurfaceCache {
     }
 }
 
-private class TwoPlaneParallaxCache {
+internal class TwoPlaneParallaxCache {
     val foregroundCache = ParallaxStripCache()
     val surfaceCache = ParallaxSurfaceCache()
+    val tabletopBgEntriesCache = TabletopBgEntriesCache()
+    val paneClips = HashMap<StageSlotKey, ScenePaneClip>()
 }
 
-private class TwoPlaneStageHost(
+internal class TwoPlaneStageHost(
     val state: ParchmentState,
     val resolver: ParallaxStageResolver,
     val cache: TwoPlaneParallaxCache,
@@ -470,43 +480,50 @@ internal fun publishParallaxForegroundState(
     state.applyMeasureResult(info, firstFg?.index ?: 0, firstOffset, anchor)
 }
 
-private fun SubcomposeMeasureScope.measureParallaxStage(
+internal fun SubcomposeMeasureScope.measureParallaxStage(
     constraints: Constraints,
     params: StageLayoutParams,
     host: TwoPlaneStageHost,
     renderers: StageRenderers,
 ): MeasureResult {
-    val size = resolveStageSize(constraints, params.isInspection)
+    val size = resolveStageSize(constraints, params.environment.isInspection)
+    val tabletop = resolveTabletopStageSplit(params.environment.hingeBounds, size.height)
+    val bgHeight = tabletop?.upperPaneHeightPx ?: size.height
+    val fgHeight = tabletop?.lowerPaneHeightPx ?: size.height
+    val bgEntries =
+        tabletop?.let { host.cache.tabletopBgEntriesCache.resolve(params.bgEntries, bgHeight) } ?: params.bgEntries
     val previousFg = host.resolver.currentForegroundStrip
-    val fgStrip = host.cache.foregroundCache.resolve(size.height, params.fgGapPx, params.fgEntries)
-    val geometryChanged = fgStrip !== previousFg
+    val fgStrip = host.cache.foregroundCache.resolve(fgHeight, params.fgGapPx, params.fgEntries)
     val stageSurface =
         host.cache.surfaceCache.resolve(
             fgStrip = fgStrip,
-            bgConfig = ParallaxPlaneConfig(size.height, params.bgGapPx, params.bgEntries),
+            bgConfig = ParallaxPlaneConfig(bgHeight, params.bgGapPx, bgEntries),
             options = params.options,
         )
-    host.resolver.update(fgStrip, size.height)
+    host.resolver.update(fgStrip, fgHeight)
     host.state.scrollEngine.updateBounds(fgStrip.maximumScroll)
-    restoreParallaxScrollOffset(host.state, fgStrip, geometryChanged)
+    restoreParallaxScrollOffset(host.state, fgStrip, fgStrip !== previousFg)
     val offset = host.state.scrollEngine.offset
     val children = ArrayList<StagePlacedChild>()
     val bgPose = stageSurface.resolve(offset, renderers.reducedMotion)
     if (bgPose != null) {
-        val bgSpec = PlaneMeasureSpec(stageSurface.background, bgPose, size, decorative = true)
-        measurePlane(bgSpec, renderers.backgroundContent, children)
+        val bgSpec = PlaneMeasureSpec(stageSurface.background, bgPose, IntSize(size.width, bgHeight), decorative = true)
+        val bgWindow = tabletop?.upperWindow(host.cache.paneClips)
+        measurePlane(bgSpec, renderers.backgroundContent, children, paneWindow = bgWindow)
     }
+    val fgViewport = IntSize(size.width, fgHeight)
     val fgSpec =
         PlaneMeasureSpec(
-            strip = fgStrip,
-            pose = ParallaxPoseResult(0, -offset, 0.0, false),
-            viewport = size,
+            fgStrip,
+            ParallaxPoseResult(0, -offset, 0.0, false),
+            fgViewport,
             decorative = false,
             extraFocusIndex = host.resolver.pendingFocusSceneIndex,
         )
     val fgInfos = ArrayList<ParchmentItemInfo>()
-    measurePlane(fgSpec, renderers.foregroundContent, children, fgInfos)
-    publishParallaxForegroundState(host.state, fgStrip, fgInfos, offset, size)
+    val fgWindow = tabletop?.lowerWindow(size.height, host.cache.paneClips)
+    measurePlane(fgSpec, renderers.foregroundContent, children, fgInfos, paneWindow = fgWindow)
+    publishParallaxForegroundState(host.state, fgStrip, fgInfos, offset, fgViewport)
     return layout(size.width, size.height) {
         for (child in children) {
             if (child.subpixel == 0f) {
@@ -518,6 +535,12 @@ private fun SubcomposeMeasureScope.measureParallaxStage(
     }
 }
 
+internal class PlaneMeasureTarget(
+    val out: MutableList<StagePlacedChild>,
+    val outInfos: MutableList<ParchmentItemInfo>?,
+    val paneWindow: TabletopPaneWindow?,
+)
+
 internal class PlaneMeasureSpec(
     val strip: ParallaxPlaneStrip,
     val pose: ParallaxPoseResult,
@@ -525,7 +548,33 @@ internal class PlaneMeasureSpec(
     val decorative: Boolean,
     val layerId: Int = 0,
     val extraFocusIndex: Int = -1,
-)
+) {
+    fun SubcomposeMeasureScope.measureSceneAt(
+        index: Int,
+        origin: Long,
+        content: @Composable (Long) -> Unit,
+        target: PlaneMeasureTarget,
+    ) {
+        val yOffset = target.paneWindow?.yOffsetPx ?: 0
+        val placedY = (strip.starts[index] - origin).toInt() + yOffset
+        val extent = strip.entries[index].heightPx
+        val sceneId = strip.entries[index].id
+        val slot = StageSlotKey(decorative, sceneId, layerId)
+        val subpixel = pose.subpixel.toFloat()
+        val paneClip = target.paneWindow?.updateClip(slot, placedY, subpixel, extent)
+        val measurables = subcompose(slot) { StageSceneBox(decorative, sceneId, paneClip, content) }
+        if (measurables.isEmpty()) return
+        val childConstraints = Constraints.fixed(viewport.width, extent)
+        for (i in measurables.indices) {
+            val placeable = measurables[i].measure(childConstraints)
+            target.out.add(StagePlacedChild(placeable, placedY, subpixel))
+        }
+        val infos = target.outInfos
+        if (infos != null) {
+            infos.add(ParchmentItemInfo(index, sceneId, IntOffset(0, placedY), IntSize(viewport.width, extent)))
+        }
+    }
+}
 
 internal fun SubcomposeMeasureScope.resolveStageSize(
     constraints: Constraints,
@@ -576,6 +625,7 @@ internal fun SubcomposeMeasureScope.measurePlane(
     content: @Composable (Long) -> Unit,
     out: MutableList<StagePlacedChild>,
     outInfos: MutableList<ParchmentItemInfo>? = null,
+    paneWindow: TabletopPaneWindow? = null,
 ) {
     val strip = spec.strip
     if (strip.entries.isEmpty() || spec.viewport.width <= 0 || spec.viewport.height <= 0) return
@@ -586,36 +636,14 @@ internal fun SubcomposeMeasureScope.measurePlane(
         } else {
             findVisibleParallaxSceneRange(strip, origin, spec.pose.subpixel, spec.viewport.height)
         }
+    val visibleTarget = PlaneMeasureTarget(out, outInfos, paneWindow)
     for (index in range) {
-        val top = strip.starts[index] - origin
-        val extent = strip.entries[index].heightPx
-        val sceneId = strip.entries[index].id
-        val slot = StageSlotKey(spec.decorative, sceneId, spec.layerId)
-        val measurables = subcompose(slot) { StageSceneBox(spec.decorative, sceneId, content) }
-        if (measurables.isEmpty()) continue
-        val childConstraints = Constraints.fixed(spec.viewport.width, extent)
-        for (i in measurables.indices) {
-            val placeable = measurables[i].measure(childConstraints)
-            out.add(StagePlacedChild(placeable, top.toInt(), spec.pose.subpixel.toFloat()))
-        }
-        if (outInfos != null) {
-            outInfos.add(
-                ParchmentItemInfo(index, sceneId, IntOffset(0, top.toInt()), IntSize(spec.viewport.width, extent)),
-            )
-        }
+        with(spec) { measureSceneAt(index, origin, content, visibleTarget) }
     }
     val focusIndex = spec.extraFocusIndex
     if (!spec.decorative && focusIndex in strip.entries.indices && focusIndex !in range) {
-        val top = strip.starts[focusIndex] - origin
-        val extent = strip.entries[focusIndex].heightPx
-        val sceneId = strip.entries[focusIndex].id
-        val slot = StageSlotKey(decorative = false, sceneId = sceneId, layerId = spec.layerId)
-        val measurables = subcompose(slot) { StageSceneBox(decorative = false, sceneId = sceneId, content = content) }
-        val childConstraints = Constraints.fixed(spec.viewport.width, extent)
-        for (i in measurables.indices) {
-            val placeable = measurables[i].measure(childConstraints)
-            out.add(StagePlacedChild(placeable, top.toInt(), spec.pose.subpixel.toFloat()))
-        }
+        val focusTarget = PlaneMeasureTarget(out, outInfos = null, paneWindow)
+        with(spec) { measureSceneAt(focusIndex, origin, content, focusTarget) }
     }
 }
 
@@ -623,13 +651,24 @@ internal fun SubcomposeMeasureScope.measurePlane(
 private fun StageSceneBox(
     decorative: Boolean,
     sceneId: Long,
+    paneClip: ScenePaneClip?,
     content: @Composable (Long) -> Unit,
 ) {
-    val modifier =
+    val baseModifier =
         if (decorative) {
             Modifier.focusProperties { canFocus = false }.clearAndSetSemantics { hideFromAccessibility() }
         } else {
             Modifier
+        }
+    val modifier =
+        if (paneClip != null) {
+            baseModifier.drawWithContent {
+                clipRect(top = paneClip.topPx, bottom = paneClip.bottomPx) {
+                    this@drawWithContent.drawContent()
+                }
+            }
+        } else {
+            baseModifier
         }
     Box(modifier = modifier, propagateMinConstraints = true) { content(sceneId) }
 }

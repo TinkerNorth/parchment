@@ -6,6 +6,12 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.SemanticsModifierNode
 import androidx.compose.ui.node.invalidateSemantics
@@ -32,6 +38,8 @@ internal interface ParchmentSemantics {
     val orientation: Orientation
     val reverseLayout: Boolean
     val lineCount: Int
+    val itemCount: Int
+        get() = lineCount
     val breadthUnits: Int
     val viewportExtent: Int
     val scrollOffset: Long
@@ -132,6 +140,40 @@ internal suspend fun scrollSurfaceByOffset(
     return if (vertical) Offset(0f, consumedLogical) else Offset(consumedLogical, 0f)
 }
 
+internal fun handleParchmentNavigationKey(
+    surface: ParchmentSemantics,
+    key: Key,
+    type: KeyEventType,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+): Boolean {
+    if (type != KeyEventType.KeyDown) return false
+    return when (key) {
+        Key.PageDown -> scrollSurfaceByPage(surface, forward = true, layoutDirection = layoutDirection)
+        Key.PageUp -> scrollSurfaceByPage(surface, forward = false, layoutDirection = layoutDirection)
+        Key.MoveHome -> surface.itemCount > 0 && surface.scrollToIndex(0)
+        Key.MoveEnd -> surface.itemCount > 0 && surface.scrollToIndex(surface.itemCount - 1)
+        else -> false
+    }
+}
+
+private fun scrollSurfaceByPage(
+    surface: ParchmentSemantics,
+    forward: Boolean,
+    layoutDirection: LayoutDirection,
+): Boolean {
+    val pageExtent = surface.viewportExtent.toFloat()
+    val valid = surface.itemCount > 0 && pageExtent.isFinite() && pageExtent > 0f
+    if (!valid) return false
+    val effectiveReverse = isEffectiveReverseScrolling(surface.orientation, surface.reverseLayout, layoutDirection)
+    val raw = if (forward) pageExtent else -pageExtent
+    val signed = if (effectiveReverse) -raw else raw
+    val consumed = surface.scrollHostState.dispatchRawDelta(signed)
+    val scrollable =
+        surface.maxScrollOffset > 0L &&
+            (surface.scrollHostState.canScrollForward || surface.scrollHostState.canScrollBackward)
+    return consumed != 0f || scrollable
+}
+
 internal fun Modifier.parchmentSemantics(
     surface: ParchmentSemantics,
     layoutDirection: LayoutDirection? = null,
@@ -176,7 +218,21 @@ private class ParchmentSemanticsNode(
     var explicitLayoutDirection: LayoutDirection?,
     var explicitCircular: Boolean?,
 ) : Modifier.Node(),
-    SemanticsModifierNode {
+    SemanticsModifierNode,
+    KeyInputModifierNode {
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        val resolvedDirection =
+            explicitLayoutDirection ?: if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr
+        return handleParchmentNavigationKey(
+            surface = surface,
+            key = event.key,
+            type = event.type,
+            layoutDirection = resolvedDirection,
+        )
+    }
+
     override fun SemanticsPropertyReceiver.applySemantics() {
         val resolvedDirection = explicitLayoutDirection ?: requireLayoutDirection()
         isTraversalGroup = true

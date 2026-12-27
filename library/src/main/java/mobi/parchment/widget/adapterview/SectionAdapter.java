@@ -5,13 +5,17 @@ package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
 import android.database.DataSetObserver;
+import android.os.Bundle;
 import android.os.CancellationSignal;
 import android.util.SparseArray;
+import android.util.SparseBooleanArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
 import androidx.annotation.MainThread;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,8 +49,18 @@ public final class SectionAdapter extends IncrementalAdapter
         SHARED
     }
 
+    /** Determines how rows in a collapsed keyed section are exposed by the composite adapter. */
+    public enum CollapseMode {
+        /** Hides every row in the section while collapsed. */
+        HIDE_ALL,
+        /** Keeps the section's first row (local position {@code 0}) visible as a header row. */
+        KEEP_FIRST_ROW_HEADER
+    }
+
     /** Returned for an unkeyed child or an adapter outside this composite's immediate sections. */
     public static final int NO_SECTION_KEY = -1;
+
+    private static final String STATE_COLLAPSED_KEYS = "mobi.parchment.section.COLLAPSED_KEYS";
 
     private final boolean[] mUsedTypes;
     private final StableIdMode mStableIdMode;
@@ -127,6 +141,159 @@ public final class SectionAdapter extends IncrementalAdapter
     }
 
     /**
+     * Expands or collapses an installed keyed section and emits exact incremental range deltas.
+     *
+     * @param sectionKey persistent key of an installed section
+     * @param expanded {@code true} to expand the section, {@code false} to collapse it
+     * @throws IllegalArgumentException if {@code sectionKey} does not match an installed keyed
+     *     section
+     */
+    @MainThread
+    public void setSectionExpanded(final int sectionKey, final boolean expanded) {
+        final Section section = requireKeyedSection(sectionKey);
+        if (section.mExpanded == expanded) return;
+        final int offset = offsetOf(section);
+        final int previousVisible = section.liveVisibleCount();
+        section.mExpanded = expanded;
+        final int nextVisible = section.liveVisibleCount();
+        if (nextVisible > previousVisible && liveRowCountBefore(null) > Integer.MAX_VALUE) {
+            section.mExpanded = !expanded;
+            throw new IllegalStateException("Too many combined rows");
+        }
+        section.mPreviousCount = nextVisible;
+        invalidateIndex();
+        emitVisibilityDelta(offset, previousVisible, nextVisible);
+    }
+
+    /**
+     * Returns whether an installed keyed section is currently expanded. Sections default to
+     * expanded ({@code true}).
+     *
+     * @param sectionKey persistent key of an installed section
+     * @return {@code true} if expanded, {@code false} if collapsed
+     * @throws IllegalArgumentException if {@code sectionKey} does not match an installed keyed
+     *     section
+     */
+    public boolean isSectionExpanded(final int sectionKey) {
+        return requireKeyedSection(sectionKey).mExpanded;
+    }
+
+    /**
+     * Configures how an installed keyed section behaves while collapsed. Defaults to {@link
+     * CollapseMode#HIDE_ALL}. If the section is already collapsed and the visible row count
+     * changes, emits an exact range delta.
+     *
+     * @param sectionKey persistent key of an installed section
+     * @param mode non-null collapse visibility mode
+     * @throws IllegalArgumentException if {@code sectionKey} does not match an installed keyed
+     *     section
+     * @throws NullPointerException if {@code mode} is {@code null}
+     */
+    @MainThread
+    public void setSectionCollapseMode(final int sectionKey, @NonNull final CollapseMode mode) {
+        Objects.requireNonNull(mode, "mode");
+        final Section section = requireKeyedSection(sectionKey);
+        if (section.mCollapseMode == mode) return;
+        final CollapseMode previousMode = section.mCollapseMode;
+        final int offset = offsetOf(section);
+        final int previousVisible = section.liveVisibleCount();
+        section.mCollapseMode = mode;
+        final int nextVisible = section.liveVisibleCount();
+        if (nextVisible > previousVisible && liveRowCountBefore(null) > Integer.MAX_VALUE) {
+            section.mCollapseMode = previousMode;
+            throw new IllegalStateException("Too many combined rows");
+        }
+        section.mPreviousCount = nextVisible;
+        invalidateIndex();
+        emitVisibilityDelta(offset, previousVisible, nextVisible);
+    }
+
+    /**
+     * Returns the configured collapse mode for an installed keyed section.
+     *
+     * @param sectionKey persistent key of an installed section
+     * @return active {@link CollapseMode}
+     * @throws IllegalArgumentException if {@code sectionKey} does not match an installed keyed
+     *     section
+     */
+    @NonNull
+    public CollapseMode getSectionCollapseMode(final int sectionKey) {
+        return requireKeyedSection(sectionKey).mCollapseMode;
+    }
+
+    /**
+     * Saves the set of currently collapsed keyed sections into a {@link Bundle} for state
+     * restoration across configuration changes.
+     *
+     * @return newly created {@link Bundle} encoding collapsed section keys
+     */
+    @NonNull
+    public Bundle saveExpandedState() {
+        int collapsedCount = 0;
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            if (section.mKey != NO_SECTION_KEY && !section.mExpanded) {
+                collapsedCount++;
+            }
+        }
+        final int[] collapsedKeys = new int[collapsedCount];
+        int out = 0;
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            if (section.mKey != NO_SECTION_KEY && !section.mExpanded) {
+                collapsedKeys[out++] = section.mKey;
+            }
+        }
+        final Bundle state = new Bundle();
+        state.putIntArray(STATE_COLLAPSED_KEYS, collapsedKeys);
+        return state;
+    }
+
+    /**
+     * Restores expanded and collapsed states for matching installed keyed sections from a bundle
+     * previously returned by {@link #saveExpandedState()}.
+     *
+     * @param state saved state bundle, or {@code null} for a no-op
+     */
+    @MainThread
+    public void restoreExpandedState(@Nullable final Bundle state) {
+        if (state == null || !state.containsKey(STATE_COLLAPSED_KEYS)) return;
+        final int[] collapsedKeys = state.getIntArray(STATE_COLLAPSED_KEYS);
+        final SparseBooleanArray collapsed = new SparseBooleanArray();
+        if (collapsedKeys != null) {
+            for (int index = 0; index < collapsedKeys.length; index++) {
+                collapsed.put(collapsedKeys[index], true);
+            }
+        }
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            if (section.mKey == NO_SECTION_KEY) continue;
+            final boolean shouldBeExpanded = !collapsed.get(section.mKey, false);
+            if (section.mExpanded != shouldBeExpanded) {
+                setSectionExpanded(section.mKey, shouldBeExpanded);
+            }
+        }
+    }
+
+    private Section requireKeyedSection(final int sectionKey) {
+        final Section section = mKeyedSections.get(sectionKey);
+        if (section == null) {
+            throw new IllegalArgumentException("Section key is not installed: " + sectionKey);
+        }
+        return section;
+    }
+
+    private void emitVisibilityDelta(
+            final int offset, final int previousVisible, final int nextVisible) {
+        if (nextVisible == previousVisible) return;
+        if (nextVisible < previousVisible) {
+            notifyItemRangeRemoved(offset + nextVisible, previousVisible - nextVisible);
+        } else {
+            notifyItemRangeInserted(offset + previousVisible, nextVisible - previousVisible);
+        }
+    }
+
+    /**
      * Installs an unkeyed section in NONE or SHARED stable-ID mode.
      *
      * @param index insertion index among immediate sections
@@ -198,7 +365,7 @@ public final class SectionAdapter extends IncrementalAdapter
         final Section section = mSections.get(index);
         final long previousTotal = rowCountBefore(null);
         final long start = rowCountBefore(section);
-        final long count = rowCount(section.mAdapter);
+        final long count = section.liveVisibleRowCount();
         if (mObservers > 0) section.mAdapter.unregisterDataSetObserver(section);
         mSections.remove(index);
         if (section.mKey != NO_SECTION_KEY) {
@@ -279,7 +446,7 @@ public final class SectionAdapter extends IncrementalAdapter
         long start = 0;
         for (final Section section : mSections) {
             section.mStart = start;
-            section.mPreviousCount = section.mAdapter.getCount();
+            section.mPreviousCount = section.liveVisibleCount();
             start += section.mPreviousCount;
         }
         mIndexedCount = checkedOffset(start);
@@ -328,7 +495,7 @@ public final class SectionAdapter extends IncrementalAdapter
                 final SectionAdapter nested = (SectionAdapter) section.mAdapter;
                 nested.refreshObservedCounts();
             }
-            section.mPreviousCount = section.mAdapter.getCount();
+            section.mPreviousCount = section.liveVisibleCount();
         }
     }
 
@@ -357,7 +524,7 @@ public final class SectionAdapter extends IncrementalAdapter
         long offset = 0;
         for (final Section section : mSections) {
             if (section == target) break;
-            offset += rowCount(section.mAdapter);
+            offset += section.liveVisibleRowCount();
         }
         return offset;
     }
@@ -414,7 +581,7 @@ public final class SectionAdapter extends IncrementalAdapter
         long start = 0;
         for (int index = 0; index < mSections.size(); index++) {
             final Section section = mSections.get(index);
-            final int count = section.mAdapter.getCount();
+            final int count = section.liveVisibleCount();
             if (!topology.mCurrent) return null;
             final long end = start + count;
             if (position < end) {
@@ -446,7 +613,7 @@ public final class SectionAdapter extends IncrementalAdapter
         int common = 0;
         for (int index = 0; index < mSections.size(); index++) {
             final Section section = mSections.get(index);
-            final int count = section.mAdapter.getCount();
+            final int count = section.liveVisibleCount();
             if (!topology.mCurrent) return 0;
             if (count == 0) continue;
             final int extent = section.fixedExtent(viewport, vertical);
@@ -475,7 +642,7 @@ public final class SectionAdapter extends IncrementalAdapter
         long total = 0;
         for (int index = 0; remaining > 0 && index < mSections.size(); index++) {
             final Section section = mSections.get(index);
-            final int count = section.mAdapter.getCount();
+            final int count = section.liveVisibleCount();
             if (!topology.isCurrent()) return -1;
             final int included = Math.min(count, remaining);
             if (included == 0) continue;
@@ -787,9 +954,13 @@ public final class SectionAdapter extends IncrementalAdapter
     }
 
     private int positionInSection(final Section section, final long childId) {
+        final int visibleCount = section.liveVisibleCount();
+        if (visibleCount <= 0) return LayoutManager.INVALID_POSITION;
         final Adapter adapter = section.mAdapter;
-        final int local = AdapterViewManager.findStableId(adapter, childId, adapter.getCount());
-        if (local == LayoutManager.INVALID_POSITION) return local;
+        final int local = AdapterViewManager.findStableId(adapter, childId, visibleCount);
+        if (local == LayoutManager.INVALID_POSITION || local >= visibleCount) {
+            return LayoutManager.INVALID_POSITION;
+        }
         return checkedOffset(rowCountBefore(section) + local);
     }
 
@@ -810,8 +981,14 @@ public final class SectionAdapter extends IncrementalAdapter
     public boolean areAllItemsEnabled() {
         for (final Section section : mSections) {
             final Adapter adapter = section.mAdapter;
-            if (adapter instanceof ListAdapter && !((ListAdapter) adapter).areAllItemsEnabled())
-                return false;
+            if (!(adapter instanceof ListAdapter)) continue;
+            final ListAdapter listAdapter = (ListAdapter) adapter;
+            if (section.mExpanded) {
+                if (!listAdapter.areAllItemsEnabled()) return false;
+            } else {
+                final int visible = section.liveVisibleCount();
+                if (visible > 0 && !listAdapter.isEnabled(0)) return false;
+            }
         }
         return true;
     }
@@ -906,6 +1083,8 @@ public final class SectionAdapter extends IncrementalAdapter
         private final Adapter mAdapter;
         private final Type[] mTypes;
         private final int mKey;
+        private boolean mExpanded = true;
+        private CollapseMode mCollapseMode = CollapseMode.HIDE_ALL;
         private int mPreviousCount;
         private long mStart;
         private int mExtentCount;
@@ -921,6 +1100,24 @@ public final class SectionAdapter extends IncrementalAdapter
             mAdapter = adapter;
             mTypes = types;
             mKey = key;
+        }
+
+        private int visibleCountFor(final int rawCount) {
+            if (mExpanded || rawCount <= 0) return rawCount;
+            return mCollapseMode == CollapseMode.KEEP_FIRST_ROW_HEADER ? 1 : 0;
+        }
+
+        private long visibleCountFor(final long rawCount) {
+            if (mExpanded || rawCount <= 0L) return rawCount;
+            return mCollapseMode == CollapseMode.KEEP_FIRST_ROW_HEADER ? 1L : 0L;
+        }
+
+        private int liveVisibleCount() {
+            return visibleCountFor(mAdapter.getCount());
+        }
+
+        private long liveVisibleRowCount() {
+            return visibleCountFor(rowCount(mAdapter));
         }
 
         private Type typeAt(final int local) {
@@ -944,7 +1141,7 @@ public final class SectionAdapter extends IncrementalAdapter
 
         private boolean refreshExtentGeneration(
                 final ViewGroup viewport, final boolean vertical, final Topology topology) {
-            final int count = mAdapter.getCount();
+            final int count = liveVisibleCount();
             if (!topology.isCurrent()) return false;
             final long generation;
             if (mAdapter instanceof ItemExtentProvider) {
@@ -992,12 +1189,12 @@ public final class SectionAdapter extends IncrementalAdapter
         }
 
         private long observedCount() {
-            if (mAdapter instanceof SectionAdapter) return rowCount(mAdapter);
+            if (mAdapter instanceof SectionAdapter) return visibleCountFor(rowCount(mAdapter));
             return mPreviousCount;
         }
 
         private void reconcileCount() {
-            final int current = mAdapter.getCount();
+            final int current = liveVisibleCount();
             if (current == mPreviousCount) return;
             mPreviousCount = current;
             mParent.invalidateIndex();
@@ -1010,7 +1207,14 @@ public final class SectionAdapter extends IncrementalAdapter
 
         @Override
         public void onChanged() {
+            final int previous = mPreviousCount;
             reconcileCount();
+            if (!mExpanded && previous == 0 && mPreviousCount == 0) {
+                if (mParent.mNeedsFullRefresh && mParent.consumePendingRefresh()) {
+                    mParent.notifyDataSetChanged();
+                }
+                return;
+            }
             mParent.consumePendingRefresh();
             mParent.notifyDataSetChanged();
         }
@@ -1029,8 +1233,66 @@ public final class SectionAdapter extends IncrementalAdapter
                 mParent.notifyDataSetChanged();
                 return;
             }
+            if (!mExpanded) {
+                final int next = mPreviousCount;
+                if (mCollapseMode == CollapseMode.HIDE_ALL || (previous == 0 && next == 0)) {
+                    return;
+                }
+                final int offset = mParent.offsetOf(this);
+                if (previous == 0 && next == 1) {
+                    mParent.notifyItemRangeInserted(offset, 1);
+                    return;
+                }
+                if (previous == 1 && next == 0) {
+                    mParent.notifyItemRangeRemoved(offset, 1);
+                    return;
+                }
+                if (!update.changesStructure()) {
+                    if (update.changedStart() == 0 && update.changedEnd() > 0) {
+                        mParent.notifyItemRangeChanged(offset, 1, update.payloadAt(0));
+                    }
+                    return;
+                }
+                if (update.mapPosition(0) != 0) {
+                    mParent.dispatchUpdate(new HeaderReplacedUpdate(offset));
+                }
+                return;
+            }
             final int offset = mParent.offsetOf(this);
             mParent.dispatchUpdate(new SectionUpdate(offset, previous, mPreviousCount, update));
+        }
+    }
+
+    private static final class HeaderReplacedUpdate implements AdapterUpdate {
+        private final int mOffset;
+
+        private HeaderReplacedUpdate(final int offset) {
+            mOffset = offset;
+        }
+
+        @Override
+        public boolean changesStructure() {
+            return true;
+        }
+
+        @Override
+        public int mapPosition(final int previous) {
+            return previous == mOffset ? LayoutManager.INVALID_POSITION : previous;
+        }
+
+        @Override
+        public int changedStart() {
+            return mOffset;
+        }
+
+        @Override
+        public int changedEnd() {
+            return mOffset + 1;
+        }
+
+        @Override
+        public Object payloadAt(final int position) {
+            return UNCHANGED;
         }
     }
 

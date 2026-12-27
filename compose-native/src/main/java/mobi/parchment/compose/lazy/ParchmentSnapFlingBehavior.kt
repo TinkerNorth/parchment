@@ -5,19 +5,37 @@ package mobi.parchment.compose.lazy
 
 import android.view.ViewConfiguration
 import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.PointerInputModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.node.requireDensity
+import androidx.compose.ui.node.requireLayoutDirection
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
 import mobi.parchment.widget.adapterview.SnapAlignment
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlin.math.hypot
 
 private const val HASH_MULTIPLIER = 31
 
@@ -263,7 +281,13 @@ public class ParchmentSnapFlingBehavior internal constructor(
         }
         val latestInfo = state.layoutInfo
         if (latestInfo !== initialInfo && latestInfo.visibleItemsInfo.isNotEmpty()) {
-            val options = SnapDeltaOptions(config.layoutDirection, launch.isCircular)
+            val options =
+                SnapDeltaOptions(
+                    layoutDirection = config.layoutDirection,
+                    isCircular = launch.isCircular,
+                    targetResolver = state.targetResolver,
+                    currentScrollOffset = state.scrollOffsetPixels,
+                )
             val snapDelta = computeSnapDelta(latestInfo, config.alignment, 0.0, 0, options)
             if (abs(snapDelta) >= SNAP_SETTLE_EPSILON_PX) {
                 val snapConsumed = scrollBy(snapDelta.toFloat())
@@ -278,7 +302,13 @@ public class ParchmentSnapFlingBehavior internal constructor(
         info: ParchmentLayoutInfo,
         launch: SnapDirectLaunch,
     ): Float {
-        val options = SnapDeltaOptions(config.layoutDirection, launch.isCircular)
+        val options =
+            SnapDeltaOptions(
+                layoutDirection = config.layoutDirection,
+                isCircular = launch.isCircular,
+                targetResolver = state.targetResolver,
+                currentScrollOffset = state.scrollOffsetPixels,
+            )
         val snapDelta =
             computeSnapDelta(info, config.alignment, launch.projectedDelta, config.maxCellsPerFling, options)
         val policy = config.magneticPolicy
@@ -329,5 +359,229 @@ public fun rememberParchmentSnapFlingBehavior(
                 explicitCircular = null,
             )
         ParchmentSnapFlingBehavior(state, config)
+    }
+}
+
+/**
+ * Smoothly animates [state] to align [itemIndex] with [alignment] when the user taps this item
+ * within touch slop without stealing drag or scroll gestures from parent or child handlers.
+ *
+ * @param state Hoisted [ParchmentState] driving the enclosing native Parchment lazy layout.
+ * @param itemIndex Zero-based index of the item to bring into [alignment] on tap.
+ * @param alignment Target [SnapAlignment] reading line (defaults to [SnapAlignment.CENTER]).
+ * @param enabled Whether tap-to-focus gesture detection is active.
+ * @return A [Modifier] attaching the tap-to-focus pointer observer node.
+ */
+public fun Modifier.parchmentTapToFocus(
+    state: ParchmentState,
+    itemIndex: Int,
+    alignment: SnapAlignment = SnapAlignment.CENTER,
+    enabled: Boolean = true,
+): Modifier {
+    require(itemIndex >= 0) { "itemIndex must be nonnegative." }
+    return this.then(ParchmentTapToFocusElement(state, itemIndex, alignment, enabled))
+}
+
+internal fun computeTapToFocusDelta(
+    state: ParchmentState,
+    itemIndex: Int,
+    alignment: SnapAlignment,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+): Double? {
+    val info = state.layoutInfo
+    val viewportMain = viewportMainExtent(info)
+    val rawDelta =
+        if (viewportMain <= 0) {
+            null
+        } else {
+            val paddedExtent = (viewportMain - info.beforeContentPadding - info.afterContentPadding).coerceAtLeast(1)
+            val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+            val metrics = SnapAxisMetrics(info, alignment, viewportMain, paddedExtent, mirrored)
+            val visibleItem = info.findVisibleItem(itemIndex)
+            if (visibleItem != null) {
+                metrics.deltaToAlign(visibleItem)
+            } else {
+                resolveOffscreenFocusDelta(state, info, itemIndex, alignment, paddedExtent)
+            }
+        }
+    return rawDelta?.let { clampFocusDeltaToScrollBounds(state, it) }
+}
+
+private fun resolveOffscreenFocusDelta(
+    state: ParchmentState,
+    info: ParchmentLayoutInfo,
+    itemIndex: Int,
+    alignment: SnapAlignment,
+    paddedExtent: Int,
+): Double? {
+    val resolver = state.targetResolver ?: return null
+    val refExtent =
+        info.visibleItemsInfo.firstOrNull()?.let { item ->
+            if (info.orientation == Orientation.Vertical) item.size.height else item.size.width
+        } ?: paddedExtent
+    val alignedEdge = ScrollPhysicsSurface.alignedStart(alignment, paddedExtent, refExtent.toLong())
+    val edgeFromPadding = (-alignedEdge).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    val targetOffset = resolver.scrollOffsetForItem(itemIndex, edgeFromPadding)
+    return targetOffset?.let { (it - state.scrollOffsetPixels).toDouble() }
+}
+
+private fun clampFocusDeltaToScrollBounds(
+    state: ParchmentState,
+    rawDelta: Double,
+): Double {
+    if (!rawDelta.isFinite() || state.scrollEngine.host == null) return rawDelta
+    val minDelta = (-state.scrollOffsetPixels).toDouble()
+    val maxDelta = (state.scrollEngine.maximum - state.scrollOffsetPixels).toDouble()
+    return rawDelta.coerceIn(minDelta, maxDelta)
+}
+
+internal suspend fun animateTapToFocus(
+    state: ParchmentState,
+    itemIndex: Int,
+    alignment: SnapAlignment,
+    densityDpi: Float,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+) {
+    val delta = computeTapToFocusDelta(state, itemIndex, alignment, layoutDirection)
+    if (delta != null && abs(delta) >= SNAP_SETTLE_EPSILON_PX) {
+        val physics = ScrollPhysicsSurface()
+        state.scroll {
+            val residual = settleToTarget(physics, delta, 0f, densityDpi)
+            check(residual.isFinite())
+        }
+    } else if (delta == null && state.targetResolver != null) {
+        state.animateScrollToItem(itemIndex)
+    }
+}
+
+private data class ParchmentTapToFocusElement(
+    val state: ParchmentState,
+    val itemIndex: Int,
+    val alignment: SnapAlignment,
+    val enabled: Boolean,
+) : ModifierNodeElement<ParchmentTapToFocusNode>() {
+    override fun create(): ParchmentTapToFocusNode = ParchmentTapToFocusNode(state, itemIndex, alignment, enabled)
+
+    override fun update(node: ParchmentTapToFocusNode) {
+        node.updateTarget(state, itemIndex, alignment, enabled)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "parchmentTapToFocus"
+        properties["itemIndex"] = itemIndex
+        properties["alignment"] = alignment
+        properties["enabled"] = enabled
+    }
+}
+
+private class ParchmentTapToFocusNode(
+    private var state: ParchmentState,
+    private var itemIndex: Int,
+    private var alignment: SnapAlignment,
+    private var enabled: Boolean,
+) : Modifier.Node(),
+    PointerInputModifierNode,
+    CompositionLocalConsumerModifierNode {
+    private var trackedPointerId: PointerId? = null
+    private var downPosition: Offset = Offset.Zero
+    private var slopExceeded: Boolean = false
+    private var focusJob: Job? = null
+
+    fun updateTarget(
+        nextState: ParchmentState,
+        nextItemIndex: Int,
+        nextAlignment: SnapAlignment,
+        nextEnabled: Boolean,
+    ) {
+        state = nextState
+        itemIndex = nextItemIndex
+        alignment = nextAlignment
+        enabled = nextEnabled
+        if (!nextEnabled) {
+            trackedPointerId = null
+            slopExceeded = false
+            focusJob?.cancel()
+            focusJob = null
+        }
+    }
+
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
+        if (pass != PointerEventPass.Main || !enabled) return
+        val activeId = trackedPointerId
+        if (activeId == null) {
+            beginTrackingDown(pointerEvent)
+        } else {
+            updateTrackedPointer(pointerEvent, activeId, bounds)
+        }
+    }
+
+    private fun beginTrackingDown(pointerEvent: PointerEvent) {
+        val down = pointerEvent.changes.singleOrNull()
+        val freshDown = down != null && down.pressed && !down.previousPressed
+        if (freshDown && !down.isConsumed) {
+            trackedPointerId = down.id
+            downPosition = down.position
+            slopExceeded = false
+        }
+    }
+
+    private fun updateTrackedPointer(
+        pointerEvent: PointerEvent,
+        activeId: PointerId,
+        bounds: IntSize,
+    ) {
+        val changes = pointerEvent.changes
+        val tracked = changes.firstOrNull { it.id == activeId }
+        val touchSlop = currentValueOf(LocalViewConfiguration).touchSlop
+        val invalidated = tracked == null || tracked.isConsumed || changes.size > 1
+        if (invalidated) {
+            trackedPointerId = null
+            slopExceeded = true
+            return
+        }
+        val dist = hypot(tracked.position.x - downPosition.x, tracked.position.y - downPosition.y)
+        if (tracked.pressed) {
+            if (dist > touchSlop) {
+                trackedPointerId = null
+                slopExceeded = true
+            }
+        } else {
+            val inside =
+                tracked.position.x in 0f..bounds.width.toFloat() &&
+                    tracked.position.y in 0f..bounds.height.toFloat()
+            trackedPointerId = null
+            if (!slopExceeded && dist <= touchSlop && inside) {
+                launchTapToFocus()
+            }
+        }
+    }
+
+    override fun onCancelPointerInput() {
+        trackedPointerId = null
+        slopExceeded = false
+    }
+
+    override fun onDetach() {
+        trackedPointerId = null
+        slopExceeded = false
+        focusJob?.cancel()
+        focusJob = null
+    }
+
+    private fun launchTapToFocus() {
+        val densityDpi = requireDensity().density * DEFAULT_SNAP_DENSITY_DPI
+        val layoutDirection = requireLayoutDirection()
+        val targetState = state
+        val targetIndex = itemIndex
+        val targetAlignment = alignment
+        focusJob?.cancel()
+        focusJob =
+            coroutineScope.launch {
+                animateTapToFocus(targetState, targetIndex, targetAlignment, densityDpi, layoutDirection)
+            }
     }
 }

@@ -13,6 +13,7 @@ import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.SeekBar;
+import androidx.annotation.Nullable;
 import java.util.Collections;
 import java.util.List;
 
@@ -86,6 +87,13 @@ public final class SectionScrubber extends SeekBar {
     private int mVisiblePosition;
     private OnSectionScrubListener mListener;
     private OnSeekBarChangeListener mSeekListener;
+    @Nullable private HapticDetentConfig mHapticDetentConfig;
+    @Nullable private HapticDetentController mHapticDetentController;
+    @Nullable private AbstractAdapterView<?, ?> mHapticHost;
+    private float mLastTouchX;
+    private long mLastTouchTimeMs;
+    private boolean mHasLastTouch;
+    private float mScrubVelocityPxPerSec;
 
     /**
      * Creates a section scrubber view.
@@ -169,6 +177,37 @@ public final class SectionScrubber extends SeekBar {
     }
 
     /**
+     * Configures velocity-aware haptic detents emitted when scrubbing crosses chapter boundaries.
+     *
+     * @param config haptic detent configuration, or {@code null} to disable scrubber-local haptics
+     */
+    public void setHapticDetentConfig(@Nullable final HapticDetentConfig config) {
+        mHapticDetentConfig = config;
+        mHapticDetentController =
+                config != null && config.isEnabled() ? new HapticDetentController(config) : null;
+    }
+
+    /**
+     * Returns the haptic detent configuration installed directly on this scrubber, or {@code null}.
+     *
+     * @return scrubber haptic configuration, or {@code null}
+     */
+    @Nullable
+    public HapticDetentConfig getHapticDetentConfig() {
+        return mHapticDetentConfig;
+    }
+
+    /**
+     * Pairs this scrubber with a collection host so chapter boundary crossings reuse the host's
+     * configured {@link HapticDetentConfig} when no scrubber-local config is set.
+     *
+     * @param host collection host view, or {@code null} to unpair
+     */
+    public void setHapticHost(@Nullable final AbstractAdapterView<?, ?> host) {
+        mHapticHost = host;
+    }
+
+    /**
      * Follows manual scrolling without dispatching a jump; touch tracking owns the thumb.
      *
      * @param firstVisiblePosition first visible adapter position in the paired collection
@@ -192,13 +231,27 @@ public final class SectionScrubber extends SeekBar {
     public boolean scrubToKey(final long key) {
         final Section target = mSections.forKey(key);
         if (target == null || !isEnabled() || mListener == null) return false;
+        final Section previous = mCurrent;
         mRestoreKey = null;
         mCurrent = target;
         if (mDrag != null) mDrag.mRequested = true;
         showCurrent();
         if (target != mCurrent) return false;
+        if (previous == null || previous.getKey() != target.getKey()) {
+            triggerScrubDetent();
+        }
         dispatch(target);
         return true;
+    }
+
+    private void triggerScrubDetent() {
+        final HapticDetentController controller =
+                mHapticDetentController != null
+                        ? mHapticDetentController
+                        : (mHapticHost != null ? mHapticHost.getHapticDetentController() : null);
+        if (controller != null) {
+            controller.trigger(this, HapticDetentType.SCRUB_TICK, mScrubVelocityPxPerSec);
+        }
     }
 
     private void dispatch(final Section target) {
@@ -276,14 +329,31 @@ public final class SectionScrubber extends SeekBar {
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
         final int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN && isEnabled()) mDrag = new Drag(mSections);
+        if (action == MotionEvent.ACTION_DOWN && isEnabled()) {
+            mDrag = new Drag(mSections);
+            mLastTouchX = event.getX();
+            mLastTouchTimeMs = event.getEventTime();
+            mHasLastTouch = true;
+            mScrubVelocityPxPerSec = 0f;
+        } else if (action == MotionEvent.ACTION_MOVE && mHasLastTouch) {
+            final long nowMs = event.getEventTime();
+            final long dtMs = nowMs - mLastTouchTimeMs;
+            if (dtMs > 0L) {
+                mScrubVelocityPxPerSec = (event.getX() - mLastTouchX) * 1000f / dtMs;
+                mLastTouchX = event.getX();
+                mLastTouchTimeMs = nowMs;
+            }
+        }
         final Drag drag = mDrag;
         if (drag == null) return false;
         final boolean handled = super.onTouchEvent(event);
         if (action == MotionEvent.ACTION_UP && handled && mDrag == drag && !drag.mRequested)
             performClick();
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mHasLastTouch = false;
+            mScrubVelocityPxPerSec = 0f;
             finishDrag(drag);
+        }
         return handled;
     }
 
