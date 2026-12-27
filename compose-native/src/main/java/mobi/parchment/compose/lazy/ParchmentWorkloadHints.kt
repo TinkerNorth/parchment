@@ -3,18 +3,15 @@
 
 package mobi.parchment.compose.lazy
 
-import android.os.SystemClock
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mobi.parchment.widget.adapterview.WorkloadHintSink
-import kotlin.math.abs
-
-private const val MILLIS_PER_SECOND = 1_000f
 
 /**
  * Bridges [ParchmentState] scroll bursts (post-idle touch down, fast scroll/fling, programmatic
@@ -56,10 +53,12 @@ private class WorkloadHintsNode(
     private var state: ParchmentState,
     private var sink: WorkloadHintSink,
     private var flingVelocityThresholdPxPerSec: Float,
-) : Modifier.Node() {
+) : Modifier.Node(),
+    ObserverModifierNode {
     private var dragJob: Job? = null
-    private var scrollJob: Job? = null
-    private var dispatchedCount: Int = 0
+    private var tracker: WorkloadHintTracker? = null
+    private var lastOffset: Long = 0L
+    private var lastCommandGeneration: Int = 0
 
     override fun onAttach() {
         restartObservers()
@@ -67,9 +66,13 @@ private class WorkloadHintsNode(
 
     override fun onDetach() {
         dragJob?.cancel()
-        scrollJob?.cancel()
         dragJob = null
-        scrollJob = null
+        tracker = null
+    }
+
+    override fun onObservedReadsChanged() {
+        if (!isAttached) return
+        observeScrollState(dispatch = true)
     }
 
     fun updateTarget(
@@ -91,39 +94,60 @@ private class WorkloadHintsNode(
 
     private fun restartObservers() {
         dragJob?.cancel()
-        scrollJob?.cancel()
-        val tracker = WorkloadHintTracker(sink, flingVelocityThresholdPxPerSec)
+        val activeTracker = WorkloadHintTracker(sink, flingVelocityThresholdPxPerSec)
+        tracker = activeTracker
         val observedState = state
         dragJob =
             coroutineScope.launch {
                 observedState.interactionSource.interactions.collect { interaction ->
                     if (interaction is DragInteraction.Start) {
-                        if (tracker.onTouchDown()) dispatchedCount++
+                        activeTracker.recordTouchDown()
                     } else if (interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) {
-                        if (!observedState.isScrollInProgress) tracker.onIdle()
+                        if (!observedState.isScrollInProgress) {
+                            activeTracker.onIdle()
+                        }
                     }
                 }
             }
-        scrollJob =
-            coroutineScope.launch {
-                var lastOffset = observedState.scrollOffsetPixels
-                var lastTimeMs = SystemClock.uptimeMillis()
-                snapshotFlow { observedState.isScrollInProgress to observedState.scrollOffsetPixels }
-                    .collect { (scrolling, offset) ->
-                        val nowMs = SystemClock.uptimeMillis()
-                        val delta = offset - lastOffset
-                        val elapsedMs = (nowMs - lastTimeMs).coerceAtLeast(1L)
-                        lastOffset = offset
-                        lastTimeMs = nowMs
-                        if (!scrolling && delta != 0L) {
-                            if (tracker.onProgrammaticJump(delta)) dispatchedCount++
-                        } else if (scrolling && delta != 0L) {
-                            val velocity = abs(delta.toFloat()) * MILLIS_PER_SECOND / elapsedMs.toFloat()
-                            if (tracker.onScrollVelocity(velocity)) dispatchedCount++
-                        } else if (!scrolling) {
-                            tracker.onIdle()
-                        }
-                    }
+        observeScrollState(dispatch = false)
+    }
+
+    private fun observeScrollState(dispatch: Boolean) {
+        var scrolling = false
+        var offset = 0L
+        var commandGeneration = 0
+        observeReads {
+            scrolling = state.isScrollInProgress
+            offset = state.scrollOffsetPixels
+            commandGeneration = state.scrollCommandGeneration
+        }
+        if (!dispatch) {
+            lastOffset = offset
+            lastCommandGeneration = commandGeneration
+            return
+        }
+        val activeTracker = tracker ?: return
+        val delta = offset - lastOffset
+        val commandChanged = commandGeneration != lastCommandGeneration
+        lastOffset = offset
+        lastCommandGeneration = commandGeneration
+        val nowNanos = System.nanoTime()
+        when {
+            commandChanged -> {
+                activeTracker.recordProgrammaticJump(if (delta != 0L) delta else 1L)
+                if (!scrolling) {
+                    activeTracker.onIdle()
+                }
             }
+            !scrolling && delta != 0L -> {
+                activeTracker.recordProgrammaticJump(delta)
+            }
+            scrolling -> {
+                activeTracker.recordScrollSample(offset, nowNanos)
+            }
+            else -> {
+                activeTracker.onIdle()
+            }
+        }
     }
 }

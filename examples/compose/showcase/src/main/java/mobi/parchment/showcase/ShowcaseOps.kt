@@ -4,6 +4,7 @@
 package mobi.parchment.showcase
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.ParchmentParallaxLayer
 import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
@@ -11,6 +12,7 @@ import mobi.parchment.compose.lazy.ParchmentPattern
 import mobi.parchment.compose.lazy.ParchmentSceneList
 import mobi.parchment.compose.lazy.ParchmentSceneSpec
 import mobi.parchment.compose.lazy.ParchmentSectionList
+import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.parchmentPattern
 import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
@@ -74,12 +76,40 @@ internal fun buildPhotoViewLayout(): SectionLayout {
     return SectionLayout.mosaic(GridPatternGroupDefinition(true, tiles))
 }
 
+@Immutable
+internal class MillionArchiveSnapshot(
+    override val itemCount: Int = SHOWCASE_MILLION_ROWS,
+    private val keyBase: Long,
+) : ParchmentSnapshot {
+    override fun idAt(position: Int): Long {
+        require(position in 0 until itemCount) { "Position $position out of bounds for $itemCount." }
+        return keyBase + position.toLong()
+    }
+
+    override fun positionForStableId(stableId: Long): Int {
+        val delta = stableId - keyBase
+        return if (delta in 0L until itemCount.toLong()) delta.toInt() else -1
+    }
+}
+
 internal fun buildPublicationSections(articles: List<PublicationArticle>): ParchmentSectionList {
     val seen = LinkedHashMap<String, Int>()
-    articles.forEachIndexed { index, article ->
-        if (!seen.containsKey(article.chapter)) {
-            seen[article.chapter] = index
+    var listPosition = 0
+    var lastChapter = ""
+    var lastSub = ""
+    for (article in articles) {
+        if (article.chapter != lastChapter) {
+            lastChapter = article.chapter
+            if (!seen.containsKey(article.chapter)) {
+                seen[article.chapter] = listPosition
+            }
+            listPosition++
         }
+        if (article.subChapter != lastSub) {
+            lastSub = article.subChapter
+            listPosition++
+        }
+        listPosition++
     }
     val sections =
         seen.entries.mapIndexed { idx, entry ->
@@ -88,12 +118,42 @@ internal fun buildPublicationSections(articles: List<PublicationArticle>): Parch
     return ParchmentSectionList(sections)
 }
 
+internal fun publicationListIndexForArticle(
+    engine: ShowcaseEngine,
+    articles: List<PublicationArticle>,
+    articleId: Long,
+): Int {
+    if (engine == ShowcaseEngine.FOUNDATION) {
+        return articles.indexOfFirst { it.id == articleId }
+    }
+    var listPosition = 0
+    var lastChapter = ""
+    var lastSub = ""
+    var matched = -1
+    for (article in articles) {
+        if (article.chapter != lastChapter) {
+            lastChapter = article.chapter
+            listPosition++
+        }
+        if (article.subChapter != lastSub) {
+            lastSub = article.subChapter
+            listPosition++
+        }
+        if (matched < 0 && article.id == articleId) {
+            matched = listPosition
+        }
+        listPosition++
+    }
+    return matched
+}
+
 internal fun buildTravelForegroundScenes(notes: List<TravelNote>): ParchmentSceneList =
     ParchmentSceneList(notes.map { ParchmentSceneSpec(it.id, TRAVEL_FG_HEIGHT_DP.dp) })
 
 internal fun buildTravelBackdropLayers(
     farContent: @Composable (Long) -> Unit,
     midContent: @Composable (Long) -> Unit,
+    motionEnabled: Boolean = true,
 ): ParchmentParallaxLayerList {
     val farScenes =
         ParchmentSceneList(
@@ -107,16 +167,18 @@ internal fun buildTravelBackdropLayers(
                 ParchmentSceneSpec(TRAVEL_BG_MID_ID_BASE + idx, TRAVEL_BG_MID_HEIGHT_DP.dp)
             },
         )
+    val farDepth = if (motionEnabled) TRAVEL_BG_FAR_DEPTH else 0f
+    val midDepth = if (motionEnabled) TRAVEL_BG_MID_DEPTH else 0f
     return ParchmentParallaxLayerList.of(
         ParchmentParallaxLayer(
             layerId = 1,
-            depthFactor = TRAVEL_BG_FAR_DEPTH,
+            depthFactor = farDepth,
             scenes = farScenes,
             content = farContent,
         ),
         ParchmentParallaxLayer(
             layerId = 2,
-            depthFactor = TRAVEL_BG_MID_DEPTH,
+            depthFactor = midDepth,
             scenes = midScenes,
             content = midContent,
         ),

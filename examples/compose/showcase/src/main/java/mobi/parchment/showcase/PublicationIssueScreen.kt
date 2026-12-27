@@ -70,20 +70,16 @@ internal fun PublicationIssueScreen(
     val scope = rememberCoroutineScope()
 
     val activeState = if (millionMode) millionState else nativeState
-    val modeLabel = if (millionMode) "1M" else "issue"
     val rowTotal = if (millionMode) SHOWCASE_MILLION_ROWS else articles.size
-    val status =
-        "g3:${engine.code} mode=$modeLabel rows=$rowTotal " +
-            "first=${activeState.firstVisibleItemIndex} vis=${activeState.layoutInfo.visibleItemsInfo.size} " +
-            "jump=$lastJump"
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp)) {
-        ShowcaseStatusBar(status = status, tag = "g3:status")
+        PublicationStatusBar(engine, millionMode, rowTotal, activeState, lastJump)
         PublicationToolbar(
             millionMode = millionMode,
             onAddPreface = {
                 if (articles.none { it.id == PREFACE_ID }) {
-                    articles = listOf(PublicationArticle(PREFACE_ID, "Ch0 Intro", "0.1 Note", "Preface")) + articles
+                    val preface = PublicationArticle(PREFACE_ID, "Ch0 Intro", "0.1 Note", "Preface")
+                    articles = listOf(preface) + articles
                     lastJump = "preface"
                 }
             },
@@ -92,15 +88,13 @@ internal fun PublicationIssueScreen(
                 lastJump = "drop_ch2"
             },
             onJumpFeature = {
-                val targetIndex = articles.indexOfFirst { it.id == FEATURE_ARTICLE_ID }
-                lastJump = if (targetIndex >= 0) "hit:$FEATURE_ARTICLE_ID" else "fallback:$FEATURE_ARTICLE_ID"
-                if (targetIndex >= 0) {
-                    scope.launch { jumpList(engine, targetIndex, nativeState, foundationState) }
-                }
+                val target = publicationListIndexForArticle(engine, articles, FEATURE_ARTICLE_ID)
+                lastJump = if (target >= 0) "hit:$FEATURE_ARTICLE_ID" else "fallback:$FEATURE_ARTICLE_ID"
+                if (target >= 0) scope.launch { jumpList(engine, target, nativeState, foundationState) }
             },
             onJumpMissing = {
-                val missing = articles.indexOfFirst { it.id == MISSING_ARTICLE_ID }
-                lastJump = if (missing >= 0) "hit:$MISSING_ARTICLE_ID" else "fallback:$MISSING_ARTICLE_ID"
+                val found = articles.any { it.id == MISSING_ARTICLE_ID }
+                lastJump = if (found) "hit:$MISSING_ARTICLE_ID" else "fallback:$MISSING_ARTICLE_ID"
             },
             onToggleMillion = {
                 millionMode = !millionMode
@@ -118,6 +112,22 @@ internal fun PublicationIssueScreen(
             onLoadStateChange(FeedLoadState.READY)
         }
     }
+}
+
+@Composable
+private fun PublicationStatusBar(
+    engine: ShowcaseEngine,
+    millionMode: Boolean,
+    rowTotal: Int,
+    activeState: ParchmentState,
+    lastJump: String,
+) {
+    val modeLabel = if (millionMode) "1M" else "issue"
+    val status =
+        "g3:${engine.code} mode=$modeLabel rows=$rowTotal " +
+            "first=${activeState.firstVisibleItemIndex} vis=${activeState.layoutInfo.visibleItemsInfo.size} " +
+            "jump=$lastJump"
+    ShowcaseStatusBar(status = status, tag = "g3:status")
 }
 
 private suspend fun jumpList(
@@ -197,11 +207,12 @@ private fun NativePublicationStage(
     val density = LocalDensity.current
     val rowHeightPx = with(density) { MILLION_ROW_DP.dp.roundToPx().coerceAtLeast(1) }
     val provider = remember(rowHeightPx) { MillionRowExtentProvider(rowHeightPx) }
+    val millionSnapshot = remember { MillionArchiveSnapshot(SHOWCASE_MILLION_ROWS, MILLION_KEY_BASE) }
     val sections = remember(articles) { buildPublicationSections(articles) }
 
     if (millionMode) {
         LazyParchmentList(Modifier.fillMaxSize(), millionState, extentProvider = provider) {
-            items(count = SHOWCASE_MILLION_ROWS, key = { MILLION_KEY_BASE + it.toLong() }) { index ->
+            snapshot(millionSnapshot) { index ->
                 PublicationRowCard("Archive Row #${index + 1}", "Exact O(log K) prefix", MILLION_ROW_DP)
             }
         }

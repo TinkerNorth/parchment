@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
@@ -41,7 +42,11 @@ internal class ListLayoutController(
     private var previousCount: Int = 0
     private var previousMaxScroll: Long = 0L
     private var circularInitialized: Boolean = false
+    private var pinToTailOnHeal: Boolean = false
     private var lastScrollOffset: Long? = null
+    private var lastMeasureCommandGeneration: Int = 0
+    private var lastFirstMeasured: Int = -1
+    private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
 
@@ -132,33 +137,49 @@ internal class ListLayoutController(
         forward: Boolean,
         focusedBounds: () -> Rect?,
         block: () -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
     ): T? {
         val host = state.scrollEngine.host
         val visible = state.layoutInfo.visibleItemsInfo
         val count = currentProvider.itemCount
+        if (host == null || visible.isEmpty() || count <= 0) return null
         val circular = config?.circular == true && count > 1
-        val rawTarget =
-            if (visible.isEmpty()) {
-                -1
-            } else if (forward) {
-                visible.last().index + 1
+        val baseIndex =
+            if (forward) {
+                visible.last().index
+            } else if (lastFirstMeasured >= 0) {
+                lastFirstMeasured
             } else {
-                visible.first().index - 1
+                visible.first().index
             }
-        val target = if (circular && visible.isNotEmpty()) Math.floorMod(rawTarget, count) else rawTarget
-        if (host == null || target !in 0 until count) return null
-        extraFocusIndex = target
+        val axis = ViewportAxis(orientation, reverseLayout, lastLayoutDirection)
         return try {
-            host.forceRemeasure()
-            val previous = focusedBounds()
-            val result = block()
-            val next = focusedBounds()?.takeUnless { it == previous }
-            val beyond =
-                next != null && isBeyondViewport(next, orientation, reverseLayout, measuredViewportExtent, forward)
-            if (beyond) {
-                scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
-            }
-            result
+            runBeyondBoundsSteps(
+                maxSteps = maxSteps,
+                hasTarget = { step ->
+                    val raw = if (forward) baseIndex + step else baseIndex - step
+                    circular || raw in 0 until count
+                },
+                evaluate = { step, hasMore ->
+                    val raw = if (forward) baseIndex + step else baseIndex - step
+                    val target = if (circular) Math.floorMod(raw, count) else raw
+                    extraFocusIndex = target
+                    host.forceRemeasure()
+                    val previous = focusedBounds()
+                    val result = block(hasMore)
+                    val next = focusedBounds()?.takeUnless { it == previous }
+                    if (next != null && isBeyondViewport(next, axis, measuredViewportExtent, forward)) {
+                        scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
+                    }
+                    result
+                },
+            )
         } finally {
             extraFocusIndex = -1
             host.forceRemeasure()
@@ -166,6 +187,7 @@ internal class ListLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        lastLayoutDirection = layoutDirection
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
         val viewportSize = resolveViewportSize(constraints, isInspection)
@@ -183,6 +205,8 @@ internal class ListLayoutController(
         measuredViewportExtent = if (breadth > 0) viewportMain else 0
 
         if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
+            pinToTailOnHeal = false
+            lastFirstMeasured = -1
             state.scrollEngine.updateBounds(0L)
             state.applyMeasureResult(emptyListInfo(currentConfig, padding, viewportSize), 0, 0, null)
             return layout(viewportSize.width, viewportSize.height) {}
@@ -215,6 +239,7 @@ internal class ListLayoutController(
         val tailGap = previousMaxScroll - state.scrollEngine.offset
         val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
         val wasNearTail = canFollow && grew && tailGap <= currentConfig.followTailPx.toLong()
+        pinToTailOnHeal = wasNearTail
         val surface =
             if (reusable) {
                 checkNotNull(existing)
@@ -252,45 +277,38 @@ internal class ListLayoutController(
     }
 
     private fun LazyLayoutMeasureScope.measureVisibleRows(pass: ListMeasurePass): MeasureResult {
-        val offset = state.scrollEngine.offset
-        val padding = pass.padding
+        val initialOffset = state.scrollEngine.offset
         val effectiveCircular = pass.config.circular && pass.provider.itemCount > 1
-        val measuredPositions =
-            if (effectiveCircular) {
-                measureCircularListWindow(pass, offset)
-            } else {
-                val overscan = state.candidateOverscanPx.toLong()
-                val baseStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
-                val queryStart = (baseStart - overscan).coerceAtLeast(0L)
-                val innerExtent = (pass.viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0)
-                val unclippedEnd = offset - padding.beforePx.toLong() + pass.viewportMain
-                val queryEnd = (if (clipToPadding) offset + innerExtent else unclippedEnd) + overscan
-                measureFiniteListWindow(state, pass, queryStart, queryEnd, offset)
-            }
-        previousMaxScroll = state.scrollEngine.maximum
-        if (extraFocusIndex in 0 until pass.provider.itemCount && extraFocusIndex !in measuredPositions) {
-            val placeable = compose(extraFocusIndex).single().measure(pass.childConstraints)
-            val mainCoord = (pass.surface.startOf(extraFocusIndex) - offset + padding.beforePx.toLong()).toInt()
-            val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
-            pass.rows.add(ListMeasuredRow(extraFocusIndex, pass.provider.idAt(extraFocusIndex), placeable, posOffset))
-        }
-        applyNestedStickyHeaders(pass, stickyTracker, offset)
+        pass.pinToTail = pinToTailOnHeal
+        pinToTailOnHeal = false
+        val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
+        val programmaticJump = state.scrollCommandGeneration != lastMeasureCommandGeneration
+        lastMeasureCommandGeneration = state.scrollCommandGeneration
+        pass.upwardAnchorPosition = if (scrollingUp && !programmaticJump) state.anchor?.position ?: -1 else -1
 
-        val scrollDelta = lastScrollOffset?.let { offset - it } ?: 0L
-        lastScrollOffset = offset
+        with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
+        lastFirstMeasured = pass.firstMeasured
+        val offsetAfterRows = state.scrollEngine.offset
+        with(pass) { placeExtraFocusRow(extraFocusIndex, effectiveCircular, offsetAfterRows) }
+        applyNestedStickyHeaders(state, pass, stickyTracker, offsetAfterRows)
+
+        val finalOffset = state.scrollEngine.offset
+        previousMaxScroll = state.scrollEngine.maximum
+        val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
+        lastScrollOffset = finalOffset
         val shift = pass.scrollShift(layoutDirection, scrollDelta)
         val frame =
-            AnimationFrameContext(offset, shift, animationsDisabled) { k ->
+            AnimationFrameContext(finalOffset, shift, animationsDisabled) { k ->
                 pass.provider.positionForStableId(k) >= 0
             }
         animator.prepareFrame(entries = pass.inputs, frame = frame)
         recordListState(state, pass)
-        if (!isInspection && pass.infos.isNotEmpty() && !effectiveCircular) {
+        if (!isInspection && pass.firstMeasured >= 0 && !effectiveCircular) {
             val window =
                 PrefetchWindow(
                     state.scrollEngine.lastConsumedPixels,
-                    pass.infos.first().index,
-                    pass.infos.last().index,
+                    pass.firstMeasured,
+                    pass.lastMeasured,
                     pass.provider.itemCount,
                 )
             prefetcher.update(window, state.prefetchConfig) { pass.childConstraints }

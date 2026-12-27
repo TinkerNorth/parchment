@@ -13,11 +13,15 @@ import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.SubcomposeLayout
@@ -145,30 +149,31 @@ public fun ParchmentParallaxStage(
         )
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
-    val resolver = remember(state) { ParallaxStageResolver(state) }
+    val host = remember(state) { TwoPlaneStageHost(state, ParallaxStageResolver(state), TwoPlaneParallaxCache()) }
 
-    DisposableEffect(state, resolver) {
-        state.attach(resolver, resolver)
-        onDispose { state.detach(resolver) }
+    DisposableEffect(state, host.resolver) {
+        state.attach(host.resolver, host.resolver)
+        onDispose { state.detach(host.resolver) }
     }
 
     val scrollOptions =
         ScrollSurfaceOptions(Orientation.Vertical, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
     val surfaceModifier =
-        modifier.parchmentScrollSurface(
-            state = state,
-            engine = state.scrollEngine,
-            interactionSource = state.interactionSource,
-            contentPadding = PaddingValues(0.dp),
-            options = scrollOptions,
-        )
+        modifier
+            .parchmentScrollSurface(
+                state = state,
+                engine = state.scrollEngine,
+                interactionSource = state.interactionSource,
+                contentPadding = PaddingValues(0.dp),
+                options = scrollOptions,
+            ).then(ParchmentBeyondBoundsElement(host.resolver, Orientation.Vertical, false))
+            .parchmentSemantics(host.resolver)
 
     SubcomposeLayout(modifier = surfaceModifier) { constraints ->
         measureParallaxStage(
             constraints = constraints,
             params = stageParams,
-            state = state,
-            resolver = resolver,
+            host = host,
             renderers = StageRenderers(reducedMotion, backgroundContent, foregroundContent),
         )
     }
@@ -189,6 +194,93 @@ private class StageRenderers(
     val foregroundContent: @Composable (Long) -> Unit,
 )
 
+internal class ParallaxPlaneConfig(
+    val viewportHeight: Int,
+    val gapPx: Int,
+    val entries: List<ParallaxSceneEntry>,
+)
+
+internal class ParallaxStripCache {
+    private var strip: ParallaxPlaneStrip? = null
+    private var viewportHeight: Int = -1
+    private var gapPx: Int = -1
+    private var entries: List<ParallaxSceneEntry>? = null
+
+    fun resolve(
+        viewportHeight: Int,
+        gapPx: Int,
+        entries: List<ParallaxSceneEntry>,
+    ): ParallaxPlaneStrip {
+        val current = strip
+        val geometryMatches = this.viewportHeight == viewportHeight && this.gapPx == gapPx
+        if (current != null && geometryMatches && parallaxEntriesMatch(this.entries, entries)) {
+            this.entries = entries
+            return current
+        }
+        val built = ParallaxPlaneStrip(viewportHeight, gapPx, entries)
+        strip = built
+        this.viewportHeight = viewportHeight
+        this.gapPx = gapPx
+        this.entries = entries
+        return built
+    }
+}
+
+internal class ParallaxSurfaceCache {
+    private val backgroundCache = ParallaxStripCache()
+    private var surface: ParallaxSurface? = null
+    private var foregroundStrip: ParallaxPlaneStrip? = null
+    private var backgroundStrip: ParallaxPlaneStrip? = null
+    private var options: ParallaxOptions? = null
+
+    fun resolve(
+        fgStrip: ParallaxPlaneStrip,
+        bgConfig: ParallaxPlaneConfig,
+        options: ParallaxOptions,
+    ): ParallaxSurface {
+        val bgStrip = backgroundCache.resolve(bgConfig.viewportHeight, bgConfig.gapPx, bgConfig.entries)
+        val current = surface
+        val stripsMatch = foregroundStrip === fgStrip && backgroundStrip === bgStrip
+        if (current != null && stripsMatch && this.options == options) {
+            return current
+        }
+        val built = ParallaxSurface(fgStrip, bgStrip, options)
+        surface = built
+        foregroundStrip = fgStrip
+        backgroundStrip = bgStrip
+        this.options = options
+        return built
+    }
+}
+
+private class TwoPlaneParallaxCache {
+    val foregroundCache = ParallaxStripCache()
+    val surfaceCache = ParallaxSurfaceCache()
+}
+
+private class TwoPlaneStageHost(
+    val state: ParchmentState,
+    val resolver: ParallaxStageResolver,
+    val cache: TwoPlaneParallaxCache,
+)
+
+private fun parallaxEntriesMatch(
+    previous: List<ParallaxSceneEntry>?,
+    next: List<ParallaxSceneEntry>,
+): Boolean {
+    if (previous === next) return true
+    var matches = previous != null && previous.size == next.size
+    if (matches && previous != null) {
+        for (i in previous.indices) {
+            if (previous[i].id != next[i].id || previous[i].heightPx != next[i].heightPx) {
+                matches = false
+                break
+            }
+        }
+    }
+    return matches
+}
+
 internal data class StageSlotKey(
     val decorative: Boolean,
     val sceneId: Long,
@@ -203,20 +295,52 @@ internal class StagePlacedChild(
 
 internal class ParallaxStageResolver(
     private val state: ParchmentState,
-) : ScrollTargetResolver {
+) : ScrollTargetResolver,
+    ParchmentSemantics,
+    BeyondBoundsNavigator {
     private var foreground: ParallaxPlaneStrip? = null
-    override var viewportExtent: Int = 0
-        private set
+    private var extraFocusIndex: Int = -1
+    private var measuredViewportHeight: Int by mutableIntStateOf(0)
+
+    override val scrollHostState: ParchmentState
+        get() = state
+
+    override val orientation: Orientation
+        get() = Orientation.Vertical
+
+    override val reverseLayout: Boolean
+        get() = false
+
+    override val lineCount: Int
+        get() = itemCount
+
+    override val breadthUnits: Int
+        get() = 1
+
+    override val viewportExtent: Int
+        get() = measuredViewportHeight
 
     override val itemCount: Int
         get() = foreground?.entries?.size ?: 0
+
+    override val scrollOffset: Long
+        get() = state.scrollOffsetPixels
+
+    override val maxScrollOffset: Long
+        get() = state.scrollEngine.maximum
+
+    val currentForegroundStrip: ParallaxPlaneStrip?
+        get() = foreground
+
+    val pendingFocusSceneIndex: Int
+        get() = extraFocusIndex
 
     fun update(
         strip: ParallaxPlaneStrip,
         viewportPx: Int,
     ) {
         foreground = strip
-        viewportExtent = viewportPx
+        measuredViewportHeight = viewportPx
     }
 
     override fun indexForKey(key: Any): Int =
@@ -238,47 +362,150 @@ internal class ParallaxStageResolver(
             (strip.starts[idx] + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
         }
     }
+
+    override fun scrollToIndex(position: Int): Boolean {
+        val strip = foreground
+        val attached = state.scrollEngine.host != null && measuredViewportHeight > 0
+        val inBounds = strip != null && position in strip.entries.indices
+        val target = if (attached && inBounds) scrollOffsetForItem(position, 0) else null
+        if (target != null) {
+            state.scrollEngine.jumpTo(target)
+        }
+        return target != null
+    }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        block: () -> T?,
+    ): T? {
+        val host = state.scrollEngine.host
+        val strip = foreground
+        val visible = state.layoutInfo.visibleItemsInfo
+        val target =
+            if (strip == null || visible.isEmpty()) {
+                -1
+            } else if (forward) {
+                visible.last().index + 1
+            } else {
+                visible.first().index - 1
+            }
+        if (host == null || strip == null || target !in strip.entries.indices) return null
+        extraFocusIndex = target
+        return try {
+            host.forceRemeasure()
+            val previous = focusedBounds()
+            val result = block()
+            val next = focusedBounds()?.takeUnless { it == previous }
+            if (next != null) {
+                scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
+            }
+            result
+        } finally {
+            extraFocusIndex = -1
+            host.forceRemeasure()
+        }
+    }
+}
+
+internal fun restoreParallaxScrollOffset(
+    state: ParchmentState,
+    fgStrip: ParallaxPlaneStrip,
+    geometryChanged: Boolean,
+) {
+    val pending = state.pendingTarget
+    when {
+        pending != null && fgStrip.entries.isNotEmpty() -> {
+            state.pendingTarget = null
+            val idx = pending.index.coerceIn(0, fgStrip.entries.lastIndex)
+            state.scrollEngine.setOffsetSilently(fgStrip.starts[idx] + pending.scrollOffset.toLong())
+        }
+        !geometryChanged -> Unit
+        fgStrip.entries.isEmpty() -> {
+            state.scrollEngine.setOffsetSilently(0L)
+            state.anchor = null
+        }
+        else -> restoreSavedParallaxAnchor(state, fgStrip)
+    }
+}
+
+private fun restoreSavedParallaxAnchor(
+    state: ParchmentState,
+    fgStrip: ParallaxPlaneStrip,
+) {
+    val saved = state.anchor ?: return
+    val byId = fgStrip.entries.indexOfFirst { it.id == saved.itemId }
+    val resolved = if (byId >= 0) byId else minOf(saved.position, fgStrip.entries.lastIndex)
+    if (resolved >= 0) {
+        state.scrollEngine.setOffsetSilently(fgStrip.starts[resolved] - saved.edgeFromPadding.toLong())
+    }
+}
+
+internal fun publishParallaxForegroundState(
+    state: ParchmentState,
+    fgStrip: ParallaxPlaneStrip,
+    fgInfos: List<ParchmentItemInfo>,
+    offset: Long,
+    viewportSize: IntSize,
+) {
+    val firstFg = fgInfos.firstOrNull()
+    val edgeFromPadding =
+        if (firstFg != null) {
+            (fgStrip.starts[firstFg.index] - offset).toInt()
+        } else {
+            0
+        }
+    val firstOffset = (-edgeFromPadding).coerceAtLeast(0)
+    val anchor = firstFg?.let { ParchmentAnchor(it.key, it.index, edgeFromPadding) }
+    val info =
+        ParchmentLayoutInfo(
+            fgInfos,
+            offset,
+            offset + viewportSize.height.toLong(),
+            fgStrip.entries.size,
+            viewportSize,
+            ParchmentAxisConfig(Orientation.Vertical),
+        )
+    state.applyMeasureResult(info, firstFg?.index ?: 0, firstOffset, anchor)
 }
 
 private fun SubcomposeMeasureScope.measureParallaxStage(
     constraints: Constraints,
     params: StageLayoutParams,
-    state: ParchmentState,
-    resolver: ParallaxStageResolver,
+    host: TwoPlaneStageHost,
     renderers: StageRenderers,
 ): MeasureResult {
     val size = resolveStageSize(constraints, params.isInspection)
-    val fgStrip = ParallaxPlaneStrip(size.height, params.fgGapPx, params.fgEntries)
-    val bgStrip = ParallaxPlaneStrip(size.height, params.bgGapPx, params.bgEntries)
-    val stageSurface = ParallaxSurface(fgStrip, bgStrip, params.options)
-    resolver.update(fgStrip, size.height)
-    state.scrollEngine.updateBounds(fgStrip.maximumScroll)
-    val pending = state.pendingTarget
-    if (pending != null && fgStrip.entries.isNotEmpty()) {
-        state.pendingTarget = null
-        val idx = pending.index.coerceIn(0, fgStrip.entries.lastIndex)
-        state.scrollEngine.setOffsetSilently(fgStrip.starts[idx] + pending.scrollOffset.toLong())
-    }
-    val offset = state.scrollEngine.offset
+    val previousFg = host.resolver.currentForegroundStrip
+    val fgStrip = host.cache.foregroundCache.resolve(size.height, params.fgGapPx, params.fgEntries)
+    val geometryChanged = fgStrip !== previousFg
+    val stageSurface =
+        host.cache.surfaceCache.resolve(
+            fgStrip = fgStrip,
+            bgConfig = ParallaxPlaneConfig(size.height, params.bgGapPx, params.bgEntries),
+            options = params.options,
+        )
+    host.resolver.update(fgStrip, size.height)
+    host.state.scrollEngine.updateBounds(fgStrip.maximumScroll)
+    restoreParallaxScrollOffset(host.state, fgStrip, geometryChanged)
+    val offset = host.state.scrollEngine.offset
     val children = ArrayList<StagePlacedChild>()
     val bgPose = stageSurface.resolve(offset, renderers.reducedMotion)
     if (bgPose != null) {
-        val bgSpec = PlaneMeasureSpec(bgStrip, bgPose, size, decorative = true)
+        val bgSpec = PlaneMeasureSpec(stageSurface.background, bgPose, size, decorative = true)
         measurePlane(bgSpec, renderers.backgroundContent, children)
     }
-    val fgSpec = PlaneMeasureSpec(fgStrip, ParallaxPoseResult(0, -offset, 0.0, false), size, decorative = false)
-    val fgInfos = measurePlane(fgSpec, renderers.foregroundContent, children)
-    val firstFg = fgInfos.firstOrNull()
-    val info =
-        ParchmentLayoutInfo(
-            fgInfos,
-            offset,
-            offset + size.height.toLong(),
-            fgStrip.entries.size,
-            size,
-            ParchmentAxisConfig(Orientation.Vertical),
+    val fgSpec =
+        PlaneMeasureSpec(
+            strip = fgStrip,
+            pose = ParallaxPoseResult(0, -offset, 0.0, false),
+            viewport = size,
+            decorative = false,
+            extraFocusIndex = host.resolver.pendingFocusSceneIndex,
         )
-    state.applyMeasureResult(info, firstFg?.index ?: 0, 0, firstFg?.let { ParchmentAnchor(it.key, it.index, 0) })
+    val fgInfos = ArrayList<ParchmentItemInfo>()
+    measurePlane(fgSpec, renderers.foregroundContent, children, fgInfos)
+    publishParallaxForegroundState(host.state, fgStrip, fgInfos, offset, size)
     return layout(size.width, size.height) {
         for (child in children) {
             if (child.subpixel == 0f) {
@@ -296,6 +523,7 @@ internal class PlaneMeasureSpec(
     val viewport: IntSize,
     val decorative: Boolean,
     val layerId: Int = 0,
+    val extraFocusIndex: Int = -1,
 )
 
 internal fun SubcomposeMeasureScope.resolveStageSize(
@@ -313,30 +541,81 @@ internal fun SubcomposeMeasureScope.resolveStageSize(
     return IntSize(w.coerceAtLeast(constraints.minWidth), h.coerceAtLeast(constraints.minHeight))
 }
 
+internal fun findVisibleParallaxSceneRange(
+    strip: ParallaxPlaneStrip,
+    origin: Long,
+    subpixel: Double,
+    viewportHeight: Int,
+): IntRange {
+    val count = strip.entries.size
+    if (count == 0 || viewportHeight <= 0) return IntRange.EMPTY
+    val starts = strip.starts
+    val entries = strip.entries
+
+    var low = 0
+    var high = count
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        val top = starts[mid] - origin
+        if (top + entries[mid].heightPx + subpixel > 0.0) high = mid else low = mid + 1
+    }
+    val first = low
+    low = first
+    high = count
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        val top = starts[mid] - origin
+        if (top + subpixel < viewportHeight) low = mid + 1 else high = mid
+    }
+    return if (first < low) first until low else IntRange.EMPTY
+}
+
 internal fun SubcomposeMeasureScope.measurePlane(
     spec: PlaneMeasureSpec,
     content: @Composable (Long) -> Unit,
     out: MutableList<StagePlacedChild>,
-): List<ParchmentItemInfo> {
+    outInfos: MutableList<ParchmentItemInfo>? = null,
+) {
     val strip = spec.strip
-    if (strip.entries.isEmpty() || spec.viewport.width <= 0 || spec.viewport.height <= 0) return emptyList()
+    if (strip.entries.isEmpty() || spec.viewport.width <= 0 || spec.viewport.height <= 0) return
     val origin = strip.starts[spec.pose.sceneIndex] - spec.pose.startPx
-    val first = if (spec.pose.isolated) spec.pose.sceneIndex else 0
-    val stop = if (spec.pose.isolated) spec.pose.sceneIndex + 1 else strip.entries.size
-    val infos = ArrayList<ParchmentItemInfo>()
-    for (index in first until stop) {
+    val range =
+        if (spec.pose.isolated) {
+            spec.pose.sceneIndex..spec.pose.sceneIndex
+        } else {
+            findVisibleParallaxSceneRange(strip, origin, spec.pose.subpixel, spec.viewport.height)
+        }
+    for (index in range) {
         val top = strip.starts[index] - origin
         val extent = strip.entries[index].heightPx
-        val visible = top + extent + spec.pose.subpixel > 0.0 && top + spec.pose.subpixel < spec.viewport.height
-        if (!spec.pose.isolated && !visible) continue
         val sceneId = strip.entries[index].id
         val slot = StageSlotKey(spec.decorative, sceneId, spec.layerId)
-        val cell = subcompose(slot) { StageSceneBox(spec.decorative, sceneId, content) }.single()
-        val placeable = cell.measure(Constraints.fixed(spec.viewport.width, extent))
-        out.add(StagePlacedChild(placeable, top.toInt(), spec.pose.subpixel.toFloat()))
-        infos.add(ParchmentItemInfo(index, sceneId, IntOffset(0, top.toInt()), IntSize(spec.viewport.width, extent)))
+        val measurables = subcompose(slot) { StageSceneBox(spec.decorative, sceneId, content) }
+        if (measurables.isEmpty()) continue
+        val childConstraints = Constraints.fixed(spec.viewport.width, extent)
+        for (i in measurables.indices) {
+            val placeable = measurables[i].measure(childConstraints)
+            out.add(StagePlacedChild(placeable, top.toInt(), spec.pose.subpixel.toFloat()))
+        }
+        if (outInfos != null) {
+            outInfos.add(
+                ParchmentItemInfo(index, sceneId, IntOffset(0, top.toInt()), IntSize(spec.viewport.width, extent)),
+            )
+        }
     }
-    return infos
+    val focusIndex = spec.extraFocusIndex
+    if (!spec.decorative && focusIndex in strip.entries.indices && focusIndex !in range) {
+        val top = strip.starts[focusIndex] - origin
+        val extent = strip.entries[focusIndex].heightPx
+        val sceneId = strip.entries[focusIndex].id
+        val slot = StageSlotKey(decorative = false, sceneId = sceneId, layerId = spec.layerId)
+        val measurables = subcompose(slot) { StageSceneBox(decorative = false, sceneId = sceneId, content = content) }
+        val childConstraints = Constraints.fixed(spec.viewport.width, extent)
+        for (i in measurables.indices) {
+            val placeable = measurables[i].measure(childConstraints)
+            out.add(StagePlacedChild(placeable, top.toInt(), spec.pose.subpixel.toFloat()))
+        }
+    }
 }
 
 @Composable

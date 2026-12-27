@@ -139,3 +139,110 @@ internal class IntervalSnapshot private constructor(
         }
     }
 }
+
+@Immutable
+internal class SegmentedSnapshot(
+    private val segments: List<PatternSegment>,
+    override val itemCount: Int,
+) : ParchmentSnapshot {
+    private val backingSegments: List<PatternSegment>
+    private val hasCustomKeySegments: Boolean
+
+    @Volatile
+    private var customKeyIndex: LongIntMap? = null
+
+    init {
+        var backing: ArrayList<PatternSegment>? = null
+        var custom = false
+        for (index in segments.indices) {
+            val segment = segments[index]
+            if (segment.backingSnapshot != null) {
+                val list = backing ?: ArrayList<PatternSegment>().also { backing = it }
+                list += segment
+            } else if (segment.keyProvider != null) {
+                custom = true
+            }
+        }
+        backingSegments = backing ?: emptyList()
+        hasCustomKeySegments = custom
+    }
+
+    override fun idAt(position: Int): Long {
+        val segment = findSegment(segments, position)
+        val local = position - segment.startIndex
+        val backing = segment.backingSnapshot
+        val provider = segment.keyProvider
+        return when {
+            backing != null -> backing.idAt(local)
+            provider != null -> provider(local)
+            else -> position.toLong()
+        }
+    }
+
+    override fun positionForStableId(stableId: Long): Int {
+        val ordinalHit = findOrdinalPosition(stableId)
+        if (ordinalHit != NO_POSITION) return ordinalHit
+        val backingHit = findBackingPosition(stableId)
+        return when {
+            backingHit != NO_POSITION -> backingHit
+            hasCustomKeySegments -> getOrBuildCustomKeyIndex().getOrDefault(stableId, NO_POSITION)
+            else -> NO_POSITION
+        }
+    }
+
+    private fun findOrdinalPosition(stableId: Long): Int {
+        if (stableId !in 0L until itemCount.toLong()) return NO_POSITION
+        val position = stableId.toInt()
+        val segment = findSegment(segments, position)
+        val isOrdinal = segment.backingSnapshot == null && segment.keyProvider == null
+        return if (isOrdinal) position else NO_POSITION
+    }
+
+    private fun findBackingPosition(stableId: Long): Int {
+        for (index in backingSegments.indices) {
+            val segment = backingSegments[index]
+            val backing = segment.backingSnapshot ?: continue
+            val local = backing.positionForStableId(stableId)
+            if (local in 0 until segment.count) {
+                return segment.startIndex + local
+            }
+        }
+        return NO_POSITION
+    }
+
+    private fun getOrBuildCustomKeyIndex(): LongIntMap {
+        customKeyIndex?.let { return it }
+        var totalCustom = 0
+        for (index in segments.indices) {
+            val segment = segments[index]
+            if (segment.backingSnapshot == null && segment.keyProvider != null) {
+                totalCustom += segment.count
+            }
+        }
+        val map = MutableLongIntMap(totalCustom)
+        for (index in segments.indices) {
+            val segment = segments[index]
+            val provider = segment.keyProvider
+            if (segment.backingSnapshot == null && provider != null) {
+                indexCustomSegment(segment, provider, map)
+            }
+        }
+        customKeyIndex = map
+        return map
+    }
+
+    private fun indexCustomSegment(
+        segment: PatternSegment,
+        provider: (Int) -> Long,
+        map: MutableLongIntMap,
+    ) {
+        for (local in 0 until segment.count) {
+            val id = provider(local)
+            val globalPos = segment.startIndex + local
+            require(!map.containsKey(id)) {
+                "Duplicate stable key $id at positions ${map[id]} and $globalPos."
+            }
+            map[id] = globalPos
+        }
+    }
+}

@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -46,7 +47,100 @@ internal class MeasuredTilePlacement(
     val key: Long,
     val placeable: Placeable,
     val offset: IntOffset,
+    val extraPlaceables: List<Placeable>? = null,
 )
+
+internal class SafeMeasuredContent(
+    val primary: Placeable?,
+    val extras: List<Placeable>?,
+    val width: Int,
+    val height: Int,
+    val animationSpec: ParchmentItemAnimationSpec?,
+) {
+    companion object {
+        val Empty: SafeMeasuredContent = SafeMeasuredContent(null, null, 0, 0, null)
+
+        fun fromMeasurables(
+            measurables: List<Measurable>,
+            constraints: Constraints,
+        ): SafeMeasuredContent =
+            when (measurables.size) {
+                0 -> Empty
+                1 -> {
+                    val placeable = measurables[0].measure(constraints)
+                    SafeMeasuredContent(
+                        primary = placeable,
+                        extras = null,
+                        width = placeable.width,
+                        height = placeable.height,
+                        animationSpec = placeable.parentData as? ParchmentItemAnimationSpec,
+                    )
+                }
+                else -> measureMultiple(measurables, constraints)
+            }
+
+        private fun measureMultiple(
+            measurables: List<Measurable>,
+            constraints: Constraints,
+        ): SafeMeasuredContent {
+            val first = measurables[0].measure(constraints)
+            val extras = ArrayList<Placeable>(measurables.size - 1)
+            var maxW = first.width
+            var maxH = first.height
+            var spec = first.parentData as? ParchmentItemAnimationSpec
+            for (index in 1 until measurables.size) {
+                val placeable = measurables[index].measure(constraints)
+                extras.add(placeable)
+                if (placeable.width > maxW) maxW = placeable.width
+                if (placeable.height > maxH) maxH = placeable.height
+                if (spec == null) {
+                    spec = placeable.parentData as? ParchmentItemAnimationSpec
+                }
+            }
+            return SafeMeasuredContent(first, extras, maxW, maxH, spec)
+        }
+    }
+}
+
+internal class ViewportAxis(
+    val orientation: Orientation,
+    val reverseLayout: Boolean,
+    val layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+)
+
+internal fun LazyLayoutMeasureScope.measureItemSafely(
+    position: Int,
+    constraints: Constraints,
+): SafeMeasuredContent = SafeMeasuredContent.fromMeasurables(compose(position), constraints)
+
+internal fun Placeable.PlacementScope.placeMeasuredTiles(
+    placed: List<MeasuredTilePlacement>,
+    animator: ParchmentItemAnimator,
+) {
+    val revision = animator.frameRevision
+    check(revision >= 0)
+    for (item in placed) {
+        val animated = animator.placementFor(item.key, item.offset)
+        val layer = animated.layer
+        if (layer != null) {
+            layer.alpha = animated.alpha
+            item.placeable.placeWithLayer(animated.offset, layer)
+        } else if (animated.alpha < 1f) {
+            item.placeable.placeWithLayer(animated.offset) { alpha = animated.alpha }
+        } else {
+            item.placeable.place(animated.offset)
+        }
+        val extras = item.extraPlaceables ?: continue
+        for (index in extras.indices) {
+            val extra = extras[index]
+            if (animated.alpha < 1f) {
+                extra.placeWithLayer(animated.offset) { alpha = animated.alpha }
+            } else {
+                extra.place(animated.offset)
+            }
+        }
+    }
+}
 
 internal class PlacementContext(
     val vertical: Boolean,
@@ -218,16 +312,17 @@ internal fun buildEmptyInfo(
 
 internal fun isBeyondViewport(
     bounds: Rect,
-    orientation: Orientation,
-    reverseLayout: Boolean,
+    axis: ViewportAxis,
     viewportExtent: Int,
     forward: Boolean,
 ): Boolean {
-    val vertical = orientation == Orientation.Vertical
+    val vertical = axis.orientation == Orientation.Vertical
     val leading = if (vertical) bounds.top else bounds.left
     val trailing = if (vertical) bounds.bottom else bounds.right
-    val logicalForward = if (reverseLayout) !forward else forward
-    return if (logicalForward) leading >= viewportExtent else trailing <= 0f
+    val rtlHorizontal = !vertical && axis.layoutDirection == LayoutDirection.Rtl
+    val inverted = axis.reverseLayout xor rtlHorizontal
+    val physicalForward = if (inverted) !forward else forward
+    return if (physicalForward) leading >= viewportExtent else trailing <= 0f
 }
 
 internal fun queryCircularPatternTiles(

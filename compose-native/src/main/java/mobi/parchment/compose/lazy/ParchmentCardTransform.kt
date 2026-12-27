@@ -9,8 +9,10 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 
@@ -77,11 +79,20 @@ private class CardTransformNode(
         nextOverscanPx: Int,
         nextCullOffscreen: Boolean,
     ) {
+        val changed =
+            state !== nextState ||
+                itemIndex != nextItemIndex ||
+                policy != nextPolicy ||
+                candidateOverscanPx != nextOverscanPx ||
+                cullOffscreen != nextCullOffscreen
         state = nextState
         itemIndex = nextItemIndex
         policy = nextPolicy
         candidateOverscanPx = nextOverscanPx
         cullOffscreen = nextCullOffscreen
+        if (changed && isAttached) {
+            invalidatePlacement()
+        }
     }
 
     override fun MeasureScope.measure(
@@ -92,14 +103,26 @@ private class CardTransformNode(
         return layout(placeable.width, placeable.height) {
             val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
             val info = state.layoutInfo
+            val item = if (reduced) null else info.findVisibleItem(itemIndex)
             val result =
-                if (reduced) {
-                    ParchmentTransformResult.Identity
+                if (item != null) {
+                    val vertical = info.orientation == Orientation.Vertical
+                    val itemStart = if (vertical) item.offset.y else item.offset.x
+                    val itemExtent = if (vertical) item.size.height else item.size.width
+                    val viewportExtent = if (vertical) info.viewportSize.height else info.viewportSize.width
+                    val pose =
+                        ParchmentMotionPose.computeForBounds(
+                            itemIndex = itemIndex,
+                            itemStartPx = itemStart,
+                            itemExtentPx = itemExtent,
+                            viewportExtentPx = viewportExtent,
+                            reducedMotion = false,
+                        )
+                    policy.evaluate(pose)
                 } else {
-                    val pose = ParchmentMotionPose.compute(info, itemIndex, reducedMotion = false)
-                    if (pose != null) policy.evaluate(pose) else ParchmentTransformResult.Identity
+                    ParchmentTransformResult.Identity
                 }
-            if (shouldCullCard(info, placeable.width, placeable.height, result, reduced)) {
+            if (cullOffscreen && item != null && shouldCullCard(info, item, placeable, result)) {
                 return@layout
             }
             placeable.placeWithLayer(0, 0, zIndex = result.zIndex) {
@@ -118,50 +141,39 @@ private class CardTransformNode(
 
     private fun shouldCullCard(
         info: ParchmentLayoutInfo,
-        width: Int,
-        height: Int,
+        item: ParchmentItemInfo,
+        placeable: Placeable,
         result: ParchmentTransformResult,
-        reduced: Boolean,
     ): Boolean {
         val viewport = info.viewportSize
-        val active = cullOffscreen && !reduced
-        val hasViewport = viewport.width > 0 && viewport.height > 0
-        val item =
-            if (active && hasViewport) {
-                info.visibleItemsInfo.firstOrNull { it.index == itemIndex }
-            } else {
-                null
-            }
-        return if (item == null) {
-            false
-        } else {
-            val vertical = info.orientation == Orientation.Vertical
-            val startPx = if (vertical) item.offset.y else item.offset.x
-            val extentPx = if (vertical) height else width
-            val vpExtentPx = if (vertical) viewport.height else viewport.width
-            val admitted =
-                ParchmentProjectedBounds.isAdmittedCandidate(
-                    itemStartPx = startPx,
-                    itemExtentPx = extentPx,
-                    viewportExtentPx = vpExtentPx,
-                    candidateOverscanPx = candidateOverscanPx,
-                )
-            val projected =
-                ParchmentProjectedBounds.project(
-                    itemLeft = item.offset.x.toFloat(),
-                    itemTop = item.offset.y.toFloat(),
-                    itemWidth = width.toFloat(),
-                    itemHeight = height.toFloat(),
-                    transform = result,
-                )
-            val visibleAfterProjection =
-                ParchmentProjectedBounds.isVisibleAfterProjection(
-                    projectedBounds = projected,
-                    viewportWidth = viewport.width.toFloat(),
-                    viewportHeight = viewport.height.toFloat(),
-                    alpha = result.alpha,
-                )
-            !admitted || !visibleAfterProjection
-        }
+        if (viewport.width <= 0 || viewport.height <= 0) return false
+        val vertical = info.orientation == Orientation.Vertical
+        val startPx = if (vertical) item.offset.y else item.offset.x
+        val extentPx = if (vertical) placeable.height else placeable.width
+        val vpExtentPx = if (vertical) viewport.height else viewport.width
+        val effectiveOverscanPx = maxOf(candidateOverscanPx, state.candidateOverscanPx)
+        val admitted =
+            ParchmentProjectedBounds.isAdmittedCandidate(
+                itemStartPx = startPx,
+                itemExtentPx = extentPx,
+                viewportExtentPx = vpExtentPx,
+                candidateOverscanPx = effectiveOverscanPx,
+            )
+        val projected =
+            ParchmentProjectedBounds.project(
+                itemLeft = item.offset.x.toFloat(),
+                itemTop = item.offset.y.toFloat(),
+                itemWidth = placeable.width.toFloat(),
+                itemHeight = placeable.height.toFloat(),
+                transform = result,
+            )
+        val visibleAfterProjection =
+            ParchmentProjectedBounds.isVisibleAfterProjection(
+                projectedBounds = projected,
+                viewportWidth = viewport.width.toFloat(),
+                viewportHeight = viewport.height.toFloat(),
+                alpha = result.alpha,
+            )
+        return !admitted || !visibleAfterProjection
     }
 }

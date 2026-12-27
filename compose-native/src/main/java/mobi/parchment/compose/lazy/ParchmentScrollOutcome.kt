@@ -50,23 +50,32 @@ public suspend fun ParchmentState.revealItem(
 private suspend fun ParchmentState.executeRevealScroll(
     key: Long,
     animate: Boolean,
-    generation: Long,
+    generation: Int,
 ): ParchmentScrollOutcome =
     try {
+        var finalTarget: Long? = null
         scroll {
             val resolver = targetResolver
             val resolvedIndex = resolver?.indexForKey(key) ?: -1
             val target = if (resolvedIndex >= 0) resolver?.scrollOffsetForItem(resolvedIndex, 0) else null
+            finalTarget = target
             if (resolver != null && target != null) {
                 pendingTarget = null
                 if (animate) {
-                    animateToTarget(target, resolver.viewportExtent)
+                    animateToTarget(target, resolver.viewportExtent) {
+                        val latestResolver = targetResolver
+                        val latestIndex = latestResolver?.indexForKey(key) ?: -1
+                        val refreshed =
+                            if (latestIndex >= 0) latestResolver?.scrollOffsetForItem(latestIndex, 0) else null
+                        finalTarget = refreshed
+                        refreshed
+                    }
                 } else {
                     scrollEngine.jumpTo(target)
                 }
             }
         }
-        resolveRevealPostState(key, generation)
+        resolveRevealPostState(key, generation, finalTarget)
     } catch (cancelled: CancellationException) {
         if (!currentCoroutineContext().isActive) {
             throw cancelled
@@ -80,13 +89,52 @@ private suspend fun ParchmentState.executeRevealScroll(
 
 private fun ParchmentState.resolveRevealPostState(
     key: Long,
-    generation: Long,
-): ParchmentScrollOutcome =
-    when {
+    generation: Int,
+    targetOffset: Long?,
+): ParchmentScrollOutcome {
+    val resolver = targetResolver
+    val resolvedIndex = resolver?.indexForKey(key) ?: -1
+    return when {
         scrollCommandGeneration != generation -> ParchmentScrollOutcome.REPLACED
-        (targetResolver?.indexForKey(key) ?: -1) < 0 -> ParchmentScrollOutcome.TARGET_REMOVED
-        else -> ParchmentScrollOutcome.COMPLETED
+        resolvedIndex < 0 -> ParchmentScrollOutcome.TARGET_REMOVED
+        isRevealSatisfied(key, targetOffset, resolver?.viewportExtent ?: 0) -> ParchmentScrollOutcome.COMPLETED
+        else -> ParchmentScrollOutcome.INTERRUPTED
     }
+}
+
+private fun ParchmentState.isRevealSatisfied(
+    key: Long,
+    targetOffset: Long?,
+    viewportExtent: Int,
+): Boolean {
+    val info = layoutInfo
+    if (info.visibleItemsInfo.isNotEmpty() && info.viewportStartOffset == scrollOffsetPixels) {
+        return isItemVisibleInViewport(key)
+    }
+    return isItemVisibleInViewport(key) || isTargetOffsetReached(targetOffset, viewportExtent)
+}
+
+private fun ParchmentState.isTargetOffsetReached(
+    targetOffset: Long?,
+    viewportExtent: Int,
+): Boolean {
+    if (targetOffset == null) return false
+    val current = scrollOffsetPixels
+    val windowEnd = current + viewportExtent.coerceAtLeast(0).toLong()
+    return targetOffset == current || (viewportExtent > 0 && targetOffset in current until windowEnd)
+}
+
+internal fun ParchmentState.isItemVisibleInViewport(key: Long): Boolean {
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
+    val vertical = info.orientation == Orientation.Vertical
+    val start = if (vertical) item.offset.y else item.offset.x
+    val extent = if (vertical) item.size.height else item.size.width
+    val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
+    val contentStart = info.beforeContentPadding
+    val contentEnd = viewportMain - info.afterContentPadding
+    return start + extent.coerceAtLeast(1) > contentStart && start < contentEnd
+}
 
 internal fun ParchmentState.isItemCompletelyVisible(key: Long): Boolean {
     val info = layoutInfo

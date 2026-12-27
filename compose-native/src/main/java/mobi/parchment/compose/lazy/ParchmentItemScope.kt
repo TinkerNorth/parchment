@@ -49,7 +49,22 @@ internal data class ParchmentItemAnimationSpec(
     val fadeInSpec: FiniteAnimationSpec<Float>?,
     val placementSpec: FiniteAnimationSpec<IntOffset>?,
     val fadeOutSpec: FiniteAnimationSpec<Float>?,
+) {
+    val isEnabled: Boolean
+        get() = fadeInSpec != null || placementSpec != null || fadeOutSpec != null
+}
+
+internal class ParchmentCompositeParentData(
+    val animationSpec: ParchmentItemAnimationSpec,
+    val previous: Any,
 )
+
+internal fun extractItemAnimationSpec(parentData: Any?): ParchmentItemAnimationSpec? =
+    when (parentData) {
+        is ParchmentItemAnimationSpec -> parentData
+        is ParchmentCompositeParentData -> parentData.animationSpec
+        else -> null
+    }
 
 internal data class ParchmentItemAnimationElement(
     val fadeInSpec: FiniteAnimationSpec<Float>?,
@@ -75,5 +90,10 @@ internal class ParchmentItemAnimationNode(
     var spec: ParchmentItemAnimationSpec,
 ) : Modifier.Node(),
     ParentDataModifierNode {
-    override fun Density.modifyParentData(parentData: Any?): Any = spec
+    override fun Density.modifyParentData(parentData: Any?): Any =
+        when (parentData) {
+            null, is ParchmentItemAnimationSpec -> spec
+            is ParchmentCompositeParentData -> ParchmentCompositeParentData(spec, parentData.previous)
+            else -> ParchmentCompositeParentData(spec, parentData)
+        }
 }

@@ -66,7 +66,8 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     fun canScrollBackward(): Boolean = host != null && (offset > 0L || fraction > 0.0)
 
     fun consume(delta: Float): Float {
-        val attached = host ?: return 0f
+        val attached = if (delta.isFinite()) host else null
+        if (attached == null) return 0f
         val minMove = (-offset).toDouble()
         val maxMove = (maximum - offset).toDouble()
         val movement = (fraction + delta.toDouble()).coerceIn(minMove, maxMove)

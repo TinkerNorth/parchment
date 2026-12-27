@@ -6,8 +6,14 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.node.requireLayoutDirection
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.ScrollAxisRange
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.collectionInfo
 import androidx.compose.ui.semantics.getScrollViewportLength
 import androidx.compose.ui.semantics.horizontalScrollAxisRange
@@ -16,8 +22,10 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.scrollByOffset
 import androidx.compose.ui.semantics.scrollToIndex
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.verticalScrollAxisRange
+import androidx.compose.ui.unit.LayoutDirection
+
+private const val CIRCULAR_FALLBACK_CYCLES = 2048L
 
 internal interface ParchmentSemantics {
     val scrollHostState: ParchmentState
@@ -28,20 +36,80 @@ internal interface ParchmentSemantics {
     val viewportExtent: Int
     val scrollOffset: Long
     val maxScrollOffset: Long
+    val isCircular: Boolean
+        get() = false
+    val circularPeriod: Long
+        get() = 0L
 
     fun indexForKey(key: Any): Int
 
     fun scrollToIndex(position: Int): Boolean
 }
 
+internal fun isEffectiveReverseScrolling(
+    orientation: Orientation,
+    reverseLayout: Boolean,
+    layoutDirection: LayoutDirection,
+): Boolean = reverseLayout xor (orientation == Orientation.Horizontal && layoutDirection == LayoutDirection.Rtl)
+
+internal fun resolveCircularSemanticsPeriod(surface: ParchmentSemantics): Long {
+    val explicit = surface.circularPeriod
+    val maxOffset = surface.maxScrollOffset
+    return when {
+        explicit > 0L -> explicit
+        maxOffset <= 0L -> 0L
+        maxOffset >= CIRCULAR_FALLBACK_CYCLES -> (maxOffset / CIRCULAR_FALLBACK_CYCLES).coerceAtLeast(1L)
+        else -> maxOffset
+    }
+}
+
+internal fun createScrollAxisRange(
+    surface: ParchmentSemantics,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    isCircular: Boolean = surface.isCircular,
+): ScrollAxisRange = createScrollAxisRange(surface, layoutDirection) { isCircular }
+
+private fun createScrollAxisRange(
+    surface: ParchmentSemantics,
+    layoutDirection: LayoutDirection,
+    circularProvider: () -> Boolean,
+): ScrollAxisRange {
+    val reverseScrolling =
+        isEffectiveReverseScrolling(
+            orientation = surface.orientation,
+            reverseLayout = surface.reverseLayout,
+            layoutDirection = layoutDirection,
+        )
+    return ScrollAxisRange(
+        value = {
+            if (circularProvider()) {
+                val period = resolveCircularSemanticsPeriod(surface)
+                if (period > 0L) wrapCircularPosition(surface.scrollOffset, period).toFloat() else 0f
+            } else {
+                surface.scrollOffset.toFloat()
+            }
+        },
+        maxValue = {
+            if (circularProvider()) {
+                resolveCircularSemanticsPeriod(surface).toFloat()
+            } else {
+                surface.maxScrollOffset.toFloat()
+            }
+        },
+        reverseScrolling = reverseScrolling,
+    )
+}
+
 internal fun scrollSurfaceByDelta(
     surface: ParchmentSemantics,
     x: Float,
     y: Float,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Boolean {
     val raw = if (surface.orientation == Orientation.Vertical) y else x
     if (!raw.isFinite() || raw == 0f) return false
-    val signed = if (surface.reverseLayout) -raw else raw
+    val effectiveReverse = isEffectiveReverseScrolling(surface.orientation, surface.reverseLayout, layoutDirection)
+    val signed = if (effectiveReverse) -raw else raw
     val consumed = surface.scrollHostState.dispatchRawDelta(signed)
     return consumed != 0f
 }
@@ -49,21 +117,68 @@ internal fun scrollSurfaceByDelta(
 internal suspend fun scrollSurfaceByOffset(
     surface: ParchmentSemantics,
     delta: Offset,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Offset {
     val vertical = surface.orientation == Orientation.Vertical
     val raw = if (vertical) delta.y else delta.x
     if (!raw.isFinite() || raw == 0f) return Offset.Zero
-    val signed = if (surface.reverseLayout) -raw else raw
+    val effectiveReverse = isEffectiveReverseScrolling(surface.orientation, surface.reverseLayout, layoutDirection)
+    val signed = if (effectiveReverse) -raw else raw
     var consumedSigned = 0f
     surface.scrollHostState.scroll {
         consumedSigned = scrollBy(signed)
     }
-    val consumedLogical = if (surface.reverseLayout) -consumedSigned else consumedSigned
+    val consumedLogical = if (effectiveReverse) -consumedSigned else consumedSigned
     return if (vertical) Offset(0f, consumedLogical) else Offset(consumedLogical, 0f)
 }
 
-internal fun Modifier.parchmentSemantics(surface: ParchmentSemantics): Modifier =
-    semantics {
+internal fun Modifier.parchmentSemantics(
+    surface: ParchmentSemantics,
+    layoutDirection: LayoutDirection? = null,
+    isCircular: Boolean? = null,
+): Modifier = this.then(ParchmentSemanticsElement(surface, layoutDirection, isCircular))
+
+private data class ParchmentSemanticsElement(
+    val surface: ParchmentSemantics,
+    val explicitLayoutDirection: LayoutDirection?,
+    val explicitCircular: Boolean?,
+) : ModifierNodeElement<ParchmentSemanticsNode>() {
+    override fun create(): ParchmentSemanticsNode =
+        ParchmentSemanticsNode(
+            surface = surface,
+            explicitLayoutDirection = explicitLayoutDirection,
+            explicitCircular = explicitCircular,
+        )
+
+    override fun update(node: ParchmentSemanticsNode) {
+        val changed =
+            node.surface !== surface ||
+                node.explicitLayoutDirection != explicitLayoutDirection ||
+                node.explicitCircular != explicitCircular
+        node.surface = surface
+        node.explicitLayoutDirection = explicitLayoutDirection
+        node.explicitCircular = explicitCircular
+        if (changed) {
+            node.invalidateSemantics()
+        }
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "parchmentSemantics"
+        properties["orientation"] = surface.orientation
+        properties["reverseLayout"] = surface.reverseLayout
+        properties["isCircular"] = explicitCircular ?: surface.isCircular
+    }
+}
+
+private class ParchmentSemanticsNode(
+    var surface: ParchmentSemantics,
+    var explicitLayoutDirection: LayoutDirection?,
+    var explicitCircular: Boolean?,
+) : Modifier.Node(),
+    SemanticsModifierNode {
+    override fun SemanticsPropertyReceiver.applySemantics() {
+        val resolvedDirection = explicitLayoutDirection ?: requireLayoutDirection()
         isTraversalGroup = true
         val vertical = surface.orientation == Orientation.Vertical
         collectionInfo =
@@ -73,10 +188,10 @@ internal fun Modifier.parchmentSemantics(surface: ParchmentSemantics): Modifier 
                 CollectionInfo(rowCount = surface.breadthUnits, columnCount = surface.lineCount)
             }
         val axisRange =
-            ScrollAxisRange(
-                value = { surface.scrollOffset.toFloat() },
-                maxValue = { surface.maxScrollOffset.toFloat() },
-                reverseScrolling = surface.reverseLayout,
+            createScrollAxisRange(
+                surface = surface,
+                layoutDirection = resolvedDirection,
+                circularProvider = { explicitCircular ?: surface.isCircular },
             )
         if (vertical) {
             verticalScrollAxisRange = axisRange
@@ -86,6 +201,15 @@ internal fun Modifier.parchmentSemantics(surface: ParchmentSemantics): Modifier 
         getScrollViewportLength { surface.viewportExtent.toFloat() }
         indexForKey(surface::indexForKey)
         scrollToIndex { position -> surface.scrollToIndex(position) }
-        scrollBy { x, y -> scrollSurfaceByDelta(surface, x, y) }
-        scrollByOffset { delta -> scrollSurfaceByOffset(surface, delta) }
+        scrollBy { x, y ->
+            val currentDirection =
+                explicitLayoutDirection ?: if (isAttached) requireLayoutDirection() else resolvedDirection
+            scrollSurfaceByDelta(surface, x, y, currentDirection)
+        }
+        scrollByOffset { delta ->
+            val currentDirection =
+                explicitLayoutDirection ?: if (isAttached) requireLayoutDirection() else resolvedDirection
+            scrollSurfaceByOffset(surface, delta, currentDirection)
+        }
     }
+}

@@ -114,6 +114,16 @@ public class ParchmentLayoutInfo internal constructor(
     public val afterContentPadding: Int
         get() = axisConfig.afterContentPadding
 
+    internal fun findVisibleItem(index: Int): ParchmentItemInfo? {
+        val items = visibleItemsInfo
+        if (items.isEmpty()) return null
+        val direct = items.getOrNull(index - items[0].index)
+        return when {
+            direct != null && direct.index == index -> direct
+            else -> binarySearchVisibleItem(items, index) ?: linearScanVisibleItem(items, index)
+        }
+    }
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ParchmentLayoutInfo) return false
@@ -152,4 +162,33 @@ public class ParchmentLayoutInfo internal constructor(
                 axisConfig = ParchmentAxisConfig.Default,
             )
     }
+}
+
+private fun binarySearchVisibleItem(
+    items: List<ParchmentItemInfo>,
+    index: Int,
+): ParchmentItemInfo? {
+    var low = 0
+    var high = items.lastIndex
+    while (low <= high) {
+        val mid = (low + high) ushr 1
+        val candidate = items[mid]
+        when {
+            candidate.index < index -> low = mid + 1
+            candidate.index > index -> high = mid - 1
+            else -> return candidate
+        }
+    }
+    return null
+}
+
+private fun linearScanVisibleItem(
+    items: List<ParchmentItemInfo>,
+    index: Int,
+): ParchmentItemInfo? {
+    for (i in items.indices) {
+        val item = items[i]
+        if (item.index == index) return item
+    }
+    return null
 }

@@ -38,11 +38,13 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.ParallaxLayers
 import mobi.parchment.compose.ParchmentParallax
+import mobi.parchment.compose.ParchmentParallaxController
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentParallaxStage
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.rememberParchmentState
-import mobi.parchment.compose.rememberShelfStateStore
+import mobi.parchment.compose.rememberParchmentParallaxController
+import mobi.parchment.widget.adapterview.ParallaxOptions
 
 private const val FILMSTRIP_HEIGHT_DP: Int = 56
 private const val FILMSTRIP_CHIP_W_DP: Int = 104
@@ -66,6 +68,7 @@ internal fun TravelStoryScreen(
     var motionEnabled by remember { mutableStateOf(true) }
     val stageState = rememberParchmentState()
     val stripState = rememberParchmentState()
+    val viewParallaxController = rememberParchmentParallaxController()
     val foundationState = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
@@ -80,10 +83,10 @@ internal fun TravelStoryScreen(
         syncOwner = owner
         scope.launch {
             if (owner != "strip") stripState.scrollToItem(clamped)
-            if (engine == ShowcaseEngine.FOUNDATION) {
-                foundationState.scrollToItem(clamped)
-            } else {
-                stageState.scrollToItem(clamped)
+            when (engine) {
+                ShowcaseEngine.FOUNDATION -> foundationState.scrollToItem(clamped)
+                ShowcaseEngine.PARCHMENT_VIEW -> viewParallaxController.scrollToPosition(clamped)
+                ShowcaseEngine.PARCHMENT_NATIVE -> stageState.scrollToItem(clamped)
             }
         }
     }
@@ -98,18 +101,33 @@ internal fun TravelStoryScreen(
             onReverseStep = { jumpToNote((activeNoteIndex - 1).coerceAtLeast(0), "reverse") },
             onToggleMotion = { motionEnabled = !motionEnabled },
         )
-        LazyParchmentShelf(
-            modifier = Modifier.fillMaxWidth().height(FILMSTRIP_HEIGHT_DP.dp),
-            state = stripState,
-            spacing = SHOWCASE_GAP_XS_DP.dp,
-        ) {
-            items(count = notes.size, key = { notes[it].id }) { idx ->
-                val note = notes[idx]
-                TravelFilmstripTile(note, idx == activeNoteIndex) { jumpToNote(idx, "strip") }
-            }
-        }
-        TravelStageBody(engine, loadState, notes, motionEnabled, stageState, foundationState) {
-            onLoadStateChange(FeedLoadState.READY)
+        TravelFilmstripShelf(notes, activeNoteIndex, stripState) { idx -> jumpToNote(idx, "strip") }
+        TravelStageBody(
+            engine,
+            loadState,
+            notes,
+            motionEnabled,
+            stageState,
+            viewParallaxController,
+            foundationState,
+        ) { onLoadStateChange(FeedLoadState.READY) }
+    }
+}
+
+@Composable
+private fun TravelFilmstripShelf(
+    notes: List<TravelNote>,
+    activeNoteIndex: Int,
+    stripState: ParchmentState,
+    onSelect: (Int) -> Unit,
+) {
+    LazyParchmentShelf(
+        modifier = Modifier.fillMaxWidth().height(FILMSTRIP_HEIGHT_DP.dp),
+        state = stripState,
+        spacing = SHOWCASE_GAP_XS_DP.dp,
+    ) {
+        items(count = notes.size, key = { notes[it].id }) { idx ->
+            TravelFilmstripTile(notes[idx], idx == activeNoteIndex) { onSelect(idx) }
         }
     }
 }
@@ -142,6 +160,7 @@ private fun TravelStageBody(
     notes: List<TravelNote>,
     motionEnabled: Boolean,
     stageState: ParchmentState,
+    viewParallaxController: ParchmentParallaxController,
     foundationState: LazyListState,
     onRestore: () -> Unit,
 ) {
@@ -153,10 +172,10 @@ private fun TravelStageBody(
             ShowcaseEmptyPanel(message = "No travel chapters loaded.", onRestore = onRestore)
         }
         engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
-            NativeTravelParallax(notes, stageState)
+            NativeTravelParallax(notes, motionEnabled, stageState)
         }
         engine == ShowcaseEngine.PARCHMENT_VIEW -> {
-            ViewTravelParallax(notes, motionEnabled)
+            ViewTravelParallax(notes, motionEnabled, viewParallaxController)
         }
         else -> {
             FoundationTravelParallax(notes, foundationState)
@@ -167,15 +186,25 @@ private fun TravelStageBody(
 @Composable
 private fun NativeTravelParallax(
     notes: List<TravelNote>,
+    motionEnabled: Boolean,
     stageState: ParchmentState,
 ) {
     val fgScenes = remember(notes) { buildTravelForegroundScenes(notes) }
     val bgLayers =
-        remember {
+        remember(motionEnabled) {
             buildTravelBackdropLayers(
                 farContent = { sceneId -> TravelBackdropCard("Sky Layer #$sceneId", SKY_TINT) },
                 midContent = { sceneId -> TravelBackdropCard("Ridge Layer #$sceneId", RIDGE_TINT) },
+                motionEnabled = motionEnabled,
             )
+        }
+    val options =
+        remember(motionEnabled) {
+            if (motionEnabled) {
+                ParallaxOptions.DEFAULT
+            } else {
+                ParallaxOptions.Builder().presentation(ParallaxOptions.Presentation.ONE_SCENE).build()
+            }
         }
     val byId = remember(notes) { notes.associateBy { it.id } }
 
@@ -184,6 +213,7 @@ private fun NativeTravelParallax(
         backgroundLayers = bgLayers,
         modifier = Modifier.fillMaxSize(),
         state = stageState,
+        options = options,
         foregroundSpacing = SHOWCASE_GAP_SM_DP.dp,
     ) { sceneId ->
         val note = byId[sceneId]
@@ -197,8 +227,8 @@ private fun NativeTravelParallax(
 private fun ViewTravelParallax(
     notes: List<TravelNote>,
     motionEnabled: Boolean,
+    controller: ParchmentParallaxController,
 ) {
-    val store = rememberShelfStateStore()
     val density = LocalDensity.current
     val fgPx = with(density) { TRAVEL_FG_ROW_DP.dp.roundToPx() }
     val bgPx = with(density) { TRAVEL_BG_ROW_DP.dp.roundToPx() }
@@ -215,7 +245,7 @@ private fun ViewTravelParallax(
                 motionEnabled = motionEnabled,
             )
         }
-    ParchmentParallax(TRAVEL_VIEW_PAIR_ID, layers, store, Modifier.fillMaxSize())
+    ParchmentParallax(TRAVEL_VIEW_PAIR_ID, layers, controller, Modifier.fillMaxSize())
 }
 
 @Composable

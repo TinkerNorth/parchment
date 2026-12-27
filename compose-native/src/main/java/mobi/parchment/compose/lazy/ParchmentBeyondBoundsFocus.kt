@@ -18,12 +18,37 @@ import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.LayoutDirection as ComposeLayoutDirection
 
+internal const val MAX_BEYOND_BOUNDS_STEPS: Int = 8
+
 internal interface BeyondBoundsNavigator {
     fun <T> searchBeyondBounds(
         forward: Boolean,
         focusedBounds: () -> Rect?,
         block: () -> T?,
     ): T?
+
+    fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds) { block(false) }
+}
+
+internal inline fun <T> runBeyondBoundsSteps(
+    maxSteps: Int,
+    hasTarget: (step: Int) -> Boolean,
+    evaluate: (step: Int, hasMoreContent: Boolean) -> T?,
+): T? {
+    val limit = maxSteps.coerceAtLeast(1)
+    var result: T? = null
+    var step = 1
+    while (step <= limit && result == null && hasTarget(step)) {
+        val hasMore = step < limit && hasTarget(step + 1)
+        result = evaluate(step, hasMore)
+        step++
+    }
+    return result
 }
 
 internal data class ParchmentBeyondBoundsElement(
@@ -63,8 +88,13 @@ internal class ParchmentBeyondBoundsNode(
         block: BeyondBoundsScope.() -> T?,
     ): T? {
         val forward = resolveForward(direction) ?: return null
-        return navigator.searchBeyondBounds(forward, focusTarget::getFocusedRect) {
-            block(SingleStepScope)
+        return navigator.searchBeyondBounds(
+            forward = forward,
+            focusedBounds = focusTarget::getFocusedRect,
+            maxSteps = MAX_BEYOND_BOUNDS_STEPS,
+        ) { hasMore ->
+            val scope = if (hasMore) MoreContentScope else ExhaustedScope
+            block(scope)
         }
     }
 
@@ -88,7 +118,11 @@ internal class ParchmentBeyondBoundsNode(
         return if (rtl) !right else right
     }
 
-    private object SingleStepScope : BeyondBoundsScope {
+    private object MoreContentScope : BeyondBoundsScope {
+        override val hasMoreContent: Boolean = true
+    }
+
+    private object ExhaustedScope : BeyondBoundsScope {
         override val hasMoreContent: Boolean = false
     }
 }

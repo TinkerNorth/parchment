@@ -22,6 +22,7 @@ import kotlin.math.abs
 
 private const val DEFAULT_GLIDE_VIEWPORT_PX = 800
 private const val GLIDE_VIEWPORT_MULTIPLIER = 2L
+private const val MAX_CONVERGENCE_PASSES = 2
 
 internal interface ScrollTargetResolver {
     val viewportExtent: Int
@@ -76,7 +77,8 @@ public class ParchmentState(
 
     internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
     internal var anchor: ParchmentAnchor? = null
-    internal var scrollCommandGeneration: Long = 0L
+    internal var totalItemsCount: Int by mutableIntStateOf(0)
+    internal var scrollCommandGeneration: Int by mutableIntStateOf(0)
     internal var targetResolver: ScrollTargetResolver? = null
     internal var pendingTarget: PendingScrollTarget? =
         if (initialFirstVisibleItemIndex > 0 || initialFirstVisibleItemScrollOffset != 0) {
@@ -166,34 +168,47 @@ public class ParchmentState(
                 return@scroll
             }
             pendingTarget = null
-            animateToTarget(target, resolver.viewportExtent)
+            animateToTarget(target, resolver.viewportExtent) {
+                targetResolver?.scrollOffsetForItem(index, scrollOffset)
+            }
         }
     }
 
     internal suspend fun ScrollScope.animateToTarget(
         target: Long,
         viewportExtent: Int,
+        resolveTarget: (() -> Long?)? = null,
     ) {
-        val current = scrollEngine.offset
-        val totalDelta = target - current
-        if (totalDelta == 0L) return
         val glideSpan = viewportExtent.coerceAtLeast(DEFAULT_GLIDE_VIEWPORT_PX).toLong() * GLIDE_VIEWPORT_MULTIPLIER
-        if (abs(totalDelta) > glideSpan) {
-            val approach = if (totalDelta > 0L) target - glideSpan else target + glideSpan
-            scrollEngine.jumpTo(approach)
-        }
-        val remaining = (target - scrollEngine.offset).toFloat()
-        var previous = 0f
-        animate(initialValue = 0f, targetValue = remaining) { value, _ ->
-            val consumed = scrollBy(value - previous)
-            previous += consumed
-        }
-        if (scrollEngine.offset != target) {
-            scrollEngine.jumpTo(target)
+        var desiredTarget = target
+        var pass = 0
+        while (pass <= MAX_CONVERGENCE_PASSES) {
+            val clampedTarget = desiredTarget.coerceIn(0L, scrollEngine.maximum)
+            val totalDelta = clampedTarget - scrollEngine.offset
+            val approach = if (totalDelta > 0L) clampedTarget - glideSpan else clampedTarget + glideSpan
+            if (abs(totalDelta) > glideSpan) {
+                scrollEngine.jumpTo(approach)
+            }
+            if (totalDelta != 0L) {
+                val remaining = (clampedTarget - scrollEngine.offset).toFloat()
+                var previous = 0f
+                animate(initialValue = 0f, targetValue = remaining) { value, _ ->
+                    val consumed = scrollBy(value - previous)
+                    previous += consumed
+                }
+            }
+            if (scrollEngine.offset != clampedTarget) {
+                scrollEngine.jumpTo(clampedTarget)
+            }
+            val refreshed = resolveTarget?.invoke()
+            val clampedRefreshed = refreshed?.coerceIn(0L, scrollEngine.maximum)
+            if (clampedRefreshed == null || clampedRefreshed == scrollEngine.offset) break
+            desiredTarget = refreshed
+            pass++
         }
     }
 
-    internal fun currentItemCount(): Int = targetResolver?.itemCount ?: layoutInfo.totalItemsCount
+    internal fun currentItemCount(): Int = targetResolver?.itemCount ?: totalItemsCount
 
     internal fun attach(
         owner: Any,
@@ -221,6 +236,7 @@ public class ParchmentState(
         nextAnchor: ParchmentAnchor?,
     ) {
         layoutInfo = info
+        totalItemsCount = info.totalItemsCount
         firstVisibleItemIndex = firstIndex
         firstVisibleItemScrollOffset = firstOffset
         anchor = nextAnchor

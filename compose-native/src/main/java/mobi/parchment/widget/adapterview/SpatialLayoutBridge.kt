@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview
 
+import androidx.compose.ui.unit.Constraints
+
 internal class SpatialTilePlacement(
     val position: Int,
     val lane: Int,
@@ -75,6 +77,41 @@ internal class SpatialIndexSurface private constructor(
 
     fun invalidateFrom(position: Int) {
         index.invalidateFrom(position)
+    }
+
+    fun tileConstraints(
+        position: Int,
+        itemCount: Int,
+    ): Constraints? {
+        if (position !in 0 until itemCount || widthPx <= 0) return null
+        index.ensurePosition(position, itemCount)
+        val width = index.width(position)
+        val height = (index.bottom(position) - index.top(position)).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        return if (width > 0 && height > 0) Constraints.fixed(width, height) else null
+    }
+
+    fun tilePlacement(
+        position: Int,
+        offset: Long,
+        itemCount: Int,
+    ): SpatialTilePlacement? {
+        if (position !in 0 until itemCount || widthPx <= 0) return null
+        index.ensurePosition(position, itemCount)
+        val width = index.width(position)
+        val top = index.top(position)
+        val height = (index.bottom(position) - top).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        return if (width > 0 && height > 0) {
+            SpatialTilePlacement(
+                position = position,
+                lane = index.lane(position),
+                left = index.left(position),
+                top = (top - offset).toInt(),
+                width = width,
+                height = height,
+            )
+        } else {
+            null
+        }
     }
 
     companion object {

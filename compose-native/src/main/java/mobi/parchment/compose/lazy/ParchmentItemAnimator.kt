@@ -3,13 +3,16 @@
 
 package mobi.parchment.compose.lazy
 
+import androidx.collection.MutableLongSet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.AnimationVector2D
+import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.translate
@@ -72,43 +75,52 @@ internal class ParchmentItemAnimator(
 ) {
     private val activeSlots = HashMap<Long, ActiveItemSlot>()
     private val previousItems = HashMap<Long, PreviousItemSnapshot>()
+    private val visibleKeys = MutableLongSet()
     private val disappearing = ArrayList<DisappearingItemSlot>()
-    private var lastScrollOffset: Long? = null
+    private var previousInSnapshot: ((Long) -> Boolean)? = null
+    private var hadPreviousFrame: Boolean = false
 
     var frameRevision: Int by mutableIntStateOf(0)
+        private set
+
+    val hasActiveAnimations: Boolean
+        get() = activeSlots.isNotEmpty() || disappearing.isNotEmpty()
+
+    var lastRemovedStartOffset: IntOffset? = null
         private set
 
     fun prepareFrame(
         entries: List<VisibleItemAnimationInput>,
         frame: AnimationFrameContext,
     ) {
-        val prevScroll = lastScrollOffset
-        val scrollDelta = if (prevScroll != null) frame.scrollOffset - prevScroll else 0L
-        lastScrollOffset = frame.scrollOffset
-
         if (frame.animationsDisabled) {
-            releaseAll()
-            previousItems.clear()
-            for (entry in entries) {
-                previousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
+            Snapshot.withoutReadObservation {
+                releaseAll()
+                for (index in entries.indices) {
+                    val entry = entries[index]
+                    previousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
+                }
+                previousInSnapshot = frame.isStillInSnapshot
+                hadPreviousFrame = entries.isNotEmpty()
             }
             return
         }
 
-        for (slot in disappearing) {
-            slot.offset += frame.scrollShift
+        var hasAnyTrackedSpec = false
+        for (index in entries.indices) {
+            if (entries[index].spec?.isEnabled == true) {
+                hasAnyTrackedSpec = true
+                break
+            }
+        }
+        if (!hasActiveAnimations && previousItems.isEmpty() && !hasAnyTrackedSpec) {
+            previousInSnapshot = frame.isStillInSnapshot
+            hadPreviousFrame = hadPreviousFrame || entries.isNotEmpty()
+            return
         }
 
-        val visibleKeys = HashSet<Long>(entries.size)
-        val hadPrevious = previousItems.isNotEmpty()
-        for (entry in entries) {
-            visibleKeys.add(entry.key)
-            updateVisibleEntry(entry, frame.scrollShift, hadPrevious, scrollDelta)
-        }
-        processRemovedEntries(visibleKeys, frame)
-        previousItems.clear()
-        for (entry in entries) {
-            previousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
+        Snapshot.withoutReadObservation {
+            prepareAnimatedFrame(entries, frame)
         }
     }
 
@@ -124,7 +136,8 @@ internal class ParchmentItemAnimator(
 
     fun drawDisappearing(drawScope: ContentDrawScope) {
         if (disappearing.isEmpty()) return
-        for (slot in disappearing) {
+        for (index in disappearing.indices) {
+            val slot = disappearing[index]
             if (!slot.released) {
                 drawScope.translate(slot.offset.x.toFloat(), slot.offset.y.toFloat()) {
                     drawLayer(slot.layer)
@@ -140,31 +153,67 @@ internal class ParchmentItemAnimator(
             slot.layer?.let { graphicsContext?.releaseGraphicsLayer(it) }
         }
         activeSlots.clear()
-        val copy = disappearing.toList()
-        disappearing.clear()
-        for (slot in copy) {
-            slot.job?.cancel()
-            releaseDisappearing(slot)
+        previousItems.clear()
+        previousInSnapshot = null
+        hadPreviousFrame = false
+        if (disappearing.isNotEmpty()) {
+            val copy = disappearing.toList()
+            disappearing.clear()
+            for (index in copy.indices) {
+                val slot = copy[index]
+                slot.job?.cancel()
+                releaseDisappearing(slot)
+            }
         }
+    }
+
+    private fun prepareAnimatedFrame(
+        entries: List<VisibleItemAnimationInput>,
+        frame: AnimationFrameContext,
+    ) {
+        if (disappearing.isNotEmpty()) {
+            for (index in disappearing.indices) {
+                disappearing[index].offset += frame.scrollShift
+            }
+        }
+
+        visibleKeys.clear()
+        val hadPrevious = hadPreviousFrame || previousItems.isNotEmpty()
+        for (index in entries.indices) {
+            val entry = entries[index]
+            visibleKeys += entry.key
+            updateVisibleEntry(entry, frame.scrollShift, hadPrevious)
+        }
+        processRemovedEntries(frame)
+        visibleKeys.clear()
+
+        previousItems.clear()
+        for (index in entries.indices) {
+            val entry = entries[index]
+            if (entry.spec?.isEnabled == true) {
+                previousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
+            }
+        }
+        previousInSnapshot = frame.isStillInSnapshot
+        hadPreviousFrame = hadPreviousFrame || entries.isNotEmpty()
     }
 
     private fun updateVisibleEntry(
         entry: VisibleItemAnimationInput,
         scrollShift: IntOffset,
         hadPrevious: Boolean,
-        scrollDelta: Long,
     ) {
-        val iterator = disappearing.iterator()
-        while (iterator.hasNext()) {
-            val item = iterator.next()
-            if (item.key == entry.key) {
-                iterator.remove()
-                item.job?.cancel()
-                releaseDisappearing(item)
+        if (disappearing.isNotEmpty()) {
+            for (index in disappearing.lastIndex downTo 0) {
+                if (disappearing[index].key == entry.key) {
+                    val item = disappearing.removeAt(index)
+                    item.job?.cancel()
+                    releaseDisappearing(item)
+                }
             }
         }
 
-        val spec = entry.spec
+        val spec = entry.spec?.takeIf { it.isEnabled }
         if (spec == null) {
             activeSlots.remove(entry.key)?.let { old ->
                 old.placementJob?.cancel()
@@ -178,34 +227,45 @@ internal class ParchmentItemAnimator(
         if (spec.fadeOutSpec != null && slot.layer == null) {
             slot.layer = graphicsContext?.createGraphicsLayer()
         }
+        animateEntryTransition(entry, spec, slot, scrollShift, hadPrevious)
+    }
+
+    private fun animateEntryTransition(
+        entry: VisibleItemAnimationInput,
+        spec: ParchmentItemAnimationSpec,
+        slot: ActiveItemSlot,
+        scrollShift: IntOffset,
+        hadPrevious: Boolean,
+    ) {
         val previous = previousItems[entry.key]
         if (previous != null) {
             val displacement = previous.offset + scrollShift - entry.offset
             val placementSpec = spec.placementSpec
             if (displacement != IntOffset.Zero && placementSpec != null) {
-                val startDelta = slot.placement.value + displacement
+                val startDelta = Snapshot.withoutReadObservation { slot.placement.value } + displacement
                 slot.placementJob?.cancel()
                 slot.placementJob =
                     scope.launch {
                         slot.placement.snapTo(startDelta)
-                        slot.placement.animateTo(IntOffset.Zero, placementSpec) { frameRevision++ }
+                        slot.placement.animateTo(IntOffset.Zero, placementSpec) {
+                            frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
+                        }
                     }
             }
-        } else if (hadPrevious && scrollDelta == 0L && spec.fadeInSpec != null) {
+        } else if (hadPrevious && spec.fadeInSpec != null && previousInSnapshot?.invoke(entry.key) != true) {
             val fadeInSpec = spec.fadeInSpec
             slot.fadeInJob?.cancel()
             slot.fadeInJob =
                 scope.launch {
                     slot.alpha.snapTo(0f)
-                    slot.alpha.animateTo(1f, fadeInSpec) { frameRevision++ }
+                    slot.alpha.animateTo(1f, fadeInSpec) {
+                        frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
+                    }
                 }
         }
     }
 
-    private fun processRemovedEntries(
-        visibleKeys: Set<Long>,
-        frame: AnimationFrameContext,
-    ) {
+    private fun processRemovedEntries(frame: AnimationFrameContext) {
         for ((key, previous) in previousItems) {
             val slot = if (key !in visibleKeys) activeSlots.remove(key) else null
             if (slot == null) continue
@@ -213,27 +273,38 @@ internal class ParchmentItemAnimator(
             slot.fadeInJob?.cancel()
             val fadeOutSpec = previous.spec?.fadeOutSpec
             val layer = slot.layer
-            val removed = !frame.isStillInSnapshot(key)
-            if (removed && fadeOutSpec != null && layer != null) {
-                val item = DisappearingItemSlot(key, previous.offset + frame.scrollShift, layer)
-                disappearing.add(item)
-                val initialAlpha = slot.alpha.value
-                item.job =
-                    scope.launch {
-                        try {
-                            val fadeOut = Animatable(initialAlpha)
-                            fadeOut.animateTo(0f, fadeOutSpec) {
-                                item.layer.alpha = value
-                                frameRevision++
-                            }
-                        } finally {
-                            releaseDisappearing(item)
-                        }
-                    }
+            if (!frame.isStillInSnapshot(key) && fadeOutSpec != null) {
+                val activeDelta = Snapshot.withoutReadObservation { slot.placement.value }
+                val initialAlpha = Snapshot.withoutReadObservation { slot.alpha.value }
+                val startOffset = previous.offset + activeDelta + frame.scrollShift
+                lastRemovedStartOffset = startOffset
+                if (layer != null) {
+                    launchFadeOut(DisappearingItemSlot(key, startOffset, layer), initialAlpha, fadeOutSpec)
+                }
             } else if (layer != null) {
                 graphicsContext?.releaseGraphicsLayer(layer)
             }
         }
+    }
+
+    private fun launchFadeOut(
+        item: DisappearingItemSlot,
+        initialAlpha: Float,
+        fadeOutSpec: FiniteAnimationSpec<Float>,
+    ) {
+        disappearing += item
+        item.job =
+            scope.launch {
+                try {
+                    val fadeOut = Animatable(initialAlpha)
+                    fadeOut.animateTo(0f, fadeOutSpec) {
+                        item.layer.alpha = value
+                        frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
+                    }
+                } finally {
+                    releaseDisappearing(item)
+                }
+            }
     }
 
     private fun releaseDisappearing(item: DisappearingItemSlot) {
@@ -241,7 +312,9 @@ internal class ParchmentItemAnimator(
             item.released = true
             graphicsContext?.releaseGraphicsLayer(item.layer)
         }
-        disappearing.remove(item)
-        frameRevision++
+        val removed = disappearing.remove(item)
+        if (removed || item.released) {
+            frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
+        }
     }
 }

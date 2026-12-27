@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.widget.adapterview.gridpatternview.PatternViewportSurface
 import mobi.parchment.widget.adapterview.gridpatternview.PatternVisibleTile
@@ -40,6 +41,7 @@ internal class PatternLayoutController(
     private var circularInitialized: Boolean = false
     private var lastScrollOffset: Long? = null
     private var extraFocusEdge: Long? = null
+    private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
 
     val currentProvider: PatternItemProvider
@@ -77,9 +79,6 @@ internal class PatternLayoutController(
         inspection: Boolean,
         disableAnimations: Boolean,
     ) {
-        if (surfacePattern != nextConfig.pattern) {
-            surface = null
-        }
         if (config?.circular != nextConfig.circular) {
             circularInitialized = false
         }
@@ -99,7 +98,7 @@ internal class PatternLayoutController(
     ): Long? {
         val current = surface
         val currentConfig = config
-        return if (current == null || currentConfig == null) {
+        return if (current == null || currentConfig == null || surfacePattern != currentConfig.pattern) {
             null
         } else if (current.itemCount == 0) {
             0L
@@ -127,23 +126,35 @@ internal class PatternLayoutController(
         forward: Boolean,
         focusedBounds: () -> Rect?,
         block: () -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
     ): T? {
         val host = state.scrollEngine.host
         val window = surface
-        val edge = if (forward) scrollOffset + measuredViewportExtent else scrollOffset
-        val target = window?.adjacent(edge, forward)
-        if (host == null || target == null) return null
-        extraFocusEdge = target
-        return try {
+        if (host == null || window == null) return null
+        val startEdge = if (forward) scrollOffset + measuredViewportExtent else scrollOffset
+        val axis = ViewportAxis(orientation, reverseLayout, lastLayoutDirection)
+        val stepAction: (Long, Boolean) -> T? = { target, hasMore ->
+            extraFocusEdge = target
             host.forceRemeasure()
             val previous = focusedBounds()
-            val result = block()
-            val next = focusedBounds()?.takeUnless { it == previous }
-            if (next != null && isBeyondViewport(next, orientation, reverseLayout, measuredViewportExtent, forward)) {
-                val destination = if (forward) target else target + 1L - measuredViewportExtent
-                state.scrollEngine.jumpTo(destination)
-            }
-            result
+            val stepResult = block(hasMore)
+            val destination = if (forward) target else target + 1L - measuredViewportExtent
+            val current = focusedBounds()
+            val beyond =
+                current != null &&
+                    current != previous &&
+                    isBeyondViewport(current, axis, measuredViewportExtent, forward)
+            if (beyond) state.scrollEngine.jumpTo(destination)
+            stepResult
+        }
+        return try {
+            PatternBeyondBoundsTraversal.run(window, startEdge, forward, maxSteps, stepAction)
         } finally {
             extraFocusEdge = null
             host.forceRemeasure()
@@ -151,6 +162,7 @@ internal class PatternLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        lastLayoutDirection = layoutDirection
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
         val viewportSize = resolveViewportSize(constraints, isInspection)
@@ -278,14 +290,14 @@ internal class PatternLayoutController(
         val inputs = ArrayList<VisibleItemAnimationInput>(tiles.size)
 
         for (slot in tiles) {
-            val placeable = compose(slot.position).single().measure(Constraints.fixed(slot.width, slot.height))
+            val measured = measureItemSafely(slot.position, Constraints.fixed(slot.width, slot.height))
+            val primary = measured.primary ?: continue
             val offset = placement.tileOffset(slot)
             val key = provider.idAt(slot.position)
             val size = IntSize(slot.width, slot.height)
-            placed.add(MeasuredTilePlacement(key, placeable, offset))
+            placed.add(MeasuredTilePlacement(key, primary, offset, measured.extras))
             infos.add(ParchmentItemInfo(slot.position, key, offset, size))
-            val animSpec = placeable.parentData as? ParchmentItemAnimationSpec
-            inputs.add(VisibleItemAnimationInput(key, offset, size, animSpec))
+            inputs.add(VisibleItemAnimationInput(key, offset, size, measured.animationSpec))
         }
 
         val currentOffset = state.scrollEngine.offset
@@ -320,20 +332,31 @@ internal class PatternLayoutController(
         }
 
         return layout(placement.viewportSize.width, placement.viewportSize.height) {
-            val revision = animator.frameRevision
-            check(revision >= 0)
-            for (item in placed) {
-                val animated = animator.placementFor(item.key, item.offset)
-                val layer = animated.layer
-                if (layer != null) {
-                    layer.alpha = animated.alpha
-                    item.placeable.placeWithLayer(animated.offset, layer)
-                } else if (animated.alpha < 1f) {
-                    item.placeable.placeWithLayer(animated.offset) { alpha = animated.alpha }
-                } else {
-                    item.placeable.place(animated.offset)
-                }
-            }
+            placeMeasuredTiles(placed, animator)
         }
+    }
+}
+
+private object PatternBeyondBoundsTraversal {
+    fun <T> run(
+        window: PatternViewportSurface,
+        startEdge: Long,
+        forward: Boolean,
+        maxSteps: Int,
+        stepAction: (target: Long, hasMoreContent: Boolean) -> T?,
+    ): T? {
+        val limit = maxSteps.coerceAtLeast(1)
+        var searchEdge = startEdge
+        var result: T? = null
+        var step = 1
+        while (step <= limit && result == null) {
+            val target = window.adjacent(searchEdge, forward) ?: break
+            val nextEdge = if (forward) target + 1L else target
+            val hasMore = step < limit && window.adjacent(nextEdge, forward) != null
+            result = stepAction(target, hasMore)
+            searchEdge = nextEdge
+            step++
+        }
+        return result
     }
 }

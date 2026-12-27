@@ -36,6 +36,42 @@ internal class GridMeasurePass(
     val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
 }
 
+internal fun LazyLayoutMeasureScope.measureGridWindow(
+    state: ParchmentState,
+    pass: GridMeasurePass,
+    clipToPadding: Boolean,
+    extraFocusBand: Int,
+) {
+    val offset = state.scrollEngine.offset
+    val padding = pass.padding
+    val queryStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
+    val paddedSpan = (pass.viewportSize.height - padding.beforePx - padding.afterPx).coerceAtLeast(0)
+    val unclippedEnd = offset - padding.beforePx.toLong() + pass.viewportSize.height
+    val queryEnd = if (clipToPadding) offset + paddedSpan else unclippedEnd
+
+    var band = pass.bands.firstIndexAt(queryStart)
+    var firstBand = -1
+    var lastBand = -1
+    while (band < pass.bands.itemCount) {
+        val bandStart = pass.bands.startOf(band)
+        if (bandStart >= queryEnd && pass.placed.isNotEmpty()) break
+        if (firstBand < 0) firstBand = band
+        lastBand = band
+        val bandHeight = measureGridBand(pass, band, bandStart, offset)
+        if (pass.bands.observeMeasured(band, bandHeight)) {
+            val contentSpan = pass.bands.totalContentExtent() + padding.beforePx + padding.afterPx
+            state.scrollEngine.updateBounds((contentSpan - pass.viewportSize.height).coerceAtLeast(0L))
+        }
+        band++
+    }
+    val focusMissing =
+        extraFocusBand in 0 until pass.bands.itemCount &&
+            (firstBand < 0 || extraFocusBand !in firstBand..lastBand)
+    if (focusMissing) {
+        measureExtraFocusGridBand(state, pass, extraFocusBand, leading = firstBand >= 0 && extraFocusBand < firstBand)
+    }
+}
+
 internal fun LazyLayoutMeasureScope.measureGridBand(
     pass: GridMeasurePass,
     band: Int,
@@ -51,20 +87,56 @@ internal fun LazyLayoutMeasureScope.measureGridBand(
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
         val width = pass.spans.spanWidth(lane, pass.spans.span(pos))
-        val placeable = compose(pos).single().measure(Constraints(width, width, 0, Constraints.Infinity))
-        if (placeable.height > maxHeight) maxHeight = placeable.height
+        val measured = measureItemSafely(pos, Constraints(width, width, 0, Constraints.Infinity))
+        val primary = measured.primary ?: continue
+        if (measured.height > maxHeight) maxHeight = measured.height
         val rawLeft = pass.padding.crossStartPx + pass.spans.laneLeft(lane)
         val x = if (layoutDirection == LayoutDirection.Rtl) pass.viewportSize.width - rawLeft - width else rawLeft
-        val y = if (pass.reversed) pass.viewportSize.height - mainCoord - placeable.height else mainCoord
+        val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
         val itemOffset = IntOffset(x, y)
         val key = pass.provider.idAt(pos)
-        val size = IntSize(width, placeable.height)
-        val spec = placeable.parentData as? ParchmentItemAnimationSpec
-        pass.placed.add(MeasuredTilePlacement(key, placeable, itemOffset))
+        val size = IntSize(width, measured.height)
+        pass.placed.add(MeasuredTilePlacement(key, primary, itemOffset, measured.extras))
         pass.infos.add(ParchmentItemInfo(pos, key, itemOffset, size))
-        pass.inputs.add(VisibleItemAnimationInput(key, itemOffset, size, spec))
+        pass.inputs.add(VisibleItemAnimationInput(key, itemOffset, size, measured.animationSpec))
     }
     return maxHeight
+}
+
+internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
+    state: ParchmentState,
+    pass: GridMeasurePass,
+    band: Int,
+    leading: Boolean,
+) {
+    val itemCount = pass.provider.itemCount
+    val firstPos = pass.spans.firstInBand(band, itemCount)
+    val totalBands = pass.spans.bandCount(itemCount)
+    val endPos = if (band + 1 < totalBands) pass.spans.firstInBand(band + 1, itemCount) else itemCount
+    val rawMainCoord = (pass.bands.startOf(band) - state.scrollEngine.offset + pass.padding.beforePx.toLong()).toInt()
+    var maxHeight = 1
+    for (pos in firstPos until endPos) {
+        val lane = pass.spans.lane(pos)
+        val width = pass.spans.spanWidth(lane, pass.spans.span(pos))
+        val measured = measureItemSafely(pos, Constraints(width, width, 0, Constraints.Infinity))
+        val primary = measured.primary ?: continue
+        if (measured.height > maxHeight) maxHeight = measured.height
+        val mainCoord =
+            if (leading) {
+                minOf(rawMainCoord, -measured.height)
+            } else {
+                maxOf(rawMainCoord, pass.viewportSize.height)
+            }
+        val rawLeft = pass.padding.crossStartPx + pass.spans.laneLeft(lane)
+        val x = if (layoutDirection == LayoutDirection.Rtl) pass.viewportSize.width - rawLeft - width else rawLeft
+        val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
+        val key = pass.provider.idAt(pos)
+        pass.placed.add(MeasuredTilePlacement(key, primary, IntOffset(x, y), measured.extras))
+    }
+    if (pass.bands.observeMeasured(band, maxHeight)) {
+        val contentSpan = pass.bands.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
+        state.scrollEngine.updateBounds((contentSpan - pass.viewportSize.height).coerceAtLeast(0L))
+    }
 }
 
 internal fun restoreGridOffset(
