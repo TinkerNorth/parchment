@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for mobi.parchment:parchment-recyclerview (:recyclerview)
+# Hot RecyclerView layout manager, snapping, parallax, pooling, and nested-fling paths.
+
+Lmobi/parchment/widget/adapterview/gridpatternview/PatternLayoutManager;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternLayoutManager;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/PatternSnapHelper;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternSnapHelper;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/PatternScrollRequest;
+Lmobi/parchment/widget/adapterview/gridpatternview/RecyclerSections;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/RecyclerSections;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/RecyclerSectionDrawing;
+Lmobi/parchment/widget/adapterview/gridpatternview/RecyclerTileExposure;
+Lmobi/parchment/widget/adapterview/gridpatternview/RecyclerItemAccessibility;
+Lmobi/parchment/widget/adapterview/gridpatternview/RecyclerPolicyAnchor;
+Lmobi/parchment/widget/adapterview/gridpatternview/RecyclerUpcomingMedia;
+Lmobi/parchment/widget/adapterview/RecyclerParallaxView;
+HSPLmobi/parchment/widget/adapterview/RecyclerParallaxView;->**(**)**
+Lmobi/parchment/recyclerview/PooledRowLayout;
+HSPLmobi/parchment/recyclerview/PooledRowLayout;->**(**)**
+Lmobi/parchment/recyclerview/AndroidXNestedFling;
+HSPLmobi/parchment/recyclerview/AndroidXNestedFling;->**(**)**

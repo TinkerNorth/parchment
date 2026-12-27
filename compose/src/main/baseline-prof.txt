@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for mobi.parchment:parchment-compose (:parchment-compose)
+# Hot Compose AndroidView collection hosts, state saver, and value descriptors.
+
+Lmobi/parchment/compose/CollectionHost;
+HSPLmobi/parchment/compose/CollectionHost;->**(**)**
+Lmobi/parchment/compose/ParchmentListKt;
+HSPLmobi/parchment/compose/ParchmentListKt;->**(**)**
+Lmobi/parchment/compose/ParchmentShelfKt;
+HSPLmobi/parchment/compose/ParchmentShelfKt;->**(**)**
+Lmobi/parchment/compose/ParchmentGridKt;
+HSPLmobi/parchment/compose/ParchmentGridKt;->**(**)**
+Lmobi/parchment/compose/ParchmentMasonryGridKt;
+HSPLmobi/parchment/compose/ParchmentMasonryGridKt;->**(**)**
+Lmobi/parchment/compose/ParchmentJustifiedGridKt;
+HSPLmobi/parchment/compose/ParchmentJustifiedGridKt;->**(**)**
+Lmobi/parchment/compose/ParchmentPatternGridKt;
+HSPLmobi/parchment/compose/ParchmentPatternGridKt;->**(**)**
+Lmobi/parchment/compose/ParchmentCarouselKt;
+HSPLmobi/parchment/compose/ParchmentCarouselKt;->**(**)**
+Lmobi/parchment/compose/ParchmentParallaxKt;
+HSPLmobi/parchment/compose/ParchmentParallaxKt;->**(**)**
+Lmobi/parchment/compose/ShelfStateKt;
+HSPLmobi/parchment/compose/ShelfStateKt;->**(**)**
+Lmobi/parchment/compose/ShelfSaver;
+Lmobi/parchment/compose/CarouselStyle;
+Lmobi/parchment/compose/ParallaxLayers;
+Lmobi/parchment/compose/ParallaxLayersKt;
+Lmobi/parchment/compose/PatternPolicy;
