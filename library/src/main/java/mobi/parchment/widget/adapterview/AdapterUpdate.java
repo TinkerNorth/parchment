@@ -19,4 +19,8 @@ interface AdapterUpdate {
     default int changedEnd() {
         return Integer.MAX_VALUE;
     }
+
+    default int prependedCount() {
+        return 0;
+    }
 }

@@ -13,6 +13,7 @@ internal const val SHOWCASE_GAP_MD_DP: Int = 12
 internal const val SHOWCASE_CORNER_DP: Int = 10
 internal const val SHOWCASE_BORDER_DP: Int = 1
 internal const val SHOWCASE_CARD_WIDTH_DP: Int = 144
+internal const val DEFAULT_SOCIAL_ROW_HEIGHT_DP: Int = 78
 
 internal const val COLOR_BG: Long = 0xFFF7F4EE
 internal const val COLOR_SURFACE: Long = 0xFFFFFFFF
@@ -75,6 +76,7 @@ internal data class SocialShelfSection(
     val title: String,
     val cards: List<String>,
     val reactions: Int,
+    val rowHeightDp: Int = DEFAULT_SOCIAL_ROW_HEIGHT_DP,
 )
 
 @Immutable

@@ -70,6 +70,11 @@ final class RangeUpdate implements AdapterUpdate {
     }
 
     @Override
+    public int prependedCount() {
+        return mKind == Kind.INSERT && mStart == 0 ? mCount : 0;
+    }
+
+    @Override
     public Object payloadAt(final int position) {
         if (mKind != Kind.CHANGE) return UNCHANGED;
         final boolean inRange = position >= mStart && position < mStart + mCount;

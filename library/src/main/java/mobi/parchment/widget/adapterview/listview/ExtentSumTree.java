@@ -283,6 +283,58 @@ final class ExtentSumTree {
         setFromSubtree(split.mLeft);
     }
 
+    boolean prependRun(final int length, final long step) {
+        if (length < 0 || step <= 0L) {
+            return false;
+        }
+        if (length == 0) {
+            return true;
+        }
+        if (step > Long.MAX_VALUE / length) {
+            return false;
+        }
+        final long runSum = (long) length * step;
+        if (mRoot != null) {
+            if (length > Integer.MAX_VALUE - mRoot.mRowCount) {
+                return false;
+            }
+            if (runSum > Long.MAX_VALUE - mRoot.mSum) {
+                return false;
+            }
+        }
+        final ExtentSumTree prefix = new ExtentSumTree();
+        if (!prefix.appendRun(length, step)) {
+            return false;
+        }
+        return splicePrepend(prefix);
+    }
+
+    boolean splicePrepend(final ExtentSumTree prefix) {
+        if (prefix == null || prefix.mRoot == null) {
+            return true;
+        }
+        if (prefix == this) {
+            return false;
+        }
+        if (mRoot != null) {
+            if (prefix.mRoot.mRowCount > Integer.MAX_VALUE - mRoot.mRowCount) {
+                return false;
+            }
+            if (prefix.mRoot.mSum > Long.MAX_VALUE - mRoot.mSum) {
+                return false;
+            }
+        }
+        final RunSubtree left = new RunSubtree(prefix.mRoot, prefix.mHeight);
+        prefix.clear();
+        if (mRoot == null) {
+            setFromSubtree(left);
+            return true;
+        }
+        final RunSubtree right = new RunSubtree(mRoot, mHeight);
+        setFromSubtree(joinRunSubtreesCoalescing(left, right));
+        return true;
+    }
+
     boolean checkInvariants() {
         if (mRoot == null) {
             return mHeight == 0;
@@ -1018,6 +1070,37 @@ final class ExtentSumTree {
                 return;
             }
             clearRangeLong(Math.max(0, start), end);
+        }
+
+        void shiftPositions(final int delta) {
+            if (delta <= 0 || mRoot == null) {
+                return;
+            }
+            final int maxSafeKey = Integer.MAX_VALUE - delta;
+            if (mRoot.mMaxKey > maxSafeKey) {
+                clearRangeLong((long) maxSafeKey + 1L, (long) Integer.MAX_VALUE + 1L);
+                if (mRoot == null) {
+                    return;
+                }
+            }
+            shiftNodePositions(mRoot, delta);
+        }
+
+        private static void shiftNodePositions(final DeltaNode node, final int delta) {
+            if (node.isLeaf()) {
+                final DeltaLeaf leaf = (DeltaLeaf) node;
+                for (int index = 0; index < leaf.mSize; index++) {
+                    leaf.mPositions[index] += delta;
+                }
+                leaf.mMaxKey += delta;
+                return;
+            }
+            final DeltaInternal internal = (DeltaInternal) node;
+            for (int index = 0; index < internal.mSize; index++) {
+                internal.mMaxKeys[index] += delta;
+                shiftNodePositions(internal.mChildren[index], delta);
+            }
+            internal.mMaxKey += delta;
         }
 
         boolean checkInvariants() {

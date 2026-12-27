@@ -42,7 +42,7 @@ final class ItemExtentIndex {
     private long mTotal = NO_TOTAL;
     private boolean mTotalStale;
     private boolean mRetired;
-    private final int mCount;
+    private int mCount;
     private final ViewGroup mViewport;
     private final int mWidthSpec;
     private final int mHeightSpec;
@@ -284,6 +284,71 @@ final class ItemExtentIndex {
         if (!updated && mutation.mCurrent) {
             invalidateKnownExtents();
         }
+    }
+
+    boolean onItemsPrepended(final int insertedCount) {
+        if (mRetired
+                || mMode == Mode.NONE
+                || insertedCount <= 0
+                || insertedCount > Integer.MAX_VALUE - mCount) {
+            return false;
+        }
+        final int newCount = mCount + insertedCount;
+        final Mutation mutation = advanceMutation();
+        if (mMode == Mode.PREFIX) {
+            if (mDeltas != null) {
+                mDeltas.shiftPositions(insertedCount);
+            }
+            mCount = newCount;
+            mTotalStale = true;
+            return true;
+        }
+        final ExtentSumTree tree = mTree;
+        if (tree == null || (mCircular && newCount > MAX_MATERIALIZED_ROWS)) {
+            return false;
+        }
+        final int materialized = tree.rowCount();
+        if (materialized > 0) {
+            if (insertedCount > MAX_MATERIALIZED_ROWS - materialized) {
+                return false;
+            }
+            final ExtentSumTree prefix = new ExtentSumTree();
+            for (int position = 0; position < insertedCount; position++) {
+                final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
+                if (!mutation.mCurrent) {
+                    return true;
+                }
+                if (extent <= 0) {
+                    return false;
+                }
+                final long step = (long) extent + mSpacing;
+                if (step <= 0L || !prefix.appendRun(1, step)) {
+                    return false;
+                }
+            }
+            if (!mutation.mCurrent) {
+                return true;
+            }
+            if (!tree.splicePrepend(prefix)) {
+                return false;
+            }
+        }
+        shiftPendingScalarPatches(insertedCount);
+        mCount = newCount;
+        return true;
+    }
+
+    private void shiftPendingScalarPatches(final int delta) {
+        int write = 0;
+        for (int index = 0; index < mPendingCount; index++) {
+            final int position = mPendingPositions[index];
+            if (position <= Integer.MAX_VALUE - delta) {
+                mPendingPositions[write] = position + delta;
+                mPendingSteps[write] = mPendingSteps[index];
+                write++;
+            }
+        }
+        mPendingCount = write;
     }
 
     void observeDrawn(final int position, final int extent) {

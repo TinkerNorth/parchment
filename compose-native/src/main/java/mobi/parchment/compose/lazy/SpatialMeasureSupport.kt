@@ -34,6 +34,7 @@ internal class SpatialGridFlags(
     val clipToPadding: Boolean,
     val isInspection: Boolean,
     val animationsDisabled: Boolean,
+    val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
 )
 
 internal class SpatialMeasureFrame(
@@ -133,40 +134,113 @@ internal fun canReuseSpatialSurface(
     return sameData && isSameSpatialGeometry(cached, next, breadth)
 }
 
+internal fun detectSpatialPrependResult(
+    cached: SpatialSurfaceCache?,
+    provider: PatternItemProvider,
+    anchor: ParchmentAnchor?,
+): ExtentResolveResult {
+    if (cached == null || cached.itemCount <= 0) return ExtentResolveResult(ExtentReuseMode.REBUILT)
+    val boundary = SnapshotBoundaryMeta.capture(cached.snapshot)
+    val delta = detectPrependDelta(provider, boundary, anchor)
+    return if (delta > 0) {
+        ExtentResolveResult(
+            mode = ExtentReuseMode.PREPENDED,
+            prependedCount = delta,
+            oldFirstId = boundary.firstId,
+            hasOldFirstId = true,
+        )
+    } else {
+        ExtentResolveResult(ExtentReuseMode.REBUILT)
+    }
+}
+
+private class SpatialTargetResolution(
+    val offset: Long?,
+    val prependTarget: ResolvedPrependTarget? = null,
+)
+
 internal fun restoreSpatialOffset(
     state: ParchmentState,
     frame: SpatialMeasureFrame,
     built: SpatialIndexSurface,
-    reusable: Boolean,
-) {
+    resolveResult: ExtentResolveResult,
+): Long {
     val count = frame.provider.itemCount
-    val pending = state.pendingTarget
-    val targetOffset =
-        if (pending != null) {
-            state.pendingTarget = null
-            built.topOf(pending.index.coerceIn(0, count - 1), count) + pending.scrollOffset.toLong()
-        } else if (!reusable) {
-            val saved = state.anchor
-            val resolved = saved?.positionIn(frame.provider)
-            if (saved != null && resolved != null && resolved >= 0) {
-                (built.topOf(resolved, count) - saved.edgeFromPadding.toLong()).coerceAtLeast(0L)
-            } else {
-                null
-            }
-        } else {
-            null
-        }
+    val previousOffset = state.scrollEngine.offset
+    val resolution = resolveSpatialTarget(state, frame, built, resolveResult)
     val viewportHeight = frame.viewportSize.height
-    val probeOffset = targetOffset ?: state.scrollEngine.offset
+    val probeOffset = resolution.offset ?: previousOffset
     built.ensureThrough(probeOffset + viewportHeight.toLong(), count)
     val contentSpan = built.knownHeight() + frame.padding.beforePx + frame.padding.afterPx
     val rawMax = (contentSpan - viewportHeight).coerceAtLeast(0L)
     val bound = if (built.packedCount() < count) maxOf(rawMax, probeOffset + viewportHeight) else rawMax
     state.scrollEngine.updateBounds(bound)
-    if (targetOffset != null) {
-        state.scrollEngine.setOffsetSilently(targetOffset)
+    if (resolution.offset != null) {
+        state.scrollEngine.setOffsetSilently(resolution.offset)
+    }
+    val prepend = resolution.prependTarget
+    val event = prepend?.event
+    if (prepend != null && event != null) {
+        state.anchor = ParchmentAnchor(event.anchorKey, prepend.anchorPosition, prepend.anchorEdgeFromPadding)
+        val callback = frame.flags.prependOptions.onPrepend
+        callback?.invoke(event)
+    }
+    return state.scrollEngine.offset - previousOffset
+}
+
+private fun resolveSpatialTarget(
+    state: ParchmentState,
+    frame: SpatialMeasureFrame,
+    built: SpatialIndexSurface,
+    resolveResult: ExtentResolveResult,
+): SpatialTargetResolution {
+    val count = frame.provider.itemCount
+    val pending = state.pendingTarget
+    val previousAnchor = state.anchor
+    return when {
+        pending != null -> {
+            state.pendingTarget = null
+            val target = built.topOf(pending.index.coerceIn(0, count - 1), count) + pending.scrollOffset.toLong()
+            SpatialTargetResolution(offset = target)
+        }
+        resolveResult.mode == ExtentReuseMode.PREPENDED -> {
+            val prependTarget =
+                resolvePrependAnchor(
+                    provider = frame.provider,
+                    previousOffset = state.scrollEngine.offset,
+                    previousAnchor = previousAnchor,
+                    resolveResult = resolveResult,
+                    policy = frame.flags.prependOptions.policy,
+                )
+            SpatialTargetResolution(
+                offset = computeSpatialPrependTargetOffset(built, count, prependTarget),
+                prependTarget = prependTarget,
+            )
+        }
+        !resolveResult.isReusable -> {
+            val resolved = previousAnchor?.positionIn(frame.provider)
+            val offset =
+                if (previousAnchor != null && resolved != null && resolved >= 0) {
+                    (built.topOf(resolved, count) - previousAnchor.edgeFromPadding.toLong()).coerceAtLeast(0L)
+                } else {
+                    null
+                }
+            SpatialTargetResolution(offset = offset)
+        }
+        else -> SpatialTargetResolution(offset = null)
     }
 }
+
+private fun computeSpatialPrependTargetOffset(
+    built: SpatialIndexSurface,
+    count: Int,
+    target: ResolvedPrependTarget?,
+): Long? =
+    when {
+        target == null -> null
+        target.pinToStart -> 0L
+        else -> (built.topOf(target.anchorPosition, count) - target.anchorEdgeFromPadding.toLong()).coerceAtLeast(0L)
+    }
 
 internal fun recordSpatialState(
     state: ParchmentState,

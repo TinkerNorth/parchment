@@ -511,7 +511,6 @@ public final class MotionTransform3D {
                 float centerDistancePx,
                 float viewportExtentPx,
                 float itemExtentPx,
-                float scrollVelocityPxPerSecond,
                 boolean vertical,
                 boolean reducedMotion,
                 @NonNull MotionTransform3D out);

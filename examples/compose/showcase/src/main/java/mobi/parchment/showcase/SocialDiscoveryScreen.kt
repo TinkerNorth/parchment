@@ -5,11 +5,11 @@ package mobi.parchment.showcase
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -19,36 +19,81 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import mobi.parchment.compose.ParchmentShelf
 import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentItemGestureCallbacks
 import mobi.parchment.compose.lazy.ParchmentItemGestureConfig
+import mobi.parchment.compose.lazy.ParchmentPrependAnchorPolicy
+import mobi.parchment.compose.lazy.ParchmentPrependEvent
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.parchmentItemGestures
 import mobi.parchment.compose.lazy.rememberParchmentItemGestureState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.rememberShelfStateStore
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import kotlin.math.abs
 
 private const val FOURTH_SHELF_ID: Long = 104L
 private const val CARD_ID_STRIDE: Long = 100L
 private const val VIEW_CARD_WIDTH_DP: Int = 132
-private const val VIEW_CARD_HEIGHT_DP: Int = 72
-private const val ROW_HEIGHT_DP: Int = 78
+private const val VIEW_CARD_INSET_DP: Int = 6
+private const val NEW_POSTS_PILL_CORNER_DP: Int = 20
+private const val NEW_POSTS_PILL_PAD_H_DP: Int = 14
+private const val NEW_POSTS_PILL_PAD_V_DP: Int = 8
+
+private enum class SocialToolbarAction {
+    MOVE_FOURTH_TOP,
+    DELETE_FIRST,
+    REACT,
+    TOGGLE_EDIT,
+    PREPEND_50,
+    RESET,
+}
+
+@Stable
+private class SocialFeedUiState(
+    initialShelves: List<SocialShelfSection>,
+) {
+    var shelves: List<SocialShelfSection> by mutableStateOf(initialShelves)
+    var editedDraft: Boolean by mutableStateOf(false)
+    var prependBatch: Int by mutableIntStateOf(0)
+    var pendingNewCount: Int by mutableIntStateOf(0)
+    var expectedAnchorKey: Long by mutableLongStateOf(-1L)
+    var expectedAnchorY: Int by mutableIntStateOf(0)
+    var anchoredKey: Long by mutableLongStateOf(-1L)
+    val nativeShelfStates: MutableMap<Long, ParchmentState> = mutableMapOf()
+    val foundationShelfStates: MutableMap<Long, LazyListState> = mutableMapOf()
+}
+
+@Stable
+private class SocialFeedHostStates(
+    val nativeListState: ParchmentState,
+    val foundationListState: LazyListState,
+    val shelfStore: ShelfStateStore,
+)
 
 @Composable
 internal fun SocialDiscoveryScreen(
@@ -56,74 +101,143 @@ internal fun SocialDiscoveryScreen(
     loadState: FeedLoadState,
     onLoadStateChange: (FeedLoadState) -> Unit,
 ) {
-    var shelves by remember { mutableStateOf(buildSocialShelves()) }
-    var editedDraft by remember { mutableStateOf(false) }
+    val uiState = remember { SocialFeedUiState(buildSocialShelves()) }
+    val nativeListState = rememberParchmentState()
+    val foundationListState = rememberLazyListState()
     val shelfStore = rememberShelfStateStore()
-    val nativeShelfStates = remember { mutableMapOf<Long, ParchmentState>() }
-    val foundationShelfStates = remember { mutableMapOf<Long, LazyListState>() }
+    val hosts =
+        remember(nativeListState, foundationListState, shelfStore) {
+            SocialFeedHostStates(nativeListState, foundationListState, shelfStore)
+        }
+    val scope = rememberCoroutineScope()
+    val head = uiState.shelves.firstOrNull()
+    val editTag = if (uiState.editedDraft) "edited" else "draft"
+    val visibleItems = nativeListState.layoutInfo.visibleItemsInfo
+    val anchorY = visibleItems.firstOrNull { it.key == uiState.anchoredKey }?.offset?.y
+    val driftPx =
+        if (uiState.anchoredKey >= 0L && uiState.anchoredKey == uiState.expectedAnchorKey && anchorY != null) {
+            abs(anchorY - uiState.expectedAnchorY)
+        } else {
+            0
+        }
+    val status =
+        "g1:${engine.code} shelves=${uiState.shelves.size} top=${head?.id ?: 0L} " +
+            "react=${head?.reactions ?: 0} note=$editTag new=${uiState.pendingNewCount} drift=$driftPx"
 
-    val topId = shelves.firstOrNull()?.id ?: 0L
-    val topReactions = shelves.firstOrNull()?.reactions ?: 0
-    val editTag = if (editedDraft) "edited" else "draft"
-    val status = "g1:${engine.code} shelves=${shelves.size} top=$topId react=$topReactions note=$editTag"
-
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-    ) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp)) {
         ShowcaseStatusBar(status = status, tag = "g1:status")
-        SocialToolbar(
-            onMoveFourthTop = { shelves = moveShelfToTop(shelves, FOURTH_SHELF_ID) },
-            onDeleteFirst = {
-                shelves.firstOrNull()?.let { removed ->
-                    shelfStore.forget(removed.id)
-                    nativeShelfStates -= removed.id
-                    foundationShelfStates -= removed.id
-                    shelves = shelves.drop(1)
+        SocialToolbar { action ->
+            applySocialAction(uiState, engine, hosts, action) { onLoadStateChange(FeedLoadState.READY) }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            SocialFeedBody(engine, loadState, uiState, hosts) { onLoadStateChange(FeedLoadState.READY) }
+            if (uiState.pendingNewCount > 0) {
+                NewPostsPill(
+                    count = uiState.pendingNewCount,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = SHOWCASE_GAP_SM_DP.dp),
+                ) {
+                    uiState.pendingNewCount = 0
+                    uiState.anchoredKey = -1L
+                    scope.launch {
+                        if (engine == ShowcaseEngine.FOUNDATION) {
+                            foundationListState.animateScrollToItem(0)
+                        } else {
+                            nativeListState.animateScrollToItem(0)
+                        }
+                    }
                 }
-            },
-            onReact = { shelves = incrementTopReactions(shelves) },
-            onToggleEdit = { editedDraft = !editedDraft },
-            onRestore = {
-                shelves = buildSocialShelves()
-                editedDraft = false
-                onLoadStateChange(FeedLoadState.READY)
-            },
-        )
-        SocialFeedBody(
-            engine = engine,
-            loadState = loadState,
-            shelves = shelves,
-            editedDraft = editedDraft,
-            shelfStore = shelfStore,
-            nativeShelfStates = nativeShelfStates,
-            foundationShelfStates = foundationShelfStates,
-            onReorder = { from, to -> shelves = reorderShelves(shelves, from, to) },
-            onRestore = { onLoadStateChange(FeedLoadState.READY) },
-        )
+            }
+        }
+    }
+}
+
+private fun applySocialAction(
+    uiState: SocialFeedUiState,
+    engine: ShowcaseEngine,
+    hosts: SocialFeedHostStates,
+    action: SocialToolbarAction,
+    onRestoreReady: () -> Unit,
+) {
+    when (action) {
+        SocialToolbarAction.MOVE_FOURTH_TOP -> {
+            uiState.shelves = moveShelfToTop(uiState.shelves, FOURTH_SHELF_ID)
+        }
+        SocialToolbarAction.DELETE_FIRST -> {
+            uiState.shelves.firstOrNull()?.let { removed ->
+                hosts.shelfStore.forget(removed.id)
+                uiState.nativeShelfStates -= removed.id
+                uiState.foundationShelfStates -= removed.id
+                uiState.shelves = uiState.shelves.drop(1)
+            }
+        }
+        SocialToolbarAction.REACT -> {
+            uiState.shelves = incrementTopReactions(uiState.shelves)
+        }
+        SocialToolbarAction.TOGGLE_EDIT -> {
+            uiState.editedDraft = !uiState.editedDraft
+        }
+        SocialToolbarAction.PREPEND_50 -> {
+            val visibleFirst =
+                hosts.nativeListState.layoutInfo.visibleItemsInfo
+                    .firstOrNull()
+            uiState.expectedAnchorKey = visibleFirst?.key ?: -1L
+            uiState.expectedAnchorY = visibleFirst?.offset?.y ?: 0
+            uiState.prependBatch++
+            val prepended = buildPrependedSocialShelves(uiState.prependBatch)
+            uiState.shelves = prepended + uiState.shelves
+            if (engine != ShowcaseEngine.PARCHMENT_NATIVE) {
+                uiState.pendingNewCount += prepended.size
+            }
+        }
+        SocialToolbarAction.RESET -> {
+            uiState.shelves = buildSocialShelves()
+            uiState.editedDraft = false
+            uiState.prependBatch = 0
+            uiState.pendingNewCount = 0
+            uiState.expectedAnchorKey = -1L
+            uiState.anchoredKey = -1L
+            onRestoreReady()
+        }
     }
 }
 
 @Composable
-private fun SocialToolbar(
-    onMoveFourthTop: () -> Unit,
-    onDeleteFirst: () -> Unit,
-    onReact: () -> Unit,
-    onToggleEdit: () -> Unit,
-    onRestore: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+private fun SocialToolbar(onAction: (SocialToolbarAction) -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
+        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
     ) {
-        ShowcaseChip(label = "Move S4 Top", tag = "g1:move_s4", onClick = onMoveFourthTop)
-        ShowcaseChip(label = "Delete First", tag = "g1:delete_first", onClick = onDeleteFirst)
-        ShowcaseChip(label = "React +1", tag = "g1:react", onClick = onReact)
-        ShowcaseChip(label = "Toggle Edit", tag = "g1:edit", onClick = onToggleEdit)
-        ShowcaseChip(label = "Reset", tag = "g1:reset", onClick = onRestore)
+        ShowcaseChip("Move S4 Top", tag = "g1:move_s4") { onAction(SocialToolbarAction.MOVE_FOURTH_TOP) }
+        ShowcaseChip("Delete First", tag = "g1:delete_first") { onAction(SocialToolbarAction.DELETE_FIRST) }
+        ShowcaseChip("React +1", tag = "g1:react") { onAction(SocialToolbarAction.REACT) }
+        ShowcaseChip("Toggle Edit", tag = "g1:edit") { onAction(SocialToolbarAction.TOGGLE_EDIT) }
+        ShowcaseChip("Prepend 50", tag = "g1:prepend_50") { onAction(SocialToolbarAction.PREPEND_50) }
+        ShowcaseChip("Reset", tag = "g1:reset") { onAction(SocialToolbarAction.RESET) }
+    }
+}
+
+@Composable
+private fun NewPostsPill(
+    count: Int,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(NEW_POSTS_PILL_CORNER_DP.dp)
+    Box(
+        modifier =
+            modifier
+                .clip(shape)
+                .background(Color(COLOR_ACCENT))
+                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_SURFACE), shape)
+                .semantics { testTag = "g1:jump_new" }
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = NEW_POSTS_PILL_PAD_H_DP.dp, vertical = NEW_POSTS_PILL_PAD_V_DP.dp),
+    ) {
+        BasicText(
+            text = "↑ $count new",
+            style = ShowcaseTitleStyle.copy(color = Color(COLOR_SURFACE)),
+        )
     }
 }
 
@@ -131,58 +245,60 @@ private fun SocialToolbar(
 private fun SocialFeedBody(
     engine: ShowcaseEngine,
     loadState: FeedLoadState,
-    shelves: List<SocialShelfSection>,
-    editedDraft: Boolean,
-    shelfStore: ShelfStateStore,
-    nativeShelfStates: MutableMap<Long, ParchmentState>,
-    foundationShelfStates: MutableMap<Long, LazyListState>,
-    onReorder: (Int, Int) -> Unit,
+    uiState: SocialFeedUiState,
+    hosts: SocialFeedHostStates,
     onRestore: () -> Unit,
 ) {
     when {
         loadState == FeedLoadState.ERROR -> {
             ShowcaseErrorPanel(message = "Offline sync paused for social feed.", onRetry = onRestore)
         }
-        loadState == FeedLoadState.EMPTY || shelves.isEmpty() -> {
+        loadState == FeedLoadState.EMPTY || uiState.shelves.isEmpty() -> {
             ShowcaseEmptyPanel(message = "All social shelves removed.", onRestore = onRestore)
         }
         engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
-            NativeSocialFeed(shelves, editedDraft, nativeShelfStates, onReorder)
+            NativeSocialFeed(uiState, hosts.nativeListState) { event ->
+                uiState.pendingNewCount += event.prependedCount
+                uiState.anchoredKey = event.anchorKey
+            }
         }
         engine == ShowcaseEngine.PARCHMENT_VIEW -> {
-            ViewHostSocialFeed(shelves, editedDraft, shelfStore)
+            ViewHostSocialFeed(uiState, hosts.shelfStore)
         }
         else -> {
-            FoundationSocialFeed(shelves, editedDraft, foundationShelfStates)
+            FoundationSocialFeed(uiState, hosts.foundationListState)
         }
     }
 }
 
 @Composable
 private fun NativeSocialFeed(
-    shelves: List<SocialShelfSection>,
-    editedDraft: Boolean,
-    nativeShelfStates: MutableMap<Long, ParchmentState>,
-    onReorder: (Int, Int) -> Unit,
+    uiState: SocialFeedUiState,
+    listState: ParchmentState,
+    onPrepend: (ParchmentPrependEvent) -> Unit,
 ) {
-    val listState = rememberParchmentState()
+    val shelves = uiState.shelves
     val gestureState = rememberParchmentItemGestureState(listState)
     val gestureConfig = remember { ParchmentItemGestureConfig(dragEnabled = true) }
     val gestureCallbacks =
-        remember(onReorder) {
-            ParchmentItemGestureCallbacks(onMove = { from, to -> onReorder(from, to) })
+        remember(uiState) {
+            ParchmentItemGestureCallbacks(
+                onMove = { from, to -> uiState.shelves = reorderShelves(uiState.shelves, from, to) },
+            )
         }
     LazyParchmentList(
         modifier = Modifier.fillMaxSize(),
         state = listState,
         spacing = SHOWCASE_GAP_SM_DP.dp,
+        prependAnchorPolicy = ParchmentPrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR,
+        onPrepend = onPrepend,
     ) {
         items(count = shelves.size, key = { shelves[it].id }) { index ->
             val section = shelves[index]
-            val shelfState = nativeShelfStates.getOrPut(section.id) { ParchmentState() }
+            val shelfState = uiState.nativeShelfStates.getOrPut(section.id) { ParchmentState() }
             SocialSectionShell(
                 section = section,
-                editedDraft = editedDraft && index == 0,
+                editedDraft = uiState.editedDraft && index == 0,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -196,15 +312,12 @@ private fun NativeSocialFeed(
                         ),
             ) {
                 LazyParchmentShelf(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(ROW_HEIGHT_DP.dp),
+                    modifier = Modifier.fillMaxWidth().height(section.rowHeightDp.dp),
                     state = shelfState,
                     spacing = SHOWCASE_GAP_SM_DP.dp,
                 ) {
                     items(count = section.cards.size, key = { section.id * CARD_ID_STRIDE + it }) { cardIndex ->
-                        SocialCardTile(title = section.cards[cardIndex], tint = tintForIndex(cardIndex))
+                        SocialCardTile(section.cards[cardIndex], tintForIndex(cardIndex), section.rowHeightDp)
                     }
                 }
             }
@@ -214,18 +327,19 @@ private fun NativeSocialFeed(
 
 @Composable
 private fun ViewHostSocialFeed(
-    shelves: List<SocialShelfSection>,
-    editedDraft: Boolean,
+    uiState: SocialFeedUiState,
     shelfStore: ShelfStateStore,
 ) {
+    val shelves = uiState.shelves
     val density = LocalDensity.current
     val cardWidthPx = with(density) { VIEW_CARD_WIDTH_DP.dp.roundToPx() }
-    val cardHeightPx = with(density) { VIEW_CARD_HEIGHT_DP.dp.roundToPx() }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
     ) {
         items(items = shelves, key = { it.id }) { section ->
+            val cardHeightPx =
+                with(density) { (section.rowHeightDp - VIEW_CARD_INSET_DP).coerceAtLeast(1).dp.roundToPx() }
             val adapter =
                 remember(section.id, section.cards, cardWidthPx, cardHeightPx) {
                     val specs =
@@ -236,7 +350,7 @@ private fun ViewHostSocialFeed(
                 }
             SocialSectionShell(
                 section = section,
-                editedDraft = editedDraft && shelves.firstOrNull()?.id == section.id,
+                editedDraft = uiState.editedDraft && shelves.firstOrNull()?.id == section.id,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ParchmentShelf(
@@ -246,7 +360,7 @@ private fun ViewHostSocialFeed(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(ROW_HEIGHT_DP.dp),
+                            .height(section.rowHeightDp.dp),
                 )
             }
         }
@@ -255,19 +369,20 @@ private fun ViewHostSocialFeed(
 
 @Composable
 private fun FoundationSocialFeed(
-    shelves: List<SocialShelfSection>,
-    editedDraft: Boolean,
-    foundationShelfStates: MutableMap<Long, LazyListState>,
+    uiState: SocialFeedUiState,
+    listState: LazyListState,
 ) {
+    val shelves = uiState.shelves
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
     ) {
         items(items = shelves, key = { it.id }) { section ->
-            val rowState = foundationShelfStates.getOrPut(section.id) { LazyListState() }
+            val rowState = uiState.foundationShelfStates.getOrPut(section.id) { LazyListState() }
             SocialSectionShell(
                 section = section,
-                editedDraft = editedDraft && shelves.firstOrNull()?.id == section.id,
+                editedDraft = uiState.editedDraft && shelves.firstOrNull()?.id == section.id,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 LazyRow(
@@ -275,11 +390,15 @@ private fun FoundationSocialFeed(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .height(ROW_HEIGHT_DP.dp),
+                            .height(section.rowHeightDp.dp),
                     horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
                 ) {
                     items(count = section.cards.size, key = { section.id * CARD_ID_STRIDE + it }) { cardIndex ->
-                        SocialCardTile(title = section.cards[cardIndex], tint = tintForIndex(cardIndex))
+                        SocialCardTile(
+                            title = section.cards[cardIndex],
+                            tint = tintForIndex(cardIndex),
+                            heightDp = section.rowHeightDp,
+                        )
                     }
                 }
             }
@@ -317,13 +436,14 @@ private fun SocialSectionShell(
 private fun SocialCardTile(
     title: String,
     tint: Long,
+    heightDp: Int,
 ) {
     val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
     Box(
         modifier =
             Modifier
                 .width(SHOWCASE_CARD_WIDTH_DP.dp)
-                .height(ROW_HEIGHT_DP.dp)
+                .height(heightDp.dp)
                 .clip(shape)
                 .background(Color(tint))
                 .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_BORDER), shape)

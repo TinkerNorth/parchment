@@ -6,6 +6,16 @@ package mobi.parchment.showcase
 private const val SOCIAL_SHELF_COUNT: Int = 6
 private const val SOCIAL_CARD_COUNT: Int = 8
 private const val SOCIAL_ID_BASE: Long = 101L
+private const val PREPEND_SHELF_COUNT: Int = 50
+private const val PREPEND_ID_BASE: Long = 10_000L
+private const val PREPEND_BATCH_STRIDE: Long = 100L
+private const val PREPEND_MIN_CARDS: Int = 3
+private const val PREPEND_CARD_VARIATION: Int = 5
+private const val ROW_HEIGHT_COMPACT_DP: Int = 64
+private const val ROW_HEIGHT_MEDIUM_DP: Int = 84
+private const val ROW_HEIGHT_TALL_DP: Int = 104
+private const val ROW_HEIGHT_FEATURE_DP: Int = 124
+private const val HEIGHT_CYCLE: Int = 4
 private const val PHOTO_COUNT: Int = 18
 private const val PHOTO_ID_BASE: Long = 2001L
 private const val ISSUE_ID_BASE: Long = 3001L
@@ -37,6 +47,26 @@ internal fun buildSocialShelves(): List<SocialShelfSection> =
             title = "Shelf $number",
             cards = List(SOCIAL_CARD_COUNT) { card -> "S$number Card ${card + 1}" },
             reactions = number,
+        )
+    }
+
+internal fun buildPrependedSocialShelves(batch: Int): List<SocialShelfSection> =
+    List(PREPEND_SHELF_COUNT) { index ->
+        val id = PREPEND_ID_BASE + batch.toLong() * PREPEND_BATCH_STRIDE + index.toLong()
+        val cardCount = PREPEND_MIN_CARDS + (index % PREPEND_CARD_VARIATION)
+        val rowHeightDp =
+            when (index % HEIGHT_CYCLE) {
+                0 -> ROW_HEIGHT_COMPACT_DP
+                1 -> ROW_HEIGHT_MEDIUM_DP
+                2 -> ROW_HEIGHT_TALL_DP
+                else -> ROW_HEIGHT_FEATURE_DP
+            }
+        SocialShelfSection(
+            id = id,
+            title = "New #$batch-${index + 1}",
+            cards = List(cardCount) { card -> "B$batch·${index + 1} Card ${card + 1}" },
+            reactions = (index % HEIGHT_CYCLE) + 1,
+            rowHeightDp = rowHeightDp,
         )
     }
 

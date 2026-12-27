@@ -497,4 +497,190 @@ public final class ExtentSumTreeTest {
             assertThat(tree.find(Long.MAX_VALUE)).isEqualTo(reference.size() - 1);
         }
     }
+
+    @Test
+    public void runTreePrependRunOneMillionRowsCoalescesAndGuardsOverflow() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        assertThat(tree.prependRun(0, 40L)).isTrue();
+        assertThat(tree.prependRun(-1, 40L)).isFalse();
+        assertThat(tree.prependRun(1, 0L)).isFalse();
+        assertThat(tree.prependRun(0, 0L)).isFalse();
+        assertThat(tree.rowCount()).isZero();
+
+        final int sections = 50;
+        final int rowsPerSection = 20_000;
+        long expectedTotal = 0L;
+        for (int section = 0; section < sections; section++) {
+            final long step = 32L + (section % 7) * 16L;
+            assertThat(tree.appendRun(rowsPerSection, step)).isTrue();
+            expectedTotal += (long) rowsPerSection * step;
+        }
+        assertThat(tree.rowCount()).isEqualTo(1_000_000);
+        assertThat(tree.runCount()).isEqualTo(sections);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // Prepending matching step coalesces into the leftmost run.
+        assertThat(tree.prependRun(100_000, 32L)).isTrue();
+        expectedTotal += 100_000L * 32L;
+        assertThat(tree.rowCount()).isEqualTo(1_100_000);
+        assertThat(tree.runCount()).isEqualTo(sections);
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal);
+        assertThat(tree.estimatedBytes()).isLessThan(MEMORY_BUDGET_BYTES);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // Prepending a distinct step adds one run at index 0.
+        assertThat(tree.prependRun(50_000, 77L)).isTrue();
+        expectedTotal += 50_000L * 77L;
+        assertThat(tree.rowCount()).isEqualTo(1_150_000);
+        assertThat(tree.runCount()).isEqualTo(sections + 1);
+        assertThat(tree.totalExtent()).isEqualTo(expectedTotal);
+        assertThat(tree.stepAt(0)).isEqualTo(77L);
+        assertThat(tree.stepAt(49_999)).isEqualTo(77L);
+        assertThat(tree.stepAt(50_000)).isEqualTo(32L);
+        assertThat(tree.start(50_000)).isEqualTo(50_000L * 77L);
+        assertThat(tree.find(50_000L * 77L)).isEqualTo(49_999);
+        assertThat(tree.find(50_000L * 77L + 1L)).isEqualTo(50_000);
+        assertThat(tree.checkInvariants()).isTrue();
+
+        // Row count overflow and sum overflow are rejected without mutation.
+        final ExtentSumTree nearMaxRows = new ExtentSumTree();
+        assertThat(nearMaxRows.appendRun(Integer.MAX_VALUE - 5, 1L)).isTrue();
+        assertThat(nearMaxRows.prependRun(6, 1L)).isFalse();
+        assertThat(nearMaxRows.rowCount()).isEqualTo(Integer.MAX_VALUE - 5);
+        assertThat(nearMaxRows.checkInvariants()).isTrue();
+
+        final ExtentSumTree nearMaxSum = new ExtentSumTree();
+        assertThat(nearMaxSum.appendRun(1, Long.MAX_VALUE - 10L)).isTrue();
+        assertThat(nearMaxSum.prependRun(1, 11L)).isFalse();
+        assertThat(nearMaxSum.totalExtent()).isEqualTo(Long.MAX_VALUE - 10L);
+        assertThat(nearMaxSum.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeSplicePrependJoinsMultiHeightTreesAndCoalescesBoundary() {
+        final ExtentSumTree prefix = new ExtentSumTree();
+        final ExtentSumTree target = new ExtentSumTree();
+        final List<Long> reference = new ArrayList<>();
+
+        for (int index = 0; index < 120; index++) {
+            final long step = (index % 2 == 0) ? 25L : 50L;
+            assertThat(prefix.appendRun(2, step)).isTrue();
+            reference.add(step);
+            reference.add(step);
+        }
+        // First run of target matches last run of prefix (50L) to test cross-tree coalescing.
+        for (int index = 0; index < 120; index++) {
+            final long step = (index % 2 == 0) ? 50L : 75L;
+            assertThat(target.appendRun(2, step)).isTrue();
+            reference.add(step);
+            reference.add(step);
+        }
+
+        assertThat(target.splicePrepend(target)).isFalse();
+        assertThat(target.splicePrepend(null)).isTrue();
+        assertThat(target.splicePrepend(new ExtentSumTree())).isTrue();
+        assertThat(target.splicePrepend(prefix)).isTrue();
+        assertThat(prefix.rowCount()).isZero();
+        assertThat(prefix.checkInvariants()).isTrue();
+        assertMatchesReference(target, reference);
+    }
+
+    @Test
+    public void sparseDeltaShiftPositionsUpdatesMultiLeafTreeAndGuardsOverflow() {
+        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        deltas.shiftPositions(10);
+        assertThat(deltas.entryCount()).isZero();
+        assertThat(deltas.checkInvariants()).isTrue();
+
+        for (int index = 0; index < 150; index++) {
+            final int pos = index * 100;
+            final long delta = (index % 2 == 0) ? (index + 1L) : -(index + 1L);
+            assertThat(deltas.addDelta(pos, delta)).isTrue();
+        }
+        deltas.shiftPositions(0);
+        deltas.shiftPositions(-10);
+        assertThat(deltas.deltaAt(0)).isEqualTo(1L);
+
+        deltas.shiftPositions(500);
+        assertThat(deltas.entryCount()).isEqualTo(150);
+        assertThat(deltas.checkInvariants()).isTrue();
+        long running = 0L;
+        for (int index = 0; index < 150; index++) {
+            final int shiftedPos = index * 100 + 500;
+            final long expected = (index % 2 == 0) ? (index + 1L) : -(index + 1L);
+            assertThat(deltas.deltaAt(shiftedPos)).isEqualTo(expected);
+            assertThat(deltas.prefixSum(shiftedPos)).isEqualTo(running);
+            running += expected;
+            assertThat(deltas.prefixSum(shiftedPos + 1)).isEqualTo(running);
+        }
+        assertThat(deltas.deltaAt(0)).isZero();
+        assertThat(deltas.prefixSum(500)).isZero();
+
+        // Overflowing keys are discarded safely while safe keys shift cleanly.
+        final ExtentSumTree.SparseDeltaTree edge = new ExtentSumTree.SparseDeltaTree();
+        assertThat(edge.addDelta(10, 7L)).isTrue();
+        assertThat(edge.addDelta(Integer.MAX_VALUE - 5, 9L)).isTrue();
+        edge.shiftPositions(10);
+        assertThat(edge.entryCount()).isEqualTo(1);
+        assertThat(edge.deltaAt(20)).isEqualTo(7L);
+        assertThat(edge.deltaAt(Integer.MAX_VALUE - 5)).isZero();
+        assertThat(edge.checkInvariants()).isTrue();
+    }
+
+    @Test
+    public void runTreeRandomizedPrependAndSpliceFuzzMatchesReferenceList() {
+        final ExtentSumTree tree = new ExtentSumTree();
+        final List<Long> reference = new ArrayList<>();
+        final Random random = new Random(0xC0FFEE42L);
+        final long[] palette = new long[] {20L, 40L, 60L, 80L, 100L};
+
+        for (int iteration = 0; iteration < 600; iteration++) {
+            final int op = random.nextInt(100);
+            if (reference.isEmpty() || op < 30) {
+                final int len = 1 + random.nextInt(10);
+                final long step = palette[random.nextInt(palette.length)];
+                assertThat(tree.prependRun(len, step)).isTrue();
+                for (int index = 0; index < len; index++) {
+                    reference.add(0, step);
+                }
+            } else if (op < 55) {
+                final int runs = 1 + random.nextInt(8);
+                final ExtentSumTree prefix = new ExtentSumTree();
+                final List<Long> prefixRef = new ArrayList<>();
+                for (int r = 0; r < runs; r++) {
+                    final int len = 1 + random.nextInt(5);
+                    final long step = palette[random.nextInt(palette.length)];
+                    assertThat(prefix.appendRun(len, step)).isTrue();
+                    for (int index = 0; index < len; index++) {
+                        prefixRef.add(step);
+                    }
+                }
+                assertThat(tree.splicePrepend(prefix)).isTrue();
+                reference.addAll(0, prefixRef);
+            } else if (op < 75) {
+                final int len = 1 + random.nextInt(10);
+                final long step = palette[random.nextInt(palette.length)];
+                assertThat(tree.appendRun(len, step)).isTrue();
+                for (int index = 0; index < len; index++) {
+                    reference.add(step);
+                }
+            } else if (op < 90) {
+                final int pos = random.nextInt(reference.size());
+                final long step = palette[random.nextInt(palette.length)];
+                assertThat(tree.setStep(pos, step)).isTrue();
+                reference.set(pos, step);
+            } else {
+                final int newSize = random.nextInt(reference.size() + 1);
+                tree.truncate(newSize);
+                while (reference.size() > newSize) {
+                    reference.remove(reference.size() - 1);
+                }
+            }
+
+            if (iteration % 20 == 0) {
+                assertMatchesReference(tree, reference);
+            }
+        }
+        assertMatchesReference(tree, reference);
+    }
 }

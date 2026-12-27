@@ -38,6 +38,7 @@ internal class SpatialGridController(
     private var flags: SpatialGridFlags = SpatialGridFlags(PaddingValues(), false, false, false, false)
     private var surface: SpatialIndexSurface? by mutableStateOf(null)
     private var surfaceCache: SpatialSurfaceCache? = null
+    private var pendingSilentShift: Long = 0L
     private var lastScrollOffset: Long? = null
     private var lastPaddingTotalPx: Int = 0
     private var extraFocusIndex: Int = -1
@@ -201,20 +202,24 @@ internal class SpatialGridController(
         val cached = surfaceCache
         val provider = frame.provider
         val reusable = canReuseSpatialSurface(cached, currentConfig, provider, breadth)
+        val resolveResult: ExtentResolveResult
         val built =
             if (reusable) {
+                resolveResult = ExtentResolveResult(ExtentReuseMode.UNCHANGED)
                 checkNotNull(cached).surface
             } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
+                resolveResult = detectSpatialPrependResult(cached, provider, state.anchor)
                 cached.surface.invalidateFrom(0)
                 surfaceCache = SpatialSurfaceCache(cached.surface, currentConfig, provider.itemCount, provider.snapshot)
                 cached.surface
             } else {
+                resolveResult = ExtentResolveResult(ExtentReuseMode.REBUILT)
                 val created = buildSpatialSurface(currentConfig, breadth)
                 surface = created
                 surfaceCache = SpatialSurfaceCache(created, currentConfig, provider.itemCount, provider.snapshot)
                 created
             }
-        restoreSpatialOffset(state, frame, built, reusable)
+        pendingSilentShift = restoreSpatialOffset(state, frame, built, resolveResult)
         return built
     }
 
@@ -245,7 +250,8 @@ internal class SpatialGridController(
             with(frame) { placeExtraFocusTile(extraFocusIndex, indexSurface, queryOffset, placed) }
         }
 
-        val scrollDelta = lastScrollOffset?.let { offset - it } ?: 0L
+        val scrollDelta = (lastScrollOffset?.let { offset - it } ?: 0L) - pendingSilentShift
+        pendingSilentShift = 0L
         lastScrollOffset = offset
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)

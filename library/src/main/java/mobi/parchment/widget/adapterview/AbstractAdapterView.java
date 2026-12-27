@@ -186,6 +186,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private ItemGestures mItemGestures;
     private CardDeckTouchController mCardDeckController;
+    private GridPinchZoomController mPinchZoomController;
     private ItemMotionPolicy mItemMotionPolicy;
     private ParallaxMotionPreference mItemMotionPreference;
     private View mLastSkippedPinnedHeading;
@@ -229,6 +230,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private long mLastMotionEndNanos;
     private boolean mWasMovingForWorkloadHint;
     private AccessibilityManager mAccessibilityManager;
+    private AccessibilityDelegate mAccessibilityDelegate;
     private boolean mHasAccessibilityDelegate;
     private long mLastScrollAccessibilityEventTime = NO_SCROLL_ACCESSIBILITY_EVENT;
     private boolean mScrollAccessibilityEventPending;
@@ -912,6 +914,41 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mSceneHost != null;
     }
 
+    final boolean isPassiveCollection() {
+        return mPassive;
+    }
+
+    /**
+     * Configures how the viewport anchor responds when new items are prepended at the start of the
+     * collection.
+     *
+     * @param policy non-null prepend anchoring policy
+     * @throws NullPointerException if {@code policy} is {@code null}
+     */
+    public final void setPrependAnchorPolicy(@NonNull final PrependAnchorPolicy policy) {
+        sceneLayout().setPrependAnchorPolicy(Objects.requireNonNull(policy, "policy"));
+    }
+
+    /**
+     * Returns the currently configured prepend anchoring policy.
+     *
+     * @return non-null {@link PrependAnchorPolicy}
+     */
+    @NonNull
+    public final PrependAnchorPolicy getPrependAnchorPolicy() {
+        return sceneLayout().getPrependAnchorPolicy();
+    }
+
+    /**
+     * Registers or clears the listener notified when items are prepended above an anchored viewport
+     * under a non-default {@link PrependAnchorPolicy}.
+     *
+     * @param listener prepend anchor listener, or {@code null} to clear
+     */
+    public final void setOnPrependAnchorListener(@Nullable final OnPrependAnchorListener listener) {
+        sceneLayout().setOnPrependAnchorListener(listener);
+    }
+
     @Override
     public boolean restoreDefaultFocus() {
         // A newly laid-out parent can recheck default focus after a keyed shelf has restored it.
@@ -1495,6 +1532,45 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final OnTileExposureListener listener) {
         return TileExposureSubscription.observe(
                 this, new NativeExposure(this), minimumFraction, dwellMillis, listener);
+    }
+
+    /**
+     * Observes deterministic single-winner autoplay playback focus across all attached adapter
+     * items on the main thread.
+     *
+     * @param config non-null playback focus configuration
+     * @param listener non-null listener notified when the active item, next candidate, or velocity
+     *     suppression state changes
+     * @return closeable {@link ActivePlaybackFocusController}
+     * @throws NullPointerException if {@code config} or {@code listener} is {@code null}
+     */
+    @MainThread
+    @NonNull
+    public ActivePlaybackFocusController observePlaybackFocus(
+            @NonNull final PlaybackFocusConfig config,
+            @NonNull final OnActivePlaybackItemListener listener) {
+        return observePlaybackFocus(config, null, listener);
+    }
+
+    /**
+     * Observes deterministic single-winner autoplay playback focus across eligible adapter items on
+     * the main thread.
+     *
+     * @param config non-null playback focus configuration
+     * @param eligibility optional predicate filtering which items qualify for playback and
+     *     pre-buffering, or {@code null} to treat all items as eligible
+     * @param listener non-null listener notified when the active item, next candidate, or velocity
+     *     suppression state changes
+     * @return closeable {@link ActivePlaybackFocusController}
+     * @throws NullPointerException if {@code config} or {@code listener} is {@code null}
+     */
+    @MainThread
+    @NonNull
+    public ActivePlaybackFocusController observePlaybackFocus(
+            @NonNull final PlaybackFocusConfig config,
+            @Nullable final PlaybackEligibilityPredicate eligibility,
+            @NonNull final OnActivePlaybackItemListener listener) {
+        return ActivePlaybackFocusController.observe(this, config, eligibility, listener);
     }
 
     private static final class NativeExposure implements TileExposureSubscription.Source {
@@ -3084,7 +3160,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         centerDistance,
                         viewportExtent,
                         childExtent,
-                        velocity,
                         vertical,
                         reducedMotion,
                         scratch);
@@ -3782,7 +3857,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
     }
 
+    final void setPinchZoomController(@Nullable final GridPinchZoomController controller) {
+        mPinchZoomController = controller;
+    }
+
+    @Nullable
+    final GridPinchZoomController getPinchZoomController() {
+        return mPinchZoomController;
+    }
+
     private void cancelItemInteractions() {
+        if (mPinchZoomController != null) mPinchZoomController.cancelActiveInteraction();
         if (mCardDeckController != null) mCardDeckController.cancelActiveInteraction();
         if (mItemGestures != null) mItemGestures.cancel();
         if (mItemTransitions != null) mItemTransitions.cancel();
@@ -5274,8 +5359,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setAccessibilityDelegate(final AccessibilityDelegate delegate) {
+        mAccessibilityDelegate = delegate;
         super.setAccessibilityDelegate(delegate);
         mHasAccessibilityDelegate = delegate != null;
+    }
+
+    @Nullable
+    final AccessibilityDelegate getCurrentAccessibilityDelegate() {
+        return mAccessibilityDelegate;
     }
 
     @Override
@@ -5432,6 +5523,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (event.getActionMasked() != MotionEvent.ACTION_DOWN) return true;
             mDiscardTouchUntilDown = false;
         }
+        if (mPinchZoomController != null && mPinchZoomController.onHostTouchEvent(event))
+            return true;
         if (mCardDeckController != null && mCardDeckController.onHostTouchEvent(event)) return true;
         if (mItemGestures != null && mItemGestures.touch(event)) return true;
         if (mCheckedItems == null || event.getActionMasked() != MotionEvent.ACTION_UP)

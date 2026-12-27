@@ -19,6 +19,7 @@ internal const val MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS: Int = 64
 internal class ListLayoutFlags(
     val reverseLayout: Boolean,
     val circular: Boolean = false,
+    val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
 )
 
 internal class ListLayoutConfig(
@@ -34,6 +35,9 @@ internal class ListLayoutConfig(
 
     val circular: Boolean
         get() = flags.circular
+
+    val prependOptions: PrependAnchorOptions
+        get() = flags.prependOptions
 }
 
 internal class ListMeasuredRow(
@@ -153,6 +157,21 @@ internal class ListMeasurePass(
         }
     }
 
+    fun configureUpwardHeal(
+        state: ParchmentState,
+        prependAnchorPos: Int,
+        programmaticJump: Boolean,
+        initialOffset: Long,
+    ) {
+        val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
+        upwardAnchorPosition =
+            when {
+                prependAnchorPos >= 0 -> prependAnchorPos
+                scrollingUp && !programmaticJump -> state.anchor?.position ?: -1
+                else -> -1
+            }
+    }
+
     fun LazyLayoutMeasureScope.measureWindow(
         state: ParchmentState,
         clipToPadding: Boolean,
@@ -231,26 +250,83 @@ internal fun restoreCircularListOffset(
     return initialized
 }
 
+internal class ListOffsetRestoreContext(
+    val resolveResult: ExtentResolveResult,
+    val previousOffset: Long,
+    val previousAnchor: ParchmentAnchor?,
+    val wasNearTail: Boolean,
+    val prependOptions: PrependAnchorOptions,
+) {
+    fun applyPrepend(
+        state: ParchmentState,
+        provider: ListItemProvider,
+        surface: ListExtentSurface,
+    ): ListOffsetRestoreOutcome {
+        val target =
+            resolvePrependAnchor(
+                provider = provider,
+                previousOffset = previousOffset,
+                previousAnchor = previousAnchor,
+                resolveResult = resolveResult,
+                policy = prependOptions.policy,
+            ) ?: return ListOffsetRestoreOutcome()
+        val before = state.scrollEngine.offset
+        return if (target.pinToStart) {
+            state.scrollEngine.setOffsetSilently(0L)
+            ListOffsetRestoreOutcome(silentShift = state.scrollEngine.offset - before)
+        } else {
+            val desiredOffset = surface.startOf(target.anchorPosition) - target.anchorEdgeFromPadding.toLong()
+            state.scrollEngine.setOffsetSilently(desiredOffset)
+            val event = target.event
+            if (event != null) {
+                state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
+                prependOptions.onPrepend?.invoke(event)
+            }
+            ListOffsetRestoreOutcome(
+                silentShift = state.scrollEngine.offset - before,
+                prependAnchorPosition = target.anchorPosition,
+            )
+        }
+    }
+}
+
+internal class ListOffsetRestoreOutcome(
+    val silentShift: Long = 0L,
+    val prependAnchorPosition: Int = -1,
+)
+
 internal fun restoreListOffset(
     state: ParchmentState,
     provider: ListItemProvider,
     surface: ListExtentSurface,
-    reusable: Boolean,
-    wasNearTail: Boolean,
-) {
+    context: ListOffsetRestoreContext,
+): ListOffsetRestoreOutcome {
     val pending = state.pendingTarget
-    if (pending != null) {
-        state.pendingTarget = null
-        val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
-        state.scrollEngine.setOffsetSilently(surface.startOf(bounded) + pending.scrollOffset.toLong())
-    } else if (wasNearTail) {
-        state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
-    } else if (!reusable) {
-        val saved = state.anchor
-        val resolved = saved?.positionIn(provider)
-        if (saved != null && resolved != null && resolved >= 0) {
-            state.scrollEngine.setOffsetSilently(surface.startOf(resolved) - saved.edgeFromPadding.toLong())
+    return when {
+        pending != null -> {
+            state.pendingTarget = null
+            val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
+            state.scrollEngine.setOffsetSilently(surface.startOf(bounded) + pending.scrollOffset.toLong())
+            ListOffsetRestoreOutcome()
         }
+        context.wasNearTail -> {
+            state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
+            ListOffsetRestoreOutcome()
+        }
+        context.resolveResult.mode == ExtentReuseMode.PREPENDED ->
+            context.applyPrepend(state, provider, surface)
+        !context.resolveResult.isReusable -> {
+            val saved = context.previousAnchor
+            val resolved = saved?.positionIn(provider)
+            if (saved != null && resolved != null && resolved >= 0) {
+                val before = state.scrollEngine.offset
+                state.scrollEngine.setOffsetSilently(surface.startOf(resolved) - saved.edgeFromPadding.toLong())
+                ListOffsetRestoreOutcome(silentShift = state.scrollEngine.offset - before)
+            } else {
+                ListOffsetRestoreOutcome()
+            }
+        }
+        else -> ListOffsetRestoreOutcome()
     }
 }
 

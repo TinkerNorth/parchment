@@ -238,6 +238,73 @@ class ShowcaseScreensTest {
         }
     }
 
+    @Test
+    fun g2PhotosPinchZoomColumnTiersNativeAndView() {
+        launchShowcase(screen = "g2", engine = "native").use {
+            awaitStatus("g2:status", "g2:native mode=grid count=18")
+            clickTag("g2:mode_masonry")
+            awaitStatusMatching("g2:status", "mode=masonry with cols=2") { value ->
+                value.contains("mode=masonry") && value.contains("cols=2")
+            }
+            clickTag("g2:zoom_in")
+            awaitStatus("g2:status", "cols=1")
+            clickTag("g2:zoom_out")
+            awaitStatus("g2:status", "cols=2")
+            clickTag("g2:zoom_out")
+            awaitStatus("g2:status", "cols=3")
+            clickTag("engine:view")
+            awaitStatusMatching("g2:status", "g2:view with cols=3") { value ->
+                value.contains("g2:view") && value.contains("cols=3")
+            }
+        }
+    }
+
+    @Test
+    fun g1SocialPrepend50MaintainsAnchorAndJumpPill() {
+        launchShowcase(screen = "g1", engine = "native").use {
+            awaitStatus("g1:status", "g1:native shelves=6 top=101 react=1 note=draft")
+            clickTag("g1:prepend_50")
+            awaitStatusMatching("g1:status", "shelves=56 and new=50") { value ->
+                value.contains("shelves=56") && value.contains("new=50")
+            }
+            assertNotNull(awaitNode("g1:jump_new"))
+            clickTag("g1:jump_new")
+            awaitStatus("g1:status", "new=0")
+        }
+    }
+
+    @Test
+    fun g5MediaPlaybackFocusAndViewabilityImpressions() {
+        launchShowcase(screen = "g5", engine = "native").use {
+            val focusPattern = Regex("focus=(\\d+)")
+            val nextPattern = Regex("next=(\\d+)")
+            val impPattern = Regex("imp=(\\d+)")
+            val status =
+                awaitStatusMatching("g5:status", "g5:native with non-zero focus, next, and imp>0") { value ->
+                    val focus =
+                        focusPattern
+                            .find(value)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toLongOrNull() ?: 0L
+                    val next =
+                        nextPattern
+                            .find(value)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toLongOrNull() ?: 0L
+                    val imp =
+                        impPattern
+                            .find(value)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toIntOrNull() ?: 0
+                    value.contains("g5:native") && focus > 0L && next > 0L && imp > 0
+                }
+            assertTrue("Expected positive playback focus and impressions in '$status'", status.contains("g5:native"))
+        }
+    }
+
     private fun launchShowcase(
         screen: String,
         engine: String,

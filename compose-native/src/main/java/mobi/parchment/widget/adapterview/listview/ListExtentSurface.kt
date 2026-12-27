@@ -10,7 +10,7 @@ private const val DEFAULT_ESTIMATED_EXTENT_PX = 96
  *
  * Uses O(log N) prefix queries with a sparse residual-delta B+ SumTree when the provider supplies
  * exact prefixes, and a run-length compressed [ExtentSumTree] otherwise so even 1,000,000+ row
- * lists jump and heal measured extents in logarithmic time.
+ * lists jump, prepend, trim, and heal measured extents in logarithmic time.
  */
 internal class ListExtentSurface(
     itemCount: Int,
@@ -23,6 +23,7 @@ internal class ListExtentSurface(
     private val prefixMode: Boolean
     private val deltas: ExtentSumTree.SparseDeltaTree?
     private val tree: ExtentSumTree?
+    private val runParams: ExtentRunParams = ExtentRunParams(provider, vertical, defaultExtentPx, spacingPx)
 
     val itemCount: Int
         get() = count
@@ -39,7 +40,7 @@ internal class ListExtentSurface(
         } else {
             deltas = null
             val built = ExtentSumTree()
-            appendRuns(built, 0, itemCount)
+            appendExtentRuns(built, 0, itemCount, runParams)
             tree = built
         }
     }
@@ -60,43 +61,69 @@ internal class ListExtentSurface(
                 "Prefix provider cannot serve appended item count $nextCount."
             }
         } else {
-            appendRuns(requireNotNull(tree), startIndex, nextCount)
+            appendExtentRuns(requireNotNull(tree), startIndex, nextCount, runParams)
         }
         count = nextCount
     }
 
-    private fun appendRuns(
-        target: ExtentSumTree,
-        startIndex: Int,
-        endExclusive: Int,
+    fun canSplicePrepend(
+        delta: Int,
+        trimmedTailCount: Int = 0,
+    ): Boolean {
+        val validRange =
+            delta >= 0 &&
+                trimmedTailCount >= 0 &&
+                delta <= Int.MAX_VALUE - count
+        val afterPrepend = if (validRange) count + delta else -1
+        if (!validRange || trimmedTailCount > afterPrepend) return false
+        val nextCount = afterPrepend - trimmedTailCount
+        return when {
+            delta == 0 && trimmedTailCount == 0 -> true
+            prefixMode -> nextCount == 0 || canUsePrefixMode(nextCount, provider, vertical)
+            else -> provider == null
+        }
+    }
+
+    fun splicePrepend(delta: Int) {
+        require(delta >= 0) { "Prepend delta must be nonnegative." }
+        if (delta == 0) return
+        require(canSplicePrepend(delta)) { "Cannot splice prepend of $delta items." }
+        val nextCount = count + delta
+        if (prefixMode) {
+            requireNotNull(deltas).shiftPositions(delta)
+        } else {
+            val step = defaultExtentPx.toLong() + spacingPx.toLong()
+            val prepended = requireNotNull(tree).prependRun(delta, step)
+            check(prepended) { "Failed to prepend uniform extent run." }
+        }
+        count = nextCount
+    }
+
+    fun splicePrependAndTrim(
+        prependedCount: Int,
+        trimmedTailCount: Int,
     ) {
-        val span = endExclusive - startIndex
-        if (span <= 0) return
-        if (provider == null) {
-            val appended = target.appendRun(span, defaultExtentPx.toLong() + spacingPx.toLong())
-            check(appended) { "Failed to append uniform extent run." }
-            return
+        require(prependedCount >= 0 && trimmedTailCount >= 0) {
+            "Prepend and trim counts must be nonnegative."
         }
-        var runStep = -1L
-        var runLen = 0
-        for (index in startIndex until endExclusive) {
-            val raw = provider.getItemExtent(index, null, vertical)
-            val extent = if (raw > 0) raw else defaultExtentPx
-            val step = extent.toLong() + spacingPx.toLong()
-            if (step == runStep) {
-                runLen++
-            } else {
-                if (runLen > 0) {
-                    val flushed = target.appendRun(runLen, runStep)
-                    check(flushed) { "Failed to append extent run." }
-                }
-                runStep = step
-                runLen = 1
+        if (prependedCount == 0 && trimmedTailCount == 0) return
+        require(canSplicePrepend(prependedCount, trimmedTailCount)) {
+            "Cannot splice prepend $prependedCount and trim $trimmedTailCount items."
+        }
+        val newCount = count + prependedCount - trimmedTailCount
+        if (prefixMode) {
+            val sparse = requireNotNull(deltas)
+            if (prependedCount > 0) sparse.shiftPositions(prependedCount)
+            if (trimmedTailCount > 0) sparse.clearRange(newCount, Int.MAX_VALUE)
+            count = newCount
+        } else {
+            if (prependedCount > 0) {
+                splicePrepend(prependedCount)
             }
-        }
-        if (runLen > 0) {
-            val flushed = target.appendRun(runLen, runStep)
-            check(flushed) { "Failed to append final extent run." }
+            if (trimmedTailCount > 0) {
+                requireNotNull(tree).truncate(newCount)
+                count = newCount
+            }
         }
     }
 
@@ -127,7 +154,7 @@ internal class ListExtentSurface(
         if (count == 0 || offset <= 0L) return 0
         val target = offset + 1L
         return if (prefixMode) {
-            findInPrefix(target)
+            findIndexInPrefix(count, target, ::startOf)
         } else {
             requireNotNull(tree).find(target).coerceIn(0, count - 1)
         }
@@ -148,30 +175,4 @@ internal class ListExtentSurface(
             requireNotNull(tree).setStep(position, measuredExtentPx.toLong() + spacingPx.toLong())
         }
     }
-
-    private fun findInPrefix(minimumNextStart: Long): Int {
-        var low = 0
-        var high = count - 1
-        while (low < high) {
-            val mid = (low + high) ushr 1
-            if (startOf(mid + 1) < minimumNextStart) {
-                low = mid + 1
-            } else {
-                high = mid
-            }
-        }
-        return low
-    }
-}
-
-private fun canUsePrefixMode(
-    itemCount: Int,
-    provider: ItemExtentProvider?,
-    vertical: Boolean,
-): Boolean {
-    if (itemCount <= 0 || provider == null) return false
-    val total = provider.getItemExtentPrefix(itemCount, null, vertical)
-    val start = provider.getItemExtentPrefix(0, null, vertical)
-    val maxAllowed = itemCount.toLong() * Int.MAX_VALUE.toLong()
-    return start == 0L && total >= itemCount.toLong() && total <= maxAllowed
 }
