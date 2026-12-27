@@ -111,7 +111,7 @@ final class CarouselGeometry {
                 mPeek = 0;
                 mMargin = 0;
                 mSymmetricPreviews = false;
-            } else if (mCount == 2 && !circular) {
+            } else if (mCount == 2) {
                 mLarge = 1;
                 mSymmetricPreviews = false;
                 final int requestedPeek =
@@ -198,6 +198,10 @@ final class CarouselGeometry {
         return mCircularActive;
     }
 
+    boolean hasSymmetricPreviews() {
+        return mSymmetricPreviews;
+    }
+
     boolean isUncontainedFlow() {
         return mPreset == MaskedCarouselView.Preset.UNCONTAINED
                 || mPreset == MaskedCarouselView.Preset.FULL_SCREEN;
@@ -238,6 +242,24 @@ final class CarouselGeometry {
         return clamp((long) position * step());
     }
 
+    int maxFocalIndex() {
+        if (mCount <= 1) {
+            return 0;
+        }
+        final int st = step();
+        if (st <= 0) {
+            return 0;
+        }
+        if (mCircularActive) {
+            return mCount - 1;
+        }
+        final long max = maxScroll();
+        if (max <= 0L) {
+            return 0;
+        }
+        return (int) Math.min(mCount - 1L, (max - 1L) / st + 1L);
+    }
+
     int focalPosition(final long scroll) {
         if (mCount <= 0) {
             return LayoutManager.INVALID_POSITION;
@@ -256,12 +278,14 @@ final class CarouselGeometry {
         if (max <= 0L) {
             return 0;
         }
-        if (mPreset == MaskedCarouselView.Preset.UNCONTAINED) {
-            final int nearest = (int) Math.round(((double) bounded / (double) max) * (mCount - 1));
-            return Math.max(0, Math.min(mCount - 1, nearest));
-        }
-        final long nearest = (bounded + st / 2L) / st;
-        return (int) Math.max(0L, Math.min((long) (mCount - 1), nearest));
+        final int maxIdx = maxFocalIndex();
+        final int lowerIdx = (int) Math.min(maxIdx, bounded / st);
+        final int upperIdx = Math.min(maxIdx, lowerIdx + 1);
+        final long lowerScroll = focalScroll(lowerIdx);
+        final long upperScroll = focalScroll(upperIdx);
+        final long distLower = bounded - lowerScroll;
+        final long distUpper = upperScroll - bounded;
+        return distUpper <= distLower ? upperIdx : lowerIdx;
     }
 
     long scrollForEdge(final int position, final int physicalEdge, final boolean rtl) {
@@ -281,9 +305,8 @@ final class CarouselGeometry {
         final int initial = edgeForSlot(slot, focal, rtl);
         if (target == initial) return focal;
         final int direction = target > initial ? -1 : 1;
-        final int reachBack =
-                mPreset == MaskedCarouselView.Preset.CENTERED_HERO ? mLarge + 2 : mLarge + 1;
-        final int reachForward = mPreset == MaskedCarouselView.Preset.CENTERED_HERO ? 2 : 1;
+        final int reachBack = mSymmetricPreviews ? mLarge + 2 : mLarge + 1;
+        final int reachForward = mSymmetricPreviews ? 2 : 1;
         final long limit =
                 direction < 0 ? clamp((slot - reachBack) * st) : clamp((slot + reachForward) * st);
         long low = 0;
@@ -311,13 +334,13 @@ final class CarouselGeometry {
         }
         if (mCircularActive) {
             final long frame = floorDivLong(scroll, st);
-            return mPreset == MaskedCarouselView.Preset.CENTERED_HERO ? frame - 1L : frame;
+            return mSymmetricPreviews ? frame - 1L : frame;
         }
         if (mCount <= mLarge) {
             return 0L;
         }
         final long frame = finiteFrame(clamp(scroll));
-        if (mPreset == MaskedCarouselView.Preset.CENTERED_HERO) {
+        if (mSymmetricPreviews) {
             return Math.max(0L, frame - 1L);
         }
         return frame;
@@ -339,15 +362,13 @@ final class CarouselGeometry {
         }
         if (mCircularActive) {
             final long frame = floorDivLong(scroll, st);
-            return mPreset == MaskedCarouselView.Preset.CENTERED_HERO
-                    ? frame + 3L
-                    : frame + mLarge + 2L;
+            return mSymmetricPreviews ? frame + 3L : frame + mLarge + 2L;
         }
         if (mCount <= mLarge) {
             return mCount;
         }
         final long frame = finiteFrame(clamp(scroll));
-        if (mPreset == MaskedCarouselView.Preset.CENTERED_HERO) {
+        if (mSymmetricPreviews) {
             return Math.min(mCount, frame + 3L);
         }
         return Math.min(mCount, frame + mLarge + 2L);

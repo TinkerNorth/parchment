@@ -15,7 +15,7 @@ import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
  */
 public class ScrollDirectionManager {
 
-    private final boolean mIsVerticalScroll;
+    private boolean mIsVerticalScroll;
     private boolean mReversed;
     private boolean mReverseReadingLine;
     private int mViewport;
@@ -107,6 +107,10 @@ public class ScrollDirectionManager {
      */
     public ScrollDirectionManager(final LayoutManagerAttributes attributes) {
         mIsVerticalScroll = attributes.isVertical();
+    }
+
+    final void setVerticalScroll(final boolean vertical) {
+        mIsVerticalScroll = vertical;
     }
 
     /**

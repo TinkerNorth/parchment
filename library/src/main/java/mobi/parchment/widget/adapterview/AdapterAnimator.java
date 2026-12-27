@@ -155,6 +155,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mCaughtFlingTimeNanos = 0L;
         cancelItemSeek();
         setState(State.flinging);
+        final boolean vertical = isVertical();
         if (mIsViewPager) {
             final long command = mItemCommand;
             final int distance =
@@ -166,7 +167,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             if (isCurrentItemCommand(command)
                     && mState == State.flinging
                     && !mScrollAnimator.isFinished()) {
-                notifyFlingStarted(mIsVerticalScroll ? velocityY : velocityX);
+                notifyFlingStarted(vertical ? velocityY : velocityX);
             }
             return true;
         }
@@ -176,14 +177,14 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (caughtVelocity != 0f) {
             final long elapsed = mScrollAnimator.nowNanos() - caughtTimeNanos;
             if (elapsed >= 0L && elapsed <= MOMENTUM_CHAIN_WINDOW_NANOS) {
-                final float incoming = mIsVerticalScroll ? velocityY : velocityX;
+                final float incoming = vertical ? velocityY : velocityX;
                 if (Float.isFinite(incoming) && incoming * caughtVelocity > 0f) {
                     float chained = incoming + MOMENTUM_CHAIN_FACTOR * caughtVelocity;
                     if (mMaxFlingVelocity > 0) {
                         chained =
                                 Math.max(-mMaxFlingVelocity, Math.min(mMaxFlingVelocity, chained));
                     }
-                    if (mIsVerticalScroll) {
+                    if (vertical) {
                         effectiveVelocityY = chained;
                     } else {
                         effectiveVelocityX = chained;
@@ -192,12 +193,12 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             }
         }
 
-        mScrollAnimator.flingBy(effectiveVelocityX, effectiveVelocityY);
+        mScrollAnimator.flingBy(effectiveVelocityX, effectiveVelocityY, vertical);
         // The parent and child share this trajectory. The child snaps after their consumption.
         if (!sharedDistance) endTheFlingOnASnapPosition();
         mFrameScheduler.requestAnimationFrame();
         if (mState == State.flinging && !mScrollAnimator.isFinished()) {
-            notifyFlingStarted(mIsVerticalScroll ? effectiveVelocityY : effectiveVelocityX);
+            notifyFlingStarted(vertical ? effectiveVelocityY : effectiveVelocityX);
         }
         return true;
     }
@@ -281,7 +282,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             final MotionEvent e2,
             final float distanceX,
             final float distanceY) {
-        if (mIsVerticalScroll) {
+        if (isVertical()) {
             updateYTouchSlop(e1, e2);
         } else {
             updateXTouchSlop(e1, e2);
@@ -929,7 +930,9 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     }
 
     final boolean isVertical() {
-        return mIsVerticalScroll;
+        return mLayoutManagerBridge != null
+                ? mLayoutManagerBridge.isVerticalScroll(mIsVerticalScroll)
+                : mIsVerticalScroll;
     }
 
     final Animation discreteScroll(final int displacement) {

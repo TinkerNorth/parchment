@@ -15,6 +15,7 @@ final class CollectionEdges {
     private final AbstractAdapterView<?, ?> mHost;
     private final boolean mVertical;
     private final CollectionEdgeEffectFactory mFactory;
+    private boolean mLastVertical;
     private EdgeEffect mLeading;
     private EdgeEffect mTrailing;
     private boolean mLeadingPulled;
@@ -26,7 +27,27 @@ final class CollectionEdges {
             final CollectionEdgeEffectFactory factory) {
         mHost = host;
         mVertical = vertical;
+        mLastVertical = vertical;
         mFactory = factory;
+    }
+
+    private boolean isVertical() {
+        final LayoutManager<?> layout = mHost != null ? mHost.sceneLayout() : null;
+        final boolean vertical = layout != null ? layout.isVerticalScroll() : mVertical;
+        if (vertical != mLastVertical) {
+            mLastVertical = vertical;
+            mLeadingPulled = false;
+            mTrailingPulled = false;
+            if (mLeading != null) {
+                mLeading.finish();
+                mLeading = null;
+            }
+            if (mTrailing != null) {
+                mTrailing.finish();
+                mTrailing = null;
+            }
+        }
+        return vertical;
     }
 
     private boolean enabled() {
@@ -45,17 +66,18 @@ final class CollectionEdges {
             pull(remainder, 0f, false);
             return;
         }
-        pull(remainder, mVertical ? touch.getX() : touch.getY(), true);
+        pull(remainder, isVertical() ? touch.getX() : touch.getY(), true);
     }
 
     void pull(final int remainder, final float crossAxisCoordPx, final boolean hasCrossAxisCoord) {
         if (remainder == 0 || !enabled()) return;
+        final boolean vertical = isVertical();
         final boolean leading = remainder < 0;
-        final int length = axisLength();
+        final int length = axisLength(vertical);
         if (length <= 0) return;
         final float distance = Math.abs((float) remainder) / length;
-        final EdgeEffect edge = effect(leading);
-        edge.onPull(distance, displacement(crossAxisCoordPx, hasCrossAxisCoord, leading));
+        final EdgeEffect edge = effect(leading, vertical);
+        edge.onPull(distance, displacement(crossAxisCoordPx, hasCrossAxisCoord, leading, vertical));
         if (leading) mLeadingPulled = true;
         else mTrailingPulled = true;
         mHost.postInvalidateOnAnimation();
@@ -63,16 +85,18 @@ final class CollectionEdges {
 
     int releaseStretch(final int distance, final MotionEvent touch) {
         if (Build.VERSION.SDK_INT < 31 || distance == 0) return distance;
+        final boolean vertical = isVertical();
         final boolean leading = distance > 0;
         final EdgeEffect edge = leading ? mLeading : mTrailing;
         if (edge == null) return distance;
         final float before = edge.getDistance();
         if (before == 0f) return distance;
-        final int length = axisLength();
+        final int length = axisLength(vertical);
         if (length <= 0) return distance;
         final float released =
                 -edge.onPullDistance(
-                        -Math.abs((float) distance) / length, displacement(touch, leading));
+                        -Math.abs((float) distance) / length,
+                        displacement(touch, leading, vertical));
         final int consumed =
                 Math.min(Math.abs(distance), Math.max(0, Math.round(released * length)));
         final float after = edge.getDistance();
@@ -89,41 +113,46 @@ final class CollectionEdges {
 
     void absorb(final int remainder, final int velocity) {
         if (remainder == 0 || velocity <= 0 || !enabled()) return;
-        effect(remainder < 0).onAbsorb(velocity);
+        effect(remainder < 0, isVertical()).onAbsorb(velocity);
         mHost.postInvalidateOnAnimation();
     }
 
-    private int axisLength() {
-        final int length = mVertical ? mHost.getHeight() : mHost.getWidth();
+    private int axisLength(final boolean vertical) {
+        final int length = vertical ? mHost.getHeight() : mHost.getWidth();
         if (!mHost.getClipToPadding()) return length;
         return length
-                - (mVertical
+                - (vertical
                         ? mHost.getPaddingTop() + mHost.getPaddingBottom()
                         : mHost.getPaddingLeft() + mHost.getPaddingRight());
     }
 
-    private float displacement(final MotionEvent touch, final boolean leading) {
+    private float displacement(
+            final MotionEvent touch, final boolean leading, final boolean vertical) {
         if (touch == null) return 0.5f;
-        return displacement(mVertical ? touch.getX() : touch.getY(), true, leading);
+        return displacement(vertical ? touch.getX() : touch.getY(), true, leading, vertical);
     }
 
-    private float displacement(final float point, final boolean hasPoint, final boolean leading) {
+    private float displacement(
+            final float point,
+            final boolean hasPoint,
+            final boolean leading,
+            final boolean vertical) {
         if (!hasPoint || !Float.isFinite(point)) return 0.5f;
         final boolean padded = mHost.getClipToPadding();
-        final int start = padded ? (mVertical ? mHost.getPaddingLeft() : mHost.getPaddingTop()) : 0;
+        final int start = padded ? (vertical ? mHost.getPaddingLeft() : mHost.getPaddingTop()) : 0;
         final int end =
-                padded ? (mVertical ? mHost.getPaddingRight() : mHost.getPaddingBottom()) : 0;
-        final int size = (mVertical ? mHost.getWidth() : mHost.getHeight()) - start - end;
+                padded ? (vertical ? mHost.getPaddingRight() : mHost.getPaddingBottom()) : 0;
+        final int size = (vertical ? mHost.getWidth() : mHost.getHeight()) - start - end;
         if (size <= 0) return 0.5f;
         final float fraction = Math.max(0f, Math.min(1f, (point - start) / size));
-        return leading == mVertical ? fraction : 1f - fraction;
+        return leading == vertical ? fraction : 1f - fraction;
     }
 
-    private EdgeEffect effect(final boolean leading) {
+    private EdgeEffect effect(final boolean leading, final boolean vertical) {
         final EdgeEffect existing = leading ? mLeading : mTrailing;
         if (existing != null) return existing;
         final int gravity =
-                mVertical
+                vertical
                         ? (leading ? Gravity.TOP : Gravity.BOTTOM)
                         : (leading ? Gravity.LEFT : Gravity.RIGHT);
         final EdgeEffect edge =
@@ -142,6 +171,7 @@ final class CollectionEdges {
     }
 
     void release() {
+        isVertical();
         boolean released = false;
         if (mLeading != null && (mLeadingPulled || isEdgeActive(mLeading))) {
             mLeadingPulled = false;
@@ -166,16 +196,22 @@ final class CollectionEdges {
     }
 
     boolean isActive() {
+        isVertical();
         return (mLeading != null && !mLeading.isFinished())
                 || (mTrailing != null && !mTrailing.isFinished());
     }
 
     void draw(final Canvas canvas) {
-        if (mLeading != null && !mLeading.isFinished()) draw(canvas, mLeading, true);
-        if (mTrailing != null && !mTrailing.isFinished()) draw(canvas, mTrailing, false);
+        final boolean vertical = isVertical();
+        if (mLeading != null && !mLeading.isFinished()) draw(canvas, mLeading, true, vertical);
+        if (mTrailing != null && !mTrailing.isFinished()) draw(canvas, mTrailing, false, vertical);
     }
 
-    private void draw(final Canvas canvas, final EdgeEffect edge, final boolean leading) {
+    private void draw(
+            final Canvas canvas,
+            final EdgeEffect edge,
+            final boolean leading,
+            final boolean vertical) {
         final boolean padded = mHost.getClipToPadding();
         final int left = padded ? mHost.getPaddingLeft() : 0;
         final int top = padded ? mHost.getPaddingTop() : 0;
@@ -183,7 +219,7 @@ final class CollectionEdges {
         final int bottom = mHost.getHeight() - (padded ? mHost.getPaddingBottom() : 0);
         if (right <= left || bottom <= top) return;
         final int save = canvas.save();
-        if (mVertical) {
+        if (vertical) {
             canvas.translate(leading ? left : right, leading ? top : bottom);
             if (!leading) canvas.rotate(180);
             edge.setSize(right - left, bottom - top);

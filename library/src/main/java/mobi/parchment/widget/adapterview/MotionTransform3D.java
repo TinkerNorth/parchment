@@ -15,9 +15,9 @@ import java.util.WeakHashMap;
  * per-frame heap allocations.
  *
  * <p>Call {@link #reset()} before evaluating a child pose to restore neutral identity defaults.
- * Perspective camera distance is computed using {@code 1280f * Math.max(1f, density) *
- * cameraDistanceMultiplier}, where the default multiplier is {@link
- * #DEFAULT_CAMERA_DISTANCE_MULTIPLIER}.
+ * Perspective camera distance scales with the square of display density ({@code 480f * Math.max(1f,
+ * density)^2 * cameraDistanceMultiplier}) so perspective depth stays invariant across screen
+ * densities, where the default multiplier is {@link #DEFAULT_CAMERA_DISTANCE_MULTIPLIER}.
  */
 public final class MotionTransform3D {
     /** Baseline Android perspective distance in density-independent pixels ({@code 1280f}). */
@@ -26,9 +26,12 @@ public final class MotionTransform3D {
     /** Default perspective camera-distance multiplier ({@code 8f}). */
     public static final float DEFAULT_CAMERA_DISTANCE_MULTIPLIER = 8f;
 
+    private static final float CAMERA_DISTANCE_BASE_DP = 480f;
+    private static final float MIN_CAMERA_CLEARANCE_FACTOR = 4f;
+    private static final float CAMERA_DISTANCE_EPSILON = 1e-2f;
     private static final float DEFAULT_PIVOT_FRACTION = 0.5f;
 
-    private static WeakHashMap<View, Boolean> sStandaloneHiddenViews;
+    private static final WeakHashMap<View, Boolean> STANDALONE_HIDDEN_VIEWS = new WeakHashMap<>();
 
     private float mTranslationX;
     private float mTranslationY;
@@ -312,9 +315,9 @@ public final class MotionTransform3D {
     }
 
     /**
-     * Sets the positive perspective camera-distance multiplier applied as {@code 1280f *
-     * Math.max(1f, density) * multiplier}. Non-finite or non-positive values fall back to {@link
-     * #DEFAULT_CAMERA_DISTANCE_MULTIPLIER}.
+     * Sets the positive perspective camera-distance multiplier applied with squared display density
+     * ({@code 480f * Math.max(1f, density)^2 * multiplier}). Non-finite or non-positive values fall
+     * back to {@link #DEFAULT_CAMERA_DISTANCE_MULTIPLIER}.
      *
      * @param cameraDistanceMultiplier positive perspective multiplier
      */
@@ -384,8 +387,8 @@ public final class MotionTransform3D {
     }
 
     /**
-     * Computes the exact Android perspective camera distance in pixels for {@code density} using
-     * {@code 1280f * Math.max(1f, density) * getCameraDistanceMultiplier()}.
+     * Computes the density-invariant Android perspective camera distance in pixels for {@code
+     * density} using {@code 480f * Math.max(1f, density)^2 * getCameraDistanceMultiplier()}.
      *
      * @param density display density scale factor
      * @return perspective camera distance in pixels
@@ -400,13 +403,31 @@ public final class MotionTransform3D {
                 Float.isFinite(multiplier) && multiplier > 0f
                         ? multiplier
                         : DEFAULT_CAMERA_DISTANCE_MULTIPLIER;
-        return BASE_CAMERA_DISTANCE_DP * safeDensity * safeMultiplier;
+        return CAMERA_DISTANCE_BASE_DP * safeDensity * safeDensity * safeMultiplier;
+    }
+
+    static float computeCameraDistanceForView(
+            final float multiplier, final float density, final float maxExtentPx) {
+        final float safeDensity = Float.isFinite(density) && density > 1f ? density : 1f;
+        float distance = computeCameraDistance(multiplier, safeDensity);
+        if (Float.isFinite(maxExtentPx) && maxExtentPx > 0f) {
+            final float minClearanceDistance =
+                    MIN_CAMERA_CLEARANCE_FACTOR * maxExtentPx * safeDensity;
+            if (distance < minClearanceDistance) {
+                distance = minClearanceDistance;
+            }
+        }
+        return distance;
     }
 
     void applyToView(@NonNull final View view, final float density) {
-        final float cameraDistance = computeCameraDistance(mCameraDistanceMultiplier, density);
+        final int width = view.getWidth();
+        final int height = view.getHeight();
+        final float maxExtent = Math.max(width, height);
+        final float cameraDistance =
+                computeCameraDistanceForView(mCameraDistanceMultiplier, density, maxExtent);
         if (Float.isFinite(cameraDistance)
-                && Float.compare(view.getCameraDistance(), cameraDistance) != 0) {
+                && Math.abs(view.getCameraDistance() - cameraDistance) > CAMERA_DISTANCE_EPSILON) {
             view.setCameraDistance(cameraDistance);
         }
 
@@ -418,13 +439,17 @@ public final class MotionTransform3D {
                 Api28Pivot.resetPivot(view);
             }
         } else {
-            final float pivotX = normalizeZero(mPivotFractionX * view.getWidth());
-            final float pivotY = normalizeZero(mPivotFractionY * view.getHeight());
-            if (Float.compare(view.getPivotX(), pivotX) != 0) {
-                view.setPivotX(pivotX);
+            if (width > 0) {
+                final float pivotX = normalizeZero(mPivotFractionX * width);
+                if (Float.compare(view.getPivotX(), pivotX) != 0) {
+                    view.setPivotX(pivotX);
+                }
             }
-            if (Float.compare(view.getPivotY(), pivotY) != 0) {
-                view.setPivotY(pivotY);
+            if (height > 0) {
+                final float pivotY = normalizeZero(mPivotFractionY * height);
+                if (Float.compare(view.getPivotY(), pivotY) != 0) {
+                    view.setPivotY(pivotY);
+                }
             }
         }
 
@@ -433,9 +458,6 @@ public final class MotionTransform3D {
         }
         if (Float.compare(view.getTranslationY(), mTranslationY) != 0) {
             view.setTranslationY(mTranslationY);
-        }
-        if (Float.compare(view.getTranslationZ(), 0f) != 0) {
-            view.setTranslationZ(0f);
         }
         if (Float.compare(view.getScaleX(), mScaleX) != 0) {
             view.setScaleX(mScaleX);
@@ -460,10 +482,9 @@ public final class MotionTransform3D {
     static void applyStandaloneVisibility(@NonNull final View view, final boolean visible) {
         if (!visible) {
             if (view.getVisibility() == View.VISIBLE) {
-                if (sStandaloneHiddenViews == null) {
-                    sStandaloneHiddenViews = new WeakHashMap<>();
+                synchronized (STANDALONE_HIDDEN_VIEWS) {
+                    STANDALONE_HIDDEN_VIEWS.put(view, Boolean.TRUE);
                 }
-                sStandaloneHiddenViews.put(view, Boolean.TRUE);
                 view.setVisibility(View.INVISIBLE);
             }
         } else {
@@ -472,10 +493,13 @@ public final class MotionTransform3D {
     }
 
     static void restoreStandaloneVisibility(@NonNull final View view) {
-        if (sStandaloneHiddenViews == null) {
-            return;
+        final boolean wasHiddenByPolicy;
+        synchronized (STANDALONE_HIDDEN_VIEWS) {
+            wasHiddenByPolicy =
+                    !STANDALONE_HIDDEN_VIEWS.isEmpty()
+                            && STANDALONE_HIDDEN_VIEWS.remove(view) != null;
         }
-        if (sStandaloneHiddenViews.remove(view) != null && view.getVisibility() == View.INVISIBLE) {
+        if (wasHiddenByPolicy && view.getVisibility() == View.INVISIBLE) {
             view.setVisibility(View.VISIBLE);
         }
     }
@@ -514,6 +538,28 @@ public final class MotionTransform3D {
                 boolean vertical,
                 boolean reducedMotion,
                 @NonNull MotionTransform3D out);
+
+        default void evaluateRawWithContext(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                final boolean rtl,
+                final float density,
+                @NonNull final MotionTransform3D out) {
+            evaluateRaw(
+                    itemPosition,
+                    normalizedProgress,
+                    centerDistancePx,
+                    viewportExtentPx,
+                    itemExtentPx,
+                    vertical,
+                    reducedMotion,
+                    out);
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.P)

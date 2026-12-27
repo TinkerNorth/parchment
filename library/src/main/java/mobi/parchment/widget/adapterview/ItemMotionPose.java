@@ -23,6 +23,7 @@ public final class ItemMotionPose {
     private static final float MAX_PROGRESS = 1f;
     private static final float HALF = 0.5f;
     private static final float DEFAULT_CAMERA_DISTANCE_DP = 1280f;
+    private static final float CAMERA_DISTANCE_EPSILON = 1e-2f;
 
     private final int mPosition;
     private final float mCenterDistancePx;
@@ -223,19 +224,28 @@ public final class ItemMotionPose {
 
     static void resetCameraDistanceAndPivot(@NonNull final View itemView) {
         final float defaultCameraDistance = defaultCameraDistance(itemView);
-        if (Float.compare(itemView.getCameraDistance(), defaultCameraDistance) != 0) {
+        if (Math.abs(itemView.getCameraDistance() - defaultCameraDistance)
+                > CAMERA_DISTANCE_EPSILON) {
             itemView.setCameraDistance(defaultCameraDistance);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            Api28Pivot.resetPivot(itemView);
-        } else {
-            final float centerX = itemView.getWidth() * HALF;
-            final float centerY = itemView.getHeight() * HALF;
-            if (Float.compare(itemView.getPivotX(), centerX) != 0) {
-                itemView.setPivotX(centerX);
+            if (Api28Pivot.isPivotSet(itemView)) {
+                Api28Pivot.resetPivot(itemView);
             }
-            if (Float.compare(itemView.getPivotY(), centerY) != 0) {
-                itemView.setPivotY(centerY);
+        } else {
+            final int width = itemView.getWidth();
+            final int height = itemView.getHeight();
+            if (width > 0) {
+                final float centerX = width * HALF;
+                if (Float.compare(itemView.getPivotX(), centerX) != 0) {
+                    itemView.setPivotX(centerX);
+                }
+            }
+            if (height > 0) {
+                final float centerY = height * HALF;
+                if (Float.compare(itemView.getPivotY(), centerY) != 0) {
+                    itemView.setPivotY(centerY);
+                }
             }
         }
     }
@@ -313,6 +323,10 @@ public final class ItemMotionPose {
     @RequiresApi(Build.VERSION_CODES.P)
     private static final class Api28Pivot {
         private Api28Pivot() {}
+
+        static boolean isPivotSet(@NonNull final View view) {
+            return view.isPivotSet();
+        }
 
         static void resetPivot(@NonNull final View view) {
             view.resetPivot();

@@ -17,7 +17,9 @@ import java.util.Objects;
  * inside {@link ItemMotionPolicy#reset(View)}.
  */
 public final class CardTransformPresets {
-    private static final float MAX_CAMERA_DISTANCE_DENSITY = 8000f;
+    private static final float LEGACY_COVER_FLOW_CAMERA_BASE_DP = 2400f;
+    private static final float MIN_CAMERA_CLEARANCE_FACTOR = 4f;
+    private static final float CAMERA_DISTANCE_EPSILON = 1e-2f;
     private static final float STACK_ELEVATION_STEP = 4f;
     private static final float COVER_FLOW_CENTER_ELEVATION = 12f;
     private static final double HALF_PI = Math.PI * 0.5;
@@ -29,10 +31,12 @@ public final class CardTransformPresets {
     private static final float DEFAULT_COVER_FLOW_3D_OVERLAP = 0.45f;
     private static final float DEFAULT_COVER_FLOW_3D_DIM = 0.32f;
     private static final float COVER_FLOW_SPECULAR_PEAK = 0.14f;
+    private static final float COVER_FLOW_MAX_PULL_SLOPE_RATIO = 0.72f;
     private static final float DEFAULT_CYLINDER_ARC_DEG = 110f;
     private static final float DEFAULT_CYLINDER_MIN_SCALE = 0.72f;
-    private static final float DEFAULT_CYLINDER_FALLBACK_RADIUS_PX = 360f;
-    private static final float CYLINDER_AUTO_RADIUS_FRACTION = 0.6f;
+    private static final float DEFAULT_CYLINDER_FALLBACK_RADIUS_DP = 360f;
+    private static final float CYLINDER_AUTO_RADIUS_VIEWPORT_FRACTION = 0.65f;
+    private static final float CYLINDER_AUTO_RADIUS_ITEM_FACTOR = 1.15f;
     private static final float CYLINDER_MAX_DIM = 0.35f;
     private static final float DEFAULT_CUBE_DIM = 0.4f;
     private static final float DEFAULT_BOOK_FLIP_DIM = 0.35f;
@@ -40,13 +44,17 @@ public final class CardTransformPresets {
     private static final float ACCORDION_MAX_FOLD_DEG = 65f;
     private static final float DEFAULT_HELIX_TWIST_DEG = 28f;
     private static final float DEFAULT_HELIX_DEPTH_SCALE = 0.78f;
-    private static final float DEFAULT_HELIX_RADIAL_OFFSET_PX = 48f;
+    private static final float DEFAULT_HELIX_RADIAL_OFFSET_DP = 28f;
     private static final float HELIX_MAX_DIM = 0.24f;
     private static final float HELIX_SPECULAR_PEAK = 0.12f;
     private static final int DEFAULT_DECK_VISIBLE_DEPTH = 4;
     private static final float DEFAULT_DECK_SCALE_STEP = 0.06f;
-    private static final float DEFAULT_DECK_OFFSET_STEP_PX = 22f;
+    private static final float DEFAULT_DECK_OFFSET_STEP_DP = 16f;
     private static final float DEFAULT_DECK_FAN_ROTATION_DEG = 2.5f;
+    private static final float MIN_DECK_SCALE = 0.25f;
+    private static final float DECK_MAX_DIM = 0.35f;
+    private static final float DECK_MAX_ALPHA_REDUCTION = 0.35f;
+    private static final float DECK_PEEL_ROTATION_DEG = 12f;
 
     private CardTransformPresets() {}
 
@@ -71,14 +79,15 @@ public final class CardTransformPresets {
 
     /**
      * Creates a 3D cover-flow motion policy that centers the active item at scale {@code 1}, tilts
-     * neighbors oppositely around the Y axis up to {@code maxRotationYDeg}, scales down toward
-     * {@code minScale}, fades toward {@code minAlpha}, and elevates the centered card in front.
+     * neighbors oppositely around the cross axis (Y when horizontal, X when vertical) up to {@code
+     * maxRotationYDeg}, scales down toward {@code minScale}, fades toward {@code minAlpha}, applies
+     * density-squared perspective camera distance, and elevates the centered card in front.
      *
-     * @param maxRotationYDeg nonnegative maximum Y-axis tilt in degrees
+     * @param maxRotationYDeg nonnegative maximum cross-axis tilt in degrees
      * @param minScale minimum scale in {@code (0, 1]} at {@code |progress| == 1}
      * @param minAlpha minimum alpha in {@code [0, 1]} at {@code |progress| == 1}
      * @param cameraDistanceMultiplier positive perspective camera-distance multiplier applied with
-     *     display density
+     *     squared display density
      * @return reusable cover-flow {@link ItemMotionPolicy}
      */
     @NonNull
@@ -146,14 +155,14 @@ public final class CardTransformPresets {
     }
 
     /**
-     * Creates an orientation-aware true 3D cover-flow {@link SpatialMotionPolicy} with inward
-     * trigonometric pull ({@code -sign(p) * (1 - cos(theta)) * itemExtent * overlapCompression}),
-     * automatic Z-order ({@code 1 - |p|}), depth dimming, and focal specular sheen.
+     * Creates an orientation-aware true 3D cover-flow {@link SpatialMotionPolicy} with monotonic
+     * inward foreshortening and overlap pull, automatic Z-order ({@code 1 - |p|}), depth dimming,
+     * and focal specular sheen.
      *
      * @param maxRotationDeg nonnegative maximum tilt angle in degrees around the cross axis
      * @param minScale minimum scale in {@code (0, 1]} at {@code |progress| == 1}
      * @param minAlpha minimum alpha in {@code [0, 1]} at {@code |progress| == 1}
-     * @param overlapCompressionFraction nonnegative trigonometric overlap pull fraction
+     * @param overlapCompressionFraction nonnegative overlap pull fraction
      * @param maxDimAlpha maximum depth-dimming scrim opacity in {@code [0, 1]}
      * @param cameraDistanceMultiplier positive perspective camera-distance multiplier
      * @return reusable 3D cover-flow {@link SpatialMotionPolicy}
@@ -211,9 +220,10 @@ public final class CardTransformPresets {
 
     /**
      * Creates a true circular 3D cylindrical wheel {@link SpatialMotionPolicy} placing items along
-     * a cylinder of radius {@code radiusPx}, tilting tangentially by {@code -theta}, scaling by
-     * cylindrical depth, sorting by {@code cos(theta)}, and culling back-facing cards whenever
-     * {@code |theta| > pi/2}.
+     * a convex drum of radius {@code radiusPx} using arc-length angle {@code theta = centerDistance
+     * / radiusPx}, scaling across the full {@code [minScale, 1]} range by {@code cos(theta)},
+     * sorting by {@code cos(theta)}, and culling back-facing cards past {@code min(90,
+     * maxArcDegrees)} degrees.
      *
      * @param radiusPx positive cylinder radius in pixels
      * @param maxArcDegrees maximum half-arc angle in degrees within {@code (0, 180]}
@@ -285,9 +295,10 @@ public final class CardTransformPresets {
     }
 
     /**
-     * Creates a spine-hinged 3D book page-flip {@link SpatialMotionPolicy} pivoting on the leading
-     * spine edge ({@code pivotFraction = 0f}), rotating {@code -clamp(p, 0, 1) * 180} degrees with
-     * anchor collapse and automatic back-face culling past {@code 90} degrees.
+     * Creates a spine-hinged 3D book page-flip {@link SpatialMotionPolicy} anchoring active leaves
+     * at center, lifting the outgoing leaf around its leading spine (RTL- and orientation-aware)
+     * with automatic back-face culling past {@code 90} degrees while revealing the flat incoming
+     * leaf underneath.
      *
      * @param cameraDistanceMultiplier positive perspective camera-distance multiplier
      * @param maxDimAlpha maximum depth-dimming scrim opacity in {@code [0, 1]}
@@ -334,16 +345,17 @@ public final class CardTransformPresets {
 
     /**
      * Creates a helical depth-wheel {@link SpatialMotionPolicy} with default twist, focal scale,
-     * radial arc offset, and perspective distance.
+     * density-scaled radial arc offset, and perspective distance.
      *
      * @return reusable helix depth-wheel {@link SpatialMotionPolicy}
      */
     @NonNull
     public static SpatialMotionPolicy helixDepthWheel() {
-        return helixDepthWheel(
+        return new HelixDepthWheelPolicy(
                 DEFAULT_HELIX_TWIST_DEG,
                 DEFAULT_HELIX_DEPTH_SCALE,
-                DEFAULT_HELIX_RADIAL_OFFSET_PX,
+                DEFAULT_HELIX_RADIAL_OFFSET_DP,
+                true,
                 DEFAULT_CAMERA_MULTIPLIER);
     }
 
@@ -376,29 +388,30 @@ public final class CardTransformPresets {
         }
         validatePositiveMultiplier(cameraDistanceMultiplier);
         return new HelixDepthWheelPolicy(
-                twistDegrees, depthScale, radialOffsetPx, cameraDistanceMultiplier);
+                twistDegrees, depthScale, radialOffsetPx, false, cameraDistanceMultiplier);
     }
 
     /**
      * Creates an in-place anchor-collapsed 3D card deck stack {@link SpatialMotionPolicy} with
-     * default depth, progressive scaling, stack offset, and fan angle.
+     * default depth, progressive scaling, density-scaled stack offset, and fan angle.
      *
      * @return reusable card-deck-stack {@link SpatialMotionPolicy}
      */
     @NonNull
     public static SpatialMotionPolicy cardDeckStack() {
-        return cardDeckStack(
+        return new CardDeckStackPolicy(
                 DEFAULT_DECK_VISIBLE_DEPTH,
                 DEFAULT_DECK_SCALE_STEP,
-                DEFAULT_DECK_OFFSET_STEP_PX,
+                DEFAULT_DECK_OFFSET_STEP_DP,
+                true,
                 DEFAULT_DECK_FAN_ROTATION_DEG);
     }
 
     /**
      * Creates an in-place anchor-collapsed 3D card deck stack {@link SpatialMotionPolicy} where
-     * cards at {@code progress >= 0} collapse behind the front card ({@code translation =
-     * -centerDistancePx + depth * offsetStepPx}) with progressive scaling, fan tilt, and depth
-     * Z-ordering, while cards at {@code progress < 0} peel cleanly off the leading edge.
+     * trailing cards collapse behind the front card with shrinkage-compensated step peeks,
+     * progressive scaling, fan tilt, RTL mirroring, and depth Z-ordering, while the leading card
+     * peels smoothly off the front of the deck.
      *
      * @param visibleDepth positive number of stacked cards visible in depth
      * @param scaleStep scale reduction per depth step in {@code [0, 0.5]}
@@ -425,7 +438,8 @@ public final class CardTransformPresets {
         if (!Float.isFinite(fanRotationDeg)) {
             throw new IllegalArgumentException("fanRotationDeg must be finite");
         }
-        return new CardDeckStackPolicy(visibleDepth, scaleStep, offsetStepPx, fanRotationDeg);
+        return new CardDeckStackPolicy(
+                visibleDepth, scaleStep, offsetStepPx, false, fanRotationDeg);
     }
 
     private static void validatePositiveMultiplier(final float cameraDistanceMultiplier) {
@@ -450,11 +464,8 @@ public final class CardTransformPresets {
         return 0f;
     }
 
-    private static double clampDouble(final double value, final double min, final double max) {
-        if (!Double.isFinite(value)) {
-            return 0.0;
-        }
-        return Math.max(min, Math.min(max, value));
+    private static float safeDensity(final float density) {
+        return Float.isFinite(density) && density > 1f ? density : 1f;
     }
 
     private static final class ArcTablePolicy implements InternalItemMotionPolicy {
@@ -496,7 +507,7 @@ public final class CardTransformPresets {
             final double denom = radius + Math.sqrt(radicand);
             final double sagittaDouble = denom > 0.0 ? (clampedDist * clampedDist) / denom : 0.0;
             final float sagitta = Double.isFinite(sagittaDouble) ? (float) sagittaDouble : 0f;
-            final float rotation = progress * mMaxRotationDeg;
+            final float rotation = (vertical ? -progress : progress) * mMaxRotationDeg;
             itemView.setScaleX(1f);
             itemView.setScaleY(1f);
             itemView.setAlpha(1f);
@@ -561,19 +572,35 @@ public final class CardTransformPresets {
             final float absProgress = Math.abs(progress);
             final float scale = 1f - ((1f - mMinScale) * absProgress);
             final float alpha = 1f - ((1f - mMinAlpha) * absProgress);
-            final float rotationY = -progress * mMaxRotationYDeg;
-            final float density = ItemMotionPose.displayDensity(itemView);
-            final float cameraDistance =
-                    mCameraDistanceMultiplier * MAX_CAMERA_DISTANCE_DENSITY * Math.max(1f, density);
+            final float safeDensity = safeDensity(ItemMotionPose.displayDensity(itemView));
+            float cameraDistance =
+                    LEGACY_COVER_FLOW_CAMERA_BASE_DP
+                            * safeDensity
+                            * safeDensity
+                            * mCameraDistanceMultiplier;
+            final float maxExtent = Math.max(itemView.getWidth(), itemView.getHeight());
+            if (maxExtent > 0f) {
+                final float minClearanceDistance =
+                        MIN_CAMERA_CLEARANCE_FACTOR * maxExtent * safeDensity;
+                if (cameraDistance < minClearanceDistance) {
+                    cameraDistance = minClearanceDistance;
+                }
+            }
             if (Float.isFinite(cameraDistance)
-                    && Float.compare(itemView.getCameraDistance(), cameraDistance) != 0) {
+                    && Math.abs(itemView.getCameraDistance() - cameraDistance)
+                            > CAMERA_DISTANCE_EPSILON) {
                 itemView.setCameraDistance(cameraDistance);
             }
             itemView.setTranslationX(0f);
             itemView.setTranslationY(0f);
             itemView.setRotation(0f);
-            itemView.setRotationX(0f);
-            itemView.setRotationY(rotationY);
+            if (vertical) {
+                itemView.setRotationX(progress * mMaxRotationYDeg);
+                itemView.setRotationY(0f);
+            } else {
+                itemView.setRotationX(0f);
+                itemView.setRotationY(-progress * mMaxRotationYDeg);
+            }
             itemView.setScaleX(scale);
             itemView.setScaleY(scale);
             itemView.setAlpha(alpha);
@@ -620,11 +647,15 @@ public final class CardTransformPresets {
                 return;
             }
             final float progress = ItemMotionPose.clampProgress(normalizedProgress);
-            final float depth = Math.max(0f, progress) * mVisibleDepth;
+            final boolean horizontalRtl =
+                    !vertical && itemView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            final float logicalProgress = horizontalRtl ? -progress : progress;
+            final float depth = Math.max(0f, logicalProgress) * mVisibleDepth;
             final float boundedDepth = Math.min(depth, (float) mVisibleDepth);
             final float scale = Math.max(0.5f, 1f - (boundedDepth * mScaleStep));
             final float offset = boundedDepth * mOffsetStepPx;
-            final float alpha = Math.max(0f, 1f - (boundedDepth / (float) mVisibleDepth));
+            final float depthRatio = boundedDepth / (float) mVisibleDepth;
+            final float alpha = Math.max(0f, 1f - (depthRatio * depthRatio));
             final float absDepth =
                     Math.min(Math.abs(progress) * mVisibleDepth, (float) mVisibleDepth);
             final float zOrder = Math.max(0f, (mVisibleDepth - absDepth) * STACK_ELEVATION_STEP);
@@ -639,7 +670,7 @@ public final class CardTransformPresets {
                 itemView.setTranslationX(0f);
                 itemView.setTranslationY(-offset);
             } else {
-                itemView.setTranslationX(-offset);
+                itemView.setTranslationX(horizontalRtl ? offset : -offset);
                 itemView.setTranslationY(0f);
             }
         }
@@ -677,7 +708,9 @@ public final class CardTransformPresets {
             final MotionTransform3D out = new MotionTransform3D();
             final float rawExtent = pose.isVertical() ? itemView.getHeight() : itemView.getWidth();
             final float itemExtent = rawExtent > 0f ? rawExtent : pose.getViewportExtentPx() * 0.5f;
-            evaluateRaw(
+            final boolean rtl = itemView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            final float density = ItemMotionPose.displayDensity(itemView);
+            evaluateRawWithContext(
                     pose.getPosition(),
                     pose.getNormalizedProgress(),
                     pose.getCenterDistancePx(),
@@ -685,8 +718,10 @@ public final class CardTransformPresets {
                     itemExtent,
                     pose.isVertical(),
                     pose.isReducedMotion(),
+                    rtl,
+                    density,
                     out);
-            out.applyToView(itemView, ItemMotionPose.displayDensity(itemView));
+            out.applyToView(itemView, density);
             MotionTransform3D.applyStandaloneVisibility(itemView, out.isVisible());
         }
     }
@@ -728,18 +763,42 @@ public final class CardTransformPresets {
             if (reducedMotion) {
                 return;
             }
-            final float p = ItemMotionPose.clampProgress(normalizedProgress);
+            final float extent = resolveExtent(itemExtentPx, viewportExtentPx);
+            final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
+            final float halfViewport;
+            final float p;
+            if (Float.isFinite(viewportExtentPx) && viewportExtentPx > 0f) {
+                halfViewport = viewportExtentPx * 0.5f;
+                final float clampedCenterDist =
+                        Math.max(-halfViewport, Math.min(halfViewport, safeCenterDist));
+                p = clampedCenterDist / halfViewport;
+            } else {
+                halfViewport = extent > 0f ? extent : 1f;
+                p = ItemMotionPose.clampProgress(normalizedProgress);
+            }
             final float absP = Math.abs(p);
             final float angleDeg = p * mMaxRotationDeg;
             final double thetaRad = Math.toRadians(Math.abs(angleDeg));
-            final float extent = resolveExtent(itemExtentPx, viewportExtentPx);
-            final float pull =
-                    -Math.signum(p)
-                            * (float) (1.0 - Math.cos(thetaRad))
-                            * extent
-                            * mOverlapCompressionFraction;
+            final float cosTheta = (float) Math.cos(thetaRad);
             final float scale = 1f - ((1f - mMinScale) * absP);
             final float alpha = 1f - ((1f - mMinAlpha) * absP);
+
+            final float halfExtent = extent * 0.5f;
+            final float rawPullMag =
+                    ((1f - (scale * cosTheta)) + (mOverlapCompressionFraction * absP)) * halfExtent;
+            final double maxThetaRad = Math.toRadians(mMaxRotationDeg);
+            final double sinMax = maxThetaRad >= HALF_PI ? 1.0 : Math.sin(maxThetaRad);
+            final float maxSlopePerUnitP =
+                    ((1f - mMinScale)
+                                    + (float) (maxThetaRad * sinMax)
+                                    + mOverlapCompressionFraction)
+                            * halfExtent;
+            final float maxAllowedSlope = COVER_FLOW_MAX_PULL_SLOPE_RATIO * halfViewport;
+            final float pullScale =
+                    maxSlopePerUnitP > maxAllowedSlope && maxSlopePerUnitP > 0f
+                            ? maxAllowedSlope / maxSlopePerUnitP
+                            : 1f;
+            final float pull = -Math.signum(p) * rawPullMag * pullScale;
 
             if (vertical) {
                 out.setRotationX(angleDeg);
@@ -792,47 +851,85 @@ public final class CardTransformPresets {
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
+            evaluateRawWithContext(
+                    itemPosition,
+                    normalizedProgress,
+                    centerDistancePx,
+                    viewportExtentPx,
+                    itemExtentPx,
+                    vertical,
+                    reducedMotion,
+                    false,
+                    1f,
+                    out);
+        }
+
+        @Override
+        public void evaluateRawWithContext(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                final boolean rtl,
+                final float density,
+                @NonNull final MotionTransform3D out) {
             out.reset();
             if (reducedMotion) {
                 return;
             }
-            final float p = ItemMotionPose.clampProgress(normalizedProgress);
-            final double maxArcRad = Math.toRadians(mMaxArcDegrees);
-            final double theta = clampDouble(p * maxArcRad, -Math.PI, Math.PI);
-            final double absTheta = Math.abs(theta);
-            final double cosTheta = Math.cos(theta);
-            out.setCameraDistanceMultiplier(mCameraDistanceMultiplier);
-            out.setZOrder((float) cosTheta);
-            if (absTheta > HALF_PI) {
-                out.setVisible(false);
-                out.setAlpha(0f);
-                return;
-            }
+            final float safeDensity = safeDensity(density);
             final float radius;
             if (mAutoRadius) {
-                radius =
+                final float validViewport =
                         Float.isFinite(viewportExtentPx) && viewportExtentPx > 0f
-                                ? viewportExtentPx * CYLINDER_AUTO_RADIUS_FRACTION
-                                : DEFAULT_CYLINDER_FALLBACK_RADIUS_PX;
+                                ? viewportExtentPx
+                                : 0f;
+                final float validItem =
+                        Float.isFinite(itemExtentPx) && itemExtentPx > 0f ? itemExtentPx : 0f;
+                if (validViewport > 0f) {
+                    radius =
+                            Math.max(
+                                    validViewport * CYLINDER_AUTO_RADIUS_VIEWPORT_FRACTION,
+                                    validItem * CYLINDER_AUTO_RADIUS_ITEM_FACTOR);
+                } else {
+                    radius =
+                            Math.max(
+                                    DEFAULT_CYLINDER_FALLBACK_RADIUS_DP * safeDensity,
+                                    validItem * CYLINDER_AUTO_RADIUS_ITEM_FACTOR);
+                }
             } else {
                 radius = mRadiusPx;
             }
             final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
-            final float translation = (float) (radius * Math.sin(theta)) - safeCenterDist;
-            final float depth = (float) ((1.0 + cosTheta) * 0.5);
+            final double thetaRad = safeCenterDist / (double) radius;
+            final double maxVisibleRad = Math.min(HALF_PI, Math.toRadians(mMaxArcDegrees));
+            out.setCameraDistanceMultiplier(mCameraDistanceMultiplier);
+            if (Math.abs(thetaRad) >= maxVisibleRad) {
+                out.setVisible(false);
+                out.setAlpha(0f);
+                out.setZOrder(-1f);
+                return;
+            }
+            final double cosTheta = Math.cos(thetaRad);
+            final float translation = (float) (radius * Math.sin(thetaRad)) - safeCenterDist;
+            final float depth = (float) Math.max(0.0, cosTheta);
             final float scale = mMinScale + ((1f - mMinScale) * depth);
-            final float rotationDeg = (float) -Math.toDegrees(theta);
+            final float thetaDeg = (float) Math.toDegrees(thetaRad);
 
             if (vertical) {
                 out.setTranslationY(translation);
-                out.setRotationX(rotationDeg);
+                out.setRotationX(-thetaDeg);
             } else {
                 out.setTranslationX(translation);
-                out.setRotationY(rotationDeg);
+                out.setRotationY(thetaDeg);
             }
             out.setScaleX(scale);
             out.setScaleY(scale);
             out.setAlpha(mBackFaceFade ? Math.max(0f, (float) cosTheta) : 1f);
+            out.setZOrder((float) cosTheta);
             out.setDimAlpha((float) (1.0 - cosTheta) * CYLINDER_MAX_DIM);
             out.setVisible(true);
         }
@@ -861,26 +958,41 @@ public final class CardTransformPresets {
             if (reducedMotion) {
                 return;
             }
-            final float p = ItemMotionPose.clampProgress(normalizedProgress);
-            final float absP = Math.abs(p);
+            final float validItem =
+                    Float.isFinite(itemExtentPx) && itemExtentPx > 0f ? itemExtentPx : 0f;
+            final float validViewport =
+                    Float.isFinite(viewportExtentPx) && viewportExtentPx > 0f
+                            ? viewportExtentPx
+                            : 0f;
+            final float maxExtent = Math.max(validItem, validViewport);
+            final float denom = maxExtent > 0f ? maxExtent : 1f;
+            final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
+            final float t = safeCenterDist / denom;
+            final float absT = Math.abs(t);
+            out.setCameraDistanceMultiplier(mCameraDistanceMultiplier);
+            if (absT >= 1f) {
+                out.setVisible(false);
+                out.setAlpha(0f);
+                out.setZOrder(-1f);
+                return;
+            }
             if (vertical) {
-                if (p > 0f) {
+                if (t > 0f) {
                     out.setPivotFractionY(0f);
-                } else if (p < 0f) {
+                } else if (t < 0f) {
                     out.setPivotFractionY(1f);
                 }
-                out.setRotationX(-p * 90f);
+                out.setRotationX(-t * 90f);
             } else {
-                if (p > 0f) {
+                if (t > 0f) {
                     out.setPivotFractionX(0f);
-                } else if (p < 0f) {
+                } else if (t < 0f) {
                     out.setPivotFractionX(1f);
                 }
-                out.setRotationY(p * 90f);
+                out.setRotationY(t * 90f);
             }
-            out.setDimAlpha(absP * mMaxDimAlpha);
-            out.setZOrder(1f - absP);
-            out.setCameraDistanceMultiplier(mCameraDistanceMultiplier);
+            out.setDimAlpha(absT * mMaxDimAlpha);
+            out.setZOrder(1f - absT);
             out.setVisible(true);
         }
     }
@@ -904,42 +1016,81 @@ public final class CardTransformPresets {
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
+            evaluateRawWithContext(
+                    itemPosition,
+                    normalizedProgress,
+                    centerDistancePx,
+                    viewportExtentPx,
+                    itemExtentPx,
+                    vertical,
+                    reducedMotion,
+                    false,
+                    1f,
+                    out);
+        }
+
+        @Override
+        public void evaluateRawWithContext(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                final boolean rtl,
+                final float density,
+                @NonNull final MotionTransform3D out) {
             out.reset();
             if (reducedMotion) {
                 return;
             }
-            final float p = ItemMotionPose.clampProgress(normalizedProgress);
+            final float denom =
+                    Float.isFinite(itemExtentPx) && itemExtentPx > 0f
+                            ? itemExtentPx
+                            : (Float.isFinite(viewportExtentPx) && viewportExtentPx > 0f
+                                    ? viewportExtentPx
+                                    : 1f);
             final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
-            final float flip = Math.max(0f, Math.min(1f, p));
-            final float angleDeg = -flip * 180f;
-
-            if (vertical) {
-                out.setPivotFractionY(0f);
-                if (p > 0f) {
-                    out.setTranslationY(-safeCenterDist);
-                }
-                out.setRotationX(angleDeg);
-            } else {
-                out.setPivotFractionX(0f);
-                if (p > 0f) {
-                    out.setTranslationX(-safeCenterDist);
-                }
-                out.setRotationY(angleDeg);
-            }
+            final boolean horizontalRtl = !vertical && rtl;
+            final float logicalT =
+                    horizontalRtl ? (-safeCenterDist / denom) : (safeCenterDist / denom);
             out.setCameraDistanceMultiplier(mCameraDistanceMultiplier);
-            if (p > 0f) {
-                out.setZOrder(1f - flip);
-                if (Math.abs(angleDeg) > 90f) {
+            if (logicalT <= 0f) {
+                final float flip = Math.max(0f, Math.min(1f, -logicalT));
+                if (flip >= 0.5f) {
                     out.setVisible(false);
                     out.setAlpha(0f);
-                } else {
-                    out.setVisible(true);
-                    out.setDimAlpha(Math.min(1f, flip * 2f) * mMaxDimAlpha);
+                    out.setZOrder(-1f);
+                    return;
                 }
+                if (vertical) {
+                    out.setPivotFractionY(0f);
+                    out.setTranslationY(-safeCenterDist);
+                    out.setRotationX(flip * 180f);
+                } else {
+                    out.setPivotFractionX(horizontalRtl ? 1f : 0f);
+                    out.setTranslationX(-safeCenterDist);
+                    out.setRotationY((horizontalRtl ? 1f : -1f) * flip * 180f);
+                }
+                out.setZOrder(2f - flip);
+                out.setDimAlpha(flip * mMaxDimAlpha * 0.5f);
+                out.setVisible(true);
             } else {
-                final float absP = Math.abs(p);
-                out.setZOrder(1f - absP);
-                out.setDimAlpha(absP * mMaxDimAlpha);
+                final float u = Math.max(0f, Math.min(1f, logicalT));
+                if (u >= 1f) {
+                    out.setVisible(false);
+                    out.setAlpha(0f);
+                    out.setZOrder(-1f);
+                    return;
+                }
+                if (vertical) {
+                    out.setTranslationY(-safeCenterDist);
+                } else {
+                    out.setTranslationX(-safeCenterDist);
+                }
+                out.setZOrder(1f - u);
+                out.setDimAlpha(u * mMaxDimAlpha);
                 out.setVisible(true);
             }
         }
@@ -968,24 +1119,36 @@ public final class CardTransformPresets {
             if (reducedMotion) {
                 return;
             }
-            final float p = ItemMotionPose.clampProgress(normalizedProgress);
+            final float denom =
+                    Float.isFinite(viewportExtentPx) && viewportExtentPx > 0f
+                            ? viewportExtentPx * 0.5f
+                            : 1f;
+            final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
+            final float p = ItemMotionPose.clampProgress(safeCenterDist / denom);
             final float absP = Math.abs(p);
-            final boolean even = itemPosition >= 0 ? (itemPosition & 1) == 0 : p >= 0f;
+            final boolean even = (itemPosition & 1) == 0;
             final float foldDeg = absP * ACCORDION_MAX_FOLD_DEG;
-            final float signedFold = even ? foldDeg : -foldDeg;
-            final double thetaRad = Math.toRadians(foldDeg);
-            final float extent = resolveExtent(itemExtentPx, viewportExtentPx);
-            final float compressionMag = (float) (1.0 - Math.cos(thetaRad)) * extent * 0.5f;
-            final float compression = p < 0f ? compressionMag : -compressionMag;
+            final double foldRad = Math.toRadians(foldDeg);
+            final float extent =
+                    Float.isFinite(itemExtentPx) && itemExtentPx > 0f ? itemExtentPx : denom;
+            final float foreshorten = (float) ((1.0 - Math.cos(foldRad)) * extent);
+            final float pull;
+            if (even && safeCenterDist < 0f) {
+                pull = foreshorten;
+            } else if (!even && safeCenterDist > 0f) {
+                pull = -foreshorten;
+            } else {
+                pull = 0f;
+            }
 
             if (vertical) {
                 out.setPivotFractionY(even ? 0f : 1f);
-                out.setRotationX(signedFold);
-                out.setTranslationY(compression);
+                out.setRotationX(even ? -foldDeg : foldDeg);
+                out.setTranslationY(pull);
             } else {
                 out.setPivotFractionX(even ? 0f : 1f);
-                out.setRotationY(signedFold);
-                out.setTranslationX(compression);
+                out.setRotationY(even ? foldDeg : -foldDeg);
+                out.setTranslationX(pull);
             }
             out.setDimAlpha(absP * mMaxDimAlpha);
             out.setZOrder(1f - absP);
@@ -998,16 +1161,19 @@ public final class CardTransformPresets {
         private final float mTwistDegrees;
         private final float mDepthScale;
         private final float mRadialOffsetPx;
+        private final boolean mAutoDensityOffset;
         private final float mCameraDistanceMultiplier;
 
         HelixDepthWheelPolicy(
                 final float twistDegrees,
                 final float depthScale,
                 final float radialOffsetPx,
+                final boolean autoDensityOffset,
                 final float cameraDistanceMultiplier) {
             mTwistDegrees = twistDegrees;
             mDepthScale = depthScale;
             mRadialOffsetPx = radialOffsetPx;
+            mAutoDensityOffset = autoDensityOffset;
             mCameraDistanceMultiplier = cameraDistanceMultiplier;
         }
 
@@ -1021,13 +1187,40 @@ public final class CardTransformPresets {
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
+            evaluateRawWithContext(
+                    itemPosition,
+                    normalizedProgress,
+                    centerDistancePx,
+                    viewportExtentPx,
+                    itemExtentPx,
+                    vertical,
+                    reducedMotion,
+                    false,
+                    1f,
+                    out);
+        }
+
+        @Override
+        public void evaluateRawWithContext(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                final boolean rtl,
+                final float density,
+                @NonNull final MotionTransform3D out) {
             out.reset();
             if (reducedMotion) {
                 return;
             }
             final float p = ItemMotionPose.clampProgress(normalizedProgress);
             final float absP = Math.abs(p);
-            final float crossArc = (float) Math.sin(p * HALF_PI) * mRadialOffsetPx;
+            final float effectiveRadialOffset =
+                    mAutoDensityOffset ? mRadialOffsetPx * safeDensity(density) : mRadialOffsetPx;
+            final float crossArc = (float) Math.sin(p * HALF_PI) * effectiveRadialOffset;
             final float focus = (float) Math.cos(absP * HALF_PI);
             final float scale = mDepthScale + ((1f - mDepthScale) * focus);
             final float alpha = 0.55f + (0.45f * focus);
@@ -1041,6 +1234,7 @@ public final class CardTransformPresets {
                 out.setRotationZ(roll);
             } else {
                 out.setTranslationY(crossArc);
+                out.setRotationX(-twist * 0.5f);
                 out.setRotationY(twist);
                 out.setRotationZ(roll);
             }
@@ -1059,16 +1253,19 @@ public final class CardTransformPresets {
         private final int mVisibleDepth;
         private final float mScaleStep;
         private final float mOffsetStepPx;
+        private final boolean mAutoDensityOffset;
         private final float mFanRotationDeg;
 
         CardDeckStackPolicy(
                 final int visibleDepth,
                 final float scaleStep,
                 final float offsetStepPx,
+                final boolean autoDensityOffset,
                 final float fanRotationDeg) {
             mVisibleDepth = visibleDepth;
             mScaleStep = scaleStep;
             mOffsetStepPx = offsetStepPx;
+            mAutoDensityOffset = autoDensityOffset;
             mFanRotationDeg = fanRotationDeg;
         }
 
@@ -1082,41 +1279,86 @@ public final class CardTransformPresets {
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
+            evaluateRawWithContext(
+                    itemPosition,
+                    normalizedProgress,
+                    centerDistancePx,
+                    viewportExtentPx,
+                    itemExtentPx,
+                    vertical,
+                    reducedMotion,
+                    false,
+                    1f,
+                    out);
+        }
+
+        @Override
+        public void evaluateRawWithContext(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                final boolean rtl,
+                final float density,
+                @NonNull final MotionTransform3D out) {
             out.reset();
-            final float p = ItemMotionPose.clampProgress(normalizedProgress);
+            final float stepExtent =
+                    Float.isFinite(itemExtentPx) && itemExtentPx > 0f
+                            ? itemExtentPx
+                            : (Float.isFinite(viewportExtentPx) && viewportExtentPx > 0f
+                                    ? viewportExtentPx
+                                    : 1f);
+            final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
+            final boolean horizontalRtl = !vertical && rtl;
+            final float logicalDist = horizontalRtl ? -safeCenterDist : safeCenterDist;
+            final float signedDepth = logicalDist / stepExtent;
             if (reducedMotion) {
-                out.setZOrder(Math.max(0f, mVisibleDepth - (Math.abs(p) * mVisibleDepth)));
+                out.setZOrder(Math.max(0f, (float) mVisibleDepth - Math.abs(signedDepth)));
                 return;
             }
-            final float safeCenterDist = Float.isFinite(centerDistancePx) ? centerDistancePx : 0f;
-            if (p >= 0f) {
-                final float depth = p * mVisibleDepth;
-                final float clampedDepth = Math.min(depth, (float) mVisibleDepth);
-                final float anchorCollapse = -safeCenterDist + (clampedDepth * mOffsetStepPx);
-                final float scale = Math.max(0.25f, 1f - (clampedDepth * mScaleStep));
-                final float alpha = Math.max(0f, 1f - (clampedDepth / (float) mVisibleDepth));
-                final float zOrder = (float) mVisibleDepth - clampedDepth;
-                final float fanRot = clampedDepth * mFanRotationDeg;
+            if (signedDepth < 0f) {
+                final float peel = Math.min(1f, -signedDepth);
+                if (peel >= 1f) {
+                    out.setVisible(false);
+                    out.setAlpha(0f);
+                    out.setZOrder((float) mVisibleDepth + 2f);
+                    return;
+                }
+                out.setRotationZ((horizontalRtl ? 1f : -1f) * peel * DECK_PEEL_ROTATION_DEG);
+                out.setAlpha(1f - peel);
+                out.setZOrder((float) mVisibleDepth + 1f + peel);
+                out.setVisible(true);
+            } else {
+                if (signedDepth >= (float) mVisibleDepth) {
+                    out.setVisible(false);
+                    out.setAlpha(0f);
+                    out.setZOrder(-1f);
+                    return;
+                }
+                final float effectiveOffsetStep =
+                        mAutoDensityOffset ? mOffsetStepPx * safeDensity(density) : mOffsetStepPx;
+                final float scale = Math.max(MIN_DECK_SCALE, 1f - (signedDepth * mScaleStep));
+                final float stackDirection = horizontalRtl ? -1f : 1f;
+                final float peekDisplacement =
+                        (signedDepth * effectiveOffsetStep) + (0.5f * stepExtent * (1f - scale));
+                final float anchorShift = -safeCenterDist + (stackDirection * peekDisplacement);
+                final float depthFraction = signedDepth / (float) mVisibleDepth;
 
                 if (vertical) {
-                    out.setTranslationY(anchorCollapse);
+                    out.setTranslationY(anchorShift);
                 } else {
-                    out.setTranslationX(anchorCollapse);
+                    out.setTranslationX(anchorShift);
                 }
                 out.setScaleX(scale);
                 out.setScaleY(scale);
-                out.setRotationZ(fanRot);
-                out.setAlpha(alpha);
-                out.setZOrder(zOrder);
-                out.setDimAlpha(Math.min(0.45f, (clampedDepth / (float) mVisibleDepth) * 0.35f));
-                out.setVisible(depth < (float) mVisibleDepth);
-            } else {
-                final float peel = Math.abs(p);
-                final float peelTilt = Math.max(6f, Math.abs(mFanRotationDeg) * 2f);
-                out.setRotationZ(-peel * peelTilt);
-                out.setAlpha(Math.max(0f, 1f - (peel * 0.85f)));
-                out.setZOrder((float) mVisibleDepth + peel);
-                out.setVisible(peel < 1f);
+                out.setRotationZ(stackDirection * signedDepth * mFanRotationDeg);
+                out.setAlpha(1f - (depthFraction * DECK_MAX_ALPHA_REDUCTION));
+                out.setZOrder((float) mVisibleDepth - signedDepth);
+                out.setDimAlpha(depthFraction * DECK_MAX_DIM);
+                out.setVisible(true);
             }
         }
     }

@@ -10,7 +10,6 @@ import android.os.Build;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.widget.Adapter;
 import androidx.annotation.NonNull;
@@ -30,11 +29,6 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     private static final int MAX_PREVIEW_DP = 48;
 
     private MaskedCarouselLayout mCarouselLayout;
-    private boolean mVerticalDragging;
-    private float mVerticalDownX;
-    private float mVerticalDownY;
-    private float mVerticalLastY;
-    private int mTouchSlop = -1;
     private int mDispatchTouchDepth;
     private int mPendingTapToFocusPosition = INVALID_POSITION;
 
@@ -218,108 +212,22 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
 
     @Override
     public boolean onInterceptTouchEvent(final MotionEvent event) {
-        if (mCarouselLayout == null || !mCarouselLayout.isVerticalScroll() || !isEnabled()) {
-            return super.onInterceptTouchEvent(event);
-        }
-        final int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) {
-            mVerticalDragging = false;
-            mVerticalDownX = event.getX();
-            mVerticalDownY = event.getY();
-            mVerticalLastY = mVerticalDownY;
-            return super.onInterceptTouchEvent(event);
-        }
-        if (action == MotionEvent.ACTION_MOVE) {
-            final float dx = Math.abs(event.getX() - mVerticalDownX);
-            final float dy = Math.abs(event.getY() - mVerticalDownY);
-            if (mVerticalDragging || (dy > getVerticalTouchSlop() && dy >= dx)) {
-                mVerticalDragging = true;
-                mVerticalLastY = event.getY();
-                final ViewParent parent = getParent();
-                if (parent != null) {
-                    parent.requestDisallowInterceptTouchEvent(true);
-                }
-                return true;
-            }
-            return super.onInterceptTouchEvent(event);
-        }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            mVerticalDragging = false;
-        }
         return super.onInterceptTouchEvent(event);
     }
 
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
-        if (mCarouselLayout == null || !mCarouselLayout.isVerticalScroll() || !isEnabled()) {
-            return super.onTouchEvent(event);
+        final boolean wasIdle = currentScrollState() == ScrollState.idle;
+        final boolean handled = super.onTouchEvent(event);
+        if (handled && wasIdle && event.getActionMasked() == MotionEvent.ACTION_UP) {
+            performClick();
         }
-        final int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN) {
-            mVerticalDragging = false;
-            mVerticalDownX = event.getX();
-            mVerticalDownY = event.getY();
-            mVerticalLastY = mVerticalDownY;
-            return super.onTouchEvent(event);
-        }
-        if (action == MotionEvent.ACTION_MOVE) {
-            final float y = event.getY();
-            if (!mVerticalDragging) {
-                final float dx = Math.abs(event.getX() - mVerticalDownX);
-                final float dy = Math.abs(y - mVerticalDownY);
-                if (dy > getVerticalTouchSlop() && dy >= dx) {
-                    mVerticalDragging = true;
-                    final MotionEvent cancel = MotionEvent.obtain(event);
-                    try {
-                        cancel.setAction(MotionEvent.ACTION_CANCEL);
-                        super.onTouchEvent(cancel);
-                    } finally {
-                        cancel.recycle();
-                    }
-                    final int delta = Math.round(y - mVerticalDownY);
-                    mVerticalLastY = y;
-                    if (delta != 0) {
-                        scrollForInput(delta);
-                    }
-                    return true;
-                }
-                return super.onTouchEvent(event);
-            }
-            final int delta = Math.round(y - mVerticalLastY);
-            mVerticalLastY = y;
-            if (delta != 0) {
-                scrollForInput(delta);
-            }
-            return true;
-        }
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-            if (mVerticalDragging) {
-                mVerticalDragging = false;
-                if (action == MotionEvent.ACTION_UP && mCarouselLayout.hasFocalSnap()) {
-                    final int target = mCarouselLayout.projectedFocalScrollItem(0);
-                    if (target != INVALID_POSITION) {
-                        smoothScrollToPosition(target);
-                    }
-                }
-                return true;
-            }
-            if (action == MotionEvent.ACTION_UP) {
-                performClick();
-            }
-        }
-        return super.onTouchEvent(event);
+        return handled;
     }
 
     @Override
     public boolean performClick() {
         return super.performClick();
-    }
-
-    private int getVerticalTouchSlop() {
-        if (mTouchSlop < 0) {
-            mTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        }
-        return mTouchSlop;
     }
 
     /**
@@ -356,7 +264,12 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
      * @param vertical {@code true} for vertical scrolling, {@code false} for horizontal scrolling
      */
     public void setVertical(final boolean vertical) {
-        mCarouselLayout.setVertical(vertical);
+        if (mCarouselLayout.isVerticalScroll() != vertical) {
+            if (currentScrollState() != ScrollState.idle) {
+                stopScroll();
+            }
+            mCarouselLayout.setVertical(vertical);
+        }
     }
 
     /**
