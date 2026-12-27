@@ -33,6 +33,7 @@ android {
         checkReleaseBuilds = true
         checkTestSources = true
         warningsAsErrors = true
+        lintConfig = file("lint.xml")
     }
     kotlin {
         compilerOptions {

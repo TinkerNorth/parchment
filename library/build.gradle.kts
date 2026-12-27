@@ -45,6 +45,7 @@ android {
 
 dependencies {
     compileOnly(libs.androidx.annotation)
+    lintPublish(libs.parchment.lint)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)

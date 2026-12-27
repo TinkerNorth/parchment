@@ -17,6 +17,7 @@ spotless {
             "website/tests/consumer/*/src/test/**/*.java",
             "checks/upgrade/**/src/**/*.java",
             "layout-compiler/src/**/*.java",
+            "lint/src/**/*.java",
         )
         targetExclude("**/build/**")
         googleJavaFormat(libs.versions.googleJavaFormat.get()).aosp().reflowLongStrings()
@@ -61,21 +62,23 @@ spotless {
 }
 
 subprojects {
-    dependencyLocking {
-        lockMode = LockMode.STRICT
-    }
-    val variants = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath")
-    configurations.configureEach {
-        if (name in variants) resolutionStrategy.activateDependencyLocking()
-    }
-    tasks.register("resolveRuntimeDependencies") {
-        group = "verification"
-        description = "Verifies the device runtime dependencies against this module's Gradle lockfile."
-        notCompatibleWithConfigurationCache("Resolves Android variants at execution time.")
-        doLast {
-            variants.forEach { variant ->
-                val graph = configurations.getByName(variant).incoming.resolutionResult
-                graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
+    plugins.withId("com.android.base") {
+        dependencyLocking {
+            lockMode = LockMode.STRICT
+        }
+        val variants = listOf("releaseRuntimeClasspath", "debugRuntimeClasspath")
+        configurations.configureEach {
+            if (name in variants) resolutionStrategy.activateDependencyLocking()
+        }
+        tasks.register("resolveRuntimeDependencies") {
+            group = "verification"
+            description = "Verifies the device runtime dependencies against this module's Gradle lockfile."
+            notCompatibleWithConfigurationCache("Resolves Android variants at execution time.")
+            doLast {
+                variants.forEach { variant ->
+                    val graph = configurations.getByName(variant).incoming.resolutionResult
+                    graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
+                }
             }
         }
     }

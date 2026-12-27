@@ -24,6 +24,8 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "parchment"
+includeBuild("lint")
+include(":bom")
 include(":library")
 include(":sample")
 include(":benchmark")

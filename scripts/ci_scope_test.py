@@ -448,7 +448,7 @@ class ChangeScopeTest(unittest.TestCase):
         paths, retention = artifact.split("\n          retention-days: ")
         self.assertEqual("7", retention)
         kotlin = ("coroutines", "compose-native", "checks/paging", "checks/mosaic-trial")
-        html = ("library", "sample", "recyclerview", "adpf", *kotlin, "layout-compiler")
+        html = ("library", "sample", "recyclerview", "adpf", *kotlin, "layout-compiler", "lint")
         self.assertCountEqual(
             [f"{project}/build/reports/tests/" for project in html]
             + [f"{project}/build/test-results/testDebugUnitTest/TEST-*.xml" for project in kotlin],
@@ -460,6 +460,8 @@ class ChangeScopeTest(unittest.TestCase):
         for required_trigger in (
             '"website/**"',
             '"docs/**"',
+            '"bom/**"',
+            '"lint/**"',
             '"README.md"',
             '"CHANGELOG.md"',
             '"CONTRIBUTING.md"',
@@ -520,6 +522,9 @@ class ChangeScopeTest(unittest.TestCase):
                 self.assertIn(snippet, android_yml)
         self.assertNotIn("python3 scripts/", android_yml)
         self.assertNotIn("checks/mosaic-trial/build/outputs/", android_yml)
+
+        upgrade_yml = (REPO_ROOT / ".github/workflows/upgrade.yml").read_text(encoding="utf-8")
+        self.assertIn('"lint/**"', upgrade_yml)
 
         website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
         for snippet in (

@@ -166,6 +166,7 @@ jobs:
             checks/paging/build/reports/tests/
             checks/mosaic-trial/build/reports/tests/
             layout-compiler/build/reports/tests/
+            lint/build/reports/tests/
             coroutines/build/test-results/testDebugUnitTest/TEST-*.xml
             compose-native/build/test-results/testDebugUnitTest/TEST-*.xml
             checks/paging/build/test-results/testDebugUnitTest/TEST-*.xml

@@ -66,6 +66,7 @@ dependencies {
     implementation(libs.compose.saveable)
     implementation(libs.androidx.core)
     implementation(libs.pooling.container)
+    lintPublish(shared.parchment.lint)
 }
 
 if (verificationDirectory.isPresent) {

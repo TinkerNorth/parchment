@@ -1,0 +1,80 @@
+import java.util.Properties
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
+import org.gradle.api.tasks.bundling.Jar
+
+plugins {
+    `java-library`
+}
+
+val rootProps =
+    Properties().apply {
+        providers
+            .fileContents(layout.projectDirectory.file("../gradle.properties"))
+            .asText
+            .get()
+            .reader()
+            .use(::load)
+    }
+
+fun releaseProperty(key: String): String =
+    providers.gradleProperty(key).orNull
+        ?: requireNotNull(rootProps.getProperty(key)) { "Missing $key in ../gradle.properties" }
+
+group = releaseProperty("GROUP")
+version = releaseProperty("VERSION_NAME")
+
+val agpVersion = libs.versions.agp.get()
+val agpParts = agpVersion.split(".")
+val lintVersion = "${agpParts[0].toInt() + 23}.${agpParts[1]}.${agpParts[2]}"
+
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(libs.versions.java.get().toInt()))
+    }
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.release.set(libs.versions.java.get().toInt())
+    options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
+}
+
+tasks.withType<AbstractArchiveTask>().configureEach {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    dirPermissions { unix("0755") }
+    filePermissions { unix("0644") }
+}
+
+tasks.named<Jar>("jar") {
+    manifest {
+        attributes("Lint-Registry-v2" to "mobi.parchment.lint.ParchmentIssueRegistry")
+    }
+}
+
+dependencies {
+    constraints {
+        compileOnly("com.google.guava:guava:33.7.2-jre") {
+            because("Fixes GHSA-xxph-c9ww-hj94")
+        }
+        testImplementation("com.google.guava:guava:33.7.2-jre") {
+            because("Fixes GHSA-xxph-c9ww-hj94")
+        }
+    }
+    compileOnly("com.android.tools.lint:lint-api:$lintVersion")
+    compileOnly("com.android.tools.lint:lint-checks:$lintVersion")
+    testImplementation("com.android.tools.lint:lint:$lintVersion")
+    testImplementation("com.android.tools.lint:lint-tests:$lintVersion")
+    testImplementation(libs.junit)
+}
+
+dependencyLocking {
+    lockMode.set(LockMode.STRICT)
+}
+
+configurations.named("compileClasspath") {
+    resolutionStrategy.activateDependencyLocking()
+}
+
+configurations.named("runtimeClasspath") {
+    resolutionStrategy.activateDependencyLocking()
+}

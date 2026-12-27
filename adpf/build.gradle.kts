@@ -94,6 +94,7 @@ android {
 dependencies {
     api(project(":library"))
     compileOnly(libs.androidx.annotation)
+    lintPublish(libs.parchment.lint)
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)

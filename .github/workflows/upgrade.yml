@@ -9,6 +9,7 @@ on:
       - "checks/upgrade/**"
       - "library/**"
       - "recyclerview/**"
+      - "lint/**"
       - "gradle/**"
       - "gradle.properties"
       - "gradlew"

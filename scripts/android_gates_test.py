@@ -148,6 +148,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertIn(":benchmark:assembleRelease", calls[2])
         self.assertIn("spotlessCheck", calls[2])
         self.assertIn(":layout-compiler:check", calls[2])
+        self.assertIn(":lint:check", calls[2])
         self.assertIn(":layout-compiler:jar", calls[2])
         self.assertIn(":layout-compiler:sourcesJar", calls[2])
         self.assertIn(":layout-compiler:javadocJar", calls[2])
