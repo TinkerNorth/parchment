@@ -834,7 +834,7 @@ final class ParchmentLintSupport {
         return offset >= 0 ? name + "@" + offset : name;
     }
 
-    static String resolveVariableKey(final UVariable variable) {
+    static String resolveDeclaredVariableKey(final UVariable variable) {
         if (variable == null) {
             return null;
         }

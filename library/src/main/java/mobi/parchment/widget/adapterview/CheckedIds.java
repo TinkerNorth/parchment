@@ -40,6 +40,9 @@ final class CheckedIds {
 
     static CheckedIds capture(final long[] keys, final int[] next, final int head, final int size) {
         if (size > MAX_EXPANDED_IDS) return EXTERNAL;
+        if (size <= 0 || head < 0 || keys == null || next == null) {
+            return new CheckedIds(new long[0], null);
+        }
         if (size > MAX_DIRECT_IDS) {
             final long[] runs = new long[MAX_RUN_WORDS];
             int runWords = 0;

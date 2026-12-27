@@ -2992,15 +2992,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         halfViewport > 0f
                                 ? ItemMotionPose.clampProgress(centerDistance / halfViewport)
                                 : 0f;
-                internalPolicy.applyRaw(
-                        child,
-                        getPositionForView(child),
-                        normalized,
-                        centerDistance,
-                        viewportExtent,
-                        childExtent,
-                        vertical,
-                        reducedMotion);
+                internalPolicy.applyRaw(child, normalized, centerDistance, vertical, reducedMotion);
                 mHasAppliedItemMotion = true;
             }
             return;

@@ -2,6 +2,7 @@ mobi/parchment/compose/AttachedHostRef.class
 mobi/parchment/compose/AttachedParallaxRef.class
 mobi/parchment/compose/BoundRowSlot.class
 mobi/parchment/compose/CarouselStyle.class
+mobi/parchment/compose/CarouselStyleKt.class
 mobi/parchment/compose/CollectionHost$1.class
 mobi/parchment/compose/CollectionHost$Content$lambda$6$0$$inlined$onDispose$1.class
 mobi/parchment/compose/CollectionHost.class

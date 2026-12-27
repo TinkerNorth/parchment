@@ -253,7 +253,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             if (parent instanceof UField) {
                 final UField field = (UField) parent;
                 final String name = field.getName();
-                final String key = ParchmentLintSupport.resolveVariableKey(field);
+                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(field);
                 final UClass ownerClass = UastUtils.getParentOfType(field, UClass.class, true);
                 final String ownerFqn = ownerClass != null ? ownerClass.getQualifiedName() : null;
                 return name != null ? SinkTarget.field(name, key, ownerFqn) : SinkTarget.NONE;
@@ -261,7 +261,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             if (parent instanceof ULocalVariable) {
                 final ULocalVariable local = (ULocalVariable) parent;
                 final String name = local.getName();
-                final String key = ParchmentLintSupport.resolveVariableKey(local);
+                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(local);
                 return name != null && key != null ? SinkTarget.local(name, key) : SinkTarget.NONE;
             }
             if (parent instanceof UBinaryExpression) {

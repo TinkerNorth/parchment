@@ -649,17 +649,23 @@ final class HardwareParallaxPlane {
     private boolean areBackgroundDescendantsEligible(final AbstractAdapterView<?, ?> background) {
         final int count = background.getChildCount();
         final int bindingGen = background.sceneLayout().bindingGeneration();
+        final View[] cached = mDescendantCacheChildren;
+        final int[] cachedSubtreeCounts = mDescendantCacheSubtreeChildCounts;
         boolean cacheHit =
                 mDescendantCacheValid
                         && mDescendantCacheEligible
                         && mDescendantCacheBackground == background
                         && mDescendantCacheContentGen == mContentGen
                         && mDescendantCacheBindingGen == bindingGen
-                        && mDescendantCacheChildCount == count;
+                        && mDescendantCacheChildCount == count
+                        && cached != null
+                        && cached.length >= count
+                        && cachedSubtreeCounts != null
+                        && cachedSubtreeCounts.length >= count;
         for (int i = 0; i < count; i++) {
             final View child = background.getChildAt(i);
             if (child == null) {
-                if (cacheHit && mDescendantCacheChildren[i] != null) {
+                if (cacheHit && cached != null && cached[i] != null) {
                     cacheHit = false;
                 }
                 continue;
@@ -672,11 +678,10 @@ final class HardwareParallaxPlane {
             if (!isDirectViewEligible(child)) {
                 return false;
             }
-            if (cacheHit) {
+            if (cacheHit && cached != null && cachedSubtreeCounts != null) {
                 final int subCount =
                         child instanceof ViewGroup ? ((ViewGroup) child).getChildCount() : 0;
-                if (mDescendantCacheChildren[i] != child
-                        || mDescendantCacheSubtreeChildCounts[i] != subCount) {
+                if (cached[i] != child || cachedSubtreeCounts[i] != subCount) {
                     cacheHit = false;
                 }
             }

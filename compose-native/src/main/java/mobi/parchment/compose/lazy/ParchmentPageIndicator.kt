@@ -1,0 +1,684 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.util.packFloats
+import androidx.compose.ui.util.unpackFloat1
+import androidx.compose.ui.util.unpackFloat2
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
+
+private const val HASH_MULTIPLIER = 31
+private const val HALF_FACTOR = 0.5f
+private const val WORM_HALF_PHASE_MULTIPLIER = 2f
+private const val DEFAULT_ACTIVE_COLOR = 0xFF1A73E8L
+private const val DEFAULT_INACTIVE_COLOR = 0x4D000000L
+private const val DEFAULT_DOT_SIZE_DP = 8
+private const val DEFAULT_DOT_SPACING_DP = 6
+private const val DEFAULT_ACTIVE_PILL_WIDTH_DP = 24
+private const val DEFAULT_BAR_HEIGHT_DP = 3
+private const val DEFAULT_MAX_VISIBLE_DOTS = 7
+private const val MIN_VISIBLE_DOTS = 5
+private const val MAX_VISIBLE_DOTS = 9
+private const val DEFAULT_SEGMENTED_FALLBACK_WIDTH_DP = 160
+private const val EDGE_DOT_MIN_SCALE = 0.45f
+private const val EDGE_DOT_CORE_DISTANCE = 1.5f
+private const val MIN_VISIBLE_DOT_SCALE = 0.01f
+
+/**
+ * Visual indicator animation style rendered by [ParchmentPageIndicator].
+ */
+public enum class ParchmentIndicatorStyle {
+    /** Sliding capsule that stretches toward the next dot and snaps cleanly on settle. */
+    WORM,
+
+    /** Active dot expands into a wider pill while the leaving dot shrinks back to a circle. */
+    EXPANDING_PILL,
+
+    /** Fixed-size windowed dots (`5..9`) with smooth edge scale-down in `O(1)` draw calls. */
+    SCROLLING_DOTS,
+
+    /** Full-width segmented story bars whose active segment fills from `autoPlayProgress`. */
+    SEGMENTED_BAR,
+}
+
+/**
+ * Immutable active and inactive color pair for [ParchmentPageIndicator].
+ *
+ * @property activeColor color used for the active page capsule, dot, or filled bar segment
+ * @property inactiveColor color used for inactive dots or unfilled bar tracks
+ */
+@Immutable
+public class ParchmentIndicatorColors(
+    public val activeColor: Color,
+    public val inactiveColor: Color,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentIndicatorColors &&
+            activeColor == other.activeColor &&
+            inactiveColor == other.inactiveColor
+    }
+
+    override fun hashCode(): Int = HASH_MULTIPLIER * activeColor.hashCode() + inactiveColor.hashCode()
+
+    override fun toString(): String = "ParchmentIndicatorColors(activeColor=$activeColor, inactiveColor=$inactiveColor)"
+
+    public companion object {
+        /** Default high-contrast active/inactive indicator palette. */
+        public val Default: ParchmentIndicatorColors =
+            ParchmentIndicatorColors(
+                activeColor = Color(DEFAULT_ACTIVE_COLOR),
+                inactiveColor = Color(DEFAULT_INACTIVE_COLOR),
+            )
+    }
+}
+
+/**
+ * Immutable geometry dimensions for [ParchmentPageIndicator].
+ *
+ * @property dotSize positive circular diameter used for dots and capsule height
+ * @property spacing nonnegative gap between adjacent dots or segmented bars
+ * @property activeIndicatorWidth positive expanded pill width (must be at least [dotSize])
+ * @property barHeight positive height for [ParchmentIndicatorStyle.SEGMENTED_BAR] tracks
+ * @property maxVisibleDots visible dot window size (`5..9`) for [ParchmentIndicatorStyle.SCROLLING_DOTS]
+ */
+@Immutable
+public class ParchmentIndicatorDimensions(
+    public val dotSize: Dp = DEFAULT_DOT_SIZE_DP.dp,
+    public val spacing: Dp = DEFAULT_DOT_SPACING_DP.dp,
+    public val activeIndicatorWidth: Dp = DEFAULT_ACTIVE_PILL_WIDTH_DP.dp,
+    public val barHeight: Dp = DEFAULT_BAR_HEIGHT_DP.dp,
+    public val maxVisibleDots: Int = DEFAULT_MAX_VISIBLE_DOTS,
+) {
+    init {
+        require(dotSize.value.isFinite() && dotSize > 0.dp) { "dotSize must be finite and positive." }
+        require(spacing.value.isFinite() && spacing >= 0.dp) { "spacing must be finite and nonnegative." }
+        require(activeIndicatorWidth.value.isFinite() && activeIndicatorWidth >= dotSize) {
+            "activeIndicatorWidth must be finite and at least dotSize."
+        }
+        require(barHeight.value.isFinite() && barHeight > 0.dp) { "barHeight must be finite and positive." }
+        require(maxVisibleDots in MIN_VISIBLE_DOTS..MAX_VISIBLE_DOTS) {
+            "maxVisibleDots must be in $MIN_VISIBLE_DOTS..$MAX_VISIBLE_DOTS."
+        }
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentIndicatorDimensions &&
+            dotSize == other.dotSize &&
+            spacing == other.spacing &&
+            activeIndicatorWidth == other.activeIndicatorWidth &&
+            barHeight == other.barHeight &&
+            maxVisibleDots == other.maxVisibleDots
+    }
+
+    override fun hashCode(): Int {
+        var result = dotSize.hashCode()
+        result = HASH_MULTIPLIER * result + spacing.hashCode()
+        result = HASH_MULTIPLIER * result + activeIndicatorWidth.hashCode()
+        result = HASH_MULTIPLIER * result + barHeight.hashCode()
+        return HASH_MULTIPLIER * result + maxVisibleDots
+    }
+
+    override fun toString(): String =
+        "ParchmentIndicatorDimensions(dotSize=$dotSize, spacing=$spacing, " +
+            "activeIndicatorWidth=$activeIndicatorWidth, barHeight=$barHeight, maxVisibleDots=$maxVisibleDots)"
+
+    public companion object {
+        /** Default indicator sizing (`8.dp` dots, `6.dp` spacing, `24.dp` pill, `3.dp` bar, `7` dots). */
+        public val Default: ParchmentIndicatorDimensions = ParchmentIndicatorDimensions()
+    }
+}
+
+/**
+ * Pure draw-phase page indicator bound to [state] that reads scroll layout state and
+ * [autoPlayProgress] strictly inside its `Canvas` draw block, causing zero recompositions during
+ * scrolling or auto-play timer updates.
+ *
+ * @param state hoistable [ParchmentState] whose fractional page position drives the indicator
+ * @param modifier layout modifier applied to the indicator canvas
+ * @param style visual animation style ([ParchmentIndicatorStyle])
+ * @param circular whether page indices wrap seamlessly from the last item back to `0`
+ * @param autoPlayProgress lambda returning normalized `[0f, 1f]` fill progress for the active bar
+ *     in [ParchmentIndicatorStyle.SEGMENTED_BAR]
+ * @param colors active and inactive indicator colors
+ * @param dimensions dot, spacing, pill, bar height, and scrolling window dimensions
+ */
+@Composable
+public fun ParchmentPageIndicator(
+    state: ParchmentState,
+    modifier: Modifier = Modifier,
+    style: ParchmentIndicatorStyle = ParchmentIndicatorStyle.EXPANDING_PILL,
+    circular: Boolean = false,
+    autoPlayProgress: () -> Float = { 0f },
+    colors: ParchmentIndicatorColors = ParchmentIndicatorColors.Default,
+    dimensions: ParchmentIndicatorDimensions = ParchmentIndicatorDimensions.Default,
+) {
+    val indicatorModifier =
+        modifier
+            .indicatorSemantics(state, circular)
+            .indicatorIntrinsicSize(state, style, dimensions)
+    Canvas(modifier = indicatorModifier) {
+        val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
+        if (progress.pageCount > 0) {
+            when (style) {
+                ParchmentIndicatorStyle.WORM ->
+                    IndicatorDrawer.run { drawWorm(progress, circular, colors, dimensions) }
+                ParchmentIndicatorStyle.EXPANDING_PILL ->
+                    IndicatorDrawer.run { drawExpandingPill(progress, circular, colors, dimensions) }
+                ParchmentIndicatorStyle.SCROLLING_DOTS ->
+                    IndicatorDrawer.run { drawScrollingDots(progress, circular, colors, dimensions) }
+                ParchmentIndicatorStyle.SEGMENTED_BAR ->
+                    IndicatorDrawer.run { drawSegmentedBar(progress, circular, autoPlayProgress(), colors, dimensions) }
+            }
+        }
+    }
+}
+
+private fun Modifier.indicatorIntrinsicSize(
+    state: ParchmentState,
+    style: ParchmentIndicatorStyle,
+    dimensions: ParchmentIndicatorDimensions,
+): Modifier =
+    layout { measurable, constraints ->
+        val desiredHeight =
+            if (style == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+                dimensions.barHeight.roundToPx()
+            } else {
+                dimensions.dotSize.roundToPx()
+            }
+        val desiredWidth =
+            if (constraints.hasFixedWidth) {
+                constraints.maxWidth
+            } else if (style == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+                if (constraints.hasBoundedWidth) {
+                    constraints.maxWidth
+                } else {
+                    DEFAULT_SEGMENTED_FALLBACK_WIDTH_DP.dp.roundToPx()
+                }
+            } else {
+                computeIndicatorPreferredWidthPx(
+                    count = state.totalItemsCount.coerceAtLeast(0),
+                    style = style,
+                    dimensions = dimensions,
+                    density = this,
+                )
+            }
+        val width = constraints.constrainWidth(desiredWidth)
+        val height = constraints.constrainHeight(desiredHeight)
+        val placeable = measurable.measure(Constraints.fixed(width, height))
+        layout(width, height) { placeable.place(0, 0) }
+    }
+
+private fun Modifier.indicatorSemantics(
+    state: ParchmentState,
+    circular: Boolean,
+): Modifier =
+    semantics {
+        val progress = IndicatorMath.resolveProgress(state, circular, LayoutDirection.Ltr)
+        if (progress.pageCount > 0) {
+            val activeNumber = IndicatorMath.resolveActiveSegmentIndex(progress, circular) + 1
+            contentDescription = "Page $activeNumber of ${progress.pageCount}"
+        }
+    }
+
+private fun computeIndicatorPreferredWidthPx(
+    count: Int,
+    style: ParchmentIndicatorStyle,
+    dimensions: ParchmentIndicatorDimensions,
+    density: Density,
+): Int {
+    if (count <= 0) return 0
+    val visible =
+        if (style == ParchmentIndicatorStyle.SCROLLING_DOTS) {
+            minOf(count, dimensions.maxVisibleDots)
+        } else {
+            count
+        }
+    return with(density) {
+        val dotSizePx = dimensions.dotSize.roundToPx()
+        val spacingPx = dimensions.spacing.roundToPx()
+        val activeWidthPx = dimensions.activeIndicatorWidth.roundToPx()
+        val gaps = (visible - 1).coerceAtLeast(0) * spacingPx
+        if (style == ParchmentIndicatorStyle.EXPANDING_PILL) {
+            activeWidthPx + (visible - 1).coerceAtLeast(0) * dotSizePx + gaps
+        } else {
+            visible * dotSizePx + gaps
+        }
+    }
+}
+
+private fun logicalItemStart(
+    item: ParchmentItemInfo,
+    vertical: Boolean,
+    viewportMain: Int,
+    mirrored: Boolean,
+): Int {
+    val physical = if (vertical) item.offset.y else item.offset.x
+    val extent = if (vertical) item.size.height else item.size.width
+    return if (mirrored) viewportMain - physical - extent else physical
+}
+
+internal data class IndicatorProgress(
+    val pageCount: Int,
+    val exactPage: Float,
+    val basePage: Int,
+    val fraction: Float,
+)
+
+internal data class ScrollingDotWindow(
+    val firstVirtualIndex: Int,
+    val lastVirtualIndex: Int,
+    val windowCenter: Float,
+    val halfWindow: Float,
+    val hasMoreLeading: Boolean,
+    val hasMoreTrailing: Boolean,
+)
+
+internal object IndicatorMath {
+    fun resolveProgress(
+        state: ParchmentState,
+        circular: Boolean,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    ): IndicatorProgress {
+        val info = state.layoutInfo
+        val carousel = state.targetResolver as? CarouselLayoutController
+        val surface = carousel?.currentSurface
+        return if (surface != null && surface.step > 0 && surface.itemCount > 0) {
+            val effectiveCircular = circular || surface.isCircular
+            val rawPage =
+                if (effectiveCircular) {
+                    val period = surface.itemCount.toLong() * surface.step.toLong()
+                    val inPeriod = wrapCircularPosition(info.viewportStartOffset, period)
+                    (inPeriod.toDouble() / surface.step.toDouble()).toFloat()
+                } else {
+                    (info.viewportStartOffset.toDouble() / surface.step.toDouble()).toFloat()
+                }
+            normalizePageProgress(rawPage, surface.itemCount, effectiveCircular)
+        } else {
+            resolveProgressFromLayoutInfo(info, circular, layoutDirection)
+        }
+    }
+
+    fun resolveProgressFromLayoutInfo(
+        info: ParchmentLayoutInfo,
+        circular: Boolean,
+        layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    ): IndicatorProgress {
+        val total = info.totalItemsCount
+        val visible = info.visibleItemsInfo
+        if (total <= 1 || visible.isEmpty()) {
+            return IndicatorProgress(total.coerceAtLeast(0), 0f, 0, 0f)
+        }
+
+        val vertical = info.orientation == Orientation.Vertical
+        val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
+        val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+        val first = visible[0]
+        val firstStart = logicalItemStart(first, vertical, viewportMain, mirrored)
+        val firstExtent = if (vertical) first.size.height else first.size.width
+        val stride =
+            if (visible.size >= 2) {
+                val secondStart = logicalItemStart(visible[1], vertical, viewportMain, mirrored)
+                abs(secondStart - firstStart).coerceAtLeast(1)
+            } else {
+                firstExtent.coerceAtLeast(1)
+            }
+        val scrolledPast = (info.beforeContentPadding - firstStart).toFloat()
+        val rawPage = first.index.toFloat() + (scrolledPast / stride.toFloat())
+        return normalizePageProgress(rawPage, total, circular)
+    }
+
+    fun normalizePageProgress(
+        rawPage: Float,
+        pageCount: Int,
+        circular: Boolean,
+    ): IndicatorProgress {
+        val safeRaw = if (rawPage.isFinite()) rawPage else 0f
+        return when {
+            pageCount <= 0 -> IndicatorProgress(0, 0f, 0, 0f)
+            pageCount == 1 -> IndicatorProgress(1, 0f, 0, 0f)
+            circular -> {
+                val countF = pageCount.toFloat()
+                val wrapped = ((safeRaw % countF) + countF) % countF
+                val base = floor(wrapped).toInt().coerceIn(0, pageCount - 1)
+                val fraction = (wrapped - base.toFloat()).coerceIn(0f, 1f)
+                IndicatorProgress(pageCount, wrapped, base, fraction)
+            }
+            else -> {
+                val clamped = safeRaw.coerceIn(0f, (pageCount - 1).toFloat())
+                val base = floor(clamped).toInt().coerceIn(0, pageCount - 1)
+                val fraction = (clamped - base.toFloat()).coerceIn(0f, 1f)
+                IndicatorProgress(pageCount, clamped, base, fraction)
+            }
+        }
+    }
+
+    fun computeWormSpan(
+        basePage: Int,
+        fraction: Float,
+        dotSizePx: Float,
+        spacingPx: Float,
+    ): Long {
+        val pitch = dotSizePx + spacingPx
+        val clamped = fraction.coerceIn(0f, 1f)
+        val headProgress = (clamped * WORM_HALF_PHASE_MULTIPLIER).coerceIn(0f, 1f)
+        val tailProgress = ((clamped - HALF_FACTOR) * WORM_HALF_PHASE_MULTIPLIER).coerceIn(0f, 1f)
+        val baseLeft = basePage.toFloat() * pitch
+        val left = baseLeft + tailProgress * pitch
+        val right = baseLeft + dotSizePx + headProgress * pitch
+        return packFloats(left, right)
+    }
+
+    fun computeExpandingPillWidth(
+        index: Int,
+        progress: IndicatorProgress,
+        circular: Boolean,
+        dotSizePx: Float,
+        activeWidthPx: Float,
+    ): Float {
+        val nextPage =
+            when {
+                progress.pageCount <= 1 -> progress.basePage
+                progress.basePage + 1 < progress.pageCount -> progress.basePage + 1
+                circular -> 0
+                else -> progress.basePage
+            }
+        val extra = (activeWidthPx - dotSizePx).coerceAtLeast(0f)
+        val weight =
+            when {
+                progress.pageCount <= 1 && index == 0 -> 1f
+                index == progress.basePage && index == nextPage -> 1f
+                index == progress.basePage -> 1f - progress.fraction
+                index == nextPage -> progress.fraction
+                else -> 0f
+            }
+        return dotSizePx + extra * weight.coerceIn(0f, 1f)
+    }
+
+    fun computeScrollingDotScale(
+        absRelFromCenter: Float,
+        halfWindow: Float,
+        hasMoreOnSide: Boolean,
+    ): Float {
+        if (!hasMoreOnSide) {
+            return if (absRelFromCenter <= halfWindow + HALF_FACTOR) 1f else 0f
+        }
+        val edgeDistance = halfWindow - absRelFromCenter
+        return when {
+            edgeDistance >= EDGE_DOT_CORE_DISTANCE -> 1f
+            edgeDistance >= 0f ->
+                EDGE_DOT_MIN_SCALE + (edgeDistance / EDGE_DOT_CORE_DISTANCE) * (1f - EDGE_DOT_MIN_SCALE)
+            edgeDistance > -1f -> EDGE_DOT_MIN_SCALE * (1f + edgeDistance)
+            else -> 0f
+        }
+    }
+
+    fun computeScrollingDotWindow(
+        progress: IndicatorProgress,
+        circular: Boolean,
+        maxVisibleDots: Int,
+    ): ScrollingDotWindow {
+        val count = progress.pageCount.coerceAtLeast(0)
+        val visibleSlots = minOf(maxVisibleDots, count).coerceAtLeast(1)
+        val halfWindow = (visibleSlots - 1).toFloat() * HALF_FACTOR
+        return when {
+            count <= 1 -> ScrollingDotWindow(0, (count - 1).coerceAtLeast(-1), 0f, 0f, false, false)
+            circular -> {
+                val center = progress.exactPage
+                val first = floor(center - halfWindow).toInt() - 1
+                val last = ceil(center + halfWindow).toInt() + 1
+                ScrollingDotWindow(first, last, center, halfWindow, hasMoreLeading = true, hasMoreTrailing = true)
+            }
+            count <= maxVisibleDots ->
+                ScrollingDotWindow(
+                    firstVirtualIndex = 0,
+                    lastVirtualIndex = count - 1,
+                    windowCenter = halfWindow,
+                    halfWindow = halfWindow,
+                    hasMoreLeading = false,
+                    hasMoreTrailing = false,
+                )
+            else -> {
+                val maxCenter = (count - 1).toFloat() - halfWindow
+                val center = progress.exactPage.coerceIn(halfWindow, maxCenter)
+                val first = (floor(center - halfWindow).toInt() - 1).coerceAtLeast(0)
+                val last = (ceil(center + halfWindow).toInt() + 1).coerceAtMost(count - 1)
+                ScrollingDotWindow(
+                    firstVirtualIndex = first,
+                    lastVirtualIndex = last,
+                    windowCenter = center,
+                    halfWindow = halfWindow,
+                    hasMoreLeading = center > halfWindow,
+                    hasMoreTrailing = center < maxCenter,
+                )
+            }
+        }
+    }
+
+    fun computeSegmentedBarFill(
+        index: Int,
+        activeIndex: Int,
+        autoPlayProgress: Float,
+    ): Float =
+        when {
+            index < activeIndex -> 1f
+            index > activeIndex -> 0f
+            else -> if (autoPlayProgress.isFinite()) autoPlayProgress.coerceIn(0f, 1f) else 0f
+        }
+
+    fun resolveActiveSegmentIndex(
+        progress: IndicatorProgress,
+        circular: Boolean,
+    ): Int {
+        if (progress.pageCount <= 1) return 0
+        val rounded = progress.exactPage.roundToInt()
+        return if (circular) {
+            Math.floorMod(rounded, progress.pageCount)
+        } else {
+            rounded.coerceIn(0, progress.pageCount - 1)
+        }
+    }
+}
+
+private object IndicatorDrawer {
+    fun DrawScope.drawWorm(
+        progress: IndicatorProgress,
+        circular: Boolean,
+        colors: ParchmentIndicatorColors,
+        dimensions: ParchmentIndicatorDimensions,
+    ) {
+        val count = progress.pageCount
+        val dotSizePx = dimensions.dotSize.toPx()
+        val spacingPx = dimensions.spacing.toPx()
+        val pitch = dotSizePx + spacingPx
+        val totalWidth = count * dotSizePx + (count - 1).coerceAtLeast(0) * spacingPx
+        val startX = (size.width - totalWidth) * HALF_FACTOR
+        val topY = (size.height - dotSizePx) * HALF_FACTOR
+        val radius = dotSizePx * HALF_FACTOR
+        val corner = CornerRadius(radius, radius)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+
+        for (index in 0 until count) {
+            val slotIndex = if (isRtl) count - 1 - index else index
+            val centerX = startX + slotIndex * pitch + radius
+            drawCircle(colors.inactiveColor, radius = radius, center = Offset(centerX, topY + radius))
+        }
+
+        val atTerminalItem = count > 1 && progress.basePage == count - 1
+        val wrappingSeam = circular && atTerminalItem && progress.fraction > 0f
+        if (wrappingSeam) {
+            val lastSlot = if (isRtl) 0 else count - 1
+            val firstSlot = if (isRtl) count - 1 else 0
+            drawCircle(
+                color = colors.activeColor.copy(alpha = colors.activeColor.alpha * (1f - progress.fraction)),
+                radius = radius,
+                center = Offset(startX + lastSlot * pitch + radius, topY + radius),
+            )
+            drawCircle(
+                color = colors.activeColor.copy(alpha = colors.activeColor.alpha * progress.fraction),
+                radius = radius,
+                center = Offset(startX + firstSlot * pitch + radius, topY + radius),
+            )
+        } else {
+            val packed = IndicatorMath.computeWormSpan(progress.basePage, progress.fraction, dotSizePx, spacingPx)
+            val rawLeft = unpackFloat1(packed)
+            val rawRight = unpackFloat2(packed)
+            val left = if (isRtl) startX + totalWidth - rawRight else startX + rawLeft
+            val capsuleWidth = (rawRight - rawLeft).coerceAtLeast(dotSizePx)
+            drawRoundRect(
+                color = colors.activeColor,
+                topLeft = Offset(left, topY),
+                size = Size(capsuleWidth, dotSizePx),
+                cornerRadius = corner,
+            )
+        }
+    }
+
+    fun DrawScope.drawExpandingPill(
+        progress: IndicatorProgress,
+        circular: Boolean,
+        colors: ParchmentIndicatorColors,
+        dimensions: ParchmentIndicatorDimensions,
+    ) {
+        val count = progress.pageCount
+        val dotSizePx = dimensions.dotSize.toPx()
+        val spacingPx = dimensions.spacing.toPx()
+        val activeWidthPx = dimensions.activeIndicatorWidth.toPx()
+        val totalWidth = activeWidthPx + (count - 1).coerceAtLeast(0) * (dotSizePx + spacingPx)
+        val topY = (size.height - dotSizePx) * HALF_FACTOR
+        val radius = dotSizePx * HALF_FACTOR
+        val corner = CornerRadius(radius, radius)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val extra = (activeWidthPx - dotSizePx).coerceAtLeast(0f)
+
+        val nextPage =
+            when {
+                count <= 1 -> progress.basePage
+                progress.basePage + 1 < count -> progress.basePage + 1
+                circular -> 0
+                else -> progress.basePage
+            }
+        var cursorX = (size.width - totalWidth) * HALF_FACTOR
+        for (slot in 0 until count) {
+            val index = if (isRtl) count - 1 - slot else slot
+            val pillWidth =
+                IndicatorMath.computeExpandingPillWidth(index, progress, circular, dotSizePx, activeWidthPx)
+            val activeWeight =
+                when {
+                    extra > 0f -> ((pillWidth - dotSizePx) / extra).coerceIn(0f, 1f)
+                    index == progress.basePage && index == nextPage -> 1f
+                    index == progress.basePage -> 1f - progress.fraction
+                    index == nextPage -> progress.fraction
+                    else -> 0f
+                }
+            val color = lerp(colors.inactiveColor, colors.activeColor, activeWeight)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(cursorX, topY),
+                size = Size(pillWidth, dotSizePx),
+                cornerRadius = corner,
+            )
+            cursorX += pillWidth + spacingPx
+        }
+    }
+
+    fun DrawScope.drawScrollingDots(
+        progress: IndicatorProgress,
+        circular: Boolean,
+        colors: ParchmentIndicatorColors,
+        dimensions: ParchmentIndicatorDimensions,
+    ) {
+        val dotSizePx = dimensions.dotSize.toPx()
+        val spacingPx = dimensions.spacing.toPx()
+        val pitch = dotSizePx + spacingPx
+        val baseRadius = dotSizePx * HALF_FACTOR
+        val centerX = size.width * HALF_FACTOR
+        val centerY = size.height * HALF_FACTOR
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+        val window = IndicatorMath.computeScrollingDotWindow(progress, circular, dimensions.maxVisibleDots)
+
+        var virtualIndex = window.firstVirtualIndex
+        while (virtualIndex <= window.lastVirtualIndex) {
+            val relFromCenter = virtualIndex.toFloat() - window.windowCenter
+            val hasMoreOnSide = if (relFromCenter < 0f) window.hasMoreLeading else window.hasMoreTrailing
+            val scale = IndicatorMath.computeScrollingDotScale(abs(relFromCenter), window.halfWindow, hasMoreOnSide)
+            if (scale >= MIN_VISIBLE_DOT_SCALE) {
+                val activeWeight = (1f - abs(virtualIndex.toFloat() - progress.exactPage)).coerceIn(0f, 1f)
+                val xOffset = if (isRtl) -relFromCenter * pitch else relFromCenter * pitch
+                val color = lerp(colors.inactiveColor, colors.activeColor, activeWeight)
+                drawCircle(
+                    color = color,
+                    radius = baseRadius * scale,
+                    center = Offset(centerX + xOffset, centerY),
+                )
+            }
+            virtualIndex++
+        }
+    }
+
+    fun DrawScope.drawSegmentedBar(
+        progress: IndicatorProgress,
+        circular: Boolean,
+        autoPlayProgress: Float,
+        colors: ParchmentIndicatorColors,
+        dimensions: ParchmentIndicatorDimensions,
+    ) {
+        val count = progress.pageCount
+        val spacingPx = dimensions.spacing.toPx()
+        val barHeightPx = minOf(dimensions.barHeight.toPx(), size.height)
+        val totalGaps = (count - 1).coerceAtLeast(0) * spacingPx
+        val segWidth = ((size.width - totalGaps) / count.toFloat()).coerceAtLeast(1f)
+        val topY = (size.height - barHeightPx) * HALF_FACTOR
+        val corner = CornerRadius(barHeightPx * HALF_FACTOR, barHeightPx * HALF_FACTOR)
+        val activeIndex = IndicatorMath.resolveActiveSegmentIndex(progress, circular)
+        val isRtl = layoutDirection == LayoutDirection.Rtl
+
+        for (index in 0 until count) {
+            val visualSlot = if (isRtl) count - 1 - index else index
+            val segLeft = visualSlot * (segWidth + spacingPx)
+            drawRoundRect(
+                color = colors.inactiveColor,
+                topLeft = Offset(segLeft, topY),
+                size = Size(segWidth, barHeightPx),
+                cornerRadius = corner,
+            )
+            val fill = IndicatorMath.computeSegmentedBarFill(index, activeIndex, autoPlayProgress)
+            if (fill > 0f) {
+                val fillWidth = segWidth * fill
+                val fillLeft = if (isRtl) segLeft + segWidth - fillWidth else segLeft
+                drawRoundRect(
+                    color = colors.activeColor,
+                    topLeft = Offset(fillLeft, topY),
+                    size = Size(fillWidth, barHeightPx),
+                    cornerRadius = corner,
+                )
+            }
+        }
+    }
+}

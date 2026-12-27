@@ -66,6 +66,49 @@ class ShowcaseScreensTest {
     }
 
     @Test
+    fun g2PhotosCarouselPresetsIndicatorAndAutoPlay() {
+        launchShowcase(screen = "g2", engine = "native").use {
+            awaitStatus("g2:status", "g2:native mode=grid count=18")
+            clickTag("g2:mode_carousel")
+            awaitStatus("g2:status", "mode=carousel")
+            awaitStatus("g2:status", "preset=centered_hero autoplay=false")
+            val initialIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
+            assertTrue(
+                "Expected page indicator semantics, got '$initialIndicator'",
+                initialIndicator.startsWith("Page "),
+            )
+
+            clickTag("g2:preset_hero")
+            awaitStatus("g2:status", "preset=hero autoplay=false")
+            clickTag("g2:preset_multi_browse")
+            awaitStatus("g2:status", "preset=multi_browse autoplay=false")
+            clickTag("g2:preset_uncontained")
+            awaitStatus("g2:status", "preset=uncontained autoplay=false")
+            clickTag("g2:preset_full_screen")
+            awaitStatus("g2:status", "preset=full_screen autoplay=false")
+            clickTag("g2:preset_centered_hero")
+            awaitStatus("g2:status", "preset=centered_hero autoplay=false")
+
+            clickTag("g2:carousel_autoplay")
+            awaitStatus("g2:status", "preset=centered_hero autoplay=true")
+            val activeIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
+            assertTrue(
+                "Expected segmented indicator semantics, got '$activeIndicator'",
+                activeIndicator.startsWith("Page "),
+            )
+            clickTag("g2:carousel_autoplay")
+            awaitStatus("g2:status", "preset=centered_hero autoplay=false")
+
+            clickTag("engine:view")
+            awaitStatus("g2:status", "g2:view mode=carousel")
+            clickTag("g2:preset_multi_browse")
+            awaitStatus("g2:status", "preset=multi_browse")
+            clickTag("g2:preset_full_screen")
+            awaitStatus("g2:status", "preset=full_screen")
+        }
+    }
+
+    @Test
     fun g3PublicationPrefaceNamedJumpMissingFallbackAndMillionRows() {
         launchShowcase(screen = "g3", engine = "native").use {
             awaitStatus("g3:status", "g3:native mode=issue rows=10")
@@ -227,6 +270,27 @@ class ShowcaseScreensTest {
             SystemClock.sleep(50L)
         }
         throw AssertionError("Timed out waiting for semantics tag '$tag'")
+    }
+
+    private fun awaitNodeDescription(
+        tag: String,
+        expectedSubstring: String,
+    ): String {
+        val deadline = SystemClock.uptimeMillis() + 5_000L
+        var lastSeen = "<none>"
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val node = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
+            val description = node?.contentDescription?.toString()
+            if (description != null) {
+                lastSeen = description
+                if (description.contains(expectedSubstring)) return description
+            }
+            SystemClock.sleep(50L)
+        }
+        throw AssertionError(
+            "Timed out waiting for '$tag' description containing '$expectedSubstring'; last='$lastSeen'",
+        )
     }
 
     private fun awaitStatus(
