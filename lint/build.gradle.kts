@@ -52,6 +52,14 @@ tasks.named<Jar>("jar") {
 }
 
 dependencies {
+    constraints {
+        compileOnly("com.google.guava:guava:33.7.2-jre") {
+            because("Fixes GHSA-xxph-c9ww-hj94")
+        }
+        testImplementation("com.google.guava:guava:33.7.2-jre") {
+            because("Fixes GHSA-xxph-c9ww-hj94")
+        }
+    }
     compileOnly("com.android.tools.lint:lint-api:$lintVersion")
     compileOnly("com.android.tools.lint:lint-checks:$lintVersion")
     testImplementation("com.android.tools.lint:lint:$lintVersion")
