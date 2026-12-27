@@ -13,6 +13,7 @@ import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.os.Build;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -70,6 +71,7 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     private int mPathHeight = -1;
     private float mPathRadiusPx = Float.NaN;
     private int mPathRebuildCount;
+    private int mAgslOutlineInvalidationCount;
 
     CarouselWindow(final Context context) {
         super(context);
@@ -286,7 +288,9 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
             if (getClipToOutline()) {
                 setClipToOutline(false);
             }
-            if (installed || geometryChanged) {
+            if ((installed || geometryChanged)
+                    && (getClipToOutline() || getElevation() != 0f || getTranslationZ() != 0f)) {
+                mAgslOutlineInvalidationCount++;
                 invalidateOutline();
             }
             mActiveMaskMode = MASK_MODE_AGSL;
@@ -496,6 +500,10 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         return mPathRebuildCount;
     }
 
+    int agslOutlineInvalidationCountForTest() {
+        return mAgslOutlineInvalidationCount;
+    }
+
     static ShaderMask createAgslMaskForSourceForTest(final String source) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             return null;
@@ -527,6 +535,7 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         private static final int SUPPORT_AVAILABLE = 1;
         private static final int SUPPORT_UNAVAILABLE = -1;
         private static volatile int sSupportState = SUPPORT_UNKNOWN;
+        private static RuntimeShader sSharedShader;
 
         private static final String SHADER_SOURCE =
                 "uniform shader content;\n"
@@ -566,13 +575,26 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
             return state == SUPPORT_AVAILABLE;
         }
 
+        private static RuntimeShader obtainDefaultShader() {
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                if (sSharedShader == null) {
+                    sSharedShader = new RuntimeShader(SHADER_SOURCE);
+                }
+                return sSharedShader;
+            }
+            return new RuntimeShader(SHADER_SOURCE);
+        }
+
         private static boolean probeSupport() {
             try {
-                final RuntimeShader shader = new RuntimeShader(SHADER_SOURCE);
+                final RuntimeShader shader = obtainDefaultShader();
                 shader.setFloatUniform("uSize", 1f, 1f);
                 shader.setFloatUniform("uRadius", 0.5f);
                 return RenderEffect.createRuntimeShaderEffect(shader, "content") != null;
             } catch (final RuntimeException unavailable) {
+                if (Looper.myLooper() == Looper.getMainLooper()) {
+                    sSharedShader = null;
+                }
                 return false;
             }
         }
@@ -581,7 +603,11 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
             if (!isSupported()) {
                 return null;
             }
-            return create(SHADER_SOURCE);
+            try {
+                return new Api33AgslMask(obtainDefaultShader());
+            } catch (final RuntimeException unavailable) {
+                return null;
+            }
         }
 
         static ShaderMask create(final String shaderSource) {

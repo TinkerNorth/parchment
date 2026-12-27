@@ -191,6 +191,11 @@ public final class ItemMotionPose {
                 reducedMotion);
     }
 
+    static boolean isAnimatorGloballyDisabled() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !Api26Animators.areAnimatorsEnabled();
+    }
+
     static boolean isSystemReducedMotion(@NonNull final Context context) {
         final ContentResolver resolver = context != null ? context.getContentResolver() : null;
         if (resolver != null
@@ -198,8 +203,11 @@ public final class ItemMotionPose {
                         <= 0f) {
             return true;
         }
-        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !Api26Animators.areAnimatorsEnabled();
+        return isAnimatorGloballyDisabled();
+    }
+
+    static float clampProgress(final float value) {
+        return clamp(value, MIN_PROGRESS, MAX_PROGRESS);
     }
 
     static float displayDensity(@NonNull final View itemView) {

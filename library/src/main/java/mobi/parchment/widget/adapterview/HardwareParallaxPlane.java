@@ -3,7 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.BlendMode;
 import android.graphics.Canvas;
@@ -38,6 +37,8 @@ import android.widget.EditText;
 import android.widget.ProgressBar;
 import androidx.annotation.RequiresApi;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -184,6 +185,24 @@ final class HardwareParallaxPlane {
     private long mContentGen = 1L;
     private boolean mPendingRenderWaitingForSlot;
     private boolean mTornDown;
+    private boolean mHasLastMove;
+    private float mLastMovePosX;
+    private float mLastMovePosY;
+    private int mLastMoveCropLeft;
+    private int mLastMoveCropTop;
+    private int mLastMoveCropRight;
+    private int mLastMoveCropBottom;
+    private AbstractAdapterView<?, ?> mDescendantCacheBackground;
+    private long mDescendantCacheContentGen;
+    private int mDescendantCacheBindingGen;
+    private int mDescendantCacheChildCount;
+    private View[] mDescendantCacheChildren;
+    private int[] mDescendantCacheSubtreeChildCounts;
+    private boolean mDescendantCacheValid;
+    private boolean mDescendantCacheEligible;
+    private int mDescendantWalkCount;
+    private int[] mHitMatchedEpoch;
+    private int mHitEpoch;
 
     HardwareParallaxPlane(final ParallaxStage stage, final Backend backend) {
         mStage = Objects.requireNonNull(stage, "stage");
@@ -232,6 +251,7 @@ final class HardwareParallaxPlane {
 
     void onPlanesChanged() {
         mContentGen++;
+        invalidateDescendantCache();
         releaseNativeResources();
         if (mSurfaceHost == null
                 && !mTornDown
@@ -252,6 +272,20 @@ final class HardwareParallaxPlane {
 
     void markContentDirty() {
         mContentGen++;
+        invalidateDescendantCache();
+    }
+
+    int descendantWalkCountForTest() {
+        return mDescendantWalkCount;
+    }
+
+    private void invalidateDescendantCache() {
+        mDescendantCacheValid = false;
+        mDescendantCacheBackground = null;
+        if (mDescendantCacheChildren != null && mDescendantCacheChildCount > 0) {
+            Arrays.fill(mDescendantCacheChildren, 0, mDescendantCacheChildCount, null);
+        }
+        mDescendantCacheChildCount = 0;
     }
 
     void fallbackToCanvas() {
@@ -532,8 +566,7 @@ final class HardwareParallaxPlane {
         if (!mStage.isMotionEnabledForHardwarePlane()) {
             return false;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                && !Api26Animators.areAnimatorsEnabled()) {
+        if (ItemMotionPose.isAnimatorGloballyDisabled()) {
             return false;
         }
         if (background.currentThermalTier() == ThermalGovernor.Tier.SEVERE) {
@@ -613,12 +646,22 @@ final class HardwareParallaxPlane {
         return true;
     }
 
-    private static boolean areBackgroundDescendantsEligible(
-            final AbstractAdapterView<?, ?> background) {
+    private boolean areBackgroundDescendantsEligible(final AbstractAdapterView<?, ?> background) {
         final int count = background.getChildCount();
+        final int bindingGen = background.sceneLayout().bindingGeneration();
+        boolean cacheHit =
+                mDescendantCacheValid
+                        && mDescendantCacheEligible
+                        && mDescendantCacheBackground == background
+                        && mDescendantCacheContentGen == mContentGen
+                        && mDescendantCacheBindingGen == bindingGen
+                        && mDescendantCacheChildCount == count;
         for (int i = 0; i < count; i++) {
             final View child = background.getChildAt(i);
             if (child == null) {
+                if (cacheHit && mDescendantCacheChildren[i] != null) {
+                    cacheHit = false;
+                }
                 continue;
             }
             if (child.getVisibility() == View.VISIBLE) {
@@ -626,15 +669,53 @@ final class HardwareParallaxPlane {
                     return false;
                 }
             }
-            if (!isDescendantSubtreeEligible(child)) {
+            if (!isDirectViewEligible(child)) {
                 return false;
             }
+            if (cacheHit) {
+                final int subCount =
+                        child instanceof ViewGroup ? ((ViewGroup) child).getChildCount() : 0;
+                if (mDescendantCacheChildren[i] != child
+                        || mDescendantCacheSubtreeChildCounts[i] != subCount) {
+                    cacheHit = false;
+                }
+            }
         }
-        return true;
+        if (cacheHit) {
+            return true;
+        }
+        mDescendantWalkCount++;
+        if (mDescendantCacheChildren == null || mDescendantCacheChildren.length < count) {
+            mDescendantCacheChildren = new View[count];
+            mDescendantCacheSubtreeChildCounts = new int[count];
+        } else if (mDescendantCacheChildCount > count) {
+            Arrays.fill(mDescendantCacheChildren, count, mDescendantCacheChildCount, null);
+        }
+        boolean eligible = true;
+        for (int i = 0; i < count; i++) {
+            final View child = background.getChildAt(i);
+            mDescendantCacheChildren[i] = child;
+            if (child instanceof ViewGroup) {
+                final ViewGroup group = (ViewGroup) child;
+                mDescendantCacheSubtreeChildCounts[i] = group.getChildCount();
+                if (eligible && !areNestedDescendantsEligible(group)) {
+                    eligible = false;
+                }
+            } else {
+                mDescendantCacheSubtreeChildCounts[i] = 0;
+            }
+        }
+        mDescendantCacheBackground = background;
+        mDescendantCacheContentGen = mContentGen;
+        mDescendantCacheBindingGen = bindingGen;
+        mDescendantCacheChildCount = count;
+        mDescendantCacheEligible = eligible;
+        mDescendantCacheValid = true;
+        return eligible;
     }
 
-    private static boolean isDescendantSubtreeEligible(final View view) {
-        if (view instanceof SurfaceView
+    private static boolean isDirectViewEligible(final View view) {
+        return !(view instanceof SurfaceView
                 || view instanceof TextureView
                 || view instanceof WebView
                 || view instanceof CarouselWindow
@@ -645,18 +726,26 @@ final class HardwareParallaxPlane {
                 || view.getElevation() != 0f
                 || view.getTranslationZ() != 0f
                 || BlurEffects.hasAppliedEffect(view)
-                || view.hasTransientState()) {
+                || view.hasTransientState());
+    }
+
+    private static boolean areNestedDescendantsEligible(final ViewGroup group) {
+        final int count = group.getChildCount();
+        for (int i = 0; i < count; i++) {
+            final View child = group.getChildAt(i);
+            if (child != null && !isDescendantSubtreeEligible(child)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static boolean isDescendantSubtreeEligible(final View view) {
+        if (!isDirectViewEligible(view)) {
             return false;
         }
         if (view instanceof ViewGroup) {
-            final ViewGroup group = (ViewGroup) view;
-            final int count = group.getChildCount();
-            for (int i = 0; i < count; i++) {
-                final View child = group.getChildAt(i);
-                if (child != null && !isDescendantSubtreeEligible(child)) {
-                    return false;
-                }
-            }
+            return areNestedDescendantsEligible((ViewGroup) view);
         }
         return true;
     }
@@ -746,10 +835,20 @@ final class HardwareParallaxPlane {
         final float subpixelX = vertical ? 0f : renderOffset;
         final float subpixelY = vertical ? renderOffset : 0f;
 
+        if (mHitMatchedEpoch == null || mHitMatchedEpoch.length < scene.mChildCount) {
+            mHitMatchedEpoch = new int[scene.mChildCount];
+        }
+        int epoch = ++mHitEpoch;
+        if (epoch == 0) {
+            Arrays.fill(mHitMatchedEpoch, 0);
+            epoch = ++mHitEpoch;
+        }
+
         final int childCount = background.getChildCount();
         boolean hasVisibleIntersecting = false;
         int intDx = 0;
         int intDy = 0;
+        int searchHint = 0;
         for (int i = 0; i < childCount; i++) {
             final View child = background.getChildAt(i);
             if (child == null || child.getVisibility() != View.VISIBLE) {
@@ -768,10 +867,11 @@ final class HardwareParallaxPlane {
             if (!intersectsInteger && !intersectsSubpixel) {
                 continue;
             }
-            final int idx = scene.indexOfChild(child);
+            final int idx = scene.indexOfChild(child, searchHint);
             if (idx < 0) {
                 return false;
             }
+            searchHint = idx + 1;
             if (child.getWidth() != scene.mWidths[idx]
                     || child.getHeight() != scene.mHeights[idx]
                     || background.boundPositionForChild(child) != scene.mAdapterPositions[idx]
@@ -787,6 +887,7 @@ final class HardwareParallaxPlane {
             } else if (childDx != intDx || childDy != intDy) {
                 return false;
             }
+            mHitMatchedEpoch[idx] = epoch;
         }
         if (!hasVisibleIntersecting) {
             return false;
@@ -794,6 +895,9 @@ final class HardwareParallaxPlane {
         final float dx = (float) intDx + subpixelX;
         final float dy = (float) intDy + subpixelY;
         for (int k = 0; k < scene.mChildCount; k++) {
+            if (mHitMatchedEpoch[k] == epoch) {
+                continue;
+            }
             final float shiftedLeft = (float) scene.mLefts[k] + dx;
             final float shiftedTop = (float) scene.mTops[k] + dy;
             final float shiftedRight = shiftedLeft + (float) scene.mWidths[k];
@@ -1164,11 +1268,23 @@ final class HardwareParallaxPlane {
             return false;
         }
         mSurfaceVisible = true;
+        mHasLastMove = false;
         setActive(true);
         return true;
     }
 
     private boolean applyMoveTransaction(final float posX, final float posY, final Rect crop) {
+        if (mSurfaceVisible
+                && mHasLastMove
+                && Float.compare(mLastMovePosX, posX) == 0
+                && Float.compare(mLastMovePosY, posY) == 0
+                && mLastMoveCropLeft == crop.left
+                && mLastMoveCropTop == crop.top
+                && mLastMoveCropRight == crop.right
+                && mLastMoveCropBottom == crop.bottom) {
+            setActive(true);
+            return true;
+        }
         final FrameTransaction tx = obtainFrameTransaction();
         if (tx == null || mPlaneSurface == null) {
             fallbackToCanvas();
@@ -1191,6 +1307,13 @@ final class HardwareParallaxPlane {
             return false;
         }
         mSurfaceVisible = true;
+        mHasLastMove = true;
+        mLastMovePosX = posX;
+        mLastMovePosY = posY;
+        mLastMoveCropLeft = crop.left;
+        mLastMoveCropTop = crop.top;
+        mLastMoveCropRight = crop.right;
+        mLastMoveCropBottom = crop.bottom;
         setActive(true);
         return true;
     }
@@ -1216,6 +1339,7 @@ final class HardwareParallaxPlane {
                 return;
             }
             mSurfaceVisible = false;
+            mHasLastMove = false;
         }
         setActive(false);
     }
@@ -1251,6 +1375,7 @@ final class HardwareParallaxPlane {
         mPlaneSurface = null;
         mSurfaceVisible = false;
         mSurfaceConfigured = false;
+        mHasLastMove = false;
         if (surface == null) {
             return;
         }
@@ -1277,6 +1402,7 @@ final class HardwareParallaxPlane {
 
     private void releaseNativeResources() {
         final boolean wasActive = mActive;
+        invalidateDescendantCache();
         releasePlaneSurfaceOnly();
         closeFrameTransaction();
         for (int i = 0; i < mSlots.length; i++) {
@@ -1522,6 +1648,8 @@ final class HardwareParallaxPlane {
     }
 
     private static final class CapturedScene {
+        private static final int INDEX_MAP_THRESHOLD = 8;
+
         final int mCapLeft;
         final int mCapTop;
         final int mContentW;
@@ -1541,6 +1669,7 @@ final class HardwareParallaxPlane {
         final int[] mAdapterPositions;
         final long[] mBindGenerations;
         final int mChildCount;
+        final IdentityHashMap<View, Integer> mChildIndexMap;
 
         CapturedScene(
                 final int capLeft,
@@ -1581,9 +1710,25 @@ final class HardwareParallaxPlane {
             mAdapterPositions = adapterPositions;
             mBindGenerations = bindGenerations;
             mChildCount = childCount;
+            if (childCount > INDEX_MAP_THRESHOLD) {
+                final IdentityHashMap<View, Integer> indexMap = new IdentityHashMap<>(childCount);
+                for (int i = 0; i < childCount; i++) {
+                    indexMap.put(children[i], i);
+                }
+                mChildIndexMap = indexMap;
+            } else {
+                mChildIndexMap = null;
+            }
         }
 
-        int indexOfChild(final View child) {
+        int indexOfChild(final View child, final int hint) {
+            if (hint >= 0 && hint < mChildCount && mChildren[hint] == child) {
+                return hint;
+            }
+            if (mChildIndexMap != null) {
+                final Integer mapped = mChildIndexMap.get(child);
+                return mapped == null ? -1 : mapped.intValue();
+            }
             for (int i = 0; i < mChildCount; i++) {
                 if (mChildren[i] == child) {
                     return i;
@@ -1603,13 +1748,6 @@ final class HardwareParallaxPlane {
     private static final class Api23ViewProperties {
         static boolean hasForegroundDrawable(final View view) {
             return view.getForeground() != null;
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.O)
-    private static final class Api26Animators {
-        static boolean areAnimatorsEnabled() {
-            return ValueAnimator.areAnimatorsEnabled();
         }
     }
 

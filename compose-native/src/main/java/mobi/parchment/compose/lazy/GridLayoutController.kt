@@ -40,10 +40,7 @@ internal class GridLayoutController(
     private var animationsDisabled: Boolean = false
     private var spanSurface: GridSpanSurface? by mutableStateOf(null)
     private var bandExtents: ListExtentSurface? by mutableStateOf(null)
-    private var cachedFixedLanes: Int = 0
-    private var cachedMinLanePx: Int = 0
-    private var cachedLookup: GridSpanSizeLookup? = null
-    private var cachedItemCount: Int = -1
+    private val surfaceMeta = GridSurfaceMeta()
     private var lastScrollOffset: Long? = null
     private var extraFocusBand: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
@@ -196,18 +193,19 @@ internal class GridLayoutController(
     ): GridSpanSurface {
         val existingSpans = spanSurface
         val existingBands = bandExtents
-        val reusable =
-            existingSpans != null &&
-                existingBands != null &&
-                existingSpans.breadthPx == breadth &&
-                existingSpans.horizontalSpacingPx == currentConfig.horizontalSpacingPx &&
-                cachedFixedLanes == currentConfig.fixedLanes &&
-                cachedMinLanePx == currentConfig.minLanePx &&
-                cachedLookup === currentConfig.spanSizeLookup &&
-                cachedItemCount == provider.itemCount &&
-                existingBands.spacingPx == currentConfig.verticalSpacingPx
+        val preserved =
+            if (existingSpans != null && existingBands != null) {
+                if (surfaceMeta.matchesGeometry(existingSpans, existingBands, currentConfig, breadth)) {
+                    surfaceMeta.itemCount == provider.itemCount ||
+                        tryAppendGridSurfaces(existingSpans, existingBands, provider, surfaceMeta, state.anchor)
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
         val spans =
-            if (reusable) {
+            if (preserved) {
                 checkNotNull(existingSpans)
             } else {
                 val nextSpans =
@@ -221,16 +219,13 @@ internal class GridLayoutController(
                 val bandCount = nextSpans.bandCount(provider.itemCount)
                 spanSurface = nextSpans
                 bandExtents = ListExtentSurface(bandCount, currentConfig.verticalSpacingPx, null, true)
-                cachedFixedLanes = currentConfig.fixedLanes
-                cachedMinLanePx = currentConfig.minLanePx
-                cachedLookup = currentConfig.spanSizeLookup
-                cachedItemCount = provider.itemCount
+                surfaceMeta.record(currentConfig, provider)
                 nextSpans
             }
         val bands = checkNotNull(bandExtents)
         val totalSpan = bands.totalContentExtent() + padding.beforePx + padding.afterPx
         state.scrollEngine.updateBounds((totalSpan - viewportHeight).coerceAtLeast(0L))
-        restoreGridOffset(state, provider, spans, bands, reusable)
+        restoreGridOffset(state, provider, spans, bands, preserved)
         return spans
     }
 
@@ -262,7 +257,70 @@ internal class GridLayoutController(
             }
         }
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
-            placeMeasuredTiles(pass.placed, animator)
+            placeAnimatedItems(pass.placed, animator)
         }
     }
+}
+
+private class GridSurfaceMeta {
+    var fixedLanes: Int = 0
+    var minLanePx: Int = 0
+    var lookup: GridSpanSizeLookup? = null
+    var itemCount: Int = -1
+    var firstId: Long = 0L
+    var lastId: Long = 0L
+
+    fun matchesGeometry(
+        spans: GridSpanSurface,
+        bands: ListExtentSurface,
+        config: GridLayoutConfig,
+        breadth: Int,
+    ): Boolean {
+        val laneMatch =
+            spans.breadthPx == breadth &&
+                spans.horizontalSpacingPx == config.horizontalSpacingPx &&
+                fixedLanes == config.fixedLanes
+        val spanMatch =
+            minLanePx == config.minLanePx &&
+                lookup === config.spanSizeLookup &&
+                bands.spacingPx == config.verticalSpacingPx
+        return laneMatch && spanMatch
+    }
+
+    fun record(
+        config: GridLayoutConfig,
+        provider: PatternItemProvider,
+    ) {
+        fixedLanes = config.fixedLanes
+        minLanePx = config.minLanePx
+        lookup = config.spanSizeLookup
+        itemCount = provider.itemCount
+        firstId = provider.idAt(0)
+        lastId = provider.idAt(provider.itemCount - 1)
+    }
+}
+
+private fun tryAppendGridSurfaces(
+    existingSpans: GridSpanSurface,
+    existingBands: ListExtentSurface,
+    provider: PatternItemProvider,
+    meta: GridSurfaceMeta,
+    anchor: ParchmentAnchor?,
+): Boolean {
+    val oldCount = meta.itemCount
+    val grew = oldCount > 0 && provider.itemCount > oldCount
+    if (!grew || provider.idAt(0) != meta.firstId || provider.idAt(oldCount - 1) != meta.lastId) {
+        return false
+    }
+    val anchorStable =
+        anchor == null ||
+            (anchor.position in 0 until oldCount && provider.idAt(anchor.position) == anchor.itemId)
+    val bandDelta = existingSpans.bandCount(provider.itemCount) - existingBands.itemCount
+    val appended = anchorStable && bandDelta >= 0 && existingBands.canAppend(bandDelta)
+    if (appended) {
+        if (bandDelta > 0) existingBands.appendItems(bandDelta)
+        meta.itemCount = provider.itemCount
+        meta.lastId = provider.idAt(provider.itemCount - 1)
+    }
+    return appended
 }

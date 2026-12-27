@@ -44,6 +44,10 @@ final class FrameRateController {
             return 1f;
         }
 
+        default float displayRefreshRate() {
+            return 0f;
+        }
+
         default void onDisplayChanged() {}
     }
 
@@ -247,6 +251,11 @@ final class FrameRateController {
         return mTarget.hasArrSupport();
     }
 
+    /** Returns the cached refresh rate in Hz reported by the host display, or {@code 0f}. */
+    float displayRefreshRate() {
+        return mTarget.displayRefreshRate();
+    }
+
     /** Returns the most recently voted content velocity in pixels/second. */
     float lastVotedVelocity() {
         return mLastVotedVelocity;
@@ -422,6 +431,16 @@ final class FrameRateController {
     static final class ViewArrTarget implements ArrTarget {
         private final View mView;
         private final VelocityMappingCache mVelocityMappingCache;
+        private int mCachedDisplayId = -1;
+        private boolean mDisplayCacheValid;
+        private boolean mHasCachedArrSupport;
+        private boolean mCachedArrSupport;
+        private boolean mHasCachedSuggestedNormal;
+        private float mCachedSuggestedNormalHz;
+        private boolean mHasCachedSuggestedHigh;
+        private float mCachedSuggestedHighHz;
+        private boolean mHasCachedRefreshRate;
+        private float mCachedRefreshRate;
 
         ViewArrTarget(final View view) {
             mView = view;
@@ -450,8 +469,15 @@ final class FrameRateController {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
                 return false;
             }
-            final Display display = mView.getDisplay();
-            return display != null && Api36.hasArrSupport(display);
+            final Display display = resolveDisplayAndSyncCache();
+            if (display == null) {
+                return false;
+            }
+            if (!mHasCachedArrSupport) {
+                mCachedArrSupport = Api36.hasArrSupport(display);
+                mHasCachedArrSupport = true;
+            }
+            return mCachedArrSupport;
         }
 
         @Override
@@ -459,8 +485,22 @@ final class FrameRateController {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
                 return 0f;
             }
-            final Display display = mView.getDisplay();
-            return display != null ? Api36.suggestedFrameRate(display, category) : 0f;
+            final Display display = resolveDisplayAndSyncCache();
+            if (display == null) {
+                return 0f;
+            }
+            if (category == DISPLAY_CATEGORY_HIGH) {
+                if (!mHasCachedSuggestedHigh) {
+                    mCachedSuggestedHighHz = Api36.suggestedFrameRate(display, category);
+                    mHasCachedSuggestedHigh = true;
+                }
+                return mCachedSuggestedHighHz;
+            }
+            if (!mHasCachedSuggestedNormal) {
+                mCachedSuggestedNormalHz = Api36.suggestedFrameRate(display, category);
+                mHasCachedSuggestedNormal = true;
+            }
+            return mCachedSuggestedNormalHz;
         }
 
         @Override
@@ -479,10 +519,54 @@ final class FrameRateController {
         }
 
         @Override
+        public float displayRefreshRate() {
+            final Display display = resolveDisplayAndSyncCache();
+            if (display == null) {
+                return 0f;
+            }
+            if (!mHasCachedRefreshRate) {
+                mCachedRefreshRate = display.getRefreshRate();
+                mHasCachedRefreshRate = true;
+            }
+            return mCachedRefreshRate;
+        }
+
+        @Override
         public void onDisplayChanged() {
+            clearDisplayCache();
             if (mVelocityMappingCache != null) {
                 mVelocityMappingCache.invalidate();
             }
+        }
+
+        private Display resolveDisplayAndSyncCache() {
+            final Display display = mView.getDisplay();
+            if (display == null) {
+                if (mDisplayCacheValid) {
+                    clearDisplayCache();
+                }
+                return null;
+            }
+            final int displayId = display.getDisplayId();
+            if (!mDisplayCacheValid || displayId != mCachedDisplayId) {
+                clearDisplayCache();
+                mCachedDisplayId = displayId;
+                mDisplayCacheValid = true;
+            }
+            return display;
+        }
+
+        private void clearDisplayCache() {
+            mCachedDisplayId = -1;
+            mDisplayCacheValid = false;
+            mHasCachedArrSupport = false;
+            mCachedArrSupport = false;
+            mHasCachedSuggestedNormal = false;
+            mCachedSuggestedNormalHz = 0f;
+            mHasCachedSuggestedHigh = false;
+            mCachedSuggestedHighHz = 0f;
+            mHasCachedRefreshRate = false;
+            mCachedRefreshRate = 0f;
         }
     }
 
@@ -522,7 +606,7 @@ final class FrameRateController {
 
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
     private static final class Api37VelocityMapping implements VelocityMappingCache {
-        private int mCachedDisplayId = Display.INVALID_DISPLAY;
+        private int mCachedDisplayId = -1;
         private float[] mCachedDpPerSecond;
         private float[] mCachedFramePerSecond;
 
@@ -543,7 +627,7 @@ final class FrameRateController {
 
         @Override
         public void invalidate() {
-            mCachedDisplayId = Display.INVALID_DISPLAY;
+            mCachedDisplayId = -1;
             mCachedDpPerSecond = null;
             mCachedFramePerSecond = null;
         }

@@ -82,7 +82,11 @@ public final class BlurEffects {
     }
 
     static boolean hasAppliedEffect(final View target) {
-        return target != null && Boolean.TRUE.equals(target.getTag(R.id.parchment_blur_effect));
+        if (target == null) {
+            return false;
+        }
+        final Object tag = target.getTag(R.id.parchment_blur_effect);
+        return Boolean.TRUE.equals(tag) || tag instanceof Float;
     }
 
     private static void clearEffectTag(final View target) {
@@ -331,6 +335,11 @@ public final class BlurEffects {
                 tryClearEffectAndTag(target);
                 return false;
             }
+            final Object existingTag = target.getTag(R.id.parchment_blur_effect);
+            if (existingTag instanceof Float
+                    && Float.compare(((Float) existingTag).floatValue(), radiusPx) == 0) {
+                return true;
+            }
             try {
                 final RenderEffect effect =
                         RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP);
@@ -339,7 +348,7 @@ public final class BlurEffects {
                     return false;
                 }
                 target.setRenderEffect(effect);
-                target.setTag(R.id.parchment_blur_effect, Boolean.TRUE);
+                target.setTag(R.id.parchment_blur_effect, Float.valueOf(radiusPx));
                 return true;
             } catch (final RuntimeException unavailable) {
                 tryClearEffectAndTag(target);
@@ -366,11 +375,24 @@ public final class BlurEffects {
 
         @RequiresApi(Build.VERSION_CODES.S)
         private static final class DownsampledEngine implements DownsampledBlurEngine {
+            private static final float RADIUS_QUANTUM_PX = 0.25f;
+            private static final float INV_RADIUS_QUANTUM = 4f;
+            private static final float MAX_QUANTIZED_RADIUS = 1_000_000f;
+
             private RenderNode mNode;
             private RenderEffect mCachedEffect;
             private float mCachedRadiusX = Float.NaN;
             private float mCachedRadiusY = Float.NaN;
             private int mEffectUpdateCount;
+
+            private static float quantizeRadius(final float scaledRadius) {
+                if (scaledRadius >= MAX_QUANTIZED_RADIUS) {
+                    return scaledRadius;
+                }
+                final float quantized =
+                        Math.round(scaledRadius * INV_RADIUS_QUANTUM) * RADIUS_QUANTUM_PX;
+                return quantized > 0f ? quantized : RADIUS_QUANTUM_PX;
+            }
 
             @Override
             public boolean draw(
@@ -388,22 +410,24 @@ public final class BlurEffects {
                 if (mNode == null) {
                     mNode = new RenderNode("parchment-downsampled-blur");
                 }
+                final float quantRadiusX = quantizeRadius(scaledRadiusX);
+                final float quantRadiusY = quantizeRadius(scaledRadiusY);
                 final RecordingCanvas recording;
                 try {
                     if (mCachedEffect == null
-                            || Float.compare(mCachedRadiusX, scaledRadiusX) != 0
-                            || Float.compare(mCachedRadiusY, scaledRadiusY) != 0) {
+                            || Float.compare(mCachedRadiusX, quantRadiusX) != 0
+                            || Float.compare(mCachedRadiusY, quantRadiusY) != 0) {
                         final RenderEffect effect =
                                 RenderEffect.createBlurEffect(
-                                        scaledRadiusX, scaledRadiusY, Shader.TileMode.CLAMP);
+                                        quantRadiusX, quantRadiusY, Shader.TileMode.CLAMP);
                         if (effect == null) {
                             discard();
                             return false;
                         }
                         mNode.setRenderEffect(effect);
                         mCachedEffect = effect;
-                        mCachedRadiusX = scaledRadiusX;
-                        mCachedRadiusY = scaledRadiusY;
+                        mCachedRadiusX = quantRadiusX;
+                        mCachedRadiusY = quantRadiusY;
                         mEffectUpdateCount++;
                     }
                     mNode.setPosition(0, 0, downWidth, downHeight);

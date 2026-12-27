@@ -23,6 +23,7 @@ final class WorkingRangeTracker {
     private WorkingRangeSpec mSpec = WorkingRangeSpec.DEFAULT;
     private WorkingRangeSubscription[] mSubscriptions = EMPTY_SUBSCRIPTIONS;
     private WorkingRangeSnapshot mCurrentSnapshot = WorkingRangeSnapshot.EMPTY;
+    private boolean mSnapshotDirty;
 
     private int mVisibleFirst = EMPTY;
     private int mVisibleLast = EMPTY;
@@ -63,7 +64,52 @@ final class WorkingRangeTracker {
     }
 
     WorkingRangeSnapshot getCurrentSnapshot() {
+        if (mSnapshotDirty) {
+            mCurrentSnapshot = materializeSnapshot();
+            mSnapshotDirty = false;
+        }
         return mCurrentSnapshot;
+    }
+
+    WorkingRangeSnapshot peekCachedSnapshotForTest() {
+        return mCurrentSnapshot;
+    }
+
+    boolean isEmpty() {
+        return mVisibleFirst == EMPTY
+                && mDisplayFirst == EMPTY
+                && mPreloadFirst == EMPTY
+                && mTrailingFirst == EMPTY
+                && mLandingFirst == EMPTY;
+    }
+
+    private WorkingRangeSnapshot materializeSnapshot() {
+        if (WorkingRangeSnapshot.EMPTY.matches(
+                mVisibleFirst,
+                mVisibleLast,
+                mDisplayFirst,
+                mDisplayLast,
+                mPreloadFirst,
+                mPreloadLast,
+                mTrailingFirst,
+                mTrailingLast,
+                mLandingFirst,
+                mLandingLast,
+                mScrollDirection)) {
+            return WorkingRangeSnapshot.EMPTY;
+        }
+        return new WorkingRangeSnapshot(
+                mVisibleFirst,
+                mVisibleLast,
+                mDisplayFirst,
+                mDisplayLast,
+                mPreloadFirst,
+                mPreloadLast,
+                mTrailingFirst,
+                mTrailingLast,
+                mLandingFirst,
+                mLandingLast,
+                mScrollDirection);
     }
 
     boolean hasSubscribers() {
@@ -815,18 +861,17 @@ final class WorkingRangeTracker {
         final int normDir = Integer.signum(scrollDirection);
 
         final boolean primaryMatches =
-                mCurrentSnapshot.matches(
-                        normVisFirst,
-                        normVisLast,
-                        normDispFirst,
-                        normDispLast,
-                        normPreFirst,
-                        normPreLast,
-                        normTrailFirst,
-                        normTrailLast,
-                        normLandFirst,
-                        normLandLast,
-                        normDir);
+                mVisibleFirst == normVisFirst
+                        && mVisibleLast == normVisLast
+                        && mDisplayFirst == normDispFirst
+                        && mDisplayLast == normDispLast
+                        && mPreloadFirst == normPreFirst
+                        && mPreloadLast == normPreLast
+                        && mTrailingFirst == normTrailFirst
+                        && mTrailingLast == normTrailLast
+                        && mLandingFirst == normLandFirst
+                        && mLandingLast == normLandLast
+                        && mScrollDirection == normDir;
         if (primaryMatches
                 && mVisibleWrapFirst == normVisWrapFirst
                 && mVisibleWrapLast == normVisWrapLast
@@ -876,43 +921,38 @@ final class WorkingRangeTracker {
         mLandingWrapLast = normLandWrapLast;
         mScrollDirection = normDir;
 
-        final WorkingRangeSnapshot snapshot;
-        if (primaryMatches) {
-            snapshot = mCurrentSnapshot;
-        } else if (WorkingRangeSnapshot.EMPTY.matches(
-                normVisFirst,
-                normVisLast,
-                normDispFirst,
-                normDispLast,
-                normPreFirst,
-                normPreLast,
-                normTrailFirst,
-                normTrailLast,
-                normLandFirst,
-                normLandLast,
-                normDir)) {
-            snapshot = WorkingRangeSnapshot.EMPTY;
-        } else {
-            snapshot =
-                    new WorkingRangeSnapshot(
-                            normVisFirst,
-                            normVisLast,
-                            normDispFirst,
-                            normDispLast,
-                            normPreFirst,
-                            normPreLast,
-                            normTrailFirst,
-                            normTrailLast,
-                            normLandFirst,
-                            normLandLast,
-                            normDir);
-        }
-        mCurrentSnapshot = snapshot;
-
         final int generation = ++mDispatchGeneration;
         final WorkingRangeSubscription[] subscribers = mSubscriptions;
         if (subscribers.length == 0) {
+            if (!primaryMatches) {
+                if (WorkingRangeSnapshot.EMPTY.matches(
+                        normVisFirst,
+                        normVisLast,
+                        normDispFirst,
+                        normDispLast,
+                        normPreFirst,
+                        normPreLast,
+                        normTrailFirst,
+                        normTrailLast,
+                        normLandFirst,
+                        normLandLast,
+                        normDir)) {
+                    mCurrentSnapshot = WorkingRangeSnapshot.EMPTY;
+                    mSnapshotDirty = false;
+                } else {
+                    mSnapshotDirty = true;
+                }
+            }
             return true;
+        }
+
+        final WorkingRangeSnapshot snapshot;
+        if (!mSnapshotDirty && primaryMatches) {
+            snapshot = mCurrentSnapshot;
+        } else {
+            snapshot = materializeSnapshot();
+            mCurrentSnapshot = snapshot;
+            mSnapshotDirty = false;
         }
 
         if (host != null && !notifyChanged(subscribers, host, snapshot, generation)) {
@@ -1017,7 +1057,7 @@ final class WorkingRangeTracker {
         if (listener == null) {
             return;
         }
-        final WorkingRangeSnapshot snapshot = mCurrentSnapshot;
+        final WorkingRangeSnapshot snapshot = getCurrentSnapshot();
         final int preWrapFirst = mPreloadWrapFirst;
         final int preWrapLast = mPreloadWrapLast;
         final int dispWrapFirst = mDisplayWrapFirst;

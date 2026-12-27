@@ -15,7 +15,6 @@ private const val HALF_EXTENT = 0.5f
 private const val DEG_TO_RAD = (PI / 180.0).toFloat()
 private const val CAMERA_DISTANCE_SCALE_PX = 72f
 private const val MIN_PERSPECTIVE_DENOM = 0.05f
-private const val CORNER_COUNT = 4
 
 /**
  * Axis-aligned projected screen bounds computed for a 3D-transformed card after applying scale,
@@ -88,44 +87,54 @@ public class ParchmentProjectedBounds(
         ): ParchmentProjectedBounds {
             val halfW = itemWidth * HALF_EXTENT
             val halfH = itemHeight * HALF_EXTENT
-            val cx = itemLeft + halfW
-            val cy = itemTop + halfH
-            val rx = transform.rotationX * DEG_TO_RAD
-            val ry = transform.rotationY * DEG_TO_RAD
-            val rz = transform.rotationZ * DEG_TO_RAD
-            val cosX = cos(rx)
-            val sinX = sin(rx)
-            val cosY = cos(ry)
-            val sinY = sin(ry)
-            val cosZ = cos(rz)
-            val sinZ = sin(rz)
-            val cameraZ = max(transform.cameraDistance, 1f) * CAMERA_DISTANCE_SCALE_PX
-
-            var minX = Float.POSITIVE_INFINITY
-            var minY = Float.POSITIVE_INFINITY
-            var maxX = Float.NEGATIVE_INFINITY
-            var maxY = Float.NEGATIVE_INFINITY
-            val cornersX = floatArrayOf(-halfW, halfW, halfW, -halfW)
-            val cornersY = floatArrayOf(-halfH, -halfH, halfH, halfH)
-            for (i in 0 until CORNER_COUNT) {
-                val sx = cornersX[i] * transform.scaleX
-                val sy = cornersY[i] * transform.scaleY
-                // Rotate Z, then X, then Y, then apply perspective projection.
-                val x1 = sx * cosZ - sy * sinZ
-                val y1 = sx * sinZ + sy * cosZ
-                val y2 = y1 * cosX
-                val z2 = y1 * sinX
-                val x3 = x1 * cosY + z2 * sinY
-                val z3 = -x1 * sinY + z2 * cosY
-                val denom = max(MIN_PERSPECTIVE_DENOM, 1f - (z3 / cameraZ))
-                val px = cx + (x3 / denom) + transform.translationX
-                val py = cy + (y2 / denom) + transform.translationY
-                minX = min(minX, px)
-                minY = min(minY, py)
-                maxX = max(maxX, px)
-                maxY = max(maxY, py)
+            val ox = itemLeft + halfW + transform.translationX
+            val oy = itemTop + halfH + transform.translationY
+            val sw = halfW * transform.scaleX
+            val sh = halfH * transform.scaleY
+            val hasX = transform.rotationX != 0f
+            val hasY = transform.rotationY != 0f
+            val hasZ = transform.rotationZ != 0f
+            if (!hasX && !hasY && !hasZ) {
+                return ParchmentProjectedBounds(ox - sw, oy - sh, ox + sw, oy + sh)
             }
-            return ParchmentProjectedBounds(minX, minY, maxX, maxY)
+            val cosX = if (hasX) cos(transform.rotationX * DEG_TO_RAD) else 1f
+            val sinX = if (hasX) sin(transform.rotationX * DEG_TO_RAD) else 0f
+            val cosY = if (hasY) cos(transform.rotationY * DEG_TO_RAD) else 1f
+            val sinY = if (hasY) sin(transform.rotationY * DEG_TO_RAD) else 0f
+            val cosZ = if (hasZ) cos(transform.rotationZ * DEG_TO_RAD) else 1f
+            val sinZ = if (hasZ) sin(transform.rotationZ * DEG_TO_RAD) else 0f
+
+            // Apply Rx, then Ry, then Rz to scaled basis vectors (sw, 0, 0) and (0, sh, 0).
+            val ux = sw * (cosY * cosZ)
+            val uy = sw * (cosY * sinZ)
+            val uz = -sw * sinY
+            val vx = sh * (sinX * sinY * cosZ - cosX * sinZ)
+            val vy = sh * (sinX * sinY * sinZ + cosX * cosZ)
+            val vz = sh * (sinX * cosY)
+            val invCameraZ = 1f / (max(transform.cameraDistance, 1f) * CAMERA_DISTANCE_SCALE_PX)
+
+            val d0 = max(MIN_PERSPECTIVE_DENOM, 1f - (-uz - vz) * invCameraZ)
+            val px0 = ox + (-ux - vx) / d0
+            val py0 = oy + (-uy - vy) / d0
+
+            val d1 = max(MIN_PERSPECTIVE_DENOM, 1f - (uz - vz) * invCameraZ)
+            val px1 = ox + (ux - vx) / d1
+            val py1 = oy + (uy - vy) / d1
+
+            val d2 = max(MIN_PERSPECTIVE_DENOM, 1f - (uz + vz) * invCameraZ)
+            val px2 = ox + (ux + vx) / d2
+            val py2 = oy + (uy + vy) / d2
+
+            val d3 = max(MIN_PERSPECTIVE_DENOM, 1f - (-uz + vz) * invCameraZ)
+            val px3 = ox + (-ux + vx) / d3
+            val py3 = oy + (-uy + vy) / d3
+
+            return ParchmentProjectedBounds(
+                left = min(min(px0, px1), min(px2, px3)),
+                top = min(min(py0, py1), min(py2, py3)),
+                right = max(max(px0, px1), max(px2, px3)),
+                bottom = max(max(py0, py1), max(py2, py3)),
+            )
         }
 
         /**

@@ -81,7 +81,7 @@ public fun Modifier.parchmentItemGestures(
     }
 }
 
-private fun buildGestureAccessibilityActions(
+internal fun buildGestureAccessibilityActions(
     key: Long,
     index: Int,
     gestureState: ParchmentItemGestureState,
@@ -89,10 +89,10 @@ private fun buildGestureAccessibilityActions(
     callbacks: ParchmentItemGestureCallbacks,
 ): List<CustomAccessibilityAction> {
     val actions = ArrayList<CustomAccessibilityAction>(MAX_CUSTOM_ACTIONS)
-    val infoCount = gestureState.state.layoutInfo.totalItemsCount
-    val totalCount = if (infoCount > 0) infoCount else gestureState.state.currentItemCount()
     val onMove = callbacks.onMove
     if (config.dragEnabled && onMove != null) {
+        val stateCount = gestureState.state.totalItemsCount
+        val totalCount = if (stateCount > 0) stateCount else gestureState.state.currentItemCount()
         if (index > 0) {
             actions.add(
                 CustomAccessibilityAction(ACTION_MOVE_EARLIER) {

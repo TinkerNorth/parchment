@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import androidx.collection.MutableLongObjectMap
 import androidx.collection.MutableLongSet
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -73,8 +74,9 @@ internal class ParchmentItemAnimator(
     private val scope: CoroutineScope,
     private val graphicsContext: GraphicsContext?,
 ) {
-    private val activeSlots = HashMap<Long, ActiveItemSlot>()
-    private val previousItems = HashMap<Long, PreviousItemSnapshot>()
+    private val activeSlots = MutableLongObjectMap<ActiveItemSlot>()
+    private var previousItems = MutableLongObjectMap<PreviousItemSnapshot>()
+    private var scratchPreviousItems = MutableLongObjectMap<PreviousItemSnapshot>()
     private val visibleKeys = MutableLongSet()
     private val disappearing = ArrayList<DisappearingItemSlot>()
     private var previousInSnapshot: ((Long) -> Boolean)? = null
@@ -147,13 +149,14 @@ internal class ParchmentItemAnimator(
     }
 
     fun releaseAll() {
-        for (slot in activeSlots.values) {
+        activeSlots.forEachValue { slot ->
             slot.placementJob?.cancel()
             slot.fadeInJob?.cancel()
             slot.layer?.let { graphicsContext?.releaseGraphicsLayer(it) }
         }
         activeSlots.clear()
         previousItems.clear()
+        scratchPreviousItems.clear()
         previousInSnapshot = null
         hadPreviousFrame = false
         if (disappearing.isNotEmpty()) {
@@ -178,22 +181,23 @@ internal class ParchmentItemAnimator(
         }
 
         visibleKeys.clear()
+        scratchPreviousItems.clear()
         val hadPrevious = hadPreviousFrame || previousItems.isNotEmpty()
         for (index in entries.indices) {
             val entry = entries[index]
             visibleKeys += entry.key
             updateVisibleEntry(entry, frame.scrollShift, hadPrevious)
+            if (entry.spec?.isEnabled == true) {
+                scratchPreviousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
+            }
         }
         processRemovedEntries(frame)
         visibleKeys.clear()
 
         previousItems.clear()
-        for (index in entries.indices) {
-            val entry = entries[index]
-            if (entry.spec?.isEnabled == true) {
-                previousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
-            }
-        }
+        val nextPrevious = scratchPreviousItems
+        scratchPreviousItems = previousItems
+        previousItems = nextPrevious
         previousInSnapshot = frame.isStillInSnapshot
         hadPreviousFrame = hadPreviousFrame || entries.isNotEmpty()
     }
@@ -266,9 +270,9 @@ internal class ParchmentItemAnimator(
     }
 
     private fun processRemovedEntries(frame: AnimationFrameContext) {
-        for ((key, previous) in previousItems) {
+        previousItems.forEach { key, previous ->
             val slot = if (key !in visibleKeys) activeSlots.remove(key) else null
-            if (slot == null) continue
+            if (slot == null) return@forEach
             slot.placementJob?.cancel()
             slot.fadeInJob?.cancel()
             val fadeOutSpec = previous.spec?.fadeOutSpec

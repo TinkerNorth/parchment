@@ -3,13 +3,15 @@
 #
 # ART Baseline Profile for :parchment-compose-native.
 # Pre-compiles hot 64-bit scroll, measure/layout controller, prefetch, animation,
-# and core geometry bridge classes for smooth first-scroll and cold startup.
+# visual motion, section decoration, frame-rate/workload hint, and geometry bridge classes
+# for smooth first-scroll and cold startup.
 
 # Public state, snapshot, and layout info
 Lmobi/parchment/compose/lazy/ParchmentState;
 HSPLmobi/parchment/compose/lazy/ParchmentState;->scrollToItem(**)Ljava/lang/Object;
 HSPLmobi/parchment/compose/lazy/ParchmentState;->animateScrollToItem(**)Ljava/lang/Object;
 HSPLmobi/parchment/compose/lazy/ParchmentState;->dispatchRawDelta(F)F
+HSPLmobi/parchment/compose/lazy/ParchmentState;->applyMeasureResult$parchment_compose_native(**)V
 Lmobi/parchment/compose/lazy/ParchmentStateKt;
 Lmobi/parchment/compose/lazy/ParchmentAnchor;
 Lmobi/parchment/compose/lazy/IntervalSnapshot;
@@ -21,49 +23,119 @@ Lmobi/parchment/compose/lazy/PatternItemProvider;
 HSPLmobi/parchment/compose/lazy/PatternItemProvider;->getKey(I)Ljava/lang/Object;
 HSPLmobi/parchment/compose/lazy/PatternItemProvider;->getIndex(Ljava/lang/Object;)I
 
-# 64-bit scroll engine, prefetch, snap fling, and item animations
+# 64-bit scroll engine, prefetch, snap fling, item animations, and semantics
 Lmobi/parchment/compose/lazy/SpatialScrollEngine;
 HSPLmobi/parchment/compose/lazy/SpatialScrollEngine;->consume(F)F
 HSPLmobi/parchment/compose/lazy/SpatialScrollEngine;->jumpTo(J)V
+HSPLmobi/parchment/compose/lazy/SpatialScrollEngine;->updateBounds(J)V
 Lmobi/parchment/compose/lazy/SpatialScrollEngineKt;
 Lmobi/parchment/compose/lazy/ParchmentPrefetcher;
 HSPLmobi/parchment/compose/lazy/ParchmentPrefetcher;->update(**)V
 HSPLmobi/parchment/compose/lazy/ParchmentPrefetcher;->cancelAll()V
 Lmobi/parchment/compose/lazy/ParchmentSnapFlingBehavior;
+HSPLmobi/parchment/compose/lazy/ParchmentSnapFlingBehavior;->performFling(Landroidx/compose/foundation/gestures/ScrollScope;FLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+Lmobi/parchment/compose/lazy/ParchmentSnapFlingBehaviorKt;
+HSPLmobi/parchment/compose/lazy/ParchmentSnapFlingBehaviorKt;->rememberParchmentSnapFlingBehavior(**)Landroidx/compose/foundation/gestures/FlingBehavior;
+Lmobi/parchment/compose/lazy/ParchmentSnapPhysicsSupportKt;
+HSPLmobi/parchment/compose/lazy/ParchmentSnapPhysicsSupportKt;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentItemAnimator;
+HSPLmobi/parchment/compose/lazy/ParchmentItemAnimator;->prepareFrame(**)V
+HSPLmobi/parchment/compose/lazy/ParchmentItemAnimator;->placementFor-I_oMVgE(JJ)Lmobi/parchment/compose/lazy/ItemAnimationPlacement;
+HSPLmobi/parchment/compose/lazy/ParchmentItemAnimator;->drawDisappearing(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
 Lmobi/parchment/compose/lazy/ParchmentSemantics;
+Lmobi/parchment/compose/lazy/ParchmentSemanticsNode;
+HSPLmobi/parchment/compose/lazy/ParchmentSemanticsNode;->applySemantics(Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;)V
 
-# Native layout composables and measure controllers
+# Native layout composables, measure controllers, and measure/placement support
 Lmobi/parchment/compose/lazy/LazyParchmentListKt;
 Lmobi/parchment/compose/lazy/ListLayoutController;
-HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure-0kLqBqw(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/ListMeasureSupportKt;
+HSPLmobi/parchment/compose/lazy/ListMeasureSupportKt;->**(**)**
 Lmobi/parchment/compose/lazy/LazyParchmentPatternKt;
 Lmobi/parchment/compose/lazy/PatternLayoutController;
-HSPLmobi/parchment/compose/lazy/PatternLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/PatternLayoutController;->measure-0kLqBqw(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/PatternMeasureSupportKt;
+HSPLmobi/parchment/compose/lazy/PatternMeasureSupportKt;->**(**)**
 Lmobi/parchment/compose/lazy/LazyParchmentGridKt;
 Lmobi/parchment/compose/lazy/GridLayoutController;
-HSPLmobi/parchment/compose/lazy/GridLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/GridLayoutController;->measure-0kLqBqw(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/GridMeasureSupportKt;
+HSPLmobi/parchment/compose/lazy/GridMeasureSupportKt;->**(**)**
 Lmobi/parchment/compose/lazy/LazyParchmentMasonryGridKt;
 Lmobi/parchment/compose/lazy/SpatialGridController;
-HSPLmobi/parchment/compose/lazy/SpatialGridController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/SpatialGridController;->measure-0kLqBqw(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/SpatialMeasureSupportKt;
+HSPLmobi/parchment/compose/lazy/SpatialMeasureSupportKt;->**(**)**
 Lmobi/parchment/compose/lazy/LazyParchmentCarouselKt;
 Lmobi/parchment/compose/lazy/CarouselLayoutController;
-HSPLmobi/parchment/compose/lazy/CarouselLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/CarouselLayoutController;->measure-0kLqBqw(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)Landroidx/compose/ui/layout/MeasureResult;
 Lmobi/parchment/compose/lazy/LazyParchmentPagerKt;
 Lmobi/parchment/compose/lazy/PagerLayoutController;
-HSPLmobi/parchment/compose/lazy/PagerLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/PagerLayoutController;->measure-0kLqBqw(Landroidx/compose/foundation/lazy/layout/LazyLayoutMeasureScope;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/PagerMeasureSupportKt;
+HSPLmobi/parchment/compose/lazy/PagerMeasureSupportKt;->**(**)**
+Lmobi/parchment/compose/lazy/PagerWindowSupportKt;
+HSPLmobi/parchment/compose/lazy/PagerWindowSupportKt;->**(**)**
+Lmobi/parchment/compose/lazy/LayoutPlacementHelpersKt;
+HSPLmobi/parchment/compose/lazy/LayoutPlacementHelpersKt;->**(**)**
+
+# Sections, parallax, visual motion, decorations, gestures, and performance hints
 Lmobi/parchment/compose/lazy/ParchmentParallaxStageKt;
 Lmobi/parchment/compose/lazy/ParchmentParallaxLayerKt;
 Lmobi/parchment/compose/lazy/ParchmentSectionScrubberKt;
+Lmobi/parchment/compose/lazy/ParchmentSectionsKt;
+HSPLmobi/parchment/compose/lazy/ParchmentSectionsKt;->**(**)**
+Lmobi/parchment/compose/lazy/StickyPinTracker;
+HSPLmobi/parchment/compose/lazy/StickyPinTracker;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentImageParallaxKt;
+HSPLmobi/parchment/compose/lazy/ParchmentImageParallaxKt;->**(**)**
+Lmobi/parchment/compose/lazy/ImageParallaxNode;
+HSPLmobi/parchment/compose/lazy/ImageParallaxNode;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Landroidx/compose/ui/layout/Measurable;J)Landroidx/compose/ui/layout/MeasureResult;
+HSPLmobi/parchment/compose/lazy/ImageParallaxNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
+Lmobi/parchment/compose/lazy/ParchmentDepthBackdropKt;
+HSPLmobi/parchment/compose/lazy/ParchmentDepthBackdropKt;->**(**)**
+Lmobi/parchment/compose/lazy/DepthLayerOffsetNode;
+HSPLmobi/parchment/compose/lazy/DepthLayerOffsetNode;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Landroidx/compose/ui/layout/Measurable;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/ParchmentProjectedBounds;
+HSPLmobi/parchment/compose/lazy/ParchmentProjectedBounds;->intersectsViewport(FF)Z
 Lmobi/parchment/compose/lazy/ParchmentMotionPose;
+HSPLmobi/parchment/compose/lazy/ParchmentMotionPose;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentTransformResult;
+HSPLmobi/parchment/compose/lazy/ParchmentTransformResult;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentMotionPresets;
+HSPLmobi/parchment/compose/lazy/ParchmentMotionPresets;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentCardTransformKt;
+HSPLmobi/parchment/compose/lazy/ParchmentCardTransformKt;->parchmentCardTransform(**)Landroidx/compose/ui/Modifier;
 Lmobi/parchment/compose/lazy/CardTransformNode;
+HSPLmobi/parchment/compose/lazy/CardTransformNode;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Landroidx/compose/ui/layout/Measurable;J)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/ParchmentSlotDecorationKt;
+HSPLmobi/parchment/compose/lazy/ParchmentSlotDecorationKt;->**(**)**
+Lmobi/parchment/compose/lazy/SlotDecorationNode;
+HSPLmobi/parchment/compose/lazy/SlotDecorationNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
+Lmobi/parchment/compose/lazy/ParchmentItemGesturesKt;
+HSPLmobi/parchment/compose/lazy/ParchmentItemGesturesKt;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentWorkloadHintsKt;
+HSPLmobi/parchment/compose/lazy/ParchmentWorkloadHintsKt;->parchmentWorkloadHints(**)Landroidx/compose/ui/Modifier;
+Lmobi/parchment/compose/lazy/WorkloadHintsNode;
+HSPLmobi/parchment/compose/lazy/WorkloadHintsNode;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentFrameRateKt;
+HSPLmobi/parchment/compose/lazy/ParchmentFrameRateKt;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentFrameRateNode;
+HSPLmobi/parchment/compose/lazy/ParchmentFrameRateNode;->**(**)**
 
 # Thin core geometry bridges
 Lmobi/parchment/widget/adapterview/listview/ListExtentSurface;
+HSPLmobi/parchment/widget/adapterview/listview/ListExtentSurface;->**(**)**
 Lmobi/parchment/widget/adapterview/gridview/GridSpanSurface;
+HSPLmobi/parchment/widget/adapterview/gridview/GridSpanSurface;->**(**)**
 Lmobi/parchment/widget/adapterview/gridpatternview/PatternViewportSurface;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternViewportSurface;->**(**)**
 Lmobi/parchment/widget/adapterview/SpatialIndexSurface;
+HSPLmobi/parchment/widget/adapterview/SpatialIndexSurface;->**(**)**
 Lmobi/parchment/widget/adapterview/CarouselSurface;
+HSPLmobi/parchment/widget/adapterview/CarouselSurface;->**(**)**
 Lmobi/parchment/widget/adapterview/ParallaxSurface;
+HSPLmobi/parchment/widget/adapterview/ParallaxSurface;->**(**)**
 Lmobi/parchment/widget/adapterview/ScrollPhysicsSurface;
+HSPLmobi/parchment/widget/adapterview/ScrollPhysicsSurface;->**(**)**

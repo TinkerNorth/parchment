@@ -851,18 +851,53 @@ public final class SectionAdapter extends IncrementalAdapter
         return bound;
     }
 
+    void registerWarmedDonor(final View view, final int viewType) {
+        if (view == null || viewType < 0 || viewType >= mUsedTypes.length) return;
+        if (mViewTypeMode == ViewTypeMode.SHARED) {
+            mBindings.put(view, new Type(viewType, null));
+            for (int index = 0; index < mSections.size(); index++) {
+                final Adapter child = mSections.get(index).mAdapter;
+                if (child instanceof SectionAdapter
+                        && ((SectionAdapter) child).mViewTypeMode == ViewTypeMode.SHARED) {
+                    ((SectionAdapter) child).registerWarmedDonor(view, viewType);
+                }
+            }
+            return;
+        }
+        for (int index = 0; index < mSections.size(); index++) {
+            final Section section = mSections.get(index);
+            for (int local = 0; local < section.mTypes.length; local++) {
+                final Type ownerType = section.mTypes[local];
+                if (ownerType.mIndex == viewType) {
+                    mBindings.put(view, new Type(viewType, ownerType));
+                    if (section.mAdapter instanceof SectionAdapter) {
+                        ((SectionAdapter) section.mAdapter).registerWarmedDonor(view, local);
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
     private View recycledFor(final Type type, final View view, final Type previous) {
         if (type == null || previous == null) return null;
+        if (type == previous || previous.mWarmedTarget == type) return view;
         final boolean shared =
                 mViewTypeMode == ViewTypeMode.SHARED && type.mIndex == previous.mIndex;
-        return type == previous || shared ? view : null;
+        return shared ? view : null;
     }
 
     private static final class Type {
         private final int mIndex;
+        private final Type mWarmedTarget;
 
         private Type(final int index) {
+            this(index, null);
+        }
+
+        private Type(final int index, final Type warmedTarget) {
             mIndex = index;
+            mWarmedTarget = warmedTarget;
         }
     }
 

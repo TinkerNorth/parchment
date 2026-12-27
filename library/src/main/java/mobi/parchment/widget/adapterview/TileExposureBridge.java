@@ -59,6 +59,39 @@ public final class TileExposureBridge {
         Long stableId(View child);
 
         /**
+         * Reports whether this source implements the primitive {@link #hasStableIds()} and {@link
+         * #stableIdValue(View)} fast path without per-tile {@link Long} boxing.
+         *
+         * @return {@code true} to read primitive stable IDs instead of calling {@link
+         *     #stableId(View)}
+         */
+        default boolean supportsPrimitiveStableIds() {
+            return false;
+        }
+
+        /**
+         * Reports whether the active adapter provides stable item IDs when {@link
+         * #supportsPrimitiveStableIds()} is {@code true}.
+         *
+         * @return {@code true} if tiles carry stable item IDs
+         */
+        default boolean hasStableIds() {
+            return false;
+        }
+
+        /**
+         * Resolves the primitive stable item ID for an attached child view when {@link
+         * #hasStableIds()} is {@code true}.
+         *
+         * @param child attached host child view
+         * @return primitive stable item ID
+         */
+        default long stableIdValue(final View child) {
+            final Long id = stableId(child);
+            return id == null ? 0L : id.longValue();
+        }
+
+        /**
          * Returns the content view whose bounds represent the tile for visibility clipping.
          *
          * @param child attached host child view
@@ -125,6 +158,21 @@ public final class TileExposureBridge {
         @Override
         public Long stableId(final View child) {
             return mDelegate.stableId(child);
+        }
+
+        @Override
+        public boolean supportsPrimitiveStableIds() {
+            return mDelegate.supportsPrimitiveStableIds();
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return mDelegate.hasStableIds();
+        }
+
+        @Override
+        public long stableIdValue(final View child) {
+            return mDelegate.stableIdValue(child);
         }
 
         @Override

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
@@ -36,15 +37,19 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     private static final int[] NO_CHAPTER_STARTS = new int[0];
     private static final int SECTION_READ_ATTEMPTS = 2;
     private static final int MAX_POOLED_GROUPS = 16;
+    private static final int CHILD_INDEX_MAP_THRESHOLD = 8;
+    private static final int[] EMPTY_GROUP_ENDS = new int[0];
 
     private final List<GridPatternGroupDefinition> mGridPatternGroupDefinitions =
             new ArrayList<GridPatternGroupDefinition>();
     private final GridPatternGroupDefinition mFallbackGridPatternGroupDefinition;
-    private final List<Integer> mGroupEnds = new ArrayList<>();
+    private int[] mGroupEnds = EMPTY_GROUP_ENDS;
+    private int mGroupEndCount;
     private final ArrayList<GridPatternGroup> mGroupPool = new ArrayList<>();
     private int mNumberOfGridItemsPerRepetition;
     private final TransformedTiles mTransformedTiles;
     private final List<View> mDrawingOrder = new ArrayList<>();
+    private IdentityHashMap<View, Integer> mChildIndexScratch;
     private int[] mChildDrawingIndices;
     private boolean[] mSeenChildIndices;
     private int mCustomDrawingOrderCount;
@@ -395,7 +400,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         invalidateDefinitions();
         mGridPatternGroupDefinitions.add(admittedGridPatternGroupDefinition);
         mNumberOfGridItemsPerRepetition += numberOfItems;
-        mGroupEnds.add(mNumberOfGridItemsPerRepetition);
+        if (mGroupEndCount == mGroupEnds.length) {
+            mGroupEnds = Arrays.copyOf(mGroupEnds, mGroupEndCount == 0 ? 4 : mGroupEndCount * 2);
+        }
+        mGroupEnds[mGroupEndCount++] = mNumberOfGridItemsPerRepetition;
     }
 
     private void invalidateDefinitions() {
@@ -1665,8 +1673,31 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         } else {
             Arrays.fill(mSeenChildIndices, 0, childCount, false);
         }
-        final int stickyIndex =
-                mStickyView != null ? mViewGroup.indexOfChild(mStickyView) : INVALID_POSITION;
+        IdentityHashMap<View, Integer> childIndices = null;
+        if (childCount > CHILD_INDEX_MAP_THRESHOLD) {
+            childIndices = mChildIndexScratch;
+            if (childIndices == null) {
+                childIndices = new IdentityHashMap<>(childCount);
+                mChildIndexScratch = childIndices;
+            } else {
+                childIndices.clear();
+            }
+            for (int i = 0; i < childCount; i++) {
+                final View child = mViewGroup.getChildAt(i);
+                if (child != null) {
+                    childIndices.put(child, i);
+                }
+            }
+        }
+        final int stickyIndex;
+        if (mStickyView == null) {
+            stickyIndex = INVALID_POSITION;
+        } else if (childIndices != null) {
+            final Integer mapped = childIndices.get(mStickyView);
+            stickyIndex = mapped != null ? mapped.intValue() : INVALID_POSITION;
+        } else {
+            stickyIndex = mViewGroup.indexOfChild(mStickyView);
+        }
         final boolean hasStickyChild = stickyIndex >= 0 && stickyIndex < childCount;
         final int nonStickyCount = hasStickyChild ? childCount - 1 : childCount;
         if (hasStickyChild) {
@@ -1676,7 +1707,14 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         boolean identity = true;
         boolean changed = previousCount != childCount;
         for (int index = 0; index < mDrawingOrder.size() && out < nonStickyCount; index++) {
-            final int childIndex = mViewGroup.indexOfChild(mDrawingOrder.get(index));
+            final View target = mDrawingOrder.get(index);
+            final int childIndex;
+            if (childIndices != null) {
+                final Integer mapped = target != null ? childIndices.get(target) : null;
+                childIndex = mapped != null ? mapped.intValue() : INVALID_POSITION;
+            } else {
+                childIndex = mViewGroup.indexOfChild(target);
+            }
             if (childIndex < 0 || childIndex >= childCount || mSeenChildIndices[childIndex]) {
                 continue;
             }
@@ -1684,6 +1722,9 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             if (childIndex != out) identity = false;
             if (!changed && mChildDrawingIndices[out] != childIndex) changed = true;
             mChildDrawingIndices[out++] = childIndex;
+        }
+        if (childIndices != null) {
+            childIndices.clear();
         }
         if (out < nonStickyCount) {
             for (int childIndex = 0; childIndex < childCount; childIndex++) {
@@ -2096,7 +2137,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int adapterPositionOffset =
                 gridPatternGroupDefinitionPosition <= 0
                         ? 0
-                        : mGroupEnds.get(gridPatternGroupDefinitionPosition - 1);
+                        : mGroupEnds[gridPatternGroupDefinitionPosition - 1];
 
         final int adapterPosition =
                 gridPatternGroupDefinitionsRepeated * mNumberOfGridItemsPerRepetition
@@ -2135,7 +2176,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int end =
                 gridPatternGroupDefinitionPosition < 0
                         ? 0
-                        : mGroupEnds.get(gridPatternGroupDefinitionPosition);
+                        : mGroupEnds[gridPatternGroupDefinitionPosition];
         final long start =
                 (long) gridPatternGroupDefinitionsRepeated * mNumberOfGridItemsPerRepetition;
         return (int) Math.min(Integer.MAX_VALUE, start + end - 1);
@@ -2167,10 +2208,10 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         final int numberOfRepetitions = adapterPosition / mNumberOfGridItemsPerRepetition;
 
         int first = 0;
-        int last = mGroupEnds.size() - 1;
+        int last = mGroupEndCount - 1;
         while (first < last) {
             final int middle = first + (last - first) / 2;
-            if (adapterPositionOffset < mGroupEnds.get(middle)) {
+            if (adapterPositionOffset < mGroupEnds[middle]) {
                 last = middle;
             } else {
                 first = middle + 1;
@@ -2191,7 +2232,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     private void removeAllGridPatternGroupDefinitions() {
         invalidateDefinitions();
-        mGroupEnds.clear();
+        mGroupEndCount = 0;
         mGridPatternGroupDefinitions.clear();
         mNumberOfGridItemsPerRepetition = NO_ITEMS;
     }

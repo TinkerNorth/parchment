@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.view.View
 import android.widget.AdapterView
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
@@ -16,6 +17,7 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.OnViewportChangedListener
 import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
+import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
@@ -31,7 +33,14 @@ internal class HostControllerBridge :
         private set
 
     var viewport: ViewportState by mutableStateOf(ViewportState.EMPTY)
-        private set
+
+    var firstVisiblePosition: Int by mutableIntStateOf(ViewportState.EMPTY.firstVisiblePosition)
+
+    var lastVisiblePosition: Int by mutableIntStateOf(ViewportState.EMPTY.lastVisiblePosition)
+
+    var itemCount: Int by mutableIntStateOf(ViewportState.EMPTY.itemCount)
+
+    var scrollState: ScrollState by mutableStateOf(ViewportState.EMPTY.scrollState)
 
     var checkedItemIds: List<Long> by mutableStateOf(emptyList())
         private set
@@ -56,7 +65,7 @@ internal class HostControllerBridge :
         attachedView = view
         callbacksAppliedView = null
         isAttached = true
-        viewport = view.viewportState
+        syncViewport(view.viewportState)
         view.addOnViewportChangedListener(this)
         view.setOnCheckedItemsChangedListener(this)
         appliedMultiSelect = view.isMultiSelectEnabled
@@ -83,7 +92,7 @@ internal class HostControllerBridge :
         callbacksAppliedView = null
         appliedMultiSelect = false
         isAttached = false
-        viewport = ViewportState.EMPTY
+        syncViewport(ViewportState.EMPTY)
         checkedItemIds = emptyList()
         isCheckedItemRestoreRequired = false
     }
@@ -152,7 +161,7 @@ internal class HostControllerBridge :
         state: ViewportState,
     ) {
         if (attachedView === host) {
-            viewport = state
+            syncViewport(state)
         }
     }
 
@@ -195,6 +204,14 @@ internal class ControllerScrollReceipt : ScrollCompletion {
     override fun onFinished(outcome: Outcome) {
         complete(outcome)
     }
+}
+
+private fun HostControllerBridge.syncViewport(next: ViewportState) {
+    viewport = next
+    firstVisiblePosition = next.firstVisiblePosition
+    lastVisiblePosition = next.lastVisiblePosition
+    itemCount = next.itemCount
+    scrollState = next.scrollState
 }
 
 private fun applyPrefetch(

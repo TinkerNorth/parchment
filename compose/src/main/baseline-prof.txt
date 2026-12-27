@@ -2,7 +2,8 @@
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 #
 # ART Baseline Profile for mobi.parchment:parchment-compose (:parchment-compose)
-# Hot Compose AndroidView collection hosts, state saver, and value descriptors.
+# Hot Compose AndroidView collection hosts, controllers, nested scroll/fling,
+# row recycling, state saver, and value descriptors.
 
 Lmobi/parchment/compose/CollectionHost;
 HSPLmobi/parchment/compose/CollectionHost;->**(**)**
@@ -22,6 +23,26 @@ Lmobi/parchment/compose/ParchmentCarouselKt;
 HSPLmobi/parchment/compose/ParchmentCarouselKt;->**(**)**
 Lmobi/parchment/compose/ParchmentParallaxKt;
 HSPLmobi/parchment/compose/ParchmentParallaxKt;->**(**)**
+Lmobi/parchment/compose/ParchmentComposeRow;
+HSPLmobi/parchment/compose/ParchmentComposeRow;->bindContent(Ljava/lang/Object;Lkotlin/jvm/functions/Function2;)V
+HSPLmobi/parchment/compose/ParchmentComposeRow;->onRowUnbound()V
+HSPLmobi/parchment/compose/ParchmentComposeRow;->onRowReleased()V
+HSPLmobi/parchment/compose/ParchmentComposeRow;->**(**)**
+Lmobi/parchment/compose/HostControllerBridge;
+HSPLmobi/parchment/compose/HostControllerBridge;->**(**)**
+Lmobi/parchment/compose/ParchmentHostController;
+HSPLmobi/parchment/compose/ParchmentHostController;->**(**)**
+Lmobi/parchment/compose/ParchmentNestedScrollHost;
+HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->onNestedPreScroll(Landroid/view/View;II[I)V
+HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->onNestedScroll(Landroid/view/View;IIII)V
+HSPLmobi/parchment/compose/ParchmentNestedScrollHost;->**(**)**
+Lmobi/parchment/compose/ComposeNestedFling;
+HSPLmobi/parchment/compose/ComposeNestedFling;->**(**)**
+Lmobi/parchment/compose/ParchmentDensityKt;
+HSPLmobi/parchment/compose/ParchmentDensityKt;->**(**)**
+Lmobi/parchment/compose/ParchmentPrefetchConfig;
+HSPLmobi/parchment/compose/ParchmentPrefetchConfig;->**(**)**
 Lmobi/parchment/compose/ShelfStateKt;
 HSPLmobi/parchment/compose/ShelfStateKt;->**(**)**
 Lmobi/parchment/compose/ShelfSaver;

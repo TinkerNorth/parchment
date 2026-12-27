@@ -30,6 +30,23 @@ public final class TileExposureSubscription implements AutoCloseable {
 
         Long stableId(View child);
 
+        default boolean supportsPrimitiveStableIds() {
+            return false;
+        }
+
+        default boolean hasStableIds() {
+            return false;
+        }
+
+        default boolean hasStableId(final View child) {
+            return hasStableIds();
+        }
+
+        default long stableIdValue(final View child) {
+            final Long id = stableId(child);
+            return id == null ? 0L : id.longValue();
+        }
+
         View content(View child);
 
         void release();
@@ -154,6 +171,8 @@ public final class TileExposureSubscription implements AutoCloseable {
         mPass++;
         final View heading = mSource.pinned();
         if (adapter != null && mGeometry.viewport(mHost, heading)) {
+            final boolean primitiveIds = mSource.supportsPrimitiveStableIds();
+            final boolean adapterHasStableIds = primitiveIds && mSource.hasStableIds();
             for (int i = 0; i < mHost.getChildCount(); i++) {
                 final View row = mHost.getChildAt(i);
                 final int position = mSource.position(row);
@@ -162,21 +181,29 @@ public final class TileExposureSubscription implements AutoCloseable {
                 if (content == null || !mGeometry.measure(mHost, content)) continue;
                 final double fraction = mGeometry.fraction(row == heading);
                 if (fraction <= 0) continue;
-                final Long id = mSource.stableId(row);
+                final boolean hasStable;
+                final long stableKey;
+                if (primitiveIds) {
+                    hasStable = adapterHasStableIds && mSource.hasStableId(row);
+                    stableKey = hasStable ? mSource.stableIdValue(row) : 0L;
+                } else {
+                    final Long id = mSource.stableId(row);
+                    hasStable = id != null;
+                    stableKey = hasStable ? id.longValue() : 0L;
+                }
                 Visit visit;
-                if (id != null) {
-                    final long stableKey = id.longValue();
+                if (hasStable) {
                     visit = mStableVisits.get(stableKey);
                     if (visit == null) {
                         if (fraction < mThreshold) continue;
-                        visit = new Visit(id);
+                        visit = new Visit(true, stableKey);
                         mStableVisits.put(stableKey, visit);
                     }
                 } else {
                     visit = mPositionalVisits.get(position);
                     if (visit == null) {
                         if (fraction < mThreshold) continue;
-                        visit = new Visit(null);
+                        visit = new Visit(false, 0L);
                         mPositionalVisits.put(position, visit);
                     }
                 }
@@ -256,7 +283,10 @@ public final class TileExposureSubscription implements AutoCloseable {
         mChanges.addLast(
                 new Transition(
                         new TileExposure(
-                                visit.mPosition, visit.mId, visit.mBounds, visit.mFraction),
+                                visit.mPosition,
+                                visit.mHasId ? Long.valueOf(visit.mId) : null,
+                                visit.mBounds,
+                                visit.mFraction),
                         entered));
     }
 
@@ -327,7 +357,8 @@ public final class TileExposureSubscription implements AutoCloseable {
     }
 
     private static final class Visit {
-        private final Long mId;
+        private final boolean mHasId;
+        private final long mId;
         private final Rect mBounds = new Rect();
         private long mSince = -1;
         private long mPass;
@@ -335,7 +366,8 @@ public final class TileExposureSubscription implements AutoCloseable {
         private int mPosition;
         private double mFraction;
 
-        Visit(final Long id) {
+        Visit(final boolean hasId, final long id) {
+            mHasId = hasId;
             mId = id;
         }
 

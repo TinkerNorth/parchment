@@ -98,7 +98,7 @@ public final class CardTransformPresets {
         return new StackedCardsPolicy(visibleDepth, scaleStep, offsetStepPx);
     }
 
-    private static final class ArcTablePolicy implements ItemMotionPolicy {
+    private static final class ArcTablePolicy implements InternalItemMotionPolicy {
         private final float mArcRadiusPx;
         private final float mMaxRotationDeg;
 
@@ -109,14 +109,36 @@ public final class CardTransformPresets {
 
         @Override
         public void apply(@NonNull final View itemView, @NonNull final ItemMotionPose pose) {
-            if (pose.isReducedMotion() || mArcRadiusPx <= 0f) {
+            applyRaw(
+                    itemView,
+                    pose.getPosition(),
+                    pose.getNormalizedProgress(),
+                    pose.getCenterDistancePx(),
+                    pose.getViewportExtentPx(),
+                    0f,
+                    pose.isVertical(),
+                    pose.isReducedMotion());
+        }
+
+        @Override
+        public void applyRaw(
+                @NonNull final View itemView,
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion) {
+            if (reducedMotion || mArcRadiusPx <= 0f) {
                 ItemMotionPolicy.resetTransformProperties(itemView);
                 return;
             }
-            final float progress = pose.getNormalizedProgress();
+            final float progress = ItemMotionPose.clampProgress(normalizedProgress);
             final double radius = mArcRadiusPx;
-            final double clampedDist =
-                    Math.min(Math.abs((double) pose.getCenterDistancePx()), radius * 0.95);
+            final double safeDistance =
+                    Float.isFinite(centerDistancePx) ? Math.abs((double) centerDistancePx) : 0.0;
+            final double clampedDist = Math.min(safeDistance, radius * 0.95);
             final double radicand = Math.max(0.0, (radius - clampedDist) * (radius + clampedDist));
             final double denom = radius + Math.sqrt(radicand);
             final double sagittaDouble = denom > 0.0 ? (clampedDist * clampedDist) / denom : 0.0;
@@ -128,7 +150,7 @@ public final class CardTransformPresets {
             itemView.setRotationX(0f);
             itemView.setRotationY(0f);
             itemView.setTranslationZ(0f);
-            if (pose.isVertical()) {
+            if (vertical) {
                 itemView.setTranslationX(sagitta);
                 itemView.setTranslationY(0f);
             } else {
@@ -144,7 +166,7 @@ public final class CardTransformPresets {
         }
     }
 
-    private static final class CoverFlowPolicy implements ItemMotionPolicy {
+    private static final class CoverFlowPolicy implements InternalItemMotionPolicy {
         private final float mMaxRotationYDeg;
         private final float mMinScale;
         private final float mMinAlpha;
@@ -163,11 +185,32 @@ public final class CardTransformPresets {
 
         @Override
         public void apply(@NonNull final View itemView, @NonNull final ItemMotionPose pose) {
-            if (pose.isReducedMotion()) {
+            applyRaw(
+                    itemView,
+                    pose.getPosition(),
+                    pose.getNormalizedProgress(),
+                    pose.getCenterDistancePx(),
+                    pose.getViewportExtentPx(),
+                    0f,
+                    pose.isVertical(),
+                    pose.isReducedMotion());
+        }
+
+        @Override
+        public void applyRaw(
+                @NonNull final View itemView,
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion) {
+            if (reducedMotion) {
                 ItemMotionPolicy.resetTransformProperties(itemView);
                 return;
             }
-            final float progress = pose.getNormalizedProgress();
+            final float progress = ItemMotionPose.clampProgress(normalizedProgress);
             final float absProgress = Math.abs(progress);
             final float scale = 1f - ((1f - mMinScale) * absProgress);
             final float alpha = 1f - ((1f - mMinAlpha) * absProgress);
@@ -196,7 +239,7 @@ public final class CardTransformPresets {
         }
     }
 
-    private static final class StackedCardsPolicy implements ItemMotionPolicy {
+    private static final class StackedCardsPolicy implements InternalItemMotionPolicy {
         private final int mVisibleDepth;
         private final float mScaleStep;
         private final float mOffsetStepPx;
@@ -210,11 +253,32 @@ public final class CardTransformPresets {
 
         @Override
         public void apply(@NonNull final View itemView, @NonNull final ItemMotionPose pose) {
-            if (pose.isReducedMotion()) {
+            applyRaw(
+                    itemView,
+                    pose.getPosition(),
+                    pose.getNormalizedProgress(),
+                    pose.getCenterDistancePx(),
+                    pose.getViewportExtentPx(),
+                    0f,
+                    pose.isVertical(),
+                    pose.isReducedMotion());
+        }
+
+        @Override
+        public void applyRaw(
+                @NonNull final View itemView,
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion) {
+            if (reducedMotion) {
                 ItemMotionPolicy.resetTransformProperties(itemView);
                 return;
             }
-            final float progress = pose.getNormalizedProgress();
+            final float progress = ItemMotionPose.clampProgress(normalizedProgress);
             final float depth = Math.max(0f, progress) * mVisibleDepth;
             final float boundedDepth = Math.min(depth, (float) mVisibleDepth);
             final float scale = Math.max(0.5f, 1f - (boundedDepth * mScaleStep));
@@ -230,7 +294,7 @@ public final class CardTransformPresets {
             itemView.setScaleY(scale);
             itemView.setAlpha(alpha);
             itemView.setTranslationZ(zOrder);
-            if (pose.isVertical()) {
+            if (vertical) {
                 itemView.setTranslationX(0f);
                 itemView.setTranslationY(-offset);
             } else {

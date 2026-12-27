@@ -3,8 +3,13 @@
 
 package mobi.parchment.compose.lazy
 
+import androidx.collection.IntList
+import androidx.collection.MutableIntList
+import androidx.collection.MutableIntObjectMap
 import androidx.compose.foundation.lazy.layout.LazyLayoutPrefetchState
 import androidx.compose.ui.unit.Constraints
+
+private val EMPTY_PREFETCH_INDICES: IntArray = IntArray(0)
 
 internal class PrefetchWindow(
     val scrollDelta: Long,
@@ -23,10 +28,18 @@ internal class PrefetchWindow(
 internal class ParchmentPrefetcher(
     val prefetchState: LazyLayoutPrefetchState = LazyLayoutPrefetchState(),
 ) {
-    private val activeHandles = HashMap<Int, LazyLayoutPrefetchState.PrefetchHandle>()
+    private val activeHandles = MutableIntObjectMap<LazyLayoutPrefetchState.PrefetchHandle>()
+    private val scratchEntered = MutableIntList()
+    private val scratchExited = MutableIntList()
     private var activeRange: ParchmentWorkingRange = ParchmentWorkingRange.Empty
     private var lastObserver: ParchmentWorkingRangeObserver? = null
     private var lastDirection = 0
+
+    val activeHandleCount: Int
+        get() = activeHandles.size
+
+    val currentWorkingRange: ParchmentWorkingRange
+        get() = activeRange
 
     fun update(
         window: PrefetchWindow,
@@ -53,8 +66,9 @@ internal class ParchmentPrefetcher(
         lastDirection = direction
         val start = if (direction > 0) lastVisible + 1 else maxOf(0, firstVisible - lookahead)
         val end = if (direction > 0) minOf(itemCount - 1, lastVisible + lookahead) else firstVisible - 1
-        val exited = retainRange(start, end)
-        val entered = ArrayList<Int>()
+        scratchEntered.clear()
+        scratchExited.clear()
+        retainRange(start, end, scratchExited)
         for (index in start..end) {
             if (!activeHandles.containsKey(index)) {
                 val constraints = constraintsFor(index)
@@ -65,22 +79,26 @@ internal class ParchmentPrefetcher(
                         prefetchState.schedulePrecomposition(index)
                     }
                 activeHandles[index] = handle
-                entered.add(index)
+                scratchEntered += index
             }
         }
-        val nextRange = if (start <= end) ParchmentWorkingRange(start, end, direction) else ParchmentWorkingRange.Empty
-        notifyRangeDiff(entered, exited, nextRange)
+        notifyRangeDiff(scratchEntered, scratchExited, start, end, direction)
     }
 
     fun cancelAll() {
-        val exited = ArrayList<Int>(activeHandles.size)
-        for ((index, handle) in activeHandles) {
+        if (activeHandles.isEmpty() && activeRange == ParchmentWorkingRange.Empty) {
+            lastDirection = 0
+            return
+        }
+        scratchEntered.clear()
+        scratchExited.clear()
+        activeHandles.forEach { index, handle ->
             handle.cancel()
-            exited.add(index)
+            scratchExited += index
         }
         activeHandles.clear()
         lastDirection = 0
-        notifyRangeDiff(emptyList(), exited, ParchmentWorkingRange.Empty)
+        notifyRangeDiff(scratchEntered, scratchExited, 0, -1, 0)
     }
 
     private fun cancelOutsideOrVisible(
@@ -88,64 +106,87 @@ internal class ParchmentPrefetcher(
         lastVisible: Int,
         itemCount: Int,
     ) {
-        val exited = ArrayList<Int>()
-        val iterator = activeHandles.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            val index = entry.key
+        if (activeHandles.isEmpty()) return
+        scratchEntered.clear()
+        scratchExited.clear()
+        activeHandles.removeIf { index, handle ->
             val outOfRange = index < 0 || index >= itemCount
             val enteredViewport = index in firstVisible..lastVisible
-            if (outOfRange || enteredViewport) {
-                entry.value.cancel()
-                exited.add(index)
-                iterator.remove()
+            val shouldRemove = outOfRange || enteredViewport
+            if (shouldRemove) {
+                handle.cancel()
+                scratchExited += index
             }
+            shouldRemove
         }
-        if (exited.isNotEmpty()) {
-            val nextRange = computeActiveRange()
-            notifyRangeDiff(emptyList(), exited, nextRange)
+        if (scratchExited.isNotEmpty()) {
+            emitComputedActiveRange()
         }
     }
 
     private fun retainRange(
         start: Int,
         end: Int,
-    ): List<Int> {
-        val exited = ArrayList<Int>()
-        val iterator = activeHandles.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            if (entry.key !in start..end) {
-                entry.value.cancel()
-                exited.add(entry.key)
-                iterator.remove()
+        exited: MutableIntList,
+    ) {
+        if (activeHandles.isEmpty()) return
+        activeHandles.removeIf { index, handle ->
+            val outside = index !in start..end
+            if (outside) {
+                handle.cancel()
+                exited += index
             }
+            outside
         }
-        return exited
     }
 
-    private fun computeActiveRange(): ParchmentWorkingRange {
-        if (activeHandles.isEmpty()) return ParchmentWorkingRange.Empty
+    private fun emitComputedActiveRange() {
+        if (activeHandles.isEmpty()) {
+            notifyRangeDiff(scratchEntered, scratchExited, 0, -1, 0)
+            return
+        }
         var minIndex = Int.MAX_VALUE
         var maxIndex = Int.MIN_VALUE
-        for (index in activeHandles.keys) {
+        activeHandles.forEachKey { index ->
             if (index < minIndex) minIndex = index
             if (index > maxIndex) maxIndex = index
         }
-        return ParchmentWorkingRange(minIndex, maxIndex, lastDirection)
+        notifyRangeDiff(scratchEntered, scratchExited, minIndex, maxIndex, lastDirection)
+    }
+
+    private fun resolveWorkingRange(
+        firstIndex: Int,
+        lastIndex: Int,
+        direction: Int,
+    ): ParchmentWorkingRange {
+        val isEmpty = firstIndex > lastIndex
+        val normFirst = if (isEmpty) 0 else firstIndex
+        val normLast = if (isEmpty) -1 else lastIndex
+        val normDir = if (isEmpty) 0 else direction
+        val unchanged =
+            activeRange.firstIndex == normFirst &&
+                activeRange.lastIndex == normLast &&
+                activeRange.direction == normDir
+        return when {
+            unchanged -> activeRange
+            isEmpty -> ParchmentWorkingRange.Empty
+            else -> ParchmentWorkingRange(normFirst, normLast, normDir)
+        }
     }
 
     private fun notifyRangeDiff(
-        entered: List<Int>,
-        exited: List<Int>,
-        nextRange: ParchmentWorkingRange,
+        entered: IntList,
+        exited: IntList,
+        firstIndex: Int,
+        lastIndex: Int,
+        direction: Int,
     ) {
-        val observer = lastObserver
-        if (entered.isEmpty() && exited.isEmpty() && nextRange == activeRange) return
+        val nextRange = resolveWorkingRange(firstIndex, lastIndex, direction)
+        if (entered.isEmpty() && exited.isEmpty() && nextRange === activeRange) return
         activeRange = nextRange
-        if (observer == null) return
-        val enteredArray = IntArray(entered.size) { entered[it] }
-        val exitedArray = IntArray(exited.size) { exited[it] }
+        val observer = lastObserver ?: return
+        val enteredArray = if (entered.isEmpty()) EMPTY_PREFETCH_INDICES else IntArray(entered.size) { entered[it] }
+        val exitedArray = if (exited.isEmpty()) EMPTY_PREFETCH_INDICES else IntArray(exited.size) { exited[it] }
         observer.onWorkingRangeChanged(enteredArray, exitedArray, nextRange)
     }
 }
