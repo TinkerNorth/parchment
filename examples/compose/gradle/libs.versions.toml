@@ -20,6 +20,7 @@ compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeB
 compose-animation = { module = "androidx.compose.animation:animation" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
 compose-runtime = { module = "androidx.compose.runtime:runtime" }
 compose-saveable = { module = "androidx.compose.runtime:runtime-saveable" }
 androidx-core = { module = "androidx.core:core", version.ref = "androidxCore" }

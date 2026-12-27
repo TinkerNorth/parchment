@@ -81,6 +81,8 @@ case "${1:-}" in
           :connectedDebugAndroidTest \
           -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
           -Pandroid.testInstrumentationRunnerArguments.shardIndex=1
+        scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
+          :showcase:connectedDebugAndroidTest
         ;;
     esac
     ;;

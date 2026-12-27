@@ -297,6 +297,10 @@ class AndroidGatesTest(unittest.TestCase):
                     "-Pandroid.testInstrumentationRunnerArguments.numShards=2",
                     "-Pandroid.testInstrumentationRunnerArguments.shardIndex=1",
                 ],
+                [
+                    "--console=plain", "--stacktrace", "-p", "examples/compose",
+                    ":showcase:connectedDebugAndroidTest",
+                ],
             ],
         }
         for index in range(6):

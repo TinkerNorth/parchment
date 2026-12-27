@@ -353,21 +353,24 @@ class ChangeScopeTest(unittest.TestCase):
         paths = {line.strip() for line in artifact.splitlines()}
         self.assertIn("examples/compose/starter/build/reports/lint-results-*.html", paths)
         self.assertIn("examples/compose/starter/build/reports/ktlint/", paths)
+        self.assertIn("examples/compose/showcase/build/reports/lint-results-*.html", paths)
+        self.assertIn("examples/compose/showcase/build/reports/ktlint/", paths)
         self.assertNotIn("examples/compose/starter/build/outputs/", workflow)
+        self.assertNotIn("examples/compose/showcase/build/outputs/", workflow)
 
     def test_shards_collect_only_their_own_connected_test_xml(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         step = workflow.split("\n      - name: Gather raw JUnit XML\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("SHARD: ${{ matrix.shard }}", step)
         script = step.split("run: |\n", 1)[1]
-        projects = ("library", "adpf", "examples/compose", "examples/compose/starter")
+        projects = ("library", "adpf", "examples/compose", "examples/compose/starter", "examples/compose/showcase")
         expected_shards = (
             ("0", ("compose", "starter")),
             ("1", ("library", "adpf")),
             ("2", ("library",)),
             ("3", ("library",)),
             ("4", ("library",)),
-            ("5", ("compose",)),
+            ("5", ("compose", "showcase")),
         )
         for shard, labels in expected_shards:
             with self.subTest(shard=shard), tempfile.TemporaryDirectory() as directory:
@@ -401,6 +404,15 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn("if: ${{ always() && !cancelled() && matrix.shard == 0 }}", steps[0])
         self.assertIn("uses: actions/upload-artifact@", steps[0])
         self.assertIn("path: examples/compose/starter/build/reports/androidTests/\n", steps[0])
+        self.assertIn("retention-days: 7\n", steps[0])
+
+    def test_shard_five_retains_the_showcase_html_report_for_seven_days(self):
+        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
+        steps = [step for step in workflow.split("\n      - name: ") if "name: showcase-test-results\n" in step]
+        self.assertEqual(1, len(steps))
+        self.assertIn("if: ${{ always() && !cancelled() && matrix.shard == 5 }}", steps[0])
+        self.assertIn("uses: actions/upload-artifact@", steps[0])
+        self.assertIn("path: examples/compose/showcase/build/reports/androidTests/\n", steps[0])
         self.assertIn("retention-days: 7\n", steps[0])
 
     def test_shard_one_builds_adpf_apks_and_retains_the_adpf_html_report_for_seven_days(self):
@@ -486,7 +498,7 @@ class ChangeScopeTest(unittest.TestCase):
             ":library:assembleDebug :library:assembleDebugAndroidTest",
             "if: matrix.shard == 5\n"
             "        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose "
-            ":assembleDebugAndroidTest",
+            ":assembleDebugAndroidTest :showcase:assembleDebug :showcase:assembleDebugAndroidTest",
             'ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL: "5"',
             "emulator-options: -no-snapshot -no-window -noaudio -no-boot-anim -no-metrics -gpu swiftshader_indirect",
             "scripts/android-gates.sh shard ${{ matrix.shard }}",
