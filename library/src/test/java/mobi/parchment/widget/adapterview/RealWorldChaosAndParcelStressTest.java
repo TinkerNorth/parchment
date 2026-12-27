@@ -49,6 +49,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowSystemClock;
 
 /**
  * Real-world chaos, Parcel byte-budget, scale/geometry extreme, multi-finger gesture, and
@@ -72,6 +73,10 @@ public final class RealWorldChaosAndParcelStressTest {
 
     @Before
     public void setUp() {
+        // Advance past Robolectric's 200 ms ShadowVelocityTracker horizon so recycled
+        // VelocityTracker instances from earlier tests (whose Movement.clear() retains old
+        // coordinates/timestamps at t=0..10 ms) cannot contaminate fling velocity regression.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(10L));
         mActivity =
                 Robolectric.buildActivity(Activity.class)
                         .setup()
@@ -1098,11 +1103,13 @@ public final class RealWorldChaosAndParcelStressTest {
         dispatchSinglePointer(target, downTime, eventTime, MotionEvent.ACTION_DOWN, x, startY);
         final int steps = 4;
         for (int step = 1; step <= steps; step++) {
-            eventTime += 12L;
+            ShadowSystemClock.advanceBy(Duration.ofMillis(12L));
+            eventTime = SystemClock.uptimeMillis();
             final float y = startY + (endY - startY) * (step / (float) steps);
             dispatchSinglePointer(target, downTime, eventTime, MotionEvent.ACTION_MOVE, x, y);
         }
-        eventTime += 12L;
+        ShadowSystemClock.advanceBy(Duration.ofMillis(12L));
+        eventTime = SystemClock.uptimeMillis();
         dispatchSinglePointer(target, downTime, eventTime, MotionEvent.ACTION_UP, x, endY);
     }
 
