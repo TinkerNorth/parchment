@@ -160,10 +160,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
     private int laneBreadth(final int measuredBreadth, final int breadthSpec) {
         final int count = getNumberOfViewsPerCell();
         final int spacing = getCellSpacing();
-        if (!mLaneSizing.isAdaptive()) return (measuredBreadth - (count - 1) * spacing) / count;
         final long gaps = (long) (count - 1) * spacing;
-        final long available = paddedBreadth(breadthSpec) - gaps;
-        return (int) (Math.max(0L, available) / count);
+        final long available =
+                (mLaneSizing.isAdaptive() ? paddedBreadth(breadthSpec) : (long) measuredBreadth)
+                        - gaps;
+        return (int) Math.min(MAX_MEASURE_SPEC_SIZE, Math.max(0L, available) / count);
     }
 
     private int breadthSpec() {
@@ -499,13 +500,34 @@ public class GridLayoutManager extends LayoutManager<Group> {
             final int first,
             final int breadth,
             final int spacing) {
-        int offset = getBreadthOffset(breadth, group.getBreadth(spacing));
+        int offset = uniformBreadthStart(breadth, group.getBreadth(spacing));
         for (int index = 0; index < group.getNumberOfItems(); index++) {
             final View view = group.getView(index);
             final int end = offset + getViewBreadth(view);
             if (!layoutChild(view, first + index, start, size, offset, end, spacing)) return;
             offset = end + spacing;
         }
+    }
+
+    private int uniformBreadthStart(final int breadth, final int groupBreadth) {
+        final int startPadding = getStartBreadthPadding();
+        final int endPadding = getEndBreadthPadding();
+        final int paddedBreadth = Math.max(0, breadth - startPadding - endPadding);
+        final boolean alignEnd =
+                isVerticalScroll()
+                        ? mGridLayoutManagerAttributes.isRight()
+                        : mGridLayoutManagerAttributes.isBottom();
+        final boolean alignStart =
+                isVerticalScroll()
+                        ? mGridLayoutManagerAttributes.isLeft()
+                        : mGridLayoutManagerAttributes.isTop();
+        if (alignEnd) {
+            return startPadding + paddedBreadth - groupBreadth;
+        }
+        if (alignStart) {
+            return startPadding;
+        }
+        return (breadth - groupBreadth) / 2;
     }
 
     private void layoutSpanningGroup(
@@ -564,6 +586,8 @@ public class GridLayoutManager extends LayoutManager<Group> {
         return getSizeOffset(getCellSize(group), member, getCellSpacing()) + member;
     }
 
+    // End-aligned scroll-axis offsets intentionally subtract cellSpacing to match the compensating
+    // +cellSpacing offset in getPlacedSceneStart(Group) and passive bottom-aligned grid contracts.
     private int getSizeOffset(final int parentSize, final int childSize, final int cellSpacing) {
         if (!isVerticalScroll()) {
             if (mGridLayoutManagerAttributes.isRight()) {

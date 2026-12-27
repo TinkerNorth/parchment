@@ -16,7 +16,9 @@ import java.util.List;
  * <p>Honors reduced motion by freezing every layer cleanly at its static zero-offset pose.
  */
 public final class DepthBackdropRenderer {
-    private static final float HALF = 0.5f;
+    private static final double HALF = 0.5;
+    private static final double MIN_RENDER_SPAN_PX = 1.0;
+    private static final int MAX_TILES_PER_LAYER = 4096;
 
     private final DepthBackdropLayer[] mLayers;
     private final Paint mPaint = new Paint();
@@ -104,6 +106,12 @@ public final class DepthBackdropRenderer {
         if (foregroundExtentPx <= 0L || backgroundExtentPx <= 0L || viewportExtentPx <= 0) {
             return 0f;
         }
+        if (foregroundScrollPx == Long.MIN_VALUE
+                || (foregroundScrollPx < 0L
+                        && -foregroundScrollPx > Long.MAX_VALUE - foregroundExtentPx)) {
+            return computeFallbackProjectedOffsetPx(
+                    foregroundScrollPx, foregroundExtentPx, backgroundExtentPx, viewportExtentPx);
+        }
         mForegroundPlane.configure(foregroundExtentPx, viewportExtentPx);
         mBackgroundPlane.configure(backgroundExtentPx, viewportExtentPx);
         final boolean resolved =
@@ -116,10 +124,35 @@ public final class DepthBackdropRenderer {
                         ParallaxOptions.DEFAULT,
                         false);
         if (!resolved) {
-            return layer.computePhasePx(foregroundScrollPx, false);
+            return computeFallbackProjectedOffsetPx(
+                    foregroundScrollPx, foregroundExtentPx, backgroundExtentPx, viewportExtentPx);
         }
         final double projectedScroll = -(mProjection.mStart + mProjection.mSubpixel);
-        return (float) (projectedScroll * layer.getSpeed());
+        return (!Double.isFinite(projectedScroll) || projectedScroll == 0.0)
+                ? 0f
+                : (float) projectedScroll;
+    }
+
+    private static float computeFallbackProjectedOffsetPx(
+            final long foregroundScrollPx,
+            final long foregroundExtentPx,
+            final long backgroundExtentPx,
+            final int viewportExtentPx) {
+        if (backgroundExtentPx <= viewportExtentPx) {
+            final long inset = ((long) viewportExtentPx - backgroundExtentPx) / 2L;
+            return inset == 0L ? 0f : (float) (-inset);
+        }
+        final long foregroundTravel = foregroundExtentPx - viewportExtentPx;
+        final long backgroundTravel = backgroundExtentPx - viewportExtentPx;
+        if (foregroundTravel <= 0L || foregroundScrollPx <= 0L) {
+            return 0f;
+        }
+        if (foregroundScrollPx >= foregroundTravel) {
+            return (float) backgroundTravel;
+        }
+        final double fraction = (double) foregroundScrollPx / (double) foregroundTravel;
+        final double projected = fraction * (double) backgroundTravel;
+        return (!Double.isFinite(projected) || projected == 0.0) ? 0f : (float) projected;
     }
 
     /**
@@ -143,31 +176,48 @@ public final class DepthBackdropRenderer {
         if (viewportWidth <= 0 || viewportHeight <= 0 || mLayers.length == 0) {
             return;
         }
-        final float axisExtent = vertical ? viewportHeight : viewportWidth;
+        final double axisExtent = vertical ? viewportHeight : viewportWidth;
         for (int index = 0; index < mLayers.length; index++) {
             final DepthBackdropLayer layer = mLayers[index];
-            final float span = layer.getPatternSpanPx();
-            final float phase = layer.computePhasePx(scrollOffsetPx, reducedMotion);
-            float cursor = -phase;
-            while (cursor < axisExtent) {
-                final float halfSpan = span * HALF;
+            final int primaryColor = layer.getPrimaryColor();
+            final int accentColor = layer.getAccentColor();
+            if (primaryColor == 0 && accentColor == 0) {
+                continue;
+            }
+            final double rawSpan = layer.getPatternSpanPx();
+            final double phase = layer.computePhasePx(scrollOffsetPx, reducedMotion);
+            final double minSpanForCap = (axisExtent + phase) / MAX_TILES_PER_LAYER;
+            final double span = Math.max(rawSpan, Math.max(MIN_RENDER_SPAN_PX, minSpanForCap));
+            final double halfSpan = span * HALF;
+            final double origin = -phase;
+            final double rawSteps = Math.ceil((axisExtent - origin) / span);
+            final int steps =
+                    Double.isFinite(rawSteps) && rawSteps > 0.0
+                            ? (int) Math.min((double) MAX_TILES_PER_LAYER, rawSteps)
+                            : 0;
+            for (int step = 0; step < steps; step++) {
+                final double tileStart = origin + (step * span);
+                if (tileStart >= axisExtent) {
+                    break;
+                }
+                final double tileMid = tileStart + halfSpan;
+                final double tileEnd = tileStart + span;
                 drawBand(
                         canvas,
-                        cursor,
-                        cursor + halfSpan,
+                        (float) tileStart,
+                        (float) tileMid,
                         viewportWidth,
                         viewportHeight,
                         vertical,
-                        layer.getPrimaryColor());
+                        primaryColor);
                 drawBand(
                         canvas,
-                        cursor + halfSpan,
-                        cursor + span,
+                        (float) tileMid,
+                        (float) tileEnd,
                         viewportWidth,
                         viewportHeight,
                         vertical,
-                        layer.getAccentColor());
-                cursor += span;
+                        accentColor);
             }
         }
     }

@@ -8,6 +8,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.LongSparseArray;
+import android.util.SparseArray;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -43,7 +44,8 @@ public final class TileExposureSubscription implements AutoCloseable {
     private final Watch mWatch = new Watch(this);
     private final Deliver mDeliver = new Deliver(this);
     private final TileClipping mGeometry = new TileClipping();
-    private final LongSparseArray<Visit> mVisits = new LongSparseArray<>();
+    private final LongSparseArray<Visit> mStableVisits = new LongSparseArray<>();
+    private final SparseArray<Visit> mPositionalVisits = new SparseArray<>();
     private final ArrayDeque<Transition> mChanges = new ArrayDeque<>();
     private Object mAdapter;
     private long mRevision;
@@ -80,16 +82,37 @@ public final class TileExposureSubscription implements AutoCloseable {
     }
 
     private void attach() {
-        mTree = mHost.getViewTreeObserver();
-        mTree.addOnPreDrawListener(mWatch);
-        mTree.addOnGlobalLayoutListener(mWatch);
+        if (mHost == null) return;
+        final ViewTreeObserver tree = mHost.getViewTreeObserver();
+        if (tree != mTree) {
+            if (mTree != null) {
+                final ViewTreeObserver old = mTree.isAlive() ? mTree : tree;
+                if (old != null && old.isAlive()) {
+                    old.removeOnPreDrawListener(mWatch);
+                    old.removeOnGlobalLayoutListener(mWatch);
+                }
+            }
+            mTree = tree;
+            if (tree != null && tree.isAlive()) {
+                tree.addOnPreDrawListener(mWatch);
+                tree.addOnGlobalLayoutListener(mWatch);
+            }
+        }
         wakeAt(SystemClock.uptimeMillis());
     }
 
     private void detach() {
-        if (mTree != null && mTree.isAlive()) {
-            mTree.removeOnPreDrawListener(mWatch);
-            mTree.removeOnGlobalLayoutListener(mWatch);
+        detach(mHost);
+    }
+
+    private void detach(final ViewGroup host) {
+        final ViewTreeObserver observer =
+                mTree != null && mTree.isAlive()
+                        ? mTree
+                        : host != null ? host.getViewTreeObserver() : null;
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnPreDrawListener(mWatch);
+            observer.removeOnGlobalLayoutListener(mWatch);
         }
         mTree = null;
         wakeAt(-1);
@@ -103,14 +126,15 @@ public final class TileExposureSubscription implements AutoCloseable {
      */
     @Override
     public void close() {
-        if (mHost == null) return;
-        mHost.removeOnAttachStateChangeListener(mWatch);
-        detach();
+        final ViewGroup host = mHost;
+        if (host == null) return;
+        mHost = null;
+        host.removeOnAttachStateChangeListener(mWatch);
+        detach(host);
         mMain.removeCallbacks(mDeliver);
         mChanges.clear();
         mListener = null;
         mSource = null;
-        mHost = null;
     }
 
     private void sample() {
@@ -139,12 +163,22 @@ public final class TileExposureSubscription implements AutoCloseable {
                 final double fraction = mGeometry.fraction(row == heading);
                 if (fraction <= 0) continue;
                 final Long id = mSource.stableId(row);
-                final long key = id == null ? position : id.longValue();
-                Visit visit = mVisits.get(key);
-                if (visit == null) {
-                    if (fraction < mThreshold) continue;
-                    visit = new Visit(id);
-                    mVisits.put(key, visit);
+                Visit visit;
+                if (id != null) {
+                    final long stableKey = id.longValue();
+                    visit = mStableVisits.get(stableKey);
+                    if (visit == null) {
+                        if (fraction < mThreshold) continue;
+                        visit = new Visit(id);
+                        mStableVisits.put(stableKey, visit);
+                    }
+                } else {
+                    visit = mPositionalVisits.get(position);
+                    if (visit == null) {
+                        if (fraction < mThreshold) continue;
+                        visit = new Visit(null);
+                        mPositionalVisits.put(position, visit);
+                    }
                 }
                 if (visit.mPass != mPass || fraction > visit.mFraction)
                     visit.record(mPass, position, mGeometry.bounds(), fraction);
@@ -155,40 +189,53 @@ public final class TileExposureSubscription implements AutoCloseable {
 
     private void finishPass(final long now) {
         long next = -1;
-        for (int i = mVisits.size() - 1; i >= 0; i--) {
-            final Visit visit = mVisits.valueAt(i);
+        for (int i = mStableVisits.size() - 1; i >= 0; i--) {
+            final Visit visit = mStableVisits.valueAt(i);
             if (visit.mPass != mPass || visit.mFraction < mThreshold) {
                 if (visit.mPass != mPass) visit.hide();
                 if (visit.mEntered) enqueue(visit, false);
-                mVisits.removeAt(i);
+                mStableVisits.removeAt(i);
                 continue;
             }
-            if (visit.mEntered) continue;
-            if (visit.mSince < 0) visit.mSince = now;
-            final long remaining = mDwell - (now - visit.mSince);
-            if (remaining <= 0) {
-                visit.mEntered = true;
-                enqueue(visit, true);
-            } else {
-                final long due = now + Math.min(remaining, Long.MAX_VALUE - now);
-                if (next < 0 || due < next) next = due;
+            next = settleVisit(visit, now, next);
+        }
+        for (int i = mPositionalVisits.size() - 1; i >= 0; i--) {
+            final Visit visit = mPositionalVisits.valueAt(i);
+            if (visit.mPass != mPass || visit.mFraction < mThreshold) {
+                if (visit.mPass != mPass) visit.hide();
+                if (visit.mEntered) enqueue(visit, false);
+                mPositionalVisits.removeAt(i);
+                continue;
             }
+            next = settleVisit(visit, now, next);
         }
         wakeAt(next);
     }
 
+    private long settleVisit(final Visit visit, final long now, final long next) {
+        if (visit.mEntered) return next;
+        if (visit.mSince < 0) visit.mSince = now;
+        final long remaining = mDwell - (now - visit.mSince);
+        if (remaining <= 0) {
+            visit.mEntered = true;
+            enqueue(visit, true);
+            return next;
+        }
+        final long due = now + Math.min(remaining, Long.MAX_VALUE - now);
+        return next < 0 || due < next ? due : next;
+    }
+
     private void clearVisits() {
-        for (int i = 0; i < mVisits.size(); i++) exitHidden(mVisits.valueAt(i));
-        mVisits.clear();
+        for (int i = 0; i < mStableVisits.size(); i++) exitHidden(mStableVisits.valueAt(i));
+        mStableVisits.clear();
+        clearPositionalVisits();
     }
 
     private void clearPositionalVisits() {
-        for (int i = mVisits.size() - 1; i >= 0; i--) {
-            final Visit visit = mVisits.valueAt(i);
-            if (visit.mId != null) continue;
-            exitHidden(visit);
-            mVisits.removeAt(i);
+        for (int i = 0; i < mPositionalVisits.size(); i++) {
+            exitHidden(mPositionalVisits.valueAt(i));
         }
+        mPositionalVisits.clear();
     }
 
     private void exitHidden(final Visit visit) {

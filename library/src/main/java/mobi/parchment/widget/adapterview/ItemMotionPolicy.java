@@ -32,8 +32,8 @@ public interface ItemMotionPolicy {
     void reset(@NonNull View itemView);
 
     /**
-     * Resets standard 2D/3D transform, opacity, and elevation properties on a view to neutral
-     * identity values.
+     * Resets standard 2D/3D transform, opacity, translation Z, camera distance, and pivot
+     * properties on a view to neutral identity values without modifying its baseline elevation.
      *
      * @param itemView target view to restore to neutral defaults
      */
@@ -47,6 +47,6 @@ public interface ItemMotionPolicy {
         itemView.setRotationX(0f);
         itemView.setRotationY(0f);
         itemView.setAlpha(1f);
-        itemView.setElevation(0f);
+        ItemMotionPose.resetCameraDistanceAndPivot(itemView);
     }
 }

@@ -9,7 +9,8 @@ import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
 
 /** Keeps Android's Z-aware paint and touch order in sync with the pinned heading. */
-final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
+final class PinnedHeadingZ
+        implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
     private final Rect mHeadingBounds = new Rect();
     private final Rect mSiblingBounds = new Rect();
     private ViewGroup mHost;
@@ -18,6 +19,9 @@ final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
     private float mAppElevation;
     private float mAppliedElevation;
     private boolean mLifted;
+    private boolean mPreDrawRegistered;
+    private boolean mWasAttached;
+    private boolean mPausedForDetach;
 
     void place(final ViewGroup host, final View heading) {
         if (heading != mHeading || host != mHost) {
@@ -25,8 +29,18 @@ final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
             if (heading != null && host != null) {
                 mHost = host;
                 mHeading = heading;
-                mObserver = host.getViewTreeObserver();
-                mObserver.addOnPreDrawListener(this);
+                mWasAttached = host.isAttachedToWindow();
+                mPausedForDetach = false;
+                mHost.addOnAttachStateChangeListener(this);
+                registerPreDraw();
+            }
+        } else if (mHeading != null && mHost != null) {
+            if (mHost.isAttachedToWindow()) {
+                mWasAttached = true;
+                mPausedForDetach = false;
+            }
+            if (!mPausedForDetach) {
+                registerPreDraw();
             }
         }
         if (mHeading != null && mHeading.getParent() == mHost) update();
@@ -34,22 +48,100 @@ final class PinnedHeadingZ implements ViewTreeObserver.OnPreDrawListener {
 
     void clear() {
         if (mHeading == null) return;
-        final ViewTreeObserver observer =
-                mObserver.isAlive() ? mObserver : mHost.getViewTreeObserver();
-        observer.removeOnPreDrawListener(this);
+        unregisterPreDraw();
+        if (mHost != null) {
+            mHost.removeOnAttachStateChangeListener(this);
+        }
         if (mLifted && mHeading.getElevation() == mAppliedElevation) {
             mHeading.setElevation(mAppElevation);
         }
         mLifted = false;
+        mWasAttached = false;
+        mPausedForDetach = false;
         mHeading = null;
         mHost = null;
-        mObserver = null;
+    }
+
+    void detachFromWindow() {
+        mPausedForDetach = true;
+        unregisterPreDraw();
+    }
+
+    void attachToWindow() {
+        if (mHost == null || mHeading == null) return;
+        if (mHost.isAttachedToWindow()) {
+            mWasAttached = true;
+        }
+        mPausedForDetach = false;
+        registerPreDraw();
+        if (mHeading.getParent() == mHost) update();
+    }
+
+    @Override
+    public void onViewAttachedToWindow(final View v) {
+        if (v == mHost && mHeading != null) {
+            mWasAttached = true;
+            mPausedForDetach = false;
+            registerPreDraw();
+            if (mHeading.getParent() == mHost) update();
+        }
+    }
+
+    @Override
+    public void onViewDetachedFromWindow(final View v) {
+        if (v == mHost) {
+            mWasAttached = true;
+            mPausedForDetach = true;
+            unregisterPreDraw();
+        }
     }
 
     @Override
     public boolean onPreDraw() {
-        if (mHeading != null && mHost != null && mHeading.getParent() == mHost) update();
+        if (mHeading == null || mHost == null) {
+            unregisterPreDraw();
+            return true;
+        }
+        if (mPausedForDetach || (mWasAttached && !mHost.isAttachedToWindow())) {
+            mPausedForDetach = true;
+            unregisterPreDraw();
+            return true;
+        }
+        if (mHeading.getParent() == mHost) update();
         return true;
+    }
+
+    private void registerPreDraw() {
+        if (mHost == null || mHeading == null) return;
+        if (mHost.isAttachedToWindow()) {
+            mWasAttached = true;
+        }
+        final ViewTreeObserver current = mHost.getViewTreeObserver();
+        if (mPreDrawRegistered && mObserver == current && current != null && current.isAlive()) {
+            return;
+        }
+        unregisterPreDraw();
+        if (current != null && current.isAlive()) {
+            mObserver = current;
+            current.addOnPreDrawListener(this);
+            mPreDrawRegistered = true;
+        }
+    }
+
+    private void unregisterPreDraw() {
+        final ViewTreeObserver observer = mObserver;
+        final boolean wasRegistered = mPreDrawRegistered;
+        mObserver = null;
+        mPreDrawRegistered = false;
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnPreDrawListener(this);
+        }
+        if ((wasRegistered || observer != null) && mHost != null) {
+            final ViewTreeObserver current = mHost.getViewTreeObserver();
+            if (current != null && current != observer && current.isAlive()) {
+                current.removeOnPreDrawListener(this);
+            }
+        }
     }
 
     private void update() {

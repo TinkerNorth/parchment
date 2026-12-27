@@ -95,7 +95,11 @@ public final class DepthBackdropLayer {
         if (wrapped < 0.0) {
             wrapped += span;
         }
-        return (float) wrapped;
+        final float result = (float) wrapped;
+        if (!Float.isFinite(result) || result <= 0f || result >= mPatternSpanPx) {
+            return 0f;
+        }
+        return result;
     }
 
     @Override

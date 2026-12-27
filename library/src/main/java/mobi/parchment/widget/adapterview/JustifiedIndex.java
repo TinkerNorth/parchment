@@ -379,7 +379,8 @@ final class JustifiedIndex extends SpatialIndex {
         mEnds[mRowCount] = end;
         mBottoms[mRowCount] = rowTop(mRowCount) + roundedSize(height, 1, View.MEASURED_SIZE_MASK);
         mMaxColumns[mRowCount] = Math.max(columnCount(), size);
-        mRowHorizonEnds[mRowCount] = horizonEnd;
+        mRowHorizonEnds[mRowCount] =
+                mRowCount == 0 ? horizonEnd : Math.max(mRowHorizonEnds[mRowCount - 1], horizonEnd);
         mCount = end;
         mRowCount++;
         mLookaheadCount -= size;

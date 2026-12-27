@@ -4482,6 +4482,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mNextCellOffset > trailingLimit) return;
         final int cellCount = windowCellLimit();
         int cellPosition = getNextCellPosition();
+        int skipped = 0;
+        long maxReachedOffset = mNextCellOffset;
         while (mNextCellOffset <= trailingLimit
                 && cellPosition < cellCount
                 && mCells.size() < cellCount) {
@@ -4497,13 +4499,23 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             }
             final int size = getCellSize(cell);
             final int start = mNextCellOffset;
-            final int end = start + size;
-            if (end < leadingFloor) {
+            final long endLong = (long) start + (long) size;
+            final int end = drawingCoordinate(endLong);
+            if (endLong < leadingFloor) {
+                final long nextOffsetLong = endLong + (long) spacing;
                 recycleViews(cell);
-                mNextCellOffset = end + spacing;
+                mNextCellOffset = drawingCoordinate(nextOffsetLong);
                 cellPosition = incrementCellPosition(cellPosition);
-                mOffset = mNextCellOffset;
-                mStartCellPosition = cellPosition;
+                if (mCells.isEmpty()) {
+                    mOffset = mNextCellOffset;
+                    mStartCellPosition = cellPosition;
+                }
+                if (nextOffsetLong > maxReachedOffset) {
+                    maxReachedOffset = nextOffsetLong;
+                    skipped = 0;
+                } else if (++skipped >= cellCount) {
+                    break;
+                }
             } else {
                 final int committedSize =
                         placeEnteringCell(
@@ -4520,7 +4532,12 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 }
                 mCells.add(cell);
                 mLayoutSize += committedSize;
-                mNextCellOffset = start + committedSize + spacing;
+                final long nextOffsetLong = (long) start + (long) committedSize + (long) spacing;
+                mNextCellOffset = drawingCoordinate(nextOffsetLong);
+                if (nextOffsetLong > maxReachedOffset) {
+                    maxReachedOffset = nextOffsetLong;
+                }
+                skipped = 0;
                 cellPosition = incrementCellPosition(cellPosition);
             }
         }
@@ -5468,6 +5485,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (mOffset <= prependThreshold) return;
         final int cellCount = windowCellLimit();
         int cellPosition = decrementCellPosition(mStartCellPosition);
+        int skipped = 0;
+        long minReachedOffset = mOffset;
         while (mOffset > prependThreshold && cellPosition >= 0 && mCells.size() < cellCount) {
             final int firstPosition = getFirstAdapterPositionInCell(cellPosition);
             if (firstPosition < 0 || firstPosition >= getAdapterCount()) {
@@ -5482,9 +5501,11 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 return;
             }
             final int size = getCellSize(cell);
-            final int end = mOffset - spacing;
-            final int start = end - size;
-            if (start <= trailingLimit) {
+            final long endLong = (long) mOffset - (long) spacing;
+            final long startLong = endLong - (long) size;
+            final int end = drawingCoordinate(endLong);
+            final int start = drawingCoordinate(startLong);
+            if (startLong <= trailingLimit) {
                 final boolean wasEmpty = mCells.isEmpty();
                 final int committedSize =
                         placeEnteringCell(
@@ -5503,10 +5524,21 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 mCells.add(0, cell);
                 mStartCellPosition = cellPosition;
                 mLayoutSize += committedSize;
-                mOffset = end - committedSize;
+                final long nextOffsetLong = endLong - (long) committedSize;
+                mOffset = drawingCoordinate(nextOffsetLong);
+                if (nextOffsetLong < minReachedOffset) {
+                    minReachedOffset = nextOffsetLong;
+                }
+                skipped = 0;
             } else {
                 recycleViews(cell);
                 mOffset = start;
+                if (startLong < minReachedOffset) {
+                    minReachedOffset = startLong;
+                    skipped = 0;
+                } else if (++skipped >= cellCount) {
+                    break;
+                }
             }
             cellPosition = decrementCellPosition(cellPosition);
         }
@@ -5814,37 +5846,35 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                 snapInterface.getSnapToPixelDistance(this, mCells, size, lastCell, fittedSize);
 
         if (displacement > firstDistance) {
-            final int step = getCellSize(firstCell) + cellSpacing;
-            if (step <= 0) {
-                return firstDistance - displacement;
+            final long step = (long) getCellSize(firstCell) + (long) cellSpacing;
+            if (step <= 0L) {
+                return drawingCoordinate((long) firstDistance - (long) displacement);
             }
-            final int limit = getCellsBeforeFirst();
-            final int distance = displacement - firstDistance;
-            final int lowSteps = Math.min(distance / step, limit);
-            final int highSteps = Math.min(lowSteps + 1, limit);
-            final int lowTarget = firstDistance + lowSteps * step;
-            final int highTarget = firstDistance + highSteps * step;
-            final int chosen =
-                    MagneticSnapPolicy.preferCandidate(
-                            displacement, lowTarget, highTarget, velocityPxPerSec);
-            return chosen - displacement;
+            final long limit = Math.max(0, getCellsBeforeFirst());
+            final long distance = (long) displacement - (long) firstDistance;
+            final long lowSteps = Math.min(distance / step, limit);
+            final long highSteps = Math.min(lowSteps + 1L, limit);
+            final long lowTarget = (long) firstDistance + lowSteps * step;
+            final long highTarget = (long) firstDistance + highSteps * step;
+            final long chosen =
+                    preferSnapCandidate(displacement, lowTarget, highTarget, velocityPxPerSec);
+            return drawingCoordinate(chosen - (long) displacement);
         }
 
         if (displacement < lastDistance) {
-            final int step = getCellSize(lastCell) + cellSpacing;
-            if (step <= 0) {
-                return lastDistance - displacement;
+            final long step = (long) getCellSize(lastCell) + (long) cellSpacing;
+            if (step <= 0L) {
+                return drawingCoordinate((long) lastDistance - (long) displacement);
             }
-            final int limit = getCellsAfterLast();
-            final int distance = lastDistance - displacement;
-            final int lowSteps = Math.min(distance / step, limit);
-            final int highSteps = Math.min(lowSteps + 1, limit);
-            final int lowTarget = lastDistance - lowSteps * step;
-            final int highTarget = lastDistance - highSteps * step;
-            final int chosen =
-                    MagneticSnapPolicy.preferCandidate(
-                            displacement, lowTarget, highTarget, velocityPxPerSec);
-            return chosen - displacement;
+            final long limit = Math.max(0, getCellsAfterLast());
+            final long distance = (long) lastDistance - (long) displacement;
+            final long lowSteps = Math.min(distance / step, limit);
+            final long highSteps = Math.min(lowSteps + 1L, limit);
+            final long lowTarget = (long) lastDistance - lowSteps * step;
+            final long highTarget = (long) lastDistance - highSteps * step;
+            final long chosen =
+                    preferSnapCandidate(displacement, lowTarget, highTarget, velocityPxPerSec);
+            return drawingCoordinate(chosen - (long) displacement);
         }
 
         int nearestDistance = firstDistance;
@@ -5855,7 +5885,62 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
                     MagneticSnapPolicy.preferCandidate(
                             displacement, nearestDistance, distance, velocityPxPerSec);
         }
-        return nearestDistance - displacement;
+        return drawingCoordinate((long) nearestDistance - (long) displacement);
+    }
+
+    private static long preferSnapCandidate(
+            final long projectedOffset,
+            final long firstCandidate,
+            final long secondCandidate,
+            final float velocityPxPerSec) {
+        if (firstCandidate >= Integer.MIN_VALUE
+                && firstCandidate <= Integer.MAX_VALUE
+                && secondCandidate >= Integer.MIN_VALUE
+                && secondCandidate <= Integer.MAX_VALUE
+                && projectedOffset >= Integer.MIN_VALUE
+                && projectedOffset <= Integer.MAX_VALUE) {
+            return MagneticSnapPolicy.preferCandidate(
+                    (int) projectedOffset,
+                    (int) firstCandidate,
+                    (int) secondCandidate,
+                    velocityPxPerSec);
+        }
+        if (Float.isFinite(velocityPxPerSec) && velocityPxPerSec != 0f) {
+            final boolean firstCompatible =
+                    firstCandidate == 0L
+                            || (double) firstCandidate * (double) velocityPxPerSec >= 0.0;
+            final boolean secondCompatible =
+                    secondCandidate == 0L
+                            || (double) secondCandidate * (double) velocityPxPerSec >= 0.0;
+            if (firstCompatible && !secondCompatible) {
+                return firstCandidate;
+            }
+            if (secondCompatible && !firstCompatible) {
+                return secondCandidate;
+            }
+        }
+        final long firstDistance = Math.abs(firstCandidate - projectedOffset);
+        final long secondDistance = Math.abs(secondCandidate - projectedOffset);
+        if (firstDistance < secondDistance) {
+            return firstCandidate;
+        }
+        if (secondDistance < firstDistance) {
+            return secondCandidate;
+        }
+        if (Float.isFinite(velocityPxPerSec) && velocityPxPerSec != 0f) {
+            return velocityPxPerSec > 0f
+                    ? Math.max(firstCandidate, secondCandidate)
+                    : Math.min(firstCandidate, secondCandidate);
+        }
+        final long firstFromOrigin = Math.abs(firstCandidate);
+        final long secondFromOrigin = Math.abs(secondCandidate);
+        if (firstFromOrigin < secondFromOrigin) {
+            return firstCandidate;
+        }
+        if (secondFromOrigin < firstFromOrigin) {
+            return secondCandidate;
+        }
+        return Math.min(firstCandidate, secondCandidate);
     }
 
     final int projectedScrollItem(final ViewGroup host, final int displacement) {
@@ -5875,21 +5960,32 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final int lastDistance = getSnapToPixelDistance(size, lastCell, fittedSize);
 
         if (displacement > firstDistance) {
-            final int step = getCellSize(firstCell) + cellSpacing;
-            final int steps =
-                    getExtrapolationSteps(
-                            displacement - firstDistance, step, getCellsBeforeFirst());
+            final long step = (long) getCellSize(firstCell) + (long) cellSpacing;
+            if (step <= 0L) {
+                return item
+                        ? projectedPosition((long) mStartCellPosition)
+                        : drawingCoordinate((long) firstDistance - (long) displacement);
+            }
+            final long distance = (long) displacement - (long) firstDistance;
+            final long steps = getExtrapolationSteps(distance, step, getCellsBeforeFirst());
             if (item) return projectedPosition((long) mStartCellPosition - steps);
-            return firstDistance + steps * step - displacement;
+            final long target = (long) firstDistance + steps * step;
+            return drawingCoordinate(target - (long) displacement);
         }
 
         if (displacement < lastDistance) {
-            final int step = getCellSize(lastCell) + cellSpacing;
-            final int steps =
-                    getExtrapolationSteps(lastDistance - displacement, step, getCellsAfterLast());
+            final long step = (long) getCellSize(lastCell) + (long) cellSpacing;
+            if (step <= 0L) {
+                return item
+                        ? projectedPosition((long) mStartCellPosition + mCells.size() - 1L)
+                        : drawingCoordinate((long) lastDistance - (long) displacement);
+            }
+            final long distance = (long) lastDistance - (long) displacement;
+            final long steps = getExtrapolationSteps(distance, step, getCellsAfterLast());
             if (item)
-                return projectedPosition((long) mStartCellPosition + mCells.size() - 1 + steps);
-            return lastDistance - steps * step - displacement;
+                return projectedPosition((long) mStartCellPosition + mCells.size() - 1L + steps);
+            final long target = (long) lastDistance - steps * step;
+            return drawingCoordinate(target - (long) displacement);
         }
 
         int nearestDistance = firstDistance;
@@ -5897,13 +5993,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         for (final Cell cell : mCells) {
             final int distance = getSnapToPixelDistance(size, cell, fittedSize);
             final boolean isNearer =
-                    Math.abs(distance - displacement) < Math.abs(nearestDistance - displacement);
+                    Math.abs((long) distance - (long) displacement)
+                            < Math.abs((long) nearestDistance - (long) displacement);
             if (isNearer) {
                 nearest = cell;
                 nearestDistance = distance;
             }
         }
-        return item ? getRepresentativePosition(nearest) : nearestDistance - displacement;
+        return item
+                ? getRepresentativePosition(nearest)
+                : drawingCoordinate((long) nearestDistance - (long) displacement);
     }
 
     private int projectedPosition(final long cell) {
@@ -5916,9 +6015,15 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return getFirstAdapterPositionInCell(ordinal);
     }
 
-    private int getExtrapolationSteps(final int distance, final int step, final int cellLimit) {
-        final int steps = Math.round(distance / (float) step);
-        return Math.min(steps, cellLimit);
+    private static long getExtrapolationSteps(
+            final long distance, final long step, final int cellLimit) {
+        if (step <= 0L || distance <= 0L || cellLimit <= 0) {
+            return 0L;
+        }
+        final long quotient = distance / step;
+        final long remainder = distance % step;
+        final long rounded = remainder >= (step - remainder) ? quotient + 1L : quotient;
+        return Math.min(rounded, (long) cellLimit);
     }
 
     private int getCellsBeforeFirst() {
@@ -7480,6 +7585,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         if (grid || hasVariableCellMembership())
             return getRegroupedJumpOffset(position, outgoingCell, grid);
         final View outgoing = getView(outgoingCell);
+        if (outgoing == null) {
+            return getCellStart(outgoingCell);
+        }
         final int inset = getViewStart(outgoing) - getCellStart(outgoingCell);
         return getRedrawOffset(position, outgoing) - inset;
     }
@@ -8027,7 +8135,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @return scrollbar extent in scroll units
      */
     public float getScrollBarExtent() {
-        if (mAdapterViewManager.getAdapterCount() == 0 || mCells.isEmpty()) {
+        if (mAdapterViewManager.getAdapterCount() == 0
+                || mCells.isEmpty()
+                || mLayoutCellCount <= 0f) {
             return 0;
         }
 
@@ -8048,7 +8158,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @return scrollbar range in scroll units
      */
     public float getScrollBarRange() {
-        if (mAdapterViewManager.getAdapterCount() == 0 || mCells.isEmpty()) {
+        if (mAdapterViewManager.getAdapterCount() == 0
+                || mCells.isEmpty()
+                || mLayoutCellCount <= 0f) {
             return 0;
         }
 
@@ -8065,7 +8177,9 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
      * @return scrollbar offset in scroll units
      */
     public float getScrollBarOffset() {
-        if (mAdapterViewManager.getAdapterCount() == 0 || mCells.isEmpty()) {
+        if (mAdapterViewManager.getAdapterCount() == 0
+                || mCells.isEmpty()
+                || mLayoutCellCount <= 0f) {
             return 0;
         }
 
@@ -8074,18 +8188,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final float averageVisibleCellSize = mLayoutSize / mLayoutCellCount;
         final float maxAverageCellSize = MAX / totalCellCount;
         final float startPosition = mStartCellPosition;
-        final float offset = mOffset;
+        final float offset = mOffset - getStartSizePadding();
 
-        final float logical;
+        final float rawLogical;
         if (averageVisibleCellSize < maxAverageCellSize) {
-            logical = averageVisibleCellSize * startPosition - offset;
+            rawLogical = averageVisibleCellSize * startPosition - offset;
         } else {
             final float viewSize = Math.max(getCellSize(cell), 1);
             final float ratio = maxAverageCellSize / viewSize;
-            logical = maxAverageCellSize * startPosition - offset * ratio;
+            rawLogical = maxAverageCellSize * startPosition - offset * ratio;
         }
+        final float logical = Math.max(0f, rawLogical);
         return mScrollDirectionManager.reversed()
-                ? Math.max(0, getScrollBarRange() - getScrollBarExtent() - logical)
+                ? Math.max(0f, getScrollBarRange() - getScrollBarExtent() - logical)
                 : logical;
     }
 

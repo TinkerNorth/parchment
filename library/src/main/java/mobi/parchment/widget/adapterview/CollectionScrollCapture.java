@@ -26,7 +26,7 @@ final class CollectionScrollCapture implements ScrollCaptureCallback {
     private long mScrollDelta;
     private boolean mMoved;
 
-    private CollectionScrollCapture(final AbstractAdapterView<?, ?> view) {
+    CollectionScrollCapture(final AbstractAdapterView<?, ?> view) {
         mView = view;
     }
 
@@ -75,11 +75,14 @@ final class CollectionScrollCapture implements ScrollCaptureCallback {
             final Consumer<Rect> complete) {
         if (signal.isCanceled()) return;
         final Rect captured = new Rect();
-        if (session == mSession
+        final Surface initialSurface = session != null ? session.getSurface() : null;
+        if (mSession != null
+                && session == mSession
                 && mView.isAttachedToWindow()
                 && mView.sceneLayout().bindingGeneration() == mGeneration
                 && !request.isEmpty()
-                && session.getSurface().isValid()) {
+                && initialSurface != null
+                && initialSurface.isValid()) {
             final Rect bounds = session.getScrollBounds();
             final long destination =
                     Math.min(
@@ -106,23 +109,43 @@ final class CollectionScrollCapture implements ScrollCaptureCallback {
                 if (!captured.isEmpty() && !signal.isCanceled()) {
                     final int x = bounds.left + captured.left;
                     final int y = bounds.top + (int) (top - mScrollDelta);
-                    draw(session.getSurface(), captured, x, y);
+                    if (!draw(session.getSurface(), captured, x, y)) {
+                        captured.setEmpty();
+                    }
                 } else captured.setEmpty();
             }
         }
         complete.accept(captured);
     }
 
-    private void draw(final Surface surface, final Rect tile, final int x, final int y) {
-        final Canvas canvas = surface.lockHardwareCanvas();
+    private boolean draw(final Surface surface, final Rect tile, final int x, final int y) {
+        if (surface == null || !surface.isValid()) {
+            return false;
+        }
+        final Canvas canvas;
+        try {
+            canvas = surface.lockHardwareCanvas();
+        } catch (final IllegalStateException | Surface.OutOfResourcesException failed) {
+            return false;
+        }
+        if (canvas == null) {
+            return false;
+        }
+        boolean posted = false;
         try {
             canvas.drawColor(Color.TRANSPARENT, PorterDuff.Mode.CLEAR);
             canvas.clipRect(0, 0, tile.width(), tile.height());
             canvas.translate(-x, -y);
             mView.draw(canvas);
+            posted = true;
         } finally {
-            surface.unlockCanvasAndPost(canvas);
+            try {
+                surface.unlockCanvasAndPost(canvas);
+            } catch (final IllegalStateException | IllegalArgumentException failed) {
+                posted = false;
+            }
         }
+        return posted;
     }
 
     @Override

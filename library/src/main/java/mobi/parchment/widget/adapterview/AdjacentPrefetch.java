@@ -36,9 +36,21 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
         return new AdjacentPrefetch(view, layout);
     }
 
+    private static boolean hasPreferredDeadline(final long frameTime, final long preferred) {
+        return preferred > 0L && preferred > frameTime && preferred != Long.MAX_VALUE;
+    }
+
+    private static long deadlineFromPreferred(final long frameTime, final long preferred) {
+        final long span = frameTime >= 0L ? preferred - frameTime : preferred;
+        final long margin = Math.min(RENDER_MARGIN_NANOS, span / 4L);
+        return Math.max(0L, preferred - margin);
+    }
+
     static long deadline(final long frameTime, final float refreshRate, final long preferred) {
         if (refreshRate <= 0f || Float.isNaN(refreshRate) || Float.isInfinite(refreshRate)) {
-            return 0L;
+            return hasPreferredDeadline(frameTime, preferred)
+                    ? deadlineFromPreferred(frameTime, preferred)
+                    : 0L;
         }
         final double rawInterval = NANOS_PER_SECOND / (double) refreshRate;
         final long interval =
@@ -153,7 +165,8 @@ class AdjacentPrefetch implements Choreographer.FrameCallback {
         if (!mScheduled || mReadyHosts != null) return;
         final Display display = mView.getDisplay();
         mDeadline =
-                deadline(frameTimeNanos, display == null ? 0 : display.getRefreshRate(), preferred);
+                deadline(
+                        frameTimeNanos, display == null ? 0f : display.getRefreshRate(), preferred);
         if (mDeadline == 0) {
             mScheduled = false;
             return;

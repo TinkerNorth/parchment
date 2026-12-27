@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -36,6 +37,7 @@ import android.widget.ListAdapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import java.util.ArrayList;
 import java.util.Objects;
 import mobi.parchment.R;
@@ -180,6 +182,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private ItemGestures mItemGestures;
     private ItemMotionPolicy mItemMotionPolicy;
     private ParallaxMotionPreference mItemMotionPreference;
+    private View mLastSkippedPinnedHeading;
+    private boolean mHasAppliedItemMotion;
     private SceneHost mSceneHost;
     private CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
@@ -1013,6 +1017,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final LayoutManager<Cell> layout = sceneLayout();
         setSubpixelOffset(layout.supportsSubpixelCanvasTranslation() ? subpixelResidual : 0f);
         layout.placeScene(this, occurrence, start, single, wrap, readingLine);
+        applyItemMotionPolicyIfNeeded();
         if (consumeRenderOffsetChanged()) {
             invalidatePassivePositionOnly();
         }
@@ -2328,6 +2333,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemMotionPolicy != null) {
             resetAllItemMotion(mItemMotionPolicy);
         }
+        mLastSkippedPinnedHeading = null;
+        mHasAppliedItemMotion = false;
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -2781,6 +2788,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (isAttachedToWindow()) {
                 mItemMotionPreference.observe();
             }
+        } else {
+            mItemMotionPreference.onChange(false);
         }
         applyItemMotionPolicyIfNeeded();
         invalidate();
@@ -2802,18 +2811,33 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemMotionPolicy == null) {
             return;
         }
+        if (mItemMotionPreference != null) {
+            mItemMotionPreference.onChange(false);
+        }
         applyItemMotionPolicyIfNeeded();
         invalidate();
     }
 
+    final void onItemTransitionsEnded() {
+        if (mItemMotionPolicy != null && isAttachedToWindow()) {
+            applyItemMotionPolicyIfNeeded();
+            invalidate();
+        }
+    }
+
     private void resetAllItemMotion(@NonNull final ItemMotionPolicy policy) {
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        final View pinnedHeading = layoutManager != null ? layoutManager.getPinnedHeading() : null;
         final int count = getChildCount();
         for (int index = 0; index < count; index++) {
             final View child = getChildAt(index);
-            if (child != null) {
+            if (child != null && child != pinnedHeading) {
                 policy.reset(child);
             }
         }
+        mLastSkippedPinnedHeading = null;
+        mHasAppliedItemMotion = false;
     }
 
     private void applyItemMotionPolicyIfNeeded() {
@@ -2823,6 +2847,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         final int count = getChildCount();
         if (count == 0) {
+            mLastSkippedPinnedHeading = null;
             return;
         }
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -2835,14 +2860,35 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 vertical ? getHeight() - getPaddingBottom() : getWidth() - getPaddingRight();
         final ChildTouchGestureListener touchListener =
                 mAdapterViewInitializer.getChildTouchListener();
-        final float velocity =
-                touchListener != null && touchListener.getState() == AdapterAnimator.State.flinging
-                        ? touchListener.flingVelocity()
-                        : 0f;
-        final boolean reducedMotion = ItemMotionPose.isSystemReducedMotion(getContext());
+        final float velocity;
+        if (touchListener == null) {
+            velocity = 0f;
+        } else if (touchListener.getState() == AdapterAnimator.State.scrolling) {
+            velocity =
+                    mTrajectoryPredictor != null
+                            ? (float) mTrajectoryPredictor.dragVelocityPxPerSec()
+                            : 0f;
+        } else {
+            velocity = touchListener.currentSignedVelocityPxPerSec();
+        }
+        final boolean reducedMotion = isItemMotionReduced();
+        final View pinnedHeading = layoutManager.getPinnedHeading();
+        if (pinnedHeading != null
+                && pinnedHeading != mLastSkippedPinnedHeading
+                && mHasAppliedItemMotion) {
+            final float savedElevation = pinnedHeading.getElevation();
+            policy.reset(pinnedHeading);
+            if (pinnedHeading.getElevation() != savedElevation) {
+                pinnedHeading.setElevation(savedElevation);
+            }
+        }
+        mLastSkippedPinnedHeading = pinnedHeading;
+        final ItemTransitions itemTransitions = mItemTransitions;
         for (int index = 0; index < count; index++) {
             final View child = getChildAt(index);
-            if (child == null) {
+            if (child == null
+                    || child == pinnedHeading
+                    || (itemTransitions != null && itemTransitions.isAnimating(child))) {
                 continue;
             }
             final int position = getPositionForView(child);
@@ -2856,7 +2902,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                             velocity,
                             reducedMotion);
             policy.apply(child, pose);
+            mHasAppliedItemMotion = true;
         }
+    }
+
+    private boolean isItemMotionReduced() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !Api26Animators.areAnimatorsEnabled()) {
+            return true;
+        }
+        final ParallaxMotionPreference preference = mItemMotionPreference;
+        if (preference != null) {
+            return !preference.isEnabled();
+        }
+        return ItemMotionPose.isSystemReducedMotion(getContext());
     }
 
     /**
@@ -4856,6 +4915,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         scheduleScrollAccessibilityEvent(applied != 0 ? applied : frame);
         mScrollListenerDispatcher.dispatch(this, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(this);
+        applyItemMotionPolicyIfNeeded();
         invalidateAfterLayoutFrame(false, moved);
         return applied;
     }
@@ -5229,6 +5289,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mHasLastTouchCrossAxis = false;
                 mNestedDrag.resetGestureState();
                 stopNestedScroll();
+                mFrameRateController.onIdle();
             }
         } else if (action == MotionEvent.ACTION_CANCEL || action == MotionEvent.ACTION_UP) {
             mPointerDown = false;
@@ -5679,6 +5740,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mItemMotionPolicy != null) {
             mItemMotionPolicy.reset(view);
         }
+        if (mLastSkippedPinnedHeading == view) {
+            mLastSkippedPinnedHeading = null;
+        }
         if (mCheckedItems != null) {
             view.setActivated(false);
         }
@@ -5760,7 +5824,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 view.getLayoutParams() != null
                         ? view.getLayoutParams()
                         : generateDefaultLayoutParams();
-        attachViewToParent(view, -1, params);
+        attachViewToParent(view, 0, params);
         removeViewInLayout(view);
     }
 
@@ -5816,6 +5880,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         if (mItemGestures != null) mItemGestures.removed(view);
         if (mItemMotionPolicy != null) mItemMotionPolicy.reset(view);
+        if (mLastSkippedPinnedHeading == view) mLastSkippedPinnedHeading = null;
         if (mCheckedItems != null) view.setActivated(false);
         if (mPassive && view.getAnimation() != null) view.clearAnimation();
         if (takeDetachedView(view)) {
@@ -5925,35 +5990,62 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected int computeHorizontalScrollExtent() {
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        if (layoutManager == null || layoutManager.isVerticalScroll()) {
+            return 0;
+        }
         return (int) layoutManager.getScrollBarExtent();
     }
 
     @Override
     protected int computeHorizontalScrollOffset() {
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        if (layoutManager == null || layoutManager.isVerticalScroll()) {
+            return 0;
+        }
         return (int) layoutManager.getScrollBarOffset();
     }
 
     @Override
     protected int computeHorizontalScrollRange() {
-        final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        if (layoutManager == null || layoutManager.isVerticalScroll()) {
+            return 0;
+        }
         return (int) layoutManager.getScrollBarRange();
     }
 
     @Override
     protected int computeVerticalScrollExtent() {
-        return computeHorizontalScrollExtent();
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        if (layoutManager == null || !layoutManager.isVerticalScroll()) {
+            return 0;
+        }
+        return (int) layoutManager.getScrollBarExtent();
     }
 
     @Override
     protected int computeVerticalScrollOffset() {
-        return computeHorizontalScrollOffset();
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        if (layoutManager == null || !layoutManager.isVerticalScroll()) {
+            return 0;
+        }
+        return (int) layoutManager.getScrollBarOffset();
     }
 
     @Override
     protected int computeVerticalScrollRange() {
-        return computeHorizontalScrollRange();
+        final LayoutManager<Cell> layoutManager =
+                mAdapterViewInitializer != null ? mAdapterViewInitializer.getLayoutManager() : null;
+        if (layoutManager == null || !layoutManager.isVerticalScroll()) {
+            return 0;
+        }
+        return (int) layoutManager.getScrollBarRange();
     }
 
     /**
@@ -6145,6 +6237,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void removeDeferredDiscard(final Runnable action) {
             mView.removeCallbacks(action);
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private static final class Api26Animators {
+        private Api26Animators() {}
+
+        static boolean areAnimatorsEnabled() {
+            return ValueAnimator.areAnimatorsEnabled();
         }
     }
 }

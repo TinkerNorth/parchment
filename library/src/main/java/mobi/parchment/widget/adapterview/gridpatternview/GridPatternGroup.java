@@ -257,8 +257,10 @@ public class GridPatternGroup {
             return mViewGroup.getPaddingLeft() + geometry().tile(tile).mLeft;
         }
         final View firstView = getFirstView();
-        final int left = firstView.getLeft();
-        return left;
+        if (firstView == null) {
+            return mViewGroup.getPaddingLeft();
+        }
+        return firstView.getLeft();
     }
 
     /**

@@ -10,6 +10,8 @@ import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 /** Touch gesture controller routing child taps, long-presses, drags, and nested flings. */
 public class ChildTouchGestureListener extends AdapterAnimator {
@@ -18,6 +20,11 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private boolean mCrossAxisDrag;
     private boolean mTouchDragStarted;
     private float mLastTouchCoordinate;
+    private boolean mHasTouchOrigin;
+    private float mTouchOriginX;
+    private float mTouchOriginY;
+    private float mAccumulatedScrollX;
+    private float mAccumulatedScrollY;
     private final OnClickListener mOnClickListener;
     private OnLongClickListener mOnLongClickListener;
     private final int mScaledTouchSlop;
@@ -105,14 +112,35 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
     @Override
     public boolean onScroll(
-            final MotionEvent e1,
-            final MotionEvent e2,
+            @Nullable final MotionEvent e1,
+            @NonNull final MotionEvent e2,
             final float distanceX,
             final float distanceY) {
-        if (!isHostEnabled()) return false;
-        final float xTouchSlop = getXTouchSlop(e1, e2);
-        final float yTouchSlop = getYTouchSlop(e1, e2);
+        if (!isHostEnabled() || e2 == null) return false;
         final boolean first = !mTouchDragStarted && !isAFingerDown();
+        final float xTouchSlop;
+        final float yTouchSlop;
+        if (e1 != null) {
+            xTouchSlop = getXTouchSlop(e1, e2);
+            yTouchSlop = getYTouchSlop(e1, e2);
+        } else {
+            final float safeDx = Float.isFinite(distanceX) ? distanceX : 0f;
+            final float safeDy = Float.isFinite(distanceY) ? distanceY : 0f;
+            if (!mHasTouchOrigin) {
+                mTouchOriginX = e2.getX() + safeDx;
+                mTouchOriginY = e2.getY() + safeDy;
+                mLastTouchCoordinate = isVertical() ? mTouchOriginY : mTouchOriginX;
+                mHasTouchOrigin = true;
+            }
+            if (first) {
+                mAccumulatedScrollX += safeDx;
+                mAccumulatedScrollY += safeDy;
+            }
+            xTouchSlop =
+                    Math.max(Math.abs(e2.getX() - mTouchOriginX), Math.abs(mAccumulatedScrollX));
+            yTouchSlop =
+                    Math.max(Math.abs(e2.getY() - mTouchOriginY), Math.abs(mAccumulatedScrollY));
+        }
         if (first && xTouchSlop <= mScaledTouchSlop && yTouchSlop <= mScaledTouchSlop) return false;
         if (mInitialTouchView != null) {
             mInitialTouchView.setPressed(false);
@@ -123,19 +151,29 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         }
         if (mCrossAxisDrag) return false;
 
-        final boolean nested = mNestedDrag != null && getViewGroup().hasNestedScrollingParent();
-        if (!nested && (mNestedDrag == null || !mNestedDrag.isObserving(e2))) {
-            return super.onScroll(e1, e2, distanceX, distanceY);
-        }
-
         final boolean vertical = isVertical();
         final float travel = vertical ? yTouchSlop : xTouchSlop;
         if (first && travel <= mScaledTouchSlop) return false;
+
+        final boolean nested = mNestedDrag != null && getViewGroup().hasNestedScrollingParent();
+        if (!nested && (mNestedDrag == null || !mNestedDrag.isObserving(e2))) {
+            final boolean handled =
+                    e1 == null && first
+                            ? dispatchFallbackSuperScroll(e2, distanceX, distanceY)
+                            : super.onScroll(e1, e2, distanceX, distanceY);
+            if (handled) {
+                mTouchDragStarted = true;
+            }
+            return handled;
+        }
+
         final boolean singlePointer = mNestedDrag.isObserving(e2) && e2.getPointerCount() == 1;
         int distance =
                 singlePointer
                         ? takeTouchDistance(e2, nested)
                         : (int) (vertical ? distanceY : distanceX);
+        // Nested scrolling parents intentionally receive full first travel past slop; standalone
+        // drags subtract touch slop once on the initial frame.
         if (first && !nested) {
             final int travelPx = singlePointer ? Math.abs(distance) : (int) travel;
             final int beyondSlop = Math.max(0, travelPx - mScaledTouchSlop);
@@ -143,6 +181,31 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         }
         applyTouchDistance(distance, nested);
         return true;
+    }
+
+    private boolean dispatchFallbackSuperScroll(
+            @NonNull final MotionEvent e2, final float distanceX, final float distanceY) {
+        final float originX =
+                Math.abs(e2.getX() - mTouchOriginX) >= Math.abs(mAccumulatedScrollX)
+                        ? mTouchOriginX
+                        : e2.getX() + mAccumulatedScrollX;
+        final float originY =
+                Math.abs(e2.getY() - mTouchOriginY) >= Math.abs(mAccumulatedScrollY)
+                        ? mTouchOriginY
+                        : e2.getY() + mAccumulatedScrollY;
+        final MotionEvent syntheticDown =
+                MotionEvent.obtain(
+                        e2.getDownTime(),
+                        e2.getEventTime(),
+                        MotionEvent.ACTION_DOWN,
+                        originX,
+                        originY,
+                        0);
+        try {
+            return super.onScroll(syntheticDown, e2, distanceX, distanceY);
+        } finally {
+            syntheticDown.recycle();
+        }
     }
 
     boolean finishObservedTouch(final MotionEvent event, final boolean handled) {
@@ -227,6 +290,11 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     @Override
     public boolean onDown(final MotionEvent event) {
         mLastTouchCoordinate = touchCoordinate(event, 0);
+        mHasTouchOrigin = true;
+        mTouchOriginX = event.getX(0);
+        mTouchOriginY = event.getY(0);
+        mAccumulatedScrollX = 0f;
+        mAccumulatedScrollY = 0f;
         mInitialTouchView = null;
         mCrossAxisDrag = false;
         mTouchDragStarted = false;
@@ -375,6 +443,12 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         }
         mIsSingleTapUp = false;
         mTouchDragStarted = false;
+        mCrossAxisDrag = false;
+        mHasTouchOrigin = false;
+        mTouchOriginX = 0f;
+        mTouchOriginY = 0f;
+        mAccumulatedScrollX = 0f;
+        mAccumulatedScrollY = 0f;
         mInitialTouchView = null;
         mIsChildConsumingTouch = false;
     }

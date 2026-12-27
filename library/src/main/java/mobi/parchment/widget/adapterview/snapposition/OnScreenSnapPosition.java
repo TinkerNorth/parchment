@@ -91,18 +91,7 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
 
     private int getCellDisplacementFromSnapPosition(
             LayoutManager<Cell> layoutManager, int size, Cell cell) {
-        final int startSizePadding = layoutManager.getStartSizePadding();
-        final int currentCellStart = layoutManager.getCellStart(cell);
-        final int currentCellEnd = layoutManager.getCellEnd(cell);
-        if (currentCellStart < startSizePadding && currentCellEnd < startSizePadding + size) {
-            final int displacement = startSizePadding - currentCellStart;
-            return displacement;
-        } else if (currentCellEnd > startSizePadding + size
-                && currentCellStart > startSizePadding) {
-            final int displacement = startSizePadding + size - currentCellEnd;
-            return displacement;
-        }
-        return 0;
+        return getUnboundedSnapToPixelDistance(layoutManager, size, cell);
     }
 
     @Override
@@ -134,15 +123,13 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
     public int getUnboundedSnapToPixelDistance(
             final LayoutManager<Cell> layoutManager, final int size, final Cell cell) {
         final int startSizePadding = layoutManager.getStartSizePadding();
-        final int endSizePadding = layoutManager.getEndSizePadding();
         final int cellStart = layoutManager.getCellStart(cell);
         final int cellEnd = layoutManager.getCellEnd(cell);
         final int cellSize = layoutManager.getCellSize(cell);
 
-        final int actualSize = size - startSizePadding - endSizePadding;
-        final boolean cellIsLargerThanViewGroup = actualSize <= cellSize;
+        final boolean cellIsLargerThanViewGroup = cellSize >= size;
         if (cellStart < startSizePadding || cellIsLargerThanViewGroup) {
-            return -cellStart + startSizePadding;
+            return startSizePadding - cellStart;
         } else if (cellEnd > startSizePadding + size) {
             return startSizePadding + size - cellEnd;
         }

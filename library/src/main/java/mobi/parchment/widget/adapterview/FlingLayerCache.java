@@ -145,12 +145,11 @@ final class FlingLayerCache {
                 }
             }
         }
-        if (!mInDispatchDraw) {
-            if (mDeferredDiscardScheduled && mHost != null) {
-                mHost.removeDeferredDiscard(mFlushDeferredDiscardsRunnable);
-            }
-            flushDeferredDiscards();
+        if (mDeferredDiscardScheduled && mHost != null) {
+            mHost.removeDeferredDiscard(mFlushDeferredDiscardsRunnable);
         }
+        mInDispatchDraw = false;
+        flushDeferredDiscards();
     }
 
     void beginDispatchDraw() {

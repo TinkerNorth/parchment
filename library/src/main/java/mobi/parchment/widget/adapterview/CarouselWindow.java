@@ -451,7 +451,9 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     public void onRowReleased() {
         releaseMask();
         releaseContent();
-        if (mContent instanceof RowLifecycle) ((RowLifecycle) mContent).onRowReleased();
+        final View content = mContent;
+        mContent = null;
+        if (content instanceof RowLifecycle) ((RowLifecycle) content).onRowReleased();
     }
 
     int activeMaskModeForTest() {
@@ -694,13 +696,33 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                     convert instanceof CarouselWindow ? (CarouselWindow) convert : null;
             final View raw = old == null ? convert : old.mContent;
             if (old != null) old.releaseContent();
-            final View bound =
-                    super.bindView(position, raw, host, width, height, generation, mode, prepared);
-            if (bound == null) return null;
+            final View bound;
+            try {
+                bound =
+                        super.bindView(
+                                position, raw, host, width, height, generation, mode, prepared);
+            } catch (final RuntimeException | Error failure) {
+                if (old != null) {
+                    old.releaseMask();
+                    old.releaseContent();
+                }
+                throw failure;
+            }
+            if (bound == null) {
+                if (old != null) {
+                    old.releaseMask();
+                    old.releaseContent();
+                }
+                return null;
+            }
             final CarouselWindow window;
             if (old != null && bound == raw) {
                 window = old;
             } else {
+                if (old != null) {
+                    old.releaseMask();
+                    old.releaseContent();
+                }
                 window = new CarouselWindow(host.getContext());
             }
             window.mContent = bound;

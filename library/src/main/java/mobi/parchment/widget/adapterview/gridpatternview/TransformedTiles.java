@@ -13,12 +13,18 @@ import java.util.BitSet;
 import java.util.List;
 
 /** Tracks previously attached tiles whose drawn bounds extend beyond their logical window. */
-final class TransformedTiles implements ViewTreeObserver.OnPreDrawListener {
+final class TransformedTiles
+        implements ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
     private final ViewGroup mViewport;
     private final RectF mBounds = new RectF();
     private final BitSet mWithinGroup = new BitSet();
     private final List<View> mDrawing = new ArrayList<>();
+    private ViewTreeObserver mObserver;
     private boolean mWatching;
+    private boolean mPreDrawRegistered;
+    private boolean mAttachListenerRegistered;
+    private boolean mWasAttached;
+    private boolean mPausedForDetach;
 
     TransformedTiles(final ViewGroup viewport) {
         mViewport = viewport;
@@ -57,11 +63,28 @@ final class TransformedTiles implements ViewTreeObserver.OnPreDrawListener {
 
     void endLayout() {
         final boolean watch = !mDrawing.isEmpty();
-        if (watch == mWatching) return;
-        mWatching = watch;
-        final ViewTreeObserver observer = mViewport.getViewTreeObserver();
-        if (watch) observer.addOnPreDrawListener(this);
-        else observer.removeOnPreDrawListener(this);
+        if (watch) {
+            mWatching = true;
+            if (!mAttachListenerRegistered) {
+                mViewport.addOnAttachStateChangeListener(this);
+                mAttachListenerRegistered = true;
+            }
+            if (mViewport.isAttachedToWindow()) {
+                mWasAttached = true;
+                mPausedForDetach = false;
+            }
+            if (!mPausedForDetach) {
+                registerPreDraw();
+            }
+        } else {
+            mWatching = false;
+            mPausedForDetach = false;
+            unregisterPreDraw();
+            if (mAttachListenerRegistered) {
+                mViewport.removeOnAttachStateChangeListener(this);
+                mAttachListenerRegistered = false;
+            }
+        }
     }
 
     void clear() {
@@ -69,8 +92,50 @@ final class TransformedTiles implements ViewTreeObserver.OnPreDrawListener {
         endLayout();
     }
 
+    void detachFromWindow() {
+        mPausedForDetach = true;
+        unregisterPreDraw();
+    }
+
+    void attachToWindow() {
+        if (mViewport.isAttachedToWindow()) {
+            mWasAttached = true;
+        }
+        mPausedForDetach = false;
+        if (mWatching) {
+            registerPreDraw();
+        }
+    }
+
+    @Override
+    public void onViewAttachedToWindow(final View v) {
+        if (v == mViewport) {
+            mWasAttached = true;
+            mPausedForDetach = false;
+            if (mWatching) {
+                registerPreDraw();
+            }
+        }
+    }
+
+    @Override
+    public void onViewDetachedFromWindow(final View v) {
+        if (v == mViewport) {
+            mWasAttached = true;
+            mPausedForDetach = true;
+            unregisterPreDraw();
+        }
+    }
+
     @Override
     public boolean onPreDraw() {
+        if (!mWatching || mPausedForDetach || (mWasAttached && !mViewport.isAttachedToWindow())) {
+            if (mWasAttached && !mViewport.isAttachedToWindow()) {
+                mPausedForDetach = true;
+            }
+            unregisterPreDraw();
+            return true;
+        }
         // A property animation can end after scrolling has stopped. Ask for one normal layout
         // when something becomes recyclable, without scheduling frames for static transforms.
         for (int index = 0; index < mDrawing.size(); index++) {
@@ -81,5 +146,37 @@ final class TransformedTiles implements ViewTreeObserver.OnPreDrawListener {
             break;
         }
         return true;
+    }
+
+    private void registerPreDraw() {
+        if (mViewport.isAttachedToWindow()) {
+            mWasAttached = true;
+        }
+        final ViewTreeObserver current = mViewport.getViewTreeObserver();
+        if (mPreDrawRegistered && mObserver == current && current != null && current.isAlive()) {
+            return;
+        }
+        unregisterPreDraw();
+        if (current != null && current.isAlive()) {
+            mObserver = current;
+            current.addOnPreDrawListener(this);
+            mPreDrawRegistered = true;
+        }
+    }
+
+    private void unregisterPreDraw() {
+        final ViewTreeObserver observer = mObserver;
+        final boolean wasRegistered = mPreDrawRegistered;
+        mObserver = null;
+        mPreDrawRegistered = false;
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnPreDrawListener(this);
+        }
+        if (wasRegistered || observer != null) {
+            final ViewTreeObserver current = mViewport.getViewTreeObserver();
+            if (current != null && current != observer && current.isAlive()) {
+                current.removeOnPreDrawListener(this);
+            }
+        }
     }
 }

@@ -55,7 +55,16 @@ final class ItemPreparations<K, V> {
         if (previous != null) {
             final boolean matches = matches(previous, key, width, height);
             if (!mItems.contains(previous)) return false;
-            if (matches) return previous.mDone;
+            if (matches) {
+                if (previous.mDone) return true;
+                final boolean reschedule;
+                synchronized (mItems) {
+                    reschedule = !previous.mStarted && !previous.mWorker.mScheduled;
+                    if (reschedule) previous.mWorker.mScheduled = true;
+                }
+                if (reschedule && scheduleWorker(previous.mWorker, key)) return true;
+                return mItems.contains(previous) && previous.mDone;
+            }
         }
         final Job<K, V> job;
         final Job<K, V> discarded;
@@ -77,15 +86,21 @@ final class ItemPreparations<K, V> {
             worker.mScheduled = true;
         }
         if (discarded != null) discarded.mStop.cancel();
-        if (schedule) {
-            try {
-                mSource.executor(key).execute(worker);
-            } catch (final RejectedExecutionException unavailable) {
-                reject(worker);
-                return true;
-            }
-        }
+        if (schedule && scheduleWorker(worker, key)) return true;
         return mItems.contains(job) && job.mDone;
+    }
+
+    private boolean scheduleWorker(final Worker worker, final K key) {
+        try {
+            mSource.executor(key).execute(worker);
+            return false;
+        } catch (final RejectedExecutionException unavailable) {
+            reject(worker);
+            return true;
+        } catch (final Throwable failure) {
+            reject(worker);
+            throw failure;
+        }
     }
 
     View bindIfReady(
@@ -249,16 +264,29 @@ final class ItemPreparations<K, V> {
     }
 
     private void drain(final Worker worker) {
-        final boolean background = Thread.currentThread() != Looper.getMainLooper().getThread();
-        for (Job<K, V> job = next(worker); job != null; job = next(worker)) {
-            try {
-                if (background && !job.mStop.isCanceled()) {
-                    job.mContent = mSource.prepare(job.mKey, job.mStop);
+        boolean completed = false;
+        try {
+            final boolean background = Thread.currentThread() != Looper.getMainLooper().getThread();
+            for (Job<K, V> job = next(worker); job != null; job = next(worker)) {
+                try {
+                    if (background && !job.mStop.isCanceled()) {
+                        job.mContent = mSource.prepare(job.mKey, job.mStop);
+                    }
+                } catch (final RuntimeException unavailable) {
+                    job.mContent = null;
+                } catch (final Throwable failure) {
+                    job.mContent = null;
+                    throw failure;
+                } finally {
+                    job.mDone = true;
                 }
-            } catch (final RuntimeException unavailable) {
-                job.mContent = null;
-            } finally {
-                job.mDone = true;
+            }
+            completed = true;
+        } finally {
+            if (!completed) {
+                synchronized (mItems) {
+                    worker.mScheduled = false;
+                }
             }
         }
     }

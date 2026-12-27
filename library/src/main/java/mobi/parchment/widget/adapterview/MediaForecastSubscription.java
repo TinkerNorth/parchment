@@ -54,20 +54,31 @@ public final class MediaForecastSubscription implements AutoCloseable {
         final ViewTreeObserver tree = mHost.getViewTreeObserver();
         if (tree != mTree) {
             final boolean start = mTree == null;
-            if (mTree != null && mTree.isAlive()) mTree.removeOnGlobalLayoutListener(mWatch);
+            if (mTree != null) {
+                final ViewTreeObserver old = mTree.isAlive() ? mTree : tree;
+                if (old != null && old.isAlive()) old.removeOnGlobalLayoutListener(mWatch);
+            }
             mTree = tree;
-            tree.addOnGlobalLayoutListener(mWatch);
+            if (tree != null && tree.isAlive()) tree.addOnGlobalLayoutListener(mWatch);
             if (start) mSource.start(this);
         }
         changed(0);
     }
 
     private void detach() {
+        detach(mHost);
+    }
+
+    private void detach(final View host) {
         mRevision++;
         mMain.removeCallbacks(mWatch);
         mQueued = false;
         if (mTree == null) return;
-        if (mTree.isAlive()) mTree.removeOnGlobalLayoutListener(mWatch);
+        final ViewTreeObserver observer =
+                mTree.isAlive() ? mTree : host != null ? host.getViewTreeObserver() : null;
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnGlobalLayoutListener(mWatch);
+        }
         mTree = null;
         mSource.stop();
         mAdapter = null;
@@ -80,7 +91,7 @@ public final class MediaForecastSubscription implements AutoCloseable {
         if (host == null) return;
         mHost = null;
         host.removeOnAttachStateChangeListener(mWatch);
-        detach();
+        detach(host);
         mSource = null;
         mListener = null;
     }
