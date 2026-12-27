@@ -62,7 +62,7 @@ public final class ViewSpatial3DHardeningInstrumentedTest {
                     final ButtonDeckAdapter adapter =
                             new ButtonDeckAdapter(activity, 5, CARD_WIDTH_PX);
                     final ListView<BaseAdapter> listView = attachHorizontalList(activity, adapter);
-                    listView.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
+                    listView.setItemMotionPolicy(fullMotion(CardTransformPresets.coverFlow3D()));
                     listRef.set(listView);
                     adapterRef.set(adapter);
                 });
@@ -91,7 +91,8 @@ public final class ViewSpatial3DHardeningInstrumentedTest {
                 .getScenario()
                 .onActivity(activity -> {
                     final ListView<BaseAdapter> listView = listRef.get();
-                    listView.setItemMotionPolicy(CardTransformPresets.cylindricalWheel());
+                    listView.setItemMotionPolicy(
+                            fullMotion(CardTransformPresets.cylindricalWheel()));
                     listView.refreshItemMotion();
                     final View angledCard = findRotatedVisibleCard(listView);
                     assertNotNull(
@@ -313,6 +314,109 @@ public final class ViewSpatial3DHardeningInstrumentedTest {
         activity.content()
                 .addView(listView, new FrameLayout.LayoutParams(320, 280, Gravity.CENTER));
         return listView;
+    }
+
+    private static SpatialMotionPolicy fullMotion(@NonNull final SpatialMotionPolicy delegate) {
+        return new FullMotionSpatialPolicy(delegate);
+    }
+
+    private static final class FullMotionSpatialPolicy
+            implements SpatialMotionPolicy, MotionTransform3D.InternalSpatialEvaluator {
+        private final SpatialMotionPolicy mDelegate;
+
+        FullMotionSpatialPolicy(@NonNull final SpatialMotionPolicy delegate) {
+            mDelegate = delegate;
+        }
+
+        @Override
+        public void evaluate(
+                @NonNull final ItemMotionPose pose, @NonNull final MotionTransform3D out) {
+            final ItemMotionPose fullPose =
+                    new ItemMotionPose(
+                            pose.getPosition(),
+                            pose.getCenterDistancePx(),
+                            pose.getNormalizedProgress(),
+                            pose.getVisibilityFraction(),
+                            pose.getViewportExtentPx(),
+                            pose.getScrollVelocityPxPerSecond(),
+                            pose.isVertical(),
+                            false);
+            mDelegate.evaluate(fullPose, out);
+        }
+
+        @Override
+        public void evaluateRaw(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                @NonNull final MotionTransform3D out) {
+            if (mDelegate instanceof MotionTransform3D.InternalSpatialEvaluator) {
+                ((MotionTransform3D.InternalSpatialEvaluator) mDelegate)
+                        .evaluateRaw(
+                                itemPosition,
+                                normalizedProgress,
+                                centerDistancePx,
+                                viewportExtentPx,
+                                itemExtentPx,
+                                vertical,
+                                false,
+                                out);
+            } else {
+                evaluate(
+                        new ItemMotionPose(
+                                itemPosition,
+                                centerDistancePx,
+                                normalizedProgress,
+                                1f,
+                                viewportExtentPx,
+                                0f,
+                                vertical,
+                                false),
+                        out);
+            }
+        }
+
+        @Override
+        public void evaluateRawWithContext(
+                final int itemPosition,
+                final float normalizedProgress,
+                final float centerDistancePx,
+                final float viewportExtentPx,
+                final float itemExtentPx,
+                final boolean vertical,
+                final boolean reducedMotion,
+                final boolean rtl,
+                final float density,
+                @NonNull final MotionTransform3D out) {
+            if (mDelegate instanceof MotionTransform3D.InternalSpatialEvaluator) {
+                ((MotionTransform3D.InternalSpatialEvaluator) mDelegate)
+                        .evaluateRawWithContext(
+                                itemPosition,
+                                normalizedProgress,
+                                centerDistancePx,
+                                viewportExtentPx,
+                                itemExtentPx,
+                                vertical,
+                                false,
+                                rtl,
+                                density,
+                                out);
+            } else {
+                evaluateRaw(
+                        itemPosition,
+                        normalizedProgress,
+                        centerDistancePx,
+                        viewportExtentPx,
+                        itemExtentPx,
+                        vertical,
+                        false,
+                        out);
+            }
+        }
     }
 
     private static View findRotatedVisibleCard(final ListView<BaseAdapter> listView) {
