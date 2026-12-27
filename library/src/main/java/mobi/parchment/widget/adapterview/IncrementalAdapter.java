@@ -9,8 +9,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import androidx.annotation.MainThread;
-import java.util.ArrayList;
-import java.util.List;
 
 /** A platform adapter that can describe edits to Parchment. Mutate the data before notifying. */
 public abstract class IncrementalAdapter extends BaseAdapter {
@@ -128,23 +126,29 @@ public abstract class IncrementalAdapter extends BaseAdapter {
 
     private static final class Updates extends DataSetObservable {
         private void dispatchFull(final boolean invalidated) {
-            synchronized (mObservers) {
-                dispatch(null, invalidated);
-            }
+            dispatch(null, invalidated);
         }
 
         private boolean isRegistered(final DataSetObserver observer, final int position) {
-            if (position < mObservers.size() && mObservers.get(position) == observer) return true;
-            for (int index = 0; index < mObservers.size(); index++) {
-                if (mObservers.get(index) == observer) return true;
+            synchronized (mObservers) {
+                if (position < mObservers.size() && mObservers.get(position) == observer) {
+                    return true;
+                }
+                for (int index = 0; index < mObservers.size(); index++) {
+                    if (mObservers.get(index) == observer) return true;
+                }
+                return false;
             }
-            return false;
         }
 
         private void dispatch(final AdapterUpdate update, final boolean invalidated) {
-            final List<DataSetObserver> observers = new ArrayList<>(mObservers);
-            for (int index = observers.size() - 1; index >= 0; index--) {
-                final DataSetObserver observer = observers.get(index);
+            final DataSetObserver[] snapshot;
+            synchronized (mObservers) {
+                if (mObservers.isEmpty()) return;
+                snapshot = mObservers.toArray(new DataSetObserver[mObservers.size()]);
+            }
+            for (int index = snapshot.length - 1; index >= 0; index--) {
+                final DataSetObserver observer = snapshot[index];
                 if (!isRegistered(observer, index)) continue;
                 if (invalidated) {
                     observer.onInvalidated();

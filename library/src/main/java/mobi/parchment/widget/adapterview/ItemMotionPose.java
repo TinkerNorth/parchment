@@ -6,8 +6,10 @@ package mobi.parchment.widget.adapterview;
 import android.animation.ValueAnimator;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.res.Resources;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
@@ -20,6 +22,7 @@ public final class ItemMotionPose {
     private static final float MIN_PROGRESS = -1f;
     private static final float MAX_PROGRESS = 1f;
     private static final float HALF = 0.5f;
+    private static final float DEFAULT_CAMERA_DISTANCE_DP = 1280f;
 
     private final int mPosition;
     private final float mCenterDistancePx;
@@ -189,7 +192,7 @@ public final class ItemMotionPose {
     }
 
     static boolean isSystemReducedMotion(@NonNull final Context context) {
-        final ContentResolver resolver = context.getContentResolver();
+        final ContentResolver resolver = context != null ? context.getContentResolver() : null;
         if (resolver != null
                 && Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
                         <= 0f) {
@@ -197,6 +200,36 @@ public final class ItemMotionPose {
         }
         return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !Api26Animators.areAnimatorsEnabled();
+    }
+
+    static float displayDensity(@NonNull final View itemView) {
+        final Resources resources = itemView.getResources();
+        final DisplayMetrics metrics = resources != null ? resources.getDisplayMetrics() : null;
+        final float density = metrics != null ? metrics.density : 1f;
+        return Float.isFinite(density) && density > 0f ? density : 1f;
+    }
+
+    static float defaultCameraDistance(@NonNull final View itemView) {
+        return DEFAULT_CAMERA_DISTANCE_DP * displayDensity(itemView);
+    }
+
+    static void resetCameraDistanceAndPivot(@NonNull final View itemView) {
+        final float defaultCameraDistance = defaultCameraDistance(itemView);
+        if (Float.compare(itemView.getCameraDistance(), defaultCameraDistance) != 0) {
+            itemView.setCameraDistance(defaultCameraDistance);
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Api28Pivot.resetPivot(itemView);
+        } else {
+            final float centerX = itemView.getWidth() * HALF;
+            final float centerY = itemView.getHeight() * HALF;
+            if (Float.compare(itemView.getPivotX(), centerX) != 0) {
+                itemView.setPivotX(centerX);
+            }
+            if (Float.compare(itemView.getPivotY(), centerY) != 0) {
+                itemView.setPivotY(centerY);
+            }
+        }
     }
 
     private static float clamp(final float value, final float min, final float max) {
@@ -266,6 +299,15 @@ public final class ItemMotionPose {
 
         static boolean areAnimatorsEnabled() {
             return ValueAnimator.areAnimatorsEnabled();
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.P)
+    private static final class Api28Pivot {
+        private Api28Pivot() {}
+
+        static void resetPivot(@NonNull final View view) {
+            view.resetPivot();
         }
     }
 }

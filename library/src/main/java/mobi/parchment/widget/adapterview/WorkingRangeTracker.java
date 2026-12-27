@@ -26,16 +26,27 @@ final class WorkingRangeTracker {
 
     private int mVisibleFirst = EMPTY;
     private int mVisibleLast = EMPTY;
+    private int mVisibleWrapFirst = EMPTY;
+    private int mVisibleWrapLast = EMPTY;
     private int mDisplayFirst = EMPTY;
     private int mDisplayLast = EMPTY;
+    private int mDisplayWrapFirst = EMPTY;
+    private int mDisplayWrapLast = EMPTY;
     private int mPreloadFirst = EMPTY;
     private int mPreloadLast = EMPTY;
+    private int mPreloadWrapFirst = EMPTY;
+    private int mPreloadWrapLast = EMPTY;
     private int mTrailingFirst = EMPTY;
     private int mTrailingLast = EMPTY;
+    private int mTrailingWrapFirst = EMPTY;
+    private int mTrailingWrapLast = EMPTY;
     private int mLandingFirst = EMPTY;
     private int mLandingLast = EMPTY;
+    private int mLandingWrapFirst = EMPTY;
+    private int mLandingWrapLast = EMPTY;
     private int mScrollDirection;
     private int mDispatchGeneration;
+    private final int[] mRangeScratch = new int[4];
 
     WorkingRangeTracker() {}
 
@@ -71,12 +82,28 @@ final class WorkingRangeTracker {
         return mVisibleLast;
     }
 
+    int visibleWrapFirst() {
+        return mVisibleWrapFirst;
+    }
+
+    int visibleWrapLast() {
+        return mVisibleWrapLast;
+    }
+
     int displayFirst() {
         return mDisplayFirst;
     }
 
     int displayLast() {
         return mDisplayLast;
+    }
+
+    int displayWrapFirst() {
+        return mDisplayWrapFirst;
+    }
+
+    int displayWrapLast() {
+        return mDisplayWrapLast;
     }
 
     int preloadFirst() {
@@ -87,12 +114,28 @@ final class WorkingRangeTracker {
         return mPreloadLast;
     }
 
+    int preloadWrapFirst() {
+        return mPreloadWrapFirst;
+    }
+
+    int preloadWrapLast() {
+        return mPreloadWrapLast;
+    }
+
     int trailingFirst() {
         return mTrailingFirst;
     }
 
     int trailingLast() {
         return mTrailingLast;
+    }
+
+    int trailingWrapFirst() {
+        return mTrailingWrapFirst;
+    }
+
+    int trailingWrapLast() {
+        return mTrailingWrapLast;
     }
 
     int landingFirst() {
@@ -103,8 +146,60 @@ final class WorkingRangeTracker {
         return mLandingLast;
     }
 
+    int landingWrapFirst() {
+        return mLandingWrapFirst;
+    }
+
+    int landingWrapLast() {
+        return mLandingWrapLast;
+    }
+
     int scrollDirection() {
         return mScrollDirection;
+    }
+
+    boolean containsVisible(final int position) {
+        return containsInSegments(
+                position, mVisibleFirst, mVisibleLast, mVisibleWrapFirst, mVisibleWrapLast);
+    }
+
+    boolean containsLanding(final int position) {
+        return containsInSegments(
+                position, mLandingFirst, mLandingLast, mLandingWrapFirst, mLandingWrapLast);
+    }
+
+    boolean contains(final int position, final WorkingRangeTier tier) {
+        Objects.requireNonNull(tier, "tier");
+        switch (tier) {
+            case PRELOAD:
+                return containsInSegments(
+                        position, mPreloadFirst, mPreloadLast, mPreloadWrapFirst, mPreloadWrapLast);
+            case DISPLAY:
+                return containsInSegments(
+                        position, mDisplayFirst, mDisplayLast, mDisplayWrapFirst, mDisplayWrapLast);
+            case TRAILING:
+                return containsInSegments(
+                        position,
+                        mTrailingFirst,
+                        mTrailingLast,
+                        mTrailingWrapFirst,
+                        mTrailingWrapLast);
+            default:
+                return false;
+        }
+    }
+
+    private static boolean containsInSegments(
+            final int position,
+            final int first1,
+            final int last1,
+            final int first2,
+            final int last2) {
+        if (position < 0) {
+            return false;
+        }
+        return (first1 != EMPTY && position >= first1 && position <= last1)
+                || (first2 != EMPTY && position >= first2 && position <= last2);
     }
 
     WorkingRangeSubscription subscribe(final OnWorkingRangeListener listener) {
@@ -300,6 +395,8 @@ final class WorkingRangeTracker {
         final boolean wrappedVisible = circular && rawVisFirst > rawVisLast;
         final int visFirst = rawVisFirst;
         final int visLast = wrappedVisible ? itemCount - 1 : rawVisLast;
+        final int visWrapFirst = wrappedVisible ? 0 : EMPTY;
+        final int visWrapLast = wrappedVisible ? rawVisLast : EMPTY;
         final int visibleCount =
                 wrappedVisible
                         ? (itemCount - rawVisFirst) + (rawVisLast + 1)
@@ -331,12 +428,24 @@ final class WorkingRangeTracker {
 
         final int displayFirst;
         final int displayLast;
+        final int displayWrapFirst;
+        final int displayWrapLast;
         final int preloadFirst;
         final int preloadLast;
+        final int preloadWrapFirst;
+        final int preloadWrapLast;
         final int trailingFirst;
         final int trailingLast;
+        final int trailingWrapFirst;
+        final int trailingWrapLast;
 
         if (wrappedVisible) {
+            displayWrapFirst = EMPTY;
+            displayWrapLast = EMPTY;
+            preloadWrapFirst = EMPTY;
+            preloadWrapLast = EMPTY;
+            trailingWrapFirst = EMPTY;
+            trailingWrapLast = EMPTY;
             final int gapFirst = rawVisLast + 1;
             final int gapLast = rawVisFirst - 1;
             if (gapFirst <= gapLast) {
@@ -406,119 +515,190 @@ final class WorkingRangeTracker {
                 trailingLast = EMPTY;
             }
         } else if (leadingForward) {
-            if (displayItems > 0 && rawVisLast + 1 < itemCount) {
-                displayFirst = rawVisLast + 1;
-                displayLast =
-                        (int) Math.min((long) itemCount - 1L, (long) rawVisLast + displayItems);
-            } else if (circular
-                    && displayItems > 0
-                    && rawVisLast == itemCount - 1
-                    && rawVisFirst > 0) {
-                displayFirst = 0;
-                displayLast = (int) Math.min((long) rawVisFirst - 1L, (long) displayItems - 1L);
-            } else {
-                displayFirst = EMPTY;
-                displayLast = EMPTY;
-            }
-            if (preloadItems > 0 && rawVisLast + 1 < itemCount) {
-                preloadFirst = rawVisLast + 1;
-                preloadLast =
-                        (int) Math.min((long) itemCount - 1L, (long) rawVisLast + preloadItems);
-            } else if (circular
-                    && preloadItems > 0
-                    && rawVisLast == itemCount - 1
-                    && rawVisFirst > 0) {
-                preloadFirst = 0;
-                preloadLast = (int) Math.min((long) rawVisFirst - 1L, (long) preloadItems - 1L);
-            } else {
-                preloadFirst = EMPTY;
-                preloadLast = EMPTY;
-            }
-            if (trailingItems > 0 && rawVisFirst > 0) {
-                trailingLast = rawVisFirst - 1;
-                trailingFirst = (int) Math.max(0L, (long) rawVisFirst - trailingItems);
-            } else if (circular
-                    && trailingItems > 0
-                    && rawVisFirst == 0
-                    && rawVisLast + 1 < itemCount) {
-                trailingLast = itemCount - 1;
-                trailingFirst =
-                        (int) Math.max((long) rawVisLast + 1L, (long) itemCount - trailingItems);
-            } else {
-                trailingFirst = EMPTY;
-                trailingLast = EMPTY;
-            }
+            computeForwardRange(
+                    displayItems, rawVisFirst, rawVisLast, itemCount, circular, mRangeScratch);
+            displayFirst = mRangeScratch[0];
+            displayLast = mRangeScratch[1];
+            displayWrapFirst = mRangeScratch[2];
+            displayWrapLast = mRangeScratch[3];
+
+            computeForwardRange(
+                    preloadItems, rawVisFirst, rawVisLast, itemCount, circular, mRangeScratch);
+            preloadFirst = mRangeScratch[0];
+            preloadLast = mRangeScratch[1];
+            preloadWrapFirst = mRangeScratch[2];
+            preloadWrapLast = mRangeScratch[3];
+
+            computeBackwardRange(
+                    trailingItems, rawVisFirst, rawVisLast, itemCount, circular, mRangeScratch);
+            trailingFirst = mRangeScratch[0];
+            trailingLast = mRangeScratch[1];
+            trailingWrapFirst = mRangeScratch[2];
+            trailingWrapLast = mRangeScratch[3];
         } else {
-            if (displayItems > 0 && rawVisFirst > 0) {
-                displayLast = rawVisFirst - 1;
-                displayFirst = (int) Math.max(0L, (long) rawVisFirst - displayItems);
-            } else if (circular
-                    && displayItems > 0
-                    && rawVisFirst == 0
-                    && rawVisLast + 1 < itemCount) {
-                displayLast = itemCount - 1;
-                displayFirst =
-                        (int) Math.max((long) rawVisLast + 1L, (long) itemCount - displayItems);
-            } else {
-                displayFirst = EMPTY;
-                displayLast = EMPTY;
-            }
-            if (preloadItems > 0 && rawVisFirst > 0) {
-                preloadLast = rawVisFirst - 1;
-                preloadFirst = (int) Math.max(0L, (long) rawVisFirst - preloadItems);
-            } else if (circular
-                    && preloadItems > 0
-                    && rawVisFirst == 0
-                    && rawVisLast + 1 < itemCount) {
-                preloadLast = itemCount - 1;
-                preloadFirst =
-                        (int) Math.max((long) rawVisLast + 1L, (long) itemCount - preloadItems);
-            } else {
-                preloadFirst = EMPTY;
-                preloadLast = EMPTY;
-            }
-            if (trailingItems > 0 && rawVisLast + 1 < itemCount) {
-                trailingFirst = rawVisLast + 1;
-                trailingLast =
-                        (int) Math.min((long) itemCount - 1L, (long) rawVisLast + trailingItems);
-            } else if (circular
-                    && trailingItems > 0
-                    && rawVisLast == itemCount - 1
-                    && rawVisFirst > 0) {
-                trailingFirst = 0;
-                trailingLast = (int) Math.min((long) rawVisFirst - 1L, (long) trailingItems - 1L);
-            } else {
-                trailingFirst = EMPTY;
-                trailingLast = EMPTY;
-            }
+            computeBackwardRange(
+                    displayItems, rawVisFirst, rawVisLast, itemCount, circular, mRangeScratch);
+            displayFirst = mRangeScratch[0];
+            displayLast = mRangeScratch[1];
+            displayWrapFirst = mRangeScratch[2];
+            displayWrapLast = mRangeScratch[3];
+
+            computeBackwardRange(
+                    preloadItems, rawVisFirst, rawVisLast, itemCount, circular, mRangeScratch);
+            preloadFirst = mRangeScratch[0];
+            preloadLast = mRangeScratch[1];
+            preloadWrapFirst = mRangeScratch[2];
+            preloadWrapLast = mRangeScratch[3];
+
+            computeForwardRange(
+                    trailingItems, rawVisFirst, rawVisLast, itemCount, circular, mRangeScratch);
+            trailingFirst = mRangeScratch[0];
+            trailingLast = mRangeScratch[1];
+            trailingWrapFirst = mRangeScratch[2];
+            trailingWrapLast = mRangeScratch[3];
         }
 
         final int normLandingFirst;
         final int normLandingLast;
+        final int normLandingWrapFirst;
+        final int normLandingWrapLast;
         if (thermalTier != ThermalGovernor.Tier.SEVERE
                 && landingFirst >= 0
-                && landingLast >= landingFirst
+                && landingLast >= 0
                 && landingFirst < itemCount) {
-            normLandingFirst = landingFirst;
-            normLandingLast = Math.min(itemCount - 1, landingLast);
+            final int clampedLandingLast = Math.min(itemCount - 1, landingLast);
+            if (clampedLandingLast >= landingFirst) {
+                normLandingFirst = landingFirst;
+                normLandingLast = clampedLandingLast;
+                normLandingWrapFirst = EMPTY;
+                normLandingWrapLast = EMPTY;
+            } else if (circular) {
+                normLandingFirst = landingFirst;
+                normLandingLast = itemCount - 1;
+                normLandingWrapFirst = 0;
+                normLandingWrapLast = clampedLandingLast;
+            } else {
+                normLandingFirst = EMPTY;
+                normLandingLast = EMPTY;
+                normLandingWrapFirst = EMPTY;
+                normLandingWrapLast = EMPTY;
+            }
         } else {
             normLandingFirst = EMPTY;
             normLandingLast = EMPTY;
+            normLandingWrapFirst = EMPTY;
+            normLandingWrapLast = EMPTY;
         }
 
         return publish(
                 host,
                 visFirst,
                 visLast,
+                visWrapFirst,
+                visWrapLast,
                 displayFirst,
                 displayLast,
+                displayWrapFirst,
+                displayWrapLast,
                 preloadFirst,
                 preloadLast,
+                preloadWrapFirst,
+                preloadWrapLast,
                 trailingFirst,
                 trailingLast,
+                trailingWrapFirst,
+                trailingWrapLast,
                 normLandingFirst,
                 normLandingLast,
+                normLandingWrapFirst,
+                normLandingWrapLast,
                 dir);
+    }
+
+    private static void computeForwardRange(
+            final int count,
+            final int rawVisFirst,
+            final int rawVisLast,
+            final int itemCount,
+            final boolean circular,
+            final int[] out) {
+        if (count <= 0) {
+            out[0] = EMPTY;
+            out[1] = EMPTY;
+            out[2] = EMPTY;
+            out[3] = EMPTY;
+            return;
+        }
+        final int tailAvail = (itemCount - 1) - rawVisLast;
+        final int headAvail = rawVisFirst;
+        if (tailAvail > 0) {
+            final int take1 = Math.min(tailAvail, count);
+            out[0] = rawVisLast + 1;
+            out[1] = rawVisLast + take1;
+            final int remaining = count - take1;
+            if (circular && remaining > 0 && headAvail > 0) {
+                final int take2 = Math.min(headAvail, remaining);
+                out[2] = 0;
+                out[3] = take2 - 1;
+            } else {
+                out[2] = EMPTY;
+                out[3] = EMPTY;
+            }
+        } else if (circular && headAvail > 0) {
+            final int take1 = Math.min(headAvail, count);
+            out[0] = 0;
+            out[1] = take1 - 1;
+            out[2] = EMPTY;
+            out[3] = EMPTY;
+        } else {
+            out[0] = EMPTY;
+            out[1] = EMPTY;
+            out[2] = EMPTY;
+            out[3] = EMPTY;
+        }
+    }
+
+    private static void computeBackwardRange(
+            final int count,
+            final int rawVisFirst,
+            final int rawVisLast,
+            final int itemCount,
+            final boolean circular,
+            final int[] out) {
+        if (count <= 0) {
+            out[0] = EMPTY;
+            out[1] = EMPTY;
+            out[2] = EMPTY;
+            out[3] = EMPTY;
+            return;
+        }
+        final int headAvail = rawVisFirst;
+        final int tailAvail = (itemCount - 1) - rawVisLast;
+        if (headAvail > 0) {
+            final int take1 = Math.min(headAvail, count);
+            out[1] = rawVisFirst - 1;
+            out[0] = rawVisFirst - take1;
+            final int remaining = count - take1;
+            if (circular && remaining > 0 && tailAvail > 0) {
+                final int take2 = Math.min(tailAvail, remaining);
+                out[3] = itemCount - 1;
+                out[2] = itemCount - take2;
+            } else {
+                out[2] = EMPTY;
+                out[3] = EMPTY;
+            }
+        } else if (circular && tailAvail > 0) {
+            final int take1 = Math.min(tailAvail, count);
+            out[1] = itemCount - 1;
+            out[0] = itemCount - take1;
+            out[2] = EMPTY;
+            out[3] = EMPTY;
+        } else {
+            out[0] = EMPTY;
+            out[1] = EMPTY;
+            out[2] = EMPTY;
+            out[3] = EMPTY;
+        }
     }
 
     /**
@@ -548,60 +728,158 @@ final class WorkingRangeTracker {
             final int landingFirst,
             final int landingLast,
             final int scrollDirection) {
+        return publish(
+                host,
+                visibleFirst,
+                visibleLast,
+                EMPTY,
+                EMPTY,
+                displayFirst,
+                displayLast,
+                EMPTY,
+                EMPTY,
+                preloadFirst,
+                preloadLast,
+                EMPTY,
+                EMPTY,
+                trailingFirst,
+                trailingLast,
+                EMPTY,
+                EMPTY,
+                landingFirst,
+                landingLast,
+                EMPTY,
+                EMPTY,
+                scrollDirection);
+    }
+
+    private boolean publish(
+            final View host,
+            final int visibleFirst,
+            final int visibleLast,
+            final int visibleWrapFirst,
+            final int visibleWrapLast,
+            final int displayFirst,
+            final int displayLast,
+            final int displayWrapFirst,
+            final int displayWrapLast,
+            final int preloadFirst,
+            final int preloadLast,
+            final int preloadWrapFirst,
+            final int preloadWrapLast,
+            final int trailingFirst,
+            final int trailingLast,
+            final int trailingWrapFirst,
+            final int trailingWrapLast,
+            final int landingFirst,
+            final int landingLast,
+            final int landingWrapFirst,
+            final int landingWrapLast,
+            final int scrollDirection) {
         final boolean validVis = WorkingRangeSnapshot.isValidRange(visibleFirst, visibleLast);
+        final boolean validVisWrap =
+                WorkingRangeSnapshot.isValidRange(visibleWrapFirst, visibleWrapLast);
         final boolean validDisp = WorkingRangeSnapshot.isValidRange(displayFirst, displayLast);
+        final boolean validDispWrap =
+                WorkingRangeSnapshot.isValidRange(displayWrapFirst, displayWrapLast);
         final boolean validPre = WorkingRangeSnapshot.isValidRange(preloadFirst, preloadLast);
+        final boolean validPreWrap =
+                WorkingRangeSnapshot.isValidRange(preloadWrapFirst, preloadWrapLast);
         final boolean validTrail = WorkingRangeSnapshot.isValidRange(trailingFirst, trailingLast);
+        final boolean validTrailWrap =
+                WorkingRangeSnapshot.isValidRange(trailingWrapFirst, trailingWrapLast);
         final boolean validLand = WorkingRangeSnapshot.isValidRange(landingFirst, landingLast);
+        final boolean validLandWrap =
+                WorkingRangeSnapshot.isValidRange(landingWrapFirst, landingWrapLast);
 
         final int normVisFirst = validVis ? visibleFirst : EMPTY;
         final int normVisLast = validVis ? visibleLast : EMPTY;
+        final int normVisWrapFirst = validVisWrap ? visibleWrapFirst : EMPTY;
+        final int normVisWrapLast = validVisWrap ? visibleWrapLast : EMPTY;
         final int normDispFirst = validDisp ? displayFirst : EMPTY;
         final int normDispLast = validDisp ? displayLast : EMPTY;
+        final int normDispWrapFirst = validDispWrap ? displayWrapFirst : EMPTY;
+        final int normDispWrapLast = validDispWrap ? displayWrapLast : EMPTY;
         final int normPreFirst = validPre ? preloadFirst : EMPTY;
         final int normPreLast = validPre ? preloadLast : EMPTY;
+        final int normPreWrapFirst = validPreWrap ? preloadWrapFirst : EMPTY;
+        final int normPreWrapLast = validPreWrap ? preloadWrapLast : EMPTY;
         final int normTrailFirst = validTrail ? trailingFirst : EMPTY;
         final int normTrailLast = validTrail ? trailingLast : EMPTY;
+        final int normTrailWrapFirst = validTrailWrap ? trailingWrapFirst : EMPTY;
+        final int normTrailWrapLast = validTrailWrap ? trailingWrapLast : EMPTY;
         final int normLandFirst = validLand ? landingFirst : EMPTY;
         final int normLandLast = validLand ? landingLast : EMPTY;
+        final int normLandWrapFirst = validLandWrap ? landingWrapFirst : EMPTY;
+        final int normLandWrapLast = validLandWrap ? landingWrapLast : EMPTY;
         final int normDir = Integer.signum(scrollDirection);
 
-        if (mCurrentSnapshot.matches(
-                normVisFirst,
-                normVisLast,
-                normDispFirst,
-                normDispLast,
-                normPreFirst,
-                normPreLast,
-                normTrailFirst,
-                normTrailLast,
-                normLandFirst,
-                normLandLast,
-                normDir)) {
+        final boolean primaryMatches =
+                mCurrentSnapshot.matches(
+                        normVisFirst,
+                        normVisLast,
+                        normDispFirst,
+                        normDispLast,
+                        normPreFirst,
+                        normPreLast,
+                        normTrailFirst,
+                        normTrailLast,
+                        normLandFirst,
+                        normLandLast,
+                        normDir);
+        if (primaryMatches
+                && mVisibleWrapFirst == normVisWrapFirst
+                && mVisibleWrapLast == normVisWrapLast
+                && mDisplayWrapFirst == normDispWrapFirst
+                && mDisplayWrapLast == normDispWrapLast
+                && mPreloadWrapFirst == normPreWrapFirst
+                && mPreloadWrapLast == normPreWrapLast
+                && mTrailingWrapFirst == normTrailWrapFirst
+                && mTrailingWrapLast == normTrailWrapLast
+                && mLandingWrapFirst == normLandWrapFirst
+                && mLandingWrapLast == normLandWrapLast) {
             return false;
         }
 
         final int oldDispFirst = mDisplayFirst;
         final int oldDispLast = mDisplayLast;
+        final int oldDispWrapFirst = mDisplayWrapFirst;
+        final int oldDispWrapLast = mDisplayWrapLast;
         final int oldPreFirst = mPreloadFirst;
         final int oldPreLast = mPreloadLast;
+        final int oldPreWrapFirst = mPreloadWrapFirst;
+        final int oldPreWrapLast = mPreloadWrapLast;
         final int oldTrailFirst = mTrailingFirst;
         final int oldTrailLast = mTrailingLast;
+        final int oldTrailWrapFirst = mTrailingWrapFirst;
+        final int oldTrailWrapLast = mTrailingWrapLast;
 
         mVisibleFirst = normVisFirst;
         mVisibleLast = normVisLast;
+        mVisibleWrapFirst = normVisWrapFirst;
+        mVisibleWrapLast = normVisWrapLast;
         mDisplayFirst = normDispFirst;
         mDisplayLast = normDispLast;
+        mDisplayWrapFirst = normDispWrapFirst;
+        mDisplayWrapLast = normDispWrapLast;
         mPreloadFirst = normPreFirst;
         mPreloadLast = normPreLast;
+        mPreloadWrapFirst = normPreWrapFirst;
+        mPreloadWrapLast = normPreWrapLast;
         mTrailingFirst = normTrailFirst;
         mTrailingLast = normTrailLast;
+        mTrailingWrapFirst = normTrailWrapFirst;
+        mTrailingWrapLast = normTrailWrapLast;
         mLandingFirst = normLandFirst;
         mLandingLast = normLandLast;
+        mLandingWrapFirst = normLandWrapFirst;
+        mLandingWrapLast = normLandWrapLast;
         mScrollDirection = normDir;
 
         final WorkingRangeSnapshot snapshot;
-        if (WorkingRangeSnapshot.EMPTY.matches(
+        if (primaryMatches) {
+            snapshot = mCurrentSnapshot;
+        } else if (WorkingRangeSnapshot.EMPTY.matches(
                 normVisFirst,
                 normVisLast,
                 normDispFirst,
@@ -640,63 +918,93 @@ final class WorkingRangeTracker {
         if (host != null && !notifyChanged(subscribers, host, snapshot, generation)) {
             return true;
         }
-        if (!dispatchExits(
+        if (!dispatchTierDiff(
                 subscribers,
                 WorkingRangeTier.PRELOAD,
                 oldPreFirst,
                 oldPreLast,
+                oldPreWrapFirst,
+                oldPreWrapLast,
                 normPreFirst,
                 normPreLast,
+                normPreWrapFirst,
+                normPreWrapLast,
+                false,
                 generation)) {
             return true;
         }
-        if (!dispatchExits(
+        if (!dispatchTierDiff(
                 subscribers,
                 WorkingRangeTier.DISPLAY,
                 oldDispFirst,
                 oldDispLast,
+                oldDispWrapFirst,
+                oldDispWrapLast,
                 normDispFirst,
                 normDispLast,
+                normDispWrapFirst,
+                normDispWrapLast,
+                false,
                 generation)) {
             return true;
         }
-        if (!dispatchExits(
+        if (!dispatchTierDiff(
                 subscribers,
                 WorkingRangeTier.TRAILING,
                 oldTrailFirst,
                 oldTrailLast,
+                oldTrailWrapFirst,
+                oldTrailWrapLast,
                 normTrailFirst,
                 normTrailLast,
+                normTrailWrapFirst,
+                normTrailWrapLast,
+                false,
                 generation)) {
             return true;
         }
-        if (!dispatchEnters(
+        if (!dispatchTierDiff(
                 subscribers,
                 WorkingRangeTier.PRELOAD,
-                oldPreFirst,
-                oldPreLast,
                 normPreFirst,
                 normPreLast,
+                normPreWrapFirst,
+                normPreWrapLast,
+                oldPreFirst,
+                oldPreLast,
+                oldPreWrapFirst,
+                oldPreWrapLast,
+                true,
                 generation)) {
             return true;
         }
-        if (!dispatchEnters(
+        if (!dispatchTierDiff(
                 subscribers,
                 WorkingRangeTier.DISPLAY,
-                oldDispFirst,
-                oldDispLast,
                 normDispFirst,
                 normDispLast,
+                normDispWrapFirst,
+                normDispWrapLast,
+                oldDispFirst,
+                oldDispLast,
+                oldDispWrapFirst,
+                oldDispWrapLast,
+                true,
                 generation)) {
             return true;
         }
-        dispatchEnters(
+        dispatchTierDiff(
                 subscribers,
                 WorkingRangeTier.TRAILING,
-                oldTrailFirst,
-                oldTrailLast,
                 normTrailFirst,
                 normTrailLast,
+                normTrailWrapFirst,
+                normTrailWrapLast,
+                oldTrailFirst,
+                oldTrailLast,
+                oldTrailWrapFirst,
+                oldTrailWrapLast,
+                true,
                 generation);
         return true;
     }
@@ -710,33 +1018,55 @@ final class WorkingRangeTracker {
             return;
         }
         final WorkingRangeSnapshot snapshot = mCurrentSnapshot;
+        final int preWrapFirst = mPreloadWrapFirst;
+        final int preWrapLast = mPreloadWrapLast;
+        final int dispWrapFirst = mDisplayWrapFirst;
+        final int dispWrapLast = mDisplayWrapLast;
+        final int trailWrapFirst = mTrailingWrapFirst;
+        final int trailWrapLast = mTrailingWrapLast;
         final int generation = mDispatchGeneration;
         listener.onWorkingRangeChanged(host, snapshot);
         if (!isDispatchGenerationCurrent(generation)) {
             return;
         }
         if (!deliverInitialEnters(
-                subscription,
-                WorkingRangeTier.PRELOAD,
-                snapshot.getPreloadFirst(),
-                snapshot.getPreloadLast(),
-                generation)) {
+                        subscription,
+                        WorkingRangeTier.PRELOAD,
+                        snapshot.getPreloadFirst(),
+                        snapshot.getPreloadLast(),
+                        generation)
+                || !deliverInitialEnters(
+                        subscription,
+                        WorkingRangeTier.PRELOAD,
+                        preWrapFirst,
+                        preWrapLast,
+                        generation)) {
+            return;
+        }
+        if (!deliverInitialEnters(
+                        subscription,
+                        WorkingRangeTier.DISPLAY,
+                        snapshot.getDisplayFirst(),
+                        snapshot.getDisplayLast(),
+                        generation)
+                || !deliverInitialEnters(
+                        subscription,
+                        WorkingRangeTier.DISPLAY,
+                        dispWrapFirst,
+                        dispWrapLast,
+                        generation)) {
             return;
         }
         if (!deliverInitialEnters(
                 subscription,
-                WorkingRangeTier.DISPLAY,
-                snapshot.getDisplayFirst(),
-                snapshot.getDisplayLast(),
+                WorkingRangeTier.TRAILING,
+                snapshot.getTrailingFirst(),
+                snapshot.getTrailingLast(),
                 generation)) {
             return;
         }
         deliverInitialEnters(
-                subscription,
-                WorkingRangeTier.TRAILING,
-                snapshot.getTrailingFirst(),
-                snapshot.getTrailingLast(),
-                generation);
+                subscription, WorkingRangeTier.TRAILING, trailWrapFirst, trailWrapLast, generation);
     }
 
     private boolean deliverInitialEnters(
@@ -783,64 +1113,121 @@ final class WorkingRangeTracker {
         return true;
     }
 
-    private boolean dispatchExits(
+    private boolean dispatchTierDiff(
             final WorkingRangeSubscription[] subscribers,
             final WorkingRangeTier tier,
-            final int oldFirst,
-            final int oldLast,
-            final int newFirst,
-            final int newLast,
+            final int src1First,
+            final int src1Last,
+            final int src2First,
+            final int src2Last,
+            final int ex1First,
+            final int ex1Last,
+            final int ex2First,
+            final int ex2Last,
+            final boolean entering,
             final int generation) {
-        if (oldFirst == EMPTY || oldLast < oldFirst) {
-            return true;
-        }
-        if (newFirst == EMPTY || newLast < newFirst || newLast < oldFirst || newFirst > oldLast) {
-            for (int pos = oldFirst; pos <= oldLast; pos++) {
-                if (!notifyItemExited(subscribers, pos, tier, generation)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        for (int pos = oldFirst; pos < newFirst; pos++) {
-            if (!notifyItemExited(subscribers, pos, tier, generation)) {
+        if (src1First != EMPTY && src1Last >= src1First) {
+            if (!dispatchRangeExcludingTwo(
+                    subscribers,
+                    tier,
+                    src1First,
+                    src1Last,
+                    ex1First,
+                    ex1Last,
+                    ex2First,
+                    ex2Last,
+                    entering,
+                    generation)) {
                 return false;
             }
         }
-        for (int pos = newLast + 1; pos <= oldLast; pos++) {
-            if (!notifyItemExited(subscribers, pos, tier, generation)) {
-                return false;
-            }
+        if (src2First != EMPTY && src2Last >= src2First) {
+            return dispatchRangeExcludingTwo(
+                    subscribers,
+                    tier,
+                    src2First,
+                    src2Last,
+                    ex1First,
+                    ex1Last,
+                    ex2First,
+                    ex2Last,
+                    entering,
+                    generation);
         }
         return true;
     }
 
-    private boolean dispatchEnters(
+    private boolean dispatchRangeExcludingTwo(
             final WorkingRangeSubscription[] subscribers,
             final WorkingRangeTier tier,
-            final int oldFirst,
-            final int oldLast,
-            final int newFirst,
-            final int newLast,
+            final int start,
+            final int end,
+            final int ex1First,
+            final int ex1Last,
+            final int ex2First,
+            final int ex2Last,
+            final boolean entering,
             final int generation) {
-        if (newFirst == EMPTY || newLast < newFirst) {
-            return true;
+        if (ex1First == EMPTY || ex1Last < ex1First || ex1Last < start || ex1First > end) {
+            return dispatchRangeExcludingOne(
+                    subscribers, tier, start, end, ex2First, ex2Last, entering, generation);
         }
-        if (oldFirst == EMPTY || oldLast < oldFirst || oldLast < newFirst || oldFirst > newLast) {
-            for (int pos = newFirst; pos <= newLast; pos++) {
-                if (!notifyItemEntered(subscribers, pos, tier, generation)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        for (int pos = newFirst; pos < oldFirst; pos++) {
-            if (!notifyItemEntered(subscribers, pos, tier, generation)) {
+        if (start < ex1First) {
+            if (!dispatchRangeExcludingOne(
+                    subscribers,
+                    tier,
+                    start,
+                    ex1First - 1,
+                    ex2First,
+                    ex2Last,
+                    entering,
+                    generation)) {
                 return false;
             }
         }
-        for (int pos = oldLast + 1; pos <= newLast; pos++) {
-            if (!notifyItemEntered(subscribers, pos, tier, generation)) {
+        if (ex1Last < end) {
+            return dispatchRangeExcludingOne(
+                    subscribers, tier, ex1Last + 1, end, ex2First, ex2Last, entering, generation);
+        }
+        return true;
+    }
+
+    private boolean dispatchRangeExcludingOne(
+            final WorkingRangeSubscription[] subscribers,
+            final WorkingRangeTier tier,
+            final int start,
+            final int end,
+            final int exFirst,
+            final int exLast,
+            final boolean entering,
+            final int generation) {
+        if (exFirst == EMPTY || exLast < exFirst || exLast < start || exFirst > end) {
+            return dispatchContiguous(subscribers, tier, start, end, entering, generation);
+        }
+        if (start < exFirst
+                && !dispatchContiguous(
+                        subscribers, tier, start, exFirst - 1, entering, generation)) {
+            return false;
+        }
+        if (exLast < end) {
+            return dispatchContiguous(subscribers, tier, exLast + 1, end, entering, generation);
+        }
+        return true;
+    }
+
+    private boolean dispatchContiguous(
+            final WorkingRangeSubscription[] subscribers,
+            final WorkingRangeTier tier,
+            final int start,
+            final int end,
+            final boolean entering,
+            final int generation) {
+        for (int pos = start; pos <= end; pos++) {
+            final boolean keepGoing =
+                    entering
+                            ? notifyItemEntered(subscribers, pos, tier, generation)
+                            : notifyItemExited(subscribers, pos, tier, generation);
+            if (!keepGoing) {
                 return false;
             }
         }

@@ -114,14 +114,13 @@ public final class CardTransformPresets {
                 return;
             }
             final float progress = pose.getNormalizedProgress();
-            final float clampedDist =
-                    Math.min(Math.abs(pose.getCenterDistancePx()), mArcRadiusPx * 0.95f);
-            final float sagitta =
-                    mArcRadiusPx
-                            - (float)
-                                    Math.sqrt(
-                                            (mArcRadiusPx * mArcRadiusPx)
-                                                    - (clampedDist * clampedDist));
+            final double radius = mArcRadiusPx;
+            final double clampedDist =
+                    Math.min(Math.abs((double) pose.getCenterDistancePx()), radius * 0.95);
+            final double radicand = Math.max(0.0, (radius - clampedDist) * (radius + clampedDist));
+            final double denom = radius + Math.sqrt(radicand);
+            final double sagittaDouble = denom > 0.0 ? (clampedDist * clampedDist) / denom : 0.0;
+            final float sagitta = Double.isFinite(sagittaDouble) ? (float) sagittaDouble : 0f;
             final float rotation = progress * mMaxRotationDeg;
             itemView.setScaleX(1f);
             itemView.setScaleY(1f);
@@ -129,7 +128,6 @@ public final class CardTransformPresets {
             itemView.setRotationX(0f);
             itemView.setRotationY(0f);
             itemView.setTranslationZ(0f);
-            itemView.setElevation(0f);
             if (pose.isVertical()) {
                 itemView.setTranslationX(sagitta);
                 itemView.setTranslationY(0f);
@@ -174,11 +172,13 @@ public final class CardTransformPresets {
             final float scale = 1f - ((1f - mMinScale) * absProgress);
             final float alpha = 1f - ((1f - mMinAlpha) * absProgress);
             final float rotationY = -progress * mMaxRotationYDeg;
-            final float density = itemView.getResources().getDisplayMetrics().density;
-            itemView.setCameraDistance(
-                    mCameraDistanceMultiplier
-                            * MAX_CAMERA_DISTANCE_DENSITY
-                            * Math.max(1f, density));
+            final float density = ItemMotionPose.displayDensity(itemView);
+            final float cameraDistance =
+                    mCameraDistanceMultiplier * MAX_CAMERA_DISTANCE_DENSITY * Math.max(1f, density);
+            if (Float.isFinite(cameraDistance)
+                    && Float.compare(itemView.getCameraDistance(), cameraDistance) != 0) {
+                itemView.setCameraDistance(cameraDistance);
+            }
             itemView.setTranslationX(0f);
             itemView.setTranslationY(0f);
             itemView.setRotation(0f);
@@ -188,7 +188,6 @@ public final class CardTransformPresets {
             itemView.setScaleY(scale);
             itemView.setAlpha(alpha);
             itemView.setTranslationZ((1f - absProgress) * COVER_FLOW_CENTER_ELEVATION);
-            itemView.setElevation(0f);
         }
 
         @Override
@@ -220,12 +219,10 @@ public final class CardTransformPresets {
             final float boundedDepth = Math.min(depth, (float) mVisibleDepth);
             final float scale = Math.max(0.5f, 1f - (boundedDepth * mScaleStep));
             final float offset = boundedDepth * mOffsetStepPx;
-            final float alpha =
-                    depth >= mVisibleDepth
-                            ? 0f
-                            : Math.max(0f, 1f - (boundedDepth / (mVisibleDepth + 1f)));
-            final float zOrder =
-                    Math.max(0f, (mVisibleDepth - boundedDepth) * STACK_ELEVATION_STEP);
+            final float alpha = Math.max(0f, 1f - (boundedDepth / (float) mVisibleDepth));
+            final float absDepth =
+                    Math.min(Math.abs(progress) * mVisibleDepth, (float) mVisibleDepth);
+            final float zOrder = Math.max(0f, (mVisibleDepth - absDepth) * STACK_ELEVATION_STEP);
             itemView.setRotation(0f);
             itemView.setRotationX(0f);
             itemView.setRotationY(0f);
@@ -233,7 +230,6 @@ public final class CardTransformPresets {
             itemView.setScaleY(scale);
             itemView.setAlpha(alpha);
             itemView.setTranslationZ(zOrder);
-            itemView.setElevation(0f);
             if (pose.isVertical()) {
                 itemView.setTranslationX(0f);
                 itemView.setTranslationY(-offset);

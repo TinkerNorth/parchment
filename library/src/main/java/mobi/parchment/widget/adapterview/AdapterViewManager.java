@@ -3131,6 +3131,11 @@ public class AdapterViewManager {
         removeBound(victim);
         mBoundCache.recordEviction(donor.mPosition);
         teardownParentBoundCache(donor.mView);
+        finalizeDetached(donor.mView);
+        if (!canPrefetch(generation) || donor.mView.hasTransientState()) {
+            retireBoundEntry(donor);
+            return false;
+        }
         unbind(donor.mView);
         if (!canPrefetch(generation) || donor.mView.hasTransientState()) {
             retireUnboundEntry(donor);

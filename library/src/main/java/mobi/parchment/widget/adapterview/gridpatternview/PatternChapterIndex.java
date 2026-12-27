@@ -359,6 +359,7 @@ final class PatternChapterIndex {
     private static int groupAt(final long[] starts, final long value) {
         final int length = starts.length - 1;
         final long period = starts[length];
+        if (period <= 0L) return 0;
         final long within = value % period;
         final int group = atOrBefore(starts, within);
         return (int) (value / period * length + group);

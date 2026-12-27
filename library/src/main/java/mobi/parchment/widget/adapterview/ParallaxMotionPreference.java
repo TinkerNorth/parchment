@@ -3,12 +3,17 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.animation.ValueAnimator;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
+import androidx.annotation.RequiresApi;
 
 final class ParallaxMotionPreference extends ContentObserver {
     private final View mHost;
@@ -18,22 +23,35 @@ final class ParallaxMotionPreference extends ContentObserver {
     ParallaxMotionPreference(final View host) {
         super(new Handler(Looper.getMainLooper()));
         mHost = host;
-        mResolver = host.getContext().getContentResolver();
+        final Context context = host != null ? host.getContext() : null;
+        mResolver = context != null ? context.getContentResolver() : null;
         mEnabled = enabledBySystem();
     }
 
     void observe() {
-        mResolver.registerContentObserver(
-                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, this);
+        if (mResolver != null) {
+            final Uri uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE);
+            if (uri != null) {
+                mResolver.registerContentObserver(uri, false, this);
+            }
+        }
         onChange(false);
     }
 
     void stop() {
-        mResolver.unregisterContentObserver(this);
+        if (mResolver != null) {
+            mResolver.unregisterContentObserver(this);
+        }
     }
 
     boolean isEnabled() {
-        return mEnabled;
+        return mEnabled
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                        || Api26Animators.areAnimatorsEnabled());
+    }
+
+    boolean isReducedMotion() {
+        return !enabledBySystem();
     }
 
     @Override
@@ -41,11 +59,27 @@ final class ParallaxMotionPreference extends ContentObserver {
         final boolean enabled = enabledBySystem();
         if (enabled == mEnabled) return;
         mEnabled = enabled;
-        mHost.requestLayout();
+        if (mHost != null) {
+            mHost.requestLayout();
+        }
     }
 
     private boolean enabledBySystem() {
-        return Settings.Global.getFloat(mResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-                > 0f;
+        if (mResolver != null
+                && Settings.Global.getFloat(mResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+                        <= 0f) {
+            return false;
+        }
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || Api26Animators.areAnimatorsEnabled();
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private static final class Api26Animators {
+        private Api26Animators() {}
+
+        static boolean areAnimatorsEnabled() {
+            return ValueAnimator.areAnimatorsEnabled();
+        }
     }
 }

@@ -58,6 +58,7 @@ final class TouchPredictionController {
     private boolean mHasSample;
     private boolean mHasMovement;
     private boolean mFedPredictor;
+    private boolean mStylusStrokeActive;
 
     private StylusPredictorBridge mStylusPredictor;
     private boolean mStylusInitialized;
@@ -80,12 +81,14 @@ final class TouchPredictionController {
         }
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            forwardTerminalOrTransitionStylusEvent(event);
             reset();
             return;
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN
                 || action == MotionEvent.ACTION_POINTER_UP
                 || event.getPointerCount() != 1) {
+            forwardTerminalOrTransitionStylusEvent(event);
             reset();
             return;
         }
@@ -111,6 +114,7 @@ final class TouchPredictionController {
             final StylusPredictorBridge stylus = ensureStylusPredictor();
             if (stylus != null && stylus.isPredictionAvailable(mLastDeviceId, mLastSource)) {
                 stylus.record(event);
+                mStylusStrokeActive = true;
             }
         }
 
@@ -284,6 +288,7 @@ final class TouchPredictionController {
         mHasSample = false;
         mHasMovement = false;
         mFedPredictor = false;
+        mStylusStrokeActive = false;
     }
 
     boolean hasSample() {
@@ -409,6 +414,32 @@ final class TouchPredictionController {
         if (mCount < CAPACITY) {
             mCount++;
         }
+    }
+
+    private void forwardTerminalOrTransitionStylusEvent(final MotionEvent event) {
+        if (mStylusStrokeActive && mStylusPredictor != null) {
+            if (mStylusPredictor.isPredictionAvailable(mLastDeviceId, mLastSource)) {
+                mStylusPredictor.record(event);
+            }
+            return;
+        }
+        if (hasStylusPointer(event)) {
+            final StylusPredictorBridge stylus = ensureStylusPredictor();
+            if (stylus != null
+                    && stylus.isPredictionAvailable(event.getDeviceId(), event.getSource())) {
+                stylus.record(event);
+            }
+        }
+    }
+
+    private static boolean hasStylusPointer(final MotionEvent event) {
+        final int pointerCount = event.getPointerCount();
+        for (int index = 0; index < pointerCount; index++) {
+            if (event.getToolType(index) == MotionEvent.TOOL_TYPE_STYLUS) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private StylusPredictorBridge ensureStylusPredictor() {

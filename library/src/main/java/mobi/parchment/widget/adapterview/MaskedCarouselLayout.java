@@ -269,40 +269,35 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             return false;
         }
         final CarouselGeometry g = geometry();
-        if (g.step() <= 0) {
+        final int step = g.step();
+        if (step <= 0) {
             outFirstLast[0] = INVALID_POSITION;
             outFirstLast[1] = INVALID_POSITION;
             return false;
         }
-        final long s0 = g.clamp(mScroll + startDeltaPx);
-        final long s1 =
-                g.clamp(mScroll + Math.max(startDeltaPx, endDeltaPx - Math.max(0, viewportSize)));
-        int first = INVALID_POSITION;
-        final int startBegin = g.first(s0);
-        final int startEnd = g.endExclusive(s0);
-        for (int p = startBegin; p < startEnd; p++) {
-            if (g.end(p, s0) > g.start(p, s0)) {
-                first = p;
-                break;
-            }
+        final long totalExtent = (long) count * step;
+        final long rawSpan = endDeltaPx - startDeltaPx;
+        final long span = rawSpan < 0L ? totalExtent : Math.max(1L, rawSpan);
+        long qStart =
+                startDeltaPx > Long.MAX_VALUE - mScroll ? Long.MAX_VALUE : mScroll + startDeltaPx;
+        long qEnd = endDeltaPx > Long.MAX_VALUE - mScroll ? Long.MAX_VALUE : mScroll + endDeltaPx;
+        if (qEnd <= 0L) {
+            qStart = 0L;
+            qEnd = span;
+        } else if (qStart < 0L) {
+            qStart = 0L;
         }
-        if (first < 0) {
-            first = startBegin;
+        if (qStart >= totalExtent) {
+            qEnd = totalExtent;
+            qStart = span >= totalExtent ? 0L : totalExtent - span;
         }
-        int last = INVALID_POSITION;
-        final int endBegin = g.first(s1);
-        final int endEnd = g.endExclusive(s1);
-        for (int p = endEnd - 1; p >= endBegin; p--) {
-            if (g.end(p, s1) > g.start(p, s1)) {
-                last = p;
-                break;
-            }
-        }
-        if (last < 0) {
-            last = Math.max(first, endEnd - 1);
-        }
-        outFirstLast[0] = Math.max(0, Math.min(count - 1, first));
-        outFirstLast[1] = Math.max(outFirstLast[0], Math.min(count - 1, last));
+        final long effectiveEnd = Math.max(qStart, qEnd - 1L);
+        final long rawFirst = floorDiv(qStart, step);
+        final long rawLast = floorDiv(effectiveEnd, step);
+        final int first = (int) Math.max(0L, Math.min((long) count - 1L, rawFirst));
+        final int last = (int) Math.max(first, Math.min((long) count - 1L, rawLast));
+        outFirstLast[0] = first;
+        outFirstLast[1] = last;
         return true;
     }
 
@@ -563,9 +558,70 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    public float getScrollBarRange() {
+        if (getAdapterCount() <= 0 || mWidth <= 0) {
+            return 0f;
+        }
+        final double range = (double) geometry().maxScroll() + (double) mWidth;
+        return (float) Math.min((double) Integer.MAX_VALUE, range);
+    }
+
+    private static double scrollBarScale(final double range) {
+        return range > Integer.MAX_VALUE ? (double) Integer.MAX_VALUE / range : 1.0;
+    }
+
+    @Override
+    public float getScrollBarOffset() {
+        if (getAdapterCount() <= 0 || mWidth <= 0) {
+            return 0f;
+        }
+        final CarouselGeometry g = geometry();
+        final long maxScroll = g.maxScroll();
+        final double range = (double) maxScroll + (double) mWidth;
+        final long clamped = g.clamp(mScroll);
+        final long logical = rtl() ? maxScroll - clamped : clamped;
+        return (float) ((double) logical * scrollBarScale(range));
+    }
+
+    @Override
+    public float getScrollBarExtent() {
+        if (getAdapterCount() <= 0 || mWidth <= 0) {
+            return 0f;
+        }
+        final double range = (double) geometry().maxScroll() + (double) mWidth;
+        return (float) ((double) mWidth * scrollBarScale(range));
+    }
+
+    @Override
     int getMagneticSnapAdjustment(
             final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
-        return nearestFocalAdjustment(displacement, velocityPxPerSec);
+        if (mWidth <= 0 || getAdapterCount() <= 0) {
+            return 0;
+        }
+        final CarouselGeometry g = geometry();
+        final int step = g.step();
+        final long maxScroll = g.maxScroll();
+        if (step <= 0 || maxScroll <= 0L || getAdapterCount() <= 0) {
+            return 0;
+        }
+        final boolean isRtl = rtl();
+        final long projectedScroll =
+                g.clamp(mScroll + (isRtl ? (long) displacement : -(long) displacement));
+        final int maxFocalIndex = (int) (maxScroll / step);
+        final int lowerIndex = (int) Math.min(maxFocalIndex, projectedScroll / step);
+        final int upperIndex = Math.min(maxFocalIndex, lowerIndex + 1);
+        final long lowerScroll = g.focalScroll(lowerIndex);
+        final long upperScroll = g.focalScroll(upperIndex);
+        final int lowerTarget = bounded(isRtl ? lowerScroll - mScroll : mScroll - lowerScroll);
+        final int upperTarget = bounded(isRtl ? upperScroll - mScroll : mScroll - upperScroll);
+        final MagneticSnapPolicy policy = mHost.getMagneticSnapPolicy();
+        final int chosen =
+                policy != null
+                        ? policy.selectCandidateTarget(
+                                displacement, lowerTarget, upperTarget, velocityPxPerSec)
+                        : MagneticSnapPolicy.preferCandidate(
+                                displacement, lowerTarget, upperTarget, velocityPxPerSec);
+        return bounded((long) chosen - (long) displacement);
     }
 
     private int nearestFocalAdjustment(final int displacement, final float velocityPxPerSec) {

@@ -78,9 +78,18 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
     @MainThread
     public final void submitList(final List<? extends T> items) {
         final List<T> snapshot = new ArrayList<>(items);
-        final long generation = ++mGeneration;
+        final long previousGeneration = mGeneration;
+        final long generation = previousGeneration + 1L;
+        mGeneration = generation;
         final Compare<T> comparison = new Compare<>(this, mItems, snapshot, generation);
-        mPending.submit(mWorker, comparison);
+        try {
+            mPending.submit(mWorker, comparison);
+        } catch (final RuntimeException | Error failure) {
+            if (mPending.rollback(comparison)) {
+                mGeneration = previousGeneration;
+            }
+            throw failure;
+        }
     }
 
     @Override
@@ -115,18 +124,17 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
         private void submit(final Executor worker, final Compare<T> comparison) {
             final Compare<T> replaced = mLatest.getAndSet(comparison);
             if (replaced != null) return;
-            try {
-                worker.execute(this);
-            } catch (final RuntimeException failure) {
-                mLatest.compareAndSet(comparison, null);
-                throw failure;
-            }
+            worker.execute(this);
+        }
+
+        private boolean rollback(final Compare<T> comparison) {
+            return mLatest.compareAndSet(comparison, null);
         }
 
         @Override
         public void run() {
             final Compare<T> latest = mLatest.getAndSet(null);
-            latest.run();
+            if (latest != null) latest.run();
         }
     }
 

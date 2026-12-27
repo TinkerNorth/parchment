@@ -95,12 +95,7 @@ public final class MagneticSnapPolicy {
             final int projectedOffset,
             final int candidateTarget,
             final float launchVelocityPxPerSec) {
-        if (!Float.isFinite(launchVelocityPxPerSec)) {
-            return projectedOffset;
-        }
-        if (launchVelocityPxPerSec != 0f
-                && candidateTarget != 0
-                && (double) candidateTarget * (double) launchVelocityPxPerSec < 0.0) {
+        if (!isVelocityCompatible(candidateTarget, launchVelocityPxPerSec)) {
             return projectedOffset;
         }
         final long delta = (long) candidateTarget - (long) projectedOffset;
@@ -112,10 +107,12 @@ public final class MagneticSnapPolicy {
     }
 
     /**
-     * Selects the preferred candidate between two snap offsets around {@code projectedOffset} and
-     * applies {@link #evaluateTarget(int, int, float)}.
+     * Selects the preferred velocity-compatible candidate between two snap offsets around {@code
+     * projectedOffset} and applies {@link #evaluateTarget(int, int, float)}.
      *
-     * <p>Exact distance ties break deterministically along {@code launchVelocityPxPerSec} when
+     * <p>Candidates whose sign opposes a non-zero launch velocity are rejected before distance
+     * selection so a velocity-compatible second candidate within capture radius can still capture.
+     * Exact distance ties break deterministically along {@code launchVelocityPxPerSec} when
      * non-zero, or toward zero (then smaller offset) when at rest.
      *
      * @param projectedOffset projected resting displacement in pixels
@@ -129,6 +126,23 @@ public final class MagneticSnapPolicy {
             final int firstCandidate,
             final int secondCandidate,
             final float launchVelocityPxPerSec) {
+        if (!Float.isFinite(launchVelocityPxPerSec)
+                || Math.abs(launchVelocityPxPerSec) > mEscapeVelocityPxPerSec) {
+            return projectedOffset;
+        }
+        final boolean firstCompatible =
+                isVelocityCompatible(firstCandidate, launchVelocityPxPerSec);
+        final boolean secondCompatible =
+                isVelocityCompatible(secondCandidate, launchVelocityPxPerSec);
+        if (!firstCompatible && !secondCompatible) {
+            return projectedOffset;
+        }
+        if (firstCompatible && !secondCompatible) {
+            return evaluateTarget(projectedOffset, firstCandidate, launchVelocityPxPerSec);
+        }
+        if (secondCompatible && !firstCompatible) {
+            return evaluateTarget(projectedOffset, secondCandidate, launchVelocityPxPerSec);
+        }
         final int preferred =
                 preferCandidate(
                         projectedOffset, firstCandidate, secondCandidate, launchVelocityPxPerSec);
@@ -140,6 +154,18 @@ public final class MagneticSnapPolicy {
             final int firstCandidate,
             final int secondCandidate,
             final float launchVelocityPxPerSec) {
+        if (Float.isFinite(launchVelocityPxPerSec) && launchVelocityPxPerSec != 0f) {
+            final boolean firstCompatible =
+                    isVelocityCompatible(firstCandidate, launchVelocityPxPerSec);
+            final boolean secondCompatible =
+                    isVelocityCompatible(secondCandidate, launchVelocityPxPerSec);
+            if (firstCompatible && !secondCompatible) {
+                return firstCandidate;
+            }
+            if (secondCompatible && !firstCompatible) {
+                return secondCandidate;
+            }
+        }
         final long firstDistance = Math.abs((long) firstCandidate - (long) projectedOffset);
         final long secondDistance = Math.abs((long) secondCandidate - (long) projectedOffset);
         if (firstDistance < secondDistance) {
@@ -162,6 +188,16 @@ public final class MagneticSnapPolicy {
             return secondCandidate;
         }
         return Math.min(firstCandidate, secondCandidate);
+    }
+
+    private static boolean isVelocityCompatible(
+            final int candidateTarget, final float launchVelocityPxPerSec) {
+        if (!Float.isFinite(launchVelocityPxPerSec)) {
+            return false;
+        }
+        return launchVelocityPxPerSec == 0f
+                || candidateTarget == 0
+                || (double) candidateTarget * (double) launchVelocityPxPerSec >= 0.0;
     }
 
     @Override

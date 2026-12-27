@@ -21,6 +21,7 @@ final class ItemTransitions extends AnimatorListenerAdapter
     private final List<View> mRemoved = new ArrayList<>();
     private final List<Track> mTracks = new ArrayList<>();
     private boolean mPending;
+    private boolean mCanceling;
 
     ItemTransitions(final AbstractAdapterView<?, ?> view) {
         mView = view;
@@ -73,6 +74,14 @@ final class ItemTransitions extends AnimatorListenerAdapter
         releaseTrack(row);
     }
 
+    boolean isAnimating(final View row) {
+        if (row == null || mTracks.isEmpty()) return false;
+        for (int index = 0; index < mTracks.size(); index++) {
+            if (mTracks.get(index).mRow == row) return true;
+        }
+        return false;
+    }
+
     private void releaseTrack(final View row) {
         for (int index = mTracks.size() - 1; index >= 0; index--) {
             final Track track = mTracks.get(index);
@@ -114,15 +123,24 @@ final class ItemTransitions extends AnimatorListenerAdapter
 
     @Override
     public void onAnimationEnd(final Animator animation) {
+        final boolean hadTracks = !mTracks.isEmpty();
         clearTracks();
+        if (hadTracks && !mCanceling) {
+            mView.onItemTransitionsEnded();
+        }
     }
 
     void cancel() {
         mPending = false;
         mOrigins.clear();
         mRemoved.clear();
-        mClock.cancel();
-        clearTracks();
+        mCanceling = true;
+        try {
+            mClock.cancel();
+            clearTracks();
+        } finally {
+            mCanceling = false;
+        }
     }
 
     private void clearTracks() {
