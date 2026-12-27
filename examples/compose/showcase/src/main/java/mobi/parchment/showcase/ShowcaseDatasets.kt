@@ -12,6 +12,7 @@ private const val ISSUE_ID_BASE: Long = 3001L
 private const val TRAVEL_ID_BASE: Long = 4001L
 private const val MEDIA_PAGE_SIZE: Int = 8
 private const val MEDIA_ID_BASE: Long = 5001L
+private const val SPATIAL_ID_BASE: Long = 6001L
 private const val MEDIA_DURATION_BASE_MS: Long = 24_000L
 private const val MEDIA_DURATION_STEP_MS: Long = 6_000L
 private const val RATIO_WIDE: Float = 1.45f
@@ -23,6 +24,10 @@ private const val TINT_A: Long = 0xFFE3EFEA
 private const val TINT_B: Long = 0xFFE8E6F4
 private const val TINT_C: Long = 0xFFF5E9DC
 private const val TINT_D: Long = 0xFFE6EEF6
+private const val ACCENT_TEAL: Long = 0xFF1A5F7A
+private const val ACCENT_INDIGO: Long = 0xFF3E3A72
+private const val ACCENT_RUST: Long = 0xFF9E442F
+private const val ACCENT_FOREST: Long = 0xFF285943
 
 internal fun buildSocialShelves(): List<SocialShelfSection> =
     List(SOCIAL_SHELF_COUNT) { index ->
@@ -97,4 +102,35 @@ internal fun tintForIndex(index: Int): Long =
         1 -> TINT_B
         2 -> TINT_C
         else -> TINT_D
+    }
+
+internal fun buildSpatialArtifacts(): List<SpatialArtifact> =
+    listOf(
+        Triple("01", "Fjord Dawn", "Perspective Z-order & focal sheen"),
+        Triple("02", "Basalt Arch", "Trigonometric inward overlap pull"),
+        Triple("03", "Cedar Press", "Zero-seam 90-degree edge hinge"),
+        Triple("04", "Alpine Spine", "Spine-pivoted 180-degree leaf turn"),
+        Triple("05", "Tidal Helix", "Sinusoidal depth arc & radial roll"),
+        Triple("06", "Obsidian Drum", "Circular wheel back-face culling"),
+        Triple("07", "Amber Folio", "Depth-dimmed receding planes"),
+        Triple("08", "Glacier Deck", "2D peel torque & critical spring"),
+        Triple("09", "Quartz Ridge", "O(1) bounded multi-step undo"),
+        Triple("10", "Harbor Atlas", "Reduced-motion identity fallback"),
+    ).mapIndexed { index, (badge, title, subtitle) ->
+        SpatialArtifact(
+            id = SPATIAL_ID_BASE + index,
+            title = title,
+            subtitle = subtitle,
+            badge = "CARD $badge",
+            tint = tintForIndex(index),
+            accent = spatialAccentForIndex(index),
+        )
+    }
+
+private fun spatialAccentForIndex(index: Int): Long =
+    when (index % TINT_CYCLE) {
+        0 -> ACCENT_TEAL
+        1 -> ACCENT_INDIGO
+        2 -> ACCENT_RUST
+        else -> ACCENT_FOREST
     }

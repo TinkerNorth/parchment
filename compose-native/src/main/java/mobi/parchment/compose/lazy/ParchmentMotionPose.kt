@@ -18,23 +18,98 @@ private const val HALF = 0.5f
  * `[-1f, 1f]` across the viewport; [visibleFraction] spans `[0f, 1f]`.
  */
 @Immutable
-public class ParchmentMotionPose(
-    public val itemIndex: Int,
-    public val centerDistancePx: Float,
-    public val normalizedProgress: Float,
-    public val visibleFraction: Float,
-    public val viewportExtentPx: Int,
-    public val reducedMotion: Boolean,
-) {
+public class ParchmentMotionPose {
+    /** Zero-based adapter index of the evaluated item. */
+    public val itemIndex: Int
+
+    /** Signed distance in pixels from the viewport center to the item center. */
+    public val centerDistancePx: Float
+
+    /** Clamped viewport progress in `[-1f, 1f]` where `0f` is centered. */
+    public val normalizedProgress: Float
+
+    /** Fraction of the item currently overlapping the viewport in `[0f, 1f]`. */
+    public val visibleFraction: Float
+
+    /** Main-axis extent of the viewport in pixels. */
+    public val viewportExtentPx: Int
+
+    /** Whether platform reduced motion is active (`MotionDurationScale == 0f`). */
+    public val reducedMotion: Boolean
+
+    /** Primary scroll orientation of the host layout. */
+    public val orientation: Orientation
+
+    /** Measured main-axis extent of the item in pixels (`0` when unspecified). */
+    public val itemExtentPx: Int
+
+    /** Signed instantaneous scroll velocity in pixels per second (`0f` when stationary). */
+    public val scrollVelocityPxPerSecond: Float
+
+    public constructor(
+        itemIndex: Int,
+        centerDistancePx: Float,
+        normalizedProgress: Float,
+        visibleFraction: Float,
+        viewportExtentPx: Int,
+        reducedMotion: Boolean,
+    ) {
+        this.itemIndex = itemIndex
+        this.centerDistancePx = centerDistancePx
+        this.normalizedProgress = normalizedProgress
+        this.visibleFraction = visibleFraction
+        this.viewportExtentPx = viewportExtentPx
+        this.reducedMotion = reducedMotion
+        this.orientation = Orientation.Vertical
+        this.itemExtentPx = 0
+        this.scrollVelocityPxPerSecond = 0f
+    }
+
+    internal constructor(
+        base: ParchmentMotionPose,
+        orientation: Orientation,
+        itemExtentPx: Int,
+        scrollVelocityPxPerSecond: Float,
+    ) {
+        this.itemIndex = base.itemIndex
+        this.centerDistancePx = base.centerDistancePx
+        this.normalizedProgress = base.normalizedProgress
+        this.visibleFraction = base.visibleFraction
+        this.viewportExtentPx = base.viewportExtentPx
+        this.reducedMotion = base.reducedMotion
+        this.orientation = orientation
+        this.itemExtentPx = itemExtentPx.coerceAtLeast(0)
+        this.scrollVelocityPxPerSecond = if (scrollVelocityPxPerSecond.isFinite()) scrollVelocityPxPerSecond else 0f
+    }
+
+    /**
+     * Returns a copy of this pose enriched with layout [orientation], measured [itemExtentPx], and
+     * instantaneous [scrollVelocityPxPerSecond].
+     */
+    public fun withContext(
+        orientation: Orientation = this.orientation,
+        itemExtentPx: Int = this.itemExtentPx,
+        scrollVelocityPxPerSecond: Float = this.scrollVelocityPxPerSecond,
+    ): ParchmentMotionPose =
+        ParchmentMotionPose(
+            base = this,
+            orientation = orientation,
+            itemExtentPx = itemExtentPx,
+            scrollVelocityPxPerSecond = scrollVelocityPxPerSecond,
+        )
+
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is ParchmentMotionPose) return false
-        return itemIndex == other.itemIndex &&
+        return other is ParchmentMotionPose &&
+            itemIndex == other.itemIndex &&
             centerDistancePx == other.centerDistancePx &&
             normalizedProgress == other.normalizedProgress &&
             visibleFraction == other.visibleFraction &&
             viewportExtentPx == other.viewportExtentPx &&
-            reducedMotion == other.reducedMotion
+            reducedMotion == other.reducedMotion &&
+            orientation == other.orientation &&
+            itemExtentPx == other.itemExtentPx &&
+            scrollVelocityPxPerSecond == other.scrollVelocityPxPerSecond
     }
 
     override fun hashCode(): Int {
@@ -44,12 +119,16 @@ public class ParchmentMotionPose(
         result = HASH_MULTIPLIER * result + visibleFraction.hashCode()
         result = HASH_MULTIPLIER * result + viewportExtentPx
         result = HASH_MULTIPLIER * result + reducedMotion.hashCode()
+        result = HASH_MULTIPLIER * result + orientation.hashCode()
+        result = HASH_MULTIPLIER * result + itemExtentPx
+        result = HASH_MULTIPLIER * result + scrollVelocityPxPerSecond.hashCode()
         return result
     }
 
     override fun toString(): String =
         "ParchmentMotionPose(index=$itemIndex, centerDistancePx=$centerDistancePx, " +
-            "progress=$normalizedProgress, visible=$visibleFraction, reduced=$reducedMotion)"
+            "progress=$normalizedProgress, visible=$visibleFraction, reduced=$reducedMotion, " +
+            "orientation=$orientation, itemExtentPx=$itemExtentPx, velocity=$scrollVelocityPxPerSecond)"
 
     public companion object {
         /** Computes a [ParchmentMotionPose] for visible [itemIndex] from [layoutInfo], or `null` if offscreen. */
@@ -58,7 +137,7 @@ public class ParchmentMotionPose(
             itemIndex: Int,
             reducedMotion: Boolean = false,
         ): ParchmentMotionPose? {
-            val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == itemIndex } ?: return null
+            val item = layoutInfo.findVisibleItem(itemIndex) ?: return null
             val vertical = layoutInfo.orientation == Orientation.Vertical
             val itemStart = if (vertical) item.offset.y else item.offset.x
             val itemExtent = if (vertical) item.size.height else item.size.width
@@ -69,6 +148,9 @@ public class ParchmentMotionPose(
                 itemExtentPx = itemExtent,
                 viewportExtentPx = viewportExtent,
                 reducedMotion = reducedMotion,
+            ).withContext(
+                orientation = layoutInfo.orientation,
+                itemExtentPx = itemExtent,
             )
         }
 
@@ -98,7 +180,7 @@ public class ParchmentMotionPose(
                 visibleFraction = visibleFraction,
                 viewportExtentPx = safeViewport,
                 reducedMotion = reducedMotion,
-            )
+            ).withContext(itemExtentPx = itemExtentPx.coerceAtLeast(0))
         }
     }
 }

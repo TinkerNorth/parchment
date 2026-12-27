@@ -184,15 +184,16 @@ internal fun collectPagerPlacements(
         val offset = resolvePagerPageOffset(page.mainStart, page.crossStart, pageSize, viewportSize, axis)
         if (page.isFocusExtra) {
             extraPlaced.add(page.placeable to offset)
+            for (extra in page.extraPlaceables) {
+                extraPlaced.add(extra to offset)
+            }
         } else {
             if (firstVisibleIndex < 0) firstVisibleIndex = page.dataIndex
             lastVisibleIndex = page.dataIndex
-            placedVisible.add(MeasuredTilePlacement(page.key, page.placeable, offset))
+            val extras = page.extraPlaceables.takeIf { it.isNotEmpty() }
+            placedVisible.add(MeasuredTilePlacement(page.key, page.placeable, offset, extras))
             val spec = extractItemAnimationSpec(page.placeable.parentData)
             animInputs.add(VisibleItemAnimationInput(page.key, offset, pageSize, spec))
-        }
-        for (extra in page.extraPlaceables) {
-            extraPlaced.add(extra to offset)
         }
     }
     return PagerPlacementBatch(placedVisible, extraPlaced, animInputs, firstVisibleIndex, lastVisibleIndex)

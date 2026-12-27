@@ -32,21 +32,41 @@ public interface ItemMotionPolicy {
     void reset(@NonNull View itemView);
 
     /**
-     * Resets standard 2D/3D transform, opacity, translation Z, camera distance, and pivot
-     * properties on a view to neutral identity values without modifying its baseline elevation.
+     * Resets standard 2D/3D transform, opacity, translation Z, camera distance, pivot, and
+     * motion-culled visibility properties on a view to neutral identity values without modifying
+     * its baseline elevation or application-set visibility.
      *
      * @param itemView target view to restore to neutral defaults
      */
     static void resetTransformProperties(@NonNull final View itemView) {
-        itemView.setTranslationX(0f);
-        itemView.setTranslationY(0f);
-        itemView.setTranslationZ(0f);
-        itemView.setScaleX(1f);
-        itemView.setScaleY(1f);
-        itemView.setRotation(0f);
-        itemView.setRotationX(0f);
-        itemView.setRotationY(0f);
-        itemView.setAlpha(1f);
+        if (Float.compare(itemView.getTranslationX(), 0f) != 0) {
+            itemView.setTranslationX(0f);
+        }
+        if (Float.compare(itemView.getTranslationY(), 0f) != 0) {
+            itemView.setTranslationY(0f);
+        }
+        if (Float.compare(itemView.getTranslationZ(), 0f) != 0) {
+            itemView.setTranslationZ(0f);
+        }
+        if (Float.compare(itemView.getScaleX(), 1f) != 0) {
+            itemView.setScaleX(1f);
+        }
+        if (Float.compare(itemView.getScaleY(), 1f) != 0) {
+            itemView.setScaleY(1f);
+        }
+        if (Float.compare(itemView.getRotation(), 0f) != 0) {
+            itemView.setRotation(0f);
+        }
+        if (Float.compare(itemView.getRotationX(), 0f) != 0) {
+            itemView.setRotationX(0f);
+        }
+        if (Float.compare(itemView.getRotationY(), 0f) != 0) {
+            itemView.setRotationY(0f);
+        }
+        if (Float.compare(itemView.getAlpha(), 1f) != 0) {
+            itemView.setAlpha(1f);
+        }
         ItemMotionPose.resetCameraDistanceAndPivot(itemView);
+        MotionTransform3D.restoreStandaloneVisibility(itemView);
     }
 }

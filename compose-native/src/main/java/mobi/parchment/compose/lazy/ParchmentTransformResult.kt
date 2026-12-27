@@ -4,6 +4,7 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.packFloats
 import androidx.compose.ui.util.unpackFloat1
 import androidx.compose.ui.util.unpackFloat2
@@ -11,47 +12,158 @@ import androidx.compose.ui.util.unpackFloat2
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_CAMERA_DISTANCE = 8f
 private const val MIN_CAMERA_DISTANCE = 1f
+internal const val TRANSFORM_FLAG_CLIP: Int = 1
+internal const val TRANSFORM_FLAG_VISIBLE: Int = 2
 
 /**
  * Immutable bounded 2D/3D graphics-layer transform emitted by a [ParchmentCardTransformPolicy].
  */
 @Immutable
-public class ParchmentTransformResult private constructor(
-    scalePacked: Long,
-    alphaZPacked: Long,
-    translationPacked: Long,
-    rotationXYPacked: Long,
-    rotationZCameraPacked: Long,
-) {
+public class ParchmentTransformResult {
     /** Horizontal scale factor (`>= 0f`). */
-    public val scaleX: Float = unpackFloat1(scalePacked)
+    public val scaleX: Float
 
     /** Vertical scale factor (`>= 0f`). */
-    public val scaleY: Float = unpackFloat2(scalePacked)
+    public val scaleY: Float
 
     /** Clamped opacity in `[0f, 1f]`. */
-    public val alpha: Float = unpackFloat1(alphaZPacked)
+    public val alpha: Float
 
     /** Drawing z-order index relative to sibling items. */
-    public val zIndex: Float = unpackFloat2(alphaZPacked)
+    public val zIndex: Float
 
     /** Horizontal layer translation in pixels. */
-    public val translationX: Float = unpackFloat1(translationPacked)
+    public val translationX: Float
 
     /** Vertical layer translation in pixels. */
-    public val translationY: Float = unpackFloat2(translationPacked)
+    public val translationY: Float
 
     /** Rotation around the X axis in degrees. */
-    public val rotationX: Float = unpackFloat1(rotationXYPacked)
+    public val rotationX: Float
 
     /** Rotation around the Y axis in degrees. */
-    public val rotationY: Float = unpackFloat2(rotationXYPacked)
+    public val rotationY: Float
 
     /** Rotation around the Z axis in degrees. */
-    public val rotationZ: Float = unpackFloat1(rotationZCameraPacked)
+    public val rotationZ: Float
 
     /** Perspective camera distance multiplier (`>= 1f`). */
-    public val cameraDistance: Float = unpackFloat2(rotationZCameraPacked)
+    public val cameraDistance: Float
+
+    /** Pivot origin around which scale and 3D rotation are applied. */
+    public val transformOrigin: TransformOrigin
+
+    /** Nonnegative layer shadow elevation in pixels. */
+    public val shadowElevation: Float
+
+    /** Whether content is clipped to the transformed layer bounds. */
+    public val clip: Boolean
+
+    /** Clamped depth-dimming scrim opacity in `[0f, 1f]`. */
+    public val dimAlpha: Float
+
+    /** Clamped focal specular highlight intensity in `[0f, 1f]`. */
+    public val specularIntensity: Float
+
+    /** Whether the card content should draw (`false` enables back-face culling). */
+    public val visible: Boolean
+
+    private constructor(
+        scalePacked: Long,
+        alphaZPacked: Long,
+        translationPacked: Long,
+        rotationXYPacked: Long,
+        rotationZCameraPacked: Long,
+    ) {
+        scaleX = unpackFloat1(scalePacked)
+        scaleY = unpackFloat2(scalePacked)
+        alpha = unpackFloat1(alphaZPacked)
+        zIndex = unpackFloat2(alphaZPacked)
+        translationX = unpackFloat1(translationPacked)
+        translationY = unpackFloat2(translationPacked)
+        rotationX = unpackFloat1(rotationXYPacked)
+        rotationY = unpackFloat2(rotationXYPacked)
+        rotationZ = unpackFloat1(rotationZCameraPacked)
+        cameraDistance = unpackFloat2(rotationZCameraPacked)
+        transformOrigin = TransformOrigin.Center
+        shadowElevation = 0f
+        clip = false
+        dimAlpha = 0f
+        specularIntensity = 0f
+        visible = true
+    }
+
+    private constructor(
+        base: ParchmentTransformResult,
+        scalePacked: Long,
+        alphaZPacked: Long,
+        translationPacked: Long,
+        rotationXYPacked: Long,
+        rotationZCameraPacked: Long,
+    ) {
+        scaleX = unpackFloat1(scalePacked)
+        scaleY = unpackFloat2(scalePacked)
+        alpha = unpackFloat1(alphaZPacked)
+        zIndex = unpackFloat2(alphaZPacked)
+        translationX = unpackFloat1(translationPacked)
+        translationY = unpackFloat2(translationPacked)
+        rotationX = unpackFloat1(rotationXYPacked)
+        rotationY = unpackFloat2(rotationXYPacked)
+        rotationZ = unpackFloat1(rotationZCameraPacked)
+        cameraDistance = unpackFloat2(rotationZCameraPacked)
+        transformOrigin = base.transformOrigin
+        shadowElevation = base.shadowElevation
+        clip = base.clip
+        dimAlpha = base.dimAlpha
+        specularIntensity = base.specularIntensity
+        visible = base.visible
+    }
+
+    internal constructor(
+        base: ParchmentTransformResult,
+        transformOrigin: TransformOrigin,
+        shadowElevation: Float,
+        dimSpecularPacked: Long,
+        flags: Int,
+    ) {
+        scaleX = base.scaleX
+        scaleY = base.scaleY
+        alpha = base.alpha
+        zIndex = base.zIndex
+        translationX = base.translationX
+        translationY = base.translationY
+        rotationX = base.rotationX
+        rotationY = base.rotationY
+        rotationZ = base.rotationZ
+        cameraDistance = base.cameraDistance
+        this.transformOrigin = transformOrigin
+        this.shadowElevation = if (shadowElevation.isFinite()) shadowElevation.coerceAtLeast(0f) else 0f
+        clip = (flags and TRANSFORM_FLAG_CLIP) != 0
+        val rawDim = unpackFloat1(dimSpecularPacked)
+        val rawSpec = unpackFloat2(dimSpecularPacked)
+        dimAlpha = if (rawDim.isFinite()) rawDim.coerceIn(0f, 1f) else 0f
+        specularIntensity = if (rawSpec.isFinite()) rawSpec.coerceIn(0f, 1f) else 0f
+        visible = (flags and TRANSFORM_FLAG_VISIBLE) != 0
+    }
+
+    internal constructor(scope: ParchmentMotionTransformScope) {
+        scaleX = scope.scaleX.coerceAtLeast(0f)
+        scaleY = scope.scaleY.coerceAtLeast(0f)
+        alpha = scope.alpha.coerceIn(0f, 1f)
+        zIndex = scope.zIndex
+        translationX = scope.translationX
+        translationY = scope.translationY
+        rotationX = scope.rotationX
+        rotationY = scope.rotationY
+        rotationZ = scope.rotationZ
+        cameraDistance = scope.cameraDistance.coerceAtLeast(MIN_CAMERA_DISTANCE)
+        transformOrigin = scope.transformOrigin
+        shadowElevation = if (scope.shadowElevation.isFinite()) scope.shadowElevation.coerceAtLeast(0f) else 0f
+        clip = scope.clip
+        dimAlpha = if (scope.dimAlpha.isFinite()) scope.dimAlpha.coerceIn(0f, 1f) else 0f
+        specularIntensity = if (scope.specularIntensity.isFinite()) scope.specularIntensity.coerceIn(0f, 1f) else 0f
+        visible = scope.visible
+    }
 
     /** Returns a copy with nonnegative [scaleX] and [scaleY]. */
     public fun withScale(
@@ -59,6 +171,7 @@ public class ParchmentTransformResult private constructor(
         scaleY: Float = scaleX,
     ): ParchmentTransformResult =
         ParchmentTransformResult(
+            this,
             packFloats(scaleX.coerceAtLeast(0f), scaleY.coerceAtLeast(0f)),
             packFloats(alpha, zIndex),
             packFloats(translationX, translationY),
@@ -69,6 +182,7 @@ public class ParchmentTransformResult private constructor(
     /** Returns a copy with [alpha] clamped to `[0f, 1f]`. */
     public fun withAlpha(alpha: Float): ParchmentTransformResult =
         ParchmentTransformResult(
+            this,
             packFloats(scaleX, scaleY),
             packFloats(alpha.coerceIn(0f, 1f), zIndex),
             packFloats(translationX, translationY),
@@ -79,6 +193,7 @@ public class ParchmentTransformResult private constructor(
     /** Returns a copy with updated drawing [zIndex]. */
     public fun withZIndex(zIndex: Float): ParchmentTransformResult =
         ParchmentTransformResult(
+            this,
             packFloats(scaleX, scaleY),
             packFloats(alpha, zIndex),
             packFloats(translationX, translationY),
@@ -92,6 +207,7 @@ public class ParchmentTransformResult private constructor(
         translationY: Float = this.translationY,
     ): ParchmentTransformResult =
         ParchmentTransformResult(
+            this,
             packFloats(scaleX, scaleY),
             packFloats(alpha, zIndex),
             packFloats(translationX, translationY),
@@ -106,6 +222,7 @@ public class ParchmentTransformResult private constructor(
         rotationZ: Float = this.rotationZ,
     ): ParchmentTransformResult =
         ParchmentTransformResult(
+            this,
             packFloats(scaleX, scaleY),
             packFloats(alpha, zIndex),
             packFloats(translationX, translationY),
@@ -116,6 +233,7 @@ public class ParchmentTransformResult private constructor(
     /** Returns a copy with updated [cameraDistance] clamped to at least `1f`. */
     public fun withCameraDistance(cameraDistance: Float): ParchmentTransformResult =
         ParchmentTransformResult(
+            this,
             packFloats(scaleX, scaleY),
             packFloats(alpha, zIndex),
             packFloats(translationX, translationY),
@@ -135,7 +253,8 @@ public class ParchmentTransformResult private constructor(
             rotationX == other.rotationX &&
             rotationY == other.rotationY &&
             rotationZ == other.rotationZ &&
-            cameraDistance == other.cameraDistance
+            cameraDistance == other.cameraDistance &&
+            transformSurfaceEquals(this, other)
     }
 
     override fun hashCode(): Int {
@@ -149,13 +268,20 @@ public class ParchmentTransformResult private constructor(
         result = HASH_MULTIPLIER * result + rotationY.hashCode()
         result = HASH_MULTIPLIER * result + rotationZ.hashCode()
         result = HASH_MULTIPLIER * result + cameraDistance.hashCode()
+        result = HASH_MULTIPLIER * result + transformOrigin.hashCode()
+        result = HASH_MULTIPLIER * result + shadowElevation.hashCode()
+        result = HASH_MULTIPLIER * result + clip.hashCode()
+        result = HASH_MULTIPLIER * result + dimAlpha.hashCode()
+        result = HASH_MULTIPLIER * result + specularIntensity.hashCode()
+        result = HASH_MULTIPLIER * result + visible.hashCode()
         return result
     }
 
     override fun toString(): String =
         "ParchmentTransformResult(scale=($scaleX,$scaleY), alpha=$alpha, " +
             "translation=($translationX,$translationY), rotation=($rotationX,$rotationY,$rotationZ), " +
-            "cameraDistance=$cameraDistance, zIndex=$zIndex)"
+            "cameraDistance=$cameraDistance, zIndex=$zIndex, origin=$transformOrigin, " +
+            "shadow=$shadowElevation, clip=$clip, dim=$dimAlpha, specular=$specularIntensity, visible=$visible)"
 
     public companion object {
         private val IDENTITY_SCALE: Long = packFloats(1f, 1f)

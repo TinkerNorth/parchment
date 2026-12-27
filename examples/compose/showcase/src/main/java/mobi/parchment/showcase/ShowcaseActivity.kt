@@ -25,7 +25,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 
 /**
- * Interactive offline showcase hosting Parchment's five adoption cases (`G1`–`G5`) with a live
+ * Interactive offline showcase hosting Parchment's six adoption cases (`G1`–`G6`) with a live
  * engine switcher comparing `:parchment-compose-native`, `:parchment-compose`, and Compose
  * Foundation baselines.
  */
@@ -108,5 +108,6 @@ private fun ShowcaseActiveContent(
         ShowcaseScreen.G3_PUBLICATION -> PublicationIssueScreen(engine, loadState, onLoadStateChange)
         ShowcaseScreen.G4_TRAVEL -> TravelStoryScreen(engine, loadState, onLoadStateChange)
         ShowcaseScreen.G5_MEDIA -> MediaBrowserScreen(engine, loadState, onLoadStateChange)
+        ShowcaseScreen.SPATIAL_GALLERY -> SpatialGalleryScreen(engine, loadState, onLoadStateChange)
     }
 }
