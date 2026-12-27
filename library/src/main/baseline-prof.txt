@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for mobi.parchment:parchment (:library)
+# Hot startup, layout, scroll, fling, touch, recycling, and geometry classes.
+
+# Core collection host & lifecycle
+Lmobi/parchment/widget/adapterview/AbstractAdapterView;
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->onMeasure(II)V
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->onLayout(ZIIII)V
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->onTouchEvent(Landroid/view/MotionEvent;)Z
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->setAdapter(Landroid/widget/Adapter;)V
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->scrollToPosition(I)V
+HSPLmobi/parchment/widget/adapterview/AbstractAdapterView;->**(**)**
+
+# Layout manager, recycling, and scroll physics
+Lmobi/parchment/widget/adapterview/LayoutManager;
+HSPLmobi/parchment/widget/adapterview/LayoutManager;->**(**)**
+Lmobi/parchment/widget/adapterview/LayoutManagerAttributes;
+Lmobi/parchment/widget/adapterview/LayoutManagerBridge;
+Lmobi/parchment/widget/adapterview/LayoutManagerState;
+Lmobi/parchment/widget/adapterview/StableLayoutManagerState;
+Lmobi/parchment/widget/adapterview/AdapterViewManager;
+HSPLmobi/parchment/widget/adapterview/AdapterViewManager;->**(**)**
+Lmobi/parchment/widget/adapterview/ScrollAnimator;
+HSPLmobi/parchment/widget/adapterview/ScrollAnimator;->**(**)**
+Lmobi/parchment/widget/adapterview/AdapterAnimator;
+HSPLmobi/parchment/widget/adapterview/AdapterAnimator;->**(**)**
+Lmobi/parchment/widget/adapterview/ChildTouchGestureListener;
+HSPLmobi/parchment/widget/adapterview/ChildTouchGestureListener;->**(**)**
+
+# State, selection, and working range
+Lmobi/parchment/widget/adapterview/ShelfStateStore;
+HSPLmobi/parchment/widget/adapterview/ShelfStateStore;->**(**)**
+Lmobi/parchment/widget/adapterview/CheckedItems;
+Lmobi/parchment/widget/adapterview/CheckedItemsState;
+Lmobi/parchment/widget/adapterview/WorkingRangeTracker;
+HSPLmobi/parchment/widget/adapterview/WorkingRangeTracker;->**(**)**
+
+# Linear, grid, and pattern collections
+Lmobi/parchment/widget/adapterview/listview/ListView;
+Lmobi/parchment/widget/adapterview/listview/ListLayoutManager;
+HSPLmobi/parchment/widget/adapterview/listview/ListLayoutManager;->**(**)**
+Lmobi/parchment/widget/adapterview/listview/ExtentSumTree;
+HSPLmobi/parchment/widget/adapterview/listview/ExtentSumTree;->**(**)**
+Lmobi/parchment/widget/adapterview/gridview/GridView;
+Lmobi/parchment/widget/adapterview/gridview/GridLayoutManager;
+HSPLmobi/parchment/widget/adapterview/gridview/GridLayoutManager;->**(**)**
+Lmobi/parchment/widget/adapterview/gridview/GridSpanIndex;
+HSPLmobi/parchment/widget/adapterview/gridview/GridSpanIndex;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/GridPatternView;
+Lmobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;->**(**)**
+Lmobi/parchment/widget/adapterview/gridpatternview/PatternChapterIndex;
+HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternChapterIndex;->**(**)**
+
+# Spatial collections: masonry, justified, carousel, and parallax
+Lmobi/parchment/widget/adapterview/SpatialLayoutManager;
+HSPLmobi/parchment/widget/adapterview/SpatialLayoutManager;->**(**)**
+Lmobi/parchment/widget/adapterview/masonrygridview/MasonryGridView;
+Lmobi/parchment/widget/adapterview/MasonryLayoutManager;
+Lmobi/parchment/widget/adapterview/MasonryIndex;
+HSPLmobi/parchment/widget/adapterview/MasonryIndex;->**(**)**
+Lmobi/parchment/widget/adapterview/justifiedgridview/JustifiedGridView;
+Lmobi/parchment/widget/adapterview/JustifiedLayoutManager;
+Lmobi/parchment/widget/adapterview/JustifiedIndex;
+HSPLmobi/parchment/widget/adapterview/JustifiedIndex;->**(**)**
+Lmobi/parchment/widget/adapterview/MaskedCarouselView;
+Lmobi/parchment/widget/adapterview/CarouselGeometry;
+HSPLmobi/parchment/widget/adapterview/CarouselGeometry;->**(**)**
+Lmobi/parchment/widget/adapterview/ParallaxStage;
+Lmobi/parchment/widget/adapterview/ParallaxProjection;
+HSPLmobi/parchment/widget/adapterview/ParallaxProjection;->**(**)**

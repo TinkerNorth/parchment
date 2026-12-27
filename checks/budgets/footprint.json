@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "modules": {
+    "library": {
+      "archive": "library/build/outputs/aar/library-release.aar",
+      "lockfile": "library/gradle.lockfile",
+      "lockfile_configuration": "releaseRuntimeClasspath",
+      "max_archive_bytes": 1048576,
+      "max_dex_methods": 7500,
+      "max_runtime_deps": 0,
+      "max_so_bytes_per_abi": 0
+    },
+    "recyclerview": {
+      "archive": "recyclerview/build/outputs/aar/recyclerview-release.aar",
+      "lockfile": "recyclerview/gradle.lockfile",
+      "lockfile_configuration": "releaseRuntimeClasspath",
+      "max_archive_bytes": 98304,
+      "max_dex_methods": 1000,
+      "max_runtime_deps": 32,
+      "max_so_bytes_per_abi": 0
+    },
+    "adpf": {
+      "archive": "adpf/build/outputs/aar/adpf-release.aar",
+      "lockfile": "adpf/gradle.lockfile",
+      "lockfile_configuration": "releaseRuntimeClasspath",
+      "max_archive_bytes": 32768,
+      "max_dex_methods": 150,
+      "max_runtime_deps": 0,
+      "max_so_bytes_per_abi": 16384
+    },
+    "layout-compiler": {
+      "archive": "layout-compiler/build/libs/parchment-layout-compiler-{version}.jar",
+      "lockfile": "layout-compiler/gradle.lockfile",
+      "lockfile_configuration": "runtimeClasspath",
+      "max_archive_bytes": 163840,
+      "max_dex_methods": null,
+      "max_runtime_deps": 0,
+      "max_so_bytes_per_abi": 0
+    },
+    "compose": {
+      "archive": "compose/build/outputs/aar/parchment-compose-release.aar",
+      "lockfile": "compose/gradle.lockfile",
+      "lockfile_configuration": "releaseRuntimeClasspath",
+      "max_archive_bytes": 262144,
+      "max_dex_methods": 1200,
+      "max_runtime_deps": 96,
+      "max_so_bytes_per_abi": 0
+    },
+    "compose-native": {
+      "archive": "compose-native/build/outputs/aar/parchment-compose-native-release.aar",
+      "lockfile": "compose-native/gradle.lockfile",
+      "lockfile_configuration": "releaseRuntimeClasspath",
+      "max_archive_bytes": 786432,
+      "max_dex_methods": 3600,
+      "max_runtime_deps": 110,
+      "max_so_bytes_per_abi": 0
+    },
+    "coroutines": {
+      "archive": "coroutines/build/outputs/aar/parchment-coroutines-release.aar",
+      "lockfile": "coroutines/gradle.lockfile",
+      "lockfile_configuration": "releaseRuntimeClasspath",
+      "max_archive_bytes": 24576,
+      "max_dex_methods": 150,
+      "max_runtime_deps": 10,
+      "max_so_bytes_per_abi": 0
+    }
+  }
+}
