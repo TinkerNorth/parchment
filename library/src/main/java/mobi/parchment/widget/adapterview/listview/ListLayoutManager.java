@@ -319,6 +319,30 @@ public class ListLayoutManager extends LayoutManager<View> {
     }
 
     @Override
+    protected boolean onItemsPrependedGeometry(final int insertedCount) {
+        if (getClass() != ListLayoutManager.class) {
+            return super.onItemsPrependedGeometry(insertedCount);
+        }
+        if (insertedCount <= 0) {
+            return false;
+        }
+        if (mItemStep != 0L) {
+            mReplay = null;
+            invalidateScenePixelIndex();
+            return false;
+        }
+        if (mExtents != null && mExtents.isKnown()) {
+            mReplay = null;
+            if (mExtents.onItemsPrepended(insertedCount)) {
+                invalidateScenePixelIndex();
+                return false;
+            }
+        }
+        invalidatePixelIndex();
+        return false;
+    }
+
+    @Override
     protected boolean invalidateItemGeometry(
             final int firstPosition, final int endPosition, final boolean structureChanged) {
         if (structureChanged || mExtents == null || !mExtents.isKnown()) {

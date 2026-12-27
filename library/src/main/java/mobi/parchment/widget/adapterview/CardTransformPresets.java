@@ -665,7 +665,6 @@ public final class CardTransformPresets {
                     pose.getCenterDistancePx(),
                     pose.getViewportExtentPx(),
                     fallbackExtent,
-                    pose.getScrollVelocityPxPerSecond(),
                     pose.isVertical(),
                     pose.isReducedMotion(),
                     out);
@@ -684,7 +683,6 @@ public final class CardTransformPresets {
                     pose.getCenterDistancePx(),
                     pose.getViewportExtentPx(),
                     itemExtent,
-                    pose.getScrollVelocityPxPerSecond(),
                     pose.isVertical(),
                     pose.isReducedMotion(),
                     out);
@@ -723,7 +721,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
@@ -792,7 +789,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
@@ -858,7 +854,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
@@ -906,7 +901,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
@@ -967,7 +961,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
@@ -1025,7 +1018,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {
@@ -1087,7 +1079,6 @@ public final class CardTransformPresets {
                 final float centerDistancePx,
                 final float viewportExtentPx,
                 final float itemExtentPx,
-                final float scrollVelocityPxPerSecond,
                 final boolean vertical,
                 final boolean reducedMotion,
                 @NonNull final MotionTransform3D out) {

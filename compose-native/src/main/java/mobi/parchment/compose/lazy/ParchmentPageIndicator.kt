@@ -433,7 +433,7 @@ internal object IndicatorMath {
         return when {
             edgeDistance >= EDGE_DOT_CORE_DISTANCE -> 1f
             edgeDistance >= 0f ->
-                EDGE_DOT_MIN_SCALE + (edgeDistance / EDGE_DOT_CORE_DISTANCE) * (1f - EDGE_DOT_MIN_SCALE)
+                EDGE_DOT_MIN_SCALE + ((edgeDistance / EDGE_DOT_CORE_DISTANCE) * (1f - EDGE_DOT_MIN_SCALE))
             edgeDistance > -1f -> EDGE_DOT_MIN_SCALE * (1f + edgeDistance)
             else -> 0f
         }

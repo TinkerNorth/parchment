@@ -11,8 +11,11 @@ import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.Adapter;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.gridview.GridLayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.pageinterval.PageIntervalInterface;
 import mobi.parchment.widget.adapterview.pageinterval.PageIntervalSelector;
@@ -147,6 +150,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private boolean mHasSelectedId;
     private UpdateTarget mUpdateAnchor;
     private RuntimeLayoutAnchor mRuntimeAnchor;
+    private PrependAnchorPolicy mPrependAnchorPolicy = PrependAnchorPolicy.DEFAULT;
+    private OnPrependAnchorListener mOnPrependAnchorListener;
     private int mLastLayoutStartPadding;
     private StableLayoutManagerState mPendingRestore;
     private UpdateTarget mFocusTarget;
@@ -2027,6 +2032,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     /** Drops exact size metadata when the lifetime or contents of the adapter change. */
     protected void invalidatePixelIndex() {
         invalidateScenePixelIndex();
+    }
+
+    /**
+     * Updates or discards geometry when {@code insertedCount} items are prepended at position
+     * {@code 0}. Subclasses with incremental extent indices may override this to shift or splice
+     * existing measurements instead of discarding them.
+     *
+     * @param insertedCount positive number of items inserted at adapter position {@code 0}
+     * @return {@code true} if existing drawn cells must be regrouped
+     */
+    protected boolean onItemsPrependedGeometry(final int insertedCount) {
+        return invalidateItemGeometry(0, insertedCount, true);
     }
 
     /**
@@ -6335,15 +6352,33 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mItemTransitions = transitions;
     }
 
+    final void setPrependAnchorPolicy(@NonNull final PrependAnchorPolicy policy) {
+        mPrependAnchorPolicy = Objects.requireNonNull(policy, "policy");
+    }
+
+    @NonNull
+    final PrependAnchorPolicy getPrependAnchorPolicy() {
+        return mPrependAnchorPolicy;
+    }
+
+    final void setOnPrependAnchorListener(@Nullable final OnPrependAnchorListener listener) {
+        mOnPrependAnchorListener = listener;
+    }
+
     @Override
     void onItemsUpdated(final AdapterUpdate update) {
         remapReveal(update);
         if (mTailFollow != null && update.changesStructure()) {
             mTailFollow.onChanged(update, isAFingerDown());
         }
+        final int prependedCount = update.prependedCount();
         final boolean regroup =
-                invalidateItemGeometry(
-                        update.changedStart(), update.changedEnd(), update.changesStructure());
+                prependedCount > 0
+                        ? onItemsPrependedGeometry(prependedCount)
+                        : invalidateItemGeometry(
+                                update.changedStart(),
+                                update.changedEnd(),
+                                update.changesStructure());
         if (isPassive()) {
             clearScene();
             mAdapterViewManager.updateBoundViews(update);
@@ -6385,13 +6420,31 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void updateStructure(final AdapterUpdate update) {
+        if (mPrependAnchorPolicy == PrependAnchorPolicy.PIN_TOP_IF_AT_TOP
+                && isTopPrependUpdate(update)
+                && isAnchorAtVeryTop()) {
+            rebuildAfterUpdate(update, hasContiguousWindow() && !isCircular());
+            return;
+        }
         final int generation = mAdapterViewManager.bindingGeneration();
         final int startCell = retainedStartCell(update);
         if (generation != mAdapterViewManager.bindingGeneration()) return;
         if (startCell == INVALID_POSITION) {
             rebuildAfterUpdate(update, hasContiguousWindow() && !isCircular());
         } else {
+            final int oldFirst =
+                    mCells.isEmpty()
+                            ? INVALID_POSITION
+                            : getFirstPositionInDrawnCell(mCells.get(0));
+            final int nextFirst =
+                    oldFirst == INVALID_POSITION ? INVALID_POSITION : update.mapPosition(oldFirst);
             retainDrawnWindow(update, startCell);
+            if (mPrependAnchorPolicy != PrependAnchorPolicy.DEFAULT
+                    && isTopPrependUpdate(update)
+                    && oldFirst != INVALID_POSITION
+                    && nextFirst > oldFirst) {
+                notifyItemsPrepended(nextFirst - oldFirst, 0);
+            }
         }
     }
 
@@ -6551,7 +6604,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private void rebuildAfterUpdate(final AdapterUpdate update, final boolean transferBindings) {
+        final boolean trackPrepend =
+                mPrependAnchorPolicy != PrependAnchorPolicy.DEFAULT
+                        && (update == null || isTopPrependUpdate(update));
+        final boolean wasAtVeryTop = trackPrepend && isAnchorAtVeryTop();
+        final int previousLeadingEdge = trackPrepend ? currentLeadingAnchorEdge() : 0;
         rememberUpdateTargets(update == null);
+        final int previousAnchorPos =
+                trackPrepend && mUpdateAnchor != null
+                        ? mUpdateAnchor.getPosition()
+                        : INVALID_POSITION;
+        final Long previousAnchorId =
+                trackPrepend && mUpdateAnchor != null ? mUpdateAnchor.getId() : null;
         if (transferBindings || (mRuntimeAnchor != null && mRuntimeAnchor.mAccessibleRow != null)) {
             if (!regroupDrawnRows(update, transferBindings, false, false, INVALID_POSITION)) return;
         } else {
@@ -6562,6 +6626,69 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         remapUpdateTargets(update);
         mAStopIsOwedToAJump = true;
         mViewGroup.requestLayout();
+
+        if (trackPrepend && previousAnchorPos != INVALID_POSITION && mUpdateAnchor != null) {
+            final int nextAnchorPos = mUpdateAnchor.getPosition();
+            final boolean identitySurvived =
+                    update != null
+                            ? (update.mapPosition(previousAnchorPos) == nextAnchorPos)
+                            : (previousAnchorId != null
+                                    && previousAnchorId.equals(mUpdateAnchor.getId()));
+            if (identitySurvived && nextAnchorPos > previousAnchorPos) {
+                final int delta = nextAnchorPos - previousAnchorPos;
+                if (mPrependAnchorPolicy == PrependAnchorPolicy.PIN_TOP_IF_AT_TOP && wasAtVeryTop) {
+                    pinViewportToTopAfterPrepend(previousLeadingEdge);
+                } else {
+                    notifyItemsPrepended(delta, 0);
+                }
+            }
+        }
+    }
+
+    private static boolean isTopPrependUpdate(final AdapterUpdate update) {
+        return update.prependedCount() > 0
+                || (update.changesStructure() && update.changedStart() == 0);
+    }
+
+    private boolean isAnchorAtVeryTop() {
+        final int startPadding = getStartSizePadding();
+        if (!mCells.isEmpty()) {
+            final Cell first = mCells.get(0);
+            final int firstPos = getFirstPositionInDrawnCell(first);
+            final int firstEdge =
+                    this instanceof SpatialLayout
+                            ? getPlacedSceneStart(first)
+                            : getCellStart(first);
+            return firstPos == 0 && firstEdge >= startPadding;
+        }
+        return mUpdateAnchor != null && mUpdateAnchor.getPosition() == 0 && mOffset >= startPadding;
+    }
+
+    private int currentLeadingAnchorEdge() {
+        if (!mCells.isEmpty()) {
+            final Cell first = mCells.get(0);
+            return this instanceof SpatialLayout ? getPlacedSceneStart(first) : getCellStart(first);
+        }
+        return mOffset;
+    }
+
+    private void pinViewportToTopAfterPrepend(final int previousLeadingEdge) {
+        final int startPadding = getStartSizePadding();
+        mStartCellPosition = 0;
+        mOffset =
+                this instanceof SpatialLayout
+                        ? startPadding
+                        : Math.max(startPadding, previousLeadingEdge);
+        mUpdateAnchor = new UpdateTarget(0, stableIdAt(0));
+        mRuntimeAnchor = null;
+        discardReflowAnchor();
+    }
+
+    private void notifyItemsPrepended(final int prependedCount, final int firstNewItemPosition) {
+        final OnPrependAnchorListener listener = mOnPrependAnchorListener;
+        if (listener != null && prependedCount > 0) {
+            listener.onItemsPrepended(prependedCount, firstNewItemPosition);
+        }
     }
 
     private boolean regroupDrawnRows(

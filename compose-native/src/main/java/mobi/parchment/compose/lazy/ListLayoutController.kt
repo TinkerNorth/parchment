@@ -41,12 +41,17 @@ internal class ListLayoutController(
     private var previousMaxScroll: Long = 0L
     private var circularInitialized: Boolean = false
     private var pinToTailOnHeal: Boolean = false
+    private var pendingSilentShift: Long = 0L
+    private var pendingPrependAnchorPos: Int = -1
     private var lastScrollOffset: Long? = null
     private var lastMeasureCommandGeneration: Int = 0
     private var lastFirstMeasured: Int = -1
     private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
+
+    internal val currentExtentSurface: ListExtentSurface?
+        get() = extentCache.current
 
     val currentProvider: ListItemProvider
         get() = providerState.value
@@ -228,13 +233,16 @@ internal class ListLayoutController(
         breadth: Int,
         padding: ResolvedContentPadding,
     ): ListExtentSurface {
-        val grew = previousCount > 0 && provider.itemCount > previousCount
-        val tailGap = previousMaxScroll - state.scrollEngine.offset
-        val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
-        val wasNearTail = canFollow && grew && tailGap <= currentConfig.followTailPx.toLong()
-        pinToTailOnHeal = wasNearTail
-        val preserved = extentCache.resolve(currentConfig, provider, breadth, state.anchor)
+        val previousOffset = state.scrollEngine.offset
+        val previousAnchor = state.anchor
+        val resolved = extentCache.resolve(currentConfig, provider, breadth, previousAnchor)
         val surface = checkNotNull(extentCache.current)
+        val grew = previousCount > 0 && provider.itemCount > previousCount
+        val isTailGrowth = grew && resolved.mode != ExtentReuseMode.PREPENDED
+        val tailGap = previousMaxScroll - previousOffset
+        val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
+        val wasNearTail = canFollow && isTailGrowth && tailGap <= currentConfig.followTailPx.toLong()
+        pinToTailOnHeal = wasNearTail
         val effectiveCircular = currentConfig.circular && provider.itemCount > 1
         val maxScroll =
             if (effectiveCircular) {
@@ -247,8 +255,20 @@ internal class ListLayoutController(
         if (effectiveCircular) {
             val period = listCircularPeriod(surface, currentConfig.spacingPx)
             circularInitialized = restoreCircularListOffset(state, provider, surface, period, circularInitialized)
+            pendingSilentShift = 0L
+            pendingPrependAnchorPos = -1
         } else {
-            restoreListOffset(state, provider, surface, preserved, wasNearTail)
+            val restoreContext =
+                ListOffsetRestoreContext(
+                    resolveResult = resolved,
+                    previousOffset = previousOffset,
+                    previousAnchor = previousAnchor,
+                    wasNearTail = wasNearTail,
+                    prependOptions = currentConfig.prependOptions,
+                )
+            val outcome = restoreListOffset(state, provider, surface, restoreContext)
+            pendingSilentShift = outcome.silentShift
+            pendingPrependAnchorPos = outcome.prependAnchorPosition
         }
         previousCount = provider.itemCount
         previousMaxScroll = state.scrollEngine.maximum
@@ -260,10 +280,13 @@ internal class ListLayoutController(
         val effectiveCircular = pass.config.circular && pass.provider.itemCount > 1
         pass.pinToTail = pinToTailOnHeal
         pinToTailOnHeal = false
-        val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
+        pass.silentOffsetShift += pendingSilentShift
+        val scrollingUpAnchor = pendingPrependAnchorPos
+        pendingSilentShift = 0L
+        pendingPrependAnchorPos = -1
         val programmaticJump = state.scrollCommandGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = state.scrollCommandGeneration
-        pass.upwardAnchorPosition = if (scrollingUp && !programmaticJump) state.anchor?.position ?: -1 else -1
+        pass.configureUpwardHeal(state, scrollingUpAnchor, programmaticJump, initialOffset)
 
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
         lastFirstMeasured = pass.firstMeasured
@@ -298,6 +321,13 @@ internal class ListLayoutController(
     }
 }
 
+private class ListExtentMetaSpec(
+    val config: ListLayoutConfig,
+    val generation: Long,
+    val breadth: Int,
+    val vertical: Boolean,
+)
+
 private class ListExtentCache {
     var current: ListExtentSurface? = null
         private set
@@ -305,62 +335,92 @@ private class ListExtentCache {
     private var generation: Long = 0L
     private var breadthPx: Int = -1
     private var vertical: Boolean = true
-    private var firstId: Long = 0L
-    private var lastId: Long = 0L
+    private var boundary: SnapshotBoundaryMeta = SnapshotBoundaryMeta.Empty
 
     fun resolve(
         config: ListLayoutConfig,
         provider: ListItemProvider,
         breadth: Int,
         anchor: ParchmentAnchor?,
-    ): Boolean {
+    ): ExtentResolveResult {
         val isVertical = config.orientation == Orientation.Vertical
         val nextGen = config.extentProvider?.getItemExtentGeneration(null, isVertical) ?: 0L
+        val spec = ListExtentMetaSpec(config, nextGen, breadth, isVertical)
         val existing = current
-        val preserved =
-            if (existing != null && matchesMeta(existing, config, nextGen, breadth, isVertical)) {
-                if (existing.itemCount == provider.itemCount) {
-                    true
-                } else if (canAppend(existing, provider, anchor)) {
-                    existing.appendItems(provider.itemCount - existing.itemCount)
-                    lastId = provider.idAt(provider.itemCount - 1)
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
-        if (!preserved) {
-            current =
-                ListExtentSurface(
-                    itemCount = provider.itemCount,
-                    spacingPx = config.spacingPx,
-                    provider = config.extentProvider,
-                    vertical = isVertical,
-                )
-            providerRef = config.extentProvider
-            generation = nextGen
-            breadthPx = breadth
-            vertical = isVertical
-            firstId = provider.idAt(0)
-            lastId = provider.idAt(provider.itemCount - 1)
+        if (existing != null && matchesMeta(existing, spec)) {
+            val resolved = resolveAgainstExisting(existing, spec, provider, anchor)
+            if (resolved != null) return resolved
         }
-        return preserved
+        rebuild(spec, provider)
+        return ExtentResolveResult(ExtentReuseMode.REBUILT)
+    }
+
+    private fun resolveAgainstExisting(
+        existing: ListExtentSurface,
+        spec: ListExtentMetaSpec,
+        provider: ListItemProvider,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult? =
+        when {
+            isSnapshotUnchanged(provider, boundary, anchor) ->
+                ExtentResolveResult(ExtentReuseMode.UNCHANGED)
+            canAppend(existing, provider, anchor) -> {
+                existing.appendItems(provider.itemCount - existing.itemCount)
+                boundary = SnapshotBoundaryMeta.capture(provider)
+                ExtentResolveResult(ExtentReuseMode.APPENDED)
+            }
+            else -> resolvePrependAgainstExisting(existing, spec, provider, anchor)
+        }
+
+    private fun resolvePrependAgainstExisting(
+        existing: ListExtentSurface,
+        spec: ListExtentMetaSpec,
+        provider: ListItemProvider,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult? {
+        val prependDelta = detectPrependDelta(provider, boundary, anchor)
+        if (prependDelta <= 0) return null
+        val oldFirstId = boundary.firstId
+        if (trySplicePrepend(existing, provider, prependDelta)) {
+            boundary = SnapshotBoundaryMeta.capture(provider)
+        } else {
+            rebuild(spec, provider)
+        }
+        return ExtentResolveResult(
+            mode = ExtentReuseMode.PREPENDED,
+            prependedCount = prependDelta,
+            oldFirstId = oldFirstId,
+            hasOldFirstId = true,
+        )
+    }
+
+    private fun rebuild(
+        spec: ListExtentMetaSpec,
+        provider: ListItemProvider,
+    ) {
+        current =
+            ListExtentSurface(
+                itemCount = provider.itemCount,
+                spacingPx = spec.config.spacingPx,
+                provider = spec.config.extentProvider,
+                vertical = spec.vertical,
+            )
+        providerRef = spec.config.extentProvider
+        generation = spec.generation
+        breadthPx = spec.breadth
+        vertical = spec.vertical
+        boundary = SnapshotBoundaryMeta.capture(provider)
     }
 
     private fun matchesMeta(
         existing: ListExtentSurface,
-        config: ListLayoutConfig,
-        nextGen: Long,
-        breadth: Int,
-        isVertical: Boolean,
+        spec: ListExtentMetaSpec,
     ): Boolean =
-        providerRef === config.extentProvider &&
-            generation == nextGen &&
-            existing.spacingPx == config.spacingPx &&
-            breadthPx == breadth &&
-            vertical == isVertical
+        providerRef === spec.config.extentProvider &&
+            generation == spec.generation &&
+            existing.spacingPx == spec.config.spacingPx &&
+            breadthPx == spec.breadth &&
+            vertical == spec.vertical
 
     private fun canAppend(
         existing: ListExtentSurface,
@@ -369,12 +429,38 @@ private class ListExtentCache {
     ): Boolean {
         val oldCount = existing.itemCount
         if (oldCount <= 0 || provider.itemCount <= oldCount) return false
-        val anchorStable =
-            anchor == null ||
-                (anchor.position in 0 until oldCount && provider.idAt(anchor.position) == anchor.itemId)
-        return provider.idAt(0) == firstId &&
-            provider.idAt(oldCount - 1) == lastId &&
-            anchorStable &&
+        return provider.idAt(0) == boundary.firstId &&
+            provider.idAt(oldCount - 1) == boundary.lastId &&
+            isAnchorStable(provider, anchor, oldCount) &&
             existing.canAppend(provider.itemCount - oldCount)
+    }
+
+    private fun trySplicePrepend(
+        existing: ListExtentSurface,
+        provider: ListItemProvider,
+        delta: Int,
+    ): Boolean {
+        val trimmedTail = existing.itemCount + delta - provider.itemCount
+        return when {
+            trimmedTail == 0 && existing.canSplicePrepend(delta) -> {
+                existing.splicePrepend(delta)
+                true
+            }
+            trimmedTail > 0 && existing.canSplicePrepend(delta, trimmedTail) -> {
+                existing.splicePrependAndTrim(delta, trimmedTail)
+                true
+            }
+            trimmedTail < 0 && existing.canSplicePrepend(delta) -> {
+                existing.splicePrepend(delta)
+                val appendDelta = -trimmedTail
+                if (existing.canAppend(appendDelta)) {
+                    existing.appendItems(appendDelta)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
     }
 }

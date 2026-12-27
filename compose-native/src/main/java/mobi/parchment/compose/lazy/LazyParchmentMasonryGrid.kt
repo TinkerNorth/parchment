@@ -29,7 +29,24 @@ import mobi.parchment.widget.adapterview.ItemAspectRatios
 /**
  * Native Compose staggered masonry grid backed by Parchment's `MasonryIndex` and
  * [ItemAspectRatios], supporting fixed or adaptive lane breakpoints with anchor preservation across
- * width changes, 64-bit scrolling, and item animations.
+ * width changes, zero-jump top prepend anchoring, 64-bit scrolling, and item animations.
+ *
+ * @param columns fixed or adaptive lane sizing strategy
+ * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position
+ * @param modifier layout modifier applied to the masonry grid surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
+ * @param contentPadding outer padding applied around masonry content
+ * @param reverseLayout whether tiles are laid out and scrolled in reverse direction
+ * @param horizontalSpacing nonnegative horizontal gap in `Dp` between adjacent columns
+ * @param verticalSpacing nonnegative vertical gap in `Dp` between stacked tiles
+ * @param flingBehavior fling physics applied after touch drags
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
+ * @param overscrollEffect edge overscroll effect
+ * @param clipToPadding whether visible tiles are clipped inside [contentPadding]
+ * @param prependAnchorPolicy policy governing scroll anchoring across top prepends
+ * @param onPrepend optional callback invoked with [ParchmentPrependEvent] when a top prepend holds
+ *   the viewport anchored to an existing item
+ * @param content item builder DSL declaring keyed masonry items or snapshots
  */
 @Composable
 public fun LazyParchmentMasonryGrid(
@@ -45,6 +62,8 @@ public fun LazyParchmentMasonryGrid(
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
     clipToPadding: Boolean = false,
+    prependAnchorPolicy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
     content: ParchmentPatternScope.() -> Unit,
 ) {
     require(horizontalSpacing >= 0.dp && verticalSpacing >= 0.dp) { "Masonry spacing must be nonnegative." }
@@ -73,6 +92,64 @@ public fun LazyParchmentMasonryGrid(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = overscrollEffect,
         clipToPadding = clipToPadding,
+        prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend),
+        content = content,
+    )
+}
+
+/**
+ * Binary-compatibility overload forwarding precompiled callers to [LazyParchmentMasonryGrid] with
+ * [ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START].
+ *
+ * @param columns fixed or adaptive lane sizing strategy
+ * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position
+ * @param modifier layout modifier applied to the masonry grid surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position
+ * @param contentPadding outer padding applied around masonry content
+ * @param reverseLayout whether tiles are laid out and scrolled in reverse direction
+ * @param horizontalSpacing nonnegative horizontal gap in `Dp` between adjacent columns
+ * @param verticalSpacing nonnegative vertical gap in `Dp` between stacked tiles
+ * @param flingBehavior fling physics applied after touch drags
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
+ * @param overscrollEffect edge overscroll effect
+ * @param clipToPadding whether visible tiles are clipped inside [contentPadding]
+ * @param content item builder DSL declaring keyed masonry items or snapshots
+ */
+@Deprecated(
+    message = "Binary compatibility overload for callers compiled before prependAnchorPolicy was added.",
+    level = DeprecationLevel.HIDDEN,
+)
+@Composable
+public fun LazyParchmentMasonryGrid(
+    columns: ParchmentGridCells,
+    aspectRatios: ItemAspectRatios,
+    modifier: Modifier = Modifier,
+    state: ParchmentState = rememberParchmentState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    reverseLayout: Boolean = false,
+    horizontalSpacing: Dp = 0.dp,
+    verticalSpacing: Dp = 0.dp,
+    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
+    userScrollEnabled: Boolean = true,
+    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    clipToPadding: Boolean = false,
+    content: ParchmentPatternScope.() -> Unit,
+) {
+    LazyParchmentMasonryGrid(
+        columns = columns,
+        aspectRatios = aspectRatios,
+        modifier = modifier,
+        state = state,
+        contentPadding = contentPadding,
+        reverseLayout = reverseLayout,
+        horizontalSpacing = horizontalSpacing,
+        verticalSpacing = verticalSpacing,
+        flingBehavior = flingBehavior,
+        userScrollEnabled = userScrollEnabled,
+        overscrollEffect = overscrollEffect,
+        clipToPadding = clipToPadding,
+        prependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+        onPrepend = null,
         content = content,
     )
 }
@@ -119,6 +196,7 @@ public fun LazyParchmentJustifiedGrid(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = overscrollEffect,
         clipToPadding = clipToPadding,
+        prependOptions = PrependAnchorOptions.Default,
         content = content,
     )
 }
@@ -134,6 +212,7 @@ private fun SpatialGridLayout(
     userScrollEnabled: Boolean,
     overscrollEffect: OverscrollEffect?,
     clipToPadding: Boolean,
+    prependOptions: PrependAnchorOptions,
     content: ParchmentPatternScope.() -> Unit,
 ) {
     val isInspection = LocalInspectionMode.current
@@ -147,7 +226,15 @@ private fun SpatialGridLayout(
         remember(state, providerState) {
             SpatialGridController(state, providerState, coroutineScope, graphicsContext)
         }
-    val flags = SpatialGridFlags(contentPadding, reverseLayout, clipToPadding, isInspection, animationsDisabled)
+    val flags =
+        SpatialGridFlags(
+            contentPadding = contentPadding,
+            reverseLayout = reverseLayout,
+            clipToPadding = clipToPadding,
+            isInspection = isInspection,
+            animationsDisabled = animationsDisabled,
+            prependOptions = prependOptions,
+        )
     controller.sync(config, flags)
 
     DisposableEffect(state, controller) {

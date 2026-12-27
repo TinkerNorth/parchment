@@ -59,18 +59,25 @@ import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMorphContainer
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
+import mobi.parchment.compose.lazy.ParchmentPinchZoomState
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.maskClipFade
 import mobi.parchment.compose.lazy.parchmentBackReturnTransition
+import mobi.parchment.compose.lazy.parchmentPinchToZoom
 import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
 import mobi.parchment.compose.lazy.rememberParchmentBackReturnState
+import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.rememberShelfStateStore
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 
 private const val PHOTO_PREPEND_ID_BASE: Long = 2900L
-private const val PHOTO_COLUMNS: Int = 2
+private const val PHOTO_MIN_COLUMNS: Int = 1
+private const val PHOTO_INITIAL_COLUMNS: Int = 2
+private const val PHOTO_THREE_COLUMNS: Int = 3
+private const val PHOTO_MAX_COLUMNS: Int = 4
+private const val PHOTO_CAROUSEL_ID_OFFSET: Long = 3L
 private const val PHOTO_JUSTIFIED_ROW_DP: Int = 116
 private const val PHOTO_CAROUSEL_CARD_DP: Int = 210
 private const val PHOTO_CAROUSEL_HEIGHT_DP: Int = 180
@@ -79,6 +86,9 @@ private const val PHOTO_GRID_CARD_HEIGHT_DP: Int = 112
 private const val PHOTO_VIEW_ID_BASE: Long = 220L
 private const val BACK_SCRUB_MID: Float = 0.5f
 private const val PHOTO_CAROUSEL_PARALLAX: Float = 0.5f
+
+private val photoColumnTiers: IntArray =
+    intArrayOf(PHOTO_MIN_COLUMNS, PHOTO_INITIAL_COLUMNS, PHOTO_THREE_COLUMNS, PHOTO_MAX_COLUMNS)
 
 private val photoCarouselOptions: ParchmentCarouselOptions =
     ParchmentCarouselOptions(
@@ -98,6 +108,8 @@ private enum class PhotoToolbarAction {
     OPEN_DETAIL,
     BACK_CANCEL,
     BACK_COMMIT,
+    ZOOM_IN,
+    ZOOM_OUT,
 }
 
 private enum class PhotoCarouselPreset(
@@ -124,12 +136,13 @@ private data class PhotoCarouselConfig(
     val autoPlayEnabled: Boolean = false,
 )
 
-@Immutable
+@Stable
 private data class PhotoStageInput(
     val mode: ParchmentMorphMode,
     val photos: List<PhotoEntry>,
     val selectedId: Long?,
     val carousel: PhotoCarouselConfig,
+    val zoomState: ParchmentPinchZoomState,
 )
 
 @Stable
@@ -152,6 +165,11 @@ internal fun PhotoLibraryScreen(
 ) {
     val uiState = remember { PhotoLibraryUiState(buildPhotoAlbum()) }
     val backState = rememberParchmentBackReturnState()
+    val zoomState =
+        rememberParchmentPinchZoomState(
+            columnTiers = photoColumnTiers,
+            initialColumns = PHOTO_INITIAL_COLUMNS,
+        )
     val selected = uiState.photos.firstOrNull { it.id == uiState.selectedId }
     val carouselSuffix =
         if (uiState.mode == ParchmentMorphMode.CAROUSEL) {
@@ -162,8 +180,8 @@ internal fun PhotoLibraryScreen(
     val status =
         "g2:${engine.code} mode=${uiState.mode.name.lowercase()} count=${uiState.photos.size} " +
             "sel=${selected?.id ?: 0L} detail=${if (uiState.detailOpen) "open" else "closed"} " +
-            "back=${backState.isCommitted}$carouselSuffix"
-    val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel)
+            "back=${backState.isCommitted}$carouselSuffix cols=${zoomState.columnCount}"
+    val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel, zoomState)
 
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp)) {
         ShowcaseStatusBar(status = status, tag = "g2:status")
@@ -172,7 +190,7 @@ internal fun PhotoLibraryScreen(
             carousel = uiState.carousel,
             onModeChange = { uiState.mode = it },
             onCarouselChange = { uiState.carousel = it },
-            onAction = { action -> applyPhotoAction(uiState, backState, action) },
+            onAction = { action -> applyPhotoAction(uiState, backState, zoomState, action) },
         )
         Box(Modifier.fillMaxSize()) {
             PhotoStageHost(engine, loadState, stage, { uiState.selectedId = it }) {
@@ -193,6 +211,7 @@ internal fun PhotoLibraryScreen(
 private fun applyPhotoAction(
     uiState: PhotoLibraryUiState,
     backState: ParchmentBackReturnState,
+    zoomState: ParchmentPinchZoomState,
     action: PhotoToolbarAction,
 ) {
     when (action) {
@@ -234,6 +253,12 @@ private fun applyPhotoAction(
                 uiState.detailOpen = false
             }
         }
+        PhotoToolbarAction.ZOOM_IN -> {
+            if (zoomState.zoomIn()) uiState.detailOpen = false
+        }
+        PhotoToolbarAction.ZOOM_OUT -> {
+            if (zoomState.zoomOut()) uiState.detailOpen = false
+        }
     }
 }
 
@@ -268,6 +293,8 @@ private fun PhotoToolbar(
             ShowcaseChip("Detail", tag = "g2:detail") { onAction(PhotoToolbarAction.OPEN_DETAIL) }
             ShowcaseChip("Back Cancel", tag = "g2:back_cancel") { onAction(PhotoToolbarAction.BACK_CANCEL) }
             ShowcaseChip("Back Commit", tag = "g2:back_commit") { onAction(PhotoToolbarAction.BACK_COMMIT) }
+            ShowcaseChip("Cols -", tag = "g2:zoom_in") { onAction(PhotoToolbarAction.ZOOM_IN) }
+            ShowcaseChip("Cols +", tag = "g2:zoom_out") { onAction(PhotoToolbarAction.ZOOM_OUT) }
         }
         if (mode == ParchmentMorphMode.CAROUSEL) {
             FlowRow(
@@ -337,9 +364,9 @@ private fun PhotoNativeStage(
         when (activeMode) {
             ParchmentMorphMode.MASONRY ->
                 LazyParchmentMasonryGrid(
-                    ParchmentGridCells.Fixed(PHOTO_COLUMNS),
+                    ParchmentGridCells.Fixed(stage.zoomState.columnCount),
                     ratios,
-                    Modifier.fillMaxSize(),
+                    Modifier.fillMaxSize().parchmentPinchToZoom(state, stage.zoomState),
                     state,
                     horizontalSpacing = gap,
                     verticalSpacing = gap,
@@ -436,7 +463,13 @@ private fun PhotoViewStage(stage: PhotoStageInput) {
         }
     when (stage.mode) {
         ParchmentMorphMode.MASONRY -> {
-            ParchmentMasonryGrid(PHOTO_VIEW_ID_BASE + 1L, adapter, PHOTO_COLUMNS, store, Modifier.fillMaxSize())
+            ParchmentMasonryGrid(
+                PHOTO_VIEW_ID_BASE + 1L,
+                adapter,
+                stage.zoomState.columnCount,
+                store,
+                Modifier.fillMaxSize(),
+            )
         }
         ParchmentMorphMode.JUSTIFIED -> {
             ParchmentJustifiedGrid(PHOTO_VIEW_ID_BASE + 2L, adapter, justifiedPx, store, Modifier.fillMaxSize())
@@ -451,7 +484,7 @@ private fun PhotoViewStage(stage: PhotoStageInput) {
                     tapToFocus = true,
                 )
             ParchmentCarousel(
-                carouselId = PHOTO_VIEW_ID_BASE + PHOTO_COLUMNS + 1L,
+                carouselId = PHOTO_VIEW_ID_BASE + PHOTO_CAROUSEL_ID_OFFSET,
                 adapter = adapter,
                 style = style,
                 state = store,
@@ -471,10 +504,11 @@ private fun PhotoFoundationStage(
 ) {
     val photos = stage.photos
     val selectedId = stage.selectedId
+    val columns = stage.zoomState.columnCount
     when (stage.mode) {
         ParchmentMorphMode.MASONRY -> {
             LazyVerticalStaggeredGrid(
-                columns = StaggeredGridCells.Fixed(PHOTO_COLUMNS),
+                columns = StaggeredGridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
                 verticalItemSpacing = SHOWCASE_GAP_SM_DP.dp,
@@ -497,7 +531,7 @@ private fun PhotoFoundationStage(
         }
         else -> {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(PHOTO_COLUMNS),
+                columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
                 verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),

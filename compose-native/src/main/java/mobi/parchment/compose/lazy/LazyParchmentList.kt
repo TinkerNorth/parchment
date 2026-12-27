@@ -115,7 +115,25 @@ public interface ParchmentListScope : ParchmentPatternScope {
 /**
  * Native Compose vertical list backed by Parchment's [ItemExtentProvider] / `ExtentSumTree`,
  * 64-bit scroll engine, 2-level progress-aware sticky headers, section footers and silent
- * decorations, tail-follow, opt-in circular wrapping, and item animations.
+ * decorations, zero-jump top prepend anchoring, tail-follow, opt-in circular wrapping, and item
+ * animations.
+ *
+ * @param modifier layout modifier applied to the list surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
+ * @param contentPadding outer padding applied around list content
+ * @param reverseLayout whether items are laid out and scrolled in reverse direction
+ * @param spacing nonnegative gap in `Dp` between adjacent rows
+ * @param extentProvider optional [ItemExtentProvider] supplying O(1) prefix or per-row estimates
+ * @param followTailThreshold distance from tail within which tail appends stay pinned to bottom
+ * @param circular whether the list wraps infinitely at both boundaries
+ * @param flingBehavior fling physics applied after touch drags
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this list
+ * @param overscrollEffect edge overscroll effect (suppressed when [circular] is `true`)
+ * @param clipToPadding whether visible items are clipped inside [contentPadding]
+ * @param prependAnchorPolicy policy governing scroll anchoring across top prepends
+ * @param onPrepend optional callback invoked with [ParchmentPrependEvent] when a top prepend holds
+ *   the viewport anchored to an existing item
+ * @param content item builder DSL declaring keyed items, sticky headers, footers, and decorations
  */
 @Composable
 public fun LazyParchmentList(
@@ -131,6 +149,8 @@ public fun LazyParchmentList(
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
     clipToPadding: Boolean = false,
+    prependAnchorPolicy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
     content: ParchmentListScope.() -> Unit,
 ) {
     ParchmentListLayout(
@@ -147,6 +167,64 @@ public fun LazyParchmentList(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
+        prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend),
+        content = content,
+    )
+}
+
+/**
+ * Binary-compatibility overload forwarding precompiled callers to [LazyParchmentList] with
+ * [ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START].
+ *
+ * @param modifier layout modifier applied to the list surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position
+ * @param contentPadding outer padding applied around list content
+ * @param reverseLayout whether items are laid out and scrolled in reverse direction
+ * @param spacing nonnegative gap in `Dp` between adjacent rows
+ * @param extentProvider optional [ItemExtentProvider] supplying O(1) prefix or per-row estimates
+ * @param followTailThreshold distance from tail within which tail appends stay pinned to bottom
+ * @param circular whether the list wraps infinitely at both boundaries
+ * @param flingBehavior fling physics applied after touch drags
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this list
+ * @param overscrollEffect edge overscroll effect
+ * @param clipToPadding whether visible items are clipped inside [contentPadding]
+ * @param content item builder DSL declaring keyed items, sticky headers, footers, and decorations
+ */
+@Deprecated(
+    message = "Binary compatibility overload for callers compiled before prependAnchorPolicy was added.",
+    level = DeprecationLevel.HIDDEN,
+)
+@Composable
+public fun LazyParchmentList(
+    modifier: Modifier = Modifier,
+    state: ParchmentState = rememberParchmentState(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    reverseLayout: Boolean = false,
+    spacing: Dp = 0.dp,
+    extentProvider: ItemExtentProvider? = null,
+    followTailThreshold: Dp = 0.dp,
+    circular: Boolean = false,
+    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
+    userScrollEnabled: Boolean = true,
+    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    clipToPadding: Boolean = false,
+    content: ParchmentListScope.() -> Unit,
+) {
+    LazyParchmentList(
+        modifier = modifier,
+        state = state,
+        contentPadding = contentPadding,
+        reverseLayout = reverseLayout,
+        spacing = spacing,
+        extentProvider = extentProvider,
+        followTailThreshold = followTailThreshold,
+        circular = circular,
+        flingBehavior = flingBehavior,
+        userScrollEnabled = userScrollEnabled,
+        overscrollEffect = overscrollEffect,
+        clipToPadding = clipToPadding,
+        prependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+        onPrepend = null,
         content = content,
     )
 }
@@ -184,6 +262,7 @@ public fun LazyParchmentShelf(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
+        prependOptions = PrependAnchorOptions.Default,
         content = content,
     )
 }
@@ -203,6 +282,7 @@ private fun ParchmentListLayout(
     userScrollEnabled: Boolean,
     overscrollEffect: OverscrollEffect?,
     clipToPadding: Boolean,
+    prependOptions: PrependAnchorOptions,
     content: ParchmentListScope.() -> Unit,
 ) {
     require(spacing >= 0.dp) { "List spacing must be nonnegative." }
@@ -226,7 +306,7 @@ private fun ParchmentListLayout(
         remember(state, providerState, stickyTracker) {
             ListLayoutController(state, providerState, stickyTracker, coroutineScope, graphicsContext)
         }
-    val flags = ListLayoutFlags(reverseLayout, circular)
+    val flags = ListLayoutFlags(reverseLayout, circular, prependOptions)
     val config = ListLayoutConfig(orientation, spacingPx, extentProvider, followTailPx, contentPadding, flags)
     controller.sync(config, clipToPadding, isInspection, animationsDisabled)
 
