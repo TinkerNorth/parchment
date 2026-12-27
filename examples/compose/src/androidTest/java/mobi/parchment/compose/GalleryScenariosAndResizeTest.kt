@@ -745,7 +745,11 @@ private class ParallaxReplay(
                 reversed.backdropEdges,
             )
         } else {
-            assertNotEquals("Continuous parallax clears leading content clamp", first.backdropEdges, step2.backdropEdges)
+            assertNotEquals(
+                "Continuous parallax clears leading content clamp",
+                first.backdropEdges,
+                step2.backdropEdges,
+            )
             assertNotEquals("Continuous parallax shifts backdrop", step2.backdropEdges, reversed.backdropEdges)
         }
         move(-sceneHeightPx)
