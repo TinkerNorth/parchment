@@ -125,7 +125,7 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
         @Override
         public boolean visitLocalVariable(final ULocalVariable node) {
             final UExpression init = node.getUastInitializer();
-            final String key = ParchmentLintSupport.resolveVariableKey(node);
+            final String key = ParchmentLintSupport.resolveDeclaredVariableKey(node);
             if (init != null
                     && key != null
                     && ParchmentLintSupport.isInsideComposable(node)

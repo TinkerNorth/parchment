@@ -14,11 +14,8 @@ import androidx.annotation.NonNull;
 interface InternalItemMotionPolicy extends ItemMotionPolicy {
     void applyRaw(
             @NonNull View itemView,
-            int itemPosition,
             float normalizedProgress,
             float centerDistancePx,
-            float viewportExtentPx,
-            float itemExtentPx,
             boolean vertical,
             boolean reducedMotion);
 }

@@ -8,15 +8,20 @@ import android.content.res.TypedArray;
 import android.graphics.Paint;
 import android.os.Build;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewParent;
 import android.widget.Adapter;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
 import mobi.parchment.R;
 
 /**
- * A finite horizontal carousel whose previews crop full-size adapter content at their centers.
+ * A Material 3 masked carousel supporting hero, multi-browse, centered-hero, uncontained, and
+ * full-screen arrangements in horizontal or vertical orientation with optional circular wrapping,
+ * inner mask parallax reveal, and tap-to-focus scrolling.
  *
  * @param <A> adapter type bound to this carousel
  */
@@ -25,13 +30,59 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     private static final int MAX_PREVIEW_DP = 48;
 
     private MaskedCarouselLayout mCarouselLayout;
+    private boolean mVerticalDragging;
+    private float mVerticalDownX;
+    private float mVerticalDownY;
+    private float mVerticalLastY;
+    private int mTouchSlop = -1;
+    private int mDispatchTouchDepth;
+    private int mPendingTapToFocusPosition = INVALID_POSITION;
 
-    /** A hero uses one large card. Multi-browse fits several large cards at the preferred width. */
+    /** Layout arrangements for {@link MaskedCarouselView}. */
     public enum Preset {
         /** Displays one dominant hero card alongside cropped preview cards. */
         HERO,
         /** Displays multiple large cards sized near the preferred card width with previews. */
-        MULTI_BROWSE
+        MULTI_BROWSE,
+        /**
+         * Displays one centered hero card framed symmetrically by small preview cards on both the
+         * leading and trailing edges.
+         */
+        CENTERED_HERO,
+        /**
+         * Displays uniform preferred-extent cards flowing smoothly off the viewport edge without
+         * progressive keyline shrinking or clipping.
+         */
+        UNCONTAINED,
+        /** Displays a single 100% viewport main-axis card with optional inter-card spacing. */
+        FULL_SCREEN
+    }
+
+    /**
+     * Listener notified whenever a visible carousel card's exposed mask extent or focal prominence
+     * changes.
+     */
+    public interface OnCarouselItemMaskListener {
+
+        /**
+         * Invoked when a visible carousel item's exposed mask geometry changes.
+         *
+         * @param carousel host carousel view
+         * @param itemView adapter content view unwrapped from the internal mask window
+         * @param position adapter position of {@code itemView}
+         * @param maskFraction fraction of {@code fullExtentPx} currently exposed in {@code [0, 1]}
+         * @param focalFraction normalized focal prominence in {@code [0, 1]}
+         * @param exposedExtentPx exposed extent along the scroll axis in pixels
+         * @param fullExtentPx full unmasked card extent along the scroll axis in pixels
+         */
+        void onCarouselItemMaskChanged(
+                @NonNull MaskedCarouselView<?> carousel,
+                @NonNull View itemView,
+                int position,
+                float maskFraction,
+                float focalFraction,
+                int exposedExtentPx,
+                int fullExtentPx);
     }
 
     /**
@@ -75,9 +126,9 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
         final float cornerRadius;
         try {
             preset =
-                    values.getInt(R.styleable.MaskedCarouselView_parchment_carouselPreset, 0) == 1
-                            ? Preset.MULTI_BROWSE
-                            : Preset.HERO;
+                    presetFromXml(
+                            values.getInt(
+                                    R.styleable.MaskedCarouselView_parchment_carouselPreset, 0));
             preferred =
                     values.getDimensionPixelSize(
                             R.styleable.MaskedCarouselView_parchment_preferredCardWidth,
@@ -105,6 +156,21 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
         return createAdapterViewInitializer(context, false, recycler, manager, false, null, 0);
     }
 
+    private static Preset presetFromXml(final int value) {
+        switch (value) {
+            case 1:
+                return Preset.MULTI_BROWSE;
+            case 2:
+                return Preset.CENTERED_HERO;
+            case 3:
+                return Preset.UNCONTAINED;
+            case 4:
+                return Preset.FULL_SCREEN;
+            default:
+                return Preset.HERO;
+        }
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
@@ -119,6 +185,141 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
         if (mCarouselLayout != null) {
             mCarouselLayout.syncWindowMasks();
         }
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(final MotionEvent event) {
+        mDispatchTouchDepth++;
+        try {
+            return super.dispatchTouchEvent(event);
+        } finally {
+            mDispatchTouchDepth--;
+            if (mDispatchTouchDepth == 0 && mPendingTapToFocusPosition != INVALID_POSITION) {
+                final int target = mPendingTapToFocusPosition;
+                mPendingTapToFocusPosition = INVALID_POSITION;
+                smoothScrollToPosition(target);
+            }
+        }
+    }
+
+    @Override
+    public boolean performItemClick(final View row, final int position, final long id) {
+        if (mCarouselLayout != null
+                && mCarouselLayout.isTapToFocusEnabled()
+                && mCarouselLayout.isNonFocalPreview(row, position)) {
+            if (mDispatchTouchDepth > 0) {
+                mPendingTapToFocusPosition = position;
+                return true;
+            }
+            return smoothScrollToPosition(position, null);
+        }
+        return super.performItemClick(row, position, id);
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(final MotionEvent event) {
+        if (mCarouselLayout == null || !mCarouselLayout.isVerticalScroll() || !isEnabled()) {
+            return super.onInterceptTouchEvent(event);
+        }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mVerticalDragging = false;
+            mVerticalDownX = event.getX();
+            mVerticalDownY = event.getY();
+            mVerticalLastY = mVerticalDownY;
+            return super.onInterceptTouchEvent(event);
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            final float dx = Math.abs(event.getX() - mVerticalDownX);
+            final float dy = Math.abs(event.getY() - mVerticalDownY);
+            if (mVerticalDragging || (dy > getVerticalTouchSlop() && dy >= dx)) {
+                mVerticalDragging = true;
+                mVerticalLastY = event.getY();
+                final ViewParent parent = getParent();
+                if (parent != null) {
+                    parent.requestDisallowInterceptTouchEvent(true);
+                }
+                return true;
+            }
+            return super.onInterceptTouchEvent(event);
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mVerticalDragging = false;
+        }
+        return super.onInterceptTouchEvent(event);
+    }
+
+    @Override
+    public boolean onTouchEvent(final MotionEvent event) {
+        if (mCarouselLayout == null || !mCarouselLayout.isVerticalScroll() || !isEnabled()) {
+            return super.onTouchEvent(event);
+        }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mVerticalDragging = false;
+            mVerticalDownX = event.getX();
+            mVerticalDownY = event.getY();
+            mVerticalLastY = mVerticalDownY;
+            return super.onTouchEvent(event);
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            final float y = event.getY();
+            if (!mVerticalDragging) {
+                final float dx = Math.abs(event.getX() - mVerticalDownX);
+                final float dy = Math.abs(y - mVerticalDownY);
+                if (dy > getVerticalTouchSlop() && dy >= dx) {
+                    mVerticalDragging = true;
+                    final MotionEvent cancel = MotionEvent.obtain(event);
+                    try {
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.onTouchEvent(cancel);
+                    } finally {
+                        cancel.recycle();
+                    }
+                    final int delta = Math.round(y - mVerticalDownY);
+                    mVerticalLastY = y;
+                    if (delta != 0) {
+                        scrollForInput(delta);
+                    }
+                    return true;
+                }
+                return super.onTouchEvent(event);
+            }
+            final int delta = Math.round(y - mVerticalLastY);
+            mVerticalLastY = y;
+            if (delta != 0) {
+                scrollForInput(delta);
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            if (mVerticalDragging) {
+                mVerticalDragging = false;
+                if (action == MotionEvent.ACTION_UP && mCarouselLayout.hasFocalSnap()) {
+                    final int target = mCarouselLayout.projectedFocalScrollItem(0);
+                    if (target != INVALID_POSITION) {
+                        smoothScrollToPosition(target);
+                    }
+                }
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP) {
+                performClick();
+            }
+        }
+        return super.onTouchEvent(event);
+    }
+
+    @Override
+    public boolean performClick() {
+        return super.performClick();
+    }
+
+    private int getVerticalTouchSlop() {
+        if (mTouchSlop < 0) {
+            mTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        }
+        return mTouchSlop;
     }
 
     /**
@@ -140,21 +341,148 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     }
 
     /**
-     * Returns the multi-browse preferred width in pixels. The default is 180dp.
+     * Returns whether this carousel scrolls vertically instead of horizontally. The default is
+     * {@code false} (horizontal).
      *
-     * @return preferred large-card width in pixels
+     * @return {@code true} for vertical scrolling, {@code false} for horizontal scrolling
+     */
+    public boolean isVertical() {
+        return mCarouselLayout.isVerticalScroll();
+    }
+
+    /**
+     * Switches between horizontal (default) and vertical carousel orientation at the next layout.
+     *
+     * @param vertical {@code true} for vertical scrolling, {@code false} for horizontal scrolling
+     */
+    public void setVertical(final boolean vertical) {
+        mCarouselLayout.setVertical(vertical);
+    }
+
+    /**
+     * Returns whether opt-in circular wraparound scrolling is enabled. The default is {@code false}
+     * (finite bounds).
+     *
+     * @return {@code true} when items wrap infinitely across the seam
+     */
+    public boolean isCircularScroll() {
+        return mCarouselLayout.isCircularScrollEnabled();
+    }
+
+    /**
+     * Enables or disables opt-in circular wraparound scrolling across all carousel presets.
+     * Disabled by default so finite scrolling remains unchanged.
+     *
+     * @param circular {@code true} for infinite circular wrapping, {@code false} for finite bounds
+     */
+    public void setCircularScroll(final boolean circular) {
+        mCarouselLayout.setCircularScroll(circular);
+    }
+
+    /**
+     * Returns the multi-browse or uncontained preferred card extent in pixels. The default is
+     * 180dp.
+     *
+     * @return preferred large-card extent in pixels
      */
     public int getPreferredCardWidth() {
         return mCarouselLayout.mPreferred;
     }
 
     /**
-     * Sets the positive width used to determine how many large multi-browse cards fit.
+     * Sets the positive extent used to size large multi-browse or uncontained cards.
      *
-     * @param pixels positive preferred width in pixels
+     * @param pixels positive preferred card extent in pixels
      */
     public void setPreferredCardWidth(final int pixels) {
         mCarouselLayout.setPreferred(pixels);
+    }
+
+    /**
+     * Returns the inner content parallax factor applied inside cropped carousel windows in {@code
+     * [0, 1]}. {@code 0f} pins content to the leading window edge, {@code 0.5f} centers the crop
+     * (default), and {@code 1f} produces a viewport-anchored parallax reveal.
+     *
+     * @return parallax factor in {@code [0, 1]}
+     */
+    public float getItemMaskParallaxFactor() {
+        return mCarouselLayout.getItemMaskParallaxFactor();
+    }
+
+    /**
+     * Sets the inner content parallax factor applied inside cropped carousel windows.
+     *
+     * @param factor finite factor in {@code [0, 1]}: {@code 0f} pins content to the leading window
+     *     edge, {@code 0.5f} centers the crop (default), and {@code 1f} anchors content for a
+     *     parallax reveal as the mask expands and contracts
+     * @throws IllegalArgumentException if {@code factor} is outside {@code [0, 1]} or non-finite
+     */
+    public void setItemMaskParallaxFactor(final float factor) {
+        mCarouselLayout.setItemMaskParallaxFactor(factor);
+    }
+
+    /**
+     * Returns whether tapping a cropped non-focal preview card smoothly scrolls that card into its
+     * focal slot. The default is {@code false}.
+     *
+     * @return {@code true} when tap-to-focus is enabled
+     */
+    public boolean isTapToFocusEnabled() {
+        return mCarouselLayout.isTapToFocusEnabled();
+    }
+
+    /**
+     * Enables or disables tap-to-focus scrolling for cropped non-focal preview cards. Disabled by
+     * default so normal click delivery to preview cards remains unchanged.
+     *
+     * @param enabled {@code true} to scroll tapped non-focal preview cards smoothly to their focal
+     *     scroll offset, {@code false} to deliver item clicks directly
+     */
+    public void setTapToFocusEnabled(final boolean enabled) {
+        mCarouselLayout.setTapToFocusEnabled(enabled);
+    }
+
+    /**
+     * Returns the logical focal scroll offset in pixels that places {@code position} in its resting
+     * focal slot.
+     *
+     * @param position adapter position to query
+     * @return focal scroll offset in pixels, or {@code 0L} when unmeasured or empty
+     */
+    public long focalOffsetForPosition(final int position) {
+        return mCarouselLayout != null ? mCarouselLayout.focalOffsetForPosition(position) : 0L;
+    }
+
+    /**
+     * Returns the adapter position currently closest to the carousel's resting focal slot, or
+     * {@link #INVALID_POSITION} when empty.
+     *
+     * @return current focal adapter position, or {@link #INVALID_POSITION}
+     */
+    public int getCurrentFocalPosition() {
+        return mCarouselLayout != null
+                ? mCarouselLayout.getCurrentFocalPosition()
+                : INVALID_POSITION;
+    }
+
+    /**
+     * Returns the registered item mask progress listener, or {@code null} if none is set.
+     *
+     * @return active {@link OnCarouselItemMaskListener}, or {@code null}
+     */
+    @Nullable
+    public OnCarouselItemMaskListener getOnCarouselItemMaskListener() {
+        return mCarouselLayout.getOnCarouselItemMaskListener();
+    }
+
+    /**
+     * Registers a listener notified whenever a visible carousel card's exposed mask extent or focal
+     * prominence changes.
+     *
+     * @param listener mask listener to install, or {@code null} to clear
+     */
+    public void setOnCarouselItemMaskListener(@Nullable final OnCarouselItemMaskListener listener) {
+        mCarouselLayout.setOnCarouselItemMaskListener(listener);
     }
 
     /**
@@ -237,6 +565,11 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
                 && isHardwareAccelerated()
                 && !mCarouselLayout.isAgslUnavailable()
                 && CarouselWindow.isAgslRuntimeSupported();
+    }
+
+    boolean readIndicatorPageState(final int[] outCountAndPage, final float[] outOffsetFraction) {
+        return mCarouselLayout != null
+                && mCarouselLayout.readIndicatorPageState(outCountAndPage, outOffsetFraction);
     }
 
     boolean hasSoftwareLayerInHierarchy() {

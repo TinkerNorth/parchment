@@ -104,5 +104,9 @@ private fun applyCarouselStyle(
 
 private fun releaseCarousel(carousel: MaskedCarouselView<Adapter>) {
     carousel.isHardwareShaderMaskingEnabled = false
+    carousel.isVertical = false
+    carousel.isCircularScroll = false
+    carousel.itemMaskParallaxFactor = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR
+    carousel.isTapToFocusEnabled = false
     releaseCollection(carousel)
 }

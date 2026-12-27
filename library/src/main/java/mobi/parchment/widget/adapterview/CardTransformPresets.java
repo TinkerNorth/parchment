@@ -470,11 +470,8 @@ public final class CardTransformPresets {
         public void apply(@NonNull final View itemView, @NonNull final ItemMotionPose pose) {
             applyRaw(
                     itemView,
-                    pose.getPosition(),
                     pose.getNormalizedProgress(),
                     pose.getCenterDistancePx(),
-                    pose.getViewportExtentPx(),
-                    0f,
                     pose.isVertical(),
                     pose.isReducedMotion());
         }
@@ -482,11 +479,8 @@ public final class CardTransformPresets {
         @Override
         public void applyRaw(
                 @NonNull final View itemView,
-                final int itemPosition,
                 final float normalizedProgress,
                 final float centerDistancePx,
-                final float viewportExtentPx,
-                final float itemExtentPx,
                 final boolean vertical,
                 final boolean reducedMotion) {
             if (reducedMotion || mArcRadiusPx <= 0f) {
@@ -546,11 +540,8 @@ public final class CardTransformPresets {
         public void apply(@NonNull final View itemView, @NonNull final ItemMotionPose pose) {
             applyRaw(
                     itemView,
-                    pose.getPosition(),
                     pose.getNormalizedProgress(),
                     pose.getCenterDistancePx(),
-                    pose.getViewportExtentPx(),
-                    0f,
                     pose.isVertical(),
                     pose.isReducedMotion());
         }
@@ -558,11 +549,8 @@ public final class CardTransformPresets {
         @Override
         public void applyRaw(
                 @NonNull final View itemView,
-                final int itemPosition,
                 final float normalizedProgress,
                 final float centerDistancePx,
-                final float viewportExtentPx,
-                final float itemExtentPx,
                 final boolean vertical,
                 final boolean reducedMotion) {
             if (reducedMotion) {
@@ -614,11 +602,8 @@ public final class CardTransformPresets {
         public void apply(@NonNull final View itemView, @NonNull final ItemMotionPose pose) {
             applyRaw(
                     itemView,
-                    pose.getPosition(),
                     pose.getNormalizedProgress(),
                     pose.getCenterDistancePx(),
-                    pose.getViewportExtentPx(),
-                    0f,
                     pose.isVertical(),
                     pose.isReducedMotion());
         }
@@ -626,11 +611,8 @@ public final class CardTransformPresets {
         @Override
         public void applyRaw(
                 @NonNull final View itemView,
-                final int itemPosition,
                 final float normalizedProgress,
                 final float centerDistancePx,
-                final float viewportExtentPx,
-                final float itemExtentPx,
                 final boolean vertical,
                 final boolean reducedMotion) {
             if (reducedMotion) {

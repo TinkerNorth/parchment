@@ -478,10 +478,11 @@ final class CheckedItems {
         }
 
         void put(final long key, final int value) {
-            if (mBuckets != null && mSize > 0) {
+            final long[] existingKeys = mKeys;
+            if (mBuckets != null && existingKeys != null && mSize > 0) {
                 int existing = mBuckets[mix(key) & (mBuckets.length - 1)];
                 while (existing != NONE) {
-                    if (mKeys[existing] == key) {
+                    if (existingKeys[existing] == key) {
                         mValues[existing] = value;
                         return;
                     }
@@ -501,8 +502,12 @@ final class CheckedItems {
             if (mBuckets == null || mSize + 1 > ((mBuckets.length * 3) >>> 2)) {
                 rehash(bucketCapacityFor(mSize + 1));
             }
+            final long[] keys = mKeys;
+            if (keys == null) {
+                throw new IllegalStateException("CheckedItems key storage not initialized");
+            }
             final int bucket = mix(key) & (mBuckets.length - 1);
-            mKeys[slot] = key;
+            keys[slot] = key;
             mValues[slot] = value;
             mBucketNext[slot] = mBuckets[bucket];
             mBuckets[bucket] = slot;

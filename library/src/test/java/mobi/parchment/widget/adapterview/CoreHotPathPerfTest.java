@@ -130,8 +130,7 @@ public final class CoreHotPathPerfTest {
                                 new ItemMotionPose(
                                         3, centerDist, progress, 1f, 400f, 0f, vertical, reduced);
                         policy.apply(poseView, pose);
-                        internal.applyRaw(
-                                rawView, 3, progress, centerDist, 400f, 120f, vertical, reduced);
+                        internal.applyRaw(rawView, progress, centerDist, vertical, reduced);
 
                         assertThat(rawView.getTranslationX()).isEqualTo(poseView.getTranslationX());
                         assertThat(rawView.getTranslationY()).isEqualTo(poseView.getTranslationY());
@@ -153,9 +152,9 @@ public final class CoreHotPathPerfTest {
         final CameraCountingView spy = new CameraCountingView(mActivity);
         final InternalItemMotionPolicy coverFlow =
                 (InternalItemMotionPolicy) CardTransformPresets.coverFlow(30f, 0.8f, 0.5f, 2f);
-        coverFlow.applyRaw(spy, 0, -0.5f, -100f, 400f, 120f, false, false);
+        coverFlow.applyRaw(spy, -0.5f, -100f, false, false);
         assertThat(spy.mCameraSetCount).isEqualTo(1);
-        coverFlow.applyRaw(spy, 1, 0.25f, 50f, 400f, 120f, false, false);
+        coverFlow.applyRaw(spy, 0.25f, 50f, false, false);
         assertThat(spy.mCameraSetCount).isEqualTo(1);
 
         // ItemMotionPose.isAnimatorGloballyDisabled reflects ValueAnimator without IPC.

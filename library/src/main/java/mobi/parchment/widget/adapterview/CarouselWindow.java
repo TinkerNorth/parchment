@@ -14,6 +14,7 @@ import android.graphics.RenderEffect;
 import android.graphics.RuntimeShader;
 import android.os.Build;
 import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
@@ -73,6 +74,18 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     private int mPathRebuildCount;
     private int mAgslOutlineInvalidationCount;
 
+    private boolean mVertical;
+    private boolean mHorizontalRtl;
+    private float mMaskParallaxFactor = 0.5f;
+    private boolean mInterceptTapForFocus;
+    long mVirtualSlot = Long.MIN_VALUE;
+
+    private int mLastNotifiedExposed = -1;
+    private int mLastNotifiedFull = -1;
+    private float mLastNotifiedFocal = Float.NaN;
+    private int mLastNotifiedPosition = LayoutManager.INVALID_POSITION;
+    private MaskedCarouselView.OnCarouselItemMaskListener mLastNotifiedListener;
+
     CarouselWindow(final Context context) {
         super(context);
         setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
@@ -125,6 +138,79 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         applyMask(getWidth(), getHeight());
     }
 
+    void configureCarouselState(
+            final boolean vertical,
+            final boolean horizontalRtl,
+            final float maskParallaxFactor,
+            final boolean interceptTapForFocus) {
+        mVertical = vertical;
+        mHorizontalRtl = horizontalRtl;
+        mMaskParallaxFactor = maskParallaxFactor;
+        mInterceptTapForFocus = interceptTapForFocus;
+    }
+
+    void setMaskParallaxFactor(final float maskParallaxFactor, final boolean horizontalRtl) {
+        mMaskParallaxFactor = maskParallaxFactor;
+        mHorizontalRtl = horizontalRtl;
+        if (mContent != null && (getWidth() > 0 || getHeight() > 0)) {
+            repositionContent(getWidth(), getHeight());
+            invalidate();
+        }
+    }
+
+    void setInterceptTapForFocus(final boolean interceptTapForFocus) {
+        mInterceptTapForFocus = interceptTapForFocus;
+    }
+
+    void invalidateMaskNotificationCache() {
+        mLastNotifiedExposed = -1;
+        mLastNotifiedFull = -1;
+        mLastNotifiedFocal = Float.NaN;
+        mLastNotifiedPosition = LayoutManager.INVALID_POSITION;
+        mLastNotifiedListener = null;
+    }
+
+    void dispatchMaskChangedIfNeeded(
+            final MaskedCarouselView<?> host,
+            final int position,
+            final float maskFraction,
+            final float focalFraction,
+            final int exposedExtentPx,
+            final int fullExtentPx,
+            @Nullable final MaskedCarouselView.OnCarouselItemMaskListener listener) {
+        final View content = mContent;
+        if (content == null) {
+            return;
+        }
+        if (exposedExtentPx == mLastNotifiedExposed
+                && fullExtentPx == mLastNotifiedFull
+                && Float.compare(focalFraction, mLastNotifiedFocal) == 0
+                && position == mLastNotifiedPosition
+                && listener == mLastNotifiedListener) {
+            return;
+        }
+        mLastNotifiedExposed = exposedExtentPx;
+        mLastNotifiedFull = fullExtentPx;
+        mLastNotifiedFocal = focalFraction;
+        mLastNotifiedPosition = position;
+        mLastNotifiedListener = listener;
+        if (content instanceof CarouselMaskAware) {
+            ((CarouselMaskAware) content)
+                    .onCarouselMaskChanged(
+                            maskFraction, focalFraction, exposedExtentPx, fullExtentPx);
+        }
+        if (listener != null) {
+            listener.onCarouselItemMaskChanged(
+                    host,
+                    content,
+                    position,
+                    maskFraction,
+                    focalFraction,
+                    exposedExtentPx,
+                    fullExtentPx);
+        }
+    }
+
     @Override
     protected void onMeasure(final int width, final int height) {
         final int w = MeasureSpec.getSize(width), h = MeasureSpec.getSize(height);
@@ -156,13 +242,59 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
             final int right,
             final int bottom) {
         if (mContent == null) return;
-        final int full = mContent.getMeasuredWidth();
-        final int shift = -(full - (right - left)) / 2;
-        final int height = mContent.getMeasuredHeight();
-        if (mContent.isLayoutRequested()
-                || mContent.getWidth() != full
-                || mContent.getHeight() != height) mContent.layout(shift, 0, shift + full, height);
-        else mContent.offsetLeftAndRight(shift - mContent.getLeft());
+        repositionContent(right - left, bottom - top);
+    }
+
+    private void repositionContent(final int windowWidth, final int windowHeight) {
+        final View content = mContent;
+        if (content == null) return;
+        final int fullWidth = content.getMeasuredWidth();
+        final int fullHeight = content.getMeasuredHeight();
+        final int shiftX;
+        final int shiftY;
+        if (mVertical) {
+            shiftX = 0;
+            shiftY = computeParallaxShift(fullHeight - windowHeight, mMaskParallaxFactor, false);
+        } else {
+            shiftY = 0;
+            shiftX =
+                    computeParallaxShift(
+                            fullWidth - windowWidth, mMaskParallaxFactor, mHorizontalRtl);
+        }
+        if (content.isLayoutRequested()
+                || content.getWidth() != fullWidth
+                || content.getHeight() != fullHeight) {
+            content.layout(shiftX, shiftY, shiftX + fullWidth, shiftY + fullHeight);
+        } else {
+            final int dx = shiftX - content.getLeft();
+            final int dy = shiftY - content.getTop();
+            if (dx != 0) {
+                content.offsetLeftAndRight(dx);
+            }
+            if (dy != 0) {
+                content.offsetTopAndBottom(dy);
+            }
+        }
+    }
+
+    private static int computeParallaxShift(
+            final int excess, final float parallaxFactor, final boolean rtl) {
+        if (excess <= 0) {
+            return 0;
+        }
+        if (parallaxFactor == 0.5f) {
+            return -(excess / 2);
+        }
+        final float effective = rtl ? (1f - parallaxFactor) : parallaxFactor;
+        return -Math.round(excess * effective);
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(final MotionEvent ev) {
+        if (mInterceptTapForFocus && ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+            return true;
+        }
+        return super.onInterceptTouchEvent(ev);
     }
 
     @Override
@@ -225,8 +357,9 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         return false;
     }
 
-    private boolean isCropped() {
-        return mContent != null && getWidth() < mContent.getWidth();
+    boolean isCropped() {
+        if (mContent == null) return false;
+        return mVertical ? getHeight() < mContent.getHeight() : getWidth() < mContent.getWidth();
     }
 
     private void applyMask(final int width, final int height) {
@@ -430,7 +563,12 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     private void releaseContent() {
         if (mContent == null || mContent.getParent() != this) return;
         removeView(mContent);
-        mContent.offsetLeftAndRight(-mContent.getLeft());
+        if (mContent.getLeft() != 0) {
+            mContent.offsetLeftAndRight(-mContent.getLeft());
+        }
+        if (mContent.getTop() != 0) {
+            mContent.offsetTopAndBottom(-mContent.getTop());
+        }
     }
 
     @Override
@@ -447,6 +585,9 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         clearActiveRenderEffect();
         mCornerRadiusPx = 0f;
         mOnAgslUnavailable = null;
+        mInterceptTapForFocus = false;
+        mVirtualSlot = Long.MIN_VALUE;
+        invalidateMaskNotificationCache();
         releaseContent();
         if (mContent instanceof RowLifecycle) ((RowLifecycle) mContent).onRowUnbound();
     }
@@ -454,6 +595,9 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     @Override
     public void onRowReleased() {
         releaseMask();
+        mInterceptTapForFocus = false;
+        mVirtualSlot = Long.MIN_VALUE;
+        invalidateMaskNotificationCache();
         releaseContent();
         final View content = mContent;
         mContent = null;
@@ -752,6 +896,8 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                 window = new CarouselWindow(host.getContext());
             }
             window.mContent = bound;
+            window.mVirtualSlot = Long.MIN_VALUE;
+            window.invalidateMaskNotificationCache();
             window.setSelected(bound.isSelected());
             window.addView(bound);
             return window;

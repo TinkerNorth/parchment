@@ -7,6 +7,8 @@ import android.widget.Adapter
 import androidx.compose.runtime.Immutable
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 
+internal const val DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR: Float = 0.5f
+
 /**
  * Immutable pixel-based visual styling for [ParchmentCarousel].
  *
@@ -14,6 +16,10 @@ import mobi.parchment.widget.adapterview.MaskedCarouselView
  * @property preferredCardWidthPx positive preferred card width in pixels
  * @property cornerRadiusPx finite nonnegative corner mask radius in pixels
  * @property hardwareShaderMasking whether hardware shader masking is preferred when supported
+ * @property isVertical whether the carousel scrolls vertically instead of horizontally
+ * @property isCircular whether the carousel wraps infinitely at both ends
+ * @property itemMaskParallaxFactor normalized content alignment factor in `[0f, 1f]` inside clipped windows
+ * @property tapToFocus whether tapping a cropped non-focal preview card smoothly scrolls it into focus
  */
 @Immutable
 public data class CarouselStyle(
@@ -21,16 +27,86 @@ public data class CarouselStyle(
     public val preferredCardWidthPx: Int,
     public val cornerRadiusPx: Float = 0f,
     public val hardwareShaderMasking: Boolean = true,
+    public val isVertical: Boolean = false,
+    public val isCircular: Boolean = false,
+    public val itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+    public val tapToFocus: Boolean = false,
 ) {
     init {
         require(preferredCardWidthPx > 0) { "Preferred card width must be positive" }
         require(cornerRadiusPx.isFinite() && cornerRadiusPx >= 0f) { "Corner radius must be finite and nonnegative" }
+        require(itemMaskParallaxFactor.isFinite() && itemMaskParallaxFactor in 0f..1f) {
+            "Item mask parallax factor must be finite and in [0f, 1f]"
+        }
     }
+
+    /**
+     * Binary-compatibility constructor forwarding precompiled 4-parameter callers to the full
+     * [CarouselStyle] constructor.
+     *
+     * @param preset carousel sizing preset
+     * @param preferredCardWidthPx positive preferred card width in pixels
+     * @param cornerRadiusPx finite nonnegative corner mask radius in pixels
+     * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
+     */
+    @Deprecated(
+        message = "Binary compatibility constructor for callers compiled before carousel extensions were added.",
+        level = DeprecationLevel.HIDDEN,
+    )
+    public constructor(
+        preset: MaskedCarouselView.Preset,
+        preferredCardWidthPx: Int,
+        cornerRadiusPx: Float = 0f,
+        hardwareShaderMasking: Boolean = true,
+    ) : this(
+        preset = preset,
+        preferredCardWidthPx = preferredCardWidthPx,
+        cornerRadiusPx = cornerRadiusPx,
+        hardwareShaderMasking = hardwareShaderMasking,
+        isVertical = false,
+        isCircular = false,
+        itemMaskParallaxFactor = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+        tapToFocus = false,
+    )
+
+    /**
+     * Binary-compatibility `copy` bridge preserving the pre-extension 4-parameter signature.
+     *
+     * @param preset carousel sizing preset
+     * @param preferredCardWidthPx positive preferred card width in pixels
+     * @param cornerRadiusPx finite nonnegative corner mask radius in pixels
+     * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
+     * @return copied [CarouselStyle] preserving extended layout options
+     */
+    @Deprecated(
+        message = "Binary compatibility copy bridge for callers compiled before carousel extensions were added.",
+        level = DeprecationLevel.HIDDEN,
+    )
+    public fun copy(
+        preset: MaskedCarouselView.Preset = this.preset,
+        preferredCardWidthPx: Int = this.preferredCardWidthPx,
+        cornerRadiusPx: Float = this.cornerRadiusPx,
+        hardwareShaderMasking: Boolean = this.hardwareShaderMasking,
+    ): CarouselStyle =
+        copy(
+            preset = preset,
+            preferredCardWidthPx = preferredCardWidthPx,
+            cornerRadiusPx = cornerRadiusPx,
+            hardwareShaderMasking = hardwareShaderMasking,
+            isVertical = isVertical,
+            isCircular = isCircular,
+            itemMaskParallaxFactor = itemMaskParallaxFactor,
+            tapToFocus = tapToFocus,
+        )
 
     internal fun apply(carousel: MaskedCarouselView<Adapter>) {
         carousel.preset = preset
         carousel.preferredCardWidth = preferredCardWidthPx
         carousel.cardCornerRadius = cornerRadiusPx
         carousel.isHardwareShaderMaskingEnabled = hardwareShaderMasking
+        carousel.isVertical = isVertical
+        carousel.isCircularScroll = isCircular
+        carousel.itemMaskParallaxFactor = itemMaskParallaxFactor
+        carousel.isTapToFocusEnabled = tapToFocus
     }
 }
