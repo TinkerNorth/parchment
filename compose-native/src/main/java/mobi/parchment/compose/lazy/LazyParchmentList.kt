@@ -7,6 +7,7 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
@@ -25,6 +26,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
@@ -249,22 +252,34 @@ private fun ParchmentListLayout(
             .parchmentScrollSurface(state, state.scrollEngine, state.interactionSource, contentPadding, scrollOptions)
             .then(ParchmentBeyondBoundsElement(controller, orientation, reverseLayout))
             .parchmentSemantics(controller)
-            .drawWithContent {
-                check(controller.animator.frameRevision >= 0)
-                val decorations = controller.currentProvider.sectionDecorations
-                drawSectionDecorations(state.layoutInfo, decorations, backgroundPass = true)
-                drawContent()
-                controller.animator.drawDisappearing(this)
-                drawSectionDecorations(state.layoutInfo, decorations, backgroundPass = false)
-            }
+            .parchmentListDecorations(state, controller)
     LazyLayout({ controller.currentProvider }, surfaceModifier, controller.prefetcher.prefetchState, controller)
 }
+
+private fun Modifier.parchmentListDecorations(
+    state: ParchmentState,
+    controller: ListLayoutController,
+): Modifier =
+    drawWithContent {
+        check(controller.animator.frameRevision >= 0)
+        val decorations = controller.currentProvider.sectionDecorations
+        val layoutInfo = if (decorations.isNotEmpty()) state.layoutInfo else null
+        if (layoutInfo != null) {
+            drawSectionDecorations(layoutInfo, decorations, backgroundPass = true)
+        }
+        drawContent()
+        controller.animator.drawDisappearing(this)
+        if (layoutInfo != null) {
+            drawSectionDecorations(layoutInfo, decorations, backgroundPass = false)
+        }
+    }
 
 internal class ListItemProvider(
     private val delegate: PatternItemProvider,
     val stickyEntries: List<StickyHeaderEntry>,
     val footerIndices: IntArray,
     val sectionDecorations: List<SectionDecorationRange>,
+    val parentHeaderSlots: IntArray = buildParentHeaderSlots(stickyEntries),
 ) : LazyLayoutItemProvider by delegate,
     ParchmentSnapshot by delegate {
     override val itemCount: Int
@@ -279,55 +294,12 @@ internal class ListItemProvider(
             val stickyList = ArrayList<StickyHeaderEntry>()
             val footerList = ArrayList<Int>()
             val decorationStarts = ArrayList<Pair<Int, ParchmentSectionDecoration>>()
-            val scope =
-                object : ParchmentListScope, ParchmentPatternScope by inner {
-                    override fun stickyHeader(
-                        key: Long?,
-                        contentType: Any?,
-                        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
-                    ) {
-                        val position = inner.build().itemCount
-                        val resolvedKey = key ?: position.toLong()
-                        stickyList.add(StickyHeaderEntry(position, level = 0))
-                        inner.item(key = resolvedKey, contentType = contentType) {
-                            content(tracker.stateFor(position, resolvedKey, level = 0))
-                        }
-                    }
-
-                    override fun nestedStickyHeader(
-                        key: Long?,
-                        contentType: Any?,
-                        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
-                    ) {
-                        val position = inner.build().itemCount
-                        val resolvedKey = key ?: position.toLong()
-                        stickyList.add(StickyHeaderEntry(position, level = 1))
-                        inner.item(key = resolvedKey, contentType = contentType) {
-                            content(tracker.stateFor(position, resolvedKey, level = 1))
-                        }
-                    }
-
-                    override fun sectionFooter(
-                        key: Long?,
-                        contentType: Any?,
-                        content: @Composable ParchmentItemScope.() -> Unit,
-                    ) {
-                        val position = inner.build().itemCount
-                        val resolvedKey = key ?: position.toLong()
-                        footerList.add(position)
-                        inner.item(key = resolvedKey, contentType = contentType, content = content)
-                    }
-
-                    override fun sectionDecoration(decoration: ParchmentSectionDecoration) {
-                        val startPos = inner.build().itemCount
-                        decorationStarts.add(startPos to decoration)
-                    }
-                }
+            val scope = ListCollectorScope(inner, tracker, stickyList, footerList, decorationStarts)
             scope.content()
             val built = inner.build()
             val footers = IntArray(footerList.size) { footerList[it] }
             val decorations = buildDecorationRanges(decorationStarts, built.itemCount)
-            return ListItemProvider(built, stickyList, footers, decorations)
+            return ListItemProvider(built, stickyList, footers, decorations, buildParentHeaderSlots(stickyList))
         }
 
         private fun buildDecorationRanges(
@@ -345,6 +317,62 @@ internal class ListItemProvider(
                 }
             }
             return result
+        }
+    }
+}
+
+private class ListCollectorScope(
+    private val inner: PatternContentCollector,
+    private val tracker: StickyPinTracker,
+    private val stickyList: MutableList<StickyHeaderEntry>,
+    private val footerList: MutableList<Int>,
+    private val decorationStarts: MutableList<Pair<Int, ParchmentSectionDecoration>>,
+) : ParchmentListScope,
+    ParchmentPatternScope by inner {
+    override fun stickyHeader(
+        key: Long?,
+        contentType: Any?,
+        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
+    ) = addSticky(level = 0, key = key, contentType = contentType, content = content)
+
+    override fun nestedStickyHeader(
+        key: Long?,
+        contentType: Any?,
+        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
+    ) = addSticky(level = 1, key = key, contentType = contentType, content = content)
+
+    override fun sectionFooter(
+        key: Long?,
+        contentType: Any?,
+        content: @Composable ParchmentItemScope.() -> Unit,
+    ) {
+        val position = inner.currentCount
+        val resolvedKey = key ?: position.toLong()
+        footerList.add(position)
+        inner.item(key = resolvedKey, contentType = contentType, content = content)
+    }
+
+    override fun sectionDecoration(decoration: ParchmentSectionDecoration) {
+        decorationStarts.add(inner.currentCount to decoration)
+    }
+
+    private fun addSticky(
+        level: Int,
+        key: Long?,
+        contentType: Any?,
+        content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
+    ) {
+        val position = inner.currentCount
+        val resolvedKey = key ?: position.toLong()
+        stickyList.add(StickyHeaderEntry(position, level = level))
+        inner.item(key = resolvedKey, contentType = contentType) {
+            val itemScope = this
+            Box(
+                modifier = Modifier.semantics { heading() },
+                propagateMinConstraints = true,
+            ) {
+                itemScope.content(tracker.stateFor(position, resolvedKey, level = level))
+            }
         }
     }
 }

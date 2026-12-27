@@ -7,6 +7,7 @@ import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
@@ -32,6 +33,7 @@ public class ParchmentSelectionState(
     }
 
     private val orderedSet = LinkedHashSet<Long>(initialSelectedKeys.size)
+    private var selectionVersion: Int by mutableIntStateOf(0)
 
     /** Snapshot-backed ordered list of currently selected stable 64-bit item keys. */
     public var selectedKeys: List<Long> by mutableStateOf(emptyList())
@@ -53,7 +55,10 @@ public class ParchmentSelectionState(
         get() = selectedKeys.size
 
     /** Returns `true` if stable [key] is currently selected. */
-    public fun isSelected(key: Long): Boolean = key in orderedSet
+    public fun isSelected(key: Long): Boolean {
+        check(selectionVersion >= 0)
+        return key in orderedSet
+    }
 
     /** Toggles the selection state of stable [key]. */
     public fun toggle(key: Long) {
@@ -61,7 +66,7 @@ public class ParchmentSelectionState(
         if (!removed) {
             orderedSet.add(key)
         }
-        selectedKeys = orderedSet.toList()
+        publishSelection()
     }
 
     /** Sets the selection state of stable [key] to [selected]. */
@@ -71,7 +76,7 @@ public class ParchmentSelectionState(
     ) {
         val changed = if (selected) orderedSet.add(key) else orderedSet.remove(key)
         if (changed) {
-            selectedKeys = orderedSet.toList()
+            publishSelection()
         }
     }
 
@@ -91,7 +96,31 @@ public class ParchmentSelectionState(
             if (orderedSet.add(orderedKeys[index])) changed = true
         }
         if (changed) {
-            selectedKeys = orderedSet.toList()
+            publishSelection()
+        }
+    }
+
+    /**
+     * Selects the inclusive contiguous range between [fromKey] and [toKey] within [snapshot]
+     * without materializing a full key array.
+     */
+    public fun selectRange(
+        snapshot: ParchmentSnapshot,
+        fromKey: Long,
+        toKey: Long,
+    ) {
+        val count = snapshot.itemCount
+        val fromIndex = snapshot.positionForStableId(fromKey)
+        val toIndex = snapshot.positionForStableId(toKey)
+        if (fromIndex !in 0 until count || toIndex !in 0 until count) return
+        val start = minOf(fromIndex, toIndex)
+        val end = maxOf(fromIndex, toIndex)
+        var changed = false
+        for (index in start..end) {
+            if (orderedSet.add(snapshot.idAt(index))) changed = true
+        }
+        if (changed) {
+            publishSelection()
         }
     }
 
@@ -100,6 +129,7 @@ public class ParchmentSelectionState(
         if (orderedSet.isNotEmpty()) {
             orderedSet.clear()
             selectedKeys = emptyList()
+            selectionVersion = (selectionVersion + 1) and Int.MAX_VALUE
         }
         isRestoreRequired = false
     }
@@ -110,8 +140,13 @@ public class ParchmentSelectionState(
         for (key in keys) {
             orderedSet.add(key)
         }
-        selectedKeys = orderedSet.toList()
+        publishSelection()
         isRestoreRequired = false
+    }
+
+    private fun publishSelection() {
+        selectedKeys = orderedSet.toList()
+        selectionVersion = (selectionVersion + 1) and Int.MAX_VALUE
     }
 
     public companion object {

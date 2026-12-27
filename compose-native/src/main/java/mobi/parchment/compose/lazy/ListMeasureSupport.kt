@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 
+internal const val MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS: Int = 64
+
 internal class ListLayoutFlags(
     val reverseLayout: Boolean,
     val circular: Boolean = false,
@@ -40,7 +42,28 @@ internal class ListMeasuredRow(
     val placeable: Placeable,
     val offset: IntOffset,
     val zIndex: Float = 0f,
-)
+    val extraPlaceables: List<Placeable>? = null,
+) {
+    val width: Int
+        get() = maxAxisDimension(placeable.width, extraPlaceables, vertical = false)
+
+    val height: Int
+        get() = maxAxisDimension(placeable.height, extraPlaceables, vertical = true)
+
+    private fun maxAxisDimension(
+        base: Int,
+        extras: List<Placeable>?,
+        vertical: Boolean,
+    ): Int {
+        if (extras == null) return base
+        var best = base
+        for (i in extras.indices) {
+            val value = if (vertical) extras[i].height else extras[i].width
+            if (value > best) best = value
+        }
+        return best
+    }
+}
 
 internal class ListMeasurePass(
     val config: ListLayoutConfig,
@@ -55,20 +78,27 @@ internal class ListMeasurePass(
     val rows: MutableList<ListMeasuredRow> = ArrayList()
     val infos: MutableList<ParchmentItemInfo> = ArrayList()
     val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    var firstMeasured: Int = -1
+    var lastMeasured: Int = -1
+    var circularMeasuredCount: Int = 0
+    var pinToTail: Boolean = false
+    var upwardAnchorPosition: Int = -1
+    var silentOffsetShift: Long = 0L
 
     fun itemOffset(
         layoutDirection: LayoutDirection,
         mainCoord: Int,
-        placeable: Placeable,
+        width: Int,
+        height: Int,
     ): IntOffset {
         val mirrorHorizontal = (layoutDirection == LayoutDirection.Rtl) xor config.reverseLayout
         return if (vertical) {
-            val rtlX = viewportSize.width - padding.crossStartPx - placeable.width
+            val rtlX = viewportSize.width - padding.crossStartPx - width
             val x = if (layoutDirection == LayoutDirection.Rtl) rtlX else padding.crossStartPx
-            val y = if (config.reverseLayout) viewportSize.height - mainCoord - placeable.height else mainCoord
+            val y = if (config.reverseLayout) viewportSize.height - mainCoord - height else mainCoord
             IntOffset(x, y)
         } else {
-            val x = if (mirrorHorizontal) viewportSize.width - mainCoord - placeable.width else mainCoord
+            val x = if (mirrorHorizontal) viewportSize.width - mainCoord - width else mainCoord
             IntOffset(x, padding.crossStartPx)
         }
     }
@@ -84,6 +114,83 @@ internal class ListMeasurePass(
         } else {
             IntOffset(if (mirrorHorizontal) clamped else -clamped, 0)
         }
+    }
+
+    fun wasMeasured(
+        position: Int,
+        circular: Boolean,
+    ): Boolean =
+        if (firstMeasured < 0) {
+            false
+        } else if (circular) {
+            val count = provider.itemCount
+            count > 0 && Math.floorMod(position - firstMeasured, count) < circularMeasuredCount
+        } else {
+            position in firstMeasured..lastMeasured
+        }
+
+    fun shiftRecorded(shift: IntOffset) {
+        if (shift == IntOffset.Zero) return
+        for (i in rows.indices) {
+            val row = rows[i]
+            rows[i] =
+                ListMeasuredRow(
+                    row.position,
+                    row.key,
+                    row.placeable,
+                    row.offset + shift,
+                    row.zIndex,
+                    row.extraPlaceables,
+                )
+        }
+        for (i in infos.indices) {
+            val info = infos[i]
+            infos[i] = ParchmentItemInfo(info.index, info.key, info.offset + shift, info.size)
+        }
+        for (i in inputs.indices) {
+            val input = inputs[i]
+            inputs[i] = VisibleItemAnimationInput(input.key, input.offset + shift, input.size, input.spec)
+        }
+    }
+
+    fun LazyLayoutMeasureScope.measureWindow(
+        state: ParchmentState,
+        clipToPadding: Boolean,
+        effectiveCircular: Boolean,
+    ) {
+        if (effectiveCircular) {
+            measureCircularListWindow(state, this@ListMeasurePass)
+        } else {
+            val offset = state.scrollEngine.offset
+            val overscan = state.candidateOverscanPx.toLong()
+            val baseStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
+            val queryStart = (baseStart - overscan).coerceAtLeast(0L)
+            val innerExtent = (viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0)
+            val unclippedEnd = offset - padding.beforePx.toLong() + viewportMain
+            val queryEnd = (if (clipToPadding) offset + innerExtent else unclippedEnd) + overscan
+            measureFiniteListWindow(state, this@ListMeasurePass, queryStart, queryEnd)
+        }
+    }
+
+    fun LazyLayoutMeasureScope.placeExtraFocusRow(
+        focusIndex: Int,
+        circular: Boolean,
+        offset: Long,
+    ) {
+        if (focusIndex !in 0 until provider.itemCount || wasMeasured(focusIndex, circular)) return
+        val measured = measureItemSafely(focusIndex, childConstraints)
+        val primary = measured.primary ?: return
+        val baseOffset =
+            if (circular) {
+                wrapCircularPosition(offset, listCircularPeriod(surface, config.spacingPx))
+            } else {
+                offset
+            }
+        val rawMain = surface.startOf(focusIndex) - baseOffset + padding.beforePx.toLong()
+        val mainCoord = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        val posOffset = itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
+        val key = provider.idAt(focusIndex)
+        rows.add(ListMeasuredRow(focusIndex, key, primary, posOffset, extraPlaceables = measured.extras))
     }
 }
 
@@ -152,64 +259,139 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
     pass: ListMeasurePass,
     queryStart: Long,
     queryEnd: Long,
-    offset: Long,
-): Set<Int> {
-    val measuredPositions = HashSet<Int>()
+) {
+    var currentOffset = state.scrollEngine.offset
+    var effectiveEnd = queryEnd
     var cursor = pass.surface.firstIndexAt(queryStart)
-    while (cursor < pass.provider.itemCount) {
+    var consecutiveZeroProgress = 0
+    val count = pass.provider.itemCount
+    while (cursor < count && consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) {
         val start = pass.surface.startOf(cursor)
-        if (start >= queryEnd && pass.rows.isNotEmpty()) break
-        val placeable = compose(cursor).single().measure(pass.childConstraints)
-        val measuredMain = if (pass.vertical) placeable.height else placeable.width
-        if (pass.surface.observeMeasured(cursor, measuredMain)) {
-            val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
-            val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
-            state.scrollEngine.updateBounds(updatedMax)
+        if (start >= effectiveEnd && pass.rows.isNotEmpty()) break
+        val measured = measureItemSafely(cursor, pass.childConstraints)
+        val measuredMain = if (pass.vertical) measured.height else measured.width
+        if (pass.firstMeasured < 0) pass.firstMeasured = cursor
+        pass.lastMeasured = cursor
+        if (measuredMain + pass.config.spacingPx <= 0) {
+            consecutiveZeroProgress++
+        } else {
+            consecutiveZeroProgress = 0
         }
-        val mainCoord = (start - offset + pass.padding.beforePx.toLong()).toInt()
-        val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
-        val key = pass.provider.idAt(cursor)
-        val size = IntSize(placeable.width, placeable.height)
-        val spec = placeable.parentData as? ParchmentItemAnimationSpec
-        pass.rows.add(ListMeasuredRow(cursor, key, placeable, posOffset))
-        pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
-        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, spec))
-        measuredPositions.add(cursor)
+        val healedShift = observeFiniteHeal(state, pass, cursor, start, measuredMain)
+        if (healedShift != 0L) {
+            pass.shiftRecorded(pass.scrollShift(layoutDirection, healedShift))
+            effectiveEnd += healedShift
+            currentOffset = state.scrollEngine.offset
+        }
+        val primary = measured.primary
+        if (primary != null) {
+            val mainCoord = (start - currentOffset + pass.padding.beforePx.toLong()).toInt()
+            val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
+            val key = pass.provider.idAt(cursor)
+            val size = IntSize(measured.width, measured.height)
+            pass.rows.add(ListMeasuredRow(cursor, key, primary, posOffset, extraPlaceables = measured.extras))
+            pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
+            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, measured.animationSpec))
+        }
         cursor++
     }
-    return measuredPositions
+}
+
+internal fun observeFiniteHeal(
+    state: ParchmentState,
+    pass: ListMeasurePass,
+    cursor: Int,
+    start: Long,
+    measuredMain: Int,
+): Long {
+    val prevExtent = if (measuredMain > 0) pass.surface.extentOf(cursor) else measuredMain
+    val healed = measuredMain > 0 && pass.surface.observeMeasured(cursor, measuredMain)
+    if (!healed) return 0L
+    val previousOffset = state.scrollEngine.offset
+    val totalSpan = pass.surface.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
+    val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
+    state.scrollEngine.updateBounds(updatedMax)
+    val diff = measuredMain.toLong() - prevExtent.toLong()
+    val aboveLead = start < previousOffset || (pass.upwardAnchorPosition >= 0 && cursor < pass.upwardAnchorPosition)
+    val compensateUpward = !pass.pinToTail && diff != 0L && aboveLead
+    if (pass.pinToTail) {
+        state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
+    } else if (compensateUpward) {
+        val compensated = (previousOffset + diff).coerceIn(0L, state.scrollEngine.maximum)
+        state.scrollEngine.setOffsetSilently(compensated)
+        pass.silentOffsetShift += compensated - previousOffset
+    }
+    return state.scrollEngine.offset - previousOffset
 }
 
 internal fun LazyLayoutMeasureScope.measureCircularListWindow(
+    state: ParchmentState,
     pass: ListMeasurePass,
-    offset: Long,
-): Set<Int> {
+) {
     val count = pass.provider.itemCount
-    val period = listCircularPeriod(pass.surface, pass.config.spacingPx)
-    val wrappedStart = wrapCircularPosition(offset, period)
-    val measuredPositions = HashSet<Int>()
+    val initialOffset = state.scrollEngine.offset
+    val oldPeriod = listCircularPeriod(pass.surface, pass.config.spacingPx)
+    val cycle = Math.floorDiv(initialOffset, oldPeriod)
+    val wrappedStart = wrapCircularPosition(initialOffset, oldPeriod)
     var cursor = pass.surface.firstIndexAt(wrappedStart)
-    var mainCoord = (pass.surface.startOf(cursor) - wrappedStart + pass.padding.beforePx.toLong()).toInt()
+    val firstDataIndex = Math.floorMod(cursor, count)
+    val initialFirstMain = (pass.surface.startOf(cursor) - wrappedStart + pass.padding.beforePx.toLong()).toInt()
+    var mainCoord = initialFirstMain
     val limit = pass.viewportMain + pass.padding.afterPx
     var safety = 0
-    while (mainCoord < limit && safety < count) {
+    var consecutiveZeroProgress = 0
+    var anyHealed = false
+    while (mainCoord < limit && safety < count && consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) {
         val dataIndex = Math.floorMod(cursor, count)
-        if (dataIndex in measuredPositions) break
-        val placeable = compose(dataIndex).single().measure(pass.childConstraints)
-        val measuredMain = if (pass.vertical) placeable.height else placeable.width
-        val posOffset = pass.itemOffset(layoutDirection, mainCoord, placeable)
-        val key = pass.provider.idAt(dataIndex)
-        val size = IntSize(placeable.width, placeable.height)
-        val spec = placeable.parentData as? ParchmentItemAnimationSpec
-        pass.rows.add(ListMeasuredRow(dataIndex, key, placeable, posOffset))
-        pass.infos.add(ParchmentItemInfo(dataIndex, key, posOffset, size))
-        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, spec))
-        measuredPositions.add(dataIndex)
-        mainCoord += measuredMain + pass.config.spacingPx
+        val measured = measureItemSafely(dataIndex, pass.childConstraints)
+        val measuredMain = if (pass.vertical) measured.height else measured.width
+        if (pass.firstMeasured < 0) pass.firstMeasured = firstDataIndex
+        pass.circularMeasuredCount++
+        if (measuredMain > 0 && pass.surface.observeMeasured(dataIndex, measuredMain)) {
+            anyHealed = true
+        }
+        val primary = measured.primary
+        if (primary != null) {
+            val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
+            val key = pass.provider.idAt(dataIndex)
+            val size = IntSize(measured.width, measured.height)
+            pass.rows.add(ListMeasuredRow(dataIndex, key, primary, posOffset, extraPlaceables = measured.extras))
+            pass.infos.add(ParchmentItemInfo(dataIndex, key, posOffset, size))
+            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, measured.animationSpec))
+        }
+        val step = measuredMain + pass.config.spacingPx
+        if (step <= 0) {
+            consecutiveZeroProgress++
+        } else {
+            consecutiveZeroProgress = 0
+        }
+        mainCoord += step
         cursor++
         safety++
     }
-    return measuredPositions
+    if (anyHealed) {
+        rebaseCircularOffsetAfterHeal(state, pass, firstDataIndex, initialFirstMain, cycle)
+    }
+}
+
+private fun rebaseCircularOffsetAfterHeal(
+    state: ParchmentState,
+    pass: ListMeasurePass,
+    firstDataIndex: Int,
+    initialFirstMain: Int,
+    cycle: Long,
+) {
+    val previousOffset = state.scrollEngine.offset
+    val newPeriod = listCircularPeriod(pass.surface, pass.config.spacingPx)
+    val newMax = circularVirtualMaxScroll(newPeriod)
+    state.scrollEngine.updateBounds(newMax)
+    val firstStart = pass.surface.startOf(firstDataIndex)
+    val leadDelta = (initialFirstMain - pass.padding.beforePx).toLong()
+    val newWrapped = Math.floorMod(firstStart - leadDelta, newPeriod)
+    val safeCycle = cycle.coerceIn(1L, (newMax / newPeriod - 1L).coerceAtLeast(1L))
+    val rebased = (safeCycle * newPeriod + newWrapped).coerceIn(0L, newMax)
+    state.scrollEngine.setOffsetSilently(rebased)
+    pass.silentOffsetShift += rebased - previousOffset
 }
 
 internal fun Placeable.PlacementScope.placeListRows(
@@ -228,6 +410,15 @@ internal fun Placeable.PlacementScope.placeListRows(
             row.placeable.placeWithLayer(animated.offset, zIndex = row.zIndex) { alpha = animated.alpha }
         } else {
             row.placeable.place(animated.offset, zIndex = row.zIndex)
+        }
+        val extras = row.extraPlaceables ?: continue
+        for (i in extras.indices) {
+            val extra = extras[i]
+            if (animated.alpha < 1f) {
+                extra.placeWithLayer(animated.offset, zIndex = row.zIndex) { alpha = animated.alpha }
+            } else {
+                extra.place(animated.offset, zIndex = row.zIndex)
+            }
         }
     }
 }
@@ -250,7 +441,12 @@ internal fun recordListState(
     state: ParchmentState,
     pass: ListMeasurePass,
 ) {
-    val first = pass.infos.firstOrNull()
+    val first =
+        if (pass.firstMeasured >= 0 && !pass.config.circular) {
+            pass.infos.firstOrNull { it.index >= pass.firstMeasured } ?: pass.infos.firstOrNull()
+        } else {
+            pass.infos.firstOrNull()
+        }
     val offset = state.scrollEngine.offset
     val edgeFromPadding =
         if (first == null) {

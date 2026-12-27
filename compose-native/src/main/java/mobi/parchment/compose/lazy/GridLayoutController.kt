@@ -125,32 +125,42 @@ internal class GridLayoutController(
         forward: Boolean,
         focusedBounds: () -> Rect?,
         block: () -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
     ): T? {
         val host = state.scrollEngine.host
         val spans = spanSurface
         val bands = bandExtents
         val visible = state.layoutInfo.visibleItemsInfo
-        val targetBand =
-            if (spans == null || bands == null || visible.isEmpty()) {
-                -1
-            } else if (forward) {
-                spans.band(visible.last().index) + 1
-            } else {
-                spans.band(visible.first().index) - 1
-            }
-        if (host == null || bands == null || targetBand !in 0 until bands.itemCount) return null
-        extraFocusBand = targetBand
+        val ready = host != null && spans != null && bands != null
+        if (!ready || visible.isEmpty()) return null
+        val baseBand = if (forward) spans.band(visible.last().index) else spans.band(visible.first().index)
+        val axis = ViewportAxis(Orientation.Vertical, reversed)
         return try {
-            host.forceRemeasure()
-            val previous = focusedBounds()
-            val result = block()
-            val next = focusedBounds()?.takeUnless { it == previous }
-            val beyond =
-                next != null && isBeyondViewport(next, Orientation.Vertical, reversed, measuredViewportExtent, forward)
-            if (beyond) {
-                state.scrollEngine.jumpTo(bands.startOf(targetBand))
-            }
-            result
+            runBeyondBoundsSteps(
+                maxSteps = maxSteps,
+                hasTarget = { step ->
+                    val candidate = if (forward) baseBand + step else baseBand - step
+                    candidate in 0 until bands.itemCount
+                },
+                evaluate = { step, hasMore ->
+                    val targetBand = if (forward) baseBand + step else baseBand - step
+                    extraFocusBand = targetBand
+                    host.forceRemeasure()
+                    val previous = focusedBounds()
+                    val result = block(hasMore)
+                    val next = focusedBounds()?.takeUnless { it == previous }
+                    if (next != null && isBeyondViewport(next, axis, measuredViewportExtent, forward)) {
+                        state.scrollEngine.jumpTo(bands.startOf(targetBand))
+                    }
+                    result
+                },
+            )
         } finally {
             extraFocusBand = -1
             host.forceRemeasure()
@@ -225,30 +235,15 @@ internal class GridLayoutController(
     }
 
     private fun LazyLayoutMeasureScope.measureVisibleBands(pass: GridMeasurePass): MeasureResult {
-        val offset = state.scrollEngine.offset
-        val padding = pass.padding
-        val queryStart = if (clipToPadding) offset else (offset - padding.beforePx.toLong()).coerceAtLeast(0L)
-        val paddedSpan = (pass.viewportSize.height - padding.beforePx - padding.afterPx).coerceAtLeast(0)
-        val unclippedEnd = offset - padding.beforePx.toLong() + pass.viewportSize.height
-        val queryEnd = if (clipToPadding) offset + paddedSpan else unclippedEnd
+        measureGridWindow(state, pass, clipToPadding, extraFocusBand)
 
-        var band = pass.bands.firstIndexAt(queryStart)
-        while (band < pass.bands.itemCount) {
-            val bandStart = pass.bands.startOf(band)
-            if (bandStart >= queryEnd && pass.placed.isNotEmpty()) break
-            val bandHeight = measureGridBand(pass, band, bandStart, offset)
-            if (pass.bands.observeMeasured(band, bandHeight)) {
-                val contentSpan = pass.bands.totalContentExtent() + padding.beforePx + padding.afterPx
-                state.scrollEngine.updateBounds((contentSpan - pass.viewportSize.height).coerceAtLeast(0L))
-            }
-            band++
-        }
-
-        val scrollDelta = lastScrollOffset?.let { offset - it } ?: 0L
-        lastScrollOffset = offset
-        val shift = IntOffset(0, if (reversed) scrollDelta.toInt() else -scrollDelta.toInt())
+        val finalOffset = state.scrollEngine.offset
+        val scrollDelta = lastScrollOffset?.let { finalOffset - it } ?: 0L
+        lastScrollOffset = finalOffset
+        val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        val shift = IntOffset(0, if (reversed) clampedDelta else -clampedDelta)
         val frame =
-            AnimationFrameContext(offset, shift, animationsDisabled) { k ->
+            AnimationFrameContext(finalOffset, shift, animationsDisabled) { k ->
                 pass.provider.positionForStableId(k) >= 0
             }
         animator.prepareFrame(entries = pass.inputs, frame = frame)
@@ -267,7 +262,7 @@ internal class GridLayoutController(
             }
         }
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
-            placeAnimatedItems(pass.placed, animator)
+            placeMeasuredTiles(pass.placed, animator)
         }
     }
 }

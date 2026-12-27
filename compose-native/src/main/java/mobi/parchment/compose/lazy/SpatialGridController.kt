@@ -18,7 +18,6 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.widget.adapterview.SpatialIndexSurface
 import mobi.parchment.widget.adapterview.SpatialTilePlacement
@@ -38,8 +37,9 @@ internal class SpatialGridController(
     private var config: SpatialGridConfig? = null
     private var flags: SpatialGridFlags = SpatialGridFlags(PaddingValues(), false, false, false, false)
     private var surface: SpatialIndexSurface? by mutableStateOf(null)
-    private var surfaceConfig: SpatialGridConfig? = null
+    private var surfaceCache: SpatialSurfaceCache? = null
     private var lastScrollOffset: Long? = null
+    private var lastPaddingTotalPx: Int = 0
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
 
@@ -91,14 +91,8 @@ internal class SpatialGridController(
         edgeFromPadding: Int,
     ): Long? {
         val current = surface ?: return null
-        val count = currentProvider.itemCount
-        return if (count <= 0) {
-            0L
-        } else {
-            val top = current.topOf(index.coerceIn(0, count - 1), count)
-            current.ensureThrough(top + measuredViewportExtent.toLong() + edgeFromPadding.toLong(), count)
-            (top + edgeFromPadding.toLong()).coerceAtLeast(0L)
-        }
+        val spec = SpatialJumpSpec(index, edgeFromPadding, measuredViewportExtent, lastPaddingTotalPx)
+        return resolveSpatialScrollOffset(state, current, currentProvider.itemCount, spec)
     }
 
     override fun indexForKey(key: Any): Int = currentProvider.getIndex(key)
@@ -108,8 +102,6 @@ internal class SpatialGridController(
         val inBounds = position in 0 until currentProvider.itemCount && measuredViewportExtent > 0
         val target = if (attached && inBounds) scrollOffsetForItem(position, 0) else null
         if (target == null) return false
-        val maxKnown = (checkNotNull(surface).knownHeight() - measuredViewportExtent).coerceAtLeast(0L)
-        state.scrollEngine.updateBounds(maxOf(maxScrollOffset, maxKnown, target))
         state.scrollEngine.jumpTo(target)
         return true
     }
@@ -118,31 +110,40 @@ internal class SpatialGridController(
         forward: Boolean,
         focusedBounds: () -> Rect?,
         block: () -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
     ): T? {
         val host = state.scrollEngine.host
         val visible = state.layoutInfo.visibleItemsInfo
-        val target =
-            if (visible.isEmpty()) {
-                -1
-            } else if (forward) {
-                visible.last().index + 1
-            } else {
-                visible.first().index - 1
-            }
-        if (host == null || target !in 0 until currentProvider.itemCount) return null
-        extraFocusIndex = target
+        val count = currentProvider.itemCount
+        if (host == null || visible.isEmpty() || count <= 0) return null
+        val baseIndex = if (forward) visible.last().index else visible.first().index
+        val axis = ViewportAxis(Orientation.Vertical, reverseLayout)
         return try {
-            host.forceRemeasure()
-            val previous = focusedBounds()
-            val result = block()
-            val next = focusedBounds()?.takeUnless { it == previous }
-            val beyond =
-                next != null &&
-                    isBeyondViewport(next, Orientation.Vertical, reverseLayout, measuredViewportExtent, forward)
-            if (beyond) {
-                scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
-            }
-            result
+            runBeyondBoundsSteps(
+                maxSteps = maxSteps,
+                hasTarget = { step ->
+                    val candidate = if (forward) baseIndex + step else baseIndex - step
+                    candidate in 0 until count
+                },
+                evaluate = { step, hasMore ->
+                    val target = if (forward) baseIndex + step else baseIndex - step
+                    extraFocusIndex = target
+                    host.forceRemeasure()
+                    val previous = focusedBounds()
+                    val result = block(hasMore)
+                    val next = focusedBounds()?.takeUnless { it == previous }
+                    if (next != null && isBeyondViewport(next, axis, measuredViewportExtent, forward)) {
+                        scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
+                    }
+                    result
+                },
+            )
         } finally {
             extraFocusIndex = -1
             host.forceRemeasure()
@@ -155,6 +156,7 @@ internal class SpatialGridController(
         val viewportSize = resolveViewportSize(constraints, flags.isInspection)
         val padding =
             resolveContentPadding(flags.contentPadding, Orientation.Vertical, layoutDirection, flags.reverseLayout)
+        lastPaddingTotalPx = padding.beforePx + padding.afterPx
         val breadth = (viewportSize.width - padding.crossTotalPx).coerceAtLeast(0)
         measuredViewportExtent = if (breadth > 0) viewportSize.height else 0
 
@@ -188,7 +190,7 @@ internal class SpatialGridController(
                 viewportSize.height
             }
         val tiles = indexSurface.visible(queryOffset, queryExtent, provider.itemCount)
-        return placeSpatialTiles(frame, indexSurface, tiles)
+        return placeSpatialTiles(frame, indexSurface, tiles, queryOffset)
     }
 
     private fun ensureSpatialSurface(
@@ -196,15 +198,20 @@ internal class SpatialGridController(
         frame: SpatialMeasureFrame,
         breadth: Int,
     ): SpatialIndexSurface {
-        val existing = surface
-        val reusable = canReuseSpatialSurface(existing, surfaceConfig, currentConfig, breadth)
+        val cached = surfaceCache
+        val provider = frame.provider
+        val reusable = canReuseSpatialSurface(cached, currentConfig, provider, breadth)
         val built =
             if (reusable) {
-                checkNotNull(existing)
+                checkNotNull(cached).surface
+            } else if (cached != null && isSameSpatialGeometry(cached, currentConfig, breadth)) {
+                cached.surface.invalidateFrom(0)
+                surfaceCache = SpatialSurfaceCache(cached.surface, currentConfig, provider.itemCount, provider.snapshot)
+                cached.surface
             } else {
                 val created = buildSpatialSurface(currentConfig, breadth)
                 surface = created
-                surfaceConfig = currentConfig
+                surfaceCache = SpatialSurfaceCache(created, currentConfig, provider.itemCount, provider.snapshot)
                 created
             }
         restoreSpatialOffset(state, frame, built, reusable)
@@ -215,30 +222,33 @@ internal class SpatialGridController(
         frame: SpatialMeasureFrame,
         indexSurface: SpatialIndexSurface,
         tiles: List<SpatialTilePlacement>,
+        queryOffset: Long,
     ): MeasureResult {
         val placed = ArrayList<MeasuredTilePlacement>(tiles.size)
         val infos = ArrayList<ParchmentItemInfo>(tiles.size)
         val inputs = ArrayList<VisibleItemAnimationInput>(tiles.size)
         val offset = state.scrollEngine.offset
+        var focusPlaced = extraFocusIndex < 0
 
         for (slot in tiles) {
-            val placeable = compose(slot.position).single().measure(Constraints.fixed(slot.width, slot.height))
-            val mainCoord = if (flags.clipToPadding) slot.top + frame.padding.beforePx else slot.top
-            val rawX = frame.padding.crossStartPx + slot.left
-            val x = if (layoutDirection == LayoutDirection.Rtl) frame.viewportSize.width - rawX - slot.width else rawX
-            val y = if (flags.reverseLayout) frame.viewportSize.height - mainCoord - slot.height else mainCoord
-            val posOffset = IntOffset(x, y)
+            if (slot.position == extraFocusIndex) focusPlaced = true
+            val measured = measureItemSafely(slot.position, Constraints.fixed(slot.width, slot.height))
+            val primary = measured.primary ?: continue
+            val posOffset = frame.tileOffset(slot, layoutDirection)
             val key = frame.provider.idAt(slot.position)
             val size = IntSize(slot.width, slot.height)
-            val spec = placeable.parentData as? ParchmentItemAnimationSpec
-            placed.add(MeasuredTilePlacement(key, placeable, posOffset))
+            placed.add(MeasuredTilePlacement(key, primary, posOffset, measured.extras))
             infos.add(ParchmentItemInfo(slot.position, key, posOffset, size))
-            inputs.add(VisibleItemAnimationInput(key, posOffset, size, spec))
+            inputs.add(VisibleItemAnimationInput(key, posOffset, size, measured.animationSpec))
+        }
+        if (!focusPlaced) {
+            with(frame) { placeExtraFocusTile(extraFocusIndex, indexSurface, queryOffset, placed) }
         }
 
         val scrollDelta = lastScrollOffset?.let { offset - it } ?: 0L
         lastScrollOffset = offset
-        val shift = IntOffset(0, if (flags.reverseLayout) scrollDelta.toInt() else -scrollDelta.toInt())
+        val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
         val animContext =
             AnimationFrameContext(offset, shift, flags.animationsDisabled) { k ->
                 frame.provider.positionForStableId(k) >= 0
@@ -255,11 +265,11 @@ internal class SpatialGridController(
                     frame.provider.itemCount,
                 )
             prefetcher.update(window, state.prefetchConfig) { pos ->
-                if (pos < indexSurface.packedCount()) null else null
+                indexSurface.tileConstraints(pos, frame.provider.itemCount)
             }
         }
         return layout(frame.viewportSize.width, frame.viewportSize.height) {
-            placeAnimatedItems(placed, animator)
+            placeMeasuredTiles(placed, animator)
         }
     }
 }

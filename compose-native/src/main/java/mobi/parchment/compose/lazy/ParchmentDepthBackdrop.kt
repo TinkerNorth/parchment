@@ -14,8 +14,25 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
+
+internal fun resolveDepthBackdropTranslation(
+    travelPx: Float,
+    orientation: Orientation,
+    reverseLayout: Boolean,
+    layoutDirection: LayoutDirection,
+): Float {
+    val invertSign =
+        if (orientation == Orientation.Vertical) {
+            reverseLayout
+        } else {
+            (layoutDirection == LayoutDirection.Rtl) xor reverseLayout
+        }
+    return if (invertSign) travelPx else -travelPx
+}
 
 /**
  * Multi-layer parallax backdrop driven by [state]'s 64-bit consumed scroll offset during
@@ -73,9 +90,16 @@ private class DepthLayerOffsetNode(
         nextLayer: ParchmentDepthLayer,
         nextOrientation: Orientation,
     ) {
+        val changed =
+            state !== nextState ||
+                layer != nextLayer ||
+                orientation != nextOrientation
         state = nextState
         layer = nextLayer
         orientation = nextOrientation
+        if (changed && isAttached) {
+            invalidatePlacement()
+        }
     }
 
     override fun MeasureScope.measure(
@@ -83,15 +107,23 @@ private class DepthLayerOffsetNode(
         constraints: Constraints,
     ): MeasureResult {
         val placeable = measurable.measure(constraints)
+        val currentLayoutDirection = layoutDirection
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
                 val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
                 val travel = layer.resolveOffsetPx(state.scrollOffsetPixels, reduced)
+                val signedOffset =
+                    resolveDepthBackdropTranslation(
+                        travelPx = travel,
+                        orientation = orientation,
+                        reverseLayout = state.layoutInfo.reverseLayout,
+                        layoutDirection = currentLayoutDirection,
+                    )
                 if (orientation == Orientation.Vertical) {
-                    translationY = -travel
+                    translationY = signedOffset
                     translationX = 0f
                 } else {
-                    translationX = -travel
+                    translationX = signedOffset
                     translationY = 0f
                 }
             }

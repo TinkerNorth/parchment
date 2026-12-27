@@ -24,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,8 +59,8 @@ internal fun SocialDiscoveryScreen(
     var shelves by remember { mutableStateOf(buildSocialShelves()) }
     var editedDraft by remember { mutableStateOf(false) }
     val shelfStore = rememberShelfStateStore()
-    val nativeShelfStates = remember { mutableStateMapOf<Long, ParchmentState>() }
-    val foundationShelfStates = remember { mutableStateMapOf<Long, LazyListState>() }
+    val nativeShelfStates = remember { mutableMapOf<Long, ParchmentState>() }
+    val foundationShelfStates = remember { mutableMapOf<Long, LazyListState>() }
 
     val topId = shelves.firstOrNull()?.id ?: 0L
     val topReactions = shelves.firstOrNull()?.reactions ?: 0

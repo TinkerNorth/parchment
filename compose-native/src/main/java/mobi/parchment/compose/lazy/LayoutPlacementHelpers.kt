@@ -9,9 +9,17 @@ internal fun Placeable.PlacementScope.placeAnimatedItems(
     placed: List<MeasuredTilePlacement>,
     animator: ParchmentItemAnimator,
 ) {
+    if (!animator.hasActiveAnimations) {
+        for (index in placed.indices) {
+            val item = placed[index]
+            item.placeable.place(item.offset)
+        }
+        return
+    }
     val revision = animator.frameRevision
     check(revision >= 0)
-    for (item in placed) {
+    for (index in placed.indices) {
+        val item = placed[index]
         val animated = animator.placementFor(item.key, item.offset)
         val layer = animated.layer
         if (layer != null) {

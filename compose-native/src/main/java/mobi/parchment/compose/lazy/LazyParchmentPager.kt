@@ -13,9 +13,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,18 +57,23 @@ public fun LazyParchmentPager(
     val density = LocalDensity.current
     val spacingPx = with(density) { pageSpacing.roundToPx() }
     val isInspection = LocalInspectionMode.current
+    val scope = rememberCoroutineScope()
+    val graphicsContext = LocalGraphicsContext.current
     val latestContent = rememberUpdatedState(content)
     val providerState =
         remember(latestContent) {
             derivedStateOf { PatternItemProvider.collect(latestContent.value) }
         }
-    val controller = remember(state, providerState) { PagerLayoutController(state, providerState) }
+    val controller =
+        remember(state, providerState, scope, graphicsContext) {
+            PagerLayoutController(state, providerState, scope, graphicsContext)
+        }
     controller.sync(PagerLayoutConfig(orientation, circular, spacingPx, contentPadding, isInspection))
 
     DisposableEffect(state, controller) {
         state.attach(controller, controller)
         onDispose {
-            controller.prefetcher.cancelAll()
+            controller.dispose()
             state.detach(controller)
         }
     }
@@ -83,7 +91,10 @@ public fun LazyParchmentPager(
     val surfaceModifier =
         modifier
             .parchmentScrollSurface(state, state.scrollEngine, state.interactionSource, contentPadding, scrollOptions)
-            .then(ParchmentBeyondBoundsElement(controller, orientation, false))
+            .drawWithContent {
+                drawContent()
+                controller.drawDisappearing(this)
+            }.then(ParchmentBeyondBoundsElement(controller, orientation, false))
             .parchmentSemantics(controller)
 
     LazyLayout(

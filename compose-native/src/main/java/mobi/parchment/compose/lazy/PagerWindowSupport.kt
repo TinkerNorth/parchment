@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy
+
+import android.os.Looper
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.platform.AndroidUiDispatcher
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+internal fun publishEmptyPagerInfo(
+    state: ParchmentState,
+    config: PagerLayoutConfig,
+    viewportSize: IntSize,
+    padding: ResolvedContentPadding,
+) {
+    val viewportMain = if (config.orientation == Orientation.Vertical) viewportSize.height else viewportSize.width
+    state.scrollEngine.updateBounds(0L)
+    val emptyInfo =
+        ParchmentLayoutInfo(
+            visibleItemsInfo = emptyList(),
+            viewportStartOffset = 0L,
+            viewportEndOffset = viewportMain.toLong(),
+            totalItemsCount = 0,
+            viewportSize = viewportSize,
+            axisConfig =
+                ParchmentAxisConfig(
+                    orientation = config.orientation,
+                    reverseLayout = config.reverseLayout,
+                    beforeContentPadding = padding.beforePx,
+                    afterContentPadding = padding.afterPx,
+                ),
+        )
+    state.applyMeasureResult(emptyInfo, 0, 0, null)
+}
+
+internal fun LazyLayoutMeasureScope.measurePagerPass(
+    config: PagerLayoutConfig,
+    frame: PagerMeasureFrame,
+): List<MeasuredPage> {
+    val count = frame.provider.itemCount
+    val totalSlots = if (frame.effectiveCircular) circularTotalSlots(count) else count.toLong()
+    val strideLong = frame.viewport.stride.toLong()
+    val firstSlot = ((frame.currentOffset - frame.padding.beforePx.toLong()) / strideLong - 1L).coerceAtLeast(0L)
+    val endOffset = frame.currentOffset + frame.viewport.mainExtent.toLong()
+    val lastSlot = (endOffset / strideLong + 1L).coerceAtMost(totalSlots - 1L)
+    val childConstraints = pagerChildConstraints(config.orientation, frame.viewport)
+
+    val measured = ArrayList<MeasuredPage>()
+    val seenDataIndices = HashSet<Int>()
+    var slot = firstSlot
+    while (slot <= lastSlot) {
+        val mainStart = (slot * strideLong - frame.currentOffset).toInt() + frame.padding.beforePx
+        val inViewport = mainStart + frame.viewport.pageMain > 0 && mainStart < frame.viewport.mainExtent
+        val dataIndex = if (frame.effectiveCircular) circularDataIndex(slot, count) else slot.toInt()
+        if (inViewport && seenDataIndices.add(dataIndex)) {
+            measurePageAt(frame, dataIndex, mainStart, childConstraints, isFocusExtra = false)?.let(measured::add)
+        }
+        slot++
+    }
+    measurePagerFocusExtra(frame, measured, seenDataIndices, childConstraints)
+    return measured
+}
+
+private fun LazyLayoutMeasureScope.measurePagerFocusExtra(
+    frame: PagerMeasureFrame,
+    measured: MutableList<MeasuredPage>,
+    seenDataIndices: HashSet<Int>,
+    childConstraints: Constraints,
+) {
+    val focusIndex = frame.focus.index
+    if (focusIndex !in 0 until frame.provider.itemCount || !seenDataIndices.add(focusIndex)) return
+    val firstVisible = measured.firstOrNull()?.dataIndex
+    val lastVisible = measured.lastOrNull()?.dataIndex
+    val isLeading =
+        when {
+            frame.effectiveCircular -> !frame.focus.forward
+            firstVisible != null && focusIndex < firstVisible -> true
+            lastVisible != null && focusIndex > lastVisible -> false
+            else -> !frame.focus.forward
+        }
+    val focusMainStart = resolvePagerFocusMainStart(isLeading, frame.viewport.pageMain, frame.viewport.mainExtent)
+    measurePageAt(frame, focusIndex, focusMainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
+}
+
+private fun LazyLayoutMeasureScope.measurePageAt(
+    frame: PagerMeasureFrame,
+    dataIndex: Int,
+    mainStart: Int,
+    childConstraints: Constraints,
+    isFocusExtra: Boolean,
+): MeasuredPage? {
+    val measurables = compose(dataIndex)
+    if (measurables.isEmpty()) return null
+    val primary = measurables[0].measure(childConstraints)
+    val flags =
+        if (measurables.size == 1) {
+            if (isFocusExtra) MeasuredPageFlags.FocusExtra else MeasuredPageFlags.Normal
+        } else {
+            val extras = List(measurables.size - 1) { idx -> measurables[idx + 1].measure(childConstraints) }
+            MeasuredPageFlags(extraPlaceables = extras, isFocusExtra = isFocusExtra)
+        }
+    return MeasuredPage(
+        dataIndex = dataIndex,
+        key = frame.provider.idAt(dataIndex),
+        mainStart = mainStart,
+        crossStart = frame.padding.crossStartPx,
+        placeable = primary,
+        flags = flags,
+    )
+}
+
+internal fun publishPagerInfo(
+    state: ParchmentState,
+    config: PagerLayoutConfig,
+    frame: PagerMeasureFrame,
+    measured: List<MeasuredPage>,
+    isRtl: Boolean = false,
+) {
+    val axis = PagerAxisFlags(config.orientation == Orientation.Vertical, isRtl, config.reverseLayout)
+    val viewportSize = IntSize(frame.viewport.width, frame.viewport.height)
+    val items = ArrayList<ParchmentItemInfo>(measured.size)
+    var first: MeasuredPage? = null
+    var anchorPage: MeasuredPage? = null
+    var bestAnchorDistance = Int.MAX_VALUE
+    for (page in measured) {
+        if (page.isFocusExtra) continue
+        if (first == null) first = page
+        val distanceFromPadding = abs(page.mainStart - frame.padding.beforePx)
+        if (distanceFromPadding < bestAnchorDistance) {
+            bestAnchorDistance = distanceFromPadding
+            anchorPage = page
+        }
+        val pageSize = IntSize(page.placeable.width, page.placeable.height)
+        val offset = resolvePagerPageOffset(page.mainStart, page.crossStart, pageSize, viewportSize, axis)
+        items.add(ParchmentItemInfo(page.dataIndex, page.key, offset, pageSize))
+    }
+    val firstIndex = first?.dataIndex ?: 0
+    val firstOffset = if (first != null) (frame.padding.beforePx - first.mainStart).coerceAtLeast(0) else 0
+    val nextAnchor =
+        anchorPage?.let { ParchmentAnchor(it.key, it.dataIndex, it.mainStart - frame.padding.beforePx) }
+    val info =
+        ParchmentLayoutInfo(
+            visibleItemsInfo = items,
+            viewportStartOffset = frame.currentOffset,
+            viewportEndOffset = frame.currentOffset + frame.viewport.mainExtent.toLong(),
+            totalItemsCount = frame.provider.itemCount,
+            viewportSize = viewportSize,
+            axisConfig =
+                ParchmentAxisConfig(
+                    orientation = config.orientation,
+                    reverseLayout = config.reverseLayout,
+                    beforeContentPadding = frame.padding.beforePx,
+                    afterContentPadding = frame.padding.afterPx,
+                ),
+        )
+    state.applyMeasureResult(info, firstIndex, firstOffset, nextAnchor)
+}
+
+internal fun collectPagerPlacements(
+    measured: List<MeasuredPage>,
+    viewportSize: IntSize,
+    axis: PagerAxisFlags,
+): PagerPlacementBatch {
+    val placedVisible = ArrayList<MeasuredTilePlacement>(measured.size)
+    val extraPlaced = ArrayList<Pair<Placeable, IntOffset>>()
+    val animInputs = ArrayList<VisibleItemAnimationInput>(measured.size)
+    var firstVisibleIndex = -1
+    var lastVisibleIndex = -1
+    for (page in measured) {
+        val pageSize = IntSize(page.placeable.width, page.placeable.height)
+        val offset = resolvePagerPageOffset(page.mainStart, page.crossStart, pageSize, viewportSize, axis)
+        if (page.isFocusExtra) {
+            extraPlaced.add(page.placeable to offset)
+        } else {
+            if (firstVisibleIndex < 0) firstVisibleIndex = page.dataIndex
+            lastVisibleIndex = page.dataIndex
+            placedVisible.add(MeasuredTilePlacement(page.key, page.placeable, offset))
+            val spec = extractItemAnimationSpec(page.placeable.parentData)
+            animInputs.add(VisibleItemAnimationInput(page.key, offset, pageSize, spec))
+        }
+        for (extra in page.extraPlaceables) {
+            extraPlaced.add(extra to offset)
+        }
+    }
+    return PagerPlacementBatch(placedVisible, extraPlaced, animInputs, firstVisibleIndex, lastVisibleIndex)
+}
+
+internal fun resolvePagerScrollShift(
+    scrollDelta: Long,
+    axis: PagerAxisFlags,
+): IntOffset {
+    val clamped = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    return if (axis.vertical) {
+        IntOffset(0, if (axis.reverseLayout) clamped else -clamped)
+    } else {
+        val mirrorHorizontal = axis.isRtl xor axis.reverseLayout
+        IntOffset(if (mirrorHorizontal) clamped else -clamped, 0)
+    }
+}
+
+internal fun resolvePagerAxisExtent(
+    bounded: Boolean,
+    maxExtent: Int,
+    previewFallback: Int,
+    isInspection: Boolean,
+): Int {
+    val unboundedFallback = if (isInspection) previewFallback else max(min(maxExtent, previewFallback), 1)
+    return if (bounded) maxExtent else unboundedFallback
+}
+
+internal fun isPagerAnimationsDisabled(
+    scope: CoroutineScope,
+    animationsDisabled: Boolean,
+    isInspection: Boolean,
+): Boolean {
+    val disabledByPolicy = animationsDisabled || isInspection
+    val motionScale = scope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+    val missingClock = scope.coroutineContext[MonotonicFrameClock] == null
+    return disabledByPolicy || motionScale == 0f || missingClock
+}
+
+internal fun createDefaultPagerAnimatorScope(): CoroutineScope {
+    val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
+    val onMainThread = mainLooper != null && Looper.myLooper() === mainLooper
+    val context = if (onMainThread) AndroidUiDispatcher.Main else Dispatchers.Unconfined
+    return CoroutineScope(SupervisorJob() + context)
+}

@@ -90,6 +90,9 @@ internal class PatternContentCollector : ParchmentPatternScope {
     private val segments = mutableListOf<PatternSegment>()
     private var totalCount = 0
 
+    val currentCount: Int
+        get() = totalCount
+
     override fun item(
         key: Long?,
         contentType: Any?,
@@ -162,12 +165,7 @@ internal class PatternContentCollector : ParchmentPatternScope {
         return when {
             count == 0 -> IntervalSnapshot.Empty
             direct != null -> direct
-            else ->
-                IntervalSnapshot.build(count) { position ->
-                    val segment = findSegment(copied, position)
-                    val local = position - segment.startIndex
-                    segment.keyProvider?.invoke(local) ?: position.toLong()
-                }
+            else -> SegmentedSnapshot(copied, count)
         }
     }
 }

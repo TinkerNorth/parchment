@@ -5,7 +5,6 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -43,12 +42,92 @@ internal fun nearestCircularSlot(
     return (currentSlot + delta).coerceIn(0L, total - 1L)
 }
 
+internal class PagerScrollBounds(
+    val itemCount: Int,
+    val stridePx: Int,
+    val circular: Boolean,
+    val currentScrollOffset: Long,
+    val maxScrollOffset: Long,
+)
+
+internal fun resolvePagerScrollOffsetForItem(
+    index: Int,
+    edgeFromPadding: Int,
+    bounds: PagerScrollBounds,
+): Long? {
+    val stride = bounds.stridePx.toLong().coerceAtLeast(1L)
+    return when {
+        bounds.itemCount <= 0 || index !in 0 until bounds.itemCount -> null
+        bounds.circular && bounds.itemCount > 1 -> {
+            val currentSlot = bounds.currentScrollOffset / stride
+            val targetSlot = nearestCircularSlot(currentSlot, index, bounds.itemCount)
+            (targetSlot * stride + edgeFromPadding.toLong()).coerceIn(0L, bounds.maxScrollOffset)
+        }
+        else -> (index.toLong() * stride + edgeFromPadding.toLong()).coerceIn(0L, bounds.maxScrollOffset)
+    }
+}
+
+internal class PagerRestoreRequest(
+    val count: Int,
+    val stride: Long,
+    val effectiveCircular: Boolean,
+    val circularInitialized: Boolean,
+    val geometryChanged: Boolean,
+)
+
+internal fun restorePagerScrollOffset(
+    state: ParchmentState,
+    provider: ParchmentSnapshot,
+    request: PagerRestoreRequest,
+): Boolean {
+    val pending = state.pendingTarget
+    return when {
+        pending != null -> {
+            val clampedIndex = pending.index.coerceIn(0, request.count - 1)
+            val baseSlot =
+                if (request.effectiveCircular) {
+                    circularCenterSlot(request.count) + clampedIndex.toLong()
+                } else {
+                    clampedIndex.toLong()
+                }
+            state.scrollEngine.setOffsetSilently(baseSlot * request.stride + pending.scrollOffset.toLong())
+            state.pendingTarget = null
+            true
+        }
+        request.effectiveCircular && !request.circularInitialized -> {
+            val saved = state.anchor
+            val resolved = saved?.positionIn(provider)?.takeIf { it >= 0 }
+            val baseOffset =
+                if (saved != null && resolved != null) {
+                    (circularCenterSlot(request.count) + resolved.toLong()) * request.stride -
+                        saved.edgeFromPadding.toLong()
+                } else {
+                    circularCenterSlot(request.count) * request.stride
+                }
+            state.scrollEngine.setOffsetSilently(baseOffset)
+            true
+        }
+        request.geometryChanged -> {
+            val saved = state.anchor
+            val resolved = saved?.positionIn(provider)?.takeIf { it >= 0 }
+            if (saved != null && resolved != null) {
+                val baseSlot = if (request.effectiveCircular) circularCenterSlot(request.count) else 0L
+                val targetSlot = baseSlot + resolved.toLong()
+                state.scrollEngine.setOffsetSilently(targetSlot * request.stride - saved.edgeFromPadding.toLong())
+            }
+            request.circularInitialized
+        }
+        else -> request.circularInitialized
+    }
+}
+
 internal class PagerLayoutConfig(
     val orientation: Orientation,
     val circular: Boolean,
     val spacingPx: Int,
     val contentPadding: PaddingValues,
     val isInspection: Boolean,
+    val reverseLayout: Boolean = false,
 )
 
 internal class PagerViewportSpec(
@@ -60,14 +139,29 @@ internal class PagerViewportSpec(
     val stride: Int,
 )
 
+internal class PagerFocusRequest(
+    val index: Int = -1,
+    val forward: Boolean = true,
+)
+
 internal class PagerMeasureFrame(
     val provider: PatternItemProvider,
     val viewport: PagerViewportSpec,
     val padding: ResolvedContentPadding,
     val currentOffset: Long,
     val effectiveCircular: Boolean,
-    val extraFocusIndex: Int,
+    val focus: PagerFocusRequest = PagerFocusRequest(),
 )
+
+internal class MeasuredPageFlags(
+    val extraPlaceables: List<Placeable> = emptyList(),
+    val isFocusExtra: Boolean = false,
+) {
+    companion object {
+        val Normal: MeasuredPageFlags = MeasuredPageFlags()
+        val FocusExtra: MeasuredPageFlags = MeasuredPageFlags(isFocusExtra = true)
+    }
+}
 
 internal class MeasuredPage(
     val dataIndex: Int,
@@ -75,108 +169,44 @@ internal class MeasuredPage(
     val mainStart: Int,
     val crossStart: Int,
     val placeable: Placeable,
+    val flags: MeasuredPageFlags = MeasuredPageFlags.Normal,
+) {
+    val extraPlaceables: List<Placeable>
+        get() = flags.extraPlaceables
+
+    val isFocusExtra: Boolean
+        get() = flags.isFocusExtra
+}
+
+internal class PagerPlacementBatch(
+    val placedVisible: List<MeasuredTilePlacement>,
+    val extraPlaced: List<Pair<Placeable, IntOffset>>,
+    val animInputs: List<VisibleItemAnimationInput>,
+    val firstVisibleIndex: Int,
+    val lastVisibleIndex: Int,
 )
 
-internal fun publishEmptyPagerInfo(
-    state: ParchmentState,
-    config: PagerLayoutConfig,
-    viewportWidth: Int,
-    viewportHeight: Int,
-    padding: ResolvedContentPadding,
-) {
-    val viewportMain = if (config.orientation == Orientation.Vertical) viewportHeight else viewportWidth
-    state.scrollEngine.updateBounds(0L)
-    val emptyInfo =
-        ParchmentLayoutInfo(
-            visibleItemsInfo = emptyList(),
-            viewportStartOffset = 0L,
-            viewportEndOffset = viewportMain.toLong(),
-            totalItemsCount = 0,
-            viewportSize = IntSize(viewportWidth, viewportHeight),
-            axisConfig = ParchmentAxisConfig(config.orientation, false, padding.beforePx, padding.afterPx),
-        )
-    state.applyMeasureResult(emptyInfo, 0, 0, null)
-}
+internal class PagerAxisFlags(
+    val vertical: Boolean,
+    val isRtl: Boolean,
+    val reverseLayout: Boolean = false,
+)
 
-internal fun LazyLayoutMeasureScope.measurePagerPass(
-    config: PagerLayoutConfig,
-    frame: PagerMeasureFrame,
-): List<MeasuredPage> {
-    val count = frame.provider.itemCount
-    val vertical = config.orientation == Orientation.Vertical
-    val totalSlots = if (frame.effectiveCircular) circularTotalSlots(count) else count.toLong()
-    val strideLong = frame.viewport.stride.toLong()
-    val firstSlot = ((frame.currentOffset - frame.padding.beforePx.toLong()) / strideLong - 1L).coerceAtLeast(0L)
-    val endOffset = frame.currentOffset + frame.viewport.mainExtent.toLong()
-    val lastSlot = (endOffset / strideLong + 1L).coerceAtMost(totalSlots - 1L)
-    val childConstraints =
-        if (vertical) {
-            Constraints.fixed(frame.viewport.pageCross, frame.viewport.pageMain)
-        } else {
-            Constraints.fixed(frame.viewport.pageMain, frame.viewport.pageCross)
-        }
-
-    val measured = ArrayList<MeasuredPage>()
-    val seenDataIndices = HashSet<Int>()
-    var slot = firstSlot
-    while (slot <= lastSlot) {
-        val mainStart = (slot * strideLong - frame.currentOffset).toInt() + frame.padding.beforePx
-        if (mainStart + frame.viewport.pageMain > 0 && mainStart < frame.viewport.mainExtent) {
-            val dataIndex = if (frame.effectiveCircular) circularDataIndex(slot, count) else slot.toInt()
-            if (seenDataIndices.add(dataIndex)) {
-                val placeable = compose(dataIndex).single().measure(childConstraints)
-                val key = frame.provider.idAt(dataIndex)
-                measured.add(MeasuredPage(dataIndex, key, mainStart, frame.padding.crossStartPx, placeable))
-            }
-        }
-        slot++
+internal fun pagerChildConstraints(
+    orientation: Orientation,
+    viewport: PagerViewportSpec,
+): Constraints =
+    if (orientation == Orientation.Vertical) {
+        Constraints.fixed(viewport.pageCross, viewport.pageMain)
+    } else {
+        Constraints.fixed(viewport.pageMain, viewport.pageCross)
     }
-    if (frame.extraFocusIndex in 0 until count && seenDataIndices.add(frame.extraFocusIndex)) {
-        val idx = frame.extraFocusIndex
-        val placeable = compose(idx).single().measure(childConstraints)
-        val key = frame.provider.idAt(idx)
-        measured.add(MeasuredPage(idx, key, frame.viewport.mainExtent, frame.padding.crossStartPx, placeable))
-    }
-    return measured
-}
 
-internal fun publishPagerInfo(
-    state: ParchmentState,
-    config: PagerLayoutConfig,
-    frame: PagerMeasureFrame,
-    measured: List<MeasuredPage>,
-) {
-    val vertical = config.orientation == Orientation.Vertical
-    val items =
-        measured.map { page ->
-            val offset =
-                if (vertical) {
-                    IntOffset(page.crossStart, page.mainStart)
-                } else {
-                    IntOffset(page.mainStart, page.crossStart)
-                }
-            ParchmentItemInfo(
-                index = page.dataIndex,
-                key = page.key,
-                offset = offset,
-                size = IntSize(page.placeable.width, page.placeable.height),
-            )
-        }
-    val first = measured.firstOrNull()
-    val firstIndex = first?.dataIndex ?: 0
-    val firstOffset = if (first != null) frame.padding.beforePx - first.mainStart else 0
-    val nextAnchor = first?.let { ParchmentAnchor(it.key, it.dataIndex, it.mainStart - frame.padding.beforePx) }
-    val info =
-        ParchmentLayoutInfo(
-            visibleItemsInfo = items,
-            viewportStartOffset = frame.currentOffset,
-            viewportEndOffset = frame.currentOffset + frame.viewport.mainExtent.toLong(),
-            totalItemsCount = frame.provider.itemCount,
-            viewportSize = IntSize(frame.viewport.width, frame.viewport.height),
-            axisConfig = ParchmentAxisConfig(config.orientation, false, frame.padding.beforePx, frame.padding.afterPx),
-        )
-    state.applyMeasureResult(info, firstIndex, firstOffset, nextAnchor)
-}
+internal fun resolvePagerFocusMainStart(
+    isLeading: Boolean,
+    pageMainExtent: Int,
+    viewportMainExtent: Int,
+): Int = if (isLeading) -pageMainExtent else viewportMainExtent
 
 internal fun resolvePagerHorizontalX(
     mainStart: Int,
@@ -184,3 +214,20 @@ internal fun resolvePagerHorizontalX(
     viewportWidth: Int,
     isRtl: Boolean,
 ): Int = if (isRtl) viewportWidth - mainStart - width else mainStart
+
+internal fun resolvePagerPageOffset(
+    mainStart: Int,
+    crossStart: Int,
+    pageSize: IntSize,
+    viewportSize: IntSize,
+    axis: PagerAxisFlags,
+): IntOffset =
+    if (axis.vertical) {
+        val x = if (axis.isRtl) viewportSize.width - crossStart - pageSize.width else crossStart
+        val y = if (axis.reverseLayout) viewportSize.height - mainStart - pageSize.height else mainStart
+        IntOffset(x, y)
+    } else {
+        val mirrorHorizontal = axis.isRtl xor axis.reverseLayout
+        val x = resolvePagerHorizontalX(mainStart, pageSize.width, viewportSize.width, mirrorHorizontal)
+        IntOffset(x, crossStart)
+    }
