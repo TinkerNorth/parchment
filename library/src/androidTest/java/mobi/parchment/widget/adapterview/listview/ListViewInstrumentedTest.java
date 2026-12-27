@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -37,6 +38,9 @@ public class ListViewInstrumentedTest {
     private static final int ITEM_COUNT = 50;
     private static final int CENTERED_TOP = (HEIGHT - ITEM_HEIGHT) / 2;
     private static final int DRAG_DISTANCE = 45;
+    private static final long FRAME_STEP_MS = 16L;
+    private static final long FLING_SETTLE_TIMEOUT_MS = 5_000L;
+    private static final int STABLE_FRAMES_REQUIRED = 3;
 
     @Test
     public void inflatedHorizontalListView_laysOutOnlyVisibleChildren() {
@@ -74,15 +78,37 @@ public class ListViewInstrumentedTest {
 
         final FlingThenFrame flingThenFrame = new FlingThenFrame(listView);
         InstrumentationRegistry.getInstrumentation().runOnMainSync(flingThenFrame);
-        Thread.sleep(2000);
-        final RunFrame runFrame = new RunFrame(listView);
-        InstrumentationRegistry.getInstrumentation().runOnMainSync(runFrame);
-        assertTrue(
-                "the fling should have moved the content further than the drag",
-                listView.getChildAt(0).getTop() < CENTERED_TOP - DRAG_DISTANCE
-                        || listView.getPositionForView(listView.getChildAt(0)) > 0);
-        assertFalse(listView.isLayoutRequested());
-        assertTrue(listView.getChildCount() < ITEM_COUNT);
+
+        final StepFlingFrame stepFrame = new StepFlingFrame(listView);
+        final long deadline = SystemClock.uptimeMillis() + FLING_SETTLE_TIMEOUT_MS;
+        int lastTop = CENTERED_TOP - DRAG_DISTANCE;
+        int lastPosition = 0;
+        boolean movedPastDrag = false;
+        int stableFrames = 0;
+        while (SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(FRAME_STEP_MS);
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(stepFrame);
+            assertFalse(stepFrame.mLayoutRequested);
+            if (stepFrame.mFirstTop < CENTERED_TOP - DRAG_DISTANCE
+                    || stepFrame.mFirstPosition > 0) {
+                movedPastDrag = true;
+            }
+            if (movedPastDrag
+                    && stepFrame.mFirstTop == lastTop
+                    && stepFrame.mFirstPosition == lastPosition) {
+                stableFrames++;
+                if (stableFrames >= STABLE_FRAMES_REQUIRED) {
+                    break;
+                }
+            } else {
+                stableFrames = 0;
+            }
+            lastTop = stepFrame.mFirstTop;
+            lastPosition = stepFrame.mFirstPosition;
+        }
+        assertTrue("the fling should have moved the content further than the drag", movedPastDrag);
+        assertFalse(stepFrame.mLayoutRequested);
+        assertTrue(stepFrame.mChildCount < ITEM_COUNT);
     }
 
     public static final class FrameListView extends ListView<BaseAdapter> {
@@ -189,9 +215,14 @@ public class ListViewInstrumentedTest {
                     MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 100f, 200f, 0);
             final MotionEvent move =
                     MotionEvent.obtain(0, 10, MotionEvent.ACTION_MOVE, 100f, 155f, 0);
-            mListView.gestureListener().onDown(down);
-            mListView.gestureListener().onScroll(down, move, 0f, 45f);
-            mListView.runFrame();
+            try {
+                mListView.gestureListener().onDown(down);
+                mListView.gestureListener().onScroll(down, move, 0f, 45f);
+                mListView.runFrame();
+            } finally {
+                down.recycle();
+                move.recycle();
+            }
         }
     }
 
@@ -207,23 +238,37 @@ public class ListViewInstrumentedTest {
             final MotionEvent down =
                     MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 100f, 200f, 0);
             final MotionEvent up = MotionEvent.obtain(0, 40, MotionEvent.ACTION_UP, 100f, 100f, 0);
-            mListView.gestureListener().onDown(down);
-            mListView.gestureListener().onFling(down, up, 0f, -2000f);
-            mListView.gestureListener().onUp();
-            mListView.runFrame();
+            try {
+                mListView.gestureListener().onDown(down);
+                mListView.gestureListener().onFling(down, up, 0f, -2000f);
+                mListView.gestureListener().onUp();
+                mListView.runFrame();
+            } finally {
+                down.recycle();
+                up.recycle();
+            }
         }
     }
 
-    private static final class RunFrame implements Runnable {
+    private static final class StepFlingFrame implements Runnable {
         private final FrameListView mListView;
+        int mFirstTop;
+        int mFirstPosition;
+        int mChildCount;
+        boolean mLayoutRequested;
 
-        RunFrame(final FrameListView listView) {
+        StepFlingFrame(final FrameListView listView) {
             mListView = listView;
         }
 
         @Override
         public void run() {
             mListView.runFrame();
+            final View first = mListView.getChildAt(0);
+            mFirstTop = first.getTop();
+            mFirstPosition = mListView.getPositionForView(first);
+            mChildCount = mListView.getChildCount();
+            mLayoutRequested = mListView.isLayoutRequested();
         }
     }
 

@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
@@ -40,7 +39,10 @@ import kotlin.math.roundToInt
  */
 @RunWith(AndroidJUnit4::class)
 class MasonryClippedCaptionFocusTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val accessibilitySync = ComposeAccessibilitySyncRule(enableTouchExploration = true)
+
+    @get:Rule(order = 1)
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
     @Test
@@ -136,28 +138,18 @@ class MasonryClippedCaptionFocusTest {
         block: suspend (UiAutomation, MasonrySession, List<Int>) -> Unit,
     ) {
         val service = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val info = service.serviceInfo
-        val original = info.flags
-        try {
-            info.flags = original or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-            service.serviceInfo = info
-            runBlocking {
-                val screen = suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-                val density = screen.resources.displayMetrics.density
-                val lane = (160 * density).roundToInt()
-                val height = (272 * density).roundToInt()
-                val grid =
-                    withContext(Dispatchers.Main) {
-                        mountMasonry(screen, 2 * lane, height, direction, compose)
-                    }
-                val stops = computeStops(screen, grid, height)
-                block(service, grid, stops)
-            }
-        } finally {
-            info.flags = original
-            service.serviceInfo = info
+        runBlocking {
+            val screen = suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
+            val density = screen.resources.displayMetrics.density
+            val lane = (160 * density).roundToInt()
+            val height = (272 * density).roundToInt()
+            val grid =
+                withContext(Dispatchers.Main) {
+                    mountMasonry(screen, 2 * lane, height, direction, compose)
+                }
+            val stops = computeStops(screen, grid, height)
+            block(service, grid, stops)
         }
-        assertEquals(original, service.serviceInfo.flags)
     }
 
     private suspend fun computeStops(
@@ -332,7 +324,7 @@ class MasonryClippedCaptionFocusTest {
     }
 
     private fun UiAutomation.collectAllRefreshed(): List<AccessibilityNodeInfo>? {
-        val root = rootInActiveWindow ?: return null
+        val root = ComposeAccessibilitySyncRule.freshRoot(this) ?: return null
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         return if (root.collectTree(nodes)) nodes else null
     }

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-"""Build and verify an R8-minified APK consuming all five Parchment AARs with -repackageclasses."""
+"""Build and verify an R8-minified APK consuming all six Parchment AARs with -repackageclasses."""
 
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ ARTIFACTS = {
     "parchment-adpf": "adpf",
     "parchment-coroutines": "coroutines",
     "parchment-compose": "compose",
+    "parchment-compose-native": "compose-native",
 }
 REQUIRED_MAPPING_KEEPS = (
     "mobi.parchment.adpf.AdpfNativeBridge -> mobi.parchment.adpf.AdpfNativeBridge:",
@@ -39,6 +40,7 @@ REQUIRED_MAPPING_KEEPS = (
 )
 REQUIRED_DEX_MARKERS = (
     b"R8_SMOKE_OK",
+    b"R8_COMPOSE_NATIVE_OK",
     b"Lmobi/parchment/adpf/AdpfNativeBridge;",
     b"Lmobi/parchment/widget/adapterview/MasonryIndex;",
     b"Lmobi/parchment/widget/adapterview/JustifiedIndex;",
@@ -122,6 +124,7 @@ def stage_all(repository: Path, offline: bool) -> dict[str, Path]:
         offline,
         f"-PcomposeVerificationDirectory={repository}",
         ":parchment-compose:publishVerificationPublicationToScratchRepository",
+        ":parchment-compose-native:publishVerificationPublicationToScratchRepository",
         ":parchment-coroutines:publishVerificationPublicationToScratchRepository",
     )
     base = repository / "mobi/parchment"
@@ -154,7 +157,7 @@ def smoke_on_device(apk: Path, serial: str | None) -> None:
         adb.extend(["-s", serial])
     subprocess.run([*adb, "install", "-r", str(apk)], check=True)
     try:
-        for mode in (0, 3, 7):
+        for mode in (0, 3, 7, 8, 9):
             subprocess.run([*adb, "logcat", "-c"], check=True)
             subprocess.run(
                 [*adb, "shell", "am", "force-stop", "probe.r8"],

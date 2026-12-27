@@ -367,6 +367,14 @@ internal class CarouselLayoutConfig(
 
     val circular: Boolean
         get() = options.circular
+
+    fun matchesLayout(other: CarouselLayoutConfig): Boolean =
+        preset == other.preset &&
+            preferredWidthPx == other.preferredWidthPx &&
+            previewPx == other.previewPx &&
+            spacingPx == other.spacingPx &&
+            isInspection == other.isInspection &&
+            options == other.options
 }
 
 internal class CarouselSurfaceCache {
@@ -577,6 +585,7 @@ internal class CarouselLayoutController(
     private var lastScrollOffset: Long? = null
     private var lastProvider: MaskedCarouselItemProvider? = null
     private var measuredMainExtent: Int by mutableIntStateOf(0)
+    private var layoutConfigVersion: Int by mutableIntStateOf(0)
 
     val currentProvider: MaskedCarouselItemProvider
         get() = providerState.value
@@ -618,10 +627,15 @@ internal class CarouselLayoutController(
         get() = surfaceCache.current?.periodLength ?: 0L
 
     fun sync(nextConfig: CarouselLayoutConfig) {
-        if (config?.circular != nextConfig.circular) {
+        val prevConfig = config
+        if (prevConfig?.circular != nextConfig.circular) {
             circularInitialized = false
         }
         config = nextConfig
+        if (prevConfig != null && !prevConfig.matchesLayout(nextConfig)) {
+            layoutConfigVersion++
+            state.scrollEngine.host?.forceRemeasure()
+        }
     }
 
     fun dispose() {
@@ -708,6 +722,7 @@ internal class CarouselLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
         val viewportSize = resolveViewportSize(constraints, currentConfig.isInspection)

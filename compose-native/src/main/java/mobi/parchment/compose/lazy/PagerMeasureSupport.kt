@@ -128,7 +128,15 @@ internal class PagerLayoutConfig(
     val contentPadding: PaddingValues,
     val isInspection: Boolean,
     val reverseLayout: Boolean = false,
-)
+) {
+    fun matchesLayout(other: PagerLayoutConfig): Boolean =
+        orientation == other.orientation &&
+            circular == other.circular &&
+            spacingPx == other.spacingPx &&
+            contentPadding == other.contentPadding &&
+            isInspection == other.isInspection &&
+            reverseLayout == other.reverseLayout
+}
 
 internal class PagerViewportSpec(
     val width: Int,

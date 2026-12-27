@@ -43,6 +43,7 @@ internal class SpatialGridController(
     private var lastPaddingTotalPx: Int = 0
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
+    private var layoutConfigVersion: Int by mutableIntStateOf(0)
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
@@ -78,8 +79,17 @@ internal class SpatialGridController(
         nextConfig: SpatialGridConfig,
         nextFlags: SpatialGridFlags,
     ) {
+        val prevConfig = config
+        val prevFlags = flags
         config = nextConfig
         flags = nextFlags
+        val changed =
+            prevConfig != null &&
+                (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
+        if (changed) {
+            layoutConfigVersion++
+            state.scrollEngine.host?.forceRemeasure()
+        }
     }
 
     fun dispose() {
@@ -152,6 +162,7 @@ internal class SpatialGridController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
         val viewportSize = resolveViewportSize(constraints, flags.isInspection)

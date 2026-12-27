@@ -36,6 +36,8 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class PatternAccessibilityServiceInstrumentedTest {
+    @Rule public final AccessibilitySyncRule mAccessibility = new AccessibilitySyncRule();
+
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mActivity =
             new ActivityScenarioRule<>(HarnessActivity.class);
@@ -81,6 +83,9 @@ public final class PatternAccessibilityServiceInstrumentedTest {
 
     private UiAutomation open(final int layout) {
         final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        AccessibilitySyncRule.awaitAccessibilityEnabled(
+                InstrumentationRegistry.getInstrumentation().getTargetContext(),
+                AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         mActivity.getScenario().onActivity(new OpenPattern(layout));
         return service;
     }
@@ -124,8 +129,11 @@ public final class PatternAccessibilityServiceInstrumentedTest {
                 InstrumentationRegistry.getInstrumentation().getTargetContext().getPackageName();
         final long deadline = SystemClock.uptimeMillis() + 5_000;
         do {
+            AccessibilitySyncRule.clearCacheIfSupported(service);
             final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-            if (root != null && android.text.TextUtils.equals(app, root.getPackageName())) {
+            if (root != null
+                    && root.refresh()
+                    && android.text.TextUtils.equals(app, root.getPackageName())) {
                 final AccessibilityNodeInfo group = findCollection(root);
                 if (group != null && group.refresh()) return group;
             }

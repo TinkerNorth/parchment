@@ -13,7 +13,6 @@ import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.content.Context;
 import android.graphics.Rect;
-import android.os.ConditionVariable;
 import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -39,6 +38,7 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition;
@@ -164,61 +164,51 @@ public final class StickyHeaderInstrumentedTest {
     public void startingAServiceAfterBindingExposesTheAlreadyFocusedRecyclerHeading()
             throws InterruptedException {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final Context context = instrumentation.getTargetContext();
         final AccessibilityManager accessibility = accessibility(instrumentation);
-        instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
-        awaitServiceState(accessibility, false);
-        final Gallery gallery = new Gallery(true, true);
-        mRule.getScenario().onActivity(gallery);
-        instrumentation.waitForIdleSync();
-        final ServiceLayout layout = new ServiceLayout(gallery, accessibility);
-        mRule.getScenario().onActivity(layout);
-        final UiAutomation service = instrumentation.getUiAutomation();
-        assertTrue(
-                "The bound collection lays out when accessibility starts",
-                layout.mCommitted.await(5, TimeUnit.SECONDS));
-        mRule.getScenario().onActivity(new PushOff(gallery));
-        instrumentation.waitForIdleSync();
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull(root);
-        final VisibleHeading visible = new VisibleHeading();
-        visible.visit(root, false);
-        assertEquals(1, visible.mHeadingCount);
-        assertEquals(1, visible.mButtonCount);
-        assertTrue(visible.mButton.isFocused());
+        final UiAutomation initialService = instrumentation.getUiAutomation();
+        final AccessibilityServiceInfo initialInfo = initialService.getServiceInfo();
+        final boolean hadInfo = initialInfo != null;
+        final int originalFlags = hadInfo ? initialInfo.flags : 0;
+        try {
+            instrumentation.getUiAutomation(UiAutomation.FLAG_DONT_USE_ACCESSIBILITY);
+            AccessibilitySyncRule.awaitAccessibilityState(
+                    context, false, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+            final Gallery gallery = new Gallery(true, true);
+            mRule.getScenario().onActivity(gallery);
+            instrumentation.waitForIdleSync();
+            final ServiceLayout layout = new ServiceLayout(gallery, accessibility);
+            mRule.getScenario().onActivity(layout);
+            final UiAutomation service = instrumentation.getUiAutomation();
+            AccessibilitySyncRule.awaitAccessibilityEnabled(
+                    context, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+            assertTrue(
+                    "The bound collection lays out when accessibility starts",
+                    layout.mCommitted.await(5, TimeUnit.SECONDS));
+            mRule.getScenario().onActivity(new PushOff(gallery));
+            instrumentation.waitForIdleSync();
+            final AccessibilityNodeInfo root =
+                    AccessibilitySyncRule.awaitRootInActiveWindow(
+                            service, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+            final VisibleHeading visible = new VisibleHeading();
+            visible.visit(root, false);
+            assertEquals(1, visible.mHeadingCount);
+            assertEquals(1, visible.mButtonCount);
+            assertTrue(visible.mButton.isFocused());
+        } finally {
+            final UiAutomation restored = instrumentation.getUiAutomation();
+            AccessibilitySyncRule.awaitAccessibilityEnabled(
+                    context, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+            if (hadInfo) {
+                AccessibilitySyncRule.restoreServiceFlags(
+                        restored, context, originalFlags, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+            }
+        }
     }
 
     private static AccessibilityManager accessibility(final Instrumentation instrumentation) {
         return (AccessibilityManager)
                 instrumentation.getTargetContext().getSystemService(Context.ACCESSIBILITY_SERVICE);
-    }
-
-    private static void awaitServiceState(
-            final AccessibilityManager manager, final boolean enabled) {
-        final ServiceState state = new ServiceState(enabled);
-        manager.addAccessibilityStateChangeListener(state);
-        try {
-            state.onAccessibilityStateChanged(manager.isEnabled());
-            assertTrue(
-                    "The app observes the requested accessibility service state",
-                    state.mReady.block(5000));
-        } finally {
-            manager.removeAccessibilityStateChangeListener(state);
-        }
-    }
-
-    private static final class ServiceState
-            implements AccessibilityManager.AccessibilityStateChangeListener {
-        private final boolean mExpected;
-        private final ConditionVariable mReady = new ConditionVariable();
-
-        ServiceState(final boolean expected) {
-            mExpected = expected;
-        }
-
-        @Override
-        public void onAccessibilityStateChanged(final boolean enabled) {
-            if (enabled == mExpected) mReady.open();
-        }
     }
 
     private static final class ServiceLayout
@@ -277,17 +267,18 @@ public final class StickyHeaderInstrumentedTest {
 
     private void chapterActions(final boolean recycler, final boolean alreadyVisible)
             throws java.util.concurrent.TimeoutException {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        final AccessibilityServiceInfo info = service.getServiceInfo();
-        final int original = info.flags;
-        info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
-        service.setServiceInfo(info);
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final Context context = instrumentation.getTargetContext();
+        final UiAutomation service = instrumentation.getUiAutomation();
+        final int original =
+                AccessibilitySyncRule.enableTouchExploration(
+                        service, context, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         try {
             final Gallery gallery = new Gallery(recycler, true);
             gallery.mChapterActions = true;
             gallery.mExposeNext = alreadyVisible;
             mRule.getScenario().onActivity(gallery);
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            instrumentation.waitForIdleSync();
             jump(service, mobi.parchment.R.id.parchment_next_chapter, "Next chapter", "Winter");
             jump(
                     service,
@@ -295,25 +286,29 @@ public final class StickyHeaderInstrumentedTest {
                     "Previous chapter",
                     "Autumn");
         } finally {
-            info.flags = original;
-            service.setServiceInfo(info);
+            AccessibilitySyncRule.restoreServiceFlags(
+                    service, context, original, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         }
     }
 
     private static void jump(
             final UiAutomation service, final int id, final String label, final String heading)
             throws java.util.concurrent.TimeoutException {
-        final AccessibilityNodeInfo host = actionNode(service.getRootInActiveWindow(), id, label);
+        final ActionMatcher matcher = new ActionMatcher(id, label);
+        final AccessibilityNodeInfo host =
+                AccessibilitySyncRule.awaitMatchingNode(
+                        service, matcher, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         assertNotNull("Available collection action " + label, host);
         final AccessibilityEvent reached =
                 service.executeAndWaitForEvent(
                         new ServiceAction(host, id), new HeadingReached(heading), 6000);
-        final AccessibilityNodeInfo target =
-                android.os.Build.VERSION.SDK_INT >= 34
-                        ? reached.getSource()
-                        : service.getRootInActiveWindow()
-                                .findAccessibilityNodeInfosByText(heading)
-                                .get(0);
+        AccessibilityNodeInfo target =
+                android.os.Build.VERSION.SDK_INT >= 34 ? reached.getSource() : null;
+        if (target == null || !target.refresh()) {
+            target =
+                    AccessibilitySyncRule.awaitNodeByText(
+                            service, heading, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+        }
         assertNotNull("Jump identifies a real header to the service", target);
         service.executeAndWaitForEvent(
                 new ServiceAction(target, AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS),
@@ -332,21 +327,27 @@ public final class StickyHeaderInstrumentedTest {
                 "Focused chapter retains its action",
                 controls.mButton.performAction(AccessibilityNodeInfo.ACTION_CLICK));
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-        assertTrue(
-                "No repeated action at the directional endpoint",
-                actionNode(service.getRootInActiveWindow(), id, label) == null);
+        AccessibilitySyncRule.awaitNoMatchingNode(
+                service, matcher, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
     }
 
-    private static AccessibilityNodeInfo actionNode(
-            final AccessibilityNodeInfo node, final int id, final String label) {
-        if (node == null) return null;
-        for (final AccessibilityNodeInfo.AccessibilityAction action : node.getActionList())
-            if (action.getId() == id && label.contentEquals(action.getLabel())) return node;
-        for (int i = 0; i < node.getChildCount(); i++) {
-            final AccessibilityNodeInfo match = actionNode(node.getChild(i), id, label);
-            if (match != null) return match;
+    private static final class ActionMatcher implements Predicate<AccessibilityNodeInfo> {
+        private final int mId;
+        private final String mLabel;
+
+        ActionMatcher(final int id, final String label) {
+            mId = id;
+            mLabel = label;
         }
-        return null;
+
+        @Override
+        public boolean test(final AccessibilityNodeInfo node) {
+            if (node == null) return false;
+            for (final AccessibilityNodeInfo.AccessibilityAction action : node.getActionList()) {
+                if (action.getId() == mId && mLabel.contentEquals(action.getLabel())) return true;
+            }
+            return false;
+        }
     }
 
     private static final class ServiceAction implements Runnable {
@@ -402,7 +403,8 @@ public final class StickyHeaderInstrumentedTest {
     private void exercise(final boolean recycler, final boolean vertical) {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         final UiAutomation service = instrumentation.getUiAutomation();
-        awaitServiceState(accessibility(instrumentation), true);
+        AccessibilitySyncRule.awaitAccessibilityEnabled(
+                instrumentation.getTargetContext(), AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         final Gallery gallery = new Gallery(recycler, vertical);
         mRule.getScenario().onActivity(gallery);
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
@@ -410,8 +412,9 @@ public final class StickyHeaderInstrumentedTest {
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         mRule.getScenario().onActivity(new Activate(gallery));
         InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull(root);
+        final AccessibilityNodeInfo root =
+                AccessibilitySyncRule.awaitRootInActiveWindow(
+                        service, AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         final VisibleHeading visible = new VisibleHeading();
         visible.visit(root, false);
         assertEquals(1, visible.mHeadingCount);

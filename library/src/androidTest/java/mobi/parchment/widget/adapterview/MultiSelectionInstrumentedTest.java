@@ -6,7 +6,6 @@ package mobi.parchment.widget.adapterview;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Activity;
@@ -17,6 +16,7 @@ import android.database.DataSetObserver;
 import android.os.Bundle;
 import android.os.Parcelable;
 import android.os.SystemClock;
+import android.text.TextUtils;
 import android.util.SparseArray;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -41,16 +41,19 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.harness.ParchmentViewHarness;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.After;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class MultiSelectionInstrumentedTest {
+    @Rule public final AccessibilitySyncRule mAccessibility = new AccessibilitySyncRule();
     private static final int SURFACE_WIDTH = 180;
     private static final int SURFACE_HEIGHT = 180;
     private static final int ASYNC_SURFACE_WIDTH = 240;
@@ -98,7 +101,7 @@ public final class MultiSelectionInstrumentedTest {
     @Test
     public void serviceSelectsAndReordersTheSameKeyWithoutChangingItsFocusedSibling()
             throws TimeoutException {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final UiAutomation service = enabledService();
         final ParchmentViewHarness<ListView<BaseAdapter>> host = open();
         AccessibilityNodeInfo item = item(service, 102);
         final AccessibilityNodeInfo parent = item.getParent();
@@ -107,15 +110,18 @@ public final class MultiSelectionInstrumentedTest {
                 AccessibilityNodeInfo.CollectionInfo.SELECTION_MODE_MULTIPLE,
                 collection.getSelectionMode());
         assertTrue(item.performAction(AccessibilityNodeInfo.ACTION_SELECT));
-        item = item(service, 102);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        item = itemMatching(service, 102, node -> isCollectionItemSelected(node, true));
         assertTrue(item.getCollectionItemInfo().isSelected());
         assertTrue(item.performAction(mobi.parchment.R.id.parchment_move_later));
-        item = item(service, 102);
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        item = itemMatching(service, 102, node -> hasCollectionItemRow(node, 2));
         final AccessibilityNodeInfo.CollectionItemInfo reordered = item.getCollectionItemInfo();
         assertEquals(2, reordered.getRowIndex());
         assertTrue(reordered.isSelected());
         host.apply(new Checked(101, 102));
         assertTrue(item.performAction(AccessibilityNodeInfo.ACTION_CLEAR_SELECTION));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         host.apply(new Checked(101));
     }
 
@@ -136,8 +142,14 @@ public final class MultiSelectionInstrumentedTest {
         prints.mIds.clear();
         restored.setAdapter(prints);
         restored.apply(new RestoreChecks(state, prints));
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        final AccessibilityNodeInfo movedNode = item(service, 102);
+        final UiAutomation service = enabledService();
+        final AccessibilityNodeInfo movedNode =
+                itemMatching(
+                        service,
+                        102,
+                        node ->
+                                hasCollectionItemRow(node, 2)
+                                        && isCollectionItemSelected(node, true));
         final AccessibilityNodeInfo.CollectionItemInfo moved = movedNode.getCollectionItemInfo();
         assertEquals(2, moved.getRowIndex());
         assertTrue(moved.isSelected());
@@ -230,8 +242,15 @@ public final class MultiSelectionInstrumentedTest {
     private static void verifyNodeSelected(
             final int id, final int expectedRowIndex, final boolean expectedSelected)
             throws TimeoutException {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        final AccessibilityNodeInfo node = item(service, id);
+        final UiAutomation service = enabledService();
+        final AccessibilityNodeInfo node =
+                itemMatching(
+                        service,
+                        id,
+                        candidate ->
+                                hasCollectionItemRow(candidate, expectedRowIndex)
+                                        && isCollectionItemSelected(candidate, expectedSelected)
+                                        && candidate.isSelected() == expectedSelected);
         final AccessibilityNodeInfo parent = node.getParent();
         final AccessibilityNodeInfo.CollectionInfo collection = parent.getCollectionInfo();
         assertEquals(
@@ -263,8 +282,14 @@ public final class MultiSelectionInstrumentedTest {
     }
 
     private static void verifyRestoredAccessibility() throws TimeoutException {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
-        final AccessibilityNodeInfo firstCheckedNode = item(service, 104);
+        final UiAutomation service = enabledService();
+        final AccessibilityNodeInfo firstCheckedNode =
+                itemMatching(
+                        service,
+                        104,
+                        candidate ->
+                                hasCollectionItemRow(candidate, 2)
+                                        && isCollectionItemSelected(candidate, true));
         final AccessibilityNodeInfo parentNode = firstCheckedNode.getParent();
         final AccessibilityNodeInfo.CollectionInfo collection = parentNode.getCollectionInfo();
         assertEquals(
@@ -748,17 +773,74 @@ public final class MultiSelectionInstrumentedTest {
         input.waitForIdleSync();
     }
 
+    private static UiAutomation enabledService() {
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final UiAutomation service = instrumentation.getUiAutomation();
+        AccessibilitySyncRule.awaitAccessibilityEnabled(
+                instrumentation.getTargetContext(), IDLE_TIMEOUT_MS);
+        return service;
+    }
+
     private static AccessibilityNodeInfo item(final UiAutomation service, final int id)
             throws TimeoutException {
+        return itemMatching(service, id, null);
+    }
+
+    private static AccessibilityNodeInfo itemMatching(
+            final UiAutomation service,
+            final int id,
+            final Predicate<AccessibilityNodeInfo> extraCondition)
+            throws TimeoutException {
         service.waitForIdle(IDLE_DELAY_MS, IDLE_TIMEOUT_MS);
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull(root);
-        final List<AccessibilityNodeInfo> matches =
-                root.findAccessibilityNodeInfosByText("Print " + id);
-        assertEquals(1, matches.size());
-        final AccessibilityNodeInfo item = matches.get(0);
-        assertTrue(item.refresh());
-        return item;
+        final String label = "Print " + id;
+        final long deadline = SystemClock.uptimeMillis() + IDLE_TIMEOUT_MS;
+        while (true) {
+            final long remaining = Math.max(1L, deadline - SystemClock.uptimeMillis());
+            final AccessibilityNodeInfo root =
+                    AccessibilitySyncRule.awaitRootInActiveWindow(service, remaining);
+            final List<AccessibilityNodeInfo> matches =
+                    root.findAccessibilityNodeInfosByText(label);
+            AccessibilityNodeInfo exactMatch = null;
+            int exactCount = 0;
+            if (matches != null) {
+                for (int index = 0; index < matches.size(); index++) {
+                    final AccessibilityNodeInfo candidate = matches.get(index);
+                    if (candidate == null || !candidate.refresh()) {
+                        continue;
+                    }
+                    if (TextUtils.equals(label, candidate.getText())) {
+                        exactMatch = candidate;
+                        exactCount++;
+                    }
+                }
+            }
+            if (exactCount == 1
+                    && exactMatch != null
+                    && (extraCondition == null || extraCondition.test(exactMatch))) {
+                return exactMatch;
+            }
+            if (SystemClock.uptimeMillis() >= deadline) {
+                throw new AssertionError(
+                        "Timed out waiting for unique accessibility node '"
+                                + label
+                                + "' (last exact match count="
+                                + exactCount
+                                + ")");
+            }
+            SystemClock.sleep(16L);
+        }
+    }
+
+    private static boolean hasCollectionItemRow(
+            final AccessibilityNodeInfo node, final int expectedRow) {
+        final AccessibilityNodeInfo.CollectionItemInfo info = node.getCollectionItemInfo();
+        return info != null && info.getRowIndex() == expectedRow;
+    }
+
+    private static boolean isCollectionItemSelected(
+            final AccessibilityNodeInfo node, final boolean expectedSelected) {
+        final AccessibilityNodeInfo.CollectionItemInfo info = node.getCollectionItemInfo();
+        return info != null && info.isSelected() == expectedSelected;
     }
 
     private static final class Checked

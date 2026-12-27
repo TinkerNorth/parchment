@@ -26,7 +26,15 @@ internal class SpatialGridConfig(
     val minLaneOrTargetRowPx: Int,
     val horizontalSpacingPx: Int,
     val verticalSpacingPx: Int,
-)
+) {
+    fun matchesLayout(other: SpatialGridConfig): Boolean =
+        mode == other.mode &&
+            aspectRatios == other.aspectRatios &&
+            fixedLanes == other.fixedLanes &&
+            minLaneOrTargetRowPx == other.minLaneOrTargetRowPx &&
+            horizontalSpacingPx == other.horizontalSpacingPx &&
+            verticalSpacingPx == other.verticalSpacingPx
+}
 
 internal class SpatialGridFlags(
     val contentPadding: PaddingValues,
@@ -35,7 +43,13 @@ internal class SpatialGridFlags(
     val isInspection: Boolean,
     val animationsDisabled: Boolean,
     val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
-)
+) {
+    fun matchesLayout(other: SpatialGridFlags): Boolean =
+        contentPadding == other.contentPadding &&
+            reverseLayout == other.reverseLayout &&
+            clipToPadding == other.clipToPadding &&
+            isInspection == other.isInspection
+}
 
 internal class SpatialMeasureFrame(
     val provider: PatternItemProvider,

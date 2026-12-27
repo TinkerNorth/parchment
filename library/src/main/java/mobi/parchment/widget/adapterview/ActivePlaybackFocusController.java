@@ -470,6 +470,12 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             } else if (activeStillValid) {
                 effectiveActivePos = activeCurrentPos;
                 effectiveActiveId = mActiveStableId;
+            } else if (adapterHasStableIds
+                    && mActivePosition >= 0
+                    && mActiveStableId != AdapterView.INVALID_ROW_ID
+                    && adapter.getItemId(mActivePosition) != mActiveStableId) {
+                effectiveActivePos = AdapterView.INVALID_POSITION;
+                effectiveActiveId = AdapterView.INVALID_ROW_ID;
             } else {
                 effectiveActivePos = mActivePosition;
                 effectiveActiveId = mActiveStableId;
