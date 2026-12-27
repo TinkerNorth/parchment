@@ -9,11 +9,12 @@ the evidence required to recommend each path. It makes no release or speed promi
 
 | Starting point | Try today | Availability |
 | --- | --- | --- |
-| Java or Kotlin with Views | [Lists, sections, grids and motion](USAGE.md) and the optional [RecyclerView bridge](../recyclerview/README.md) | Published in 3.1.0. Core supports API 21 and has no runtime dependencies. |
-| Android adapters in Compose | [Launch the Kotlin shelf](../examples/compose/README.md#launch-the-kotlin-shelf) or explore [eight AndroidView hosts](../compose/README.md) | Internal library, API 24+. Keep the adapter stable and give each shelf a stable ID. |
-| Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Internal library, API 21+. The screen owns collection and cancellation. |
-| Composable items | [Run the comparison gallery](../examples/compose/README.md#run-the-gallery) | Development test APK. The native renderers are experiments. |
-| Paged content | [Retry and fill placeholders](../checks/paging/README.md) | Optional Robolectric fixture. |
+| Java or Kotlin with Views | [Lists, sections, grids and motion](USAGE.md) and the optional [RecyclerView bridge](../recyclerview/README.md) | Published in 3.1.0. Core supports API 21 and has no runtime dependencies. Bundled ART `baseline-prof.txt` and embedded Android Lint rules (`lint/`) included in source builds. |
+| Android adapters in Compose | [Launch the Kotlin shelf](../examples/compose/README.md#launch-the-kotlin-shelf) or explore [eight AndroidView hosts](../compose/README.md) | Source-staged pre-release (`parchment-compose`, API 24+, zero Compose Foundation dependency). Includes `ParchmentHostController`, `Dp` helpers, `@Preview` safety, nested scroll, pooled Compose rows, and prefetch config. |
+| Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Source-staged pre-release (`parchment-coroutines`, API 21+, Kotlin 2.2 metadata floor). The screen owns collection and cancellation. |
+| Native composable collections | [Native Compose module](../compose-native/build.gradle.kts) and runnable [Showcase app](../examples/compose/showcase/build.gradle.kts) (`G1–G5`) | Source-staged pre-release (`parchment-compose-native`, API 24+). Standalone `LazyLayout` engine for pattern, list, shelf, grid, masonry, justified, carousel, pager, parallax, sticky headers, section scrubber, and motion recipes with live 3-engine switcher. |
+| Paged content | [Retry and fill placeholders](../checks/paging/README.md) | Optional Robolectric fixture (30 JVM tests covering bounded lifecycle, error recovery, presenter parity, and SQLite `RemoteMediator`). |
+| BOM, lint & release rehearsal | [Compatibility matrix](COMPATIBILITY_MATRIX.md), [`bom/`](../bom/build.gradle.kts), [`lint/`](../lint/build.gradle.kts), and [rehearsal script](../scripts/rehearse_release_gates.py) | Source-staged pre-release (`parchment-bom` and embedded `lint.jar`). All automated release-readiness gates run offline without touching signing keys or Maven Central. |
 
 The [Next guide](https://parchment.tinkernorth.com/next/guides/compose/) uses
 a pinned revision. Follow the links above for this checkout. Source libraries
@@ -427,3 +428,28 @@ with adequate precision. Publish the method and the measurements behind
 each result, including inconclusive outcomes. Remove identifiers before
 sharing measurements. Keep the [original recordings](../checks/mosaic-trial/recording.md)
 private. They can contain device identifiers and events from other apps.
+
+## Delivery status and pending non-automated verification
+
+All fourteen software stages on the Kotlin and Jetpack roadmap are implemented and
+verified on `main` across 1,116 Android instrumented tests (6 API 35 CI shards),
+four-way API 21/23/35/37 consumer upgrade emulators, isolated offline Maven/Gradle
+consumer verifiers, embedded Android Lint rules (`lint/`), bundled ART baseline
+profiles (`library`, `recyclerview`, `compose`, `compose-native`), 7-module
+footprint budgets (`checks/budgets/footprint.json`), strict Kotlin KDoc verification
+(`scripts/check_kotlin_kdoc.py`), and offline release-gate rehearsal
+(`scripts/rehearse_release_gates.py`).
+
+Three non-automated verification and release tracks remain explicitly separate from
+CI and are never inferred from emulator or synthetic checks:
+
+1. **Physical hardware 60/90/120 Hz performance trials (`PERF04D`, `PERF04`,
+   `PERF05B2`, physical `PERF06`, `PERF07`, `T1–T6`):** Paired frame-time, thermal,
+   display-cadence, and sparse mosaic comparisons require real Android handsets.
+2. **Manual human accessibility reviews (`N1S-HUMAN`, `A5-HUMAN`):** Spoken
+   TalkBack traversal, Switch Access scanning, 200% font/display scale, and
+   reduced-motion walkthroughs on physical devices follow the
+   [manual accessibility verification protocol](testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md).
+3. **Maintainer-only release signing and Stable promotion (`F05`):** PGP signing,
+   Maven Central upload, release tagging, and promoting Stable documentation beyond
+   `3.1.0` occur only after maintainer review and publication.

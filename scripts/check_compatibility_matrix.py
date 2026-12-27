@@ -27,6 +27,8 @@ PUBLISHED_ARTIFACTS: tuple[str, ...] = (
 SOURCE_STAGED_ARTIFACTS: tuple[str, ...] = (
     "parchment-coroutines",
     "parchment-compose",
+    "parchment-compose-native",
+    "parchment-bom",
 )
 
 EXPECTED_ARTIFACTS: tuple[str, ...] = PUBLISHED_ARTIFACTS + SOURCE_STAGED_ARTIFACTS
@@ -373,6 +375,10 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
     compose_build = _read_build_file(
         repo_root, ("compose/build.gradle.kts", "examples/compose/compose/build.gradle.kts")
     )
+    compose_native_build = _read_build_file(
+        repo_root, ("compose-native/build.gradle.kts",)
+    )
+    _read_build_file(repo_root, ("bom/build.gradle.kts",))
 
     adpf_ndk_summary, adpf_abis = _parse_adpf_native_policy(adpf_build)
 
@@ -434,6 +440,20 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
                 min_sdk=_parse_min_sdk(compose_build, shared_min_sdk),
                 compile_sdk=_parse_compile_sdk(compose_build, shared_compile_sdk),
                 java_target=_parse_java_target(compose_build, shared_java),
+                published=False,
+            ),
+            "parchment-compose-native": ArtifactBuildTruth(
+                artifact="parchment-compose-native",
+                min_sdk=_parse_min_sdk(compose_native_build, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(compose_native_build, shared_compile_sdk),
+                java_target=_parse_java_target(compose_native_build, shared_java),
+                published=False,
+            ),
+            "parchment-bom": ArtifactBuildTruth(
+                artifact="parchment-bom",
+                min_sdk="N/A",
+                compile_sdk="N/A",
+                java_target="N/A",
                 published=False,
             ),
         }
@@ -581,6 +601,33 @@ def check_compatibility_matrix(
             mismatches.append(
                 f"Artifact 'parchment-compose' runtime_deps must reference Compose BOM `{truth.toolchain['composeBom']}`"
             )
+
+    compose_native_row = parsed.artifacts.get("parchment-compose-native")
+    if compose_native_row is not None:
+        if f"Kotlin `{truth.toolchain['kotlin']}`" not in compose_native_row.kotlin_floor:
+            mismatches.append(
+                f"Artifact 'parchment-compose-native' kotlin_floor must reference Kotlin `{truth.toolchain['kotlin']}`"
+            )
+        if f"Compose BOM `{truth.toolchain['composeBom']}`" not in compose_native_row.kotlin_floor:
+            mismatches.append(
+                f"Artifact 'parchment-compose-native' kotlin_floor must reference Compose BOM `{truth.toolchain['composeBom']}`"
+            )
+        if f"Compose BOM `{truth.toolchain['composeBom']}`" not in compose_native_row.runtime_deps:
+            mismatches.append(
+                f"Artifact 'parchment-compose-native' runtime_deps must reference Compose BOM `{truth.toolchain['composeBom']}`"
+            )
+
+    bom_row = parsed.artifacts.get("parchment-bom")
+    if bom_row is not None:
+        if "java-platform" not in bom_row.kotlin_floor.lower():
+            mismatches.append(
+                "Artifact 'parchment-bom' kotlin_floor must document Gradle java-platform"
+            )
+        for core_art in PUBLISHED_ARTIFACTS:
+            if f"`{core_art}`" not in bom_row.runtime_deps:
+                mismatches.append(
+                    f"Artifact 'parchment-bom' runtime_deps missing aligned constraint `{core_art}`"
+                )
 
     # 4. Whole-document anti-fabrication check for unreleased Maven coordinates.
     for match in UNRELEASED_COORD_PATTERN.finditer(parsed.raw_text):

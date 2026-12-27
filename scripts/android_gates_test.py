@@ -30,8 +30,16 @@ class AndroidGatesTest(unittest.TestCase):
                 "import sys\nwith open('python_calls', 'a') as log: print('check_kotlin_kdoc ' + ' '.join(sys.argv[1:]), file=log)\n",
                 encoding="utf-8",
             )
+            (scripts / "check_compatibility_matrix.py").write_text(
+                "with open('python_calls', 'a') as log: print('check_compatibility_matrix', file=log)\n",
+                encoding="utf-8",
+            )
             (scripts / "check_aar_extras.py").write_text(
                 "import sys\nwith open('python_calls', 'a') as log: print('check_aar_extras ' + ' '.join(sys.argv[1:]), file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "check_footprint_budgets.py").write_text(
+                "import sys\nwith open('python_calls', 'a') as log: print('check_footprint_budgets ' + ' '.join(sys.argv[1:]), file=log)\n",
                 encoding="utf-8",
             )
             (scripts / "verify_compose_native_consumer.py").write_text(
@@ -191,6 +199,7 @@ class AndroidGatesTest(unittest.TestCase):
             [
                 "check_version_consistency",
                 "check_kotlin_kdoc --strict",
+                "check_compatibility_matrix",
                 "jvm_reports",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
@@ -199,7 +208,12 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
                 "check_maven_archives --built layout-compiler",
+                "check_aar_extras --aar library/build/outputs/aar/library-release.aar --require-profile --require-lint",
+                "check_aar_extras --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint",
+                "check_aar_extras --aar adpf/build/outputs/aar/adpf-release.aar --require-lint",
+                "check_aar_extras --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile",
+                "check_footprint_budgets --check",
                 "verify_compose_native_consumer",
                 "verify_compose_consumer",
             ],
@@ -210,7 +224,10 @@ class AndroidGatesTest(unittest.TestCase):
         status, calls, python_calls, delays = self.run_gate("build", jvm_status=27)
         self.assertEqual(27, status)
         self.assertIn(":mosaic-trial:testDebugUnitTest", calls[-1])
-        self.assertEqual(["check_version_consistency", "check_kotlin_kdoc --strict", "jvm_reports"], python_calls)
+        self.assertEqual(
+            ["check_version_consistency", "check_kotlin_kdoc --strict", "check_compatibility_matrix", "jvm_reports"],
+            python_calls,
+        )
         self.assertEqual([], delays)
 
     def test_trial_failures_stop_before_the_archive_and_reader_checks(self):
@@ -220,10 +237,16 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(expected, status)
                 self.assertIn(":mosaic-trial:assembleRelease", calls[-1])
                 self.assertEqual(
-                    ["check_version_consistency", "check_kotlin_kdoc --strict", "jvm_reports", "test_apk_checker"],
-                    python_calls[:4],
+                    [
+                        "check_version_consistency",
+                        "check_kotlin_kdoc --strict",
+                        "check_compatibility_matrix",
+                        "jvm_reports",
+                        "test_apk_checker",
+                    ],
+                    python_calls[:5],
                 )
-                self.assertEqual(4 if failure == "tests" else 5, len(python_calls))
+                self.assertEqual(5 if failure == "tests" else 6, len(python_calls))
                 self.assertEqual([], delays)
 
     def test_starter_apk_failure_stops_before_archive_and_reader_checks(self):
@@ -245,7 +268,10 @@ class AndroidGatesTest(unittest.TestCase):
                 )
                 self.assertEqual(1, status)
                 self.assertIn(task, calls[-1])
-                self.assertEqual(["check_version_consistency", "check_kotlin_kdoc --strict"], python_calls)
+                self.assertEqual(
+                    ["check_version_consistency", "check_kotlin_kdoc --strict", "check_compatibility_matrix"],
+                    python_calls,
+                )
                 self.assertEqual([], delays)
 
     def test_local_and_release_gates_still_run_all_complete_suites_with_retry(self):
