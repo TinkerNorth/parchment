@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for :parchment-compose-native.
+# Pre-compiles hot 64-bit scroll, measure/layout controller, prefetch, animation,
+# and core geometry bridge classes for smooth first-scroll and cold startup.
+
+# Public state, snapshot, and layout info
+Lmobi/parchment/compose/lazy/ParchmentState;
+HSPLmobi/parchment/compose/lazy/ParchmentState;->scrollToItem(**)Ljava/lang/Object;
+HSPLmobi/parchment/compose/lazy/ParchmentState;->animateScrollToItem(**)Ljava/lang/Object;
+HSPLmobi/parchment/compose/lazy/ParchmentState;->dispatchRawDelta(F)F
+Lmobi/parchment/compose/lazy/ParchmentStateKt;
+Lmobi/parchment/compose/lazy/ParchmentAnchor;
+Lmobi/parchment/compose/lazy/IntervalSnapshot;
+HSPLmobi/parchment/compose/lazy/IntervalSnapshot;->idAt(I)J
+HSPLmobi/parchment/compose/lazy/IntervalSnapshot;->positionForStableId(J)I
+Lmobi/parchment/compose/lazy/ParchmentLayoutInfo;
+Lmobi/parchment/compose/lazy/ParchmentItemInfo;
+Lmobi/parchment/compose/lazy/PatternItemProvider;
+HSPLmobi/parchment/compose/lazy/PatternItemProvider;->getKey(I)Ljava/lang/Object;
+HSPLmobi/parchment/compose/lazy/PatternItemProvider;->getIndex(Ljava/lang/Object;)I
+
+# 64-bit scroll engine, prefetch, snap fling, and item animations
+Lmobi/parchment/compose/lazy/SpatialScrollEngine;
+HSPLmobi/parchment/compose/lazy/SpatialScrollEngine;->consume(F)F
+HSPLmobi/parchment/compose/lazy/SpatialScrollEngine;->jumpTo(J)V
+Lmobi/parchment/compose/lazy/SpatialScrollEngineKt;
+Lmobi/parchment/compose/lazy/ParchmentPrefetcher;
+HSPLmobi/parchment/compose/lazy/ParchmentPrefetcher;->update(**)V
+HSPLmobi/parchment/compose/lazy/ParchmentPrefetcher;->cancelAll()V
+Lmobi/parchment/compose/lazy/ParchmentSnapFlingBehavior;
+Lmobi/parchment/compose/lazy/ParchmentItemAnimator;
+Lmobi/parchment/compose/lazy/ParchmentSemantics;
+
+# Native layout composables and measure controllers
+Lmobi/parchment/compose/lazy/LazyParchmentListKt;
+Lmobi/parchment/compose/lazy/ListLayoutController;
+HSPLmobi/parchment/compose/lazy/ListLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/LazyParchmentPatternKt;
+Lmobi/parchment/compose/lazy/PatternLayoutController;
+HSPLmobi/parchment/compose/lazy/PatternLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/LazyParchmentGridKt;
+Lmobi/parchment/compose/lazy/GridLayoutController;
+HSPLmobi/parchment/compose/lazy/GridLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/LazyParchmentMasonryGridKt;
+Lmobi/parchment/compose/lazy/SpatialGridController;
+HSPLmobi/parchment/compose/lazy/SpatialGridController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/LazyParchmentCarouselKt;
+Lmobi/parchment/compose/lazy/CarouselLayoutController;
+HSPLmobi/parchment/compose/lazy/CarouselLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/LazyParchmentPagerKt;
+Lmobi/parchment/compose/lazy/PagerLayoutController;
+HSPLmobi/parchment/compose/lazy/PagerLayoutController;->measure(**)Landroidx/compose/ui/layout/MeasureResult;
+Lmobi/parchment/compose/lazy/ParchmentParallaxStageKt;
+Lmobi/parchment/compose/lazy/ParchmentParallaxLayerKt;
+Lmobi/parchment/compose/lazy/ParchmentSectionScrubberKt;
+Lmobi/parchment/compose/lazy/ParchmentMotionPose;
+Lmobi/parchment/compose/lazy/ParchmentTransformResult;
+Lmobi/parchment/compose/lazy/CardTransformNode;
+
+# Thin core geometry bridges
+Lmobi/parchment/widget/adapterview/listview/ListExtentSurface;
+Lmobi/parchment/widget/adapterview/gridview/GridSpanSurface;
+Lmobi/parchment/widget/adapterview/gridpatternview/PatternViewportSurface;
+Lmobi/parchment/widget/adapterview/SpatialIndexSurface;
+Lmobi/parchment/widget/adapterview/CarouselSurface;
+Lmobi/parchment/widget/adapterview/ParallaxSurface;
+Lmobi/parchment/widget/adapterview/ScrollPhysicsSurface;

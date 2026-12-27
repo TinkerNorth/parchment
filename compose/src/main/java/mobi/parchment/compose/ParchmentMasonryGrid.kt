@@ -14,6 +14,15 @@ import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 
 private val masonryHost = CollectionHost(::createMasonryGrid, ::applyMasonryColumns)
 
+/**
+ * Hosts a Parchment [MasonryGridView] with [columns] lanes backed by [state].
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying views and optional [mobi.parchment.widget.adapterview.ItemAspectRatios]
+ * @param columns positive fixed lane count
+ * @param state state store persisting the reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentMasonryGrid(
     gridId: Long,
@@ -25,6 +34,16 @@ public fun ParchmentMasonryGrid(
     masonryHost.Content(gridId, adapter, state, columns, modifier)
 }
 
+/**
+ * Hosts a controller-managed Parchment [MasonryGridView] with [columns] lanes.
+ *
+ * @param gridId stable state key for reading position restoration
+ * @param adapter adapter supplying views and optional [mobi.parchment.widget.adapterview.ItemAspectRatios]
+ * @param columns positive fixed lane count
+ * @param controller single-owner controller attached to this masonry grid
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item click, long-click, and multi-select callbacks
+ */
 @Composable
 public fun ParchmentMasonryGrid(
     gridId: Long,
@@ -37,20 +56,37 @@ public fun ParchmentMasonryGrid(
     masonryHost.Content(gridId, adapter, controller, columns, modifier, callbacks)
 }
 
+/**
+ * Single-owner controller for [ParchmentMasonryGrid] exposing the active resolved lane count.
+ *
+ * @param state reading-position state store owned or shared by this controller
+ */
 @Stable
 public class ParchmentMasonryGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
+    /** Active lane count of the attached masonry grid, or `0` while detached. */
     public val laneCount: Int
         get() = (attachedView as? MasonryGridView<*>)?.laneCount ?: 0
 }
 
+/**
+ * Remembers a [ParchmentMasonryGridController] backed by a saveable [ShelfStateStore].
+ *
+ * @return remembered [ParchmentMasonryGridController]
+ */
 @Composable
 public fun rememberParchmentMasonryGridController(): ParchmentMasonryGridController {
     val state = rememberShelfStateStore()
     return rememberParchmentMasonryGridController(state)
 }
 
+/**
+ * Remembers a [ParchmentMasonryGridController] bound to an existing [state] store.
+ *
+ * @param state shared or hoisted [ShelfStateStore]
+ * @return remembered [ParchmentMasonryGridController]
+ */
 @Composable
 public fun rememberParchmentMasonryGridController(state: ShelfStateStore): ParchmentMasonryGridController {
     val controller = remember(state) { ParchmentMasonryGridController(state) }

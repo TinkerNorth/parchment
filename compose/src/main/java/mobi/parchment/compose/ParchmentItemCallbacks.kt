@@ -35,6 +35,7 @@ public class ParchmentItemCallbacks(
     }
 
     public companion object {
+        /** Empty callback set with click, long-click, and multi-select disabled. */
         public val None: ParchmentItemCallbacks = ParchmentItemCallbacks()
     }
 }

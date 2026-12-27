@@ -10,6 +10,11 @@ import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
+/**
+ * Remembers and saves a [ShelfStateStore] across configuration changes and process recreation.
+ *
+ * @return saved [ShelfStateStore] instance scoped to the current composition
+ */
 @Composable
 public fun rememberShelfStateStore(): ShelfStateStore = rememberSaveable(saver = ShelfSaver, init = ::ShelfStateStore)
 

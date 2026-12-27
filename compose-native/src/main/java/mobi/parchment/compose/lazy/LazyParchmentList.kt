@@ -47,6 +47,7 @@ public class StickyHeaderState(
     public val childHeaderIndex: Int = -1,
     public val pushProgress: Float = 0f,
 ) {
+    /** Nesting level of this header (`0` for top-level, `1` for nested subsection headers). */
     public val level: Int
         get() = if (parentHeaderIndex >= 0 && parentHeaderIndex != index) 1 else 0
 
@@ -83,24 +84,28 @@ public class StickyHeaderState(
 @ParchmentScopeMarker
 @Stable
 public interface ParchmentListScope : ParchmentPatternScope {
+    /** Adds a top-level sticky header receiving live pin/push [StickyHeaderState]. */
     public fun stickyHeader(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
     )
 
+    /** Adds a nested subsection sticky header pinned beneath the active top-level header. */
     public fun nestedStickyHeader(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
     )
 
+    /** Adds a non-sticky section footer item. */
     public fun sectionFooter(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.() -> Unit,
     )
 
+    /** Registers silent background, overlay, or divider [decoration] slots for the current section. */
     public fun sectionDecoration(decoration: ParchmentSectionDecoration)
 }
 

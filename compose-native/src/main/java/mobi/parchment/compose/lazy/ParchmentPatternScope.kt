@@ -22,12 +22,14 @@ public annotation class ParchmentScopeMarker
 @ParchmentScopeMarker
 @Stable
 public interface ParchmentPatternScope {
+    /** Adds a single item with optional stable [key] and [contentType]. */
     public fun item(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.() -> Unit,
     )
 
+    /** Adds [count] indexed items with optional stable [key] and [contentType] providers. */
     public fun items(
         count: Int,
         key: ((index: Int) -> Long)? = null,
@@ -35,6 +37,7 @@ public interface ParchmentPatternScope {
         itemContent: @Composable ParchmentItemScope.(index: Int) -> Unit,
     )
 
+    /** Binds an immutable [snapshot] providing O(1) stable-ID lookup without rebuilding keys. */
     public fun snapshot(
         snapshot: ParchmentSnapshot,
         contentType: (position: Int) -> Any? = { null },
@@ -42,6 +45,7 @@ public interface ParchmentPatternScope {
     )
 }
 
+/** Convenience overload adding all elements of [items] with optional stable [key] and [contentType]. */
 public inline fun <T> ParchmentPatternScope.items(
     items: List<T>,
     noinline key: ((item: T) -> Long)? = null,
@@ -57,6 +61,7 @@ public inline fun <T> ParchmentPatternScope.items(
     }
 }
 
+/** Convenience overload adding all elements of [items] along with their ordinal indices. */
 public inline fun <T> ParchmentPatternScope.itemsIndexed(
     items: List<T>,
     noinline key: ((index: Int, item: T) -> Long)? = null,

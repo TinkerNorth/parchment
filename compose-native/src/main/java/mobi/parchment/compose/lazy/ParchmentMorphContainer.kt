@@ -36,6 +36,7 @@ public class ParchmentMorphScope internal constructor(
     private val lookaheadScope: LookaheadScope,
     public val isReducedMotion: Boolean,
 ) {
+    /** Animates layout bounds across morph switches, or snaps instantaneously under [isReducedMotion]. */
     public fun Modifier.animateMorphBounds(): Modifier =
         if (isReducedMotion) {
             this

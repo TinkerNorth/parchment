@@ -47,6 +47,7 @@ public class ParchmentMagneticSnapPolicy(
         }
     }
 
+    /** Returns `true` when [distancePx] and [velocityPxPerSec] fall within the magnetic capture envelope. */
     public fun shouldCapture(
         distancePx: Double,
         velocityPxPerSec: Float,
@@ -55,6 +56,7 @@ public class ParchmentMagneticSnapPolicy(
         return abs(velocityPxPerSec) <= escapeVelocityPxPerSec && abs(distancePx) <= captureRadiusPx.toDouble()
     }
 
+    /** Returns [candidateDelta] when captured without reversing fling direction, else [projectedDelta]. */
     public fun evaluateTarget(
         projectedDelta: Double,
         candidateDelta: Double,
@@ -239,6 +241,7 @@ internal fun computeSnapDelta(
     return itemStart.toDouble() - alignedEdge.toDouble()
 }
 
+/** Remembers a Parchment [FlingBehavior] snapping settled flings onto [alignment] via `ScrollPhysics`. */
 @Composable
 public fun rememberParchmentSnapFlingBehavior(
     state: ParchmentState,

@@ -64,14 +64,18 @@ public class ParchmentSectionList(
         }
     }
 
+    /** Immutable ordered list of section descriptors. */
     public val sections: List<SectionScrubber.Section>
         get() = copied
 
+    /** Number of sections in this list. */
     public val size: Int
         get() = copied.size
 
+    /** Returns the [SectionScrubber.Section] at [index]. */
     public operator fun get(index: Int): SectionScrubber.Section = copied[index]
 
+    /** Resolves the active section index for [firstVisiblePosition], or `-1` when empty or negative. */
     public fun indexForPosition(firstVisiblePosition: Int): Int {
         if (copied.isEmpty() || firstVisiblePosition < 0) return -1
         var matched = -1
@@ -102,6 +106,7 @@ public class ParchmentSectionList(
     override fun toString(): String = "ParchmentSectionList(size=${copied.size})"
 
     public companion object {
+        /** Creates a validated [ParchmentSectionList] from ordered [sections]. */
         public fun of(vararg sections: Section): ParchmentSectionList = ParchmentSectionList(sections.asList())
     }
 }
@@ -140,6 +145,7 @@ public class ParchmentScrubberColors(
     }
 
     public companion object {
+        /** Default high-contrast scrubber rail color palette. */
         public val Default: ParchmentScrubberColors =
             ParchmentScrubberColors(
                 trackColor = Color(DEFAULT_TRACK_COLOR),

@@ -95,12 +95,15 @@ public class ParchmentParallaxLayerList(
         }
     }
 
+    /** Ordered immutable list of passive background layers. */
     public val layers: List<ParchmentParallaxLayer>
         get() = copied
 
+    /** Number of passive background layers in this list. */
     public val size: Int
         get() = copied.size
 
+    /** Returns the [ParchmentParallaxLayer] at [index]. */
     public operator fun get(index: Int): ParchmentParallaxLayer = copied[index]
 
     override fun equals(other: Any?): Boolean {
@@ -113,6 +116,7 @@ public class ParchmentParallaxLayerList(
     override fun toString(): String = "ParchmentParallaxLayerList(size=${copied.size})"
 
     public companion object {
+        /** Creates a validated [ParchmentParallaxLayerList] from ordered [layers]. */
         public fun of(vararg layers: ParchmentParallaxLayer): ParchmentParallaxLayerList {
             val items = layers.asList()
             return ParchmentParallaxLayerList(items)

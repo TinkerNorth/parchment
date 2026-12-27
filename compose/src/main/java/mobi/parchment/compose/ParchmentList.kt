@@ -18,6 +18,14 @@ import mobi.parchment.widget.adapterview.listview.ListView
 
 private val listHost = CollectionHost<ListView<Adapter>, Unit>(::createList)
 
+/**
+ * Hosts a vertical Parchment [ListView] backed by [state].
+ *
+ * @param listId stable state key for reading position restoration
+ * @param adapter adapter supplying row views and optional stable IDs
+ * @param state state store persisting the reading anchor
+ * @param modifier layout modifier applied to the host
+ */
 @Composable
 public fun ParchmentList(
     listId: Long,
@@ -28,6 +36,17 @@ public fun ParchmentList(
     listHost.Content(listId, adapter, state, Unit, modifier)
 }
 
+/**
+ * Hosts a controller-managed vertical Parchment [ListView] with optional item callbacks and
+ * same-axis nested scroll handoff.
+ *
+ * @param listId stable state key for reading position restoration
+ * @param adapter adapter supplying row views and optional stable IDs
+ * @param controller single-owner controller attached to this list
+ * @param modifier layout modifier applied to the host
+ * @param callbacks optional item click, long-click, and multi-select callbacks
+ * @param nestedScroll opt-in same-axis nested drag/fling sharing mode
+ */
 @Composable
 public fun ParchmentList(
     listId: Long,
@@ -40,6 +59,12 @@ public fun ParchmentList(
     listHost.Content(listId, adapter, controller, Unit, modifier, callbacks, nestedScroll)
 }
 
+/**
+ * Single-owner controller for [ParchmentList] adding tail-follow, snap alignment, and stable-ID
+ * smooth scrolling.
+ *
+ * @param state reading-position state store owned or shared by this controller
+ */
 @Stable
 public class ParchmentListController(
     state: ShelfStateStore,
@@ -47,15 +72,26 @@ public class ParchmentListController(
     private val attachedList: ListView<*>?
         get() = attachedView as? ListView<*>
 
+    /**
+     * Enables tail-follow within [distancePx] pixels of the trailing edge on the attached list.
+     *
+     * @param distancePx nonnegative threshold in pixels
+     */
     public fun setFollowTailThreshold(distancePx: Int) {
         require(distancePx >= 0) { "The follow distance must be nonnegative." }
         attachedList?.setFollowTailThreshold(distancePx)
     }
 
+    /** Disables tail-follow on the attached list. */
     public fun clearFollowTailThreshold() {
         attachedList?.clearFollowTailThreshold()
     }
 
+    /**
+     * Sets or clears snap alignment on the attached list.
+     *
+     * @param alignment snap alignment rule, or `null` to disable snapping
+     */
     public fun setSnapAlignment(alignment: SnapAlignment?) {
         attachedList?.setSnapAlignment(alignment)
     }
@@ -77,12 +113,23 @@ public class ParchmentListController(
         }
 }
 
+/**
+ * Remembers a [ParchmentListController] backed by a saveable [ShelfStateStore].
+ *
+ * @return remembered [ParchmentListController]
+ */
 @Composable
 public fun rememberParchmentListController(): ParchmentListController {
     val state = rememberShelfStateStore()
     return rememberParchmentListController(state)
 }
 
+/**
+ * Remembers a [ParchmentListController] bound to an existing [state] store.
+ *
+ * @param state shared or hoisted [ShelfStateStore]
+ * @return remembered [ParchmentListController]
+ */
 @Composable
 public fun rememberParchmentListController(state: ShelfStateStore): ParchmentListController {
     val controller = remember(state) { ParchmentListController(state) }

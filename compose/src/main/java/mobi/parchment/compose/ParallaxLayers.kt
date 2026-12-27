@@ -9,6 +9,18 @@ import mobi.parchment.widget.adapterview.ParallaxOptions
 
 private const val HASH_MULTIPLIER = 31
 
+/**
+ * Immutable adapter and motion configuration for a paired [ParchmentParallax] host.
+ *
+ * Equality compares adapter instances by reference identity alongside [options], [motionEnabled],
+ * and [hardwareBackgroundPlane].
+ *
+ * @property background passive background scene adapter
+ * @property foreground interactive foreground adapter driving scroll and accessibility
+ * @property options parallax projection options
+ * @property motionEnabled whether relative parallax motion is active
+ * @property hardwareBackgroundPlane whether hardware-layered background compositing is requested
+ */
 @Immutable
 public class ParallaxLayers(
     public val background: Adapter,

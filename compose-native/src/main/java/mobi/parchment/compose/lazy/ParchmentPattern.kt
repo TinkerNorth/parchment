@@ -24,6 +24,7 @@ public class ParchmentPatternGroup(
         require(copiedItems.isNotEmpty()) { "A pattern group requires at least one tile definition." }
     }
 
+    /** Immutable list of tile definitions belonging to this pattern group. */
     public val items: List<GridPatternItemDefinition>
         get() = copiedItems
 
@@ -58,12 +59,15 @@ public class ParchmentPattern private constructor(
             groupTiles = copiedGroups.map { it.items },
         )
 
+    /** Immutable ordered list of repeating tile groups. */
     public val groups: List<ParchmentPatternGroup>
         get() = copiedGroups
 
+    /** Tile definitions of the first repeating group. */
     public val items: List<GridPatternItemDefinition>
         get() = copiedGroups.first().items
 
+    /** Total tile capacity across one cycle of all declared groups. */
     public val capacity: Int
         get() = groupSpec.capacity
 
@@ -86,12 +90,15 @@ public class ParchmentPattern private constructor(
             "capacity=$capacity)"
 
     public companion object {
+        /** Creates a vertical single-group [ParchmentPattern] from [items]. */
         public fun vertical(items: List<GridPatternItemDefinition>): ParchmentPattern =
             ParchmentPattern(items = items, orientation = Orientation.Vertical)
 
+        /** Creates a horizontal single-group [ParchmentPattern] from [items]. */
         public fun horizontal(items: List<GridPatternItemDefinition>): ParchmentPattern =
             ParchmentPattern(items = items, orientation = Orientation.Horizontal)
 
+        /** Creates a multi-group [ParchmentPattern] from non-empty [groups] along [orientation]. */
         public fun groups(
             groups: List<ParchmentPatternGroup>,
             orientation: Orientation = Orientation.Vertical,
@@ -111,14 +118,17 @@ public class ParchmentPatternBuilder(
 ) {
     private val builtGroups: MutableList<ParchmentPatternGroup> = ArrayList()
 
+    /** Appends a repeating tile group from [items]. */
     public fun group(items: List<GridPatternItemDefinition>) {
         builtGroups.add(ParchmentPatternGroup(items))
     }
 
+    /** Appends a repeating tile group from vararg [items]. */
     public fun group(vararg items: GridPatternItemDefinition) {
         builtGroups.add(ParchmentPatternGroup(items.toList()))
     }
 
+    /** Finalizes and validates the immutable [ParchmentPattern]. */
     public fun build(): ParchmentPattern = ParchmentPattern.groups(builtGroups, orientation)
 }
 

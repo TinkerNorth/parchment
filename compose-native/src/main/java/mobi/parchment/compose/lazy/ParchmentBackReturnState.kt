@@ -18,21 +18,26 @@ import androidx.compose.runtime.setValue
  */
 @Stable
 public class ParchmentBackReturnState {
+    /** Clamped predictive-back scrub progress in `[0f, 1f]`. */
     public var progress: Float by mutableFloatStateOf(0f)
         private set
 
+    /** Whether a predictive-back scrub gesture is currently active. */
     public var isActive: Boolean by mutableStateOf(false)
         private set
 
+    /** Whether the most recent gesture committed the return transition. */
     public var isCommitted: Boolean by mutableStateOf(false)
         private set
 
+    /** Starts a new predictive-back gesture from `0f` progress. */
     public fun start() {
         isActive = true
         isCommitted = false
         progress = 0f
     }
 
+    /** Updates scrub [progress], clamping finite values into `[0f, 1f]`. */
     public fun updateProgress(progress: Float) {
         require(progress.isFinite()) { "Predictive back progress must be finite." }
         isActive = true
@@ -40,18 +45,21 @@ public class ParchmentBackReturnState {
         this.progress = progress.coerceIn(0f, 1f)
     }
 
+    /** Cancels the active gesture and restores progress to `0f`. */
     public fun cancel() {
         isActive = false
         isCommitted = false
         progress = 0f
     }
 
+    /** Commits the return transition at `1f` progress. */
     public fun commit() {
         isActive = false
         isCommitted = true
         progress = 1f
     }
 
+    /** Resets active, committed, and progress state back to idle. */
     public fun reset() {
         isActive = false
         isCommitted = false
@@ -59,5 +67,6 @@ public class ParchmentBackReturnState {
     }
 }
 
+/** Remembers a [ParchmentBackReturnState] across recompositions. */
 @Composable
 public fun rememberParchmentBackReturnState(): ParchmentBackReturnState = remember { ParchmentBackReturnState() }
