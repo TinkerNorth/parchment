@@ -14,6 +14,8 @@ import mobi.parchment.compose.lazy.ParchmentSceneSpec
 import mobi.parchment.compose.lazy.ParchmentSectionList
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.parchmentPattern
+import mobi.parchment.widget.adapterview.ParallaxOptions
+import mobi.parchment.widget.adapterview.ParallaxSceneMap
 import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
@@ -22,11 +24,12 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 private const val PHOTO_GRID_HERO_SPAN: Int = 2
 private const val PHOTO_GRID_COL_TWO: Int = 2
 private const val SECTION_KEY_BASE: Long = 800L
-private const val TRAVEL_FG_HEIGHT_DP: Int = 110
-private const val TRAVEL_BG_FAR_HEIGHT_DP: Int = 180
-private const val TRAVEL_BG_MID_HEIGHT_DP: Int = 220
+private const val TRAVEL_FG_HEIGHT_DP: Int = 116
+private const val TRAVEL_BG_FAR_HEIGHT_DP: Int = 440
+private const val TRAVEL_BG_MID_HEIGHT_DP: Int = 520
 private const val TRAVEL_BG_FAR_DEPTH: Float = 0.25f
 private const val TRAVEL_BG_MID_DEPTH: Float = 0.55f
+private const val TRAVEL_BG_REDUCED_DEPTH: Float = 1f
 private const val TRAVEL_BG_FAR_ID_BASE: Long = 9100L
 private const val TRAVEL_BG_MID_ID_BASE: Long = 9200L
 private const val TRAVEL_BG_SCENE_COUNT: Int = 3
@@ -92,28 +95,28 @@ internal class MillionArchiveSnapshot(
     }
 }
 
-internal fun buildPublicationSections(articles: List<PublicationArticle>): ParchmentSectionList {
-    val seen = LinkedHashMap<String, Int>()
-    var listPosition = 0
-    var lastChapter = ""
-    var lastSub = ""
-    for (article in articles) {
-        if (article.chapter != lastChapter) {
-            lastChapter = article.chapter
-            if (!seen.containsKey(article.chapter)) {
-                seen[article.chapter] = listPosition
-            }
-            listPosition++
-        }
-        if (article.subChapter != lastSub) {
-            lastSub = article.subChapter
-            listPosition++
-        }
-        listPosition++
-    }
+internal fun buildPublicationSections(
+    articles: List<PublicationArticle>,
+    expandedKeys: Set<Long>? = null,
+    leadingItemCount: Int = 0,
+): ParchmentSectionList {
+    val chapters = groupPublicationChapters(articles)
+    var listPosition = leadingItemCount.coerceAtLeast(0)
     val sections =
-        seen.entries.mapIndexed { idx, entry ->
-            SectionScrubber.Section(SECTION_KEY_BASE + idx, entry.key, entry.value)
+        chapters.mapIndexed { idx, chapter ->
+            val sectionStart = if (idx == 0) 0 else listPosition
+            listPosition++
+            if (expandedKeys == null || chapter.key in expandedKeys) {
+                var lastSub = ""
+                for (article in chapter.articles) {
+                    if (article.subChapter != lastSub) {
+                        lastSub = article.subChapter
+                        listPosition++
+                    }
+                    listPosition++
+                }
+            }
+            SectionScrubber.Section(SECTION_KEY_BASE + idx, chapter.title, sectionStart)
         }
     return ParchmentSectionList(sections)
 }
@@ -122,33 +125,53 @@ internal fun publicationListIndexForArticle(
     engine: ShowcaseEngine,
     articles: List<PublicationArticle>,
     articleId: Long,
+    expandedKeys: Set<Long>? = null,
+    leadingItemCount: Int = 0,
 ): Int {
-    if (engine == ShowcaseEngine.FOUNDATION) {
+    if (engine != ShowcaseEngine.PARCHMENT_NATIVE) {
         return articles.indexOfFirst { it.id == articleId }
     }
-    var listPosition = 0
-    var lastChapter = ""
-    var lastSub = ""
+    val chapters = groupPublicationChapters(articles)
+    var listPosition = leadingItemCount.coerceAtLeast(0)
     var matched = -1
-    for (article in articles) {
-        if (article.chapter != lastChapter) {
-            lastChapter = article.chapter
-            listPosition++
-        }
-        if (article.subChapter != lastSub) {
-            lastSub = article.subChapter
-            listPosition++
-        }
-        if (matched < 0 && article.id == articleId) {
-            matched = listPosition
-        }
+    for (chapter in chapters) {
         listPosition++
+        if (expandedKeys != null && chapter.key !in expandedKeys) continue
+        var lastSub = ""
+        for (article in chapter.articles) {
+            if (article.subChapter != lastSub) {
+                lastSub = article.subChapter
+                listPosition++
+            }
+            if (matched < 0 && article.id == articleId) {
+                matched = listPosition
+            }
+            listPosition++
+        }
     }
     return matched
 }
 
 internal fun buildTravelForegroundScenes(notes: List<TravelNote>): ParchmentSceneList =
     ParchmentSceneList(notes.map { ParchmentSceneSpec(it.id, TRAVEL_FG_HEIGHT_DP.dp) })
+
+internal fun buildTravelParallaxOptions(
+    notes: List<TravelNote>,
+    motionEnabled: Boolean,
+): ParallaxOptions {
+    val targets = IntArray(notes.size) { index -> notes[index].chapterIndex }
+    val presentation =
+        if (motionEnabled) {
+            ParallaxOptions.Presentation.STRIP
+        } else {
+            ParallaxOptions.Presentation.ONE_SCENE
+        }
+    return ParallaxOptions
+        .Builder()
+        .presentation(presentation)
+        .sceneMap(ParallaxSceneMap.byPosition(targets))
+        .build()
+}
 
 internal fun buildTravelBackdropLayers(
     farContent: @Composable (Long) -> Unit,
@@ -167,8 +190,8 @@ internal fun buildTravelBackdropLayers(
                 ParchmentSceneSpec(TRAVEL_BG_MID_ID_BASE + idx, TRAVEL_BG_MID_HEIGHT_DP.dp)
             },
         )
-    val farDepth = if (motionEnabled) TRAVEL_BG_FAR_DEPTH else 0f
-    val midDepth = if (motionEnabled) TRAVEL_BG_MID_DEPTH else 0f
+    val farDepth = if (motionEnabled) TRAVEL_BG_FAR_DEPTH else TRAVEL_BG_REDUCED_DEPTH
+    val midDepth = if (motionEnabled) TRAVEL_BG_MID_DEPTH else TRAVEL_BG_REDUCED_DEPTH
     return ParchmentParallaxLayerList.of(
         ParchmentParallaxLayer(
             layerId = 1,

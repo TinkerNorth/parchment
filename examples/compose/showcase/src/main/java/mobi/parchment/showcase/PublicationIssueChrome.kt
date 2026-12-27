@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -30,6 +30,7 @@ import mobi.parchment.compose.lazy.ParchmentListScope
 private const val CHAPTER_KEY_BASE: Long = 100_000_000_000L
 private const val SUBHEADER_KEY_BASE: Long = 36_000L
 private const val ARTICLE_HEIGHT_DP: Int = 64
+private const val ROW_PAD_V_DP: Int = 6
 
 @Immutable
 internal data class PublicationChapterGroup(
@@ -110,9 +111,13 @@ internal fun PublicationChapterHeader(
                     testTag = tag
                 }.clickable(role = Role.Button, onClick = onToggle)
                 .padding(horizontal = SHOWCASE_GAP_SM_DP.dp, vertical = SHOWCASE_GAP_XS_DP.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
     ) {
-        BasicText(text = "$glyph $label", style = ShowcaseTitleStyle.copy(color = Color(COLOR_SURFACE)))
+        BasicText(
+            text = "$glyph $label",
+            modifier = Modifier.weight(1f),
+            style = ShowcaseTitleStyle.copy(color = Color(COLOR_SURFACE)),
+        )
         BasicText(
             text = "$articleCount articles",
             style = ShowcaseMutedStyle.copy(color = Color(COLOR_ACCENT_SOFT)),
@@ -145,11 +150,11 @@ internal fun PublicationRowCard(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(heightDp.dp)
+                .heightIn(min = heightDp.dp)
                 .clip(shape)
                 .background(Color(COLOR_SURFACE))
                 .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_BORDER), shape)
-                .padding(SHOWCASE_GAP_SM_DP.dp),
+                .padding(horizontal = SHOWCASE_GAP_SM_DP.dp, vertical = ROW_PAD_V_DP.dp),
         verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
     ) {
         BasicText(text = title, style = ShowcaseTitleStyle)

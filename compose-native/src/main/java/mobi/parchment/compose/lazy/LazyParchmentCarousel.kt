@@ -635,7 +635,8 @@ internal class CarouselLayoutController(
     private var lastScrollOffset: Long? = null
     private var lastProvider: MaskedCarouselItemProvider? = null
     private var measuredMainExtent: Int by mutableIntStateOf(0)
-    private var layoutConfigVersion: Int by mutableIntStateOf(0)
+    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+        private set
 
     val currentProvider: MaskedCarouselItemProvider
         get() = providerState.value
@@ -684,7 +685,6 @@ internal class CarouselLayoutController(
         config = nextConfig
         if (prevConfig != null && !prevConfig.matchesLayout(nextConfig)) {
             layoutConfigVersion++
-            state.scrollEngine.host?.forceRemeasure()
         }
     }
 

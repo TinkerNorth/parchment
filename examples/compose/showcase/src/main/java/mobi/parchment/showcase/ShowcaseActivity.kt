@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -108,13 +109,13 @@ internal fun ShowcaseAppRoot(
     var engineCode by rememberSaveable { mutableStateOf(initialEngine.code) }
     var loadCode by rememberSaveable { mutableStateOf(initialLoadState.code) }
     var foldCode by rememberSaveable { mutableStateOf(initialFoldPosture.code) }
-    var hostSize by remember { mutableStateOf(IntSize.Zero) }
+    var contentSize by remember { mutableStateOf(IntSize.Zero) }
 
     val activeScreen = ShowcaseScreen.fromCode(screenCode)
     val activeEngine = ShowcaseEngine.fromCode(engineCode)
     val activeLoad = FeedLoadState.fromCode(loadCode)
     val activeFold = ShowcaseFoldPosture.fromCode(foldCode)
-    val simulatedHinge = rememberSimulatedHinge(activeFold, hostSize)
+    val simulatedHinge = rememberSimulatedHinge(activeFold, contentSize)
 
     Column(
         modifier =
@@ -141,15 +142,16 @@ internal fun ShowcaseAppRoot(
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .onSizeChanged { hostSize = it },
+                    .clipToBounds()
+                    .onSizeChanged { contentSize = it },
         ) {
             CompositionLocalProvider(LocalParchmentHingeBounds provides simulatedHinge) {
                 ShowcaseActiveContent(activeScreen, activeEngine, activeLoad) { nextLoad ->
                     loadCode = nextLoad.code
                 }
             }
-            if (activeFold != ShowcaseFoldPosture.FLAT) {
-                SimulatedHingeOverlay(activeFold, Modifier.matchParentSize())
+            if (activeFold != ShowcaseFoldPosture.FLAT && !simulatedHinge.isEmpty) {
+                SimulatedHingeOverlay(simulatedHinge, Modifier.matchParentSize())
             }
         }
     }
@@ -175,7 +177,7 @@ private fun ShowcaseActiveContent(
 @Composable
 private fun rememberSimulatedHinge(
     posture: ShowcaseFoldPosture,
-    hostSize: IntSize,
+    contentSize: IntSize,
 ): ParchmentHingeBounds {
     val density = LocalDensity.current
     val hingePx = with(density) { HINGE_STRIP_DP.dp.roundToPx() }
@@ -183,19 +185,19 @@ private fun rememberSimulatedHinge(
         remember(density) {
             with(density) { IntSize(DEFAULT_FOLD_WIDTH_DP.dp.roundToPx(), DEFAULT_FOLD_HEIGHT_DP.dp.roundToPx()) }
         }
-    return remember(posture, hostSize, fallbackSize, hingePx) {
-        computeSimulatedHinge(posture, hostSize, fallbackSize, hingePx)
+    return remember(posture, contentSize, fallbackSize, hingePx) {
+        computeSimulatedHinge(posture, contentSize, fallbackSize, hingePx)
     }
 }
 
 private fun computeSimulatedHinge(
     posture: ShowcaseFoldPosture,
-    hostSize: IntSize,
+    contentSize: IntSize,
     fallbackSize: IntSize,
     thicknessPx: Int,
 ): ParchmentHingeBounds {
-    val width = if (hostSize.width > 0) hostSize.width else fallbackSize.width
-    val height = if (hostSize.height > 0) hostSize.height else fallbackSize.height
+    val width = if (contentSize.width > 0) contentSize.width else fallbackSize.width
+    val height = if (contentSize.height > 0) contentSize.height else fallbackSize.height
     val half = thicknessPx / 2
     return when (posture) {
         ShowcaseFoldPosture.FLAT -> ParchmentHingeBounds.None
@@ -228,7 +230,7 @@ private fun computeSimulatedHinge(
 
 @Composable
 private fun SimulatedHingeOverlay(
-    posture: ShowcaseFoldPosture,
+    hinge: ParchmentHingeBounds,
     modifier: Modifier = Modifier,
 ) {
     val bandColor = Color(COLOR_ACCENT).copy(alpha = HINGE_BAND_ALPHA)
@@ -236,15 +238,18 @@ private fun SimulatedHingeOverlay(
     Spacer(
         modifier =
             modifier.drawBehind {
-                val stripPx = HINGE_STRIP_DP.dp.toPx()
                 val creasePx = HINGE_CREASE_DP.dp.toPx()
-                if (posture == ShowcaseFoldPosture.BOOK) {
-                    val cx = size.width * HALF
-                    drawRect(bandColor, Offset(cx - stripPx * HALF, 0f), Size(stripPx, size.height))
+                if (hinge.isVerticalHinge) {
+                    val left = hinge.leftPx.toFloat()
+                    val bandWidth = hinge.widthPx.toFloat()
+                    val cx = left + bandWidth * HALF
+                    drawRect(bandColor, Offset(left, 0f), Size(bandWidth, size.height))
                     drawRect(creaseColor, Offset(cx - creasePx * HALF, 0f), Size(creasePx, size.height))
-                } else if (posture == ShowcaseFoldPosture.TABLETOP) {
-                    val cy = size.height * HALF
-                    drawRect(bandColor, Offset(0f, cy - stripPx * HALF), Size(size.width, stripPx))
+                } else {
+                    val top = hinge.topPx.toFloat()
+                    val bandHeight = hinge.heightPx.toFloat()
+                    val cy = top + bandHeight * HALF
+                    drawRect(bandColor, Offset(0f, top), Size(size.width, bandHeight))
                     drawRect(creaseColor, Offset(0f, cy - creasePx * HALF), Size(size.width, creasePx))
                 }
             },

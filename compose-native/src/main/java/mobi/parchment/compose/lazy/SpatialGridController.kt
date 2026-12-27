@@ -43,7 +43,8 @@ internal class SpatialGridController(
     private var lastPaddingTotalPx: Int = 0
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
-    private var layoutConfigVersion: Int by mutableIntStateOf(0)
+    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+        private set
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
@@ -88,7 +89,6 @@ internal class SpatialGridController(
                 (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
         if (changed) {
             layoutConfigVersion++
-            state.scrollEngine.host?.forceRemeasure()
         }
     }
 
