@@ -266,7 +266,7 @@ def check_journal(journal, expected):
     return opened
 
 
-def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns, pin):
+def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns, pin, *, expected_sdk="35"):
     """Match the six command receipts only. Review dump contents independently."""
     commands = (
         ("device", "getprop", "ro.serialno"),
@@ -276,6 +276,8 @@ def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns,
         ("thermalservice", "dumpsys", "thermalservice"),
         ("battery", "dumpsys", "battery"),
     )
+    if not re.fullmatch(r"[1-9][0-9]*", str(expected_sdk)):
+        raise ValueError("invalid expected SDK version")
     raw = original(folder, "calls.jsonl")
     if not re.fullmatch(r"[1-9][0-9]{0,18}", frozen_ns):
         raise ValueError("invalid preflight freeze time")
@@ -285,7 +287,7 @@ def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns,
     names = {name + suffix for name, *_ in commands for suffix in ("", ".err")}
     if len(rows) != len(commands) or {p.name for p in folder.iterdir()} != names | {"calls.jsonl"}:
         raise ValueError("unexpected preflight files or receipt count")
-    identity = {"device": device.serial, "boot": device.boot_id, "sdk": "35"}
+    identity = {"device": device.serial, "boot": device.boot_id, "sdk": str(expected_sdk)}
     previous = int(frozen_ns)
     for (name, *args), line in zip(commands, rows, strict=True):
         output = original(folder, name)
@@ -294,7 +296,7 @@ def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns,
         if not "".join(iter_lines(output, name)).strip():
             raise ValueError(f"{name}: empty preflight output")
         if name in identity and output != (identity[name] + "\n").encode():
-            raise ValueError(f"{name}: preflight identity differs from the API 35 recording")
+            raise ValueError(f"{name}: preflight identity differs from the API {expected_sdk} recording")
         row = fields(line)
         begin, end = row.pop("begin", None), row.pop("end", None)
         if type(begin) is not int or type(end) is not int or not previous < begin < end < opened < 2**63:
@@ -307,7 +309,7 @@ def check_preflight_receipts(folder, serial, device, binding, opened, frozen_ns,
 
 
 def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256, *,
-                    processes=None, preflight_receipts=None):
+                    processes=None, preflight_receipts=None, expected_sdk="35"):
     slots, nonces, argv, binding = freeze(session, squares, hz, serial, folder)
     if binding != frozen_sha256:
         raise ValueError("reader, plan or nonces differ from the frozen inputs")
@@ -349,7 +351,10 @@ def check_recording(session, squares, hz, serial, folder, sampler, frozen_sha256
     if preflight_receipts is not None:
         if processes is None:
             raise ValueError("--preflight-receipts requires --processes")
-        check_preflight_receipts(folder / "preflight", serial, device, binding, opened, *preflight_receipts)
+        check_preflight_receipts(
+            folder / "preflight", serial, device, binding, opened, *preflight_receipts,
+            expected_sdk=expected_sdk,
+        )
     if processes is not None:
         result = replace(
             result,
@@ -375,6 +380,8 @@ def main():
                         help="Also require process, Activity, clock and frame evidence for every interval")
     parser.add_argument("--preflight-receipts", action="extend", nargs=2, metavar=("FREEZE_NS", "SHA256"),
                         help="Also match preflight command receipts against an independent pin (requires --processes)")
+    parser.add_argument("--expected-sdk", default="35",
+                        help="Expected Android API level recorded in preflight/sdk (default: 35)")
     parser.add_argument("folder", type=Path)
     args = parser.parse_args()
     if args.preflight_receipts and len(args.preflight_receipts) > 2:
@@ -383,7 +390,8 @@ def main():
         processes = ProcessArchive(args.processes[0], Path(args.processes[1])) if args.processes else None
         result = check_recording(args.session, args.squares, args.hz, args.serial,
                                  args.folder, args.sampler, args.frozen_sha256, processes=processes,
-                                 preflight_receipts=args.preflight_receipts)
+                                 preflight_receipts=args.preflight_receipts,
+                                 expected_sdk=args.expected_sdk)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     print(f"Matched {len(result.spans)} intervals and retained {result.gap_count} gap records.")

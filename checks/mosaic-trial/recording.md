@@ -77,7 +77,9 @@ by unrelated process or Activity events.
 - Match `device` to the `ro.serialno` saved at freeze. This property
   can differ from `SERIAL`. Match both `device` and `boot` to the first
   [process snapshot](README.md#check-the-process-across-launches).
-- Require SDK 35 and display 0 enabled and on. Check the active viewport,
+- Require the expected Android API level (SDK 35 by default; pass
+  `--expected-sdk <api>` when validating newer physical handsets such as
+  API 37) and display 0 enabled and on. Check the active viewport,
   device, base and override records for the same physical display
   and dimensions. Check the device, base and screen power states.
   The window override can still say ON during sleep.

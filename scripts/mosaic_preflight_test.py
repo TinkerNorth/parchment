@@ -171,6 +171,18 @@ class PreflightReceiptsTest(unittest.TestCase):
                 self.verify(self.save())
             self.output(i, original)
 
+    def test_explicit_expected_sdk_accepts_api_37_physical_device_and_rejects_mismatch(self):
+        self.output(2, b"37\n")
+        pin = self.save()
+        result = self.cli("--preflight-receipts", "1000", pin, "--expected-sdk", "37")
+        self.assertEqual(0, result.returncode, result.stderr)
+        mismatch = self.cli("--preflight-receipts", "1000", pin, "--expected-sdk", "36")
+        self.assertEqual(2, mismatch.returncode)
+        self.assertIn("identity", mismatch.stderr)
+        invalid = self.cli("--preflight-receipts", "1000", pin, "--expected-sdk", "0")
+        self.assertEqual(2, invalid.returncode)
+        self.assertIn("invalid expected SDK", invalid.stderr)
+
     def test_streams_must_be_original_nonempty_lf_text_with_empty_stderr(self):
         for data in (b"", b" \n", b"torn", b"x\r\n", b"x\x00\n", b"x\xff\n"):
             self.output(-2, data)

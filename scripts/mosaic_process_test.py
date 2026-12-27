@@ -44,6 +44,12 @@ class MosaicProcessTest(unittest.TestCase):
             stat = stat.replace("surement.mosaic", "a (task) name)").rstrip()
             self.assertEqual(ProcessIdentity(handle, 69, 4695), process_identity(dump, stat, uid, 3971))
 
+    def test_accepts_api_37_trailing_pid_space_and_lru_seq_on_start_seq(self):
+        dump, stat = identity_inputs(10686, 21247, "dc4374f", 13566, 108702918)
+        dump = dump.replace("    pid=21247\n", "    pid=21247 \n")
+        dump = dump.replace("    startSeq=13566\n", "    startSeq=13566 lruSeq=912941 \n")
+        self.assertEqual(ProcessIdentity("dc4374f", 13566, 108702918), process_identity(dump, stat, 10686, 21247))
+
     def test_missing_duplicate_or_contradictory_identity(self):
         for line in self.dump.splitlines():
             if not line.strip().startswith(("*APP*", "user #", "packageList=", "pid=", "startSeq=", "PID #")):

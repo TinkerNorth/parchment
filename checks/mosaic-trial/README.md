@@ -521,8 +521,12 @@ or parity.
 On the API 35 emulator the combined check passed one 48-launch rehearsal
 scheduled for 60 Hz. An earlier recording had all 48 intervals but
 lacked a frame report for the return move in launch 34. The combined check
-rejected it. Continuous display verification and paired physical runs
-at 60 Hz and 120 Hz are still pending.
+rejected it. On a physical Google Pixel 8 (Android 17 / API 37), a full
+96-launch dual-rate 60 Hz + 120 Hz pilot passed the combined check with
+`--expected-sdk 37` alongside a continuous Perfetto display-history trace;
+see the [Pixel 8 hardware trial report](../../docs/testing/PIXEL8_HARDWARE_TRIAL_REPORT.md).
+Multi-device confirmation across low- and mid-tier handsets and 90 Hz
+panels remains pending.
 
 ## Capture a scripted navigation pass
 

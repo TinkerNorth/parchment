@@ -37,7 +37,7 @@ CALLBACK_TAGS = ("wm_on_create_called", "wm_on_destroy_called")
 PROCESS_EVENTS = {
     "am_proc_start": re.compile(
         rf"\[0,([1-9][0-9]*),([1-9][0-9]*),(?P<package>{QUALIFIED_NAME}),"
-        rf"content provider,\{{(?P=package)/{QUALIFIED_NAME}\}}\]"
+        rf"(?:content provider|bound-service),\{{(?P=package)/{QUALIFIED_NAME}\}}\]"
     ),
     "am_proc_bound": re.compile(rf"\[0,([1-9][0-9]*),({QUALIFIED_NAME})\]"),
     "am_proc_died": re.compile(rf"\[0,([1-9][0-9]*),({QUALIFIED_NAME}),[0-9]+,[0-9]+\]"),

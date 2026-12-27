@@ -98,6 +98,7 @@ class MosaicActivitiesTest(unittest.TestCase):
             f"am_kill : [0,1027,{settings},905,Sync transaction while frozen,172496]",
             f"am_proc_died: [0,1027,{settings},905,8]",
             f"am_proc_start: [0,5883,1000,{settings},content provider,{{{settings}/{provider}}}]",
+            f"am_proc_start: [0,5884,10186,{settings},bound-service,{{{settings}/{provider}}}]",
             f"am_proc_bound: [0,5883,{settings}]",
         ]
         at = self.find("wm_on_destroy_called:")
