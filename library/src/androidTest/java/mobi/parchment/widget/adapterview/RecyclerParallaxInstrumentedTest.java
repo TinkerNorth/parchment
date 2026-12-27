@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.*;
 
+import android.app.Instrumentation;
 import android.app.UiAutomation;
 import android.os.SystemClock;
 import android.provider.Settings;
@@ -37,6 +38,8 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class RecyclerParallaxInstrumentedTest {
+    @Rule public final AccessibilitySyncRule mAccessibility = new AccessibilitySyncRule();
+
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mActivity =
             new ActivityScenarioRule<>(HarnessActivity.class);
@@ -54,13 +57,17 @@ public final class RecyclerParallaxInstrumentedTest {
     }
 
     private void check(final boolean vertical, final boolean rtl) throws Exception {
-        final UiAutomation service = InstrumentationRegistry.getInstrumentation().getUiAutomation();
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final UiAutomation service = instrumentation.getUiAutomation();
+        AccessibilitySyncRule.awaitAccessibilityEnabled(
+                instrumentation.getTargetContext(), AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         mFixture = new Fixture(vertical, rtl);
         step(Step.OPEN);
         step(Step.FOCUS);
         service.waitForIdle(100, 5000);
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull(root);
+        final AccessibilityNodeInfo root =
+                awaitRootWithText(
+                        service, "Foreground card 1", AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         assertTrue(
                 "global text action search hides decorative rows",
                 root.findAccessibilityNodeInfosByText("Decorative scene").isEmpty());
@@ -79,11 +86,34 @@ public final class RecyclerParallaxInstrumentedTest {
         step(Step.CHECK_JUMP);
         step(Step.REMOVE);
         service.waitForIdle(100, 5000);
-        final AccessibilityNodeInfo standalone = service.getRootInActiveWindow();
-        assertNotNull(standalone);
+        final AccessibilityNodeInfo standalone =
+                awaitRootWithText(
+                        service, "Decorative scene", AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         assertFalse(
                 "the released collection publishes its ordinary text again",
                 standalone.findAccessibilityNodeInfosByText("Decorative scene").isEmpty());
+    }
+
+    private static AccessibilityNodeInfo awaitRootWithText(
+            final UiAutomation service, final String text, final long timeoutMs) {
+        final long deadline = SystemClock.uptimeMillis() + timeoutMs;
+        while (true) {
+            final long remaining = Math.max(1L, deadline - SystemClock.uptimeMillis());
+            final AccessibilityNodeInfo root =
+                    AccessibilitySyncRule.awaitRootInActiveWindow(service, remaining);
+            if (!root.findAccessibilityNodeInfosByText(text).isEmpty()) {
+                return root;
+            }
+            if (SystemClock.uptimeMillis() >= deadline) {
+                throw new AssertionError(
+                        "Timed out after "
+                                + timeoutMs
+                                + "ms waiting for active window containing '"
+                                + text
+                                + "'");
+            }
+            SystemClock.sleep(16L);
+        }
     }
 
     private static AccessibilityNodeInfo findForegroundButton(final AccessibilityNodeInfo node) {

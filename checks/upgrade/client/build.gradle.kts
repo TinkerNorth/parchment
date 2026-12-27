@@ -41,6 +41,11 @@ android {
         } else {
             getByName("main").kotlin.directories.add("src/pre31/kotlin")
         }
+        if (apiLevel == "candidate") {
+            getByName("main").java.directories.add("src/candidateOnly/java")
+        } else if (apiLevel == "3.0.0" || apiLevel == "3.1.0") {
+            getByName("main").java.directories.add("src/preCandidate/java")
+        }
     }
 }
 

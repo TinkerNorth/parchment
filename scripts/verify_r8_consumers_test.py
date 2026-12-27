@@ -6,11 +6,17 @@
 from __future__ import annotations
 
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 import zipfile
 
-from verify_r8_consumers import (
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from verify_r8_consumers import (  # noqa: E402
+    ARTIFACTS,
     REQUIRED_DEX_MARKERS,
     REQUIRED_MAPPING_KEEPS,
     verify_aar_proguard,
@@ -84,6 +90,26 @@ class VerifyR8ConsumersTest(unittest.TestCase):
             archive.writestr("classes.jar", b"")
         with self.assertRaisesRegex(ValueError, "Missing proguard.txt"):
             verify_aar_proguard(aar, "compose", self.root)
+
+    def test_artifacts_cover_all_six_parchment_aars_including_compose_native(self) -> None:
+        self.assertEqual(
+            ARTIFACTS,
+            {
+                "parchment": "library",
+                "parchment-recyclerview": "recyclerview",
+                "parchment-adpf": "adpf",
+                "parchment-coroutines": "coroutines",
+                "parchment-compose": "compose",
+                "parchment-compose-native": "compose-native",
+            },
+        )
+        (self.root / "compose-native").mkdir()
+        rules = b"# compose-native rules\n-dontwarn androidx.annotation.**\n"
+        (self.root / "compose-native/consumer-rules.pro").write_bytes(rules)
+        aar = self.root / "parchment-compose-native.aar"
+        with zipfile.ZipFile(aar, "w") as archive:
+            archive.writestr("proguard.txt", rules)
+        verify_aar_proguard(aar, "compose-native", self.root)
 
 
 if __name__ == "__main__":

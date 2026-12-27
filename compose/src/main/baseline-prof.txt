@@ -47,6 +47,9 @@ Lmobi/parchment/compose/ShelfStateKt;
 HSPLmobi/parchment/compose/ShelfStateKt;->**(**)**
 Lmobi/parchment/compose/ShelfSaver;
 Lmobi/parchment/compose/CarouselStyle;
+HSPLmobi/parchment/compose/CarouselStyle;->apply$parchment_compose(Lmobi/parchment/widget/adapterview/MaskedCarouselView;)V
+Lmobi/parchment/compose/ParchmentCarouselController;
+HSPLmobi/parchment/compose/ParchmentCarouselController;->**(**)**
 Lmobi/parchment/compose/ParallaxLayers;
 Lmobi/parchment/compose/ParallaxLayersKt;
 Lmobi/parchment/compose/PatternPolicy;

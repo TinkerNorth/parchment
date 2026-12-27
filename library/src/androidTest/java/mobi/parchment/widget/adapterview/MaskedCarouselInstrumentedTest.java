@@ -31,8 +31,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.util.List;
 import java.util.concurrent.TimeoutException;
+import java.util.function.Predicate;
 import mobi.parchment.harness.HarnessActivity;
 import mobi.parchment.test.R;
 import org.junit.Rule;
@@ -41,6 +41,8 @@ import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class MaskedCarouselInstrumentedTest {
+    @Rule public final AccessibilitySyncRule mAccessibility = new AccessibilitySyncRule();
+
     @Rule
     public final ActivityScenarioRule<HarnessActivity> mActivity =
             new ActivityScenarioRule<>(HarnessActivity.class);
@@ -50,6 +52,8 @@ public final class MaskedCarouselInstrumentedTest {
             throws TimeoutException, IOException {
         final Instrumentation instrument = InstrumentationRegistry.getInstrumentation();
         final UiAutomation service = instrument.getUiAutomation();
+        AccessibilitySyncRule.awaitAccessibilityEnabled(
+                instrument.getTargetContext(), AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
         final Gallery gallery = new Gallery();
         mActivity.getScenario().onActivity(gallery);
         instrument.waitForIdleSync();
@@ -101,15 +105,27 @@ public final class MaskedCarouselInstrumentedTest {
     private static AccessibilityNodeInfo photo(final UiAutomation service, final int position)
             throws TimeoutException {
         service.waitForIdle(100, 5000);
-        final AccessibilityNodeInfo root = service.getRootInActiveWindow();
-        assertNotNull(root);
         final String description = "Photo " + position;
-        final List<AccessibilityNodeInfo> nodes =
-                root.findAccessibilityNodeInfosByText(description);
-        for (final AccessibilityNodeInfo node : nodes)
-            if (description.contentEquals(node.getContentDescription()) && node.isVisibleToUser())
-                return node;
-        throw new AssertionError("Missing screen-reader target " + description);
+        return AccessibilitySyncRule.awaitMatchingNode(
+                service,
+                new VisiblePhotoMatcher(description),
+                AccessibilitySyncRule.DEFAULT_TIMEOUT_MS);
+    }
+
+    private static final class VisiblePhotoMatcher implements Predicate<AccessibilityNodeInfo> {
+        private final String mDescription;
+
+        VisiblePhotoMatcher(final String description) {
+            mDescription = description;
+        }
+
+        @Override
+        public boolean test(final AccessibilityNodeInfo node) {
+            return node != null
+                    && node.getContentDescription() != null
+                    && mDescription.contentEquals(node.getContentDescription())
+                    && node.isVisibleToUser();
+        }
     }
 
     private static void assertScreenPixels(

@@ -3,9 +3,13 @@
 
 package mobi.parchment.showcase
 
+import android.app.UiAutomation
 import android.content.Intent
+import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -353,6 +357,32 @@ class ShowcaseScreensTest {
         }
     }
 
+    @Test
+    fun g3AndG1RealTouchScrollParityAcrossEngines() {
+        val engines = listOf("native", "view", "foundation")
+        launchShowcase(screen = "g3", engine = "native").use {
+            awaitStatus("g3:status", "g3:native mode=issue rows=10")
+            clickTag("g3:million")
+            for (engine in engines) {
+                if (engine != "native") clickTag("engine:$engine")
+                awaitStatus("g3:status", "g3:$engine mode=1M")
+                verifyTouchSwipeAdvancesFeed("G3($engine)", ARCHIVE_ROW_PATTERN)
+            }
+        }
+        launchShowcase(screen = "g1", engine = "native").use {
+            awaitStatus("g1:status", "g1:native shelves=6")
+            clickTag("g1:prepend_50")
+            awaitStatus("g1:status", "shelves=56")
+            clickTag("g1:jump_new")
+            awaitStatus("g1:status", "new=0")
+            for (engine in engines) {
+                if (engine != "native") clickTag("engine:$engine")
+                awaitStatus("g1:status", "g1:$engine shelves=56")
+                verifyTouchSwipeAdvancesFeed("G1($engine)", SOCIAL_SHELF_PATTERN)
+            }
+        }
+    }
+
     private fun launchShowcase(
         screen: String,
         engine: String,
@@ -452,6 +482,144 @@ class ShowcaseScreensTest {
         }
     }
 
+    private fun verifyTouchSwipeAdvancesFeed(
+        label: String,
+        pattern: Regex,
+    ) {
+        instrumentation.waitForIdleSync()
+        val before = awaitMatchingItemBounds(label, pattern)
+        val swipeRegion = computeSwipeRegion(before.values)
+        val swipeX = swipeRegion.centerX().toFloat()
+        val startY = swipeRegion.top + swipeRegion.height() * 0.80f
+        val endY = swipeRegion.top + swipeRegion.height() * 0.20f
+        assertTrue("$label swipe span too short: $swipeRegion", startY - endY >= 60f)
+
+        injectVerticalTouchSwipe(swipeX, startY, endY)
+        val deadline = SystemClock.uptimeMillis() + 5_000L
+        var lastAfter: Map<Long, Rect> = before
+        var advanced = false
+        while (!advanced && SystemClock.uptimeMillis() < deadline) {
+            val current = collectMatchingItemBounds(pattern)
+            if (current.isNotEmpty()) {
+                lastAfter = current
+                advanced = hasAdvancedForward(before, current)
+            }
+            if (!advanced) SystemClock.sleep(50L)
+        }
+        assertTrue(
+            "$label vertical touch swipe did not advance visible items: before=${before.keys}, after=${lastAfter.keys}",
+            advanced,
+        )
+    }
+
+    private fun awaitMatchingItemBounds(
+        label: String,
+        pattern: Regex,
+    ): Map<Long, Rect> {
+        val deadline = SystemClock.uptimeMillis() + 5_000L
+        while (SystemClock.uptimeMillis() < deadline) {
+            val found = collectMatchingItemBounds(pattern)
+            if (found.size >= 2) return found
+            SystemClock.sleep(50L)
+        }
+        val fallback = collectMatchingItemBounds(pattern)
+        assertTrue(
+            "$label expected visible items matching ${pattern.pattern}, got ${fallback.size}",
+            fallback.isNotEmpty(),
+        )
+        return fallback
+    }
+
+    private fun collectMatchingItemBounds(pattern: Regex): Map<Long, Rect> {
+        val root = freshRoot() ?: return emptyMap()
+        val matches = LinkedHashMap<Long, Rect>()
+        collectMatchingNodes(root, pattern, matches)
+        return matches
+    }
+
+    private fun collectMatchingNodes(
+        node: AccessibilityNodeInfo,
+        pattern: Regex,
+        out: MutableMap<Long, Rect>,
+    ) {
+        if (node.isVisibleToUser) {
+            val text = node.text?.toString()
+            val match = if (text != null) pattern.find(text) else null
+            val id = match?.groupValues?.get(1)?.toLongOrNull()
+            if (id != null && id !in out) {
+                val rect = Rect()
+                node.getBoundsInScreen(rect)
+                if (!rect.isEmpty) out[id] = rect
+            }
+        }
+        for (index in 0 until node.childCount) {
+            node.getChild(index)?.let { collectMatchingNodes(it, pattern, out) }
+        }
+    }
+
+    private fun computeSwipeRegion(rects: Collection<Rect>): Rect {
+        val union = Rect()
+        for (rect in rects) {
+            union.union(rect)
+        }
+        val rootBounds = Rect()
+        freshRoot()?.getBoundsInScreen(rootBounds)
+        if (!rootBounds.isEmpty) {
+            union.bottom = maxOf(union.bottom, rootBounds.bottom - 48)
+        }
+        return union
+    }
+
+    private fun hasAdvancedForward(
+        before: Map<Long, Rect>,
+        after: Map<Long, Rect>,
+    ): Boolean {
+        val newItemRevealed = after.keys.any { it !in before.keys }
+        val existingShiftedUp =
+            before.any { (id, beforeRect) ->
+                val afterRect = after[id]
+                afterRect != null && afterRect.top <= beforeRect.top - 30
+            }
+        return newItemRevealed || existingShiftedUp
+    }
+
+    private fun injectVerticalTouchSwipe(
+        x: Float,
+        startY: Float,
+        endY: Float,
+    ) {
+        val uiAutomation = instrumentation.uiAutomation
+        val downTime = SystemClock.uptimeMillis()
+        injectTouchEvent(uiAutomation, downTime, downTime, MotionEvent.ACTION_DOWN, x to startY)
+        val steps = 10
+        for (step in 1..steps) {
+            SystemClock.sleep(14L)
+            val frac = step.toFloat() / steps.toFloat()
+            val y = startY + (endY - startY) * frac
+            injectTouchEvent(uiAutomation, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x to y)
+        }
+        SystemClock.sleep(14L)
+        injectTouchEvent(uiAutomation, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x to endY)
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun injectTouchEvent(
+        uiAutomation: UiAutomation,
+        downTime: Long,
+        eventTime: Long,
+        action: Int,
+        coords: Pair<Float, Float>,
+    ) {
+        val event = MotionEvent.obtain(downTime, eventTime, action, coords.first, coords.second, 0)
+        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        try {
+            val injected = uiAutomation.injectInputEvent(event, true)
+            assertTrue("Failed to inject touch event action=$action", injected)
+        } finally {
+            event.recycle()
+        }
+    }
+
     private fun findNode(
         root: AccessibilityNodeInfo,
         predicate: (AccessibilityNodeInfo) -> Boolean,
@@ -466,5 +634,10 @@ class ShowcaseScreensTest {
             index++
         }
         return found
+    }
+
+    private companion object {
+        val ARCHIVE_ROW_PATTERN = Regex("Archive Row #(\\d+)")
+        val SOCIAL_SHELF_PATTERN = Regex("(?:Shelf \\d+|New #\\d+-\\d+) \\(id=(\\d+)")
     }
 }

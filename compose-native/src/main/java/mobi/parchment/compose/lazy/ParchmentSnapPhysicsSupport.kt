@@ -89,31 +89,50 @@ internal class SnapAxisMetrics(
             Orientation.Horizontal -> item.size.width
         }
 
-    fun scanVisibleAnchor(visible: List<ParchmentItemInfo>): VisibleAnchorScan {
-        var anchorIndex = visible[0].index
-        var anchorDelta = Double.POSITIVE_INFINITY
-        var anchorDistance = Double.POSITIVE_INFINITY
-        var anchorExtent = itemMainExtent(visible[0])
+    fun scanVisibleAnchor(
+        visible: List<ParchmentItemInfo>,
+        projectedDelta: Double,
+        maxCellsPerFling: Int,
+    ): VisibleAnchorScan {
+        var nearest = SnapAnchorCandidate(visible[0].index, Double.POSITIVE_INFINITY, itemMainExtent(visible[0]))
+        var nearestDistance = Double.POSITIVE_INFINITY
+        var floor: SnapAnchorCandidate? = null
+        var ceil: SnapAnchorCandidate? = null
         var minDelta = Double.POSITIVE_INFINITY
         var maxDelta = Double.NEGATIVE_INFINITY
         for (item in visible) {
             val deltaToAlign = deltaToAlign(item)
+            val extent = itemMainExtent(item)
             if (deltaToAlign < minDelta) minDelta = deltaToAlign
             if (deltaToAlign > maxDelta) maxDelta = deltaToAlign
             val distance = abs(deltaToAlign)
-            if (distance < anchorDistance) {
-                anchorDistance = distance
-                anchorIndex = item.index
-                anchorDelta = deltaToAlign
-                anchorExtent = itemMainExtent(item)
+            if (distance < nearestDistance) {
+                nearestDistance = distance
+                nearest = SnapAnchorCandidate(item.index, deltaToAlign, extent)
+            }
+            if (deltaToAlign <= SNAP_SETTLE_EPSILON_PX && (floor == null || deltaToAlign > floor.delta)) {
+                floor = SnapAnchorCandidate(item.index, deltaToAlign, extent)
+            }
+            if (deltaToAlign >= -SNAP_SETTLE_EPSILON_PX && (ceil == null || deltaToAlign < ceil.delta)) {
+                ceil = SnapAnchorCandidate(item.index, deltaToAlign, extent)
             }
         }
-        return VisibleAnchorScan(
-            anchor = SnapAnchorCandidate(anchorIndex, anchorDelta, anchorExtent),
-            minVisibleDelta = minDelta,
-            maxVisibleDelta = maxDelta,
-        )
+        val chosen = selectAnchor(nearest, floor, ceil, projectedDelta, maxCellsPerFling)
+        return VisibleAnchorScan(anchor = chosen, minVisibleDelta = minDelta, maxVisibleDelta = maxDelta)
     }
+
+    private fun selectAnchor(
+        nearest: SnapAnchorCandidate,
+        floor: SnapAnchorCandidate?,
+        ceil: SnapAnchorCandidate?,
+        projectedDelta: Double,
+        maxCellsPerFling: Int,
+    ): SnapAnchorCandidate =
+        when {
+            maxCellsPerFling <= 0 || projectedDelta == 0.0 -> nearest
+            projectedDelta > 0.0 -> floor ?: nearest
+            else -> ceil ?: nearest
+        }
 
     fun bestVisibleCandidate(
         visible: List<ParchmentItemInfo>,
@@ -428,7 +447,7 @@ internal fun computeSnapDelta(
     val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, options.layoutDirection)
     val metrics = SnapAxisMetrics(info, alignment, viewportMain, paddedExtent, mirrored)
 
-    val scan = metrics.scanVisibleAnchor(visible)
+    val scan = metrics.scanVisibleAnchor(visible, projectedDelta, maxCellsPerFling)
     val (bestVisibleDelta, bestVisibleScore) =
         metrics.bestVisibleCandidate(visible, scan.anchor, projectedDelta, maxCellsPerFling, options.isCircular)
     val beyondVisible = projectedDelta < scan.minVisibleDelta || projectedDelta > scan.maxVisibleDelta

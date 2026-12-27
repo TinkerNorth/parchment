@@ -38,6 +38,15 @@ internal class ListLayoutConfig(
 
     val prependOptions: PrependAnchorOptions
         get() = flags.prependOptions
+
+    fun matchesLayout(other: ListLayoutConfig): Boolean =
+        orientation == other.orientation &&
+            spacingPx == other.spacingPx &&
+            extentProvider == other.extentProvider &&
+            followTailPx == other.followTailPx &&
+            contentPadding == other.contentPadding &&
+            reverseLayout == other.reverseLayout &&
+            circular == other.circular
 }
 
 internal class ListMeasuredRow(

@@ -43,6 +43,7 @@ internal class PatternLayoutController(
     private var extraFocusEdge: Long? = null
     private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
+    private var layoutConfigVersion: Int by mutableIntStateOf(0)
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
@@ -79,12 +80,19 @@ internal class PatternLayoutController(
         inspection: Boolean,
         disableAnimations: Boolean,
     ) {
-        if (config?.circular != nextConfig.circular) {
+        val prevConfig = config
+        val prevInspection = isInspection
+        if (prevConfig?.circular != nextConfig.circular) {
             circularInitialized = false
         }
         config = nextConfig
         isInspection = inspection
         animationsDisabled = disableAnimations
+        val changed = prevConfig != null && (!prevConfig.matchesLayout(nextConfig) || prevInspection != inspection)
+        if (changed) {
+            layoutConfigVersion++
+            state.scrollEngine.host?.forceRemeasure()
+        }
     }
 
     fun dispose() {
@@ -162,6 +170,7 @@ internal class PatternLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
         lastLayoutDirection = layoutDirection
         val currentConfig = checkNotNull(config)
         val provider = currentProvider

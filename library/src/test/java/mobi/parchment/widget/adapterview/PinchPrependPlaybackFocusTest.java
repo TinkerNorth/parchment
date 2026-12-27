@@ -929,6 +929,50 @@ public final class PinchPrependPlaybackFocusTest {
         assertThat(callbackCount.get()).isEqualTo(countAfterClose);
     }
 
+    @Test
+    public void activePlaybackFocusClearsStaleStableIdWhenDatasetReplacedDuringFastScroll() {
+        final ListView<StableBoxAdapter> list = mountStartListView(200, 300, 20, 100);
+        final PlaybackFocusConfig config =
+                new PlaybackFocusConfig.Builder()
+                        .minVisibleFraction(0.6f)
+                        .targetFocusFraction(0.5f)
+                        .maxScrollVelocityPxPerSec(1000f)
+                        .dwellMillis(0L)
+                        .hysteresisFraction(0f)
+                        .build();
+
+        final ActivePlaybackFocusController controller =
+                list.observePlaybackFocus(config, (a, b, c, d, e) -> {});
+        try {
+            controller.evaluateNow();
+            assertThat(controller.getActivePosition()).isEqualTo(1);
+            assertThat(controller.getActiveStableId()).isEqualTo(1001L);
+
+            // Trigger velocity suppression, then immediately replace all stable IDs in-place.
+            list.scrollByPixels(200);
+            assertThat(controller.isScrollingTooFast()).isTrue();
+            final StableBoxAdapter adapter = list.getAdapter();
+            adapter.replaceAll(9000L, 20);
+            adapter.notifyDataSetChanged();
+            layoutView(list, 200, 300);
+            controller.evaluateNow();
+
+            // Must NOT report the removed 1001L stable ID as active while tooFast.
+            assertThat(controller.isScrollingTooFast()).isTrue();
+            assertThat(controller.getActivePosition()).isEqualTo(AdapterView.INVALID_POSITION);
+            assertThat(controller.getActiveStableId()).isEqualTo(AdapterView.INVALID_ROW_ID);
+
+            // Once velocity suppression expires, a valid new item becomes active.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
+            assertThat(controller.isScrollingTooFast()).isFalse();
+            assertThat(controller.getActivePosition()).isNotEqualTo(AdapterView.INVALID_POSITION);
+            assertThat(controller.getActiveStableId())
+                    .isEqualTo(adapter.getItemId(controller.getActivePosition()));
+        } finally {
+            controller.close();
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers
     // -------------------------------------------------------------------------
@@ -1159,6 +1203,13 @@ public final class PinchPrependPlaybackFocusTest {
             }
             mNextPrependId -= count;
             mIds.addAll(0, added);
+        }
+
+        void replaceAll(final long baseId, final int count) {
+            mIds.clear();
+            for (int index = 0; index < count; index++) {
+                mIds.add(baseId + index);
+            }
         }
 
         @Override

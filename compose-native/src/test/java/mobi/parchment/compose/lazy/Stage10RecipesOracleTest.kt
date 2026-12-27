@@ -3,9 +3,28 @@
 
 package mobi.parchment.compose.lazy
 
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.Remeasurement
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import mobi.parchment.widget.adapterview.ParallaxOptions
+import mobi.parchment.widget.adapterview.ParallaxSceneEntry
+import mobi.parchment.widget.adapterview.ParallaxSurface
+import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,203 +99,395 @@ public class Stage10RecipesOracleTest {
     }
 
     @Test
-    public fun r2FilmstripNotesSyncSuppressesEchoAcross100RapidReversals() {
-        val sync = FilmstripNotesSync()
-        var echoBounces = 0
+    public fun linkedParchmentStatesSynchronizeBidirectionallyWithEchoSuppression() {
+        runBlocking {
+            val filmstrip = LinkedParchmentSurface(itemCount = 50, itemExtentPx = 100, viewportExtent = 400)
+            val notes = LinkedParchmentSurface(itemCount = 50, itemExtentPx = 240, viewportExtent = 600)
+            var activeDriver: ParchmentState? = null
+            var echoBounces = 0
 
-        for (step in 1..100) {
-            val target = if (step % 2 == 1) step % 40 else (40 - (step % 40)) % 40
-            val driver = if (step % 2 == 1) SyncOwner.FILMSTRIP else SyncOwner.NOTES
-            val peer = if (driver == SyncOwner.FILMSTRIP) SyncOwner.NOTES else SyncOwner.FILMSTRIP
-            assertTrue(sync.beginUserDrive(driver, target))
-            val filmstripPosition = target
-            val notesPosition = target
-            if (sync.onPeerScrolled(peer, target)) {
-                echoBounces++
+            try {
+                for (step in 1..100) {
+                    val target = if (step % 2 == 1) step % 40 else (40 - (step % 40)) % 40
+                    val driver = if (step % 2 == 1) filmstrip else notes
+                    val peer = if (step % 2 == 1) notes else filmstrip
+                    val driverGenBefore = driver.state.scrollCommandGeneration
+                    val peerGenBefore = peer.state.scrollCommandGeneration
+
+                    activeDriver = driver.state
+                    try {
+                        driver.state.scrollToItem(target)
+                        val observedIndex = driver.state.firstVisibleItemIndex
+                        if (activeDriver === driver.state) {
+                            peer.state.scrollToItem(observedIndex)
+                        }
+                        if (activeDriver !== driver.state) {
+                            echoBounces++
+                        }
+                    } finally {
+                        activeDriver = null
+                    }
+
+                    assertEquals(driverGenBefore + 1, driver.state.scrollCommandGeneration)
+                    assertEquals(peerGenBefore + 1, peer.state.scrollCommandGeneration)
+                    assertEquals(filmstrip.state.firstVisibleItemIndex, notes.state.firstVisibleItemIndex)
+                    assertEquals(filmstrip.expectedOffsetFor(target), filmstrip.state.scrollOffsetPixels)
+                    assertEquals(notes.expectedOffsetFor(target), notes.state.scrollOffsetPixels)
+                }
+
+                assertEquals("Zero echo bounce-backs across 100 reversals", 0, echoBounces)
+                assertNull(activeDriver)
+                val attachFailure =
+                    assertThrows(IllegalStateException::class.java) {
+                        filmstrip.state.attach(notes, notes)
+                    }
+                assertNotNull(attachFailure)
+            } finally {
+                filmstrip.detach()
+                notes.detach()
             }
-            sync.endDrive(driver)
-            assertEquals("Step $step converged", filmstripPosition, notesPosition)
         }
-        assertEquals("Zero echo bounce-backs across 100 reversals", 0, echoBounces)
-        assertEquals(SyncOwner.NONE, sync.activeOwner)
     }
 
     @Test
-    public fun r3CoastalFieldJournalPhaseMachineIsDeterministicAndCutsOnReducedMotion() {
-        assertEquals(JournalPhase.INTRO, resolveJournalPhase(0.0f, reducedMotion = false))
-        assertEquals(JournalPhase.INTRO, resolveJournalPhase(0.20f, reducedMotion = false))
-        assertEquals(JournalPhase.HOLD, resolveJournalPhase(0.25f, reducedMotion = false))
-        assertEquals(JournalPhase.HOLD, resolveJournalPhase(0.55f, reducedMotion = false))
-        assertEquals(JournalPhase.REVEAL, resolveJournalPhase(0.60f, reducedMotion = false))
-        assertEquals(JournalPhase.REVEAL, resolveJournalPhase(0.84f, reducedMotion = false))
-        assertEquals(JournalPhase.CUT, resolveJournalPhase(0.85f, reducedMotion = false))
-        assertEquals(JournalPhase.CUT, resolveJournalPhase(1.0f, reducedMotion = false))
+    public fun multiLayerParallaxAndChromeScrollStateResolvePhasesAndCutOnReducedMotion() {
+        val fgEntries = List(4) { idx -> ParallaxSceneEntry(101L + idx, 400) }
+        val skyEntries = List(4) { idx -> ParallaxSceneEntry(101L + idx, 250) }
+        val ridgeEntries = List(4) { idx -> ParallaxSceneEntry(101L + idx, 320) }
+        val shoreEntries = List(4) { idx -> ParallaxSceneEntry(101L + idx, 380) }
+        val layers =
+            ParchmentParallaxLayerList.of(
+                ParchmentParallaxLayer(0, 0.0f, sceneSpecs(101L, 4)) {},
+                ParchmentParallaxLayer(1, 0.35f, sceneSpecs(101L, 4)) {},
+                ParchmentParallaxLayer(2, 0.70f, sceneSpecs(101L, 4)) {},
+            )
 
-        // Reversing returns deterministically to prior phases.
-        assertEquals(JournalPhase.HOLD, resolveJournalPhase(0.40f, reducedMotion = false))
-        assertEquals(JournalPhase.INTRO, resolveJournalPhase(0.10f, reducedMotion = false))
+        val cache = MultiLayerParallaxCache()
+        val fgStrip = cache.foregroundCache.resolve(viewportHeight = 400, gapPx = 0, entries = fgEntries)
+        val skySurface =
+            cache.resolveLayerSurface(0, fgStrip, ParallaxPlaneConfig(400, 0, skyEntries), ParallaxOptions.DEFAULT)
+        val ridgeSurface =
+            cache.resolveLayerSurface(1, fgStrip, ParallaxPlaneConfig(400, 0, ridgeEntries), ParallaxOptions.DEFAULT)
+        val shoreSurface =
+            cache.resolveLayerSurface(2, fgStrip, ParallaxPlaneConfig(400, 0, shoreEntries), ParallaxOptions.DEFAULT)
+        assertEquals(3, cache.cachedLayerCount)
 
-        // Reduced motion cuts immediately to static REVEAL regardless of scrub progress.
-        for (sample in listOf(0.0f, 0.15f, 0.45f, 0.70f, 0.95f)) {
-            assertEquals(JournalPhase.REVEAL, resolveJournalPhase(sample, reducedMotion = true))
-        }
+        verifyChromeScrollPhases(fgStrip.maximumScroll)
+        verifyMultiLayerDepthAndReducedMotion(
+            layers = layers,
+            maxScroll = fgStrip.maximumScroll,
+            skySurface = skySurface,
+            ridgeSurface = ridgeSurface,
+            shoreSurface = shoreSurface,
+        )
+        cache.pruneInactive(setOf(0, 2))
+        assertEquals(2, cache.cachedLayerCount)
     }
 
     @Test
-    public fun r4LatestSeekCoalescerDropsStaleIntermediateSeeksAndFlushesOnRest() {
-        val decoded = mutableListOf<Long>()
-        val player = FakeClipDecoder(decoded)
-        val coalescer = LatestSeekCoalescer(player::submitDecode)
-
-        // Rapid scrub across 50 timestamps while decoder is busy on frame 0 -> only latest pending kept!
-        for (i in 0 until 50) {
-            coalescer.requestSeek(i * 100L)
-        }
-        // First seek (0 ms) started immediately; all 49 subsequent seeks coalesced into 1 pending slot (4900 ms).
-        assertEquals(listOf(0L), decoded)
-        assertEquals(4_900L, coalescer.pendingTimestampMs)
-
-        // Decoder finishes frame 0 -> immediately dispatches ONLY 4900 ms (skips all 48 stale frames!).
-        player.completeCurrent(coalescer)
-        assertEquals(listOf(0L, 4_900L), decoded)
-        assertEquals(null, coalescer.pendingTimestampMs)
-
-        // New rapid burst + explicit rest flush guarantees resting timestamp is decoded.
-        coalescer.requestSeek(5_100L)
-        coalescer.requestSeek(5_200L)
-        coalescer.requestSeek(5_300L)
-        player.completeCurrent(coalescer)
-        coalescer.flushOnRest(5_300L)
-        player.completeCurrent(coalescer)
-        assertEquals(5_300L, decoded.last())
-        assertTrue("Coalesced trace must be far smaller than raw 53 requests", decoded.size <= 5)
-
-        // Generation reset drops stale in-flight completion without corrupting new clip.
-        coalescer.requestSeek(6_000L)
-        val oldGen = coalescer.generation
-        coalescer.resetForNewClip()
-        coalescer.onDecodeCompleted(oldGen)
-        assertFalse(coalescer.isInFlight)
+    public fun backReturnDeckAndAutoPlaySupersedeInFlightSeeksAndRespectPauseGates() {
+        verifyBackReturnLifecycle()
+        verifyCardDeckLifecycle()
+        verifyAutoPlaySupersedingAndPauseGates()
     }
 
-    private enum class SyncOwner {
-        NONE,
-        FILMSTRIP,
-        NOTES,
+    private fun verifyChromeScrollPhases(maxScroll: Long) {
+        val state = ParchmentState()
+        state.scrollEngine.updateBounds(maxScroll)
+        val chrome = ParchmentChromeScrollState(state, collapseRangePx = 400f, hideThresholdPx = 120f, 80f)
+        assertEquals(0f, chrome.collapseProgress, 0.0001f)
+        assertEquals(0f, chrome.headerOffsetPx, 0.0001f)
+        assertTrue(chrome.isFloatingChromeVisible)
+
+        state.scrollEngine.setOffsetSilently(100L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertEquals(0.25f, chrome.collapseProgress, 0.0001f)
+        assertEquals(-100f, chrome.headerOffsetPx, 0.0001f)
+        assertTrue(chrome.isFloatingChromeVisible)
+
+        state.scrollEngine.setOffsetSilently(200L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertEquals(0.50f, chrome.collapseProgress, 0.0001f)
+        assertFalse(chrome.isFloatingChromeVisible)
+
+        state.scrollEngine.setOffsetSilently(800L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertEquals(1.0f, chrome.collapseProgress, 0.0001f)
+        assertEquals(-400f, chrome.headerOffsetPx, 0.0001f)
+
+        state.scrollEngine.setOffsetSilently(760L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertFalse(chrome.isFloatingChromeVisible)
+        state.scrollEngine.setOffsetSilently(680L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertTrue(chrome.isFloatingChromeVisible)
+
+        state.scrollEngine.setOffsetSilently(160L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertEquals(0f, chrome.snapToNearestEdge(), 0.0001f)
+        state.scrollEngine.setOffsetSilently(240L)
+        chrome.updateFromScrollOffset(state.scrollOffsetPixels)
+        assertEquals(1f, chrome.snapToNearestEdge(), 0.0001f)
+        chrome.reset()
+        assertEquals(0f, chrome.collapseProgress, 0.0001f)
+        assertTrue(chrome.isFloatingChromeVisible)
     }
 
-    private class FilmstripNotesSync {
-        var activeOwner: SyncOwner = SyncOwner.NONE
-            private set
-        private var targetIndex: Int = -1
-
-        fun beginUserDrive(
-            owner: SyncOwner,
-            index: Int,
-        ): Boolean {
-            if (activeOwner != SyncOwner.NONE && activeOwner != owner) return false
-            activeOwner = owner
-            targetIndex = index
-            return true
-        }
-
-        fun onPeerScrolled(
-            peer: SyncOwner,
-            index: Int,
-        ): Boolean = activeOwner == SyncOwner.NONE || (activeOwner == peer && index != targetIndex)
-
-        fun endDrive(owner: SyncOwner) {
-            if (activeOwner == owner) activeOwner = SyncOwner.NONE
-        }
-    }
-
-    private enum class JournalPhase {
-        INTRO,
-        HOLD,
-        REVEAL,
-        CUT,
-    }
-
-    private fun resolveJournalPhase(
-        progress: Float,
-        reducedMotion: Boolean,
-    ): JournalPhase {
-        val p = progress.coerceIn(0f, 1f)
-        return when {
-            reducedMotion -> JournalPhase.REVEAL
-            p < 0.25f -> JournalPhase.INTRO
-            p < 0.60f -> JournalPhase.HOLD
-            p < 0.85f -> JournalPhase.REVEAL
-            else -> JournalPhase.CUT
-        }
-    }
-
-    private class FakeClipDecoder(
-        private val decoded: MutableList<Long>,
+    private fun verifyMultiLayerDepthAndReducedMotion(
+        layers: ParchmentParallaxLayerList,
+        maxScroll: Long,
+        skySurface: ParallaxSurface,
+        ridgeSurface: ParallaxSurface,
+        shoreSurface: ParallaxSurface,
     ) {
-        private var activeGeneration: Long = -1L
+        val skyOffset = resolveLayerProjectionOffset(800L, maxScroll, layers[0].depthFactor, reducedMotion = false)
+        val ridgeOffset = resolveLayerProjectionOffset(800L, maxScroll, layers[1].depthFactor, reducedMotion = false)
+        val shoreOffset = resolveLayerProjectionOffset(800L, maxScroll, layers[2].depthFactor, reducedMotion = false)
+        assertEquals(0L, skyOffset)
+        assertEquals(280L, ridgeOffset)
+        assertEquals(560L, shoreOffset)
+        assertFalse(requireNotNull(skySurface.resolve(skyOffset, reducedMotion = false)).isolated)
+        assertFalse(requireNotNull(ridgeSurface.resolve(ridgeOffset, reducedMotion = false)).isolated)
+        assertFalse(requireNotNull(shoreSurface.resolve(shoreOffset, reducedMotion = false)).isolated)
 
-        fun submitDecode(
-            timestampMs: Long,
-            generation: Long,
-        ) {
-            decoded.add(timestampMs)
-            activeGeneration = generation
+        for (layer in layers.layers) {
+            assertEquals(800L, resolveLayerProjectionOffset(800L, maxScroll, layer.depthFactor, reducedMotion = true))
         }
+        assertTrue(requireNotNull(skySurface.resolve(800L, reducedMotion = true)).isolated)
+        assertTrue(requireNotNull(ridgeSurface.resolve(800L, reducedMotion = true)).isolated)
+        assertTrue(requireNotNull(shoreSurface.resolve(800L, reducedMotion = true)).isolated)
+    }
 
-        fun completeCurrent(coalescer: LatestSeekCoalescer) {
-            if (activeGeneration >= 0L) {
-                val gen = activeGeneration
-                activeGeneration = -1L
-                coalescer.onDecodeCompleted(gen)
-            }
+    private fun verifyBackReturnLifecycle() {
+        val backState = ParchmentBackReturnState()
+        assertFalse(backState.isActive)
+        assertFalse(backState.isCommitted)
+        assertEquals(0f, backState.progress, 0.0001f)
+
+        backState.start()
+        assertTrue(backState.isActive)
+        backState.updateProgress(-0.25f)
+        assertEquals(0f, backState.progress, 0.0001f)
+        backState.updateProgress(0.45f)
+        assertEquals(0.45f, backState.progress, 0.0001f)
+        assertNotNull(assertThrows(IllegalArgumentException::class.java) { backState.updateProgress(Float.NaN) })
+        assertNotNull(
+            assertThrows(IllegalArgumentException::class.java) {
+                backState.updateProgress(Float.POSITIVE_INFINITY)
+            },
+        )
+
+        val targetRect = Rect(left = 24f, top = 48f, right = 144f, bottom = 168f)
+        val midGeom = computeBackReturnGeometry(backState.progress, IntSize(400, 800), targetRect, 24f, false)
+        assertTrue(midGeom.scaleX in 0.3f..0.99f)
+        assertEquals(1f, midGeom.alpha, 0.0001f)
+
+        backState.cancel()
+        assertFalse(backState.isActive)
+        assertFalse(backState.isCommitted)
+        assertEquals(0f, backState.progress, 0.0001f)
+
+        backState.start()
+        backState.updateProgress(1.5f)
+        assertEquals(1f, backState.progress, 0.0001f)
+        backState.commit()
+        assertFalse(backState.isActive)
+        assertTrue(backState.isCommitted)
+        val reducedCommit = computeBackReturnGeometry(backState.progress, IntSize(400, 800), targetRect, 24f, true)
+        assertEquals(0f, reducedCommit.alpha, 0.0001f)
+        backState.reset()
+        assertFalse(backState.isCommitted)
+        assertEquals(0f, backState.progress, 0.0001f)
+    }
+
+    private fun verifyCardDeckLifecycle() {
+        val deck = ParchmentCardDeckState()
+        deck.syncItemCount(5)
+        deck.updateDrag(offsetX = 180f, offsetY = 10f, deckWidthPx = 300f, deckHeightPx = 400f)
+        assertEquals(ParchmentCardSwipeDirection.RIGHT, deck.activeSwipeDirection)
+        val release = DeckReleaseSample(180f, 10f, velocityX = 400f, velocityY = 0f, 300f, 400f)
+        val horizontal = setOf(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
+        assertEquals(
+            ParchmentCardSwipeDirection.RIGHT,
+            resolveDeckCommitDirection(release, DEFAULT_DECK_DISMISS_THRESHOLD_FRACTION, horizontal),
+        )
+        deck.dismiss(ParchmentCardSwipeDirection.RIGHT)
+        deck.dismiss(ParchmentCardSwipeDirection.LEFT)
+        assertEquals(2, deck.topIndex)
+        assertEquals(2, deck.dismissedCount)
+        assertTrue(deck.canUndo)
+
+        val savedDeck = with(ParchmentCardDeckState.Saver) { SaverScope { true }.save(deck) }
+        assertNotNull(savedDeck)
+        val restoredDeck = ParchmentCardDeckState.Saver.restore(savedDeck!!)
+        assertEquals(2, restoredDeck?.topIndex)
+        assertEquals(2, restoredDeck?.dismissedCount)
+        assertTrue(restoredDeck!!.undo())
+        assertEquals(1, restoredDeck.topIndex)
+        restoredDeck.bringToFront(4)
+        assertEquals(4, restoredDeck.topIndex)
+        restoredDeck.reset()
+        assertEquals(0, restoredDeck.topIndex)
+        assertFalse(restoredDeck.canUndo)
+    }
+
+    private fun verifyAutoPlaySupersedingAndPauseGates() {
+        val host = LinkedParchmentSurface(itemCount = 6, itemExtentPx = 200, viewportExtent = 200)
+        val clock = StepGateFrameClock()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined + clock)
+        try {
+            val autoPlay =
+                ParchmentAutoPlayController(
+                    state = host.state,
+                    intervalMillis = 1_000L,
+                    enabled = true,
+                    loopMode = ParchmentAutoPlayLoopMode.WRAP,
+                    resumeDelayMillis = 500L,
+                )
+            autoPlay.bindScope(scope)
+
+            // Burst 5 rapid advanceNow() seeks while earlier animateScrollToItem jobs are suspended on the clock.
+            val genBefore = host.state.scrollCommandGeneration
+            repeat(5) { autoPlay.advanceNow() }
+            assertEquals(5, autoPlay.advanceEpoch)
+            assertEquals(0f, autoPlay.progress, 0.0001f)
+            assertEquals(genBefore + 5, host.state.scrollCommandGeneration)
+
+            // Jump to page 3 and fire one final advanceNow() to verify latest seek supersedes earlier in-flight target.
+            runBlocking { host.state.scrollToItem(3) }
+            autoPlay.advanceNow()
+            clock.advanceFrames(count = 120, stepNanos = 16_000_000L)
+            assertEquals(4, host.state.firstVisibleItemIndex)
+            assertEquals(800L, host.state.scrollOffsetPixels)
+
+            autoPlay.setDragPaused(true)
+            assertTrue(autoPlay.isPaused)
+            autoPlay.setDragPaused(false)
+            autoPlay.setLifecycleActive(false)
+            assertTrue(autoPlay.isPaused)
+            autoPlay.setLifecycleActive(true)
+            autoPlay.syncConfig(1_000L, true, ParchmentAutoPlayLoopMode.STOP, 500L, reducedMotion = true)
+            assertTrue(autoPlay.isPaused)
+            autoPlay.syncConfig(1_000L, true, ParchmentAutoPlayLoopMode.STOP, 500L, reducedMotion = false)
+            assertFalse(autoPlay.isPaused)
+
+            runBlocking { host.state.scrollToItem(5) }
+            autoPlay.advanceNow()
+            assertTrue("STOP mode pauses cleanly at terminal page", autoPlay.isPaused)
+            assertEquals(1f, autoPlay.progress, 0.0001f)
+            autoPlay.togglePaused()
+            assertFalse("togglePaused resumes out of stoppedAtEnd", autoPlay.isPaused)
+            autoPlay.bindScope(null)
+        } finally {
+            scope.cancel()
+            host.detach()
         }
     }
 
-    private class LatestSeekCoalescer(
-        private val dispatch: (timestampMs: Long, generation: Long) -> Unit,
+    private fun sceneSpecs(
+        firstId: Long,
+        count: Int,
+    ): ParchmentSceneList = ParchmentSceneList(List(count) { idx -> ParchmentSceneSpec(firstId + idx, 400.dp) })
+}
+
+private class LinkedParchmentSurface(
+    override val itemCount: Int,
+    private val itemExtentPx: Int,
+    override val viewportExtent: Int,
+) : ScrollTargetResolver,
+    Remeasurement {
+    val state: ParchmentState = ParchmentState()
+    private val surface: ListExtentSurface =
+        ListExtentSurface(
+            itemCount = itemCount,
+            spacingPx = 0,
+            provider = null,
+            vertical = true,
+            defaultExtentPx = itemExtentPx,
+        )
+
+    init {
+        state.scrollEngine.onRemeasurementAvailable(this)
+        state.scrollEngine.updateBounds((surface.totalContentExtent() - viewportExtent).coerceAtLeast(0L))
+        state.attach(this, this)
+        publishAtCurrentOffset()
+    }
+
+    fun expectedOffsetFor(index: Int): Long {
+        val raw = surface.startOf(index.coerceIn(0, itemCount - 1))
+        return raw.coerceIn(0L, state.scrollEngine.maximum)
+    }
+
+    override fun scrollOffsetForItem(
+        index: Int,
+        edgeFromPadding: Int,
+    ): Long {
+        val target = surface.startOf(index.coerceIn(0, itemCount - 1)) + edgeFromPadding.toLong()
+        return target.coerceIn(0L, state.scrollEngine.maximum)
+    }
+
+    override fun forceRemeasure() {
+        publishAtCurrentOffset()
+    }
+
+    fun detach() {
+        state.detach(this)
+    }
+
+    private fun publishAtCurrentOffset() {
+        val offset = state.scrollOffsetPixels
+        val first = surface.firstIndexAt(offset)
+        val last = surface.firstIndexAt((offset + viewportExtent.toLong() - 1L).coerceAtLeast(offset))
+        val items =
+            (first..last).map { idx ->
+                val y = (surface.startOf(idx) - offset).toInt()
+                ParchmentItemInfo(idx, idx.toLong(), IntOffset(0, y), IntSize(200, itemExtentPx))
+            }
+        val firstEdge = (surface.startOf(first) - offset).toInt()
+        val info =
+            ParchmentLayoutInfo(
+                visibleItemsInfo = items,
+                viewportStartOffset = offset,
+                viewportEndOffset = offset + viewportExtent.toLong(),
+                totalItemsCount = itemCount,
+                viewportSize = IntSize(200, viewportExtent),
+                axisConfig = ParchmentAxisConfig(Orientation.Vertical),
+            )
+        state.applyMeasureResult(
+            info = info,
+            firstIndex = first,
+            firstOffset = (-firstEdge).coerceAtLeast(0),
+            nextAnchor = ParchmentAnchor(first.toLong(), first, firstEdge),
+        )
+    }
+}
+
+private class StepGateFrameClock : MonotonicFrameClock {
+    private val waiters = ArrayDeque<CompletableDeferred<Long>>()
+    private var nowNanos: Long = 0L
+
+    override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+        val waiter = CompletableDeferred<Long>()
+        waiters.addLast(waiter)
+        val frameTime = waiter.await()
+        return onFrame(frameTime)
+    }
+
+    fun advanceFrames(
+        count: Int,
+        stepNanos: Long,
     ) {
-        var generation: Long = 1L
-            private set
-        var isInFlight: Boolean = false
-            private set
-        var pendingTimestampMs: Long? = null
-            private set
-        private var lastDispatchedMs: Long = Long.MIN_VALUE
-
-        fun requestSeek(timestampMs: Long) {
-            if (!isInFlight) {
-                isInFlight = true
-                lastDispatchedMs = timestampMs
-                dispatch(timestampMs, generation)
-            } else {
-                pendingTimestampMs = timestampMs
+        repeat(count) {
+            if (waiters.isEmpty()) return
+            nowNanos += stepNanos
+            val batch = waiters.toList()
+            waiters.clear()
+            for (waiter in batch) {
+                if (!waiter.isCancelled) {
+                    val completed = waiter.complete(nowNanos)
+                    check(completed || waiter.isCancelled)
+                }
             }
-        }
-
-        fun onDecodeCompleted(completedGeneration: Long) {
-            if (completedGeneration != generation) return
-            val next = pendingTimestampMs
-            if (next != null) {
-                pendingTimestampMs = null
-                lastDispatchedMs = next
-                dispatch(next, generation)
-            } else {
-                isInFlight = false
-            }
-        }
-
-        fun flushOnRest(finalTimestampMs: Long) {
-            if (lastDispatchedMs != finalTimestampMs) {
-                requestSeek(finalTimestampMs)
-            }
-        }
-
-        fun resetForNewClip() {
-            generation++
-            isInFlight = false
-            pendingTimestampMs = null
-            lastDispatchedMs = Long.MIN_VALUE
         }
     }
 }

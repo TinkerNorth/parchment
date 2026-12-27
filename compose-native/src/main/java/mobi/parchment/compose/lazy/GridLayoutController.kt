@@ -44,6 +44,7 @@ internal class GridLayoutController(
     private var lastScrollOffset: Long? = null
     private var extraFocusBand: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
+    private var layoutConfigVersion: Int by mutableIntStateOf(0)
 
     internal val currentBandExtents: ListExtentSurface?
         get() = bandExtents
@@ -82,10 +83,15 @@ internal class GridLayoutController(
         nextConfig: GridLayoutConfig,
         nextFlags: GridLayoutFlags,
     ) {
-        val hingeChanged = config != null && config?.hingeBounds != nextConfig.hingeBounds
+        val prevConfig = config
+        val prevFlags = flags
         config = nextConfig
         flags = nextFlags
-        if (hingeChanged) {
+        val changed =
+            prevConfig != null &&
+                (!prevConfig.matchesLayout(nextConfig) || !prevFlags.matchesLayout(nextFlags))
+        if (changed) {
+            layoutConfigVersion++
             state.scrollEngine.host?.forceRemeasure()
         }
     }
@@ -166,6 +172,7 @@ internal class GridLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
         val viewportSize = resolveViewportSize(constraints, flags.isInspection)

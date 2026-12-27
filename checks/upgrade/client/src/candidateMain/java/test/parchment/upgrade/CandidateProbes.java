@@ -57,6 +57,7 @@ final class CandidateProbes {
         verifyEdgeEffectFactory(activity);
         verifyHorizontalRtlMirroredGeometry(activity);
         verifyCandidateXmlViews(activity);
+        CandidateStageProbes.verifyCore(activity);
     }
 
     private static void verifyCheckedItemsState(final Activity activity) {

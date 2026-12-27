@@ -45,5 +45,6 @@ dependencies {
     implementation("mobi.parchment:parchment-adpf:0.0.0-compose-test")
     implementation("mobi.parchment:parchment-coroutines:0.0.0-compose-test")
     implementation("mobi.parchment:parchment-compose:0.0.0-compose-test")
+    implementation("mobi.parchment:parchment-compose-native:0.0.0-compose-test")
     implementation(ui.activity)
 }

@@ -43,6 +43,8 @@ internal class PagerLayoutController(
 
     private var config: PagerLayoutConfig =
         PagerLayoutConfig(Orientation.Horizontal, false, 0, PaddingValues(0.dp), false)
+    private var hasSynced: Boolean = false
+    private var layoutConfigVersion: Int by mutableIntStateOf(0)
     private var animationsDisabled: Boolean = false
     private var circularInitialized: Boolean = false
     private var hasMeasuredGeometry: Boolean = false
@@ -98,11 +100,18 @@ internal class PagerLayoutController(
         next: PagerLayoutConfig,
         disableAnimations: Boolean = next.isInspection,
     ) {
-        if (config.circular != next.circular) {
+        val prevConfig = config
+        val previouslySynced = hasSynced
+        if (prevConfig.circular != next.circular) {
             circularInitialized = false
         }
         config = next
+        hasSynced = true
         animationsDisabled = disableAnimations
+        if (previouslySynced && !prevConfig.matchesLayout(next)) {
+            layoutConfigVersion++
+            state.scrollEngine.host?.forceRemeasure()
+        }
     }
 
     fun drawDisappearing(drawScope: ContentDrawScope) {
@@ -179,6 +188,7 @@ internal class PagerLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
         val provider = currentProvider
         val count = provider.itemCount
         val vertical = config.orientation == Orientation.Vertical

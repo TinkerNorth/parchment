@@ -21,7 +21,6 @@ import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -50,9 +49,13 @@ public final class FeedGestureInstrumentedTest {
     @Test
     public void systemLongPressMovesTheItemToTheDropTarget() {
         final Record actions = attach();
+        actions.mPickupRequested.close();
         final long down = SystemClock.uptimeMillis();
         send(actions.mView, down, MotionEvent.ACTION_DOWN, 150, 50);
-        SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 100L);
+        assertTrue(
+                "Timed out waiting for long-press drag pickup",
+                actions.mPickupRequested.block(5000));
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
         send(actions.mView, down, MotionEvent.ACTION_MOVE, 150, 245);
         send(actions.mView, down, MotionEvent.ACTION_UP, 150, 245);
         assertEquals(0, actions.mFrom);
@@ -419,6 +422,7 @@ public final class FeedGestureInstrumentedTest {
     private static class Record
             implements OnItemGestureListener,
                     ParchmentViewHarness.ViewSetup<ListView<BaseAdapter>> {
+        final ConditionVariable mPickupRequested = new ConditionVariable();
         ListView<BaseAdapter> mView;
         boolean mCanDrag = true;
         int mDeclinedPosition = -1;
@@ -434,6 +438,12 @@ public final class FeedGestureInstrumentedTest {
         public boolean canDrag(final int position) {
             if (!mCanDrag) mDeclinedPosition = position;
             return mCanDrag;
+        }
+
+        @Override
+        public View getDragHandle(final View row, final int position) {
+            mPickupRequested.open();
+            return OnItemGestureListener.super.getDragHandle(row, position);
         }
 
         @Override

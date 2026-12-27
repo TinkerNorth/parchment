@@ -29,6 +29,15 @@ internal class GridLayoutConfig(
         hingeBounds = bounds
         return this
     }
+
+    fun matchesLayout(other: GridLayoutConfig): Boolean =
+        fixedLanes == other.fixedLanes &&
+            minLanePx == other.minLanePx &&
+            horizontalSpacingPx == other.horizontalSpacingPx &&
+            verticalSpacingPx == other.verticalSpacingPx &&
+            spanSizeLookup == other.spanSizeLookup &&
+            contentPadding == other.contentPadding &&
+            hingeBounds == other.hingeBounds
 }
 
 internal class GridLayoutFlags(
@@ -37,7 +46,12 @@ internal class GridLayoutFlags(
     val isInspection: Boolean = false,
     val animationsDisabled: Boolean = false,
     val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
-)
+) {
+    fun matchesLayout(other: GridLayoutFlags): Boolean =
+        reverseLayout == other.reverseLayout &&
+            clipToPadding == other.clipToPadding &&
+            isInspection == other.isInspection
+}
 
 internal class GridOffsetRestoreContext(
     val resolveResult: ExtentResolveResult,

@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Rect
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -46,7 +45,10 @@ private const val HEIGHT = 120
 
 @RunWith(AndroidJUnit4::class)
 class MosaicFocusTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val accessibilitySync = ComposeAccessibilitySyncRule(enableTouchExploration = true)
+
+    @get:Rule(order = 1)
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -62,18 +64,7 @@ class MosaicFocusTest {
     fun physicalDirectionsKeepTheSameColumnsInRtl() = exercise(LayoutDirection.Rtl)
 
     private fun exercise(direction: LayoutDirection) {
-        val service = instrumentation.uiAutomation
-        val info = service.serviceInfo
-        val original = info.flags
-        try {
-            info.flags = original or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-            service.serviceInfo = info
-            navigate(direction)
-        } finally {
-            info.flags = original
-            service.serviceInfo = info
-        }
-        assertEquals(original, service.serviceInfo.flags)
+        navigate(direction)
     }
 
     private fun navigate(direction: LayoutDirection) {
@@ -106,14 +97,47 @@ class MosaicFocusTest {
         val heading = last.getValue("B")
         assertTrue(AccessibilityNodeInfoCompat.wrap(heading).isHeading)
         assertTrue(heading.performAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS))
-        assertTrue(heading.refresh())
-        assertTrue("Heading receives accessibility focus", heading.isAccessibilityFocused)
-        assertTrue(last.getValue("B5").refresh())
-        assertTrue(last.getValue("B5").isFocused)
-        assertTrue(heading.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS))
-        assertTrue(heading.refresh())
-        assertFalse(heading.isAccessibilityFocused)
+        val focusedHeading = awaitHeadingAccessibilityFocus("B", expected = true)
+        assertTrue("Heading receives accessibility focus", focusedHeading.isAccessibilityFocused)
+        val refreshedB5 = awaitNodeByDescription("B5")
+        assertTrue(refreshedB5.isFocused)
+        assertTrue(focusedHeading.performAction(AccessibilityNodeInfo.ACTION_CLEAR_ACCESSIBILITY_FOCUS))
+        val clearedHeading = awaitHeadingAccessibilityFocus("B", expected = false)
+        assertFalse(clearedHeading.isAccessibilityFocused)
     }
+
+    private fun awaitHeadingAccessibilityFocus(
+        label: String,
+        expected: Boolean,
+    ): AccessibilityNodeInfo =
+        runBlocking {
+            withTimeout(8_000) {
+                val nodes = mutableMapOf<String, AccessibilityNodeInfo>()
+                var match: AccessibilityNodeInfo?
+                do {
+                    delay(16)
+                    nodes.clear()
+                    ComposeAccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
+                    match = nodes[label]
+                } while (match == null || match.isAccessibilityFocused != expected)
+                match
+            }
+        }
+
+    private fun awaitNodeByDescription(label: String): AccessibilityNodeInfo =
+        runBlocking {
+            withTimeout(8_000) {
+                val nodes = mutableMapOf<String, AccessibilityNodeInfo>()
+                var match: AccessibilityNodeInfo?
+                do {
+                    delay(16)
+                    nodes.clear()
+                    ComposeAccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
+                    match = nodes[label]
+                } while (match == null)
+                match
+            }
+        }
 
     private fun press(
         key: Int,
@@ -135,7 +159,7 @@ class MosaicFocusTest {
                 do {
                     delay(16)
                     nodes.clear()
-                    instrumentation.uiAutomation.rootInActiveWindow?.let { collect(it, nodes) }
+                    ComposeAccessibilitySyncRule.freshRoot(instrumentation.uiAutomation)?.let { collect(it, nodes) }
                     val focused = nodes.values.singleOrNull { it.isFocused }
                     focused?.getBoundsInScreen(bounds)
                 } while (focused?.contentDescription != expected || bounds.height() != height)

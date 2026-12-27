@@ -41,6 +41,15 @@ internal class PatternLayoutConfig(
 
     val circular: Boolean
         get() = flags.circular
+
+    fun matchesLayout(other: PatternLayoutConfig): Boolean =
+        pattern == other.pattern &&
+            spacingPx == other.spacingPx &&
+            ratio == other.ratio &&
+            contentPadding == other.contentPadding &&
+            reverseLayout == other.reverseLayout &&
+            clipToPadding == other.clipToPadding &&
+            circular == other.circular
 }
 
 internal class MeasuredTilePlacement(

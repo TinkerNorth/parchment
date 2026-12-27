@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.graphics.Color
 import android.graphics.Rect
 import android.view.KeyEvent
@@ -53,7 +52,10 @@ import mobi.parchment.compose.library.R as CompanionResources
 
 @RunWith(AndroidJUnit4::class)
 class GalleryComparisonTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val accessibilitySync = ComposeAccessibilitySyncRule()
+
+    @get:Rule(order = 1)
     val activity = ActivityScenarioRule(GalleryActivity::class.java)
 
     private lateinit var screen: GalleryActivity
@@ -321,12 +323,8 @@ class GalleryComparisonTest {
         direction: Int,
         advance: AccessibilityAction,
     ) {
-        val service = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val info = service.serviceInfo
-        val original = info.flags
-        try {
-            info.flags = original or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-            service.serviceInfo = info
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        accessibilitySync.withTouchExploration(context) {
             activity.scenario.onActivity(::capture)
             runBlocking(Dispatchers.Main) {
                 content.layoutDirection = direction
@@ -344,11 +342,7 @@ class GalleryComparisonTest {
                 assertTrue(later.performAction(back.id))
                 awaitPrintOwner(1, hidden = 3, action = advance)
             }
-        } finally {
-            info.flags = original
-            service.serviceInfo = info
         }
-        assertEquals(original, service.serviceInfo.flags)
     }
 
     private suspend fun awaitPrintOwner(
@@ -365,7 +359,7 @@ class GalleryComparisonTest {
         val other = screen.getString(R.string.gallery_card, hidden)
         val service = InstrumentationRegistry.getInstrumentation().uiAutomation
         return await("Expected an Android scroll action for $caption") {
-            val root = service.rootInActiveWindow ?: return@await null
+            val root = ComposeAccessibilitySyncRule.freshRoot(service) ?: return@await null
             if (root.findPrint(other) != null) return@await null
             val label = root.findPrint(caption)
             generateSequence(label) { it.parent }.firstOrNull {

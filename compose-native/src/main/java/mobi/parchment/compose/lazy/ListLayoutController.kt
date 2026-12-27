@@ -49,6 +49,7 @@ internal class ListLayoutController(
     private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
+    private var layoutConfigVersion: Int by mutableIntStateOf(0)
 
     internal val currentExtentSurface: ListExtentSurface?
         get() = extentCache.current
@@ -89,13 +90,23 @@ internal class ListLayoutController(
         inspection: Boolean,
         disableAnimations: Boolean,
     ) {
-        if (config?.circular != nextConfig.circular) {
+        val prevConfig = config
+        val prevClip = clipToPadding
+        val prevInspection = isInspection
+        if (prevConfig?.circular != nextConfig.circular) {
             circularInitialized = false
         }
         config = nextConfig
         clipToPadding = clip
         isInspection = inspection
         animationsDisabled = disableAnimations
+        val changed =
+            prevConfig != null &&
+                (!prevConfig.matchesLayout(nextConfig) || prevClip != clip || prevInspection != inspection)
+        if (changed) {
+            layoutConfigVersion++
+            state.scrollEngine.host?.forceRemeasure()
+        }
     }
 
     fun dispose() {
@@ -190,6 +201,7 @@ internal class ListLayoutController(
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
         lastLayoutDirection = layoutDirection
         val currentConfig = checkNotNull(config)
         val provider = currentProvider

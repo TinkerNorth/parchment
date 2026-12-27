@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose
 
-import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
@@ -32,7 +31,10 @@ import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
 class MasonryAccessibilityTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val accessibilitySync = ComposeAccessibilitySyncRule(enableTouchExploration = true)
+
+    @get:Rule(order = 1)
     val activity = ActivityScenarioRule(ShelfConsumerActivity::class.java)
 
     @Test
@@ -52,27 +54,17 @@ class MasonryAccessibilityTest {
         compose: Boolean,
     ) {
         val service = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val info = service.serviceInfo
-        val original = info.flags
-        try {
-            info.flags = original or AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE
-            service.serviceInfo = info
-            runBlocking {
-                val screen = suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
-                val density = screen.resources.displayMetrics.density
-                val lane = (160 * density).roundToInt()
-                val height = (272 * density).roundToInt()
-                val grid =
-                    withContext(Dispatchers.Main) {
-                        mountMasonry(screen, 2 * lane, height, direction, compose)
-                    }
-                service.browse(grid, height.toLong())
-            }
-        } finally {
-            info.flags = original
-            service.serviceInfo = info
+        runBlocking {
+            val screen = suspendCoroutine<ShelfConsumerActivity> { activity.scenario.onActivity(it::resume) }
+            val density = screen.resources.displayMetrics.density
+            val lane = (160 * density).roundToInt()
+            val height = (272 * density).roundToInt()
+            val grid =
+                withContext(Dispatchers.Main) {
+                    mountMasonry(screen, 2 * lane, height, direction, compose)
+                }
+            service.browse(grid, height.toLong())
         }
-        assertEquals(original, service.serviceInfo.flags)
     }
 
     private suspend fun UiAutomation.browse(
@@ -145,7 +137,7 @@ class MasonryAccessibilityTest {
             withTimeoutOrNull(8_000) {
                 while (isActive) {
                     awaitFrame()
-                    val label = rootInActiveWindow?.caption(print.label, points)
+                    val label = ComposeAccessibilitySyncRule.freshRoot(this@owner)?.caption(print.label, points)
                     val ancestors = generateSequence(label) { it.parent }
                     val match = ancestors.firstOrNull { it.refresh() && action in it.actionList }
                     if (match != null) return@withTimeoutOrNull match
@@ -153,7 +145,7 @@ class MasonryAccessibilityTest {
                 null
             }
         checkNotNull(owner) {
-            val label = rootInActiveWindow?.caption(print.label, points)
+            val label = ComposeAccessibilitySyncRule.freshRoot(this)?.caption(print.label, points)
             if (label == null) {
                 "Expected one visible Android caption at each center in $points"
             } else {
