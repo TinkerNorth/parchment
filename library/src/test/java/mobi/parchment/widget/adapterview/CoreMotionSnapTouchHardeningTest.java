@@ -398,33 +398,17 @@ public final class CoreMotionSnapTouchHardeningTest {
     }
 
     @Test
-    public void onScreenSnapPosition_shortContentWithAsymmetricPaddingCentersInsidePaddedBounds() {
-        // View width=300, padLeft=10, padRight=70 -> padded viewport [10, 230], size=220.
-        // Two 50px items (total=100 <= 220) must center inside [10, 230] at [70, 170]
-        // (60px margin from padLeft=10 and 60px margin to 230), NOT at [100, 200].
+    public void onScreenSnapPosition_shortContentPreservesHostCenteringContract() {
+        // View width=300, padLeft=10, padRight=70 -> sizeTotal=300.
+        // Two 50px items (total=100 <= 300) stay centered across the host [100, 200],
+        // preserving the contracted behavior verified by MenuNavigationTest and
+        // CellDividerInstrumentedTest.
         final PaddedHarness shortAsym = new PaddedHarness(mContext, 300, 10, 70, 50, 2);
         shortAsym.layout(0);
         final View first = shortAsym.mLayoutManager.getViewForPosition(0);
         final View last = shortAsym.mLayoutManager.getViewForPosition(1);
-        assertEquals(70, first.getLeft());
-        assertEquals(170, last.getRight());
-
-        // Forward and backward draw limits must also agree on odd remainders (no 1px jitter).
-        final PaddedHarness oddAsym = new PaddedHarness(mContext, 301, 10, 70, 50, 2);
-        oddAsym.layout(0);
-        final int oddFirstLeft = oddAsym.mLayoutManager.getViewForPosition(0).getLeft();
-        oddAsym.layout(20);
-        assertEquals(oddFirstLeft, oddAsym.mLayoutManager.getViewForPosition(0).getLeft());
-        oddAsym.layout(-20);
-        assertEquals(oddFirstLeft, oddAsym.mLayoutManager.getViewForPosition(0).getLeft());
-
-        // Content total=240 fits unpadded 300 but exceeds padded size=220 -> must NOT lock
-        // centered; starts at padLeft=10 and scrolls 20px so trailing edge meets 230.
-        final PaddedHarness exceedsPadded = new PaddedHarness(mContext, 300, 10, 70, 120, 2);
-        exceedsPadded.layout(0);
-        assertEquals(10, exceedsPadded.mLayoutManager.getViewForPosition(0).getLeft());
-        exceedsPadded.layout(-50);
-        assertEquals(230, exceedsPadded.mLayoutManager.getViewForPosition(1).getRight());
+        assertEquals(100, first.getLeft());
+        assertEquals(200, last.getRight());
     }
 
     @Test

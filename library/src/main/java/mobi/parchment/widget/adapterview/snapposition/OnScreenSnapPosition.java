@@ -26,6 +26,7 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
             final int size,
             final Cell cell) {
         final int startSizePadding = layoutManager.getStartSizePadding();
+        final int endSizePadding = layoutManager.getEndSizePadding();
         final int cellSize = layoutManager.getCellSize(cell);
 
         final int drawLimit = startSizePadding + cellSize;
@@ -41,10 +42,10 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
 
         if (isFirstItemOnScreen && isLastItemOnScreen) {
             final int cellSizeTotal = layoutManager.getCellSizeTotal();
-            if (cellSizeTotal <= size) {
-                final int contentStart = startSizePadding + (size - cellSizeTotal) / 2;
+            final int sizeTotal = size + startSizePadding + endSizePadding;
+            if (cellSizeTotal <= sizeTotal) {
                 final int firstCellSize = layoutManager.getCellSize(firstCell);
-                return contentStart + firstCellSize;
+                return firstCellSize + (sizeTotal - cellSizeTotal) / 2;
             }
         } else if (isLastItemOnScreen) {
             final int cellSizeTotal = layoutManager.getCellSizeTotal();
@@ -58,6 +59,7 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
     public int getDrawLimitMoveBackwardOverDrawAdjust(
             LayoutManager<Cell> layoutManager, List<Cell> cells, int size, Cell cell) {
         final int startSizePadding = layoutManager.getStartSizePadding();
+        final int endSizePadding = layoutManager.getEndSizePadding();
         final int cellSize = layoutManager.getCellSize(cell);
         final int drawLimit = startSizePadding + size - cellSize;
 
@@ -72,9 +74,10 @@ public class OnScreenSnapPosition<Cell> implements SnapPositionInterface<Cell> {
 
         if (isFirstItemOnScreen && isLastItemOnScreen) {
             final int cellSizeTotal = layoutManager.getCellSizeTotal();
-            if (cellSizeTotal <= size) {
-                final int x = (size - cellSizeTotal) / 2;
-                return startSizePadding + size - x - cellSize;
+            final int sizeTotal = size + startSizePadding + endSizePadding;
+            if (cellSizeTotal <= sizeTotal) {
+                final int x = (sizeTotal - cellSizeTotal) / 2;
+                return sizeTotal - x - cellSize;
             }
         }
 
