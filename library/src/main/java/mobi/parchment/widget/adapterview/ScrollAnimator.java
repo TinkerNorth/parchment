@@ -383,7 +383,11 @@ public class ScrollAnimator {
      * @param velocityY vertical velocity in pixels per second
      */
     public void flingBy(final float velocityX, final float velocityY) {
-        final double velocity = mIsVertical ? velocityY : velocityX;
+        flingBy(velocityX, velocityY, mIsVertical);
+    }
+
+    void flingBy(final float velocityX, final float velocityY, final boolean vertical) {
+        final double velocity = vertical ? velocityY : velocityX;
         mLastFlingVelocity = Double.isFinite(velocity) ? velocity : 0.0;
         mPhysics.startFling(velocity, mFlingFriction, mDensityDpi, nowNanos());
     }

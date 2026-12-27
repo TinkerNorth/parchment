@@ -19,6 +19,7 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.AdapterView;
@@ -192,9 +193,11 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertEquals(0, secondTile.getTop());
         assertEquals(400, secondTile.getBottom());
 
-        // Vertical touch drag (finger moving up) advances scroll further.
+        // Vertical touch drag (finger moving up) advances scroll past touch slop natively.
+        final int slop = ViewConfiguration.get(mActivity).getScaledTouchSlop();
         dragVertical(carousel, 100f, 320f, 200f);
-        assertEquals(520L, carousel.getScrollOffsetPixels());
+        assertEquals(400L + (120 - slop), carousel.getScrollOffsetPixels());
+        carousel.stopScroll();
 
         // CENTERED_HERO in vertical mode frames center hero with symmetric top/bottom previews.
         carousel.setPreset(MaskedCarouselView.Preset.CENTERED_HERO);

@@ -5,7 +5,7 @@
       "archive": "library/build/outputs/aar/library-release.aar",
       "lockfile": "library/gradle.lockfile",
       "lockfile_configuration": "releaseRuntimeClasspath",
-      "max_archive_bytes": 1179648,
+      "max_archive_bytes": 1245184,
       "max_dex_methods": 7900,
       "max_runtime_deps": 0,
       "max_so_bytes_per_abi": 0

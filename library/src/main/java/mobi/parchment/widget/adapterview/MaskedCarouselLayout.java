@@ -130,6 +130,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     void setVertical(final boolean vertical) {
         if (mVertical != vertical) {
             mVertical = vertical;
+            getScrollDirectionManager().setVerticalScroll(vertical);
             requestReflow();
         }
     }
@@ -363,20 +364,21 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             return true;
         }
         final long bounded = g.clamp(mScroll);
-        if (mPreset == MaskedCarouselView.Preset.UNCONTAINED) {
-            final double pos = ((double) bounded / (double) max) * (double) (count - 1);
-            final int page = Math.max(0, Math.min(count - 1, (int) pos));
-            final float frac =
-                    page >= count - 1 ? 0f : (float) Math.max(0.0, Math.min(1.0, pos - page));
-            outCountAndPage[1] = page;
-            outOffsetFraction[0] = frac;
+        final int maxIdx = g.maxFocalIndex();
+        if (bounded >= max) {
+            outCountAndPage[1] = maxIdx;
+            outOffsetFraction[0] = 0f;
             return true;
         }
-        final int page = (int) Math.min(count - 1L, bounded / st);
+        final int page = (int) Math.min(maxIdx, bounded / st);
+        final long lowerScroll = g.focalScroll(page);
+        final long upperScroll = g.focalScroll(Math.min(maxIdx, page + 1));
+        final long span = upperScroll - lowerScroll;
         final float frac =
-                page >= count - 1
+                span <= 0L
                         ? 0f
-                        : Math.max(0f, Math.min(1f, (float) (bounded - (long) page * st) / st));
+                        : Math.max(
+                                0f, Math.min(1f, (float) (bounded - lowerScroll) / (float) span));
         outCountAndPage[1] = page;
         outOffsetFraction[0] = frac;
         return true;
@@ -918,12 +920,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         final boolean isRtl = isHorizontalRtl();
         final long projectedScroll =
                 g.clamp(mScroll + (isRtl ? (long) displacement : -(long) displacement));
-        final long targetScroll = nearestReachableFocalScroll(g, count, projectedScroll, 0f);
-        if (g.isCircularActive()) {
-            return CarouselGeometry.floorModLongToInt(
-                    CarouselGeometry.floorDivLong(targetScroll, step), count);
-        }
-        return (int) Math.min(count - 1L, targetScroll / step);
+        final long targetScroll = nearestReachableFocalScroll(g, projectedScroll, 0f);
+        return g.focalPosition(targetScroll);
     }
 
     @Override
@@ -1005,7 +1003,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             lowerScroll = lowerSlot * step;
             upperScroll = (lowerSlot + 1L) * step;
         } else {
-            final int maxFocalIndex = (int) Math.min(count - 1L, (maxScroll + step - 1L) / step);
+            final int maxFocalIndex = g.maxFocalIndex();
             final int lowerIndex = (int) Math.min(maxFocalIndex, projectedScroll / step);
             final int upperIndex = Math.min(maxFocalIndex, lowerIndex + 1);
             lowerScroll = g.focalScroll(lowerIndex);
@@ -1035,14 +1033,13 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                 g.clamp(mScroll + (isRtl ? (long) displacement : -(long) displacement));
         final float logicalScrollVelocity = isRtl ? velocityPxPerSec : -velocityPxPerSec;
         final long targetScroll =
-                nearestReachableFocalScroll(g, count, projectedScroll, logicalScrollVelocity);
+                nearestReachableFocalScroll(g, projectedScroll, logicalScrollVelocity);
         final long targetDisplacement = isRtl ? targetScroll - mScroll : mScroll - targetScroll;
         return bounded(targetDisplacement - displacement);
     }
 
     private static long nearestReachableFocalScroll(
             final CarouselGeometry geometry,
-            final int count,
             final long projectedScroll,
             final float logicalScrollVelocity) {
         final int step = geometry.step();
@@ -1059,7 +1056,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             lowerScroll = lowerSlot * step;
             upperScroll = (lowerSlot + 1L) * step;
         } else {
-            final int maxFocalIndex = (int) Math.min(count - 1L, (maxScroll + step - 1L) / step);
+            final int maxFocalIndex = geometry.maxFocalIndex();
             final int lowerIndex = (int) Math.min(maxFocalIndex, reference / step);
             final int upperIndex = Math.min(maxFocalIndex, lowerIndex + 1);
             lowerScroll = geometry.focalScroll(lowerIndex);

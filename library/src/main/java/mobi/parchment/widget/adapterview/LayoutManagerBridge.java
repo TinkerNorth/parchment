@@ -282,4 +282,8 @@ public class LayoutManagerBridge {
         if (mLayoutManager.isVerticalScroll()) return -distanceY;
         return -distanceX;
     }
+
+    boolean isVerticalScroll(final boolean fallback) {
+        return mLayoutManager != null ? mLayoutManager.isVerticalScroll() : fallback;
+    }
 }

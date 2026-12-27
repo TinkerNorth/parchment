@@ -25,20 +25,26 @@ final class GenericScrollInput {
         mVertical = vertical;
     }
 
+    private boolean isVertical() {
+        final LayoutManager<?> layout = mView != null ? mView.sceneLayout() : null;
+        return layout != null ? layout.isVerticalScroll() : mVertical;
+    }
+
     boolean scroll(final MotionEvent event) {
         if (event.getActionMasked() != MotionEvent.ACTION_SCROLL || !mView.isEnabled())
             return false;
-        final int axis = axis(event);
+        final boolean vertical = isVertical();
+        final int axis = axis(event, vertical);
         if (axis < 0) return false;
         final double units = event.getAxisValue(axis);
         if (units == 0 || Double.isNaN(units) || Double.isInfinite(units)) return false;
-        final boolean forwardPositive = !mVertical && axis != MotionEvent.AXIS_VSCROLL;
+        final boolean forwardPositive = !vertical && axis != MotionEvent.AXIS_VSCROLL;
         final double signed = forwardPositive ? -units : units;
         if (!mView.canScrollInDirection(signed > 0 ? -1 : 1)) {
             reset();
             return false;
         }
-        final float scale = factor();
+        final float scale = factor(vertical);
         if (scale <= 0) return false;
         if (event.getDeviceId() != mDevice || event.getSource() != mSource || axis != mAxis) {
             reset();
@@ -60,22 +66,22 @@ final class GenericScrollInput {
         mFraction = 0;
     }
 
-    private int axis(final MotionEvent event) {
+    private int axis(final MotionEvent event, final boolean vertical) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && event.isFromSource(InputDevice.SOURCE_ROTARY_ENCODER))
             return MotionEvent.AXIS_SCROLL;
         if (!event.isFromSource(InputDevice.SOURCE_CLASS_POINTER)
                 && !event.isFromSource(InputDevice.SOURCE_TOUCHPAD)) return -1;
-        if (mVertical) return MotionEvent.AXIS_VSCROLL;
+        if (vertical) return MotionEvent.AXIS_VSCROLL;
         if ((event.getMetaState() & KeyEvent.META_SHIFT_ON) != 0) return MotionEvent.AXIS_VSCROLL;
         return MotionEvent.AXIS_HSCROLL;
     }
 
-    private float factor() {
+    private float factor(final boolean vertical) {
         final Context context = mView.getContext();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             final ViewConfiguration config = ViewConfiguration.get(context);
-            return mVertical
+            return vertical
                     ? config.getScaledVerticalScrollFactor()
                     : config.getScaledHorizontalScrollFactor();
         }

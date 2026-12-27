@@ -10,6 +10,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.os.SystemClock;
@@ -46,16 +47,20 @@ import org.robolectric.annotation.Config;
 public final class ViewMotionPoliciesAndPresetsTest {
 
     private Context mContext;
+    private int mOriginalAppFlags;
 
     @Before
     public void setUp() {
         mContext = ApplicationProvider.getApplicationContext();
+        mOriginalAppFlags = mContext.getApplicationInfo().flags;
+        mContext.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
         Settings.Global.putFloat(
                 mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
     }
 
     @After
     public void tearDown() {
+        mContext.getApplicationInfo().flags = mOriginalAppFlags;
         Settings.Global.putFloat(
                 mContext.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
     }
@@ -243,16 +248,23 @@ public final class ViewMotionPoliciesAndPresetsTest {
         flatArc.apply(view, rightPose);
         assertNeutralTransform(view);
 
-        // Valid arc offsets perpendicularly and rotates tangentially.
+        // Valid arc offsets perpendicularly and rotates tangentially; vertical negates rotation.
         final ItemMotionPolicy arc = CardTransformPresets.arcTable(600f, 20f);
         arc.apply(view, rightPose);
         assertTrue(view.getTranslationY() > 15f);
         assertEquals(16f, view.getRotation(), 0.01f);
+        final ItemMotionPose verticalBottomPose =
+                new ItemMotionPose(2, 160f, 0.8f, 1f, 400f, 0f, true, false);
+        arc.apply(view, verticalBottomPose);
+        assertTrue(view.getTranslationX() > 15f);
+        assertEquals(0f, view.getTranslationY(), 0.001f);
+        assertEquals(-16f, view.getRotation(), 0.01f);
         arc.reset(view);
         assertNeutralTransform(view);
 
         // CoverFlow centers progress=0 at scale=1, alpha=1, rotationY=0, frontmost translationZ,
-        // and tilts left/right neighbors oppositely.
+        // tilts left/right neighbors oppositely in horizontal mode, and tilts around rotationX in
+        // vertical mode with safe bounds-aware perspective camera distance.
         final ItemMotionPolicy coverFlow = CardTransformPresets.coverFlow(32f, 0.75f, 0.5f, 2f);
         final View centerView = new View(mContext);
         final View leftView = new View(mContext);
@@ -267,10 +279,20 @@ public final class ViewMotionPoliciesAndPresetsTest {
         assertTrue(leftView.getRotationY() > 0f);
         assertTrue(rightView.getRotationY() < 0f);
         assertEquals(-leftView.getRotationY(), rightView.getRotationY(), 0.001f);
+
+        final View verticalView = new View(mContext);
+        verticalView.layout(0, 0, 1080, 1920);
+        coverFlow.apply(
+                verticalView, new ItemMotionPose(2, 150f, 0.75f, 1f, 400f, 0f, true, false));
+        assertEquals(24f, verticalView.getRotationX(), 0.01f);
+        assertEquals(0f, verticalView.getRotationY(), 0.001f);
+        final float safeDensity = Math.max(1f, ItemMotionPose.displayDensity(verticalView));
+        assertTrue(verticalView.getCameraDistance() >= (4f * 1920f * safeDensity) - 0.1f);
         coverFlow.reset(leftView);
         assertNeutralTransform(leftView);
 
-        // StackedCards bounds depth and fades cards at/beyond visibleDepth to 0.
+        // StackedCards bounds depth, keeps adjacent cards crisp, mirrors in RTL, and fades cards
+        // at/beyond visibleDepth to 0.
         final ItemMotionPolicy stacked = CardTransformPresets.stackedCards(3, 0.08f, 18f);
         final View front = new View(mContext);
         final View mid = new View(mContext);
@@ -281,8 +303,28 @@ public final class ViewMotionPoliciesAndPresetsTest {
         assertEquals(1f, front.getScaleX(), 0.001f);
         assertTrue(mid.getScaleX() < front.getScaleX());
         assertTrue(mid.getTranslationY() < 0f);
+        assertEquals(0.75f, mid.getAlpha(), 0.001f);
         assertTrue(front.getTranslationZ() > mid.getTranslationZ());
         assertEquals(0f, beyond.getAlpha(), 0.001f);
+
+        // Horizontal LTR pulls trailing (progress > 0) leftward; horizontal RTL mirrors so
+        // trailing (progress < 0) pulls rightward.
+        final View ltrCard = new View(mContext);
+        ltrCard.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        ltrCard.layout(0, 0, 100, 100);
+        stacked.apply(ltrCard, new ItemMotionPose(1, 100f, 0.5f, 1f, 400f, 0f, false, false));
+        assertTrue(ltrCard.getTranslationX() < 0f);
+        assertEquals(0.75f, ltrCard.getAlpha(), 0.001f);
+
+        final View rtlCard = new View(mContext);
+        rtlCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        rtlCard.layout(0, 0, 100, 100);
+        assertEquals(View.LAYOUT_DIRECTION_RTL, rtlCard.getLayoutDirection());
+        stacked.apply(rtlCard, new ItemMotionPose(1, -100f, -0.5f, 1f, 400f, 0f, false, false));
+        assertEquals(-ltrCard.getTranslationX(), rtlCard.getTranslationX(), 0.001f);
+        assertTrue(rtlCard.getTranslationX() > 0f);
+        assertEquals(ltrCard.getScaleX(), rtlCard.getScaleX(), 0.001f);
+        assertEquals(ltrCard.getAlpha(), rtlCard.getAlpha(), 0.001f);
         stacked.reset(mid);
         assertNeutralTransform(mid);
     }

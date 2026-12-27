@@ -248,7 +248,8 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             if (gesture != mNestedDrag.touchGeneration()) return;
         }
         mTouchDragStarted = true;
-        accumulateDrag(isVertical() ? 0 : remaining, isVertical() ? remaining : 0);
+        final boolean vertical = isVertical();
+        accumulateDrag(vertical ? 0 : remaining, vertical ? remaining : 0);
         if (remaining == 0) {
             requestFrameForUndispatchedScrollState();
         } else if (!nested && mNestedDrag.coalesceDragIfEligible()) {

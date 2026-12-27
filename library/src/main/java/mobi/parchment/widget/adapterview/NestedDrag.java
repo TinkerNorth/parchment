@@ -24,12 +24,17 @@ final class NestedDrag {
         mVertical = vertical;
     }
 
+    private boolean isVertical() {
+        final LayoutManager<?> layout = mView != null ? mView.sceneLayout() : null;
+        return layout != null ? layout.isVerticalScroll() : mVertical;
+    }
+
     void start() {
         mWindowX = 0;
         mWindowY = 0;
         mParentConsumedThisGesture = false;
         mView.startNestedScroll(
-                mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL);
+                isVertical() ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL);
     }
 
     void resetGestureState() {
@@ -90,22 +95,24 @@ final class NestedDrag {
     }
 
     int afterPreScroll(final int distance) {
+        final boolean vertical = isVertical();
         final Touch touch = mTouch;
         mConsumed[0] = 0;
         mConsumed[1] = 0;
         mOffset[0] = 0;
         mOffset[1] = 0;
         mView.dispatchNestedPreScroll(
-                mVertical ? 0 : distance, mVertical ? distance : 0, mConsumed, mOffset);
+                vertical ? 0 : distance, vertical ? distance : 0, mConsumed, mOffset);
         if (mConsumed[0] != 0 || mConsumed[1] != 0 || mOffset[0] != 0 || mOffset[1] != 0) {
             mParentConsumedThisGesture = true;
             mView.clearDragPredictionOnNestedConsumption();
         }
         accumulateOffset(touch);
-        return distance - mConsumed[mVertical ? 1 : 0];
+        return distance - mConsumed[vertical ? 1 : 0];
     }
 
     void applyDrag(final int distance, final boolean nested) {
+        final boolean vertical = isVertical();
         final Touch touch = mTouch;
         final int applied = mView.layoutTouchDrag();
         if (touch.mEnded) return;
@@ -119,10 +126,10 @@ final class NestedDrag {
         mOffset[1] = 0;
         final boolean dispatched =
                 mView.dispatchNestedScroll(
-                        mVertical ? 0 : consumed,
-                        mVertical ? consumed : 0,
-                        mVertical ? 0 : remainder,
-                        mVertical ? remainder : 0,
+                        vertical ? 0 : consumed,
+                        vertical ? consumed : 0,
+                        vertical ? 0 : remainder,
+                        vertical ? remainder : 0,
                         mOffset);
         if (dispatched && (remainder != 0 || mOffset[0] != 0 || mOffset[1] != 0)) {
             mParentConsumedThisGesture = true;
@@ -148,7 +155,7 @@ final class NestedDrag {
         if (mFlingConnection == null
                 || !mView.isNestedScrollingEnabled()
                 || !mView.isAttachedToWindow()) return false;
-        final int axis = mVertical ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
+        final int axis = isVertical() ? View.SCROLL_AXIS_VERTICAL : View.SCROLL_AXIS_HORIZONTAL;
         mFling = new Fling(mFlingConnection);
         return mFling.start(axis);
     }
@@ -255,10 +262,11 @@ final class NestedDrag {
     }
 
     boolean offerFling(final float velocityX, final float velocityY) {
-        final float x = mVertical ? 0 : -velocityX;
-        final float y = mVertical ? -velocityY : 0;
+        final boolean vertical = isVertical();
+        final float x = vertical ? 0 : -velocityX;
+        final float y = vertical ? -velocityY : 0;
         if (mView.dispatchNestedPreFling(x, y)) return true;
-        final float velocity = mVertical ? y : x;
+        final float velocity = vertical ? y : x;
         final int direction = Float.compare(velocity, 0);
         final boolean childCanFling = mView.canScrollInDirection(direction);
         mView.dispatchNestedFling(x, y, childCanFling);
