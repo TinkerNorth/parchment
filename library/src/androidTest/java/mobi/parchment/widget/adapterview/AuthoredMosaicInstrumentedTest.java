@@ -13,10 +13,13 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
+import android.content.Context;
 import android.graphics.Rect;
+import android.os.SystemClock;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionInfo;
 import android.view.accessibility.AccessibilityNodeInfo.CollectionItemInfo;
 import android.widget.AdapterView;
@@ -75,9 +78,7 @@ public final class AuthoredMosaicInstrumentedTest {
     }
 
     private void verifySparseTail(final boolean recycler) {
-        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        instrumentation.getUiAutomation();
-        instrumentation.waitForIdleSync();
+        enableAccessibility();
         mActivity.getScenario().onActivity(new ScrollSparseTail(recycler));
     }
 
@@ -122,9 +123,7 @@ public final class AuthoredMosaicInstrumentedTest {
     }
 
     private void verifyMosaic(final boolean recycler) {
-        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
-        instrumentation.getUiAutomation();
-        instrumentation.waitForIdleSync();
+        enableAccessibility();
         final ScrollMosaic scroll = new ScrollMosaic(recycler);
         mActivity.getScenario().onActivity(scroll);
         final ViewInteraction window = onView(isRoot()).inRoot(withDecorView(is(scroll.mDecor)));
@@ -132,6 +131,22 @@ public final class AuthoredMosaicInstrumentedTest {
         mActivity.getScenario().onActivity(new CheckFocus(2));
         window.perform(pressKey(KeyEvent.KEYCODE_DPAD_LEFT));
         mActivity.getScenario().onActivity(new CheckFocus(0));
+    }
+
+    private static void enableAccessibility() {
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        instrumentation.getUiAutomation();
+        final AccessibilityManager accessibility =
+                (AccessibilityManager)
+                        instrumentation
+                                .getTargetContext()
+                                .getSystemService(Context.ACCESSIBILITY_SERVICE);
+        final long deadline = SystemClock.uptimeMillis() + 5000;
+        while (!accessibility.isEnabled() && SystemClock.uptimeMillis() < deadline) {
+            SystemClock.sleep(10);
+        }
+        assertTrue("Enable accessibility before RecyclerView binds", accessibility.isEnabled());
+        instrumentation.waitForIdleSync();
     }
 
     private static final class ScrollMosaic implements ActivityAction<HarnessActivity> {
