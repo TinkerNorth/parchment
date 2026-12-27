@@ -44,6 +44,7 @@ class ComposeConsumerTest(unittest.TestCase):
         package = Path("src/main/java/mobi/parchment/compose")
         wrapper = package / "ParchmentShelf.kt"
         state = package / "ShelfState.kt"
+        host_helper = package / "CollectionHost.kt"
         layout = Path("src/main/res/layout/compose_shelf.xml")
         for ref in ("single-file", "split", "library"):
             with self.subTest(ref=ref), tempfile.TemporaryDirectory() as directory:
@@ -53,9 +54,16 @@ class ComposeConsumerTest(unittest.TestCase):
                     objects[f"{ref}:compose"] = "tree"
                 if ref == "library":
                     objects[f"{ref}:compose/{wrapper}"] = "blob"
+                tree_files = [
+                    f"compose/{wrapper.as_posix()}",
+                    f"compose/{state.as_posix()}",
+                    f"compose/{host_helper.as_posix()}",
+                    f"compose/{layout.as_posix()}",
+                ]
                 with patch.object(fixtures, "git_object_type", side_effect=objects.get):
-                    with patch.object(fixtures, "git_show", side_effect=self.source_at):
-                        fixtures.compose(root, blocks, ref)
+                    with patch.object(fixtures, "git_list_tree", return_value=tree_files):
+                        with patch.object(fixtures, "git_show", side_effect=self.source_at):
+                            fixtures.compose(root, blocks, ref)
                 origin = "compose" if ref == "library" else "examples/compose"
                 module = root / "compose"
                 for path in (wrapper, layout):
@@ -72,6 +80,13 @@ class ComposeConsumerTest(unittest.TestCase):
                     )
                 else:
                     self.assertFalse((module / state).exists())
+                if ref == "library":
+                    self.assertEqual(
+                        (module / host_helper).read_text(encoding="utf-8"),
+                        f"{ref}:compose/{host_helper.as_posix()}\n",
+                    )
+                else:
+                    self.assertFalse((module / host_helper).exists())
 
     @staticmethod
     def source_at(ref, path):
