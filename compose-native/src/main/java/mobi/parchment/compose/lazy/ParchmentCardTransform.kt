@@ -129,6 +129,8 @@ internal class CardTransformNode(
         )
 
     override fun resolveZIndex(): Float {
+        val revision = state.scrollEngine.zOrderRevision
+        check(revision >= 0)
         val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
         val info = if (reduced) null else Snapshot.withoutReadObservation { state.layoutInfo }
         val item = info?.findVisibleItem(itemIndex)
@@ -268,9 +270,9 @@ internal fun notifyParentZIndexChanged(
     previousState: ParchmentState,
     nextState: ParchmentState,
 ) {
-    nextState.scrollEngine.host?.forceRemeasure()
+    nextState.scrollEngine.notifyZOrderChanged()
     if (previousState !== nextState) {
-        previousState.scrollEngine.host?.forceRemeasure()
+        previousState.scrollEngine.notifyZOrderChanged()
     }
 }
 

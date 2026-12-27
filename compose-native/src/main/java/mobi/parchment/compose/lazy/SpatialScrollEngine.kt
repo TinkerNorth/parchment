@@ -17,6 +17,7 @@ import androidx.compose.foundation.overscroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -56,6 +57,8 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     var lastScrolledBackward: Boolean by mutableStateOf(false)
         private set
     var lastConsumedPixels: Long = 0L
+        private set
+    var zOrderRevision: Int by mutableIntStateOf(0)
         private set
     internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
     val scrollVelocityPxPerSec: Float
@@ -140,6 +143,10 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         offset = target.coerceIn(0L, maximum)
         fraction = 0.0
         velocityTracker.clear()
+    }
+
+    fun notifyZOrderChanged() {
+        zOrderRevision++
     }
 
     fun restoreSavedOffset(savedOffset: Long) {

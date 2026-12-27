@@ -533,7 +533,7 @@ public class SpatialMotionHardeningTest {
     }
 
     @Test
-    public fun livePolicySwapRefreshesZIndexAndNotifiesParentRemeasure() {
+    public fun livePolicySwapRefreshesZIndexAndInvalidatesParentZOrderWithoutSynchronousRemeasure() {
         var remeasureCount = 0
         val state =
             createScrollStateWithSingleItem(
@@ -551,9 +551,14 @@ public class SpatialMotionHardeningTest {
         cardNode.updateTarget(state, 0, policyB, 0, nextCullOffscreen = false)
         assertEquals(9.25f, cardNode.resolveZIndex(), 1e-4f)
 
-        val beforeRemeasure = remeasureCount
+        val beforeRevision = state.scrollEngine.zOrderRevision
         notifyParentZIndexChanged(state, state)
-        assertEquals(beforeRemeasure + 1, remeasureCount)
+        assertEquals(beforeRevision + 1, state.scrollEngine.zOrderRevision)
+        assertEquals(
+            "Z-order invalidation must not invoke host.forceRemeasure() synchronously during SubcomposeLayout reuse",
+            0,
+            remeasureCount,
+        )
     }
 
     private fun createScrollStateWithSingleItem(
