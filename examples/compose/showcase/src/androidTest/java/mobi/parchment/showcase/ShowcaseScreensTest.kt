@@ -4,6 +4,7 @@
 package mobi.parchment.showcase
 
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ActivityScenario
@@ -259,10 +260,19 @@ class ShowcaseScreensTest {
         instrumentation.waitForIdleSync()
     }
 
+    private fun freshRoot(): AccessibilityNodeInfo? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            instrumentation.uiAutomation.clearCache()
+        }
+        val root = instrumentation.uiAutomation.rootInActiveWindow
+        root?.refresh()
+        return root
+    }
+
     private fun awaitNode(tag: String): AccessibilityNodeInfo {
         val deadline = SystemClock.uptimeMillis() + 5_000L
         while (SystemClock.uptimeMillis() < deadline) {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val root = freshRoot()
             if (root != null) {
                 val found = findNode(root) { it.viewIdResourceName == tag }
                 if (found != null) return found
@@ -279,7 +289,7 @@ class ShowcaseScreensTest {
         val deadline = SystemClock.uptimeMillis() + 5_000L
         var lastSeen = "<none>"
         while (SystemClock.uptimeMillis() < deadline) {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
+            val root = freshRoot()
             val node = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
             val description = node?.contentDescription?.toString()
             if (description != null) {
@@ -317,7 +327,7 @@ class ShowcaseScreensTest {
     }
 
     private fun readStatusValue(tag: String): String? {
-        val root = instrumentation.uiAutomation.rootInActiveWindow
+        val root = freshRoot()
         val node = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
         val direct = node?.text?.toString()
         return when {
