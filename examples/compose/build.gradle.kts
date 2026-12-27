@@ -212,6 +212,7 @@ if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null
                 ":parchment-coroutines" to listOf("Debug", "DebugUnitTest"),
                 ":paging-check" to listOf("DebugUnitTest"),
                 ":mosaic-trial" to listOf("Debug", "DebugUnitTest"),
+                ":showcase" to listOf("Debug", "DebugAndroidTest"),
             )
         val modules = rootProject.allprojects.associateBy { it.path }
         check(modules.keys == variants.keys) { "Expected CodeQL variants for ${modules.keys}" }

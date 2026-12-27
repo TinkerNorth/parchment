@@ -20,6 +20,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "parchment-compose-example"
 include(":starter")
+include(":showcase")
 include(":parchment-compose")
 project(":parchment-compose").projectDir = file("../../compose")
 include(":parchment-compose-native")

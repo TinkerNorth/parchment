@@ -58,6 +58,11 @@ class DeviceReportTest(unittest.TestCase):
             "StarterActivityTest.kt",
             "@Test fun restoresSelection() {}",
         )
+        self.setup_source(
+            "examples/compose/showcase",
+            "ShowcaseScreensTest.kt",
+            "@Test fun g1SocialMoveDeleteReactAndEngineSwitch() {}",
+        )
         self.first = self.setup_report(1, "library", "One", [("firstTest", False)], wrapper="testsuite")
         self.second = self.setup_report(2, "library", "One", [("secondTest", False)], wrapper="testsuites")
         self.third = self.setup_report(3, "library", "One", [("thirdTest", False)], wrapper="testsuite")
@@ -78,6 +83,9 @@ class DeviceReportTest(unittest.TestCase):
             wrapper="testsuite",
         )
         self.starter = self.setup_report(0, "starter", "StarterActivityTest", [("restoresSelection", False)])
+        self.showcase = self.setup_report(
+            5, "showcase", "ShowcaseScreensTest", [("g1SocialMoveDeleteReactAndEngineSwitch", False)]
+        )
 
     def setup_source(self, project, filename, body, *, class_annotations=""):
         path = self.root / project / "src/androidTest/java" / filename
@@ -116,7 +124,7 @@ class DeviceReportTest(unittest.TestCase):
 
     def test_accepts_both_testsuite_and_testsuites_roots_and_kotlin_backticks(self):
         result = self.merge()
-        self.assertEqual("8", result.get("tests"))
+        self.assertEqual("9", result.get("tests"))
         self.assertEqual("0", result.get("skipped"))
         self.assertEqual("0", result.get("failures"))
         self.assertEqual("0", result.get("errors"))
@@ -130,6 +138,7 @@ class DeviceReportTest(unittest.TestCase):
                 "reattach",
                 "restores checked items",
                 "restoresSelection",
+                "g1SocialMoveDeleteReactAndEngineSwitch",
             ],
             [case.get("name") for case in result.iter("testcase")],
         )
@@ -141,7 +150,7 @@ class DeviceReportTest(unittest.TestCase):
             encoding="utf-8",
         )
         result = self.merge()
-        self.assertEqual("8", result.get("tests"))
+        self.assertEqual("9", result.get("tests"))
 
     def test_comments_and_string_literals_are_stripped_before_discovery(self):
         stripped_java = strip_comments_and_strings(
@@ -216,7 +225,7 @@ class DeviceReportTest(unittest.TestCase):
             filename="TEST-ignored-suite.xml",
         )
         result = self.merge()
-        self.assertEqual("12", result.get("tests"))
+        self.assertEqual("13", result.get("tests"))
         self.assertEqual("3", result.get("skipped"))
 
         # Omitting an @Ignore test from XML is fatal.
@@ -337,6 +346,61 @@ class DeviceReportTest(unittest.TestCase):
     def test_stale_starter_case_does_not_cover_a_new_declaration(self):
         self.setup_report(0, "starter", "StarterActivityTest", [("oldName", False)])
         with self.assertRaisesRegex(ValueError, "starter active mismatch: missing .*restoresSelection.*extra .*oldName"):
+            self.merge()
+
+    def test_showcase_report_is_required_on_shard_five_and_cannot_move_duplicate_or_skip(self):
+        self.showcase.unlink()
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-5/showcase"):
+            self.merge()
+
+        # Putting the showcase XML on shard 0 cannot satisfy shard 5.
+        shard0_showcase = self.setup_report(
+            0, "showcase", "ShowcaseScreensTest", [("g1SocialMoveDeleteReactAndEngineSwitch", False)]
+        )
+        with self.assertRaisesRegex(ValueError, "Missing reports under .*device-xml-5/showcase"):
+            self.merge()
+        shard0_showcase.unlink()
+
+        # Restoring shard 5 while keeping an extra shard 0 report fails.
+        self.showcase = self.setup_report(
+            5, "showcase", "ShowcaseScreensTest", [("g1SocialMoveDeleteReactAndEngineSwitch", False)]
+        )
+        shard0_extra = self.setup_report(
+            0, "showcase", "ShowcaseScreensTest", [("g1SocialMoveDeleteReactAndEngineSwitch", False)]
+        )
+        with self.assertRaisesRegex(ValueError, "Unexpected XML"):
+            self.merge()
+        shard0_extra.unlink()
+
+        # Duplicate showcase case fails.
+        dup = self.setup_report(
+            5,
+            "showcase",
+            "ShowcaseScreensTest",
+            [("g1SocialMoveDeleteReactAndEngineSwitch", False)],
+            filename="TEST-other.xml",
+        )
+        with self.assertRaisesRegex(
+            ValueError, "Duplicate result for demo.ShowcaseScreensTest#g1SocialMoveDeleteReactAndEngineSwitch"
+        ):
+            self.merge()
+        dup.unlink()
+
+        # Skipped showcase case does not count as a pass.
+        self.setup_report(
+            5, "showcase", "ShowcaseScreensTest", [("g1SocialMoveDeleteReactAndEngineSwitch", True)]
+        )
+        with self.assertRaisesRegex(
+            ValueError, "showcase active mismatch: missing .*g1SocialMoveDeleteReactAndEngineSwitch"
+        ):
+            self.merge()
+
+        # Stale showcase case does not cover a declared method.
+        self.setup_report(5, "showcase", "ShowcaseScreensTest", [("oldShowcaseTest", False)])
+        with self.assertRaisesRegex(
+            ValueError,
+            "showcase active mismatch: missing .*g1SocialMoveDeleteReactAndEngineSwitch.*extra .*oldShowcaseTest",
+        ):
             self.merge()
 
     def test_inconsistent_skipped_failed_empty_or_malformed_reports_are_fatal(self):
@@ -515,6 +579,7 @@ class DeviceReportTest(unittest.TestCase):
         adpf_spec = discover_tests(repo_root / "adpf")
         compose_spec = discover_tests(repo_root / "examples/compose")
         starter_spec = discover_tests(repo_root / "examples/compose/starter")
+        showcase_spec = discover_tests(repo_root / "examples/compose/showcase")
         self.assertGreaterEqual(len(library_spec.active), 607)
         self.assertGreaterEqual(len(adpf_spec.active), 1)
         self.assertIn(
@@ -523,10 +588,12 @@ class DeviceReportTest(unittest.TestCase):
         )
         self.assertGreaterEqual(len(compose_spec.active), 2)
         self.assertGreaterEqual(len(starter_spec.active), 1)
+        self.assertGreaterEqual(len(showcase_spec.active), 6)
         self.assertEqual(set(), library_spec.ignored)
         self.assertEqual(set(), adpf_spec.ignored)
         self.assertEqual(set(), compose_spec.ignored)
         self.assertEqual(set(), starter_spec.ignored)
+        self.assertEqual(set(), showcase_spec.ignored)
 
 
 if __name__ == "__main__":
