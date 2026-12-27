@@ -134,6 +134,7 @@ static jint mapStatus(int status) {
         case EBUSY:
             return RESULT_RATE_LIMITED;
         case ENOTSUP:
+        case EPERM:
             return RESULT_NOT_SUPPORTED;
         case EPIPE:
             return RESULT_PIPE;
@@ -148,7 +149,10 @@ JNIEXPORT jboolean JNICALL
 Java_mobi_parchment_adpf_AdpfNativeBridge_nativeIsSupported(JNIEnv *env, jclass clazz) {
     (void)env;
     (void)clazz;
-    return ensureResolved() ? JNI_TRUE : JNI_FALSE;
+    if (!ensureResolved()) {
+        return JNI_FALSE;
+    }
+    return sGetManager() != NULL ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jlong JNICALL

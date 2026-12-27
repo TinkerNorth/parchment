@@ -6,12 +6,16 @@ package mobi.parchment.layoutcompiler;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -90,6 +94,104 @@ public final class ParchmentLayoutCompilerPlugin implements Plugin<Project> {
         if (validLayoutNames.isEmpty()) {
             return Collections.emptyList();
         }
+        return resolveQualifiedLayoutTreesForNames(resLayers, validLayoutNames);
+    }
+
+    static List<File> resolveIncludedLayoutFiles(
+            final List<Collection<Directory>> resLayers, final Map<String, String> layouts) {
+        final Set<String> includedNames = discoverIncludedLayoutNames(resLayers, layouts);
+        if (includedNames.isEmpty()) {
+            return Collections.emptyList();
+        }
+        final List<File> resolved = new ArrayList<>(includedNames.size());
+        for (final String layoutName : includedNames) {
+            final File match = findHighestPriorityLayout(resLayers, layoutName);
+            if (match != null) {
+                resolved.add(match);
+            }
+        }
+        return resolved;
+    }
+
+    static List<FileTree> resolveIncludedQualifiedLayoutTrees(
+            final List<Collection<Directory>> resLayers, final Map<String, String> layouts) {
+        final Set<String> includedNames = discoverIncludedLayoutNames(resLayers, layouts);
+        if (includedNames.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return resolveQualifiedLayoutTreesForNames(resLayers, includedNames);
+    }
+
+    static Set<String> discoverIncludedLayoutNames(
+            final List<Collection<Directory>> resLayers, final Map<String, String> layouts) {
+        if (layouts.isEmpty() || resLayers.isEmpty()) {
+            return Collections.emptySet();
+        }
+        final TreeSet<String> configured = new TreeSet<>();
+        for (final String layoutName : layouts.keySet()) {
+            if (Identifiers.isValidLayoutName(layoutName)) {
+                configured.add(layoutName);
+            }
+        }
+        if (configured.isEmpty()) {
+            return Collections.emptySet();
+        }
+
+        final Deque<String> queue = new ArrayDeque<>(configured);
+        final Set<String> scanned = new HashSet<>(configured);
+        final TreeSet<String> included = new TreeSet<>();
+
+        while (!queue.isEmpty()) {
+            final String currentName = queue.removeFirst();
+            final File layoutFile = findHighestPriorityLayout(resLayers, currentName);
+            if (layoutFile == null) {
+                continue;
+            }
+            final XmlElement root;
+            try {
+                root = LayoutXmlParser.parse(layoutFile.toPath());
+            } catch (final LayoutCompilationException ignored) {
+                // Malformed XML or XXE payloads are reported during task execution with exact
+                // file:line diagnostics.
+                continue;
+            }
+            collectDirectIncludeNames(root, configured, included, scanned, queue);
+        }
+        return included;
+    }
+
+    private static void collectDirectIncludeNames(
+            final XmlElement element,
+            final Set<String> configured,
+            final Set<String> included,
+            final Set<String> scanned,
+            final Deque<String> queue) {
+        if ("include".equals(element.getTag())) {
+            for (final XmlAttribute attr : element.getAttributes()) {
+                if (attr.getNamespaceUri().isEmpty() && "layout".equals(attr.getLocalName())) {
+                    final String value = attr.getValue().trim();
+                    if (value.startsWith("@layout/")) {
+                        final String target = value.substring(8);
+                        if (Identifiers.isValidLayoutName(target)) {
+                            if (!configured.contains(target)) {
+                                included.add(target);
+                            }
+                            if (scanned.add(target)) {
+                                queue.addLast(target);
+                            }
+                        }
+                    }
+                    break;
+                }
+            }
+        }
+        for (final XmlElement child : element.getChildren()) {
+            collectDirectIncludeNames(child, configured, included, scanned, queue);
+        }
+    }
+
+    private static List<FileTree> resolveQualifiedLayoutTreesForNames(
+            final List<Collection<Directory>> resLayers, final Set<String> validLayoutNames) {
         final List<String> patterns = new ArrayList<>(validLayoutNames.size());
         for (final String layoutName : validLayoutNames) {
             patterns.add("layout-*/" + layoutName + ".xml");
@@ -104,22 +206,6 @@ public final class ParchmentLayoutCompilerPlugin implements Plugin<Project> {
             }
         }
         return trees;
-    }
-
-    static List<File> resolveIncludedLayoutFiles(
-            final List<Collection<Directory>> resLayers, final Map<String, String> layouts) {
-        if (layouts.isEmpty() || resLayers.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return resolveAllBaseLayoutFiles(resLayers);
-    }
-
-    static List<FileTree> resolveIncludedQualifiedLayoutTrees(
-            final List<Collection<Directory>> resLayers, final Map<String, String> layouts) {
-        if (layouts.isEmpty() || resLayers.isEmpty()) {
-            return Collections.emptyList();
-        }
-        return resolveAllQualifiedLayoutTrees(resLayers);
     }
 
     static List<File> resolveAllBaseLayoutFiles(final List<Collection<Directory>> resLayers) {

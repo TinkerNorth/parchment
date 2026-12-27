@@ -20,6 +20,9 @@ target_compile_options(
         "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=."
         "-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=."
 )
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    target_compile_options(parchment_adpf PRIVATE -mbranch-protection=standard)
+endif()
 
 target_link_options(
     parchment_adpf

@@ -87,6 +87,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private ViewportState mViewportState = ViewportState.EMPTY;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
     private int mRestoredTile = RecyclerView.NO_POSITION;
+    private int mPreLayoutVisibleStart;
+    private int mPreLayoutVisibleEnd;
+    private boolean mHasPreLayoutBounds;
 
     private CommittedScenes mCommittedScenes;
 
@@ -379,6 +382,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mCommittedScenes = null;
         mPolicyAnchor = null;
         mPendingPosition = RecyclerView.NO_POSITION;
+        mPendingEdge = null;
         mInitialAnchor = true;
         requestLayout();
     }
@@ -391,6 +395,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (mVertical)
             return mReverseLayout ? viewport.bottom - bounds.bottom : bounds.top - viewport.top;
         return mReverseLayout ? viewport.right - bounds.right : bounds.left - viewport.left;
+    }
+
+    private int leadingInset(final Rect bounds) {
+        if (mVertical) {
+            return mReverseLayout
+                    ? (getHeight() - getPaddingBottom()) - bounds.bottom
+                    : bounds.top - getPaddingTop();
+        }
+        return mReverseLayout
+                ? (getWidth() - getPaddingRight()) - bounds.right
+                : bounds.left - getPaddingLeft();
     }
 
     private int orderSign() {
@@ -528,6 +543,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mChapterAccessibility.clear();
         mItemAccessibility.detach();
         mSectionDrawing.detach(host);
+        mHasPreLayoutBounds = false;
         cancelFocusAlignment();
         viewportChanged();
         super.onDetachedFromWindow(host, recycler);
@@ -583,6 +599,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public boolean supportsPredictiveItemAnimations() {
         return !mInitialAnchor
+                && mPixels != null
+                && mLayoutVersion == mRequestedVersion
                 && mPendingPosition == RecyclerView.NO_POSITION
                 && mRestoredTile == RecyclerView.NO_POSITION
                 && mLookup == null
@@ -639,6 +657,20 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         final RecyclerView host = mHost.get();
         final boolean ownedKeyboard = !preLayout && host != null && host.hasFocus();
+        int preLayoutAnchorPosition = RecyclerView.NO_POSITION;
+        int preLayoutAnchorInset = 0;
+        if (preLayout && mCount > 0) {
+            for (int index = 0; index < getChildCount(); index++) {
+                final View child = getChildAt(index);
+                if (child == null) continue;
+                final int pos = getPosition(child);
+                if (pos < 0 || pos >= mCount) continue;
+                getDecoratedBoundsWithMargins(child, mDecor);
+                preLayoutAnchorPosition = pos;
+                preLayoutAnchorInset = leadingInset(mDecor);
+                break;
+            }
+        }
         mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
@@ -654,8 +686,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mRecoverSectionAnchor = false;
             mPixels = null;
             mPinnedHeader = null;
+            mHasPreLayoutBounds = false;
             mContent = 0;
             mOffset = 0;
+            mItemAccessibility.finishLayout();
             viewportChanged();
             return;
         }
@@ -678,7 +712,15 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final int policyPosition =
                 policy == null ? RecyclerView.NO_POSITION : policy.resolve(mAdapter, mCount);
         final boolean placingTile = !preLayout && mPendingPosition != RecyclerView.NO_POSITION;
-        if (placingTile) {
+        if (preLayout) {
+            // Anchor preLayout to the currently laid-out child's pre-layout position and inset so
+            // preLayout stays aligned whether AdapterHelper shifted positions for invisible
+            // removals or postponed structural edits until post-layout.
+            mOffset =
+                    preLayoutAnchorPosition != RecyclerView.NO_POSITION
+                            ? clamp(tileStart(preLayoutAnchorPosition) - preLayoutAnchorInset)
+                            : clamp(savedOffset);
+        } else if (placingTile) {
             final int position = Math.min(last, mPendingPosition);
             final int group = mLayoutIndex.groupForPosition(position);
             final PatternGeometry.Tile tile =
@@ -692,6 +734,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             }
             mOffset = clamp(leading);
             mPendingPosition = RecyclerView.NO_POSITION;
+            mPendingEdge = null;
         } else if (mInitialAnchor) {
             mOffset = clamp(mStackFromEnd ? mContent : 0);
         } else {
@@ -702,13 +745,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         final int viewportSize = viewport();
         if (preLayout) {
+            mPreLayoutVisibleStart = mVertical ? getPaddingTop() : getPaddingLeft();
+            mPreLayoutVisibleEnd =
+                    mVertical ? getHeight() - getPaddingBottom() : getWidth() - getPaddingRight();
+            mHasPreLayoutBounds = true;
             mPinnedHeader = mPixels.pinnedHeaderAt(mOffset);
-            fill(recycler, mOffset, mOffset + viewportSize);
+            fill(recycler, mOffset, mOffset + viewportSize, true);
             final long extraSpace = removedExtent(viewportSize);
             if (extraSpace > 0L) {
                 final long extendedStart = Math.max(0L, mOffset - extraSpace);
                 final long extendedEnd = Math.min(mContent, mOffset + viewportSize + extraSpace);
-                if (extendedEnd > extendedStart) fill(recycler, extendedStart, extendedEnd);
+                if (extendedEnd > extendedStart) fill(recycler, extendedStart, extendedEnd, true);
             }
             mAnchor = savedAnchor;
             mRemainder = savedRemainder;
@@ -721,10 +768,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         mInitialAnchor = false;
         mPinnedHeader = mPixels.pinnedHeaderAt(mOffset);
-        fill(recycler, mOffset, mOffset + viewportSize);
+        fill(recycler, mOffset, mOffset + viewportSize, false);
         if (state.willRunPredictiveAnimations() && viewportSize > 0) {
             layoutDisappearingScrap(recycler);
         }
+        mHasPreLayoutBounds = false;
+        if (viewportSize > 0) mItemAccessibility.finishLayout();
         mLaidOutViewport.set(
                 getPaddingLeft(),
                 getPaddingTop(),
@@ -751,13 +800,35 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private long removedExtent(final int viewportSize) {
         if (viewportSize <= 0) return 0L;
+        final int insertedDelta =
+                mAdapter != null ? Math.max(0, mAdapter.getItemCount() - mCount) : 0;
         long extra = 0L;
         for (int index = 0; index < getChildCount(); index++) {
             final View child = getChildAt(index);
             if (child == null) continue;
             final RecyclerView.LayoutParams params =
                     (RecyclerView.LayoutParams) child.getLayoutParams();
-            if (params == null || !params.isItemRemoved()) continue;
+            if (params == null) continue;
+            boolean vacated = params.isItemRemoved();
+            if (!vacated) {
+                final int layoutPosition = params.getViewLayoutPosition();
+                final int adapterPosition = params.getAbsoluteAdapterPosition();
+                if (adapterPosition != RecyclerView.NO_POSITION
+                        && (adapterPosition < layoutPosition
+                                || adapterPosition - layoutPosition > insertedDelta)) {
+                    if (adapterPosition >= mCount) {
+                        vacated = true;
+                    } else {
+                        final int group = mLayoutIndex.groupForPosition(adapterPosition);
+                        final PatternGeometry.Tile tile =
+                                geometry(group).tile(adapterPosition - mLayoutIndex.first(group));
+                        final long start = mPixels.start(group) + tile.mStart;
+                        final long end = mPixels.start(group) + tile.mEnd;
+                        vacated = end <= mOffset || start >= mOffset + viewportSize;
+                    }
+                }
+            }
+            if (!vacated) continue;
             getDecoratedBoundsWithMargins(child, mDecor);
             final int extent = mVertical ? mDecor.height() : mDecor.width();
             extra += Math.max(0, extent) + (long) mSpacing;
@@ -776,6 +847,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             if (params == null || params.isItemRemoved()) continue;
             final int position = params.getViewLayoutPosition();
             if (position < 0 || position >= mCount) continue;
+            if (mHasPreLayoutBounds) {
+                getDecoratedBoundsWithMargins(scrap, mDecor);
+                final int scrapStart = mVertical ? mDecor.top : mDecor.left;
+                final int scrapEnd = mVertical ? mDecor.bottom : mDecor.right;
+                if (scrapEnd <= mPreLayoutVisibleStart || scrapStart >= mPreLayoutVisibleEnd) {
+                    continue;
+                }
+            }
             addDisappearingView(scrap);
             final int group = mLayoutIndex.groupForPosition(position);
             final long rawStart = mPixels.start(group) - mOffset;
@@ -839,7 +918,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         if (mVertical) offsetChildrenVertical(-consumed);
         else offsetChildrenHorizontal(-consumed);
-        fill(recycler, mOffset, mOffset + viewport());
+        fill(recycler, mOffset, mOffset + viewport(), false);
         rememberAnchor();
         return consumed;
     }
@@ -980,8 +1059,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return start + tile.mEnd > 0 && start + tile.mStart < viewport();
     }
 
+    boolean isPinnedHeaderOriginOffScreen(final int position) {
+        return mPinnedHeader != null
+                && position == mPinnedHeader.mPosition
+                && mOffset > mPinnedHeader.mNaturalStart;
+    }
+
     private void fill(
-            final RecyclerView.Recycler recycler, final long windowStart, final long windowEnd) {
+            final RecyclerView.Recycler recycler,
+            final long windowStart,
+            final long windowEnd,
+            final boolean preLayout) {
         if (viewport() == 0) {
             mSectionDrawing.clear();
             return;
@@ -1005,7 +1093,8 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                             at,
                             mPinnedHeader.mGroup,
                             mPinnedHeader.mPosition,
-                            mPinnedHeader.placedStart(mOffset));
+                            mPinnedHeader.placedStart(mOffset),
+                            preLayout);
         }
         int child = 0;
         final int last = mLayoutIndex.groupCount() - 1;
@@ -1029,7 +1118,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 if (headingGroup) {
                     heading = insertionIndex(heading, getChildCount(), position);
                     if (mPinnedHeader == null || position != mPinnedHeader.mPosition) {
-                        placeHeading(recycler, heading, group, position, groupStart);
+                        placeHeading(recycler, heading, group, position, groupStart, preLayout);
                     }
                     heading++;
                     continue;
@@ -1037,7 +1126,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 child = insertionIndex(child, bodies, position);
                 final View retained = child < bodies ? getChildAt(child) : null;
                 if (retained == null || getPosition(retained) != position) {
-                    final View entering = mItemAccessibility.obtain(recycler, position);
+                    final View entering = mItemAccessibility.obtain(recycler, position, preLayout);
                     addView(entering, child);
                     bodies++;
                     heading++;
@@ -1064,11 +1153,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int child,
             final int group,
             final int position,
-            final long contentStart) {
+            final long contentStart,
+            final boolean preLayout) {
         final int start = (int) (contentStart - mOffset);
         final View heading = getChildAt(child);
         if (heading == null || getPosition(heading) != position) {
-            final View entering = mItemAccessibility.obtain(recycler, position);
+            final View entering = mItemAccessibility.obtain(recycler, position, preLayout);
             addView(entering, child);
             layoutTile(entering, geometry(group).tile(0), start);
             return entering;
@@ -1270,6 +1360,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                 && mChapterAccessibility.pending(mLayoutIndex) >= 0) {
             mChapterAccessibility.clear();
             mPendingPosition = RecyclerView.NO_POSITION;
+            mPendingEdge = null;
         }
         super.startSmoothScroll(scroller);
         mSmoothItemTarget = target;
@@ -1414,7 +1505,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onItemsAdded(final RecyclerView host, final int position, final int count) {
         onSectionStructureChanged(host);
-        if (position <= mAnchor) mAnchor += count;
+        if (mCount > 0 && position <= mAnchor) mAnchor += count;
     }
 
     @Override
@@ -1477,7 +1568,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         final long start = forward ? mOffset : Math.max(0, mOffset - size);
         final long end = forward ? Math.min(mContent, mOffset + 2L * size) : mOffset + size;
         if (start == mOffset && end <= mOffset + size) return null;
-        fill(recycler, start, end);
+        fill(recycler, start, end, state.isPreLayout());
         final ViewGroup host = (ViewGroup) getChildAt(0).getParent();
         return FocusFinder.getInstance().findNextFocus(host, focused, direction);
     }

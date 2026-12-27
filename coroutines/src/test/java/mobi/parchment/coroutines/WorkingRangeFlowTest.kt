@@ -1,0 +1,230 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.coroutines
+
+import android.app.Activity
+import android.content.Context
+import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Adapter
+import android.widget.FrameLayout
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mobi.parchment.widget.adapterview.IncrementalAdapter
+import mobi.parchment.widget.adapterview.OnWorkingRangeListener
+import mobi.parchment.widget.adapterview.WorkingRangeSnapshot
+import mobi.parchment.widget.adapterview.WorkingRangeSpec
+import mobi.parchment.widget.adapterview.WorkingRangeSubscription
+import mobi.parchment.widget.adapterview.WorkingRangeTier
+import mobi.parchment.widget.adapterview.listview.ListView
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.LooperMode
+import java.util.concurrent.Executors
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], qualifiers = "w360dp-h800dp-mdpi")
+@LooperMode(LooperMode.Mode.PAUSED)
+internal class WorkingRangeFlowTest {
+    private lateinit var controller: ActivityController<Activity>
+    private lateinit var host: TrackedWorkingRangeList
+    private val scope = CoroutineScope(Dispatchers.Main.immediate)
+    private val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+
+    @Before
+    fun setUp() {
+        controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        host = TrackedWorkingRangeList(activity)
+        host.workingRangeSpec =
+            WorkingRangeSpec
+                .Builder()
+                .preloadLeadingScreens(1.5f)
+                .displayLeadingScreens(0.5f)
+                .trailingScreens(0.5f)
+                .build()
+        host.adapter = WorkingRangeRows(60)
+        val root = FrameLayout(activity)
+        activity.setContentView(root)
+        root.addView(host, 240, 240)
+        layoutHost()
+    }
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        drain()
+        worker.close()
+        controller.close()
+    }
+
+    @Test
+    fun workingRangeSnapshotsEmitsUpdatesConflatesAndClosesSubscriptionOnCancel() {
+        val snapshots = mutableListOf<WorkingRangeSnapshot>()
+        val job = scope.launch { host.workingRangeSnapshots().collect(snapshots::add) }
+        drain()
+        assertEquals(1, host.subscriptions.size)
+        assertFalse(host.subscriptions.single().isClosed)
+        assertEquals(1, snapshots.size)
+
+        assertTrue(host.scrollByPixels(120) > 0)
+        layoutHost()
+        assertTrue(snapshots.size >= 2)
+        assertNotEquals(snapshots.first(), snapshots.last())
+
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.single().isClosed)
+
+        val countAfterCancel = snapshots.size
+        assertTrue(host.scrollByPixels(120) > 0)
+        layoutHost()
+        assertEquals(countAfterCancel, snapshots.size)
+    }
+
+    @Test
+    fun workingRangeSnapshotsConflatesSlowCollectorToLatestSnapshot() {
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<WorkingRangeSnapshot>()
+        val job =
+            scope.launch {
+                host.workingRangeSnapshots().collect { snapshot ->
+                    seen += snapshot
+                    gate.await()
+                }
+            }
+        drain()
+        assertEquals(1, seen.size)
+
+        assertTrue(host.scrollByPixels(120) > 0)
+        layoutHost()
+        assertTrue(host.scrollByPixels(120) > 0)
+        layoutHost()
+        assertEquals(1, seen.size)
+
+        assertTrue(gate.complete(Unit))
+        drain()
+        assertEquals(2, seen.size)
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.single().isClosed)
+    }
+
+    @Test
+    fun workingRangeEventsPairsEntriesAndExitsAndClosesSubscriptionOnCancel() {
+        val events = mutableListOf<WorkingRangeEvent>()
+        val job = scope.launch { host.workingRangeEvents().collect(events::add) }
+        drain()
+        assertEquals(1, host.subscriptions.size)
+
+        repeat(4) {
+            assertTrue(host.scrollByPixels(120) > 0)
+            layoutHost()
+        }
+        host.adapter = null
+        layoutHost()
+
+        val active = LinkedHashSet<Pair<Int, WorkingRangeTier>>()
+        var snapshotCount = 0
+        var enteredCount = 0
+        var exitedCount = 0
+        for (event in events) {
+            when (event) {
+                is WorkingRangeEvent.SnapshotChanged -> snapshotCount++
+                is WorkingRangeEvent.ItemEntered -> {
+                    enteredCount++
+                    assertTrue(active.add(event.position to event.tier))
+                }
+                is WorkingRangeEvent.ItemExited -> {
+                    exitedCount++
+                    assertTrue(active.remove(event.position to event.tier))
+                }
+            }
+        }
+        assertTrue(snapshotCount >= 2)
+        assertTrue(enteredCount > 0)
+        assertEquals(enteredCount, exitedCount)
+        assertTrue(active.isEmpty())
+
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.single().isClosed)
+    }
+
+    @Test
+    fun offMainCancellationBeforeDispatchNeverSubscribes() {
+        val job =
+            runBlocking(worker) {
+                val started =
+                    scope.launch(worker, start = CoroutineStart.UNDISPATCHED) {
+                        host.workingRangeEvents().collect {}
+                    }
+                started.cancel()
+                started
+            }
+        drain()
+        runBlocking(worker) { withTimeout(5_000L) { job.join() } }
+        assertTrue(host.subscriptions.isEmpty())
+    }
+
+    private fun layoutHost() {
+        val exact = View.MeasureSpec.makeMeasureSpec(240, View.MeasureSpec.EXACTLY)
+        host.measure(exact, exact)
+        host.layout(0, 0, 240, 240)
+        drain()
+    }
+
+    private fun drain() {
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+}
+
+private class TrackedWorkingRangeList(
+    context: Context,
+) : ListView<Adapter>(context) {
+    val subscriptions = mutableListOf<WorkingRangeSubscription>()
+
+    override fun observeWorkingRange(listener: OnWorkingRangeListener): WorkingRangeSubscription {
+        val subscription = super.observeWorkingRange(listener)
+        subscriptions += subscription
+        return subscription
+    }
+}
+
+private class WorkingRangeRows(
+    private val count: Int,
+) : IncrementalAdapter() {
+    override fun getCount(): Int = count
+
+    override fun hasStableIds(): Boolean = true
+
+    override fun getItem(position: Int): Long = position.toLong()
+
+    override fun getItemId(position: Int): Long = position.toLong()
+
+    override fun getView(
+        position: Int,
+        convertView: View?,
+        parent: ViewGroup,
+    ): View = convertView ?: View(parent.context).apply { layoutParams = ViewGroup.LayoutParams(60, 240) }
+}

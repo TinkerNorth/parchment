@@ -25,6 +25,7 @@ import androidx.paging.PagingDataAdapter;
 import androidx.paging.PagingLiveData;
 import androidx.paging.PagingSource;
 import androidx.paging.PagingState;
+import androidx.recyclerview.widget.DefaultItemAnimator;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.Arrays;
@@ -65,13 +66,33 @@ public final class PagingBridgeTest {
     @Test
     public void placeholdersHaveNoModelActionAndRetryLoadsThemInTheSameGeneration()
             throws InterruptedException {
+        verifyPlaceholderLifecycle(null);
+    }
+
+    @Test
+    public void placeholdersAndRetryWorkWithDefaultItemAnimatorEnabled()
+            throws InterruptedException {
+        final DefaultItemAnimator animator = new DefaultItemAnimator();
+        verifyPlaceholderLifecycle(animator);
+        animator.endAnimations();
+        shadowOf(Looper.getMainLooper()).idle();
+        mView.measure(
+                View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY));
+        mView.layout(0, 0, WIDTH, HEIGHT);
+        assertThat(animator.isRunning()).isFalse();
+        assertThat(mView.getChildCount()).isGreaterThan(0);
+    }
+
+    private void verifyPlaceholderLifecycle(final RecyclerView.ItemAnimator animator)
+            throws InterruptedException {
         final GridPatternGroupDefinition row =
                 new GridPatternGroupDefinition(
                         true, Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
         mView.setLayoutManager(
                 new PatternLayoutManager(
                         RecyclerView.VERTICAL, 0, 0.35f, Collections.singletonList(row)));
-        mView.setItemAnimator(null);
+        mView.setItemAnimator(animator);
         mView.setAdapter(mPrints);
         mScreen.setContentView(mView, new ViewGroup.LayoutParams(WIDTH, HEIGHT));
         final Pager<Integer, Long> pager = new Pager<>(new PagingConfig(3, 1, true, 3), mPages);

@@ -21,8 +21,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.jetbrains.uast.UCallExpression;
+import org.jetbrains.uast.UClass;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
+import org.jetbrains.uast.ULambdaExpression;
 import org.jetbrains.uast.ULocalVariable;
 import org.jetbrains.uast.UMethod;
 import org.jetbrains.uast.visitor.AbstractUastVisitor;
@@ -90,7 +92,11 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
         if (method == null) {
             return result;
         }
-        method.accept(new UnrememberedLocalCollector(result));
+        final UExpression body = method.getUastBody();
+        if (body == null) {
+            return result;
+        }
+        body.accept(new UnrememberedLocalCollector(result));
         return result;
     }
 
@@ -102,16 +108,31 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
         }
 
         @Override
+        public boolean visitClass(final UClass node) {
+            return true;
+        }
+
+        @Override
+        public boolean visitMethod(final UMethod node) {
+            return true;
+        }
+
+        @Override
+        public boolean visitLambdaExpression(final ULambdaExpression node) {
+            return ParchmentLintSupport.isNonComposableLambdaBoundary(node);
+        }
+
+        @Override
         public boolean visitLocalVariable(final ULocalVariable node) {
             final UExpression init = node.getUastInitializer();
-            final String name = node.getName();
+            final String key = ParchmentLintSupport.resolveVariableKey(node);
             if (init != null
-                    && name != null
+                    && key != null
                     && ParchmentLintSupport.isInsideComposable(node)
                     && !ParchmentLintSupport.isRememberCall(init)
                     && ParchmentLintSupport.isAllocationExpression(init)
                     && isTrackedAdapterExpression(init)) {
-                mUnremembered.put(name, init);
+                mUnremembered.put(key, init);
             }
             return false;
         }
@@ -138,7 +159,7 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
                     collectUnrememberedLocals(enclosing);
             final List<UExpression> args = node.getValueArguments();
             for (int i = 0; i < args.size(); i++) {
-                final UExpression arg = ParchmentLintSupport.unwrapParentheses(args.get(i));
+                final UExpression arg = ParchmentLintSupport.unwrapArgument(args.get(i));
                 if (ParchmentLintSupport.isRememberCall(arg)) {
                     continue;
                 }
@@ -153,14 +174,15 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
                                     + name
                                     + ".");
                 } else {
-                    final String refName = ParchmentLintSupport.simpleReferenceName(arg);
-                    if (refName != null && unrememberedLocals.containsKey(refName)) {
+                    final String key = ParchmentLintSupport.resolveVariableKey(arg);
+                    if (key != null && unrememberedLocals.containsKey(key)) {
+                        final String refName = ParchmentLintSupport.simpleReferenceName(arg);
                         mContext.report(
                                 ISSUE,
                                 arg,
                                 mContext.getLocation(arg),
                                 "Local '"
-                                        + refName
+                                        + (refName != null ? refName : key)
                                         + "' allocates an Adapter or ParallaxLayers without"
                                         + " remember before passing it to "
                                         + name

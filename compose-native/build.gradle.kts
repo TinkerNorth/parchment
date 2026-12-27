@@ -17,7 +17,10 @@ android {
     compileSdk {
         version = release(37) { minorApiLevel = 1 }
     }
-    defaultConfig { minSdk = 24 }
+    defaultConfig {
+        minSdk = 24
+        consumerProguardFiles("consumer-rules.pro")
+    }
     publishing {
         singleVariant("release") { withSourcesJar() }
     }
@@ -73,6 +76,7 @@ dependencies {
     api(libs.compose.foundation)
     implementation(libs.compose.saveable)
     implementation(libs.compose.animation)
+    lintPublish(shared.parchment.lint)
     testImplementation(shared.junit)
     testImplementation(shared.robolectric)
     testImplementation(libs.coroutines.core)

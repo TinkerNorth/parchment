@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -72,11 +75,15 @@ public final class LayoutCompilerTest {
                 .contains("root.setOrientation(LinearLayout.VERTICAL);")
                 .contains("root.setBackgroundResource(R.drawable.suite_panel);")
                 .contains(
-                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
-                                + " null, 0, R.style.SuiteHeading)")
+                        "final TextView v1 = new TextView(context, null, 0, R.style.SuiteHeading);")
                 .contains(
-                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
-                                + " null, 0, R.style.SuiteCaption)")
+                        "applyTextDefStyleFallback(v1, context, android.R.attr.textViewStyle,"
+                                + " R.style.SuiteHeading);")
+                .contains(
+                        "final TextView v3 = new TextView(context, null, 0, R.style.SuiteCaption);")
+                .contains(
+                        "applyTextDefStyleFallback(v3, context, android.R.attr.textViewStyle,"
+                                + " R.style.SuiteCaption);")
                 .contains("applyStyleLayoutParams(context, R.style.SuiteHeading, v1Lp);")
                 .contains("applyStyleLayoutParams(context, R.style.SuiteCaption, v3Lp);")
                 .contains("v2.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);")
@@ -84,7 +91,7 @@ public final class LayoutCompilerTest {
                 .contains("applyTextColor(v3, context, R.color.suite_gold);")
                 .contains("private static ViewGroup.LayoutParams createRootLayoutParams(")
                 .contains("private static ViewGroup.MarginLayoutParams createChildLayoutParams(")
-                .contains("private static Context wrapDefStyleAttr(")
+                .contains("private static void applyTextDefStyleFallback(")
                 .contains("android.R.attr.textViewStyle")
                 .contains("private static void applyStyleLayoutParams(")
                 .contains("private static int dpToPx(final Context context, final float dp)")
@@ -95,16 +102,17 @@ public final class LayoutCompilerTest {
         assertThat(generated.indexOf("root.setBackgroundResource(R.drawable.suite_panel);"))
                 .isLessThan(generated.indexOf("root.setPadding("));
 
-        // Zero dead branches or unused helpers/imports emitted.
+        // Zero dead branches, zero ContextThemeWrapper pollution, and zero unused helpers/imports.
         assertThat(generated)
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
                 .doesNotContain("if (dp == 0f)")
                 .doesNotContain("spToPx")
                 .doesNotContain("dpToPxFloat")
                 .doesNotContain("spToPxFloat")
-                .doesNotContain("applyTextAppearance")
-                .doesNotContain("import android.view.Gravity;")
+                .doesNotContain("import android.animation.AnimatorInflater;")
+                .doesNotContain("import android.widget.CompoundButton;")
                 .doesNotContain("import android.text.TextUtils;")
-                .doesNotContain("import android.graphics.Typeface;")
                 .doesNotContain("import android.graphics.drawable.ColorDrawable;")
                 .doesNotContain("import android.view.LayoutInflater;")
                 .doesNotContain("import android.widget.Space;");
@@ -290,7 +298,8 @@ public final class LayoutCompilerTest {
                 .doesNotContain("if (dp == 0f)")
                 .doesNotContain("if (sp == 0f)")
                 .doesNotContain("createChildLayoutParams")
-                .doesNotContain("wrapDefStyleAttr");
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper");
 
         // Style layout params MUST be applied before explicit XML overrides.
         assertThat(generated.indexOf("applyStyleLayoutParams(context, R.style.Card_Avatar, v2Lp);"))
@@ -365,8 +374,6 @@ public final class LayoutCompilerTest {
                         + "        android:layout_width=\"match_parent\"\n"
                         + "        android:layout_height=\"wrap_content\"\n"
                         + "        android:paddingStart=\"14dp\"\n"
-                        + "        android:paddingLeft=\"99dp\"\n"
-                        + "        android:paddingRight=\"88dp\"\n"
                         + "        android:layout_margin=\"@dimen/suite_space_md\"\n"
                         + "        android:layout_marginTop=\"4dp\" />\n"
                         + "</LinearLayout>\n";
@@ -398,12 +405,10 @@ public final class LayoutCompilerTest {
                                 + " v1.getPaddingBottom());")
                 // Negative aggregate margin ignored; negative side margin applied.
                 .contains("v1Lp.topMargin = dpToPx(context, -6f);")
-                // paddingStart ignores paddingLeft/paddingRight.
+                // paddingStart emits setPaddingRelative preserving existing end/top/bottom.
                 .contains(
                         "v2.setPaddingRelative(dpToPx(context, 14f), v2.getPaddingTop(),"
                                 + " v2.getPaddingEnd(), v2.getPaddingBottom());")
-                .doesNotContain("99f")
-                .doesNotContain("88f")
                 // Runtime @dimen aggregate margin checks >= 0 before falling back to side margin.
                 .contains("if (v2LpMargin >= 0) {")
                 .contains("v2Lp.setMargins(v2LpMargin, v2LpMargin, v2LpMargin, v2LpMargin);")
@@ -501,13 +506,13 @@ public final class LayoutCompilerTest {
     public void styleLayoutParamsWithExplicitXmlLayoutMarginRespectsAospPrecedence()
             throws IOException {
         // 1. style + literal non-negative layout_margin: emits applyStyleGravityAndWeight ONLY
-        // (no applyStyleLayoutParams and no unused android.os.Build import).
+        // (no applyStyleLayoutParams and, on non-defStyleAttr views, no android.os.Build import).
         final String literalMarginXml =
                 "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
                         + "    android:layout_width=\"match_parent\"\n"
                         + "    android:layout_height=\"wrap_content\">\n"
-                        + "    <TextView\n"
-                        + "        style=\"@style/SuiteHeading\"\n"
+                        + "    <ImageView\n"
+                        + "        style=\"@style/Card.Avatar\"\n"
                         + "        android:layout_width=\"match_parent\"\n"
                         + "        android:layout_height=\"wrap_content\"\n"
                         + "        android:layout_margin=\"8dp\"\n"
@@ -524,14 +529,14 @@ public final class LayoutCompilerTest {
                         false);
 
         assertThat(literalMargin)
-                .contains("applyStyleGravityAndWeight(context, R.style.SuiteHeading, v1Lp);")
+                .contains("applyStyleGravityAndWeight(context, R.style.Card_Avatar, v1Lp);")
                 .contains("v1Lp.setMargins(v1LpMargin, v1LpMargin, v1LpMargin, v1LpMargin);")
                 .contains("private static void applyStyleGravityAndWeight(")
                 .doesNotContain("applyStyleLayoutParams")
                 .doesNotContain("import android.os.Build;");
         assertThat(
                         literalMargin.indexOf(
-                                "applyStyleGravityAndWeight(context, R.style.SuiteHeading, v1Lp);"))
+                                "applyStyleGravityAndWeight(context, R.style.Card_Avatar, v1Lp);"))
                 .isLessThan(literalMargin.indexOf("v1Lp.gravity = Gravity.CENTER;"));
         compileGeneratedJavaWithXlintWerror(
                 "mobi.parchment.sample.generated", "StyleLiteralMarginFactory", literalMargin);
@@ -731,10 +736,15 @@ public final class LayoutCompilerTest {
                         false);
         assertThat(styledText)
                 .contains(
-                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
-                                + " null, 0, R.style.SuiteHeading)")
+                        "final TextView root = new TextView(context, null, 0,"
+                                + " R.style.SuiteHeading);")
+                .contains(
+                        "applyTextDefStyleFallback(root, context, android.R.attr.textViewStyle,"
+                                + " R.style.SuiteHeading);")
                 .contains("applyStyleLayoutParams(context, R.style.SuiteHeading, rootLp);")
                 .contains("private static ViewGroup.MarginLayoutParams createRootLayoutParams(")
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
                 .doesNotContain("applyTextColor")
                 .doesNotContain("parseColorStateListXml")
                 .doesNotContain("XmlResourceParser");
@@ -1030,12 +1040,20 @@ public final class LayoutCompilerTest {
                         "final mobi.parchment.CoastImage v1 = new"
                                 + " mobi.parchment.CoastImage(context, null);")
                 .contains(
-                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
-                                + " null, 0, R.style.CoastOverlayCaption)")
+                        "final TextView v2 = new TextView(context, null, 0,"
+                                + " R.style.CoastOverlayCaption);")
+                .contains(
+                        "applyTextDefStyleFallback(v2, context, android.R.attr.textViewStyle,"
+                                + " R.style.CoastOverlayCaption);")
                 .contains("applyStyleLayoutParams(context, R.style.CoastOverlayCaption, v2Lp);")
                 .contains(
-                        "new TextView(wrapDefStyleAttr(context, android.R.attr.textViewStyle),"
-                                + " null, 0, R.style.CoastPlateIndex)")
+                        "final TextView v3 = new TextView(context, null, 0,"
+                                + " R.style.CoastPlateIndex);")
+                .contains(
+                        "applyTextDefStyleFallback(v3, context, android.R.attr.textViewStyle,"
+                                + " R.style.CoastPlateIndex);")
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
                 .contains("v4.setDuplicateParentStateEnabled(true);");
         compileGeneratedJavaWithXlintWerror(
                 "mobi.parchment.sample.generated", "PrintSelectionTileFactory", selectionTileSrc);
@@ -1122,22 +1140,39 @@ public final class LayoutCompilerTest {
                         false);
 
         assertThat(generated)
-                .contains("wrapDefStyleAttr(context, android.R.attr.scrollViewStyle)")
+                .contains(
+                        "applyScrollViewDefStyleFallback(root, context,"
+                                + " android.R.attr.scrollViewStyle, R.style.SuiteHeading);")
                 .contains("root.setFillViewport(true);")
                 .contains(
                         "final int v2Style = resolveThemeResId(context,"
                                 + " android.R.attr.borderlessButtonStyle);")
-                .contains("wrapDefStyleAttr(context, android.R.attr.buttonStyle)")
+                .contains(
+                        "applyTextDefStyleFallback(v2, context, android.R.attr.buttonStyle,"
+                                + " v2Style);")
                 .contains(
                         "if (v2Style != 0) {\n"
                                 + "            applyStyleLayoutParams(context, v2Style, v2Lp);\n"
                                 + "        }")
-                .contains("wrapDefStyleAttr(context, android.R.attr.checkboxStyle)")
-                .contains("wrapDefStyleAttr(context, android.R.attr.radioButtonStyle)")
-                .contains("wrapDefStyleAttr(context, android.R.attr.editTextStyle)")
-                .contains("wrapDefStyleAttr(context, android.R.attr.progressBarStyle)")
-                .contains("wrapDefStyleAttr(context, android.R.attr.horizontalScrollViewStyle)")
-                .contains("wrapDefStyleAttr(context, android.R.attr.imageButtonStyle)")
+                .contains(
+                        "applyTextDefStyleFallback(v3, context, android.R.attr.checkboxStyle,"
+                                + " R.style.SuiteBody);")
+                .contains(
+                        "applyTextDefStyleFallback(v4, context, android.R.attr.radioButtonStyle,"
+                                + " R.style.SuiteBody);")
+                .contains(
+                        "applyTextDefStyleFallback(v5, context, android.R.attr.editTextStyle,"
+                                + " R.style.SuiteBody);")
+                .contains("createStyledProgressBar(context, v6Style)")
+                .contains(
+                        "applyScrollViewDefStyleFallback(v8, context,"
+                                + " android.R.attr.horizontalScrollViewStyle,"
+                                + " R.style.SuiteHeading);")
+                .contains(
+                        "applyImageButtonDefStyleFallback(v9, context,"
+                                + " android.R.attr.imageButtonStyle, R.style.Card_Avatar);")
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
                 .contains(
                         "v5.setInputType(InputType.TYPE_CLASS_TEXT |"
                                 + " InputType.TYPE_TEXT_FLAG_CAP_SENTENCES |"
@@ -1281,7 +1316,8 @@ public final class LayoutCompilerTest {
                 .contains("resolveThemeDimenPx(context, android.R.attr.listPreferredItemHeight, 0)")
                 .contains("resolveThemeDimenPx(context, R.attr.sample_margin, -1)")
                 .contains("resolveThemeDimenPx(context, R.attr.sample_margin, 0)")
-                .contains("resolveThemeDimenPx(context, R.attr.sample_padding, 0)")
+                .contains("resolveThemeDimenPx(context, R.attr.sample_padding, -1)")
+                .contains("if (rootPadding >= 0) {")
                 .contains(
                         "root.setElevation(resolveThemeDimenFloat(context,"
                                 + " R.attr.sample_elevation));")
@@ -1497,13 +1533,17 @@ public final class LayoutCompilerTest {
                                 + "            applyDefaultTextSize(v14, context,"
                                 + " android.R.attr.textViewStyle, v14Style, R.style.Text_Title);")
                 .contains("if (typefaceIndex == 0) {")
-                .contains("Typeface.create(styleTypeface, Typeface.NORMAL),")
+                .contains("fontTf = ta.getFont(12);")
+                .contains("view.setTypeface(fontTf, resolvedStyle);")
+                .doesNotContain("Typeface.create(styleTypeface, Typeface.NORMAL)")
                 .contains(
                         "if (ta.hasValue(7) || ta.hasValue(8) || ta.hasValue(9) || ta.hasValue(10))"
                                 + " {")
                 .contains("final int shadowColor = ta.getColor(7, view.getShadowColor());")
                 .contains("if (textAppearanceResId >= 0) {")
-                .contains("base.obtainStyledAttributes(null, taAttr, 0, styleResId)")
+                .contains("scratch.obtainStyledAttributes(null, taAttr, 0, styleResId)")
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
                 .contains("return dp == 0f ? 0 : (dp > 0f ? 1 : -1);")
                 .contains("return sp == 0f ? 0 : (sp > 0f ? 1 : -1);")
                 .doesNotContain("getDimension(")
@@ -1655,8 +1695,12 @@ public final class LayoutCompilerTest {
                 // v2: layout_width/height overridden -> replaces margin AND suppresses style LP!
                 .contains("v2.setId(R.id.subtitle);")
                 .contains(
-                        "final TextView v2 = new TextView(wrapDefStyleAttr(context,"
-                                + " android.R.attr.textViewStyle), null, 0, R.style.SuiteHeading);")
+                        "final TextView v2 = new TextView(context, null, 0, R.style.SuiteHeading);")
+                .contains(
+                        "applyTextDefStyleFallback(v2, context, android.R.attr.textViewStyle,"
+                                + " R.style.SuiteHeading);")
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
                 .contains(
                         "root.addView(v2, new"
                                 + " LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,"
@@ -1991,6 +2035,576 @@ public final class LayoutCompilerTest {
                 .hasMessageContaining("evil_inc.xml:");
     }
 
+    @Test
+    public void styledDefStyleAttrViewsPreserveExactContextIdentityAndAvoidThemePollution()
+            throws Exception {
+        final String xml =
+                "<ScrollView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    style=\"@style/SuiteHeading\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"match_parent\">\n"
+                        + "    <LinearLayout\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:orientation=\"vertical\">\n"
+                        + "        <TextView\n"
+                        + "            style=\"@style/SuiteHeading\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:textSize=\"?attr/sample_text_size\" />\n"
+                        + "        <Button\n"
+                        + "            style=\"?android:attr/borderlessButtonStyle\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\" />\n"
+                        + "        <CheckBox\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\" />\n"
+                        + "        <RadioButton\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\" />\n"
+                        + "        <EditText\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\" />\n"
+                        + "        <ProgressBar\n"
+                        + "            style=\"?android:attr/progressBarStyleHorizontal\"\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\" />\n"
+                        + "        <ProgressBar\n"
+                        + "            style=\"@style/SuiteBody\"\n"
+                        + "            android:layout_width=\"wrap_content\"\n"
+                        + "            android:layout_height=\"wrap_content\" />\n"
+                        + "        <HorizontalScrollView\n"
+                        + "            style=\"@style/SuiteHeading\"\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\">\n"
+                        + "            <ImageButton\n"
+                        + "                style=\"@style/Card.Avatar\"\n"
+                        + "                android:layout_width=\"48dp\"\n"
+                        + "                android:layout_height=\"48dp\" />\n"
+                        + "        </HorizontalScrollView>\n"
+                        + "    </LinearLayout>\n"
+                        + "</ScrollView>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "styled_context_identity",
+                        "mobi.parchment.sample.generated",
+                        "StyledContextIdentityFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .doesNotContain("wrapDefStyleAttr")
+                .doesNotContain("ContextThemeWrapper")
+                .contains("applyTextDefStyleFallback(")
+                .contains("applyImageButtonDefStyleFallback(")
+                .contains("applyScrollViewDefStyleFallback(")
+                .contains("createStyledProgressBar(");
+
+        final Path outRoot =
+                compileGeneratedJavaWithXlintWerror(
+                        "mobi.parchment.sample.generated",
+                        "StyledContextIdentityFactory",
+                        generated);
+
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {outRoot.toUri().toURL()}, null)) {
+            final Class<?> contextClass = loader.loadClass("android.content.Context");
+            final Class<?> viewClass = loader.loadClass("android.view.View");
+            final Class<?> viewGroupClass = loader.loadClass("android.view.ViewGroup");
+            final Object context = contextClass.getConstructor().newInstance();
+            final Object theme = contextClass.getMethod("getTheme").invoke(context);
+            theme.getClass().getField("resolveDefStyleAttrs").setBoolean(theme, true);
+
+            final Class<?> factoryClass =
+                    loader.loadClass(
+                            "mobi.parchment.sample.generated.StyledContextIdentityFactory");
+            final Object factory = factoryClass.getField("INSTANCE").get(null);
+            final Method createView =
+                    factoryClass.getMethod("createView", contextClass, viewGroupClass, int.class);
+            final Object root = createView.invoke(factory, context, null, 0);
+
+            // Every single styled view in the tree MUST retain the exact caller Context instance.
+            final List<Object> allViews = new ArrayList<>();
+            collectStubViews(root, viewGroupClass, allViews);
+            assertThat(allViews).hasSize(11);
+            final Method getContext = viewClass.getMethod("getContext");
+            for (final Object view : allViews) {
+                assertThat(getContext.invoke(view)).isSameAs(context);
+            }
+
+            // Caller's Resources.Theme MUST NEVER be mutated or polluted by widget styles.
+            assertThat(theme.getClass().getField("applyStyleCount").getInt(theme)).isZero();
+        }
+    }
+
+    @Test
+    public void styledTextViewPreservesFontResourceTypefaceAcrossDefStyleTextAppearanceFallback()
+            throws Exception {
+        final String xml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:orientation=\"vertical\">\n"
+                        + "    <TextView\n"
+                        + "        style=\"@style/SuiteHeading\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\" />\n"
+                        + "    <TextView\n"
+                        + "        style=\"@style/CoastOverlayCaption\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\" />\n"
+                        + "</LinearLayout>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "styled_font_resource",
+                        "mobi.parchment.sample.generated",
+                        "StyledFontResourceFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .contains("fontTf = ta.getFont(12);")
+                .contains("view.setTypeface(fontTf, resolvedStyle);")
+                .doesNotContain("Typeface.create(styleTypeface, Typeface.NORMAL)");
+
+        final Path outRoot =
+                compileGeneratedJavaWithXlintWerror(
+                        "mobi.parchment.sample.generated", "StyledFontResourceFactory", generated);
+
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {outRoot.toUri().toURL()}, null)) {
+            final Class<?> contextClass = loader.loadClass("android.content.Context");
+            final Class<?> viewGroupClass = loader.loadClass("android.view.ViewGroup");
+            final Class<?> textViewClass = loader.loadClass("android.widget.TextView");
+            final Class<?> typefaceClass = loader.loadClass("android.graphics.Typeface");
+            final Object context = contextClass.getConstructor().newInstance();
+            final Object theme = contextClass.getMethod("getTheme").invoke(context);
+            theme.getClass().getField("resolveDefStyleAttrs").setBoolean(theme, true);
+            // Simulate Theme.Material (textAppearance=0x010301ed) vs Widget.TextView
+            // (textAppearance=0x01030206) so applyTextDefStyleFallback runs
+            // setTextAppearance + applyStyleTextAppearanceOverrides.
+            theme.getClass().getField("baseTextAppearanceResId").setInt(theme, 0x010301ed);
+            theme.getClass().getField("defStyleTextAppearanceResId").setInt(theme, 0x01030206);
+
+            // Simulate @font/roboto_mono_semibold (weight 600 -> Typeface.BOLD style bit) and a
+            // named string fontFamily ("sans-serif-medium") on the second TextView.
+            final int boldStyle = typefaceClass.getField("BOLD").getInt(null);
+            final Object semiBoldFont =
+                    typefaceClass.getConstructor(int.class).newInstance(boldStyle);
+            final Class<?> rStyleClass = loader.loadClass("mobi.parchment.sample.R$style");
+            final int suiteHeadingId = rStyleClass.getField("SuiteHeading").getInt(null);
+            final int coastCaptionId = rStyleClass.getField("CoastOverlayCaption").getInt(null);
+            contextClass
+                    .getMethod("registerStyleFont", int.class, typefaceClass)
+                    .invoke(context, suiteHeadingId, semiBoldFont);
+            contextClass
+                    .getMethod("registerStyleFontFamily", int.class, String.class)
+                    .invoke(context, coastCaptionId, "sans-serif-medium");
+
+            final Class<?> factoryClass =
+                    loader.loadClass("mobi.parchment.sample.generated.StyledFontResourceFactory");
+            final Object factory = factoryClass.getField("INSTANCE").get(null);
+            final Object root =
+                    factoryClass
+                            .getMethod("createView", contextClass, viewGroupClass, int.class)
+                            .invoke(factory, context, null, 0);
+
+            final Method getChildAt = viewGroupClass.getMethod("getChildAt", int.class);
+            final Method getTypeface = textViewClass.getMethod("getTypeface");
+            final Object headingView = getChildAt.invoke(root, 0);
+            final Object captionView = getChildAt.invoke(root, 1);
+
+            // Weight-600 @font resource with BOLD style bit MUST be preserved identically, NOT
+            // downgraded via Typeface.create(semiBoldFont, Typeface.NORMAL).
+            assertThat(getTypeface.invoke(headingView)).isSameAs(semiBoldFont);
+            // String fontFamily fallback resolves cleanly via Typeface.create("sans-serif-medium",
+            // Typeface.NORMAL) without losing family identity.
+            final Object captionTf = getTypeface.invoke(captionView);
+            assertThat(captionTf).isNotNull();
+            assertThat(typefaceClass.getField("familyName").get(captionTf))
+                    .isEqualTo("sans-serif-medium");
+            assertThat(theme.getClass().getField("applyStyleCount").getInt(theme)).isZero();
+        }
+    }
+
+    @Test
+    public void paddingHandlesUnresolvedThemeAttrsMixedRejectionAndRtlPreAttachResolution()
+            throws Exception {
+        // 1. Mixing relative and physical horizontal padding is rejected strictly in all 4 pairs.
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:paddingStart=\"12dp\"\n"
+                        + "    android:paddingLeft=\"8dp\" />\n",
+                "bad.xml:5:",
+                "Cannot mix relative (paddingStart/paddingEnd) and physical"
+                        + " (paddingLeft/paddingRight)");
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:paddingStart=\"12dp\"\n"
+                        + "    android:paddingRight=\"8dp\" />\n",
+                "bad.xml:5:",
+                "Cannot mix relative (paddingStart/paddingEnd) and physical"
+                        + " (paddingLeft/paddingRight)");
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:paddingEnd=\"12dp\"\n"
+                        + "    android:paddingLeft=\"8dp\" />\n",
+                "bad.xml:5:",
+                "Cannot mix relative (paddingStart/paddingEnd) and physical"
+                        + " (paddingLeft/paddingRight)");
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:paddingEnd=\"12dp\"\n"
+                        + "    android:paddingRight=\"8dp\" />\n",
+                "bad.xml:5:",
+                "Cannot mix relative (paddingStart/paddingEnd) and physical"
+                        + " (paddingLeft/paddingRight)");
+
+        // 2. Unresolved ?attr aggregate padding preserves existing style/9-patch padding and
+        // falls back to side padding; partial paddingStart/paddingEnd resolves RTL physical edges
+        // via Configuration.getLayoutDirection() (or explicit layoutDirection) before attach.
+        final String xml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:orientation=\"vertical\">\n"
+                        + "    <View\n"
+                        + "        style=\"@style/SuiteHeading\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:padding=\"?attr/sample_padding\" />\n"
+                        + "    <View\n"
+                        + "        style=\"@style/SuiteHeading\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:padding=\"?attr/sample_padding\"\n"
+                        + "        android:paddingTop=\"5px\" />\n"
+                        + "    <View\n"
+                        + "        style=\"@style/SuiteHeading\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:paddingHorizontal=\"?attr/sample_padding\"\n"
+                        + "        android:paddingVertical=\"?attr/sample_padding\" />\n"
+                        + "    <View\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:background=\"@drawable/suite_panel\"\n"
+                        + "        android:paddingStart=\"16px\" />\n"
+                        + "    <View\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:background=\"@drawable/suite_panel\"\n"
+                        + "        android:paddingEnd=\"18px\" />\n"
+                        + "    <View\n"
+                        + "        style=\"@style/SuiteCaption\"\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:paddingStart=\"16px\" />\n"
+                        + "    <FrameLayout\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:layoutDirection=\"rtl\">\n"
+                        + "        <View\n"
+                        + "            android:layout_width=\"match_parent\"\n"
+                        + "            android:layout_height=\"wrap_content\"\n"
+                        + "            android:background=\"@drawable/suite_panel\"\n"
+                        + "            android:paddingStart=\"16px\" />\n"
+                        + "    </FrameLayout>\n"
+                        + "</LinearLayout>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "padding_hardening",
+                        "mobi.parchment.sample.generated",
+                        "PaddingHardeningFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .contains("resolveThemeDimenPx(context, R.attr.sample_padding, -1)")
+                .doesNotContain("resolveThemeDimenPx(context, R.attr.sample_padding, 0)")
+                .contains("if (v1Padding >= 0) {")
+                .contains("existingPaddingEnd(v4, context)")
+                .contains("existingPaddingStart(v5, context)")
+                .contains("context.getResources().getConfiguration().getLayoutDirection()")
+                .contains("v8.isPaddingRelative() ? v8.getPaddingEnd() : v8.getPaddingLeft()");
+
+        final Path outRoot =
+                compileGeneratedJavaWithXlintWerror(
+                        "mobi.parchment.sample.generated", "PaddingHardeningFactory", generated);
+
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {outRoot.toUri().toURL()}, null)) {
+            final Class<?> contextClass = loader.loadClass("android.content.Context");
+            final Class<?> viewClass = loader.loadClass("android.view.View");
+            final Class<?> viewGroupClass = loader.loadClass("android.view.ViewGroup");
+            final Class<?> factoryClass =
+                    loader.loadClass("mobi.parchment.sample.generated.PaddingHardeningFactory");
+            final Object factory = factoryClass.getField("INSTANCE").get(null);
+            final Method createView =
+                    factoryClass.getMethod("createView", contextClass, viewGroupClass, int.class);
+            final Method getChildAt = viewGroupClass.getMethod("getChildAt", int.class);
+            final Method getPaddingLeft = viewClass.getMethod("getPaddingLeft");
+            final Method getPaddingTop = viewClass.getMethod("getPaddingTop");
+            final Method getPaddingRight = viewClass.getMethod("getPaddingRight");
+            final Method getPaddingBottom = viewClass.getMethod("getPaddingBottom");
+            final Method getPaddingStart = viewClass.getMethod("getPaddingStart");
+            final Method getPaddingEnd = viewClass.getMethod("getPaddingEnd");
+
+            // LTR configuration (layoutDirection == 0), unresolved ?attr/sample_padding -> -1.
+            final Object ltrContext = contextClass.getConstructor().newInstance();
+            final Object ltrRoot = createView.invoke(factory, ltrContext, null, 0);
+
+            // v1: unresolved ?attr padding preserves style padding (10, 20, 30, 40).
+            final Object v1 = getChildAt.invoke(ltrRoot, 0);
+            assertThat(getPaddingLeft.invoke(v1)).isEqualTo(10);
+            assertThat(getPaddingTop.invoke(v1)).isEqualTo(20);
+            assertThat(getPaddingRight.invoke(v1)).isEqualTo(30);
+            assertThat(getPaddingBottom.invoke(v1)).isEqualTo(40);
+
+            // v2: unresolved ?attr padding falls back to explicit paddingTop=5px, preserving rest.
+            final Object v2 = getChildAt.invoke(ltrRoot, 1);
+            assertThat(getPaddingLeft.invoke(v2)).isEqualTo(10);
+            assertThat(getPaddingTop.invoke(v2)).isEqualTo(5);
+            assertThat(getPaddingRight.invoke(v2)).isEqualTo(30);
+            assertThat(getPaddingBottom.invoke(v2)).isEqualTo(40);
+
+            // v3: unresolved ?attr paddingHorizontal + paddingVertical preserve (10, 20, 30, 40).
+            final Object v3 = getChildAt.invoke(ltrRoot, 2);
+            assertThat(getPaddingLeft.invoke(v3)).isEqualTo(10);
+            assertThat(getPaddingTop.invoke(v3)).isEqualTo(20);
+            assertThat(getPaddingRight.invoke(v3)).isEqualTo(30);
+            assertThat(getPaddingBottom.invoke(v3)).isEqualTo(40);
+
+            // v4 (LTR): background physical (10, 20, 30, 40) + paddingStart=16 -> end=30 (right).
+            final Object v4Ltr = getChildAt.invoke(ltrRoot, 3);
+            assertThat(getPaddingStart.invoke(v4Ltr)).isEqualTo(16);
+            assertThat(getPaddingEnd.invoke(v4Ltr)).isEqualTo(30);
+
+            // v5 (LTR): background physical (10, 20, 30, 40) + paddingEnd=18 -> start=10 (left).
+            final Object v5Ltr = getChildAt.invoke(ltrRoot, 4);
+            assertThat(getPaddingStart.invoke(v5Ltr)).isEqualTo(10);
+            assertThat(getPaddingEnd.invoke(v5Ltr)).isEqualTo(18);
+
+            // v6 (LTR): relative style (start=12, end=24) + paddingStart=16 -> end=24.
+            final Object v6Ltr = getChildAt.invoke(ltrRoot, 5);
+            assertThat(getPaddingStart.invoke(v6Ltr)).isEqualTo(16);
+            assertThat(getPaddingEnd.invoke(v6Ltr)).isEqualTo(24);
+
+            // v8 (explicit RTL ancestor on LTR device): end reads physical left (10)!
+            final Object v7Ltr = getChildAt.invoke(ltrRoot, 6);
+            final Object v8Ltr = getChildAt.invoke(v7Ltr, 0);
+            assertThat(getPaddingStart.invoke(v8Ltr)).isEqualTo(16);
+            assertThat(getPaddingEnd.invoke(v8Ltr)).isEqualTo(10);
+
+            // RTL configuration (layoutDirection == 1).
+            final Object rtlContext = contextClass.getConstructor().newInstance();
+            final Object rtlResources = contextClass.getMethod("getResources").invoke(rtlContext);
+            final Object rtlConfig =
+                    rtlResources.getClass().getMethod("getConfiguration").invoke(rtlResources);
+            rtlConfig.getClass().getField("layoutDirection").setInt(rtlConfig, 1);
+            final Object rtlRoot = createView.invoke(factory, rtlContext, null, 0);
+
+            // v4 (RTL): background physical (10, 20, 30, 40) + paddingStart=16 -> end=10 (left)!
+            final Object v4Rtl = getChildAt.invoke(rtlRoot, 3);
+            assertThat(getPaddingStart.invoke(v4Rtl)).isEqualTo(16);
+            assertThat(getPaddingEnd.invoke(v4Rtl)).isEqualTo(10);
+
+            // v5 (RTL): background physical (10, 20, 30, 40) + paddingEnd=18 -> start=30 (right)!
+            final Object v5Rtl = getChildAt.invoke(rtlRoot, 4);
+            assertThat(getPaddingStart.invoke(v5Rtl)).isEqualTo(30);
+            assertThat(getPaddingEnd.invoke(v5Rtl)).isEqualTo(18);
+
+            // v6 (RTL): relative style (start=12, end=24) + paddingStart=16 -> end=24!
+            final Object v6Rtl = getChildAt.invoke(rtlRoot, 5);
+            assertThat(getPaddingStart.invoke(v6Rtl)).isEqualTo(16);
+            assertThat(getPaddingEnd.invoke(v6Rtl)).isEqualTo(24);
+        }
+    }
+
+    @Test
+    public void singleLineTrueDoesNotForceTruncateAtEndOnEditTextOrCustomEditText()
+            throws Exception {
+        // Standalone EditText with singleLine="true" must not emit setEllipsize or unused
+        // TextUtils.
+        final String standaloneEditXml =
+                "<EditText xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:singleLine=\"true\" />\n";
+        final String standaloneEdit =
+                LayoutCompiler.compileXml(
+                        standaloneEditXml,
+                        "single_line_edit",
+                        "mobi.parchment.sample.generated",
+                        "SingleLineEditFactory",
+                        "mobi.parchment.sample",
+                        false);
+        assertThat(standaloneEdit)
+                .contains("root.setSingleLine(true);")
+                .doesNotContain("setEllipsize")
+                .doesNotContain("TextUtils");
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "SingleLineEditFactory", standaloneEdit);
+
+        final String combinedXml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:orientation=\"vertical\">\n"
+                        + "    <EditText\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:singleLine=\"true\" />\n"
+                        + "    <EditText\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:singleLine=\"true\"\n"
+                        + "        android:ellipsize=\"end\" />\n"
+                        + "    <TextView\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:singleLine=\"true\" />\n"
+                        + "    <mobi.parchment.CustomEditText\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:singleLine=\"true\" />\n"
+                        + "    <mobi.parchment.CustomTextView\n"
+                        + "        android:layout_width=\"match_parent\"\n"
+                        + "        android:layout_height=\"wrap_content\"\n"
+                        + "        android:singleLine=\"true\" />\n"
+                        + "</LinearLayout>\n";
+
+        final String combined =
+                LayoutCompiler.compileXml(
+                        combinedXml,
+                        "single_line_matrix",
+                        "mobi.parchment.sample.generated",
+                        "SingleLineMatrixFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(combined)
+                .contains("v1.setSingleLine(true);")
+                .doesNotContain("v1.setEllipsize(")
+                .contains("v2.setEllipsize(TextUtils.TruncateAt.END);")
+                .contains("v3.setEllipsize(TextUtils.TruncateAt.END);")
+                .contains("if (!(v4SingleLineView instanceof EditText)) {")
+                .contains("if (!(v5SingleLineView instanceof EditText)) {");
+
+        final Path outRoot =
+                compileGeneratedJavaWithXlintWerror(
+                        "mobi.parchment.sample.generated", "SingleLineMatrixFactory", combined);
+
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {outRoot.toUri().toURL()}, null)) {
+            final Class<?> contextClass = loader.loadClass("android.content.Context");
+            final Class<?> viewGroupClass = loader.loadClass("android.view.ViewGroup");
+            final Class<?> textViewClass = loader.loadClass("android.widget.TextView");
+            final Class<?> factoryClass =
+                    loader.loadClass("mobi.parchment.sample.generated.SingleLineMatrixFactory");
+            final Object factory = factoryClass.getField("INSTANCE").get(null);
+            final Object context = contextClass.getConstructor().newInstance();
+            final Object root =
+                    factoryClass
+                            .getMethod("createView", contextClass, viewGroupClass, int.class)
+                            .invoke(factory, context, null, 0);
+            final Method getChildAt = viewGroupClass.getMethod("getChildAt", int.class);
+            final Method getEllipsize = textViewClass.getMethod("getEllipsize");
+
+            // v1 (EditText, singleLine=true): ellipsize stays null.
+            assertThat(getEllipsize.invoke(getChildAt.invoke(root, 0))).isNull();
+            // v2 (EditText, singleLine=true + explicit ellipsize=end): END.
+            assertThat(getEllipsize.invoke(getChildAt.invoke(root, 1)).toString()).isEqualTo("END");
+            // v3 (TextView, singleLine=true): END.
+            assertThat(getEllipsize.invoke(getChildAt.invoke(root, 2)).toString()).isEqualTo("END");
+            // v4 (final CustomEditText, singleLine=true): ellipsize stays null.
+            assertThat(getEllipsize.invoke(getChildAt.invoke(root, 3))).isNull();
+            // v5 (final CustomTextView, singleLine=true): END.
+            assertThat(getEllipsize.invoke(getChildAt.invoke(root, 4)).toString()).isEqualTo("END");
+        }
+    }
+
+    @Test
+    public void unescapesAapt2UnicodeEscapesInStringLiterals() throws Exception {
+        final String xml =
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:text=\"Bullet \\u2022 caf\\u00e9 \\u0022q\\u0022"
+                        + " \\u000aLine2 \\\\u2022 \\uD83D\\uDE00 \\u123 \\u123Z\"\n"
+                        + "    android:hint=\"Dash \\u2014\"\n"
+                        + "    android:contentDescription=\"\\u00A9 2026\"\n"
+                        + "    android:tag=\"tag\\u003A1\" />\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "unicode_escapes",
+                        "mobi.parchment.sample.generated",
+                        "UnicodeEscapesFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        final Path outRoot =
+                compileGeneratedJavaWithXlintWerror(
+                        "mobi.parchment.sample.generated", "UnicodeEscapesFactory", generated);
+
+        try (URLClassLoader loader =
+                new URLClassLoader(new URL[] {outRoot.toUri().toURL()}, null)) {
+            final Class<?> contextClass = loader.loadClass("android.content.Context");
+            final Class<?> viewClass = loader.loadClass("android.view.View");
+            final Class<?> viewGroupClass = loader.loadClass("android.view.ViewGroup");
+            final Class<?> textViewClass = loader.loadClass("android.widget.TextView");
+            final Class<?> factoryClass =
+                    loader.loadClass("mobi.parchment.sample.generated.UnicodeEscapesFactory");
+            final Object factory = factoryClass.getField("INSTANCE").get(null);
+            final Object context = contextClass.getConstructor().newInstance();
+            final Object root =
+                    factoryClass
+                            .getMethod("createView", contextClass, viewGroupClass, int.class)
+                            .invoke(factory, context, null, 0);
+
+            assertThat(textViewClass.getMethod("getText").invoke(root))
+                    .isEqualTo(
+                            "Bullet \u2022 caf\u00e9 \"q\" \nLine2 \\u2022 \uD83D\uDE00"
+                                    + " \\u123 \\u123Z");
+            assertThat(textViewClass.getMethod("getHint").invoke(root)).isEqualTo("Dash \u2014");
+            assertThat(viewClass.getMethod("getContentDescription").invoke(root))
+                    .isEqualTo("\u00A9 2026");
+            assertThat(viewClass.getMethod("getTag").invoke(root)).isEqualTo("tag:1");
+        }
+    }
+
+    private static void collectStubViews(
+            final Object view, final Class<?> viewGroupClass, final List<Object> out)
+            throws Exception {
+        out.add(view);
+        if (viewGroupClass.isInstance(view)) {
+            final int count = (int) viewGroupClass.getMethod("getChildCount").invoke(view);
+            final Method getChildAt = viewGroupClass.getMethod("getChildAt", int.class);
+            for (int i = 0; i < count; i++) {
+                collectStubViews(getChildAt.invoke(view, i), viewGroupClass, out);
+            }
+        }
+    }
+
     private static void assertStrictFailure(
             final String xml, final String expectedLocation, final String expectedMessage) {
         assertThatThrownBy(() ->
@@ -2005,7 +2619,7 @@ public final class LayoutCompilerTest {
      * Compiles generated Java source with {@code -Xlint:all -Werror} against minimal Android API 21
      * stubs to prove zero compiler warnings, zero unused imports, and zero type mismatches.
      */
-    private void compileGeneratedJavaWithXlintWerror(
+    private Path compileGeneratedJavaWithXlintWerror(
             final String packageName, final String className, final String generatedSource)
             throws IOException {
         final Path srcRoot = tempFolder.newFolder("javac-src-" + className).toPath();
@@ -2056,6 +2670,7 @@ public final class LayoutCompilerTest {
             }
             assertThat(ok).as("javac diagnostics:\n%s", diagText).isTrue();
         }
+        return outRoot;
     }
 
     private static void writeStubs(final Path root) throws IOException {
@@ -2105,12 +2720,30 @@ public final class LayoutCompilerTest {
                         + "        public static final int textColorHighlight = 16842905;\n"
                         + "        public static final int textColorHint = 16842906;\n"
                         + "        public static final int textColorLink = 16842907;\n"
+                        + "        public static final int gravity = 16842927;\n"
                         + "        public static final int layout_gravity = 16842931;\n"
+                        + "        public static final int background = 16842964;\n"
+                        + "        public static final int padding = 16842965;\n"
+                        + "        public static final int paddingLeft = 16842966;\n"
+                        + "        public static final int paddingTop = 16842967;\n"
+                        + "        public static final int paddingRight = 16842968;\n"
+                        + "        public static final int paddingBottom = 16842969;\n"
+                        + "        public static final int focusable = 16842970;\n"
+                        + "        public static final int focusableInTouchMode = 16842971;\n"
+                        + "        public static final int scrollbars = 16842974;\n"
+                        + "        public static final int clickable = 16842981;\n"
                         + "        public static final int layout_margin = 16842998;\n"
                         + "        public static final int layout_marginLeft = 16842999;\n"
                         + "        public static final int layout_marginTop = 16843000;\n"
                         + "        public static final int layout_marginRight = 16843001;\n"
                         + "        public static final int layout_marginBottom = 16843002;\n"
+                        + "        public static final int button = 16843015;\n"
+                        + "        public static final int scaleType = 16843037;\n"
+                        + "        public static final int indeterminateOnly = 16843066;\n"
+                        + "        public static final int indeterminateDrawable = 16843067;\n"
+                        + "        public static final int progressDrawable = 16843068;\n"
+                        + "        public static final int minWidth = 16843071;\n"
+                        + "        public static final int minHeight = 16843072;\n"
                         + "        public static final int shadowColor = 16843105;\n"
                         + "        public static final int shadowDx = 16843106;\n"
                         + "        public static final int shadowDy = 16843107;\n"
@@ -2123,17 +2756,38 @@ public final class LayoutCompilerTest {
                         + "        public static final int horizontalScrollViewStyle = 16843603;\n"
                         + "        public static final int textAllCaps = 16843660;\n"
                         + "        public static final int fontFamily = 16843692;\n"
+                        + "        public static final int paddingStart = 16843699;\n"
+                        + "        public static final int paddingEnd = 16843700;\n"
                         + "        public static final int layout_marginStart = 16843701;\n"
                         + "        public static final int layout_marginEnd = 16843702;\n"
+                        + "        public static final int stateListAnimator = 16843848;\n"
                         + "        public static final int elegantTextHeight = 16843869;\n"
                         + "        public static final int letterSpacing = 16843958;\n"
                         + "        public static final int fontFeatureSettings = 16843959;\n"
+                        + "        public static final int breakStrategy = 16843997;\n"
+                        + "        public static final int hyphenationFrequency = 16843998;\n"
                         + "        public static final int layout_marginHorizontal = 16844091;\n"
                         + "        public static final int layout_marginVertical = 16844092;\n"
+                        + "        public static final int paddingHorizontal = 16844093;\n"
+                        + "        public static final int paddingVertical = 16844094;\n"
+                        + "        public static final int textFontWeight = 16844165;\n"
                         + "    }\n"
                         + "    public static final class dimen {\n"
                         + "        public static final int app_icon_size = 1;\n"
                         + "    }\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "android/animation/StateListAnimator.java",
+                "package android.animation;\npublic class StateListAnimator {}\n");
+        writeSource(
+                root,
+                "android/animation/AnimatorInflater.java",
+                "package android.animation;\n"
+                        + "import android.content.Context;\n"
+                        + "public final class AnimatorInflater {\n"
+                        + "    public static StateListAnimator loadStateListAnimator(Context c, int"
+                        + " id) { return new StateListAnimator(); }\n"
                         + "}\n");
         writeSource(
                 root,
@@ -2146,6 +2800,7 @@ public final class LayoutCompilerTest {
                         + "    public static final class VERSION_CODES {\n"
                         + "        public static final int M = 23;\n"
                         + "        public static final int O = 26;\n"
+                        + "        public static final int P = 28;\n"
                         + "        public static final int Q = 29;\n"
                         + "    }\n"
                         + "}\n");
@@ -2186,6 +2841,7 @@ public final class LayoutCompilerTest {
                     + "    public int type;\n"
                     + "    public int data;\n"
                     + "    public int resourceId;\n"
+                    + "    public CharSequence string;\n"
                     + "    public static float applyDimension(int unit, float value, DisplayMetrics"
                     + " metrics) { return value; }\n"
                     + "    public static float complexToDimension(int data, DisplayMetrics metrics)"
@@ -2221,17 +2877,62 @@ public final class LayoutCompilerTest {
                         + "}\n");
         writeSource(
                 root,
+                "android/content/res/Configuration.java",
+                "package android.content.res;\n"
+                        + "public final class Configuration {\n"
+                        + "    public int layoutDirection;\n"
+                        + "    public int getLayoutDirection() { return layoutDirection; }\n"
+                        + "}\n");
+        writeSource(
+                root,
                 "android/content/res/TypedArray.java",
                 "package android.content.res;\n"
+                    + "import android.graphics.Typeface;\n"
+                    + "import android.graphics.drawable.Drawable;\n"
+                    + "import android.util.TypedValue;\n"
                     + "public final class TypedArray {\n"
+                    + "    public int textAppearanceResId;\n"
+                    + "    public Typeface fontTypeface;\n"
+                    + "    public String fontFamilyName;\n"
                     + "    public int getDimensionPixelSize(int index, int defValue) { return"
                     + " defValue; }\n"
-                    + "    public int getResourceId(int index, int defValue) { return defValue; }\n"
+                    + "    public int getResourceId(int index, int defValue) {\n"
+                    + "        if (index == 0 && textAppearanceResId != 0) {\n"
+                    + "            return textAppearanceResId;\n"
+                    + "        }\n"
+                    + "        return defValue;\n"
+                    + "    }\n"
                     + "    public int getInt(int index, int defValue) { return defValue; }\n"
                     + "    public int getColor(int index, int defValue) { return defValue; }\n"
-                    + "    public String getString(int index) { return null; }\n"
+                    + "    public String getString(int index) {\n"
+                    + "        if (index == 12 && fontFamilyName != null) {\n"
+                    + "            return fontFamilyName;\n"
+                    + "        }\n"
+                    + "        return null;\n"
+                    + "    }\n"
+                    + "    public Typeface getFont(int index) {\n"
+                    + "        if (index == 12) {\n"
+                    + "            return fontTypeface;\n"
+                    + "        }\n"
+                    + "        return null;\n"
+                    + "    }\n"
                     + "    public ColorStateList getColorStateList(int index) { return null; }\n"
-                    + "    public boolean hasValue(int index) { return false; }\n"
+                    + "    public Drawable getDrawable(int index) { return null; }\n"
+                    + "    public boolean getValue(int index, TypedValue outValue) {\n"
+                    + "        if (index == 0 && textAppearanceResId != 0) {\n"
+                    + "            outValue.type = 1;\n"
+                    + "            outValue.resourceId = textAppearanceResId;\n"
+                    + "            outValue.data = textAppearanceResId;\n"
+                    + "            return true;\n"
+                    + "        }\n"
+                    + "        return false;\n"
+                    + "    }\n"
+                    + "    public boolean hasValue(int index) {\n"
+                    + "        if (index == 12) {\n"
+                    + "            return fontTypeface != null || fontFamilyName != null;\n"
+                    + "        }\n"
+                    + "        return false;\n"
+                    + "    }\n"
                     + "    public boolean getBoolean(int index, boolean defValue) { return"
                     + " defValue; }\n"
                     + "    public float getFloat(int index, float defValue) { return defValue; }\n"
@@ -2251,14 +2952,52 @@ public final class LayoutCompilerTest {
                 root,
                 "android/content/res/Resources.java",
                 "package android.content.res;\n"
+                    + "import android.util.AttributeSet;\n"
                     + "import android.util.DisplayMetrics;\n"
                     + "import android.util.TypedValue;\n"
                     + "public final class Resources {\n"
-                    + "    public static final class Theme {\n"
-                    + "        public boolean resolveAttribute(int resid, TypedValue outValue,"
-                    + " boolean resolveRefs) { return false; }\n"
-                    + "        public void applyStyle(int resId, boolean force) {}\n"
+                    + "    public static class NotFoundException extends RuntimeException {\n"
+                    + "        private static final long serialVersionUID = 1L;\n"
                     + "    }\n"
+                    + "    public final Configuration configuration = new Configuration();\n"
+                    + "    public static final class Theme {\n"
+                    + "        public boolean resolveDefStyleAttrs;\n"
+                    + "        public int applyStyleCount;\n"
+                    + "        public int baseTextAppearanceResId;\n"
+                    + "        public int defStyleTextAppearanceResId;\n"
+                    + "        public boolean resolveAttribute(int resid, TypedValue outValue,"
+                    + " boolean resolveRefs) {\n"
+                    + "            if (resolveDefStyleAttrs) {\n"
+                    + "                outValue.resourceId = resid;\n"
+                    + "                return true;\n"
+                    + "            }\n"
+                    + "            return false;\n"
+                    + "        }\n"
+                    + "        public void applyStyle(int resId, boolean force) {\n"
+                    + "            applyStyleCount++;\n"
+                    + "        }\n"
+                    + "        public void setTo(Theme other) {\n"
+                    + "            this.resolveDefStyleAttrs = other.resolveDefStyleAttrs;\n"
+                    + "            this.baseTextAppearanceResId = other.baseTextAppearanceResId;\n"
+                    + "            this.defStyleTextAppearanceResId ="
+                    + " other.defStyleTextAppearanceResId;\n"
+                    + "        }\n"
+                    + "        public TypedArray obtainStyledAttributes(AttributeSet set, int[]"
+                    + " attrs, int defStyleAttr, int defStyleRes) {\n"
+                    + "            TypedArray ta = new TypedArray();\n"
+                    + "            if (attrs != null && attrs.length > 0 && attrs[0] =="
+                    + " android.R.attr.textAppearance) {\n"
+                    + "                ta.textAppearanceResId =\n"
+                    + "                        applyStyleCount > 0 && defStyleTextAppearanceResId"
+                    + " != 0\n"
+                    + "                                ? defStyleTextAppearanceResId\n"
+                    + "                                : baseTextAppearanceResId;\n"
+                    + "            }\n"
+                    + "            return ta;\n"
+                    + "        }\n"
+                    + "    }\n"
+                    + "    public Configuration getConfiguration() { return configuration; }\n"
+                    + "    public Theme newTheme() { return new Theme(); }\n"
                     + "    public DisplayMetrics getDisplayMetrics() { return new DisplayMetrics();"
                     + " }\n"
                     + "    public int getDimensionPixelSize(int id) { return 0; }\n"
@@ -2275,31 +3014,50 @@ public final class LayoutCompilerTest {
                     + "import android.content.res.ColorStateList;\n"
                     + "import android.content.res.Resources;\n"
                     + "import android.content.res.TypedArray;\n"
+                    + "import android.graphics.Typeface;\n"
                     + "import android.graphics.drawable.Drawable;\n"
                     + "import android.util.AttributeSet;\n"
+                    + "import java.util.HashMap;\n"
+                    + "import java.util.Map;\n"
                     + "public class Context {\n"
-                    + "    public Resources getResources() { return new Resources(); }\n"
-                    + "    public Resources.Theme getTheme() { return new Resources.Theme(); }\n"
+                    + "    public final Resources resources = new Resources();\n"
+                    + "    public final Resources.Theme theme = new Resources.Theme();\n"
+                    + "    private final Map<Integer, Typeface> styleFonts = new HashMap<>();\n"
+                    + "    private final Map<Integer, String> styleFontFamilies = new"
+                    + " HashMap<>();\n"
+                    + "    public void registerStyleFont(int styleResId, Typeface tf) {\n"
+                    + "        styleFonts.put(styleResId, tf);\n"
+                    + "    }\n"
+                    + "    public void registerStyleFontFamily(int styleResId, String family) {\n"
+                    + "        styleFontFamilies.put(styleResId, family);\n"
+                    + "    }\n"
+                    + "    public Typeface resolveStyleFont(int styleResId) {\n"
+                    + "        return styleFonts.get(styleResId);\n"
+                    + "    }\n"
+                    + "    public String resolveStyleFontFamily(int styleResId) {\n"
+                    + "        return styleFontFamilies.get(styleResId);\n"
+                    + "    }\n"
+                    + "    public Resources getResources() { return resources; }\n"
+                    + "    public Resources.Theme getTheme() { return theme; }\n"
                     + "    public CharSequence getText(int resId) { return \"\"; }\n"
                     + "    public String getString(int resId) { return \"\"; }\n"
                     + "    public Drawable getDrawable(int resId) { return new Drawable(); }\n"
                     + "    public ColorStateList getColorStateList(int id) { return new"
                     + " ColorStateList(new int[0][], new int[0]); }\n"
-                    + "    public TypedArray obtainStyledAttributes(int resid, int[] attrs) {"
-                    + " return new TypedArray(); }\n"
+                    + "    public TypedArray obtainStyledAttributes(int resid, int[] attrs) {\n"
+                    + "        TypedArray ta = new TypedArray();\n"
+                    + "        ta.fontTypeface = styleFonts.get(resid);\n"
+                    + "        ta.fontFamilyName = styleFontFamilies.get(resid);\n"
+                    + "        return ta;\n"
+                    + "    }\n"
                     + "    public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs)"
                     + " { return new TypedArray(); }\n"
                     + "    public TypedArray obtainStyledAttributes(AttributeSet set, int[] attrs,"
-                    + " int defStyleAttr, int defStyleRes) { return new TypedArray(); }\n"
+                    + " int defStyleAttr, int defStyleRes) {\n"
+                    + "        return theme.obtainStyledAttributes(set, attrs, defStyleAttr,"
+                    + " defStyleRes);\n"
+                    + "    }\n"
                     + "}\n");
-        writeSource(
-                root,
-                "android/view/ContextThemeWrapper.java",
-                "package android.view;\n"
-                        + "import android.content.Context;\n"
-                        + "public class ContextThemeWrapper extends Context {\n"
-                        + "    public ContextThemeWrapper(Context base, int themeResId) {}\n"
-                        + "}\n");
         writeSource(
                 root,
                 "android/graphics/PorterDuff.java",
@@ -2316,14 +3074,37 @@ public final class LayoutCompilerTest {
                     + "    public static final int BOLD = 1;\n"
                     + "    public static final int ITALIC = 2;\n"
                     + "    public static final int BOLD_ITALIC = 3;\n"
-                    + "    public static final Typeface SANS_SERIF = new Typeface();\n"
-                    + "    public static final Typeface SERIF = new Typeface();\n"
-                    + "    public static final Typeface MONOSPACE = new Typeface();\n"
-                    + "    public int getStyle() { return 0; }\n"
-                    + "    public static Typeface create(String familyName, int style) { return new"
-                    + " Typeface(); }\n"
-                    + "    public static Typeface create(Typeface family, int style) { return new"
-                    + " Typeface(); }\n"
+                    + "    public static final Typeface SANS_SERIF = new Typeface(NORMAL,"
+                    + " \"sans-serif\");\n"
+                    + "    public static final Typeface SERIF = new Typeface(NORMAL, \"serif\");\n"
+                    + "    public static final Typeface MONOSPACE = new Typeface(NORMAL,"
+                    + " \"monospace\");\n"
+                    + "    private final int mStyle;\n"
+                    + "    public final String familyName;\n"
+                    + "    public Typeface() { this(NORMAL, null); }\n"
+                    + "    public Typeface(int style) { this(style, null); }\n"
+                    + "    public Typeface(int style, String familyName) {\n"
+                    + "        this.mStyle = style;\n"
+                    + "        this.familyName = familyName;\n"
+                    + "    }\n"
+                    + "    public int getStyle() { return mStyle; }\n"
+                    + "    public static Typeface create(String familyName, int style) {\n"
+                    + "        return new Typeface(style, familyName);\n"
+                    + "    }\n"
+                    + "    public static Typeface create(Typeface family, int style) {\n"
+                    + "        if (family != null && family.mStyle == style) {\n"
+                    + "            return family;\n"
+                    + "        }\n"
+                    + "        return new Typeface(style, family != null ? family.familyName :"
+                    + " null);\n"
+                    + "    }\n"
+                    + "    public static Typeface create(Typeface family, int weight, boolean"
+                    + " italic) {\n"
+                    + "        int style = (weight >= 600 ? BOLD : NORMAL) | (italic ? ITALIC :"
+                    + " NORMAL);\n"
+                    + "        return new Typeface(style, family != null ? family.familyName :"
+                    + " null);\n"
+                    + "    }\n"
                     + "}\n");
         writeSource(
                 root,
@@ -2427,6 +3208,7 @@ public final class LayoutCompilerTest {
                 root,
                 "android/view/View.java",
                 "package android.view;\n"
+                    + "import android.animation.StateListAnimator;\n"
                     + "import android.content.Context;\n"
                     + "import android.graphics.drawable.Drawable;\n"
                     + "import android.util.AttributeSet;\n"
@@ -2450,27 +3232,85 @@ public final class LayoutCompilerTest {
                     + "    public static final int IMPORTANT_FOR_ACCESSIBILITY_NO = 2;\n"
                     + "    public static final int IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS"
                     + " = 4;\n"
-                    + "    public View(Context c) {}\n"
-                    + "    public View(Context c, AttributeSet a) {}\n"
-                    + "    public View(Context c, AttributeSet a, int d, int s) {}\n"
+                    + "    private final Context mContext;\n"
+                    + "    private int mPaddingLeft;\n"
+                    + "    private int mPaddingTop;\n"
+                    + "    private int mPaddingRight;\n"
+                    + "    private int mPaddingBottom;\n"
+                    + "    private int mPaddingStart;\n"
+                    + "    private int mPaddingEnd;\n"
+                    + "    private boolean mPaddingRelative;\n"
+                    + "    private CharSequence mContentDescription;\n"
+                    + "    private Object mTag;\n"
+                    + "    public View(Context c) { mContext = c; }\n"
+                    + "    public View(Context c, AttributeSet a) { mContext = c; }\n"
+                    + "    public View(Context c, AttributeSet a, int d, int s) {\n"
+                    + "        mContext = c;\n"
+                    + "        if (s == 1) {\n"
+                    + "            mPaddingLeft = 10;\n"
+                    + "            mPaddingTop = 20;\n"
+                    + "            mPaddingRight = 30;\n"
+                    + "            mPaddingBottom = 40;\n"
+                    + "            mPaddingStart = 10;\n"
+                    + "            mPaddingEnd = 30;\n"
+                    + "        } else if (s == 2) {\n"
+                    + "            mPaddingRelative = true;\n"
+                    + "            mPaddingStart = 12;\n"
+                    + "            mPaddingTop = 20;\n"
+                    + "            mPaddingEnd = 24;\n"
+                    + "            mPaddingBottom = 40;\n"
+                    + "            mPaddingLeft = 12;\n"
+                    + "            mPaddingRight = 24;\n"
+                    + "        }\n"
+                    + "    }\n"
+                    + "    public final Context getContext() { return mContext; }\n"
                     + "    public void setId(int id) {}\n"
                     + "    public void setLayoutParams(ViewGroup.LayoutParams lp) {}\n"
                     + "    public void setBackground(Drawable d) {}\n"
-                    + "    public void setBackgroundResource(int resId) {}\n"
+                    + "    public void setBackgroundResource(int resId) {\n"
+                    + "        if (resId == 1) {\n"
+                    + "            mPaddingRelative = false;\n"
+                    + "            mPaddingLeft = 10;\n"
+                    + "            mPaddingTop = 20;\n"
+                    + "            mPaddingRight = 30;\n"
+                    + "            mPaddingBottom = 40;\n"
+                    + "            mPaddingStart = 10;\n"
+                    + "            mPaddingEnd = 30;\n"
+                    + "        }\n"
+                    + "    }\n"
                     + "    public void setBackgroundColor(int color) {}\n"
                     + "    public void setForeground(Drawable d) {}\n"
                     + "    public void setForegroundGravity(int g) {}\n"
-                    + "    public void setPadding(int l, int t, int r, int b) {}\n"
-                    + "    public void setPaddingRelative(int s, int t, int e, int b) {}\n"
-                    + "    public boolean isPaddingRelative() { return false; }\n"
-                    + "    public int getPaddingLeft() { return 0; }\n"
-                    + "    public int getPaddingTop() { return 0; }\n"
-                    + "    public int getPaddingRight() { return 0; }\n"
-                    + "    public int getPaddingBottom() { return 0; }\n"
-                    + "    public int getPaddingStart() { return 0; }\n"
-                    + "    public int getPaddingEnd() { return 0; }\n"
+                    + "    public void setPadding(int l, int t, int r, int b) {\n"
+                    + "        mPaddingRelative = false;\n"
+                    + "        mPaddingLeft = l;\n"
+                    + "        mPaddingTop = t;\n"
+                    + "        mPaddingRight = r;\n"
+                    + "        mPaddingBottom = b;\n"
+                    + "        mPaddingStart = l;\n"
+                    + "        mPaddingEnd = r;\n"
+                    + "    }\n"
+                    + "    public void setPaddingRelative(int s, int t, int e, int b) {\n"
+                    + "        mPaddingRelative = true;\n"
+                    + "        mPaddingStart = s;\n"
+                    + "        mPaddingTop = t;\n"
+                    + "        mPaddingEnd = e;\n"
+                    + "        mPaddingBottom = b;\n"
+                    + "        mPaddingLeft = s;\n"
+                    + "        mPaddingRight = e;\n"
+                    + "    }\n"
+                    + "    public boolean isPaddingRelative() { return mPaddingRelative; }\n"
+                    + "    public int getPaddingLeft() { return mPaddingLeft; }\n"
+                    + "    public int getPaddingTop() { return mPaddingTop; }\n"
+                    + "    public int getPaddingRight() { return mPaddingRight; }\n"
+                    + "    public int getPaddingBottom() { return mPaddingBottom; }\n"
+                    + "    public int getPaddingStart() { return mPaddingStart; }\n"
+                    + "    public int getPaddingEnd() { return mPaddingEnd; }\n"
                     + "    public void setVisibility(int v) {}\n"
-                    + "    public void setContentDescription(CharSequence c) {}\n"
+                    + "    public void setContentDescription(CharSequence c) { mContentDescription"
+                    + " = c; }\n"
+                    + "    public CharSequence getContentDescription() { return"
+                    + " mContentDescription; }\n"
                     + "    public void setImportantForAccessibility(int mode) {}\n"
                     + "    public void setAlpha(float alpha) {}\n"
                     + "    public void setElevation(float elevation) {}\n"
@@ -2479,8 +3319,13 @@ public final class LayoutCompilerTest {
                     + "    public void setClickable(boolean c) {}\n"
                     + "    public void setEnabled(boolean e) {}\n"
                     + "    public void setFocusable(boolean f) {}\n"
+                    + "    public void setFocusableInTouchMode(boolean f) {}\n"
+                    + "    public void setStateListAnimator(StateListAnimator a) {}\n"
+                    + "    public void setHorizontalScrollBarEnabled(boolean e) {}\n"
+                    + "    public void setVerticalScrollBarEnabled(boolean e) {}\n"
                     + "    public void setDuplicateParentStateEnabled(boolean enabled) {}\n"
-                    + "    public void setTag(Object tag) {}\n"
+                    + "    public void setTag(Object tag) { mTag = tag; }\n"
+                    + "    public Object getTag() { return mTag; }\n"
                     + "    public void setLayoutDirection(int dir) {}\n"
                     + "    public void setTextAlignment(int align) {}\n"
                     + "    public void setLabelFor(int id) {}\n"
@@ -2491,12 +3336,18 @@ public final class LayoutCompilerTest {
                 "package android.view;\n"
                     + "import android.content.Context;\n"
                     + "import android.util.AttributeSet;\n"
+                    + "import java.util.ArrayList;\n"
+                    + "import java.util.List;\n"
                     + "public class ViewGroup extends View {\n"
+                    + "    private final List<View> mChildren = new ArrayList<>();\n"
                     + "    public ViewGroup(Context c) { super(c); }\n"
                     + "    public ViewGroup(Context c, AttributeSet a) { super(c, a); }\n"
                     + "    public ViewGroup(Context c, AttributeSet a, int d, int s) { super(c, a,"
                     + " d, s); }\n"
-                    + "    public void addView(View child, LayoutParams params) {}\n"
+                    + "    public void addView(View child, LayoutParams params) {"
+                    + " mChildren.add(child); }\n"
+                    + "    public int getChildCount() { return mChildren.size(); }\n"
+                    + "    public View getChildAt(int index) { return mChildren.get(index); }\n"
                     + "    public void setClipToPadding(boolean clip) {}\n"
                     + "    public void setClipChildren(boolean clip) {}\n"
                     + "    public static class LayoutParams {\n"
@@ -2711,15 +3562,35 @@ public final class LayoutCompilerTest {
                     + "import android.util.AttributeSet;\n"
                     + "import android.view.View;\n"
                     + "public class TextView extends View {\n"
+                    + "    private CharSequence mText;\n"
+                    + "    private CharSequence mHint;\n"
+                    + "    private TextUtils.TruncateAt mEllipsize;\n"
+                    + "    private Typeface mTypeface;\n"
                     + "    public TextView(Context c) { super(c); }\n"
-                    + "    public TextView(Context c, AttributeSet a, int d, int s) { super(c, a,"
-                    + " d, s); }\n"
+                    + "    public TextView(Context c, AttributeSet a) { super(c, a); }\n"
+                    + "    public TextView(Context c, AttributeSet a, int d, int s) {\n"
+                    + "        super(c, a, d, s);\n"
+                    + "        if (c != null && s != 0) {\n"
+                    + "            Typeface font = c.resolveStyleFont(s);\n"
+                    + "            if (font != null) {\n"
+                    + "                mTypeface = font;\n"
+                    + "            } else {\n"
+                    + "                String family = c.resolveStyleFontFamily(s);\n"
+                    + "                if (family != null) {\n"
+                    + "                    mTypeface = Typeface.create(family, Typeface.NORMAL);\n"
+                    + "                }\n"
+                    + "            }\n"
+                    + "        }\n"
+                    + "    }\n"
                     + "    public void setGravity(int g) {}\n"
                     + "    public void setText(int resId) {}\n"
-                    + "    public void setText(CharSequence text) {}\n"
+                    + "    public void setText(CharSequence text) { mText = text; }\n"
+                    + "    public CharSequence getText() { return mText; }\n"
                     + "    public void setHint(int resId) {}\n"
-                    + "    public void setHint(CharSequence hint) {}\n"
-                    + "    public void setTextAppearance(int resId) {}\n"
+                    + "    public void setHint(CharSequence hint) { mHint = hint; }\n"
+                    + "    public CharSequence getHint() { return mHint; }\n"
+                    + "    public void setTextAppearance(int resId) { mTypeface ="
+                    + " Typeface.SANS_SERIF; }\n"
                     + "    public void setTextColor(int color) {}\n"
                     + "    public void setTextColor(ColorStateList colors) {}\n"
                     + "    public void setHighlightColor(int color) {}\n"
@@ -2736,12 +3607,18 @@ public final class LayoutCompilerTest {
                     + "    public void setMinLines(int minLines) {}\n"
                     + "    public void setLines(int lines) {}\n"
                     + "    public void setSingleLine(boolean singleLine) {}\n"
-                    + "    public void setEllipsize(TextUtils.TruncateAt where) {}\n"
+                    + "    public void setEllipsize(TextUtils.TruncateAt where) { mEllipsize ="
+                    + " where; }\n"
+                    + "    public TextUtils.TruncateAt getEllipsize() { return mEllipsize; }\n"
                     + "    public void setAllCaps(boolean allCaps) {}\n"
                     + "    public void setIncludeFontPadding(boolean include) {}\n"
-                    + "    public void setTypeface(Typeface tf) {}\n"
-                    + "    public void setTypeface(Typeface tf, int style) {}\n"
-                    + "    public Typeface getTypeface() { return null; }\n"
+                    + "    public void setTypeface(Typeface tf) { mTypeface = tf; }\n"
+                    + "    public void setTypeface(Typeface tf, int style) {\n"
+                    + "        mTypeface = style > 0 ? Typeface.create(tf, style) : tf;\n"
+                    + "    }\n"
+                    + "    public Typeface getTypeface() { return mTypeface; }\n"
+                    + "    public void setBreakStrategy(int breakStrategy) {}\n"
+                    + "    public void setHyphenationFrequency(int hyphenationFrequency) {}\n"
                     + "    public void setElegantTextHeight(boolean elegant) {}\n"
                     + "    public void setLetterSpacing(float spacing) {}\n"
                     + "    public void setFontFeatureSettings(String settings) {}\n"
@@ -2823,8 +3700,29 @@ public final class LayoutCompilerTest {
                         + "import android.util.AttributeSet;\n"
                         + "public class EditText extends TextView {\n"
                         + "    public EditText(Context c) { super(c); }\n"
+                        + "    public EditText(Context c, AttributeSet a) { super(c, a); }\n"
                         + "    public EditText(Context c, AttributeSet a, int d, int s) { super(c,"
                         + " a, d, s); }\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "mobi/parchment/CustomTextView.java",
+                "package mobi.parchment;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "import android.widget.TextView;\n"
+                        + "public final class CustomTextView extends TextView {\n"
+                        + "    public CustomTextView(Context c, AttributeSet a) { super(c, a); }\n"
+                        + "}\n");
+        writeSource(
+                root,
+                "mobi/parchment/CustomEditText.java",
+                "package mobi.parchment;\n"
+                        + "import android.content.Context;\n"
+                        + "import android.util.AttributeSet;\n"
+                        + "import android.widget.EditText;\n"
+                        + "public final class CustomEditText extends EditText {\n"
+                        + "    public CustomEditText(Context c, AttributeSet a) { super(c, a); }\n"
                         + "}\n");
         writeSource(
                 root,

@@ -13,27 +13,39 @@ import com.android.tools.lint.detector.api.Scope;
 import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiNamedElement;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
+import org.jetbrains.kotlin.psi.KtProperty;
+import org.jetbrains.uast.UAnnotated;
 import org.jetbrains.uast.UBinaryExpression;
+import org.jetbrains.uast.UBlockExpression;
 import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UClass;
+import org.jetbrains.uast.UDeclarationsExpression;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
+import org.jetbrains.uast.UField;
 import org.jetbrains.uast.ULambdaExpression;
 import org.jetbrains.uast.ULocalVariable;
 import org.jetbrains.uast.UMethod;
+import org.jetbrains.uast.UParenthesizedExpression;
+import org.jetbrains.uast.UQualifiedReferenceExpression;
 import org.jetbrains.uast.UReferenceExpression;
 import org.jetbrains.uast.UReturnExpression;
+import org.jetbrains.uast.UThisExpression;
 import org.jetbrains.uast.UTryExpression;
+import org.jetbrains.uast.UVariable;
 import org.jetbrains.uast.UastBinaryOperator;
 import org.jetbrains.uast.UastUtils;
 import org.jetbrains.uast.visitor.AbstractUastVisitor;
 
 /**
- * Warns when {@code AdpfWorkloadHintSink.create(...)} is invoked without closing the sink in the
+ * Warns when {@code AdpfWorkloadHintSink.create()} is invoked without closing the sink in the
  * enclosing method, class lifecycle, {@code try}-with-resources / {@code use}, or {@code
  * DisposableEffect}.
  */
@@ -87,13 +99,27 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         return false;
     }
 
-    private static boolean isReturnedToCaller(final UCallExpression call) {
-        final UElement parent = call.getUastParent();
+    private static UElement outermostCreateExpression(final UCallExpression call) {
+        UElement current = call;
+        while (current != null) {
+            final UElement parent = current.getUastParent();
+            if (parent instanceof UParenthesizedExpression) {
+                current = parent;
+            } else if (parent instanceof UQualifiedReferenceExpression
+                    && ((UQualifiedReferenceExpression) parent).getSelector() == current) {
+                current = parent;
+            } else {
+                break;
+            }
+        }
+        return current;
+    }
+
+    private static boolean isReturnedDirectly(final UCallExpression call) {
+        final UElement expr = outermostCreateExpression(call);
+        final UElement parent = expr.getUastParent();
         if (parent instanceof UReturnExpression) {
             return isMethodReturn((UReturnExpression) parent);
-        }
-        if (parent instanceof UExpression && parent.getUastParent() instanceof UReturnExpression) {
-            return isMethodReturn((UReturnExpression) parent.getUastParent());
         }
         return false;
     }
@@ -110,105 +136,425 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
     }
 
     private static boolean isInsideUseOrTryWithResources(final UCallExpression call) {
-        UElement current = call.getUastParent();
-        while (current != null && !(current instanceof UMethod)) {
-            if (current instanceof UCallExpression) {
-                if ("use".equals(ParchmentLintSupport.callName((UCallExpression) current))) {
-                    return true;
-                }
-            }
-            if (current instanceof UTryExpression && ((UTryExpression) current).getHasResources()) {
+        final UElement expr = outermostCreateExpression(call);
+        final UElement parent = expr.getUastParent();
+        if (parent instanceof UQualifiedReferenceExpression) {
+            final UQualifiedReferenceExpression qualified = (UQualifiedReferenceExpression) parent;
+            if (qualified.getReceiver() == expr
+                    && qualified.getSelector() instanceof UCallExpression
+                    && "use"
+                            .equals(
+                                    ParchmentLintSupport.callName(
+                                            (UCallExpression) qualified.getSelector()))) {
                 return true;
             }
-            current = current.getUastParent();
+        }
+        if (parent instanceof UCallExpression) {
+            final UCallExpression parentCall = (UCallExpression) parent;
+            if ("use".equals(ParchmentLintSupport.callName(parentCall))
+                    && parentCall.getReceiver() == expr) {
+                return true;
+            }
+        }
+        if (parent instanceof UTryExpression) {
+            return containsResource((UTryExpression) parent, expr);
+        }
+        if (parent instanceof UVariable) {
+            final UElement varParent = parent.getUastParent();
+            if (varParent instanceof UTryExpression) {
+                return containsResource((UTryExpression) varParent, parent);
+            }
+            if (varParent instanceof UDeclarationsExpression
+                    && varParent.getUastParent() instanceof UTryExpression) {
+                final UTryExpression tryExpr = (UTryExpression) varParent.getUastParent();
+                return containsResource(tryExpr, parent) || containsResource(tryExpr, varParent);
+            }
         }
         return false;
     }
 
-    private static boolean hasCloseInScope(final UElement scope, final String targetName) {
-        if (scope == null) {
-            return false;
-        }
-        final CloseCallFinder finder = new CloseCallFinder(targetName);
-        scope.accept(finder);
-        return finder.isClosed();
-    }
-
-    private static boolean hasDisposableEffectClose(final UElement scope, final String targetName) {
-        if (scope == null) {
-            return false;
-        }
-        final DisposableEffectCloseFinder finder = new DisposableEffectCloseFinder(targetName);
-        scope.accept(finder);
-        return finder.isClosed();
-    }
-
-    private static String assignedTargetName(final UCallExpression call) {
-        UElement current = call.getUastParent();
-        while (current != null && !(current instanceof UMethod)) {
-            if (current instanceof ULocalVariable) {
-                return ((ULocalVariable) current).getName();
+    private static boolean containsResource(
+            final UTryExpression tryExpr, final UElement candidate) {
+        final List<UAnnotated> resources = tryExpr.getResources();
+        for (int i = 0; i < resources.size(); i++) {
+            final UAnnotated resource = resources.get(i);
+            if (resource == candidate) {
+                return true;
             }
-            if (current instanceof UBinaryExpression) {
-                final UBinaryExpression binary = (UBinaryExpression) current;
-                if (UastBinaryOperator.ASSIGN.equals(binary.getOperator())) {
-                    return ParchmentLintSupport.simpleReferenceName(binary.getLeftOperand());
+            if (resource instanceof UDeclarationsExpression) {
+                final List<?> decls = ((UDeclarationsExpression) resource).getDeclarations();
+                if (decls.contains(candidate)) {
+                    return true;
                 }
             }
-            current = current.getUastParent();
+        }
+        return false;
+    }
+
+    private static boolean isRememberWrapperLambda(final ULambdaExpression lambda) {
+        final UCallExpression enclosing = ParchmentLintSupport.enclosingCallForLambda(lambda);
+        if (enclosing == null) {
+            return false;
+        }
+        final String name = ParchmentLintSupport.callName(enclosing);
+        return "remember".equals(name) || "rememberSaveable".equals(name) || "lazy".equals(name);
+    }
+
+    private static SinkTarget resolveSinkTarget(final UCallExpression call) {
+        UElement current = outermostCreateExpression(call);
+        while (current != null) {
+            final UElement parent = current.getUastParent();
+            if (parent instanceof UParenthesizedExpression
+                    || (parent instanceof UQualifiedReferenceExpression
+                            && ((UQualifiedReferenceExpression) parent).getSelector() == current)) {
+                current = parent;
+                continue;
+            }
+            if (parent instanceof UReturnExpression) {
+                final UReturnExpression ret = (UReturnExpression) parent;
+                final UElement jumpTarget = ret.getJumpTarget();
+                if (jumpTarget instanceof ULambdaExpression
+                        && isRememberWrapperLambda((ULambdaExpression) jumpTarget)) {
+                    current =
+                            ParchmentLintSupport.enclosingCallForLambda(
+                                    (ULambdaExpression) jumpTarget);
+                    continue;
+                }
+                final UElement retParent = ret.getUastParent();
+                if (retParent instanceof UBlockExpression
+                        && retParent.getUastParent() instanceof ULambdaExpression
+                        && isRememberWrapperLambda((ULambdaExpression) retParent.getUastParent())) {
+                    current =
+                            ParchmentLintSupport.enclosingCallForLambda(
+                                    (ULambdaExpression) retParent.getUastParent());
+                    continue;
+                }
+                return SinkTarget.NONE;
+            }
+            if (parent instanceof UBlockExpression) {
+                final UElement blockParent = parent.getUastParent();
+                if (blockParent instanceof ULambdaExpression
+                        && isRememberWrapperLambda((ULambdaExpression) blockParent)) {
+                    current =
+                            ParchmentLintSupport.enclosingCallForLambda(
+                                    (ULambdaExpression) blockParent);
+                    continue;
+                }
+                return SinkTarget.NONE;
+            }
+            if (parent instanceof ULambdaExpression) {
+                final ULambdaExpression lambda = (ULambdaExpression) parent;
+                if (isRememberWrapperLambda(lambda)) {
+                    current = ParchmentLintSupport.enclosingCallForLambda(lambda);
+                    continue;
+                }
+                return SinkTarget.NONE;
+            }
+            if (parent instanceof UField) {
+                final UField field = (UField) parent;
+                final String name = field.getName();
+                final String key = ParchmentLintSupport.resolveVariableKey(field);
+                final UClass ownerClass = UastUtils.getParentOfType(field, UClass.class, true);
+                final String ownerFqn = ownerClass != null ? ownerClass.getQualifiedName() : null;
+                return name != null ? SinkTarget.field(name, key, ownerFqn) : SinkTarget.NONE;
+            }
+            if (parent instanceof ULocalVariable) {
+                final ULocalVariable local = (ULocalVariable) parent;
+                final String name = local.getName();
+                final String key = ParchmentLintSupport.resolveVariableKey(local);
+                return name != null && key != null ? SinkTarget.local(name, key) : SinkTarget.NONE;
+            }
+            if (parent instanceof UBinaryExpression) {
+                final UBinaryExpression binary = (UBinaryExpression) parent;
+                if (UastBinaryOperator.ASSIGN.equals(binary.getOperator())
+                        && isSameOrChild(binary.getRightOperand(), current)) {
+                    return resolveAssignmentTarget(binary.getLeftOperand());
+                }
+                return SinkTarget.NONE;
+            }
+            return SinkTarget.NONE;
+        }
+        return SinkTarget.NONE;
+    }
+
+    private static boolean isSameOrChild(final UElement ancestor, final UElement target) {
+        UElement current = target;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            if (current instanceof UParenthesizedExpression
+                    || current instanceof UQualifiedReferenceExpression) {
+                current = current.getUastParent();
+            } else {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static SinkTarget resolveAssignmentTarget(final UExpression rawLeft) {
+        final UExpression left = ParchmentLintSupport.unwrapParentheses(rawLeft);
+        boolean explicitThis = false;
+        UExpression leaf = left;
+        if (left instanceof UQualifiedReferenceExpression) {
+            final UQualifiedReferenceExpression qualified = (UQualifiedReferenceExpression) left;
+            if (ParchmentLintSupport.unwrapParentheses(qualified.getReceiver())
+                    instanceof UThisExpression) {
+                explicitThis = true;
+                leaf = qualified.getSelector();
+            } else {
+                return SinkTarget.NONE;
+            }
+        }
+        if (!(leaf instanceof UReferenceExpression)) {
+            return SinkTarget.NONE;
+        }
+        final UReferenceExpression ref = (UReferenceExpression) leaf;
+        final PsiElement rawResolved = ref.resolve();
+        final PsiElement canonical = ParchmentLintSupport.canonicalPsiElement(rawResolved);
+        if (canonical instanceof KtProperty) {
+            final KtProperty ktProperty = (KtProperty) canonical;
+            final String name = ktProperty.getName();
+            if (name == null) {
+                return SinkTarget.NONE;
+            }
+            final String key = ParchmentLintSupport.psiElementKey(ktProperty, name);
+            if (ktProperty.isLocal()) {
+                return SinkTarget.local(name, key);
+            }
+            final UClass owner = UastUtils.getParentOfType(rawLeft, UClass.class, false);
+            return SinkTarget.field(name, key, owner != null ? owner.getQualifiedName() : null);
+        }
+        if (canonical instanceof PsiField) {
+            final PsiField field = (PsiField) canonical;
+            final String name = field.getName();
+            final String key = ParchmentLintSupport.psiElementKey(field, name);
+            final PsiClass owner = field.getContainingClass();
+            return SinkTarget.field(name, key, owner != null ? owner.getQualifiedName() : null);
+        }
+        if (rawResolved instanceof PsiMethod) {
+            final PsiMethod method = (PsiMethod) rawResolved;
+            final String propName = propertyNameFromAccessor(method);
+            if (propName != null) {
+                final PsiClass owner = method.getContainingClass();
+                final String ownerFqn = owner != null ? owner.getQualifiedName() : null;
+                final PsiField backingField =
+                        owner != null ? owner.findFieldByName(propName, true) : null;
+                final String key =
+                        backingField != null
+                                ? ParchmentLintSupport.psiElementKey(backingField, propName)
+                                : (ownerFqn != null ? ownerFqn + "#" + propName : propName);
+                return SinkTarget.field(propName, key, ownerFqn);
+            }
+        }
+        if (explicitThis) {
+            final String name = ParchmentLintSupport.simpleReferenceName(leaf);
+            final UClass owner = UastUtils.getParentOfType(rawLeft, UClass.class, false);
+            return name != null
+                    ? SinkTarget.field(name, null, owner != null ? owner.getQualifiedName() : null)
+                    : SinkTarget.NONE;
+        }
+        final String key = ParchmentLintSupport.resolveVariableKey(leaf);
+        final String name = ParchmentLintSupport.simpleReferenceName(leaf);
+        if (name != null && key != null) {
+            return SinkTarget.local(name, key);
+        }
+        return SinkTarget.NONE;
+    }
+
+    private static String propertyNameFromAccessor(final PsiMethod method) {
+        final String methodName = method.getName();
+        if (methodName.startsWith("set")
+                && methodName.length() > 3
+                && Character.isUpperCase(methodName.charAt(3))
+                && method.getParameterList().getParametersCount() == 1) {
+            return decapitalize(methodName.substring(3));
+        }
+        if (methodName.startsWith("get")
+                && methodName.length() > 3
+                && Character.isUpperCase(methodName.charAt(3))
+                && method.getParameterList().getParametersCount() == 0) {
+            return decapitalize(methodName.substring(3));
         }
         return null;
     }
 
-    private static boolean isAssignedToField(final UCallExpression call) {
-        UElement current = call.getUastParent();
-        while (current != null && !(current instanceof UMethod)) {
-            if (current instanceof UBinaryExpression) {
-                final UBinaryExpression binary = (UBinaryExpression) current;
-                if (UastBinaryOperator.ASSIGN.equals(binary.getOperator())) {
-                    final UExpression left = binary.getLeftOperand();
-                    if (left instanceof UReferenceExpression) {
-                        return ((UReferenceExpression) left).resolve() instanceof PsiField;
-                    }
-                    final String text = left.asSourceString();
-                    return text.startsWith("this.") || text.startsWith("m");
-                }
-            }
-            current = current.getUastParent();
+    private static String decapitalize(final String text) {
+        if (text.isEmpty()) {
+            return text;
         }
-        return false;
+        return text.substring(0, 1).toLowerCase(Locale.ROOT) + text.substring(1);
     }
 
-    private static final class CloseCallFinder extends AbstractUastVisitor {
-        private final String mTargetName;
-        private boolean mClosed;
+    private static boolean isLocalReturnedToCaller(final UMethod method, final SinkTarget target) {
+        if (method == null || target.mKind != TargetKind.LOCAL || target.mKey == null) {
+            return false;
+        }
+        final UExpression body = method.getUastBody();
+        if (body == null) {
+            return false;
+        }
+        final LocalReturnFinder finder = new LocalReturnFinder(target.mKey);
+        body.accept(finder);
+        return finder.isReturned();
+    }
 
-        CloseCallFinder(final String targetName) {
-            mTargetName = targetName;
+    private static boolean hasCloseInScope(final UElement scope, final SinkTarget target) {
+        if (scope == null || target.mKind == TargetKind.NONE) {
+            return false;
+        }
+        final CloseCallFinder finder = new CloseCallFinder(target);
+        scope.accept(finder);
+        return finder.isClosed();
+    }
+
+    private static boolean receiverMatchesTarget(
+            final UExpression rawReceiver, final SinkTarget target) {
+        if (rawReceiver == null || target.mKind == TargetKind.NONE) {
+            return false;
+        }
+        final UExpression receiver = ParchmentLintSupport.unwrapParentheses(rawReceiver);
+        if (target.mKind == TargetKind.LOCAL) {
+            final String receiverKey = ParchmentLintSupport.resolveVariableKey(receiver);
+            return target.mKey != null && target.mKey.equals(receiverKey);
+        }
+        // FIELD matching: require exact same field/property identity (never substring/endsWith).
+        UExpression leaf = receiver;
+        boolean explicitThis = false;
+        if (receiver instanceof UQualifiedReferenceExpression) {
+            final UQualifiedReferenceExpression qualified =
+                    (UQualifiedReferenceExpression) receiver;
+            if (ParchmentLintSupport.unwrapParentheses(qualified.getReceiver())
+                    instanceof UThisExpression) {
+                explicitThis = true;
+                leaf = qualified.getSelector();
+            } else {
+                return false;
+            }
+        }
+        if (!(leaf instanceof UReferenceExpression)) {
+            return false;
+        }
+        final UReferenceExpression ref = (UReferenceExpression) leaf;
+        final PsiElement rawResolved = ref.resolve();
+        final PsiElement canonical = ParchmentLintSupport.canonicalPsiElement(rawResolved);
+        if (canonical instanceof KtProperty) {
+            final KtProperty ktProp = (KtProperty) canonical;
+            if (ktProp.isLocal()) {
+                return false;
+            }
+            final String name = ktProp.getName();
+            if (name == null || !name.equals(target.mMemberName)) {
+                return false;
+            }
+            final String key = ParchmentLintSupport.psiElementKey(ktProp, name);
+            if (target.mKey != null && target.mKey.equals(key)) {
+                return true;
+            }
+            return sameOwnerOrUnqualified(leaf, target.mOwnerFqn);
+        }
+        if (canonical instanceof PsiField) {
+            final PsiField field = (PsiField) canonical;
+            if (!field.getName().equals(target.mMemberName)) {
+                return false;
+            }
+            final PsiClass owner = field.getContainingClass();
+            if (target.mOwnerFqn != null && owner != null && owner.getQualifiedName() != null) {
+                return target.mOwnerFqn.equals(owner.getQualifiedName());
+            }
+            return true;
+        }
+        if (rawResolved instanceof PsiMethod) {
+            final PsiMethod method = (PsiMethod) rawResolved;
+            final String propName = propertyNameFromAccessor(method);
+            if (propName == null || !propName.equals(target.mMemberName)) {
+                return false;
+            }
+            final PsiClass owner = method.getContainingClass();
+            if (target.mOwnerFqn != null && owner != null && owner.getQualifiedName() != null) {
+                return target.mOwnerFqn.equals(owner.getQualifiedName());
+            }
+            return true;
+        }
+        if (canonical instanceof PsiNamedElement) {
+            // Resolved to a non-field symbol (e.g., shadowing local variable or parameter).
+            return false;
+        }
+        // Unresolved receiver fallback: exact identifier or this.<memberName> only.
+        final String exactName = ParchmentLintSupport.simpleReferenceName(leaf);
+        return exactName != null
+                && exactName.equals(target.mMemberName)
+                && (explicitThis || sameOwnerOrUnqualified(leaf, target.mOwnerFqn));
+    }
+
+    private static boolean sameOwnerOrUnqualified(final UElement element, final String ownerFqn) {
+        if (ownerFqn == null) {
+            return true;
+        }
+        final UClass enclosing = UastUtils.getParentOfType(element, UClass.class, false);
+        if (enclosing == null || enclosing.getQualifiedName() == null) {
+            return true;
+        }
+        return ownerFqn.equals(enclosing.getQualifiedName());
+    }
+
+    private enum TargetKind {
+        NONE,
+        LOCAL,
+        FIELD
+    }
+
+    private static final class SinkTarget {
+        static final SinkTarget NONE = new SinkTarget(TargetKind.NONE, null, null, null);
+
+        final TargetKind mKind;
+        final String mMemberName;
+        final String mKey;
+        final String mOwnerFqn;
+
+        private SinkTarget(
+                final TargetKind kind,
+                final String memberName,
+                final String key,
+                final String ownerFqn) {
+            mKind = kind;
+            mMemberName = memberName;
+            mKey = key;
+            mOwnerFqn = ownerFqn;
         }
 
-        boolean isClosed() {
-            return mClosed;
+        static SinkTarget local(final String name, final String key) {
+            return new SinkTarget(TargetKind.LOCAL, name, key, null);
+        }
+
+        static SinkTarget field(final String name, final String key, final String ownerFqn) {
+            return new SinkTarget(TargetKind.FIELD, name, key, ownerFqn);
+        }
+    }
+
+    private static final class LocalReturnFinder extends AbstractUastVisitor {
+        private final String mTargetKey;
+        private boolean mReturned;
+
+        LocalReturnFinder(final String targetKey) {
+            mTargetKey = targetKey;
+        }
+
+        boolean isReturned() {
+            return mReturned;
         }
 
         @Override
-        public boolean visitCallExpression(final UCallExpression node) {
-            if (mClosed) {
+        public boolean visitReturnExpression(final UReturnExpression node) {
+            if (mReturned) {
                 return true;
             }
-            if ("close".equals(ParchmentLintSupport.callName(node))) {
-                if (mTargetName == null) {
-                    mClosed = true;
-                    return true;
-                }
-                final UExpression receiver = node.getReceiver();
-                final String receiverName =
-                        receiver != null
-                                ? ParchmentLintSupport.simpleReferenceName(receiver)
-                                : null;
-                if (mTargetName.equals(receiverName)
-                        || (receiver != null && receiver.asSourceString().endsWith(mTargetName))) {
-                    mClosed = true;
+            if (isMethodReturn(node)) {
+                final UExpression expr = node.getReturnExpression();
+                if (expr != null
+                        && mTargetKey.equals(ParchmentLintSupport.resolveVariableKey(expr))) {
+                    mReturned = true;
                     return true;
                 }
             }
@@ -216,12 +562,12 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         }
     }
 
-    private static final class DisposableEffectCloseFinder extends AbstractUastVisitor {
-        private final String mTargetName;
+    private static final class CloseCallFinder extends AbstractUastVisitor {
+        private final SinkTarget mTarget;
         private boolean mClosed;
 
-        DisposableEffectCloseFinder(final String targetName) {
-            mTargetName = targetName;
+        CloseCallFinder(final SinkTarget target) {
+            mTarget = target;
         }
 
         boolean isClosed() {
@@ -229,12 +575,41 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         }
 
         @Override
+        public boolean visitTryExpression(final UTryExpression node) {
+            if (mClosed) {
+                return true;
+            }
+            if (node.getHasResources()) {
+                final List<UAnnotated> resources = node.getResources();
+                for (int i = 0; i < resources.size(); i++) {
+                    final UAnnotated resource = resources.get(i);
+                    if (resource instanceof UExpression
+                            && receiverMatchesTarget((UExpression) resource, mTarget)) {
+                        mClosed = true;
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        @Override
         public boolean visitCallExpression(final UCallExpression node) {
             if (mClosed) {
                 return true;
             }
-            if ("DisposableEffect".equals(ParchmentLintSupport.callName(node))) {
-                if (hasCloseInScope(node, mTargetName)) {
+            final String name = ParchmentLintSupport.callName(node);
+            if ("close".equals(name) || "use".equals(name)) {
+                UExpression receiver = node.getReceiver();
+                if (receiver == null
+                        && node.getUastParent() instanceof UQualifiedReferenceExpression) {
+                    final UQualifiedReferenceExpression parent =
+                            (UQualifiedReferenceExpression) node.getUastParent();
+                    if (parent.getSelector() == node) {
+                        receiver = parent.getReceiver();
+                    }
+                }
+                if (receiverMatchesTarget(receiver, mTarget)) {
                     mClosed = true;
                     return true;
                 }
@@ -255,18 +630,20 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             if (!isAdpfCreateCall(node)) {
                 return;
             }
-            if (isReturnedToCaller(node) || isInsideUseOrTryWithResources(node)) {
+            if (isReturnedDirectly(node) || isInsideUseOrTryWithResources(node)) {
                 return;
             }
-            final String targetName = assignedTargetName(node);
+            final SinkTarget target = resolveSinkTarget(node);
             final UMethod enclosingMethod = ParchmentLintSupport.enclosingMethod(node);
-            if (hasCloseInScope(enclosingMethod, targetName)
-                    || hasDisposableEffectClose(enclosingMethod, targetName)) {
+            if (isLocalReturnedToCaller(enclosingMethod, target)) {
                 return;
             }
-            if (isAssignedToField(node)) {
+            if (hasCloseInScope(enclosingMethod, target)) {
+                return;
+            }
+            if (target.mKind == TargetKind.FIELD) {
                 final UClass enclosingClass = UastUtils.getParentOfType(node, UClass.class, false);
-                if (hasCloseInScope(enclosingClass, targetName)) {
+                if (hasCloseInScope(enclosingClass, target)) {
                     return;
                 }
             }
@@ -274,7 +651,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                     ISSUE,
                     node,
                     mContext.getLocation(node),
-                    "AdpfWorkloadHintSink.create(...) should be paired with close() in the"
+                    "AdpfWorkloadHintSink.create() should be paired with close() in the"
                             + " enclosing lifecycle or DisposableEffect.");
         }
     }

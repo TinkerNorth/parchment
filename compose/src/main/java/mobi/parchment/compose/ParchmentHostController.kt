@@ -174,3 +174,11 @@ public open class ParchmentHostController(
             attachedView?.smoothScrollToPosition(position, receipt) == true
         }
 }
+
+internal fun ParchmentHostController.applySettings(view: AbstractAdapterView<*, *>) {
+    when (this) {
+        is ParchmentListController -> applyListSettings(view)
+        is ParchmentGridController -> applyGridSettings(view)
+        is ParchmentPatternGridController -> applyPatternSettings(view)
+    }
+}

@@ -96,8 +96,8 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
     public abstract ConfigurableFileCollection getQualifiedLayoutFiles();
 
     /**
-     * Returns the highest-priority base {@code res/layout/<name>.xml} files across all static
-     * resource layers for static {@code <include>} resolution.
+     * Returns the highest-priority base {@code res/layout/<name>.xml} files transitively referenced
+     * via static {@code <include>} tags across static resource layers.
      *
      * @return the included layout files collection
      */
@@ -107,9 +107,10 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
     public abstract ConfigurableFileCollection getIncludedLayoutFiles();
 
     /**
-     * Returns all configuration-qualified {@code res/layout-<qualifiers>/<name>.xml} files across
-     * static resource layers so qualified overrides on transitively included layouts invalidate
-     * build caches and are detected accurately.
+     * Returns configuration-qualified {@code res/layout-<qualifiers>/<name>.xml} files matching
+     * layouts transitively referenced via {@code <include>} across static resource layers so
+     * qualified overrides invalidate build caches and are detected accurately without tracking
+     * unrelated screen layouts.
      *
      * @return the included qualified layout files collection
      */

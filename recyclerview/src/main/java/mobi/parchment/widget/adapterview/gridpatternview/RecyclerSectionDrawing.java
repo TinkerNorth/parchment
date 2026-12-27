@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 /** Projects the manager's committed section ranges into RecyclerView's two paint passes. */
 final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
     private SectionDecorations mSections;
     private RecyclerView mHost;
     private View mHeading;
@@ -27,7 +28,7 @@ final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
         clear();
         mHost = null;
         // AndroidX snapshots the list size before any app or section drawing callback.
-        new Handler(Looper.getMainLooper()).post(new RemoveDecoration(host, this));
+        MAIN_HANDLER.post(new RemoveDecoration(host, this));
     }
 
     private static final class RemoveDecoration implements Runnable {

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import mobi.parchment.compose.library.R
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
@@ -72,6 +73,8 @@ public fun ParchmentPatternGrid(
 public class ParchmentPatternGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
+    private var snapAlignment: SnapAlignment? = null
+
     private val attachedPatternGrid: GridPatternView<*>?
         get() = attachedView as? GridPatternView<*>
 
@@ -81,6 +84,7 @@ public class ParchmentPatternGridController(
      * @param alignment snap alignment rule, or `null` to disable snapping
      */
     public fun setSnapAlignment(alignment: SnapAlignment?) {
+        snapAlignment = alignment
         attachedPatternGrid?.setSnapAlignment(alignment)
     }
 
@@ -99,6 +103,11 @@ public class ParchmentPatternGridController(
         bridge.awaitScroll { receipt ->
             attachedPatternGrid?.smoothScrollToItemId(itemId, alignment, receipt) == true
         }
+
+    internal fun applyPatternSettings(view: AbstractAdapterView<*, *>) {
+        val grid = view as? GridPatternView<*> ?: return
+        grid.setSnapAlignment(snapAlignment)
+    }
 }
 
 /**
@@ -130,6 +139,7 @@ private fun createPatternGrid(context: Context): GridPatternView<Adapter> =
         .findViewById(R.id.parchment_compose_pattern_grid)
 
 private fun releasePatternGrid(grid: GridPatternView<Adapter>) {
+    grid.setSnapAlignment(null)
     releaseCollection(grid)
     grid.setSectionLayoutLookup(null)
     grid.setTag(R.id.parchment_compose_pattern_grid, null)

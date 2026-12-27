@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.viewinterop.AndroidView
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
 @Immutable
 internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
@@ -69,12 +70,37 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
             ParchmentPreviewPlaceholder(modifier)
             return
         }
-        if (nestedScroll != ParchmentNestedScroll.NONE) {
-            NestedContent(id, adapter, controller, config, modifier, callbacks, nestedScroll)
-            return
-        }
         val hostRef = remember { AttachedHostRef<V>() }
         hostRef.callbacks = callbacks
+        SideEffect { controller.bridge.updateCallbacks(callbacks) }
+        DisposableEffect(controller) {
+            onDispose {
+                val bound = hostRef.view
+                if (bound != null) {
+                    if (hostRef.controller === controller) {
+                        bound.setNestedFlingConnection(null)
+                        hostRef.clearController(controller)
+                    }
+                    controller.bridge.detach(bound)
+                }
+            }
+        }
+        if (nestedScroll != ParchmentNestedScroll.NONE) {
+            NestedContent(hostRef, id, adapter, controller, config, modifier, nestedScroll)
+        } else {
+            DirectContent(hostRef, id, adapter, controller, config, modifier)
+        }
+    }
+
+    @Composable
+    private fun DirectContent(
+        hostRef: AttachedHostRef<V>,
+        id: Long,
+        adapter: Adapter,
+        controller: ParchmentHostController,
+        config: C,
+        modifier: Modifier,
+    ) {
         val state = controller.state
         val update =
             remember(id, adapter, state, config, controller) {
@@ -91,16 +117,6 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
                     release(view)
                 }
             }
-        SideEffect { controller.bridge.updateCallbacks(callbacks) }
-        DisposableEffect(controller) {
-            onDispose {
-                val bound = hostRef.view
-                if (bound != null) {
-                    controller.bridge.detach(bound)
-                    hostRef.clearController(controller)
-                }
-            }
-        }
         AndroidView(
             factory = create,
             modifier = modifier,
@@ -112,16 +128,14 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
 
     @Composable
     private fun NestedContent(
+        hostRef: AttachedHostRef<V>,
         id: Long,
         adapter: Adapter,
         controller: ParchmentHostController,
         config: C,
         modifier: Modifier,
-        callbacks: ParchmentItemCallbacks,
         nestedScroll: ParchmentNestedScroll,
     ) {
-        val hostRef = remember { AttachedHostRef<V>() }
-        hostRef.callbacks = callbacks
         val state = controller.state
         val factory =
             remember(create, nestedScrollAxis) {
@@ -148,17 +162,6 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
                     release(view)
                 }
             }
-        SideEffect { controller.bridge.updateCallbacks(callbacks) }
-        DisposableEffect(controller) {
-            onDispose {
-                val bound = hostRef.view
-                if (bound != null) {
-                    bound.setNestedFlingConnection(null)
-                    controller.bridge.detach(bound)
-                    hostRef.clearController(controller)
-                }
-            }
-        }
         AndroidView(
             factory = factory,
             modifier = modifier,
@@ -182,10 +185,12 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
             !adapter.hasStableIds()
         ) {
             view.isMultiSelectEnabled = false
+            controller.bridge.syncCheckedState(view)
         }
         configure?.invoke(view, config)
         controller.state.bind(id, view, adapter)
         controller.bridge.attach(view)
+        controller.applySettings(view)
         controller.bridge.updateCallbacks(pendingCallbacks)
         if (view.isAttachedToWindow && view.isLayoutRequested) {
             view.postOnAnimation(view::requestLayout)
@@ -205,6 +210,9 @@ private class AttachedHostRef<V : AbstractAdapterView<Adapter, *>> {
         val previousController = controller
         val previousView = view
         if (previousController != null && previousView != null) {
+            if (previousView !== nextView) {
+                previousView.setNestedFlingConnection(null)
+            }
             if (previousController !== nextController || previousView !== nextView) {
                 previousController.bridge.detach(previousView)
             }
@@ -233,5 +241,6 @@ internal fun releaseCollection(view: AbstractAdapterView<Adapter, *>) {
     view.setOnCheckedItemsChangedListener(null)
     view.isMultiSelectEnabled = false
     view.setItemPrefetchCount(0)
+    view.workingRangeSpec = WorkingRangeSpec.DEFAULT
     view.adapter = null
 }

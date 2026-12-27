@@ -58,7 +58,7 @@ runtime	androidx.concurrent:concurrent-futures:1.1.0	concurrent-futures-1.1.0.ja
 runtime	androidx.core:core-ktx:1.16.0	core-ktx-1.16.0.aar
 runtime	androidx.core:core-viewtree:1.0.0	core-viewtree-1.0.0.aar
 runtime	androidx.core:core:1.16.0	core-1.16.0.aar	core-1.16.0.aar
-runtime	androidx.customview:customview-poolingcontainer:1.0.0	customview-poolingcontainer-1.0.0.aar
+runtime	androidx.customview:customview-poolingcontainer:1.1.0	customview-poolingcontainer-1.1.0.aar
 runtime	androidx.emoji2:emoji2:1.7.0	emoji2-1.7.0.aar
 runtime	androidx.graphics:graphics-path:1.1.0	graphics-path-1.1.0.aar
 runtime	androidx.interpolator:interpolator:1.0.0	interpolator-1.0.0.aar

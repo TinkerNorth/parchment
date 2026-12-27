@@ -11,12 +11,15 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import mobi.parchment.compose.library.R
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.listview.ListView
 
-private val listHost = CollectionHost<ListView<Adapter>, Unit>(::createList)
+private const val NO_FOLLOW_TAIL = -1
+
+private val listHost = CollectionHost<ListView<Adapter>, Unit>(::createList, release = ::releaseList)
 
 /**
  * Hosts a vertical Parchment [ListView] backed by [state].
@@ -69,6 +72,9 @@ public fun ParchmentList(
 public class ParchmentListController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
+    private var followTailThresholdPx: Int = NO_FOLLOW_TAIL
+    private var snapAlignment: SnapAlignment? = null
+
     private val attachedList: ListView<*>?
         get() = attachedView as? ListView<*>
 
@@ -79,11 +85,13 @@ public class ParchmentListController(
      */
     public fun setFollowTailThreshold(distancePx: Int) {
         require(distancePx >= 0) { "The follow distance must be nonnegative." }
+        followTailThresholdPx = distancePx
         attachedList?.setFollowTailThreshold(distancePx)
     }
 
     /** Disables tail-follow on the attached list. */
     public fun clearFollowTailThreshold() {
+        followTailThresholdPx = NO_FOLLOW_TAIL
         attachedList?.clearFollowTailThreshold()
     }
 
@@ -93,6 +101,7 @@ public class ParchmentListController(
      * @param alignment snap alignment rule, or `null` to disable snapping
      */
     public fun setSnapAlignment(alignment: SnapAlignment?) {
+        snapAlignment = alignment
         attachedList?.setSnapAlignment(alignment)
     }
 
@@ -111,6 +120,16 @@ public class ParchmentListController(
         bridge.awaitScroll { receipt ->
             attachedList?.smoothScrollToItemId(itemId, alignment, receipt) == true
         }
+
+    internal fun applyListSettings(view: AbstractAdapterView<*, *>) {
+        val list = view as? ListView<*> ?: return
+        if (followTailThresholdPx >= 0) {
+            list.setFollowTailThreshold(followTailThresholdPx)
+        } else {
+            list.clearFollowTailThreshold()
+        }
+        list.setSnapAlignment(snapAlignment)
+    }
 }
 
 /**
@@ -138,3 +157,9 @@ public fun rememberParchmentListController(state: ShelfStateStore): ParchmentLis
 
 private fun createList(context: Context): ListView<Adapter> =
     View.inflate(context, R.layout.parchment_compose_list, null).findViewById(R.id.parchment_compose_list)
+
+private fun releaseList(list: ListView<Adapter>) {
+    list.clearFollowTailThreshold()
+    list.setSnapAlignment(null)
+    releaseCollection(list)
+}
