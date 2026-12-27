@@ -13,6 +13,7 @@ import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
 import mobi.parchment.widget.adapterview.SnapAlignment
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlin.math.ceil
 
 internal const val DEFAULT_SNAP_DENSITY_DPI: Float = 160f
 internal const val SNAP_CENTER_FRACTION: Double = 0.5
@@ -22,6 +23,7 @@ internal const val NO_FRAME_NANOS: Long = Long.MIN_VALUE
 private const val STALL_CONSUMPTION_RATIO = 0.5f
 private const val STALL_MIN_INCREMENT_PX = 0.5f
 private const val INITIAL_FRAME_LEAD_NANOS = 8_000_000L
+private const val MAX_CIRCULAR_SEARCH_STEPS = 10_000
 
 internal class SnapFlingConfig(
     val alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
@@ -179,10 +181,6 @@ private class OffscreenSnapResolver(
     private val resolver: ScrollTargetResolver? = options.targetResolver
     private val totalCount: Int = resolver?.itemCount?.takeIf { it > 0 } ?: metrics.info.totalItemsCount
     private val circular: Boolean = options.isCircular && totalCount > 1
-    private val edgeFromPadding: Int =
-        (-ScrollPhysicsSurface.alignedStart(metrics.alignment, metrics.paddedExtent, anchor.extent.toLong()))
-            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
-            .toInt()
     private val period: Long = if (circular) (resolver as? ParchmentSemantics)?.circularPeriod ?: 0L else 0L
 
     fun resolveBestDelta(
@@ -201,12 +199,27 @@ private class OffscreenSnapResolver(
         val forward = projectedDelta >= anchor.delta
         val available =
             when {
-                circular -> totalCount / 2
+                circular -> circularAvailableSteps(projectedDelta, maxCellsPerFling)
                 forward -> (totalCount - 1 - anchor.index).coerceAtLeast(0)
                 else -> anchor.index.coerceAtLeast(0)
             }
         val limit = if (maxCellsPerFling > 0) minOf(maxCellsPerFling, available) else available
         return if (forward) 0 to limit else -limit to 0
+    }
+
+    private fun circularAvailableSteps(
+        projectedDelta: Double,
+        maxCellsPerFling: Int,
+    ): Int {
+        val halfCount = totalCount / 2
+        if (maxCellsPerFling > 0 || period <= 0L) return halfCount
+        val avgStep = (period.toDouble() / totalCount.toDouble()).coerceAtLeast(1.0)
+        val span = maxOf(abs(projectedDelta), abs(projectedDelta - anchor.delta))
+        val projectedSteps =
+            ceil(span / avgStep)
+                .coerceAtMost(MAX_CIRCULAR_SEARCH_STEPS.toDouble())
+                .toInt() + 1
+        return maxOf(halfCount, projectedSteps)
     }
 
     private fun searchClosestStep(
@@ -239,22 +252,42 @@ private class OffscreenSnapResolver(
         }
     }
 
-    private fun evaluateStepDelta(step: Int): Double? {
+    private fun edgeFromPaddingFor(targetIndex: Int): Int {
+        val listSurface = (resolver as? ListLayoutController)?.currentExtentSurface
+        val targetExtent =
+            if (listSurface != null && targetIndex in 0 until listSurface.itemCount) {
+                listSurface.extentOf(targetIndex)
+            } else {
+                anchor.extent
+            }
+        return (-ScrollPhysicsSurface.alignedStart(metrics.alignment, metrics.paddedExtent, targetExtent.toLong()))
+            .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+            .toInt()
+    }
+
+    private fun evaluateStepDelta(step: Int): Double? =
+        when {
+            step == 0 -> anchor.delta
+            circular && period > 0L && step % totalCount == 0 ->
+                anchor.delta + (step / totalCount).toDouble() * period.toDouble()
+            else -> evaluateNonZeroStepDelta(step)
+        }
+
+    private fun evaluateNonZeroStepDelta(step: Int): Double? {
         val targetIndex =
             if (circular) {
                 Math.floorMod(anchor.index + step, totalCount)
             } else {
                 (anchor.index + step).coerceIn(0, totalCount - 1)
             }
-        val visibleItem = if (step == 0 || circular) null else metrics.info.findVisibleItem(targetIndex)
+        val visibleItem = if (circular) null else metrics.info.findVisibleItem(targetIndex)
         val rawDelta =
-            when {
-                step == 0 -> anchor.delta
-                visibleItem != null -> metrics.deltaToAlign(visibleItem)
-                else ->
-                    resolver
-                        ?.scrollOffsetForItem(targetIndex, edgeFromPadding)
-                        ?.let { (it - options.currentScrollOffset).toDouble() }
+            if (visibleItem != null) {
+                metrics.deltaToAlign(visibleItem)
+            } else {
+                resolver
+                    ?.scrollOffsetForItem(targetIndex, edgeFromPaddingFor(targetIndex))
+                    ?.let { (it - options.currentScrollOffset).toDouble() }
             }
         return rawDelta?.let { unwrapCircularDelta(it, step) }
     }
@@ -265,11 +298,15 @@ private class OffscreenSnapResolver(
     ): Double {
         if (period <= 0L || step == 0) return rawDelta
         val periodD = period.toDouble()
-        val halfPeriod = periodD * SNAP_CENTER_FRACTION
-        return when {
-            step > 0 && rawDelta < anchor.delta - halfPeriod -> rawDelta + periodD
-            step < 0 && rawDelta > anchor.delta + halfPeriod -> rawDelta - periodD
-            else -> rawDelta
+        val fullCycles = (abs(step) - 1) / totalCount
+        return if (step > 0) {
+            var unwrapped = if (rawDelta <= anchor.delta) rawDelta + periodD else rawDelta
+            if (unwrapped > anchor.delta + periodD) unwrapped -= periodD
+            unwrapped + fullCycles.toDouble() * periodD
+        } else {
+            var unwrapped = if (rawDelta >= anchor.delta) rawDelta - periodD else rawDelta
+            if (unwrapped < anchor.delta - periodD) unwrapped += periodD
+            unwrapped - fullCycles.toDouble() * periodD
         }
     }
 }

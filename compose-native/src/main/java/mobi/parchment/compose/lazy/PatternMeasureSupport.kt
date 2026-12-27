@@ -129,10 +129,11 @@ internal fun Placeable.PlacementScope.placeMeasuredTiles(
     if (!animator.hasActiveAnimations) {
         for (i in placed.indices) {
             val item = placed[i]
-            item.placeable.place(item.offset)
+            val z = resolvePlacedZIndex(item.placeable)
+            item.placeable.place(item.offset, zIndex = z)
             val extras = item.extraPlaceables ?: continue
             for (j in extras.indices) {
-                extras[j].place(item.offset)
+                extras[j].place(item.offset, zIndex = z)
             }
         }
         return
@@ -141,23 +142,24 @@ internal fun Placeable.PlacementScope.placeMeasuredTiles(
     check(revision >= 0)
     for (i in placed.indices) {
         val item = placed[i]
+        val z = resolvePlacedZIndex(item.placeable)
         val animated = animator.placementFor(item.key, item.offset)
         val layer = animated.layer
         if (layer != null) {
             layer.alpha = animated.alpha
-            item.placeable.placeWithLayer(animated.offset, layer)
+            item.placeable.placeWithLayer(animated.offset, layer, zIndex = z)
         } else if (animated.alpha < 1f) {
-            item.placeable.placeWithLayer(animated.offset) { alpha = animated.alpha }
+            item.placeable.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
         } else {
-            item.placeable.place(animated.offset)
+            item.placeable.place(animated.offset, zIndex = z)
         }
         val extras = item.extraPlaceables ?: continue
         for (index in extras.indices) {
             val extra = extras[index]
             if (animated.alpha < 1f) {
-                extra.placeWithLayer(animated.offset) { alpha = animated.alpha }
+                extra.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
             } else {
-                extra.place(animated.offset)
+                extra.place(animated.offset, zIndex = z)
             }
         }
     }

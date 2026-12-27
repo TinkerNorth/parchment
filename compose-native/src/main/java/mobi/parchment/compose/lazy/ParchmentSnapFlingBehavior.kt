@@ -177,6 +177,37 @@ public class ParchmentSnapFlingBehavior internal constructor(
             ),
     )
 
+    /**
+     * Creates a critically damped snap [FlingBehavior] with explicit [isCircular] wrapping
+     * behavior and [layoutDirection].
+     *
+     * @param state Hoisted [ParchmentState] owning the layout scroll offset.
+     * @param alignment Target [SnapAlignment] reading line.
+     * @param maxCellsPerFling Maximum item steps allowed per fling (`0` for unbounded).
+     * @param densityDpi Display density in DPI used for fling physics scaling.
+     * @param isCircular Whether circular wrap snapping is explicitly enabled or disabled.
+     * @param layoutDirection Layout direction used to orient horizontal snap deltas.
+     */
+    public constructor(
+        state: ParchmentState,
+        alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
+        maxCellsPerFling: Int = 0,
+        densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
+        isCircular: Boolean,
+        layoutDirection: LayoutDirection,
+    ) : this(
+        state = state,
+        config =
+            SnapFlingConfig(
+                alignment = alignment,
+                maxCellsPerFling = maxCellsPerFling,
+                densityDpi = densityDpi,
+                magneticPolicy = null,
+                layoutDirection = layoutDirection,
+                explicitCircular = isCircular,
+            ),
+    )
+
     override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
         val info = state.layoutInfo
         return when {
@@ -415,14 +446,32 @@ private fun resolveOffscreenFocusDelta(
     paddedExtent: Int,
 ): Double? {
     val resolver = state.targetResolver ?: return null
-    val refExtent =
-        info.visibleItemsInfo.firstOrNull()?.let { item ->
-            if (info.orientation == Orientation.Vertical) item.size.height else item.size.width
-        } ?: paddedExtent
-    val alignedEdge = ScrollPhysicsSurface.alignedStart(alignment, paddedExtent, refExtent.toLong())
-    val edgeFromPadding = (-alignedEdge).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    val edgeFromPadding =
+        if (resolver is CarouselLayoutController) {
+            0
+        } else {
+            val refExtent = resolveOffscreenRefExtent(resolver, info, itemIndex, paddedExtent)
+            val alignedEdge = ScrollPhysicsSurface.alignedStart(alignment, paddedExtent, refExtent.toLong())
+            (-alignedEdge).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        }
     val targetOffset = resolver.scrollOffsetForItem(itemIndex, edgeFromPadding)
     return targetOffset?.let { (it - state.scrollOffsetPixels).toDouble() }
+}
+
+private fun resolveOffscreenRefExtent(
+    resolver: ScrollTargetResolver,
+    info: ParchmentLayoutInfo,
+    itemIndex: Int,
+    paddedExtent: Int,
+): Int {
+    val listSurface = (resolver as? ListLayoutController)?.currentExtentSurface
+    val firstVisible = info.visibleItemsInfo.firstOrNull()
+    return when {
+        listSurface != null && itemIndex in 0 until listSurface.itemCount -> listSurface.extentOf(itemIndex)
+        firstVisible == null -> paddedExtent
+        info.orientation == Orientation.Vertical -> firstVisible.size.height
+        else -> firstVisible.size.width
+    }
 }
 
 private fun clampFocusDeltaToScrollBounds(

@@ -79,6 +79,7 @@ public class ParchmentState(
     internal var anchor: ParchmentAnchor? = null
     internal var totalItemsCount: Int by mutableIntStateOf(0)
     internal var scrollCommandGeneration: Int by mutableIntStateOf(0)
+    internal var programmaticJumpGeneration: Int = 0
     internal var targetResolver: ScrollTargetResolver? = null
     internal var pendingTarget: PendingScrollTarget? =
         if (initialFirstVisibleItemIndex > 0 || initialFirstVisibleItemScrollOffset != 0) {
@@ -182,30 +183,74 @@ public class ParchmentState(
         val glideSpan = viewportExtent.coerceAtLeast(DEFAULT_GLIDE_VIEWPORT_PX).toLong() * GLIDE_VIEWPORT_MULTIPLIER
         var desiredTarget = target
         var pass = 0
-        while (pass <= MAX_CONVERGENCE_PASSES) {
-            val clampedTarget = desiredTarget.coerceIn(0L, scrollEngine.maximum)
-            val totalDelta = clampedTarget - scrollEngine.offset
-            val approach = if (totalDelta > 0L) clampedTarget - glideSpan else clampedTarget + glideSpan
+        var converged = false
+        while (pass <= MAX_CONVERGENCE_PASSES && !converged) {
+            var currentTarget = desiredTarget.coerceIn(0L, scrollEngine.maximum)
+            val totalDelta = currentTarget - scrollEngine.offset
             if (abs(totalDelta) > glideSpan) {
+                val approach = if (totalDelta > 0L) currentTarget - glideSpan else currentTarget + glideSpan
+                programmaticJumpGeneration++
                 scrollEngine.jumpTo(approach)
-            }
-            if (totalDelta != 0L) {
-                val remaining = (clampedTarget - scrollEngine.offset).toFloat()
-                var previous = 0f
-                animate(initialValue = 0f, targetValue = remaining) { value, _ ->
-                    val consumed = scrollBy(value - previous)
-                    previous += consumed
+                val jumpRebase = scrollEngine.offset - approach
+                if (jumpRebase != 0L) {
+                    currentTarget =
+                        (resolveTarget?.invoke() ?: (currentTarget + jumpRebase))
+                            .coerceIn(0L, scrollEngine.maximum)
                 }
             }
-            if (scrollEngine.offset != clampedTarget) {
-                scrollEngine.jumpTo(clampedTarget)
+            if (currentTarget != scrollEngine.offset) {
+                currentTarget = runGlideAnimation(currentTarget, resolveTarget)
             }
             val refreshed = resolveTarget?.invoke()
-            val clampedRefreshed = refreshed?.coerceIn(0L, scrollEngine.maximum)
-            if (clampedRefreshed == null || clampedRefreshed == scrollEngine.offset) break
-            desiredTarget = refreshed
-            pass++
+            val liveTarget = (refreshed ?: currentTarget).coerceIn(0L, scrollEngine.maximum)
+            val withinPixel = abs(liveTarget - scrollEngine.offset) <= 1L
+            if (liveTarget == scrollEngine.offset) {
+                converged = true
+            } else if (refreshed == null || pass >= MAX_CONVERGENCE_PASSES || withinPixel) {
+                programmaticJumpGeneration++
+                scrollEngine.jumpTo(liveTarget)
+                converged = true
+            } else {
+                desiredTarget = refreshed
+                pass++
+            }
         }
+    }
+
+    private suspend fun ScrollScope.runGlideAnimation(
+        initialTarget: Long,
+        resolveTarget: (() -> Long?)?,
+    ): Long {
+        var currentTarget = initialTarget
+        val remaining = (currentTarget - scrollEngine.offset).toFloat()
+        var previous = 0f
+        var lastOffset = scrollEngine.offset
+        animate(initialValue = 0f, targetValue = remaining) { value, _ ->
+            val asyncRebase = scrollEngine.offset - lastOffset
+            if (asyncRebase != 0L) {
+                currentTarget =
+                    (resolveTarget?.invoke() ?: (currentTarget + asyncRebase))
+                        .coerceIn(0L, scrollEngine.maximum)
+            }
+            val beforeStep = scrollEngine.offset
+            val consumed = scrollBy(value - previous)
+            previous += consumed
+            val actualStep = scrollEngine.offset - beforeStep
+            val syncRebase = if (actualStep != 0L) actualStep - scrollEngine.lastConsumedPixels else 0L
+            if (syncRebase != 0L) {
+                currentTarget =
+                    (resolveTarget?.invoke() ?: (currentTarget + syncRebase))
+                        .coerceIn(0L, scrollEngine.maximum)
+            }
+            lastOffset = scrollEngine.offset
+        }
+        val postAsyncRebase = scrollEngine.offset - lastOffset
+        if (postAsyncRebase != 0L) {
+            currentTarget =
+                (resolveTarget?.invoke() ?: (currentTarget + postAsyncRebase))
+                    .coerceIn(0L, scrollEngine.maximum)
+        }
+        return currentTarget
     }
 
     internal fun currentItemCount(): Int = targetResolver?.itemCount ?: totalItemsCount

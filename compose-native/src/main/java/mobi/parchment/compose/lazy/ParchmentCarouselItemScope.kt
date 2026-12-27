@@ -292,23 +292,19 @@ internal suspend fun AwaitPointerEventScope.awaitCarouselTapWithinSlop(
     down: PointerInputChange,
     slop: Float,
 ): PointerInputChange? {
-    var exceededSlop = false
+    if (down.isConsumed || currentEvent.changes.size > 1) return null
     var upChange: PointerInputChange? = null
-    var tracking = true
-    while (tracking) {
-        val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+    var valid = true
+    while (valid && upChange == null) {
+        val event = awaitPointerEvent(pass = PointerEventPass.Main)
         val change = event.changes.firstOrNull { it.id == down.id }
-        if (change == null) {
-            tracking = false
-        } else {
-            exceededSlop = exceededSlop || (change.position - down.position).getDistance() > slop
-            if (!change.pressed) {
-                upChange = change
-                tracking = false
-            }
+        val movedPastSlop = change != null && (change.position - down.position).getDistance() > slop
+        when {
+            event.changes.size > 1 || change == null || change.isConsumed || movedPastSlop -> valid = false
+            !change.pressed -> upChange = change
         }
     }
-    return if (exceededSlop) null else upChange
+    return if (valid) upChange else null
 }
 
 internal class ParchmentCarouselItemScopeImpl(

@@ -5,6 +5,7 @@ package mobi.parchment.compose.lazy
 
 import android.app.Activity
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.os.Parcel
 import android.os.SystemClock
@@ -16,7 +17,9 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.ui.Modifier
@@ -42,10 +45,13 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import mobi.parchment.widget.adapterview.CarouselSurface
@@ -68,6 +74,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
+import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
@@ -269,15 +276,9 @@ public class NativeRealWorldStressAndBoundaryTest {
         resolver.forceRemeasure()
 
         val selected = ArrayList<Long>()
-        val activityController = Robolectric.buildActivity(Activity::class.java).setup()
-        val composeView = ComposeView(activityController.get())
-        val owner = RobolectricComposeOwner()
+        val host = ScrubberComposeHost.create()
         try {
-            val decor = activityController.get().window.decorView
-            decor.setViewTreeLifecycleOwner(owner)
-            decor.setViewTreeSavedStateRegistryOwner(owner)
-            activityController.get().setContentView(composeView)
-            composeView.setContent {
+            host.view.setContent {
                 ParchmentSectionScrubber(
                     sections = sections,
                     state = state,
@@ -288,10 +289,10 @@ public class NativeRealWorldStressAndBoundaryTest {
                     },
                 )
             }
-            measureAndLayoutView(composeView, width = 80, height = 240)
+            measureAndLayoutView(host.view, width = 80, height = 240)
 
             // 1. Tap section 0 at top of scrubber rail.
-            dispatchTap(composeView, x = 40f, y = 12f)
+            dispatchTap(host.view, x = 40f, y = 12f)
             assertEquals(listOf(1L), selected)
             assertEquals(0, state.firstVisibleItemIndex)
 
@@ -302,14 +303,12 @@ public class NativeRealWorldStressAndBoundaryTest {
             assertEquals(2, sections.indexForPosition(state.firstVisibleItemIndex))
 
             // 3. Repeat tap on section 0 MUST fire again and jump state back to section 0!
-            dispatchTap(composeView, x = 40f, y = 12f)
+            dispatchTap(host.view, x = 40f, y = 12f)
             assertEquals("Repeat tap on section 0 must not be suppressed", listOf(1L, 1L), selected)
             assertEquals(0, state.firstVisibleItemIndex)
             assertEquals(0L, state.scrollOffsetPixels)
         } finally {
-            composeView.disposeComposition()
-            owner.destroy()
-            activityController.close()
+            host.close()
             state.detach(resolver)
         }
     }
@@ -1066,7 +1065,14 @@ private fun verifyCircularPagerForCount(count: Int) {
             assertEquals(expectedSlot, targetSlot)
             assertEquals(count - 1, circularDataIndex(targetSlot, count))
             val offsetTarget = requireNotNull(controller.scrollOffsetForItem(count - 1, 0))
-            assertEquals(targetSlot * 300L, offsetTarget)
+            val expectedOffset =
+                nearestCircularOffset(
+                    currentOffset = centerSlot * 300L,
+                    periodLength = count.toLong() * 300L,
+                    targetInPeriod = (count - 1).toLong() * 300L,
+                    maxScroll = state.scrollEngine.maximum,
+                )
+            assertEquals(expectedOffset, offsetTarget)
         }
     } finally {
         controller.dispose()
@@ -1223,6 +1229,52 @@ private class ConstantTimeStridedSnapshot(
         if (shifted < 0L || shifted % stride != 0L) return -1
         val candidate = shifted / stride
         return if (candidate in 0L until itemCount.toLong()) candidate.toInt() else -1
+    }
+}
+
+private class ScrubberLooperDispatcher : CoroutineDispatcher() {
+    private val handler = Handler(Looper.getMainLooper())
+
+    override fun dispatch(
+        context: CoroutineContext,
+        block: Runnable,
+    ) {
+        handler.post(block)
+    }
+}
+
+private class ScrubberComposeHost private constructor(
+    val view: ComposeView,
+    private val activityController: org.robolectric.android.controller.ActivityController<Activity>,
+    private val owner: RobolectricComposeOwner,
+    private val recomposer: Recomposer,
+    private val scope: CoroutineScope,
+) {
+    fun close() {
+        view.disposeComposition()
+        recomposer.cancel()
+        scope.cancel()
+        owner.destroy()
+        activityController.close()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    companion object {
+        fun create(): ScrubberComposeHost {
+            val controller = Robolectric.buildActivity(Activity::class.java).setup()
+            val composeView = ComposeView(controller.get())
+            val owner = RobolectricComposeOwner()
+            val hostContext = ScrubberLooperDispatcher() + BroadcastFrameClock()
+            val recomposer = Recomposer(hostContext)
+            val scope = CoroutineScope(SupervisorJob() + hostContext)
+            scope.launch { recomposer.runRecomposeAndApplyChanges() }
+            val decor = controller.get().window.decorView
+            decor.setViewTreeLifecycleOwner(owner)
+            decor.setViewTreeSavedStateRegistryOwner(owner)
+            composeView.setParentCompositionContext(recomposer)
+            controller.get().setContentView(composeView)
+            return ScrubberComposeHost(composeView, controller, owner, recomposer, scope)
+        }
     }
 }
 

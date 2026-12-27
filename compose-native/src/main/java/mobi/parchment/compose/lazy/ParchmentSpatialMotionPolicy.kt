@@ -107,6 +107,9 @@ internal class MutableSpatialPose {
     var orientation: Orientation = Orientation.Vertical
     var itemExtentPx: Int = 0
     var scrollVelocityPxPerSecond: Float = 0f
+    var isRtl: Boolean = false
+    var reverseLayout: Boolean = false
+    var density: Float = 1f
 }
 
 internal interface DirectSpatialMotionPolicy : ParchmentSpatialMotionPolicy {

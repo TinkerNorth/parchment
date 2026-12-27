@@ -94,6 +94,9 @@ internal class ListMeasurePass(
     var firstMeasured: Int = -1
     var lastMeasured: Int = -1
     var circularMeasuredCount: Int = 0
+    var firstCircularMainCoord: Int? = null
+    var circularAnchorIndex: Int = -1
+    var circularAnchorMainCoord: Int = 0
     var pinToTail: Boolean = false
     var upwardAnchorPosition: Int = -1
     var silentOffsetShift: Long = 0L
@@ -187,7 +190,7 @@ internal class ListMeasurePass(
         effectiveCircular: Boolean,
     ) {
         if (effectiveCircular) {
-            measureCircularListWindow(state, this@ListMeasurePass)
+            measureCircularListWindow(state, this@ListMeasurePass, clipToPadding)
         } else {
             val offset = state.scrollEngine.offset
             val overscan = state.candidateOverscanPx.toLong()
@@ -413,72 +416,277 @@ internal fun observeFiniteHeal(
 internal fun LazyLayoutMeasureScope.measureCircularListWindow(
     state: ParchmentState,
     pass: ListMeasurePass,
+    clipToPadding: Boolean = false,
 ) {
-    val count = pass.provider.itemCount
-    val initialOffset = state.scrollEngine.offset
-    val oldPeriod = listCircularPeriod(pass.surface, pass.config.spacingPx)
-    val cycle = Math.floorDiv(initialOffset, oldPeriod)
-    val wrappedStart = wrapCircularPosition(initialOffset, oldPeriod)
-    var cursor = pass.surface.firstIndexAt(wrappedStart)
-    val firstDataIndex = Math.floorMod(cursor, count)
-    val initialFirstMain = (pass.surface.startOf(cursor) - wrappedStart + pass.padding.beforePx.toLong()).toInt()
-    var mainCoord = initialFirstMain
-    val limit = pass.viewportMain + pass.padding.afterPx
-    var safety = 0
-    var consecutiveZeroProgress = 0
-    var anyHealed = false
-    while (mainCoord < limit && safety < count && consecutiveZeroProgress < MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) {
-        val dataIndex = Math.floorMod(cursor, count)
-        val measured = measureItemSafely(dataIndex, pass.childConstraints)
-        val measuredMain = if (pass.vertical) measured.height else measured.width
-        if (pass.firstMeasured < 0) pass.firstMeasured = firstDataIndex
-        pass.circularMeasuredCount++
-        if (measuredMain > 0 && pass.surface.observeMeasured(dataIndex, measuredMain)) {
-            anyHealed = true
-        }
-        val primary = measured.primary
-        if (primary != null) {
-            val posOffset = pass.itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
-            val key = pass.provider.idAt(dataIndex)
-            val size = IntSize(measured.width, measured.height)
-            val animSpec = measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
-            pass.rows.add(ListMeasuredRow(dataIndex, key, primary, posOffset, extraPlaceables = measured.extras))
-            pass.infos.add(ParchmentItemInfo(dataIndex, key, posOffset, size))
-            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
-        }
-        val step = measuredMain + pass.config.spacingPx
-        if (step <= 0) {
-            consecutiveZeroProgress++
-        } else {
-            consecutiveZeroProgress = 0
-        }
-        mainCoord += step
-        cursor++
-        safety++
-    }
-    if (anyHealed) {
-        rebaseCircularOffsetAfterHeal(state, pass, firstDataIndex, initialFirstMain, cycle)
-    }
+    CircularListWindowMeasurer(state, pass, clipToPadding).measure(this)
 }
 
-private fun rebaseCircularOffsetAfterHeal(
-    state: ParchmentState,
-    pass: ListMeasurePass,
-    firstDataIndex: Int,
-    initialFirstMain: Int,
-    cycle: Long,
+private fun nextZeroProgress(
+    current: Int,
+    step: Int,
+): Int = if (step <= 0) current + 1 else 0
+
+private class CircularMeasuredStep(
+    val measured: SafeMeasuredContent,
+    val measuredMain: Int,
+    val healDiff: Int,
+)
+
+private class CircularMeasuredEntry(
+    val cursor: Int,
+    val dataIndex: Int,
+    var mainCoord: Int,
+    val measuredMain: Int,
+    val measured: SafeMeasuredContent,
+)
+
+private class CircularListWindowMeasurer(
+    private val state: ParchmentState,
+    private val pass: ListMeasurePass,
+    clipToPadding: Boolean,
 ) {
-    val previousOffset = state.scrollEngine.offset
-    val newPeriod = listCircularPeriod(pass.surface, pass.config.spacingPx)
-    val newMax = circularVirtualMaxScroll(newPeriod)
-    state.scrollEngine.updateBounds(newMax)
-    val firstStart = pass.surface.startOf(firstDataIndex)
-    val leadDelta = (initialFirstMain - pass.padding.beforePx).toLong()
-    val newWrapped = Math.floorMod(firstStart - leadDelta, newPeriod)
-    val safeCycle = cycle.coerceIn(1L, (newMax / newPeriod - 1L).coerceAtLeast(1L))
-    val rebased = (safeCycle * newPeriod + newWrapped).coerceIn(0L, newMax)
-    state.scrollEngine.setOffsetSilently(rebased)
-    pass.silentOffsetShift += rebased - previousOffset
+    private val count: Int = pass.provider.itemCount
+    private val spacingPx: Int = pass.config.spacingPx
+    private val overscan: Int = state.candidateOverscanPx
+    private val leadLimit: Int = (if (clipToPadding) pass.padding.beforePx else 0) - overscan
+    private val trailLimit: Int =
+        (if (clipToPadding) pass.viewportMain - pass.padding.afterPx else pass.viewportMain) + overscan
+    private val initialOffset: Long = state.scrollEngine.offset
+    private val oldPeriod: Long = listCircularPeriod(pass.surface, spacingPx)
+    private val cycle: Long = Math.floorDiv(initialOffset, oldPeriod)
+    private val wrappedStart: Long = wrapCircularPosition(initialOffset, oldPeriod)
+    private val startCursor: Int = pass.surface.firstIndexAt(wrappedStart)
+    private val anchorDataIndex: Int = if (count > 0) Math.floorMod(startCursor, count) else 0
+    private val initialFirstMain: Int =
+        (pass.surface.startOf(startCursor) - wrappedStart + pass.padding.beforePx.toLong()).toInt()
+    private val upwardAnchor: Int = resolveUpwardAnchor()
+
+    private var anyHealed: Boolean = false
+    private var rebaseAnchorIndex: Int = anchorDataIndex
+    private var rebaseAnchorMain: Int = initialFirstMain
+    private var totalCompensatedDiff: Int = 0
+    private var forwardEmittedCount: Int = 0
+    private var skippedMeasured: HashMap<Int, SafeMeasuredContent>? = null
+
+    fun measure(scope: LazyLayoutMeasureScope) {
+        if (count <= 0) return
+        val forward = measureForward(scope)
+        val backfilled = backfillLeading(scope, forward)
+        val direction = scope.layoutDirection
+        for (i in backfilled.lastIndex downTo 0) {
+            emitSingle(direction, backfilled[i])
+        }
+        for (i in forward.indices) {
+            emitSingle(direction, forward[i])
+        }
+        if (pass.circularAnchorIndex < 0 && pass.firstMeasured >= 0) {
+            pass.circularAnchorIndex = pass.firstMeasured
+            pass.circularAnchorMainCoord = pass.firstCircularMainCoord ?: 0
+        }
+        if (anyHealed) {
+            rebaseCircularOffsetAfterHeal()
+        }
+    }
+
+    private fun resolveUpwardAnchor(): Int {
+        val candidate = pass.upwardAnchorPosition
+        val valid = candidate in 0 until count && Math.floorMod(candidate - anchorDataIndex, count) > 0
+        if (!valid) return -1
+        val offsetInPeriod = Math.floorMod(pass.surface.startOf(candidate) - wrappedStart, oldPeriod)
+        val expectedMain = pass.padding.beforePx.toLong() + offsetInPeriod
+        return if (expectedMain < trailLimit.toLong()) candidate else -1
+    }
+
+    private fun measureForward(scope: LazyLayoutMeasureScope): ArrayList<CircularMeasuredEntry> {
+        val entries = ArrayList<CircularMeasuredEntry>()
+        var cursor = startCursor
+        var mainCoord = initialFirstMain
+        var iterations = 0
+        var zeroProgress = 0
+        var compensating = upwardAnchor >= 0
+        val maxIterations = count * 2
+        while (mainCoord < trailLimit && forwardEmittedCount < count && iterations < maxIterations) {
+            if (zeroProgress >= MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) break
+            val dataIndex = Math.floorMod(cursor, count)
+            if (compensating && dataIndex == upwardAnchor) {
+                compensating = false
+                rebaseAnchorIndex = dataIndex
+                rebaseAnchorMain = mainCoord
+            }
+            val measuredStep = measureAndObserve(scope, dataIndex)
+            if (compensating && measuredStep.healDiff != 0) {
+                mainCoord -= measuredStep.healDiff
+                totalCompensatedDiff += measuredStep.healDiff
+                forwardEmittedCount -= shiftForwardEntries(entries, -measuredStep.healDiff)
+            }
+            val candidate =
+                CircularMeasuredEntry(
+                    cursor = cursor,
+                    dataIndex = dataIndex,
+                    mainCoord = mainCoord,
+                    measuredMain = measuredStep.measuredMain,
+                    measured = measuredStep.measured,
+                )
+            recordForwardCandidate(entries, candidate)
+            val stepPx = measuredStep.measuredMain + spacingPx
+            zeroProgress = nextZeroProgress(zeroProgress, stepPx)
+            mainCoord += stepPx
+            cursor++
+            iterations++
+        }
+        if (compensating) {
+            rebaseAnchorMain = initialFirstMain - totalCompensatedDiff
+        }
+        return entries
+    }
+
+    private fun recordForwardCandidate(
+        entries: ArrayList<CircularMeasuredEntry>,
+        entry: CircularMeasuredEntry,
+    ) {
+        val isBeforeLead = entry.mainCoord < leadLimit && entry.mainCoord + entry.measuredMain <= leadLimit
+        if (isBeforeLead) {
+            val cache = skippedMeasured ?: HashMap<Int, SafeMeasuredContent>().also { skippedMeasured = it }
+            cache[entry.dataIndex] = entry.measured
+        } else {
+            forwardEmittedCount++
+            if (entry.measured.primary != null) {
+                entries.add(entry)
+            }
+        }
+    }
+
+    private fun backfillLeading(
+        scope: LazyLayoutMeasureScope,
+        forward: List<CircularMeasuredEntry>,
+    ): List<CircularMeasuredEntry> {
+        if (leadLimit >= trailLimit) return emptyList()
+        var backCursor = startCursor - 1
+        var leadingEdge = initialFirstMain
+        if (forward.isNotEmpty()) {
+            backCursor = forward[0].cursor - 1
+            leadingEdge = forward[0].mainCoord
+        }
+        var totalEmitted = forwardEmittedCount
+        var visited = 0
+        var zeroProgress = 0
+        val backfilled = ArrayList<CircularMeasuredEntry>()
+        while (leadingEdge - spacingPx > leadLimit && totalEmitted < count && visited < count) {
+            if (zeroProgress >= MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS) break
+            val dataIndex = Math.floorMod(backCursor, count)
+            val measuredStep = measureAndObserve(scope, dataIndex)
+            val backMain = leadingEdge - spacingPx - measuredStep.measuredMain
+            if (backMain < trailLimit) {
+                totalEmitted++
+                if (measuredStep.measured.primary != null) {
+                    val entry =
+                        CircularMeasuredEntry(
+                            cursor = backCursor,
+                            dataIndex = dataIndex,
+                            mainCoord = backMain,
+                            measuredMain = measuredStep.measuredMain,
+                            measured = measuredStep.measured,
+                        )
+                    backfilled.add(entry)
+                }
+            }
+            zeroProgress = nextZeroProgress(zeroProgress, measuredStep.measuredMain + spacingPx)
+            leadingEdge = backMain
+            backCursor--
+            visited++
+        }
+        return backfilled
+    }
+
+    private fun measureAndObserve(
+        scope: LazyLayoutMeasureScope,
+        dataIndex: Int,
+    ): CircularMeasuredStep {
+        val cached = skippedMeasured?.remove(dataIndex)
+        val measured = cached ?: with(scope) { measureItemSafely(dataIndex, pass.childConstraints) }
+        val measuredMain = if (pass.vertical) measured.height else measured.width
+        val healDiff =
+            if (measuredMain > 0) {
+                val prevExtent = pass.surface.extentOf(dataIndex)
+                val healed = pass.surface.observeMeasured(dataIndex, measuredMain)
+                if (healed) {
+                    anyHealed = true
+                    measuredMain - prevExtent
+                } else {
+                    0
+                }
+            } else {
+                0
+            }
+        return CircularMeasuredStep(measured, measuredMain, healDiff)
+    }
+
+    private fun shiftForwardEntries(
+        entries: ArrayList<CircularMeasuredEntry>,
+        delta: Int,
+    ): Int {
+        for (i in entries.indices) {
+            entries[i].mainCoord += delta
+        }
+        var pruned = 0
+        while (entries.isNotEmpty()) {
+            val head = entries[0]
+            val beforeLead = head.mainCoord < leadLimit && head.mainCoord + head.measuredMain <= leadLimit
+            if (!beforeLead) break
+            val dropped = entries.removeAt(0)
+            val cache = skippedMeasured ?: HashMap<Int, SafeMeasuredContent>().also { skippedMeasured = it }
+            cache[dropped.dataIndex] = dropped.measured
+            pruned++
+        }
+        return pruned
+    }
+
+    private fun emitSingle(
+        layoutDirection: LayoutDirection,
+        entry: CircularMeasuredEntry,
+    ) {
+        val primary = entry.measured.primary ?: return
+        if (pass.firstMeasured < 0) {
+            pass.firstMeasured = entry.dataIndex
+            pass.firstCircularMainCoord = entry.mainCoord
+        }
+        val reachesPad =
+            entry.mainCoord >= pass.padding.beforePx || entry.mainCoord + entry.measuredMain > pass.padding.beforePx
+        if (pass.circularAnchorIndex < 0 && reachesPad) {
+            pass.circularAnchorIndex = entry.dataIndex
+            pass.circularAnchorMainCoord = entry.mainCoord
+        }
+        pass.circularMeasuredCount++
+        val posOffset = pass.itemOffset(layoutDirection, entry.mainCoord, entry.measured.width, entry.measured.height)
+        val key = pass.provider.idAt(entry.dataIndex)
+        val size = IntSize(entry.measured.width, entry.measured.height)
+        val animSpec = entry.measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
+        val row =
+            ListMeasuredRow(
+                position = entry.dataIndex,
+                key = key,
+                placeable = primary,
+                offset = posOffset,
+                extraPlaceables = entry.measured.extras,
+            )
+        pass.rows.add(row)
+        pass.infos.add(ParchmentItemInfo(entry.dataIndex, key, posOffset, size))
+        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
+    }
+
+    private fun rebaseCircularOffsetAfterHeal() {
+        val previousOffset = state.scrollEngine.offset
+        val newPeriod = listCircularPeriod(pass.surface, spacingPx)
+        val newMax = circularVirtualMaxScroll(newPeriod)
+        state.scrollEngine.updateBounds(newMax)
+        val anchorStart = pass.surface.startOf(rebaseAnchorIndex)
+        val leadDelta = (rebaseAnchorMain - pass.padding.beforePx).toLong()
+        val newWrapped = Math.floorMod(anchorStart - leadDelta, newPeriod)
+        val safeCycle = cycle.coerceIn(1L, (newMax / newPeriod - 1L).coerceAtLeast(1L))
+        val rebased = (safeCycle * newPeriod + newWrapped).coerceIn(0L, newMax)
+        state.scrollEngine.setOffsetSilently(rebased)
+        pass.silentOffsetShift += rebased - previousOffset
+    }
 }
 
 internal fun Placeable.PlacementScope.placeListRows(
@@ -542,8 +750,9 @@ internal fun recordListState(
     state: ParchmentState,
     pass: ListMeasurePass,
 ) {
+    val effectiveCircular = pass.config.circular && pass.provider.itemCount > 1
     val first =
-        if (pass.firstMeasured >= 0 && !pass.config.circular) {
+        if (pass.firstMeasured >= 0 && !effectiveCircular) {
             pass.infos.firstOrNull { it.index >= pass.firstMeasured } ?: pass.infos.firstOrNull()
         } else {
             pass.infos.firstOrNull()
@@ -552,13 +761,22 @@ internal fun recordListState(
     val edgeFromPadding =
         if (first == null) {
             0
-        } else if (pass.config.circular) {
-            val coord = if (pass.vertical) first.offset.y else first.offset.x
-            coord - pass.padding.beforePx
+        } else if (effectiveCircular) {
+            val logicalMain = pass.firstCircularMainCoord ?: (if (pass.vertical) first.offset.y else first.offset.x)
+            logicalMain - pass.padding.beforePx
         } else {
             (pass.surface.startOf(first.index) - offset).toInt()
         }
-    val anchor = first?.let { ParchmentAnchor(pass.provider.idAt(it.index), it.index, edgeFromPadding) }
+    val anchor =
+        if (effectiveCircular && pass.circularAnchorIndex >= 0) {
+            ParchmentAnchor(
+                itemId = pass.provider.idAt(pass.circularAnchorIndex),
+                position = pass.circularAnchorIndex,
+                edgeFromPadding = pass.circularAnchorMainCoord - pass.padding.beforePx,
+            )
+        } else {
+            first?.let { ParchmentAnchor(pass.provider.idAt(it.index), it.index, edgeFromPadding) }
+        }
     val cfg = pass.config
     val axis = ParchmentAxisConfig(cfg.orientation, cfg.reverseLayout, pass.padding.beforePx, pass.padding.afterPx)
     val info =

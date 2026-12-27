@@ -31,6 +31,11 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.roundToLong
 
+private const val MIN_VELOCITY_DT_NANOS = 1_000_000L
+private const val NANOS_PER_SECOND = 1_000_000_000f
+private const val MAX_VELOCITY_PX_PER_SEC = 50_000f
+private const val VELOCITY_STALE_NANOS = 100_000_000L
+
 /**
  * 64-bit pixel scroll engine with double-precision subpixel accumulation.
  *
@@ -52,6 +57,14 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         private set
     var lastConsumedPixels: Long = 0L
         private set
+    internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
+    val scrollVelocityPxPerSec: Float
+        get() = velocityTracker.velocityPxPerSec
+    internal var velocityClockNanos: () -> Long
+        get() = velocityTracker.clockNanos
+        set(value) {
+            velocityTracker.clockNanos = value
+        }
 
     override fun onRemeasurementAvailable(remeasurement: Remeasurement) {
         host = remeasurement
@@ -59,6 +72,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
 
     fun detachHost() {
         host = null
+        velocityTracker.clear()
     }
 
     fun canScrollForward(): Boolean = host != null && (offset < maximum || fraction < 0.0)
@@ -84,13 +98,19 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         val actualPixels = nextOffset - offset
         fraction = movement - actualPixels.toDouble()
         lastConsumedPixels = actualPixels
+        val consumedPx = consumed.toFloat()
         if (actualPixels != 0L) {
             offset = nextOffset
             lastScrolledForward = actualPixels > 0L
             lastScrolledBackward = actualPixels < 0L
+            velocityTracker.record(consumedPx)
             attached.forceRemeasure()
+        } else if (consumedPx != 0f) {
+            velocityTracker.record(consumedPx)
+        } else {
+            velocityTracker.clear()
         }
-        return consumed.toFloat()
+        return consumedPx
     }
 
     fun updateBounds(nextMaximum: Long) {
@@ -108,6 +128,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         offset = clamped
         fraction = 0.0
         lastConsumedPixels = delta
+        velocityTracker.clear()
         if (delta != 0L) {
             lastScrolledForward = delta > 0L
             lastScrolledBackward = delta < 0L
@@ -118,11 +139,67 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     fun setOffsetSilently(target: Long) {
         offset = target.coerceIn(0L, maximum)
         fraction = 0.0
+        velocityTracker.clear()
     }
 
     fun restoreSavedOffset(savedOffset: Long) {
         offset = savedOffset.coerceAtLeast(0L)
         fraction = 0.0
+        velocityTracker.clear()
+    }
+}
+
+internal class ScrollVelocityTracker {
+    var velocityPxPerSec: Float = 0f
+        private set
+    var clockNanos: () -> Long = System::nanoTime
+    private var lastVelocityNanos: Long = 0L
+    private var pendingDeltaPx: Float = 0f
+    private var wasScrollInProgress: Boolean = false
+
+    fun record(
+        deltaPx: Float,
+        nowNanos: Long = clockNanos(),
+    ) {
+        if (!deltaPx.isFinite() || deltaPx == 0f) return
+        val previous = lastVelocityNanos
+        if (previous == 0L) {
+            lastVelocityNanos = nowNanos
+            pendingDeltaPx = 0f
+        } else {
+            pendingDeltaPx += deltaPx
+            val dtNanos = nowNanos - previous
+            if (dtNanos >= MIN_VELOCITY_DT_NANOS) {
+                val velocity = pendingDeltaPx * NANOS_PER_SECOND / dtNanos.toFloat()
+                velocityPxPerSec = velocity.coerceIn(-MAX_VELOCITY_PX_PER_SEC, MAX_VELOCITY_PX_PER_SEC)
+                lastVelocityNanos = nowNanos
+                pendingDeltaPx = 0f
+            }
+        }
+    }
+
+    fun clear() {
+        velocityPxPerSec = 0f
+        lastVelocityNanos = 0L
+        pendingDeltaPx = 0f
+        wasScrollInProgress = false
+    }
+
+    fun current(
+        scrollInProgress: Boolean,
+        nowNanos: Long = clockNanos(),
+    ): Float {
+        if (scrollInProgress) {
+            wasScrollInProgress = true
+        } else if (wasScrollInProgress) {
+            clear()
+        }
+        val previous = lastVelocityNanos
+        if (previous != 0L && nowNanos - previous > VELOCITY_STALE_NANOS) {
+            velocityPxPerSec = 0f
+            pendingDeltaPx = 0f
+        }
+        return velocityPxPerSec
     }
 }
 

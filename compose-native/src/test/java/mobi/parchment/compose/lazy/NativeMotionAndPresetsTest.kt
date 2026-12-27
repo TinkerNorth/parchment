@@ -73,30 +73,38 @@ public class NativeMotionAndPresetsTest {
     @Test
     public fun arcCoverFlowAndStackedCardsPresetsHonorBoundsAndReducedMotionIdentity() {
         val center = ParchmentMotionPose(0, 0f, 0f, 1f, 400, reducedMotion = false)
-        val left = ParchmentMotionPose(1, -100f, -0.5f, 0.8f, 400, reducedMotion = false)
         val right = ParchmentMotionPose(2, 100f, 0.5f, 0.8f, 400, reducedMotion = false)
         val reducedRight = ParchmentMotionPose(2, 100f, 0.5f, 0.8f, 400, reducedMotion = true)
+        val hCenter = center.withContext(orientation = Orientation.Horizontal)
+        val hLeft =
+            ParchmentMotionPose(1, -100f, -0.5f, 0.8f, 400, reducedMotion = false)
+                .withContext(orientation = Orientation.Horizontal)
+        val hRight = right.withContext(orientation = Orientation.Horizontal)
+        val hReducedRight = reducedRight.withContext(orientation = Orientation.Horizontal)
 
         val arc = ParchmentMotionPresets.arcPath(arcRadiusPx = 500f, maxRotationDeg = 20f)
-        assertEquals(0f, arc.evaluate(center).translationY, 0.001f)
-        assertTrue(arc.evaluate(right).translationY > 0f)
-        assertEquals(10f, arc.evaluate(right).rotationZ, 0.001f)
-        assertEquals(ParchmentTransformResult.Identity, arc.evaluate(reducedRight))
+        assertEquals(0f, arc.evaluate(hCenter).translationY, 0.001f)
+        assertTrue(arc.evaluate(hRight).translationY > 0f)
+        assertEquals(10f, arc.evaluate(hRight).rotationZ, 0.001f)
+        assertTrue(arc.evaluate(right).translationX > 0f)
+        assertEquals(-10f, arc.evaluate(right).rotationZ, 0.001f)
+        assertEquals(ParchmentTransformResult.Identity, arc.evaluate(hReducedRight))
         assertEquals(
             ParchmentTransformResult.Identity,
-            ParchmentMotionPresets.arcPath(arcRadiusPx = 0f).evaluate(right),
+            ParchmentMotionPresets.arcPath(arcRadiusPx = 0f).evaluate(hRight),
         )
 
         val coverFlow = ParchmentMotionPresets.coverFlow(maxRotationYDeg = 30f, minScale = 0.8f, minAlpha = 0.5f)
-        val centerResult = coverFlow.evaluate(center)
-        val leftResult = coverFlow.evaluate(left)
-        val rightResult = coverFlow.evaluate(right)
+        val centerResult = coverFlow.evaluate(hCenter)
+        val leftResult = coverFlow.evaluate(hLeft)
+        val rightResult = coverFlow.evaluate(hRight)
         assertEquals(1f, centerResult.scaleX, 0.001f)
         assertEquals(0f, centerResult.rotationY, 0.001f)
         assertTrue(centerResult.zIndex > leftResult.zIndex)
         assertEquals(15f, leftResult.rotationY, 0.001f)
         assertEquals(-15f, rightResult.rotationY, 0.001f)
-        assertEquals(ParchmentTransformResult.Identity, coverFlow.evaluate(reducedRight))
+        assertEquals(15f, coverFlow.evaluate(right).rotationX, 0.001f)
+        assertEquals(ParchmentTransformResult.Identity, coverFlow.evaluate(hReducedRight))
 
         val stack = ParchmentMotionPresets.stackedCards(visibleDepth = 4, scaleStep = 0.05f, offsetStepPx = 20f)
         val front = stack.evaluate(center)
@@ -104,7 +112,7 @@ public class NativeMotionAndPresetsTest {
         val beyond = stack.evaluate(ParchmentMotionPose(5, 300f, 1f, 0.2f, 400, reducedMotion = false))
         assertTrue(front.zIndex > mid.zIndex)
         assertEquals(0.9f, mid.scaleX, 0.001f)
-        assertEquals(40f, mid.translationY, 0.001f)
+        assertEquals(-40f, mid.translationY, 0.001f)
         assertEquals(0f, beyond.alpha, 0.001f)
         assertEquals(ParchmentTransformResult.Identity, stack.evaluate(reducedRight))
     }

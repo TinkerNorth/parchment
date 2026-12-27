@@ -3,11 +3,13 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -19,16 +21,34 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +57,7 @@ import kotlinx.coroutines.launch
 import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val DEFAULT_CARD_DECK_VISIBLE_DEPTH = 3
 private const val DEFAULT_CARD_DECK_SCALE_STEP = 0.05f
@@ -48,7 +69,8 @@ private const val MIN_DISMISS_THRESHOLD_FRACTION = 0.1f
 private const val MAX_DISMISS_THRESHOLD_FRACTION = 0.95f
 private const val DECK_DRAG_TORQUE_DEG = 14f
 private const val DECK_CARD_MAX_DIM_ALPHA = 0.22f
-private const val DECK_TOP_SHADOW_ELEVATION_DP = 10
+private const val DECK_HALF_SCALE_FACTOR = 0.5f
+private const val DECK_MAX_HEADROOM_DIVISOR = 2
 private const val DECK_EXIT_DISTANCE_MULTIPLIER = 1.45f
 private const val DECK_INITIAL_FRAME_LEAD_NANOS = 8_000_000L
 private const val DECK_MAX_CUSTOM_ACTIONS = 5
@@ -83,7 +105,13 @@ private val SWIPE_ACTION_LABELS: List<Pair<ParchmentCardSwipeDirection, String>>
 public class ParchmentCardDeckScope internal constructor() {
     private val collector: PatternContentCollector = PatternContentCollector()
 
-    /** Adds a single card with optional stable [key] and [contentType]. */
+    /**
+     * Adds a single card with optional stable [key] and [contentType].
+     *
+     * @param key optional stable item identifier
+     * @param contentType optional content type for slot reuse
+     * @param content composable card content
+     */
     public fun item(
         key: Long? = null,
         contentType: Any? = null,
@@ -92,7 +120,14 @@ public class ParchmentCardDeckScope internal constructor() {
         collector.item(key = key, contentType = contentType) { content() }
     }
 
-    /** Adds [count] indexed cards with optional stable [key] and [contentType] providers. */
+    /**
+     * Adds [count] indexed cards with optional stable [key] and [contentType] providers.
+     *
+     * @param count number of cards to emit
+     * @param key optional stable identifier provider for each card index
+     * @param contentType optional content type provider for each card index
+     * @param itemContent composable card content for each index
+     */
     public fun items(
         count: Int,
         key: ((index: Int) -> Long)? = null,
@@ -104,7 +139,13 @@ public class ParchmentCardDeckScope internal constructor() {
         }
     }
 
-    /** Binds an immutable [snapshot] providing O(1) stable-ID lookup for deck cards. */
+    /**
+     * Binds an immutable [snapshot] providing O(1) stable-ID lookup for deck cards.
+     *
+     * @param snapshot immutable backing snapshot supplying item count and stable IDs
+     * @param contentType optional content type provider for each snapshot position
+     * @param itemContent composable card content for each position
+     */
     public fun snapshot(
         snapshot: ParchmentSnapshot,
         contentType: (position: Int) -> Any? = { null },
@@ -118,7 +159,15 @@ public class ParchmentCardDeckScope internal constructor() {
     internal fun build(): PatternItemProvider = collector.build()
 }
 
-/** Convenience overload adding all elements of [items] to [ParchmentCardDeckScope]. */
+/**
+ * Convenience overload adding all elements of [items] to [ParchmentCardDeckScope].
+ *
+ * @param T element type
+ * @param items ordered list of card models
+ * @param key optional stable identifier extractor for each element
+ * @param contentType optional content type extractor for each element
+ * @param itemContent composable card content for each element
+ */
 public inline fun <T> ParchmentCardDeckScope.items(
     items: List<T>,
     noinline key: ((item: T) -> Long)? = null,
@@ -134,7 +183,15 @@ public inline fun <T> ParchmentCardDeckScope.items(
     }
 }
 
-/** Convenience overload adding all elements of [items] with their ordinal indices. */
+/**
+ * Convenience overload adding all elements of [items] with their ordinal indices.
+ *
+ * @param T element type
+ * @param items ordered list of card models
+ * @param key optional stable identifier extractor for each index and element
+ * @param contentType optional content type extractor for each index and element
+ * @param itemContent composable card content for each index and element
+ */
 public inline fun <T> ParchmentCardDeckScope.itemsIndexed(
     items: List<T>,
     noinline key: ((index: Int, item: T) -> Long)? = null,
@@ -152,10 +209,22 @@ public inline fun <T> ParchmentCardDeckScope.itemsIndexed(
 
 /**
  * Interactive 3D wallet and swipe-peel card deck that lazily composes only the top
- * `visibleDepth + 1` cards, drives zero-recomposition 2D drag peels with torque tilt and real-time
+ * `visibleDepth + 1` cards, reserves bottom stack headroom inside its layout bounds, drives
+ * zero-recomposition 2D drag peels gated by [allowedDirections] with torque tilt and real-time
  * underlying stack reveal, settles flings and snap-backs through Parchment's critically-damped
- * [ScrollPhysicsSurface] spring, supports tap-to-focus on background cards, respects reduced
- * motion, and exposes TalkBack custom accessibility actions.
+ * [ScrollPhysicsSurface] spring, supports tap-to-focus on peeking background cards, respects
+ * reduced motion, and exposes TalkBack custom accessibility actions.
+ *
+ * @param modifier layout modifier applied to the deck container
+ * @param state hoistable, saveable [ParchmentCardDeckState] controlling top card and undo stack
+ * @param visibleDepth number of cards visibly stacked at rest (`>= 1`)
+ * @param scaleStep per-depth scale decrement in `0f..0.5f`
+ * @param offsetStep vertical peeking step in `Dp` exposed below each preceding card
+ * @param fanRotationDeg alternating Z-rotation angle in degrees applied per background depth
+ * @param dismissThresholdFraction normalized distance fraction in `0.1f..0.95f` required to commit
+ * @param allowedDirections set of swipe directions permitted for drag gestures and dismiss commits
+ * @param onCardDismissed optional callback invoked after a card commits a dismiss gesture
+ * @param content DSL block declaring lazily composed deck cards
  */
 @Composable
 public fun LazyParchmentCardDeck(
@@ -182,15 +251,15 @@ public fun LazyParchmentCardDeck(
     val deckBounds = remember { DeckBoundsHolder() }
     val settleHandle = remember { DeckSettleHandle() }
     DisposableEffect(settleHandle) { onDispose { settleHandle.cancel() } }
+    LaunchedEffect(state.topIndex, state.dismissedCount) { settleHandle.cancel() }
 
     val provider = providerState.value
     state.syncItemCount(provider.itemCount)
     val top = state.topIndex
     val visibleCount = computeDeckVisibleCount(top, provider.itemCount, visibleDepth)
     val offsetStepPx = with(density) { offsetStep.toPx() }
-    val topShadowPx = with(density) { DECK_TOP_SHADOW_ELEVATION_DP.dp.toPx() }
     val visualConfig =
-        DeckVisualConfig(visibleDepth, scaleStep, offsetStepPx, fanRotationDeg, dismissThresholdFraction, topShadowPx)
+        DeckVisualConfig(visibleDepth, scaleStep, offsetStepPx, fanRotationDeg, dismissThresholdFraction)
     val runtime =
         DeckGestureRuntime(
             allowedDirections,
@@ -200,14 +269,21 @@ public fun LazyParchmentCardDeck(
             reducedMotion,
             DeckRuntimeHandles(deckBounds, settleHandle),
         )
-    Box(modifier = modifier.onSizeChanged { deckBounds.update(it.width, it.height) }, propagateMinConstraints = true) {
-        for (depth in (visibleCount - 1) downTo 0) {
-            val cardIndex = top + depth
-            val cardKey = provider.idAt(cardIndex)
-            key(cardKey) {
-                val slot = DeckCardSlotInfo(cardIndex, cardKey, depth, visibleCount)
-                DeckCardSlot(slot, provider, state, visualConfig, runtime)
+    Layout(
+        modifier = modifier,
+        content = {
+            for (depth in (visibleCount - 1) downTo 0) {
+                val cardIndex = top + depth
+                val cardKey = provider.idAt(cardIndex)
+                key(cardKey) {
+                    val slot = DeckCardSlotInfo(cardIndex, cardKey, depth, visibleCount)
+                    DeckCardSlot(slot, provider, state, visualConfig, runtime)
+                }
             }
+        },
+    ) { measurables, constraints ->
+        with(DeckLayoutMath) {
+            measureDeck(measurables, constraints, visualConfig, deckBounds)
         }
     }
 }
@@ -220,23 +296,42 @@ private fun DeckCardSlot(
     visualConfig: DeckVisualConfig,
     runtime: DeckGestureRuntime,
 ) {
+    val layerPaint = remember { Paint() }
+    val zOrder = (slot.visibleCount - slot.depth).toFloat()
+    val positionedModifier =
+        if (slot.depth == 0) {
+            Modifier
+                .zIndex(zOrder)
+                .deckCardGesture(slot, state, visualConfig, runtime)
+                .deckCardLayer(slot, state, visualConfig, runtime.reducedMotion, layerPaint)
+        } else {
+            Modifier
+                .zIndex(zOrder)
+                .offset {
+                    val shiftY =
+                        DeckLayoutMath.computeBackgroundOffsetYPx(
+                            slotDepth = slot.depth,
+                            state = state,
+                            config = visualConfig,
+                            bounds = runtime.handles.bounds,
+                        )
+                    IntOffset(x = 0, y = shiftY.roundToInt())
+                }.deckCardLayer(slot, state, visualConfig, runtime.reducedMotion, layerPaint)
+                .deckCardGesture(slot, state, visualConfig, runtime)
+        }
     val slotModifier =
-        Modifier
-            .zIndex((slot.visibleCount - slot.depth).toFloat())
-            .deckCardGesture(slot, state, visualConfig, runtime)
-            .deckCardLayer(slot, state, visualConfig, runtime.reducedMotion)
-            .semantics {
-                val actions =
-                    buildDeckAccessibilityActions(
-                        slot = slot,
-                        state = state,
-                        allowedDirections = runtime.allowedDirections,
-                        onDismissed = runtime.onDismissedProvider(),
-                    )
-                if (actions.isNotEmpty()) {
-                    customActions = actions
-                }
+        positionedModifier.semantics {
+            val actions =
+                buildDeckAccessibilityActions(
+                    slot = slot,
+                    state = state,
+                    allowedDirections = runtime.allowedDirections,
+                    onDismissed = runtime.onDismissedProvider(),
+                )
+            if (actions.isNotEmpty()) {
+                customActions = actions
             }
+        }
     Box(modifier = slotModifier, propagateMinConstraints = true) {
         provider.Item(slot.cardIndex, slot.cardKey)
     }
@@ -248,36 +343,25 @@ private fun Modifier.deckCardGesture(
     config: DeckVisualConfig,
     runtime: DeckGestureRuntime,
 ): Modifier =
-    if (slot.depth == 0) {
-        pointerInput(slot.cardIndex, slot.cardKey, runtime.allowedDirections, config.dismissThresholdFraction) {
-            val tracker = VelocityTracker()
-            detectDragGestures(
-                onDragStart = {
-                    runtime.handles.settle.cancel()
-                    tracker.resetTracking()
-                },
-                onDragCancel = { runtime.handleDragCancel(state) },
-                onDragEnd = {
-                    val velocity = tracker.calculateVelocity()
-                    runtime.handleDragRelease(slot, state, config.dismissThresholdFraction, velocity.x, velocity.y)
-                },
-                onDrag = { change, dragAmount ->
-                    change.consume()
-                    tracker.addPosition(change.uptimeMillis, change.position)
-                    val bounds = runtime.handles.bounds
-                    state.updateDrag(
-                        offsetX = state.dragOffsetX + dragAmount.x,
-                        offsetY = state.dragOffsetY + dragAmount.y,
-                        deckWidthPx = bounds.widthPx,
-                        deckHeightPx = bounds.heightPx,
-                    )
-                },
-            )
-        }
-    } else {
-        pointerInput(slot.cardIndex) {
-            detectTapGestures(onTap = { state.bringToFront(slot.cardIndex) })
-        }
+    when {
+        slot.depth == 0 && runtime.allowedDirections.isEmpty() -> this
+        slot.depth == 0 ->
+            pointerInput(slot.cardIndex, slot.cardKey, runtime.allowedDirections, config.dismissThresholdFraction) {
+                awaitEachGesture {
+                    with(DeckGestureSupport) {
+                        trackTopCardDrag(slot, state, config, runtime)
+                    }
+                }
+            }
+        slot.depth < config.visibleDepth ->
+            pointerInput(slot.cardIndex) {
+                awaitEachGesture {
+                    with(DeckGestureSupport) {
+                        trackBackgroundCardTap(slot.cardIndex, state)
+                    }
+                }
+            }
+        else -> this
     }
 
 private fun Modifier.deckCardLayer(
@@ -285,6 +369,7 @@ private fun Modifier.deckCardLayer(
     state: ParchmentCardDeckState,
     config: DeckVisualConfig,
     reducedMotion: Boolean,
+    layerPaint: Paint,
 ): Modifier =
     this
         .graphicsLayer {
@@ -296,81 +381,36 @@ private fun Modifier.deckCardLayer(
                 scaleX = 1f
                 scaleY = 1f
                 alpha = 1f
-                shadowElevation = config.topShadowPx
+                shadowElevation = 0f
             } else {
-                val effectiveDepth = (slot.depth.toFloat() - dragFraction).coerceAtLeast(0f)
-                val depthLimit = config.visibleDepth.toFloat()
-                val scale = (1f - effectiveDepth * config.scaleStep).coerceAtLeast(MIN_CARD_DECK_SCALE)
+                val effectiveDepth = DeckLayoutMath.computeEffectiveDepth(slot.depth, state, config.visibleDepth)
+                val scale = DeckLayoutMath.computeBackgroundScale(effectiveDepth, config.scaleStep)
                 scaleX = scale
                 scaleY = scale
                 translationX = 0f
-                translationY = effectiveDepth * config.offsetStepPx
+                translationY = 0f
                 val fanSign = if ((slot.cardIndex and 1) == 0) 1f else -1f
                 rotationZ = if (reducedMotion) 0f else fanSign * effectiveDepth * config.fanRotationDeg
                 alpha = if (slot.depth < config.visibleDepth) 1f else dragFraction
-                shadowElevation = (config.topShadowPx * (1f - effectiveDepth / depthLimit)).coerceAtLeast(0f)
+                shadowElevation = 0f
             }
         }.drawWithContent {
-            drawContent()
-            if (slot.depth > 0) {
-                val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
-                val effectiveDepth = (slot.depth.toFloat() - dragFraction).coerceAtLeast(0f)
-                val ratio = (effectiveDepth / config.visibleDepth.toFloat()).coerceIn(0f, 1f)
-                val dim = ratio * DECK_CARD_MAX_DIM_ALPHA
-                if (dim > 0f) {
-                    drawRect(color = Color.Black, alpha = dim)
+            val dim = DeckLayoutMath.computeBackgroundDimAlpha(slot.depth, state, config.visibleDepth)
+            if (dim <= 0f || size.width <= 0f || size.height <= 0f) {
+                drawContent()
+            } else {
+                drawIntoCanvas { canvas ->
+                    val bounds = Rect(0f, 0f, size.width, size.height)
+                    canvas.saveLayer(bounds, layerPaint)
+                    try {
+                        drawContent()
+                        drawRect(color = Color.Black, alpha = dim, blendMode = BlendMode.SrcAtop)
+                    } finally {
+                        canvas.restore()
+                    }
                 }
             }
         }
-
-private suspend fun driveDeckSpring2D(
-    state: ParchmentCardDeckState,
-    motion: DeckSpringMotion,
-    bounds: DeckBoundsHolder,
-    densityDpi: Float,
-) {
-    val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val hasClock = coroutineContext[MonotonicFrameClock] != null
-    if (motionScale == 0f || !hasClock) {
-        state.updateDrag(motion.targetX, motion.targetY, bounds.widthPx, bounds.heightPx)
-        return
-    }
-    val physicsX = ScrollPhysicsSurface()
-    val physicsY = ScrollPhysicsSurface()
-    val deltaX = (motion.targetX - motion.startX).toDouble()
-    val deltaY = (motion.targetY - motion.startY).toDouble()
-    val omegaX = physicsX.chooseSnapOmega(deltaX, motion.velocityX.toDouble(), densityDpi)
-    val omegaY = physicsY.chooseSnapOmega(deltaY, motion.velocityY.toDouble(), densityDpi)
-    var started = false
-    while (!started || !physicsX.isFinished() || !physicsY.isFinished()) {
-        val frameNanos = withFrameNanos { it }
-        if (!started) {
-            val leadAllowed = frameNanos > Long.MIN_VALUE + DECK_INITIAL_FRAME_LEAD_NANOS
-            val startNanos = if (leadAllowed) frameNanos - DECK_INITIAL_FRAME_LEAD_NANOS else frameNanos
-            physicsX.startCriticalSpring(
-                motion.startX.toDouble(),
-                motion.targetX.toDouble(),
-                motion.velocityX.toDouble(),
-                omegaX,
-                startNanos,
-            )
-            physicsY.startCriticalSpring(
-                motion.startY.toDouble(),
-                motion.targetY.toDouble(),
-                motion.velocityY.toDouble(),
-                omegaY,
-                startNanos,
-            )
-            started = true
-        }
-        val activeX = physicsX.step(frameNanos)
-        val activeY = physicsY.step(frameNanos)
-        val nextX = physicsX.currentOffset().toFloat()
-        val nextY = physicsY.currentOffset().toFloat()
-        state.updateDrag(nextX, nextY, bounds.widthPx, bounds.heightPx)
-        if (!activeX && !activeY) break
-    }
-}
 
 internal fun computeDeckVisibleCount(
     topIndex: Int,
@@ -413,20 +453,424 @@ internal fun buildDeckAccessibilityActions(
     for (entry in SWIPE_ACTION_LABELS) {
         val dir = entry.first
         if (dir in allowedDirections) {
-            actions.add(
+            actions +=
                 CustomAccessibilityAction(entry.second) {
-                    state.dismiss(dir)
-                    onDismissed?.invoke(slot.cardIndex, slot.cardKey, dir)
-                    true
-                },
-            )
+                    if (state.topIndex == slot.cardIndex) {
+                        state.dismiss(dir)
+                        onDismissed?.invoke(slot.cardIndex, slot.cardKey, dir)
+                        true
+                    } else {
+                        false
+                    }
+                }
         }
     }
     if (state.canUndo) {
-        actions.add(CustomAccessibilityAction(ACTION_UNDO) { state.undo() })
+        actions += CustomAccessibilityAction(ACTION_UNDO) { state.undo() }
     }
     return actions
 }
+
+internal object DeckLayoutMath {
+    fun MeasureScope.measureDeck(
+        measurables: List<Measurable>,
+        constraints: Constraints,
+        config: DeckVisualConfig,
+        bounds: DeckBoundsHolder,
+    ): MeasureResult {
+        val visibleDepth = config.visibleDepth
+        val offsetStepPx = config.offsetStepPx
+        val desiredHeadroomPx = (offsetStepPx * (visibleDepth - 1)).roundToInt().coerceAtLeast(0)
+        val headroomPx = computeHeadroomPx(constraints, desiredHeadroomPx)
+        val effectiveOffsetStepPx =
+            if (visibleDepth > 1 && desiredHeadroomPx > headroomPx) {
+                headroomPx.toFloat() / (visibleDepth - 1).toFloat()
+            } else {
+                offsetStepPx
+            }
+        val cardConstraints = buildCardConstraints(constraints, headroomPx)
+        val placeables = ArrayList<Placeable>(measurables.size)
+        var maxCardWidth = 0
+        var maxCardHeight = 0
+        for (i in measurables.indices) {
+            val child = measurables[i].measure(cardConstraints)
+            placeables += child
+            if (child.width > maxCardWidth) maxCardWidth = child.width
+            if (child.height > maxCardHeight) maxCardHeight = child.height
+        }
+        val deckWidth = constraints.constrainWidth(maxCardWidth)
+        val deckHeight = constraints.constrainHeight(if (placeables.isEmpty()) 0 else maxCardHeight + headroomPx)
+        bounds.update(deckWidth, deckHeight, maxCardHeight, effectiveOffsetStepPx)
+        return layout(deckWidth, deckHeight) {
+            for (i in placeables.indices) {
+                placeables[i].placeRelative(0, 0)
+            }
+        }
+    }
+
+    fun computeHeadroomPx(
+        constraints: Constraints,
+        desiredHeadroomPx: Int,
+    ): Int {
+        val clampedDesired = desiredHeadroomPx.coerceAtLeast(0)
+        return when {
+            !constraints.hasBoundedHeight -> clampedDesired
+            constraints.maxHeight <= 1 -> 0
+            else -> minOf(clampedDesired, constraints.maxHeight / DECK_MAX_HEADROOM_DIVISOR)
+        }
+    }
+
+    fun buildCardConstraints(
+        constraints: Constraints,
+        headroomPx: Int,
+    ): Constraints {
+        val cardMinHeight = (constraints.minHeight - headroomPx).coerceAtLeast(0)
+        val cardMaxHeight =
+            if (constraints.hasBoundedHeight) {
+                (constraints.maxHeight - headroomPx).coerceAtLeast(cardMinHeight)
+            } else {
+                Constraints.Infinity
+            }
+        return constraints.copy(minHeight = cardMinHeight, maxHeight = cardMaxHeight)
+    }
+
+    fun computeEffectiveDepth(
+        slotDepth: Int,
+        state: ParchmentCardDeckState,
+        visibleDepth: Int,
+    ): Float {
+        val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
+        val raw = (slotDepth.toFloat() - dragFraction).coerceAtLeast(0f)
+        return raw.coerceAtMost((visibleDepth - 1).coerceAtLeast(0).toFloat())
+    }
+
+    fun computeBackgroundScale(
+        effectiveDepth: Float,
+        scaleStep: Float,
+    ): Float = (1f - effectiveDepth * scaleStep).coerceAtLeast(MIN_CARD_DECK_SCALE)
+
+    fun computeBackgroundOffsetYPx(
+        slotDepth: Int,
+        state: ParchmentCardDeckState,
+        config: DeckVisualConfig,
+        bounds: DeckBoundsHolder,
+    ): Float {
+        val effectiveDepth = computeEffectiveDepth(slotDepth, state, config.visibleDepth)
+        val scale = computeBackgroundScale(effectiveDepth, config.scaleStep)
+        val scaleShrinkHalfPx = bounds.cardHeightPx * (1f - scale) * DECK_HALF_SCALE_FACTOR
+        return effectiveDepth * bounds.effectiveOffsetStepPx + scaleShrinkHalfPx
+    }
+
+    fun computeBackgroundDimAlpha(
+        slotDepth: Int,
+        state: ParchmentCardDeckState,
+        visibleDepth: Int,
+    ): Float {
+        if (slotDepth <= 0) return 0f
+        val dragFraction = maxOf(abs(state.swipeProgressX), abs(state.swipeProgressY)).coerceIn(0f, 1f)
+        val invisibleBackCard = slotDepth >= visibleDepth && dragFraction <= 0f
+        return if (invisibleBackCard) {
+            0f
+        } else {
+            val rawDepth = (slotDepth.toFloat() - dragFraction).coerceAtLeast(0f)
+            val ratio = (rawDepth / visibleDepth.toFloat()).coerceIn(0f, 1f)
+            ratio * DECK_CARD_MAX_DIM_ALPHA
+        }
+    }
+}
+
+internal object DeckGestureSupport {
+    fun isAllowedInitialDrag(
+        deltaX: Float,
+        deltaY: Float,
+        allowedDirections: Set<ParchmentCardSwipeDirection>,
+    ): Boolean {
+        if (allowedDirections.isEmpty()) return false
+        val ax = abs(deltaX)
+        val ay = abs(deltaY)
+        return if (ax == 0f && ay == 0f) {
+            false
+        } else {
+            val dominant =
+                if (ax >= ay) {
+                    if (deltaX >= 0f) ParchmentCardSwipeDirection.RIGHT else ParchmentCardSwipeDirection.LEFT
+                } else {
+                    if (deltaY >= 0f) ParchmentCardSwipeDirection.DOWN else ParchmentCardSwipeDirection.UP
+                }
+            dominant in allowedDirections
+        }
+    }
+
+    fun clampDragOffset(
+        offsetX: Float,
+        offsetY: Float,
+        allowedDirections: Set<ParchmentCardSwipeDirection>,
+    ): Pair<Float, Float> {
+        val allowLeft = ParchmentCardSwipeDirection.LEFT in allowedDirections
+        val allowRight = ParchmentCardSwipeDirection.RIGHT in allowedDirections
+        val allowUp = ParchmentCardSwipeDirection.UP in allowedDirections
+        val allowDown = ParchmentCardSwipeDirection.DOWN in allowedDirections
+        val clampedX =
+            when {
+                !allowLeft && !allowRight -> 0f
+                !allowLeft -> offsetX.coerceAtLeast(0f)
+                !allowRight -> offsetX.coerceAtMost(0f)
+                else -> offsetX
+            }
+        val clampedY =
+            when {
+                !allowUp && !allowDown -> 0f
+                !allowUp -> offsetY.coerceAtLeast(0f)
+                !allowDown -> offsetY.coerceAtMost(0f)
+                else -> offsetY
+            }
+        return clampedX to clampedY
+    }
+
+    suspend fun AwaitPointerEventScope.trackTopCardDrag(
+        slot: DeckCardSlotInfo,
+        state: ParchmentCardDeckState,
+        config: DeckVisualConfig,
+        runtime: DeckGestureRuntime,
+    ) {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Main)
+        if (down.isConsumed || currentEvent.changes.size > 1) return
+        val allowed = runtime.allowedDirections
+        val firstMove = awaitAllowedDragStart(down, viewConfiguration.touchSlop, allowed) ?: return
+        val tracker = VelocityTracker()
+        runtime.handles.settle.cancel()
+        tracker.addPosition(down.uptimeMillis, down.position)
+        tracker.addPosition(firstMove.uptimeMillis, firstMove.position)
+        val initialDelta = firstMove.position - down.position
+        firstMove.consume()
+        applyClampedDelta(state, initialDelta.x, initialDelta.y, allowed, runtime.handles.bounds)
+        val session = DeckDragSession(down.id, tracker, slot, config.dismissThresholdFraction)
+        continueDragLoop(session, state, runtime)
+    }
+
+    suspend fun AwaitPointerEventScope.trackBackgroundCardTap(
+        cardIndex: Int,
+        state: ParchmentCardDeckState,
+    ) {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.isConsumed || currentEvent.changes.size > 1) return
+        val finalUp = awaitBackgroundTapUp(down, viewConfiguration.touchSlop)
+        if (finalUp != null && isInsideBounds(finalUp.position, size.width, size.height)) {
+            finalUp.consume()
+            state.bringToFront(cardIndex)
+        }
+    }
+
+    private suspend fun AwaitPointerEventScope.awaitBackgroundTapUp(
+        down: PointerInputChange,
+        slop: Float,
+    ): PointerInputChange? {
+        var upChange: PointerInputChange? = null
+        var valid = true
+        while (valid && upChange == null) {
+            val event = awaitPointerEvent(pass = PointerEventPass.Initial)
+            val change = event.changes.firstOrNull { it.id == down.id }
+            val multiTouch = event.changes.size > 1
+            val invalidChange = change == null || change.isConsumed
+            val movedPastSlop = change != null && (change.position - down.position).getDistance() > slop
+            when {
+                multiTouch || invalidChange || movedPastSlop -> valid = false
+                !change.pressed -> upChange = change
+            }
+        }
+        return if (valid) upChange else null
+    }
+
+    private fun isInsideBounds(
+        position: Offset,
+        width: Int,
+        height: Int,
+    ): Boolean = position.x in 0f..width.toFloat() && position.y in 0f..height.toFloat()
+
+    private suspend fun AwaitPointerEventScope.awaitAllowedDragStart(
+        down: PointerInputChange,
+        touchSlop: Float,
+        allowedDirections: Set<ParchmentCardSwipeDirection>,
+    ): PointerInputChange? {
+        var locked: PointerInputChange? = null
+        var tracking = true
+        while (tracking && locked == null) {
+            val event = awaitPointerEvent(pass = PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == down.id }
+            val pointerLost = change == null || change.isConsumed || !change.pressed
+            val aborted = pointerLost || event.changes.size > 1
+            val delta = if (change == null) Offset.Zero else change.position - down.position
+            val pastSlop = !aborted && delta.getDistance() > touchSlop
+            when {
+                aborted -> tracking = false
+                pastSlop && isAllowedInitialDrag(delta.x, delta.y, allowedDirections) -> locked = change
+                pastSlop -> tracking = false
+            }
+        }
+        return locked
+    }
+
+    private suspend fun AwaitPointerEventScope.continueDragLoop(
+        session: DeckDragSession,
+        state: ParchmentCardDeckState,
+        runtime: DeckGestureRuntime,
+    ) {
+        val allowed = runtime.allowedDirections
+        var active = true
+        while (active) {
+            val event = awaitPointerEvent(pass = PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == session.pointerId }
+            when {
+                change == null || change.isConsumed -> {
+                    active = false
+                    if (state.topIndex == session.slot.cardIndex) {
+                        runtime.handleDragCancel(session.slot, state)
+                    }
+                }
+                !change.pressed -> {
+                    active = false
+                    finishDragRelease(session, state, runtime)
+                }
+                else -> {
+                    val delta = change.positionChange()
+                    change.consume()
+                    session.tracker.addPosition(change.uptimeMillis, change.position)
+                    applyClampedDelta(state, delta.x, delta.y, allowed, runtime.handles.bounds)
+                }
+            }
+        }
+    }
+
+    private fun finishDragRelease(
+        session: DeckDragSession,
+        state: ParchmentCardDeckState,
+        runtime: DeckGestureRuntime,
+    ) {
+        if (state.topIndex != session.slot.cardIndex) return
+        val allowed = runtime.allowedDirections
+        val allowHorizontal =
+            ParchmentCardSwipeDirection.LEFT in allowed || ParchmentCardSwipeDirection.RIGHT in allowed
+        val allowVertical =
+            ParchmentCardSwipeDirection.UP in allowed || ParchmentCardSwipeDirection.DOWN in allowed
+        val velocity = session.tracker.calculateVelocity()
+        val vx = if (allowHorizontal) velocity.x else 0f
+        val vy = if (allowVertical) velocity.y else 0f
+        runtime.handleDragRelease(session.slot, state, session.dismissThresholdFraction, vx, vy)
+    }
+
+    private fun applyClampedDelta(
+        state: ParchmentCardDeckState,
+        deltaX: Float,
+        deltaY: Float,
+        allowed: Set<ParchmentCardSwipeDirection>,
+        bounds: DeckBoundsHolder,
+    ) {
+        val (nextX, nextY) = clampDragOffset(state.dragOffsetX + deltaX, state.dragOffsetY + deltaY, allowed)
+        state.updateDrag(
+            offsetX = nextX,
+            offsetY = nextY,
+            deckWidthPx = bounds.widthPx,
+            deckHeightPx = bounds.heightPx,
+        )
+    }
+}
+
+internal object DeckSpringDriver {
+    suspend fun driveDeckSpring2D(
+        state: ParchmentCardDeckState,
+        expectedTopIndex: Int,
+        motion: DeckSpringMotion,
+        bounds: DeckBoundsHolder,
+        densityDpi: Float,
+    ): Boolean {
+        val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+        val hasClock = coroutineContext[MonotonicFrameClock] != null
+        return when {
+            state.topIndex != expectedTopIndex -> false
+            motionScale == 0f || !hasClock -> {
+                state.updateDrag(motion.targetX, motion.targetY, bounds.widthPx, bounds.heightPx)
+                state.topIndex == expectedTopIndex
+            }
+            else -> stepDeckSpringFrames(state, expectedTopIndex, motion, bounds, densityDpi)
+        }
+    }
+
+    private suspend fun stepDeckSpringFrames(
+        state: ParchmentCardDeckState,
+        expectedTopIndex: Int,
+        motion: DeckSpringMotion,
+        bounds: DeckBoundsHolder,
+        densityDpi: Float,
+    ): Boolean {
+        val physicsX = ScrollPhysicsSurface()
+        val physicsY = ScrollPhysicsSurface()
+        var started = false
+        var running = true
+        var completed = true
+        var expectedX = motion.startX
+        var expectedY = motion.startY
+        while (running) {
+            val frameNanos = withFrameNanos { it }
+            val dragChanged = state.dragOffsetX != expectedX || state.dragOffsetY != expectedY
+            if (state.topIndex != expectedTopIndex || dragChanged) {
+                completed = false
+                running = false
+            } else {
+                if (!started) {
+                    startSprings(physicsX, physicsY, motion, densityDpi, frameNanos)
+                    started = true
+                }
+                val activeX = physicsX.step(frameNanos)
+                val activeY = physicsY.step(frameNanos)
+                val nextX = physicsX.currentOffset().toFloat()
+                val nextY = physicsY.currentOffset().toFloat()
+                state.updateDrag(nextX, nextY, bounds.widthPx, bounds.heightPx)
+                expectedX = state.dragOffsetX
+                expectedY = state.dragOffsetY
+                val inactive = !activeX && !activeY
+                val finished = physicsX.isFinished() && physicsY.isFinished()
+                if (inactive || finished) running = false
+            }
+        }
+        return completed && state.topIndex == expectedTopIndex
+    }
+
+    private fun startSprings(
+        physicsX: ScrollPhysicsSurface,
+        physicsY: ScrollPhysicsSurface,
+        motion: DeckSpringMotion,
+        densityDpi: Float,
+        frameNanos: Long,
+    ) {
+        val deltaX = (motion.targetX - motion.startX).toDouble()
+        val deltaY = (motion.targetY - motion.startY).toDouble()
+        val omegaX = physicsX.chooseSnapOmega(deltaX, motion.velocityX.toDouble(), densityDpi)
+        val omegaY = physicsY.chooseSnapOmega(deltaY, motion.velocityY.toDouble(), densityDpi)
+        val leadAllowed = frameNanos > Long.MIN_VALUE + DECK_INITIAL_FRAME_LEAD_NANOS
+        val startNanos = if (leadAllowed) frameNanos - DECK_INITIAL_FRAME_LEAD_NANOS else frameNanos
+        physicsX.startCriticalSpring(
+            motion.startX.toDouble(),
+            motion.targetX.toDouble(),
+            motion.velocityX.toDouble(),
+            omegaX,
+            startNanos,
+        )
+        physicsY.startCriticalSpring(
+            motion.startY.toDouble(),
+            motion.targetY.toDouble(),
+            motion.velocityY.toDouble(),
+            omegaY,
+            startNanos,
+        )
+    }
+}
+
+private class DeckDragSession(
+    val pointerId: PointerId,
+    val tracker: VelocityTracker,
+    val slot: DeckCardSlotInfo,
+    val dismissThresholdFraction: Float,
+)
 
 internal class DeckCardSlotInfo(
     val cardIndex: Int,
@@ -435,13 +879,12 @@ internal class DeckCardSlotInfo(
     val visibleCount: Int,
 )
 
-private class DeckVisualConfig(
+internal class DeckVisualConfig(
     val visibleDepth: Int,
     val scaleStep: Float,
     val offsetStepPx: Float,
     val fanRotationDeg: Float,
     val dismissThresholdFraction: Float,
-    val topShadowPx: Float,
 ) {
     init {
         require(visibleDepth >= 1 && scaleStep in 0f..MAX_CARD_DECK_SCALE_STEP) {
@@ -456,20 +899,26 @@ private class DeckVisualConfig(
     }
 }
 
-private class DeckBoundsHolder(
+internal class DeckBoundsHolder(
     var widthPx: Float = 1f,
     var heightPx: Float = 1f,
+    var cardHeightPx: Float = 1f,
+    var effectiveOffsetStepPx: Float = 0f,
 ) {
     fun update(
         width: Int,
         height: Int,
+        cardHeight: Int,
+        offsetStepPx: Float,
     ) {
         widthPx = width.toFloat().coerceAtLeast(1f)
         heightPx = height.toFloat().coerceAtLeast(1f)
+        cardHeightPx = cardHeight.toFloat().coerceAtLeast(1f)
+        effectiveOffsetStepPx = offsetStepPx.coerceAtLeast(0f)
     }
 }
 
-private class DeckSettleHandle {
+internal class DeckSettleHandle {
     private var activeJob: Job? = null
 
     fun launch(
@@ -486,12 +935,12 @@ private class DeckSettleHandle {
     }
 }
 
-private class DeckRuntimeHandles(
+internal class DeckRuntimeHandles(
     val bounds: DeckBoundsHolder,
     val settle: DeckSettleHandle,
 )
 
-private class DeckGestureRuntime(
+internal class DeckGestureRuntime(
     val allowedDirections: Set<ParchmentCardSwipeDirection>,
     val onDismissedProvider: () -> ((Int, Long, ParchmentCardSwipeDirection) -> Unit)?,
     val coroutineScope: CoroutineScope,
@@ -499,15 +948,22 @@ private class DeckGestureRuntime(
     val reducedMotion: Boolean,
     val handles: DeckRuntimeHandles,
 ) {
-    fun handleDragCancel(state: ParchmentCardDeckState) {
+    fun handleDragCancel(
+        slot: DeckCardSlotInfo,
+        state: ParchmentCardDeckState,
+    ) {
+        if (state.topIndex != slot.cardIndex) return
         if (reducedMotion) {
             state.clearDrag()
             return
         }
         handles.settle.launch(coroutineScope) {
             val motion = DeckSpringMotion(state.dragOffsetX, state.dragOffsetY, 0f, 0f, 0f, 0f)
-            driveDeckSpring2D(state, motion, handles.bounds, densityDpi)
-            state.clearDrag()
+            val completed =
+                DeckSpringDriver.driveDeckSpring2D(state, slot.cardIndex, motion, handles.bounds, densityDpi)
+            if (completed && state.topIndex == slot.cardIndex) {
+                state.clearDrag()
+            }
         }
     }
 
@@ -518,6 +974,7 @@ private class DeckGestureRuntime(
         velocityX: Float,
         velocityY: Float,
     ) {
+        if (state.topIndex != slot.cardIndex) return
         val bounds = handles.bounds
         val sample =
             DeckReleaseSample(
@@ -536,19 +993,23 @@ private class DeckGestureRuntime(
         } else {
             handles.settle.launch(coroutineScope) {
                 val motion = DeckSpringMotion(state.dragOffsetX, state.dragOffsetY, 0f, 0f, velocityX, velocityY)
-                driveDeckSpring2D(state, motion, bounds, densityDpi)
-                state.clearDrag()
+                val completed = DeckSpringDriver.driveDeckSpring2D(state, slot.cardIndex, motion, bounds, densityDpi)
+                if (completed && state.topIndex == slot.cardIndex) {
+                    state.clearDrag()
+                }
             }
         }
     }
 
-    private fun commitDismiss(
+    fun commitDismiss(
         slot: DeckCardSlotInfo,
         state: ParchmentCardDeckState,
         direction: ParchmentCardSwipeDirection,
         velocityX: Float,
         velocityY: Float,
     ) {
+        val expectedCardIndex = slot.cardIndex
+        if (state.topIndex != expectedCardIndex) return
         if (reducedMotion) {
             state.dismiss(direction)
             onDismissedProvider()?.invoke(slot.cardIndex, slot.cardKey, direction)
@@ -560,14 +1021,16 @@ private class DeckGestureRuntime(
         val motion =
             DeckSpringMotion(state.dragOffsetX, state.dragOffsetY, target.first, target.second, velocityX, velocityY)
         handles.settle.launch(coroutineScope) {
-            driveDeckSpring2D(state, motion, bounds, densityDpi)
-            state.dismiss(direction)
-            onDismissedProvider()?.invoke(slot.cardIndex, slot.cardKey, direction)
+            val completed = DeckSpringDriver.driveDeckSpring2D(state, expectedCardIndex, motion, bounds, densityDpi)
+            if (completed && state.topIndex == expectedCardIndex) {
+                state.dismiss(direction)
+                onDismissedProvider()?.invoke(slot.cardIndex, slot.cardKey, direction)
+            }
         }
     }
 }
 
-private class DeckSpringMotion(
+internal class DeckSpringMotion(
     val startX: Float,
     val startY: Float,
     val targetX: Float,

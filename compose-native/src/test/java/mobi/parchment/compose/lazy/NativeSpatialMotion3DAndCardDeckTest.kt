@@ -265,21 +265,26 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         val wheel = ParchmentMotionPresets.cylindricalWheel(radiusPx = radius, maxArcDegrees = 85f, backFaceFade = true)
         val hMid = pose(1, 200f, 0.5f, Orientation.Horizontal)
         val mid = evalScope(wheel, hMid)
-        val expectedRad = (42.5f * PI / 180.0).toFloat()
+        val expectedRad = 200f / radius
+        val expectedDeg = (expectedRad * 180.0 / PI).toFloat()
         assertEquals(radius * sin(expectedRad) - 200f, mid.translationX, 1e-2f)
-        assertEquals(-42.5f, mid.rotationY, 1e-3f)
+        assertEquals(expectedDeg, mid.rotationY, 1e-3f)
         assertEquals(cos(expectedRad), mid.zIndex, 1e-4f)
         assertEquals(cos(expectedRad), mid.alpha, 1e-4f)
         assertTrue(mid.visible)
 
-        // Past 90 degrees via centerDistance > halfViewport triggers back-face culling.
-        val pastHorizon = pose(3, 460f, 1f, Orientation.Horizontal)
+        val vMid = evalScope(wheel, pose(1, 200f, 0.5f, Orientation.Vertical))
+        assertEquals(-expectedDeg, vMid.rotationX, 1e-3f)
+
+        // Past maxArcDegrees triggers back-face culling cleanly.
+        val pastHorizon = pose(3, 960f, 1f, Orientation.Horizontal)
         val culled = evalScope(wheel, pastHorizon)
         assertFalse(culled.visible)
         assertEquals(0f, culled.alpha, 0f)
 
+        // Default auto-radius for viewport=800, item=200 is R=520; past 90 degrees (> 816.8px) culls.
         val wideWheel = ParchmentMotionPresets.cylindricalWheel(maxArcDegrees = 110f, backFaceFade = false)
-        val wideEdge = pose(4, 400f, 1f, Orientation.Vertical)
+        val wideEdge = pose(4, 820f, 1f, Orientation.Vertical)
         assertFalse(evalScope(wideWheel, wideEdge).visible)
 
         assertDirectParity(wheel, hMid)
@@ -289,10 +294,10 @@ public class NativeSpatialMotion3DAndCardDeckTest {
     @Test
     public fun cardCubeBookFlipAndAccordionFoldHonorEdgePivotsBackFaceCullAndReducedMotion() {
         val cube = ParchmentMotionPresets.cardCube()
-        val hLeft = pose(0, -200f, -0.5f, Orientation.Horizontal)
-        val hRight = pose(1, 200f, 0.5f, Orientation.Horizontal)
-        val vTop = pose(0, -200f, -0.5f, Orientation.Vertical)
-        val vBottom = pose(1, 200f, 0.5f, Orientation.Vertical)
+        val hLeft = pose(0, -400f, -1f, Orientation.Horizontal)
+        val hRight = pose(1, 400f, 1f, Orientation.Horizontal)
+        val vTop = pose(0, -400f, -1f, Orientation.Vertical)
+        val vBottom = pose(1, 400f, 1f, Orientation.Vertical)
 
         val cubeLeft = evalScope(cube, hLeft)
         val cubeRight = evalScope(cube, hRight)
@@ -305,13 +310,13 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         assertReducedMotionIdentity(cube, hRight)
 
         val book = ParchmentMotionPresets.bookFlip()
-        val flipping = pose(0, -100f, -0.25f, Orientation.Horizontal)
-        val past90 = pose(0, -240f, -0.6f, Orientation.Horizontal)
-        val underneath = pose(1, 200f, 0.5f, Orientation.Horizontal)
+        val flipping = pose(0, -50f, -0.125f, Orientation.Horizontal, itemExtent = 200)
+        val past90 = pose(0, -120f, -0.3f, Orientation.Horizontal, itemExtent = 200)
+        val underneath = pose(1, 100f, 0.25f, Orientation.Horizontal, itemExtent = 200)
         val flipScope = evalScope(book, flipping)
         val underScope = evalScope(book, underneath)
         assertEquals(TransformOrigin(0f, 0.5f), flipScope.transformOrigin)
-        assertEquals(100f, flipScope.translationX, 1e-3f)
+        assertEquals(50f, flipScope.translationX, 1e-3f)
         assertEquals(-45f, flipScope.rotationY, 1e-3f)
         assertTrue(flipScope.visible)
         assertTrue(flipScope.zIndex > underScope.zIndex)
@@ -321,12 +326,17 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         assertReducedMotionIdentity(book, flipping)
 
         val accordion = ParchmentMotionPresets.accordionFold()
-        val evenFold = evalScope(accordion, pose(0, 200f, 0.5f, Orientation.Horizontal))
-        val oddFold = evalScope(accordion, pose(1, 200f, 0.5f, Orientation.Horizontal))
-        assertEquals(TransformOrigin(0f, 0.5f), evenFold.transformOrigin)
-        assertEquals(TransformOrigin(1f, 0.5f), oddFold.transformOrigin)
-        assertTrue(evenFold.rotationY > 0f && oddFold.rotationY < 0f)
-        assertTrue(evenFold.translationX < 0f)
+        val evenRight = evalScope(accordion, pose(0, 200f, 0.5f, Orientation.Horizontal))
+        val evenLeft = evalScope(accordion, pose(0, -200f, -0.5f, Orientation.Horizontal))
+        val oddRight = evalScope(accordion, pose(1, 200f, 0.5f, Orientation.Horizontal))
+        val oddLeft = evalScope(accordion, pose(1, -200f, -0.5f, Orientation.Horizontal))
+        assertEquals(TransformOrigin(0f, 0.5f), evenRight.transformOrigin)
+        assertEquals(TransformOrigin(1f, 0.5f), oddRight.transformOrigin)
+        assertTrue(evenRight.rotationY > 0f && oddRight.rotationY < 0f)
+        assertEquals(0f, evenRight.translationX, 1e-4f)
+        assertTrue(evenLeft.translationX > 0f)
+        assertTrue(oddRight.translationX < 0f)
+        assertEquals(0f, oddLeft.translationX, 1e-4f)
         assertReducedMotionIdentity(accordion, hRight)
     }
 
@@ -363,7 +373,7 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         val peelOut = evalScope(deck, peeling)
 
         assertEquals(0f, frontOut.translationY, 1e-4f)
-        assertEquals(-200f + 22f, oneOut.translationY, 1e-3f)
+        assertEquals(-200f + 22f + 5f, oneOut.translationY, 1e-3f)
         assertEquals(0.95f, oneOut.scaleX, 1e-4f)
         assertEquals(-2.5f, oneOut.rotationZ, 1e-4f)
         assertTrue(frontOut.zIndex > oneOut.zIndex)
@@ -555,6 +565,8 @@ private fun assertDirectParity(
     scratch.orientation = pose.orientation
     scratch.itemExtentPx = pose.itemExtentPx
     scratch.scrollVelocityPxPerSecond = pose.scrollVelocityPxPerSecond
+    scratch.isRtl = pose.isRtl
+    scratch.reverseLayout = pose.reverseLayout
     val directScope = ParchmentMotionTransformScope()
     with(policy as DirectSpatialMotionPolicy) { directScope.evaluateDirect(scratch) }
     assertEquals(expected, ParchmentTransformResult(directScope))
