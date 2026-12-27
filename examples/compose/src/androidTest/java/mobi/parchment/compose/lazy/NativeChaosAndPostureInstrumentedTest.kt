@@ -738,11 +738,14 @@ private fun dispatchPinch(
         sendTwoFingerTouch(view, TwoFingerEvent(downTime, downTime + 12L, pointerDown, p0Start, p1Start))
         val steps = 8
         for (step in 1..steps) {
-            val half = startSpanHalf + (endSpanHalf - startSpanHalf) * (step.toFloat() / steps.toFloat())
+            val fraction = step.toFloat() / steps.toFloat()
+            val spanDelta = (endSpanHalf - startSpanHalf) * fraction
+            val half = startSpanHalf + spanDelta
+            val stepOffsetMs = (step + 1) * 16L
             val move =
                 TwoFingerEvent(
                     downTime = downTime,
-                    eventTime = downTime + (step + 1) * 16L,
+                    eventTime = downTime + stepOffsetMs,
                     action = MotionEvent.ACTION_MOVE,
                     first = Offset(cx - half, cy),
                     second = Offset(cx + half, cy),
@@ -751,7 +754,8 @@ private fun dispatchPinch(
         }
         val p0End = Offset(cx - endSpanHalf, cy)
         val p1End = Offset(cx + endSpanHalf, cy)
-        val endTime = downTime + (steps + 2) * 16L
+        val endOffsetMs = (steps + 2) * 16L
+        val endTime = downTime + endOffsetMs
         if (cancel) {
             sendTwoFingerTouch(view, TwoFingerEvent(downTime, endTime, MotionEvent.ACTION_CANCEL, p0End, p1End))
         } else {

@@ -466,14 +466,10 @@ class A5AutomatedInputMatrixTest {
 
         fontScaleState.floatValue = 2.0f
         withTimeout(WAIT_TIMEOUT_MS) {
-            while ((
-                    nativeState.layoutInfo.visibleItemsInfo
-                        .firstOrNull()
-                        ?.size
-                        ?.height ?: 0
-                ) <= normalHeight
-            ) {
+            var scaledRowHeight = firstVisibleItemHeight(nativeState)
+            while (scaledRowHeight <= normalHeight) {
                 awaitFrame()
+                scaledRowHeight = firstVisibleItemHeight(nativeState)
             }
         }
         awaitFrames(2)
@@ -1089,4 +1085,9 @@ private class MatrixMasonryAdapter(
         view.text = String.format(Locale.getDefault(), "%d", position)
         return view
     }
+}
+
+private fun firstVisibleItemHeight(state: ParchmentState): Int {
+    val visible = state.layoutInfo.visibleItemsInfo
+    return if (visible.isEmpty()) 0 else visible[0].size.height
 }
