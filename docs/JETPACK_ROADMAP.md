@@ -444,8 +444,16 @@ Three non-automated verification and release tracks remain explicitly separate f
 CI and are never inferred from emulator or synthetic checks:
 
 1. **Physical hardware 60/90/120 Hz performance trials (`PERF04D`, `PERF04`,
-   `PERF05B2`, physical `PERF06`, `PERF07`, `T1–T6`):** Paired frame-time, thermal,
-   display-cadence, and sparse mosaic comparisons require real Android handsets.
+   `PERF05B2`, physical `PERF06`, `PERF07`, `T1–T6`):** Initial single-handset
+   flagship verification on a physical Google Pixel 8 (Android 17 / API 37,
+   60 Hz & 120 Hz) — covering instrumented `:adpf` / `:starter` / `:showcase` /
+   native Compose suites (57/57), 96-launch dual-rate sparse mosaic pilot with
+   continuous Perfetto display history, settled `F12` navigation, observer-cost
+   controls, ART baseline profile ABBA trials (`mosaic-trial` and `:showcase`),
+   and post-Stage-14 `:benchmark` + Phase 14 A/B verification — is documented in
+   [PIXEL8_HARDWARE_TRIAL_REPORT.md](testing/PIXEL8_HARDWARE_TRIAL_REPORT.md).
+   Multi-device confirmation across low- and mid-tier handsets and 90 Hz panels
+   remains open.
 2. **Manual human accessibility reviews (`N1S-HUMAN`, `A5-HUMAN`):** Spoken
    TalkBack traversal, Switch Access scanning, 200% font/display scale, and
    reduced-motion walkthroughs on physical devices follow the

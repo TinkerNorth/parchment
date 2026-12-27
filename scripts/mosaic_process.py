@@ -67,9 +67,12 @@ def process_identity(dump, stat, uid, pid) -> ProcessIdentity:
     app = section(lines, header)
     if not re.fullmatch(rf"    user #0 uid={uid} gids=\{{[0-9, ]+\}}", one(app, "user #")):
         raise ValueError("unexpected user or UID in trial ProcessRecord")
-    if one(app, "packageList=") != f"    packageList={{{PACKAGE}}}" or one(app, "pid=") != f"    pid={pid}":
+    if one(app, "packageList=").rstrip() != f"    packageList={{{PACKAGE}}}" or one(app, "pid=").rstrip() != f"    pid={pid}":
         raise ValueError("unexpected package or PID in trial ProcessRecord")
-    sequence = positive(one(app, "startSeq=").removeprefix("    startSeq="), 63)
+    seq_match = re.fullmatch(r"    startSeq=([1-9][0-9]*)(?: lruSeq=[0-9]+)? *", one(app, "startSeq="))
+    if not seq_match:
+        raise ValueError("invalid process sequence or birth tick")
+    sequence = positive(seq_match[1], 63)
     mappings = section(lines, mapping)
     if one(mappings, "PID #") != f"    PID #{pid}: {match['record']}":
         raise ValueError("expected the same ProcessRecord in the PID mapping")
