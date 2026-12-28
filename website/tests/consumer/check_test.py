@@ -247,10 +247,16 @@ class ConsumerGeneratorTest(unittest.TestCase):
         }
         self.assertTrue(pairs)
         self.assertEqual(pairs, set(recipes.rglob("*.kt")))
+        preview_only = {kotlin / f"{name}Activity.kt" for name in check.PREVIEW_MEDIA}
+        self.assertTrue(preview_only <= pairs)
+        expected_pairs = pairs if preview else pairs - preview_only
         activities = root / "app/src/main/java/com/example/coast"
-        for source in sorted(pairs):
+        for source in sorted(expected_pairs):
             with self.subTest(recipe=source.name, preview=preview):
                 self.assertEqual(source.read_bytes(), (activities / source.name).read_bytes())
+        if not preview:
+            for source in sorted(preview_only):
+                self.assertFalse((activities / source.name).exists(), source.name)
 
         package = Path("src/test/java/com/example/coast")
         app_package = check.HERE / "app" / package
@@ -293,6 +299,9 @@ class ConsumerGeneratorTest(unittest.TestCase):
             self.assertTrue((stable_pkg / "StretchJavaActivity.java").is_file())
             self.assertTrue((stable_pkg / "PinnedActivity.kt").is_file())
             self.assertTrue((stable_layouts / "motion_carousel.xml").is_file())
+            self.assertFalse((stable_layouts / "motion_coverflow.xml").exists())
+            self.assertFalse((stable_layouts / "motion_carousel_m3.xml").exists())
+            self.assertFalse((stable_pkg / "CoverFlowActivity.kt").exists())
             self.assertFalse((stable_pkg / "NextGridActivity.kt").exists())
 
             repo = tmp / "dev-maven"
@@ -308,13 +317,30 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 "CarouselActivity.kt",
                 "StretchJavaActivity.java",
                 "PinnedActivity.kt",
+                "CoverFlowActivity.kt",
+                "CoverFlowJavaActivity.java",
+                "DeckActivity.kt",
+                "DeckJavaActivity.java",
+                "CubeActivity.kt",
+                "CubeJavaActivity.java",
+                "CarouselM3Activity.kt",
+                "CarouselM3JavaActivity.java",
                 "NextGridActivity.kt",
                 "NextPatternActivity.kt",
                 "NextGridJavaActivity.java",
                 "NextPatternJavaActivity.java",
             ):
                 self.assertTrue((preview_pkg / name).is_file(), name)
-            for layout in ("motion_carousel.xml", "next_place.xml", "next_coast_grid.xml", "next_coast_pattern.xml"):
+            for layout in (
+                "motion_carousel.xml",
+                "motion_coverflow.xml",
+                "motion_deck.xml",
+                "motion_cube.xml",
+                "motion_carousel_m3.xml",
+                "next_place.xml",
+                "next_coast_grid.xml",
+                "next_coast_pattern.xml",
+            ):
                 self.assertTrue((preview_layouts / layout).is_file(), layout)
             self.assertIn(
                 "R.layout.next_coast_grid",

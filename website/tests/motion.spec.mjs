@@ -85,6 +85,43 @@ const expectedDemos = [
     },
 ];
 
+const expectedNextOnlyDemos = [
+    {
+        id: "coverflow",
+        preview: true,
+        label: "CoverFlow 3D",
+        title: "Tilt prints in 3D depth",
+        sample: "spatial-3d-gallery",
+        nextGuide: "spatial-3d-motion-and-card-transforms",
+    },
+    {
+        id: "deck",
+        preview: true,
+        label: "Card Deck",
+        title: "Peel, dismiss, and undo",
+        sample: "spatial-3d-gallery",
+        nextGuide: "interactive-card-decks",
+    },
+    {
+        id: "cube",
+        preview: true,
+        label: "3D Cube",
+        title: "Turn prints around a seam",
+        sample: "spatial-3d-gallery",
+        nextGuide: "spatial-3d-motion-and-card-transforms",
+    },
+    {
+        id: "carousel-m3",
+        preview: true,
+        label: "M3 Carousel",
+        title: "Centered hero with live dots",
+        sample: "coastal-carousel",
+        nextGuide: "masked-photo-carousels",
+    },
+];
+
+const expectedNextDemos = [...expectedNextOnlyDemos, ...expectedDemos];
+
 test("the selected demo plays, pauses off screen and remembers a manual pause", async ({
     page,
 }) => {
@@ -156,8 +193,8 @@ test("every demo decodes and links to a matching Android example and looping GIF
 
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/next/#motion");
-    await expect(page.getByRole("tab")).toHaveCount(expectedDemos.length);
-    for (const demo of expectedDemos) {
+    await expect(page.getByRole("tab")).toHaveCount(expectedNextDemos.length);
+    for (const demo of expectedNextDemos) {
         await page.getByRole("tab", { name: demo.label, exact: true }).click();
         const panel = page.getByRole("tabpanel");
         await expect(panel).toContainText(demo.title);
@@ -182,7 +219,7 @@ test("reduced motion opts out of auto playback and keyboard navigation wraps", a
     await page.goto("/next/#motion");
     const player = page.locator("#film");
     await expect(player).toHaveJSProperty("paused", true);
-    await page.getByRole("tab", { name: "Parallax" }).press("ArrowLeft");
+    await page.getByRole("tab", { name: "CoverFlow 3D" }).press("ArrowLeft");
     await expect(page.getByRole("tab", { name: "Scenes" })).toBeFocused();
     await expect(page.getByRole("tabpanel").getByText("Android sample")).toHaveAttribute(
         "href",
@@ -190,7 +227,7 @@ test("reduced motion opts out of auto playback and keyboard navigation wraps", a
     );
     await expect(player).toHaveJSProperty("paused", true);
     await page.keyboard.press("Home");
-    await expect(page.getByRole("tab", { name: "Parallax" })).toBeFocused();
+    await expect(page.getByRole("tab", { name: "CoverFlow 3D" })).toBeFocused();
     await page.getByRole("button", { name: "Play demo" }).click();
     await expect.poll(() => player.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
     await page.getByRole("button", { name: "Previous demo" }).click();
@@ -414,9 +451,12 @@ test("initial page load does not scroll on stable or next", async ({ page }) => 
         [390, 844],
     ]) {
         await page.setViewportSize({ width, height });
-        for (const route of ["/", "/next/"]) {
+        for (const [route, firstLabel] of [
+            ["/", "Parallax"],
+            ["/next/", "CoverFlow 3D"],
+        ]) {
             await page.goto(route);
-            await expect(page.getByRole("tab", { name: "Parallax" })).toHaveAttribute(
+            await expect(page.getByRole("tab", { name: firstLabel })).toHaveAttribute(
                 "aria-selected",
                 "true",
             );
@@ -1861,13 +1901,24 @@ test("direct demo links select only the target clip, respect fragment scroll, an
     media.length = 0;
     await page.goto("/next/#demo-mosaic");
     await expect(selected).toHaveText("Mosaic");
-    await expect(page.locator("#position")).toHaveText("06");
+    await expect(page.locator("#position")).toHaveText("10");
     await expect(page.getByRole("tabpanel")).toContainText("A changing rhythm of tiles");
     await expect(page.locator(".version a")).toHaveAttribute("href", "/#demo-mosaic");
     await expect(film).toHaveAttribute("src", "/motion/mosaic.mp4");
     await expect(film).toHaveJSProperty("paused", false);
     await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
     expect([...new Set(media)]).toEqual(["/motion/mosaic.mp4"]);
+
+    media.length = 0;
+    await page.goto("/next/#demo-coverflow");
+    await expect(selected).toHaveText("CoverFlow 3D");
+    await expect(page.locator("#position")).toHaveText("01");
+    await expect(page.getByRole("tabpanel")).toContainText("Tilt prints in 3D depth");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/#motion");
+    await expect(film).toHaveAttribute("src", "/motion/coverflow.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+    expect([...new Set(media)]).toEqual(["/motion/coverflow.mp4"]);
 
     // Unknown hash selects index 0 without clobbering location.hash or leaking onto .version a
     await page.goto("/#unknown");

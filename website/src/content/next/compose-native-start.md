@@ -101,6 +101,8 @@ adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.
 adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity
 ```
 
+![Android 15 screenshot of the Jetpack Compose Showcase 3D spatial gallery running on Parchment Compose Native.](/screens/compose-showcase-3d.png)
+
 ## Next steps
 
 - Read the complete [Parchment Native Compose reference](/next/guides/compose-native/) covering all ten lazy composables, `ParchmentMorphContainer`, predictive back transitions, and Compose compiler stability checks.

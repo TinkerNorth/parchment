@@ -27,7 +27,15 @@ const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { 
 const md = new MarkdownIt({ html: false });
 const carouselScreen = "/screens/compose-carousel-focus.png";
 const masonryScreen = "/screens/compose-masonry.png";
-const galleryScreens = new Set([carouselScreen, masonryScreen]);
+const galleryScreens = new Map([
+    [carouselScreen, [904, 1400]],
+    [masonryScreen, [904, 1400]],
+    ["/screens/spatial-3d.png", [1080, 2400]],
+    ["/screens/card-deck.png", [1080, 2400]],
+    ["/screens/compose-showcase-3d.png", [1080, 2400]],
+    ["/screens/compose-showcase-carousel.png", [1080, 2400]],
+    ["/screens/compose-showcase-deck.png", [1080, 2400]],
+]);
 const escape = md.utils.escapeHtml;
 const code = (language, example) =>
     `<div class="block"><div><span>${escape(language || "Code")}</span><button type="button" class="copy" hidden>Copy</button></div><pre tabindex="0"><code>${escape(example.trimEnd())}</code></pre></div>`;
@@ -118,11 +126,13 @@ function render(raw, file, ref) {
             seen.add(id);
         }
         for (const child of token.children || []) {
-            if (child.type === "image" && galleryScreens.has(child.attrGet("src"))) {
+            const screenDims =
+                child.type === "image" ? galleryScreens.get(child.attrGet("src")) : null;
+            if (screenDims) {
                 child.attrSet("src", to(child.attrGet("src")));
                 child.attrSet("class", "gallery-screen");
-                child.attrSet("width", "904");
-                child.attrSet("height", "1400");
+                child.attrSet("width", String(screenDims[0]));
+                child.attrSet("height", String(screenDims[1]));
                 child.attrSet("loading", "lazy");
             }
             const url = child.attrGet("href");
@@ -205,6 +215,9 @@ const shots = {
     "Row recycling": "recycling",
     "Survey index": "survey-far",
     Paging: "paging-preview",
+    "Spatial 3D gallery": "spatial-3d",
+    "Editorial issue & 1M survey": "editorial-1m",
+    "Shoreline cinema": "shoreline-cinema",
 };
 const guideFor = {
     "Linear list": "start",
@@ -619,7 +632,8 @@ function pagesFor(key) {
     for (const g of allGuides) pages.push(page("guides", g.id, g.title, g));
     for (const sample of examples[key]) {
         const id = slug(sample.title);
-        const demo = demos.find((d) => d.sample === id);
+        const sampleDemos = demos.filter((d) => (next || !d.preview) && d.sample === id);
+        const demo = sampleDemos[0];
         const guide = demo
             ? motionGuide(demo, next)
             : (next && nextGuideFor[sample.title]) || guideFor[sample.title];
@@ -640,6 +654,7 @@ function pagesFor(key) {
         pages.push(
             page("samples", id, sample.title, {
                 demo,
+                demos: sampleDemos,
                 group: sample.topic,
                 description: sample.detail,
                 terms: sample.terms,

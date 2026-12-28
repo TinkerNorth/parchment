@@ -4,6 +4,8 @@ Turn a horizontal collection into a GPU-composited 3D spatial gallery using Parc
 
 If you have not staged the preview artifacts yet, follow [Try the source build](/next/guides/start/#test-a-feature-from-your-own-app) first.
 
+![Android 15 screenshot of Spatial 3D Gallery showing CoverFlow 3D coastal folio plates in Android Views.](/screens/spatial-3d.png)
+
 ## Choose a 3D spatial preset
 
 Every spatial preset implements [SpatialMotionPolicy](/next/api/SpatialMotionPolicy/) on Android Views (`CardTransformPresets`) and `ParchmentSpatialMotionPolicy` in Jetpack Compose Native (`ParchmentMotionPresets`). Each evaluates per-item geometry into a host-reused transform container with zero per-frame allocations:

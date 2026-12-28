@@ -119,6 +119,15 @@ if (gallery) {
 
     function syncVersion() {
         if (!version || !versionHref) return;
+        const previewOnly = panels[active]?.dataset.preview === "true";
+        const targetIsStable = !versionHref.endsWith("/next/");
+        if (previewOnly && targetIsStable) {
+            version.setAttribute(
+                "href",
+                versionHref + (isShowcaseHash(location.hash) ? "#motion" : ""),
+            );
+            return;
+        }
         version.setAttribute(
             "href",
             versionHref + (isShowcaseHash(location.hash) ? location.hash : ""),

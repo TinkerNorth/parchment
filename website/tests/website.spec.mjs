@@ -99,14 +99,16 @@ test("guides, code and support routes also work without scripts", async ({ brows
     await expect(page.locator("code").first()).toBeVisible();
     await page.close();
 });
-for (const width of [320, 390, 768, 910, 1040, 1380]) {
+for (const width of [320, 390, 768, 870, 910, 1040, 1380]) {
     test("no page overflow at " + width + "px", async ({ page }) => {
         await page.setViewportSize({ width, height: 860 });
         for (const route of [
             "/",
+            "/next/",
             "/guides/start/",
             "/guides/bridge/",
             "/samples/",
+            "/next/samples/",
             "/api/GridView/",
             "/donate/",
             "/guides/adaptive/",
@@ -130,9 +132,11 @@ for (const width of [320, 390, 768, 910, 1040, 1380]) {
 }
 for (const route of [
     "/",
+    "/next/",
     "/guides/start/",
     "/guides/bridge/",
     "/samples/",
+    "/next/samples/",
     "/api/GridView/",
     "/donate/",
     "/next/guides/adaptive/",
@@ -556,6 +560,57 @@ test("Next Compose new 3D, card deck, M3 carousel, and quickstart tutorials pass
         await expect(page).toHaveURL(new RegExp(`/next/demos/#${expectedLab}$`));
         await expect(page.locator(`#${expectedLab}`)).toBeVisible();
     }
+});
+
+test("Next Compose homepage spotlights 3D spatial motion, Compose Native, Twin Showcases, and Motion lab nav while keeping Stable 3.1.0 pure", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto("/next/");
+    await expect(page.locator("nav").getByRole("link", { name: "Motion lab" })).toHaveAttribute(
+        "href",
+        "/next/demos/",
+    );
+    await expect(page.locator("h1")).toContainText("3D & scrolling layouts");
+    await expect(page.getByRole("link", { name: "Try 3D motion lab" })).toHaveAttribute(
+        "href",
+        "/next/demos/#lab-spatial-3d",
+    );
+    await expect(page.getByRole("link", { name: "Compose Native", exact: true })).toHaveAttribute(
+        "href",
+        "/next/guides/compose-native-start/",
+    );
+    await expect(page.getByRole("link", { name: "Source build", exact: true })).toHaveAttribute(
+        "href",
+        "/next/guides/start/",
+    );
+    await expect(page.locator(".paths")).toContainText("3D Spatial Motion & Card Decks");
+    await expect(page.locator(".paths")).toContainText("Jetpack Compose Native");
+    await expect(page.locator(".paths")).toContainText(
+        "Material 3 Carousels & Modern Interactions",
+    );
+    await expect(page.locator(".try-twins .twin-card")).toHaveCount(2);
+    await expect(page.locator(".try-twins")).toContainText("./gradlew :sample:installDebug");
+    await expect(page.locator(".try-twins")).toContainText(
+        "./gradlew -p examples/compose :showcase:installDebug",
+    );
+
+    await page.goto("/next/samples/");
+    await expect(page.locator(".twin-showcase-panel")).toBeVisible();
+    await expect(page.locator(".twin-showcase-shot")).toHaveCount(3);
+    await expect(page.locator(".twin-showcase-panel")).toContainText(
+        "./gradlew -p examples/compose :showcase:installDebug",
+    );
+
+    await page.goto("/");
+    await expect(page.locator("nav").getByRole("link", { name: "Motion lab" })).toHaveAttribute(
+        "href",
+        "/demos/",
+    );
+    await expect(page.locator("h1")).toContainText("Scrolling layouts");
+    await expect(page.locator("h1")).not.toContainText("3D");
+    await expect(page.locator(".try-twins")).toHaveCount(0);
+    await expect(page.locator("#demo-coverflow")).toHaveCount(0);
 });
 
 test("copy puts only the Gradle block on the clipboard and announces success", async ({

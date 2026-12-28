@@ -754,6 +754,245 @@
                 "thumbBytes": 6390,
                 "thumbSha256": "16e86037b7905da35a1c68144853196f1f7b13383e8bca735598476382b4d2be"
             }
+        },
+        {
+            "id": "coverflow",
+            "sample": "spatial-3d-gallery",
+            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "scene": {
+                "activity": "mobi.parchment.SpatialGalleryActivity",
+                "extraKey": "mode",
+                "extraValue": "coverflow",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic 3D layout walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [464, 928, 1392, 1856],
+            "scrollTiming": {
+                "steps": 30,
+                "holdFrames": 10,
+                "rawFrameCount": 126
+            },
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 1.33,
+            "expectedDurationRangeSec": [8.15, 8.5],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 250,
+                "durationSec": 8.333333,
+                "mp4Bytes": 1770978,
+                "mp4Sha256": "707e4b20f4aedd9c86c3546b0a2763a360c187e58b71113845de526253a67720",
+                "posterBytes": 53330,
+                "posterSha256": "3e25f762f00900a2d94b5f32b40c9c26345d5c94aa72997af20f4ea0f9fa748f",
+                "thumbBytes": 4120,
+                "thumbSha256": "5ce749b2c04dfbc876d691fa4c228e30536e57f8b45646d6f70ebbcf8b11732f"
+            }
+        },
+        {
+            "id": "deck",
+            "sample": "spatial-3d-gallery",
+            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "scene": {
+                "activity": "mobi.parchment.SpatialGalleryActivity",
+                "extraKey": "mode",
+                "extraValue": "deck",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-loop",
+            "captureLabel": "Deterministic 2D swipe-peel & undo deck loop",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 1, 2, 3, 2, 1, 0],
+            "scrollTiming": {
+                "steps": 40,
+                "holdFrames": 16,
+                "rawFrameCount": 225
+            },
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "loop",
+                "trimEndFrame": 217
+            },
+            "posterTimestampSec": 0.7,
+            "expectedDurationRangeSec": [7.05, 7.4],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 217,
+                "durationSec": 7.233333,
+                "mp4Bytes": 1208659,
+                "mp4Sha256": "5b0de2b08c8ab9571f2803004b547cd61a621380ea83e61d01868b47232ce85f",
+                "posterBytes": 52728,
+                "posterSha256": "fb1ffd5ec3b8ec05ccadf18a72163dd2a05ac36809dc5f4c80f19d63f4e4a2d7",
+                "thumbBytes": 5016,
+                "thumbSha256": "177359854486f67b68fef42daf17880e892aa504cd571bbf4c014a76c680d603"
+            }
+        },
+        {
+            "id": "cube",
+            "sample": "spatial-3d-gallery",
+            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "scene": {
+                "activity": "mobi.parchment.SpatialGalleryActivity",
+                "extraKey": "mode",
+                "extraValue": "cube",
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic 3D cube rotation walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 640, 1280, 1920],
+            "scrollTiming": {
+                "steps": 32,
+                "holdFrames": 8,
+                "rawFrameCount": 125
+            },
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 0.67,
+            "expectedDurationRangeSec": [8.1, 8.45],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 248,
+                "durationSec": 8.266666,
+                "mp4Bytes": 2127274,
+                "mp4Sha256": "b2be9265faac08ccd9618c316bc1854609b47a7d3f4cff3b7db1871d97dadbb7",
+                "posterBytes": 50212,
+                "posterSha256": "7bbf82ef057604335c68ce636f48e5a44583f33a55154445c869f7dac9cc7ae4",
+                "thumbBytes": 3644,
+                "thumbSha256": "b68807aba49f048c96efff981f82a960bafb2f00aece0378f37ee055c85fc63e"
+            }
+        },
+        {
+            "id": "carousel-m3",
+            "sample": "coastal-carousel",
+            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "scene": {
+                "activity": "mobi.parchment.DemoActivity",
+                "extraKey": "preset",
+                "extraValue": "coastalCarousel",
+                "extraArgs": {
+                    "carousel_preset": "CENTERED_HERO",
+                    "carousel_circular": true,
+                    "carousel_indicator": "EXPANDING_PILL",
+                    "carousel_parallax": true
+                },
+                "shortLoop": false
+            },
+            "captureKind": "scripted-reverse-loop",
+            "captureLabel": "Deterministic M3 Centered Hero carousel walk (reverse loop)",
+            "device": {
+                "apiLevel": 35,
+                "androidVersion": "15",
+                "displayPx": "960x1440",
+                "contentAreaPx": "960x640",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "portrait"
+            },
+            "crop": "960:640:0:400",
+            "scrollPositions": [0, 688, 1376, 2064],
+            "scrollTiming": {
+                "steps": 30,
+                "holdFrames": 10,
+                "rawFrameCount": 126
+            },
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 23,
+                "gop": 75,
+                "movflags": "+faststart",
+                "mode": "return"
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [8.15, 8.5],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 250,
+                "durationSec": 8.333333,
+                "mp4Bytes": 1257346,
+                "mp4Sha256": "2d8393248638acad8f2963dbaeddf89d09caf08359a285ee26981fdf098b3756",
+                "posterBytes": 62888,
+                "posterSha256": "5aa022685e413c2f6a1e9c6f42ddaf01f2c6d48cc62489ffc892d42202e4c32c",
+                "thumbBytes": 5470,
+                "thumbSha256": "d1bf0b080244e20edfb7683468e3bafe01ce6c02211a6a4d68cb4c8ecb2d4b44"
+            }
         }
     ]
 }

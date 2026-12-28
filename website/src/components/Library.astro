@@ -1,6 +1,7 @@
 ---
 import { statSync } from "node:fs";
 import Icon from "./Icon.astro";
+import assetsManifest from "../../.astro/assets.json";
 import compactManifest from "../../.astro/compact.json";
 import { legacyMemberId, memberAnchor } from "../lib/members.mjs";
 import { pairedSourcesFor } from "../lib/recipes.mjs";
@@ -22,7 +23,25 @@ import {
 const { page: p } = Astro.props;
 const { kind, id, next, prefix } = p;
 const { demo } = p;
-const gifMb = demo ? (statSync("public/gifs/" + demo.id + ".gif").size / 1000000).toFixed(1) : "";
+const sampleDemos = p.demos || (demo ? [demo] : []);
+const gifSize = (demoId) => (statSync("public/gifs/" + demoId + ".gif").size / 1000000).toFixed(1);
+const twinScreens = [
+    {
+        id: "compose-showcase-3d",
+        title: "3D Spatial Gallery",
+        alt: "Android 15 screenshot of the Jetpack Compose Showcase 3D spatial gallery",
+    },
+    {
+        id: "compose-showcase-carousel",
+        title: "Material 3 Carousel",
+        alt: "Android 15 screenshot of the Jetpack Compose Showcase Material 3 carousel",
+    },
+    {
+        id: "compose-showcase-deck",
+        title: "Interactive Card Deck",
+        alt: "Android 15 screenshot of the Jetpack Compose Showcase interactive card deck",
+    },
+];
 const index = pages.filter((q) => q.kind === kind && q.next === next && q.id);
 const groups = [...new Set(index.map((q) => q.group))];
 const start = to(prefix + "guides/start/");
@@ -91,6 +110,55 @@ const others =
                 These pages cover unreleased code. <a href={start}>Build from source</a> or{" "}
                 <a href={to("guides/start/")}>use the stable release</a>.
             </p>
+        )}
+        {kind === "samples" && next && (
+            <section class="twin-showcase-panel" aria-labelledby="twin-showcase-heading">
+                <div class="twin-showcase-copy">
+                    <h2 id="twin-showcase-heading">Two Android 15 companion apps</h2>
+                    <p>
+                        Run the Android Views sample with{" "}
+                        <code>./gradlew :sample:installDebug</code> or install its Jetpack Compose
+                        editorial twin with{" "}
+                        <code>./gradlew -p examples/compose :showcase:installDebug</code>.
+                    </p>
+                    <div class="related">
+                        <a href={to("next/samples/spatial-3d-gallery/")}>
+                            <Icon name="phone" /> Spatial 3D sample
+                        </a>
+                        <a href={to("next/guides/compose/#run-the-compose-showcase")}>
+                            <Icon name="code" /> Compose Showcase guide
+                        </a>
+                        <a href={to("next/demos/#twin-showcase-apps")}>
+                            <Icon name="slide" /> Compare both apps
+                        </a>
+                    </div>
+                </div>
+                <div class="twin-showcase-strip">
+                    {twinScreens.map(({ id: screenId, title: screenTitle, alt }) => {
+                        const thumb = assetsManifest.screens[screenId];
+                        return (
+                            <figure class="twin-showcase-shot">
+                                <a
+                                    href={to("screens/" + screenId + ".png")}
+                                    aria-label={
+                                        "View full-size Android 15 screenshot: " + screenTitle
+                                    }
+                                >
+                                    <img
+                                        src={to("assets/" + thumb.file)}
+                                        width={thumb.width}
+                                        height={thumb.height}
+                                        loading="lazy"
+                                        decoding="async"
+                                        alt={alt}
+                                    />
+                                </a>
+                                <figcaption>{screenTitle}</figcaption>
+                            </figure>
+                        );
+                    })}
+                </div>
+            </section>
         )}
         <div class="filters" hidden>
             <input
@@ -480,54 +548,64 @@ const others =
                             </a>
                         )}
                     </div>
-                    {demo && (
-                        <figure class="sample-film">
-                            <div class="sample-player">
-                                <video
-                                    controls
-                                    playsinline
-                                    muted
-                                    loop
-                                    width="810"
-                                    height="540"
-                                    preload="none"
-                                    poster={to("motion/" + demo.id + ".webp")}
-                                    data-film={to("motion/" + demo.id + ".mp4")}
-                                    data-compact={to("compact/" + compactManifest[demo.id].file)}
-                                    aria-label={demo.title}
-                                    aria-describedby="motion-caption"
-                                >
-                                    <source
-                                        media="not (scripting: enabled)"
-                                        src={to("motion/" + demo.id + ".mp4")}
-                                        type="video/mp4"
-                                    />
-                                </video>
-                                <button
-                                    type="button"
-                                    class="sample-play"
-                                    hidden
-                                    aria-label={"Play demo: " + demo.title}
-                                >
-                                    <Icon name="play" />
-                                    <span>Play demo</span>
-                                </button>
-                            </div>
-                            <figcaption id="motion-caption">
-                                {demo.description}{" "}
-                                <a
-                                    href={to("gifs/" + demo.id + ".gif")}
-                                    download={"parchment-" + demo.id + ".gif"}
-                                >
-                                    Download GIF ({gifMb} MB)
-                                </a>
-                                <span class="capture-note" data-capture-kind={demo.captureKind}>
-                                    Capture: {demo.captureLabel}
-                                </span>
-                            </figcaption>
-                        </figure>
-                    )}
-                    {demo && <Recipe demo={demo} page={p} />}
+                    {sampleDemos.map((clip, i) => {
+                        const captionId = i === 0 ? "motion-caption" : "motion-caption-" + clip.id;
+                        return (
+                            <>
+                                <figure class="sample-film">
+                                    <div class="sample-player">
+                                        <video
+                                            controls
+                                            playsinline
+                                            muted
+                                            loop
+                                            width="810"
+                                            height="540"
+                                            preload="none"
+                                            poster={to("motion/" + clip.id + ".webp")}
+                                            data-film={to("motion/" + clip.id + ".mp4")}
+                                            data-compact={to(
+                                                "compact/" + compactManifest[clip.id].file,
+                                            )}
+                                            aria-label={clip.title}
+                                            aria-describedby={captionId}
+                                        >
+                                            <source
+                                                media="not (scripting: enabled)"
+                                                src={to("motion/" + clip.id + ".mp4")}
+                                                type="video/mp4"
+                                            />
+                                        </video>
+                                        <button
+                                            type="button"
+                                            class="sample-play"
+                                            hidden
+                                            aria-label={"Play demo: " + clip.title}
+                                        >
+                                            <Icon name="play" />
+                                            <span>Play demo</span>
+                                        </button>
+                                    </div>
+                                    <figcaption id={captionId}>
+                                        {clip.description}{" "}
+                                        <a
+                                            href={to("gifs/" + clip.id + ".gif")}
+                                            download={"parchment-" + clip.id + ".gif"}
+                                        >
+                                            Download GIF ({gifSize(clip.id)} MB)
+                                        </a>
+                                        <span
+                                            class="capture-note"
+                                            data-capture-kind={clip.captureKind}
+                                        >
+                                            Capture: {clip.captureLabel}
+                                        </span>
+                                    </figcaption>
+                                </figure>
+                                <Recipe demo={clip} page={p} primary={i === 0} />
+                            </>
+                        );
+                    })}
                     {pairedSources.length > 0 && (
                         <>
                             <h2>How the Android sample pairs its views</h2>

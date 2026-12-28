@@ -97,6 +97,46 @@ const rawDemos = [
         sample: "contact-sheets",
         guide: "paired-parallax",
     },
+    {
+        id: "coverflow",
+        preview: true,
+        label: "CoverFlow 3D",
+        title: "Tilt prints in 3D depth",
+        description:
+            "Side prints angle inward with perspective tilt, depth dimming, and a focal highlight as the centered card rises in front on a horizontal ListView.",
+        sample: "spatial-3d-gallery",
+        guide: "spatial-3d-motion-and-card-transforms",
+    },
+    {
+        id: "deck",
+        preview: true,
+        label: "Card Deck",
+        title: "Peel, dismiss, and undo",
+        description:
+            "Drag the front card off the stack with rotational torque while the next card scales up underneath, then pop it back with O(1) undo.",
+        sample: "spatial-3d-gallery",
+        guide: "interactive-card-decks",
+    },
+    {
+        id: "cube",
+        preview: true,
+        label: "3D Cube",
+        title: "Turn prints around a seam",
+        description:
+            "Neighboring prints pivot 90 degrees around their shared edge with density-invariant camera distance and shape-clipped depth shading.",
+        sample: "spatial-3d-gallery",
+        guide: "spatial-3d-motion-and-card-transforms",
+    },
+    {
+        id: "carousel-m3",
+        preview: true,
+        label: "M3 Carousel",
+        title: "Centered hero with live dots",
+        description:
+            "Material 3 Centered Hero frames the active card between symmetric previews with circular wraparound, mask parallax, and an expanding pill indicator.",
+        sample: "coastal-carousel",
+        guide: "masked-photo-carousels",
+    },
 ];
 
 if (captureManifest.clips.length !== rawDemos.length || captureById.size !== rawDemos.length) {
@@ -114,6 +154,11 @@ export const demos = rawDemos.map((demo) => {
         captureLabel: capture.captureLabel,
     };
 });
+
+export function demosForTrack(next) {
+    if (!next) return demos.filter((demo) => !demo.preview);
+    return [...demos.filter((demo) => demo.preview), ...demos.filter((demo) => !demo.preview)];
+}
 
 export function motionGuide(demo, next) {
     return next && demo.nextGuide ? demo.nextGuide : demo.guide;

@@ -1,7 +1,9 @@
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { demos } from "../src/lib/motion.mjs";
+import { demosForTrack } from "../src/lib/motion.mjs";
+
+const stableDemos = demosForTrack(false);
 
 const macUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -83,7 +85,10 @@ function expectHealthyResponses(entries, route) {
 test.describe("cold phone visits", () => {
     test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2.75 });
 
-    for (const route of ["/", "/next/"]) {
+    for (const { route, previewId } of [
+        { route: "/", previewId: "depth" },
+        { route: "/next/", previewId: "coverflow" },
+    ]) {
         test(
             route + " stays within the 450 KB cold phone budget with responsive hero artwork",
             async ({ page }) => {
@@ -104,7 +109,7 @@ test.describe("cold phone visits", () => {
 
                 expectHealthyResponses(entries, route);
                 expect(
-                    paths.filter((url) => /\.(ttf|mp4|gif)$|\/motion\//.test(url)),
+                    paths.filter((url) => /\.(ttf|mp4|gif|png)$|\/motion\//.test(url)),
                     `${route} disallowed eager assets`,
                 ).toEqual([]);
                 expect(
@@ -114,9 +119,10 @@ test.describe("cold phone visits", () => {
                         ),
                     ),
                 ).toHaveLength(3);
-                expect(
-                    paths.filter((url) => /^\/assets\/depth-preview-[0-9a-f]{12}\.webp$/.test(url)),
-                ).toHaveLength(1);
+                const previewPattern = new RegExp(
+                    `^/assets/${previewId}-preview-[0-9a-f]{12}\\.webp$`,
+                );
+                expect(paths.filter((url) => previewPattern.test(url))).toHaveLength(1);
                 const heroUrls = paths.filter((url) =>
                     /^\/assets\/(light-portrait|arch-landscape|wharf-landscape)-\d+-[0-9a-f]{12}\.webp$/.test(
                         url,
@@ -137,7 +143,7 @@ test.describe("cold phone visits", () => {
 
                 await expect(page.locator("#film")).toHaveAttribute(
                     "poster",
-                    /\/assets\/depth-preview-[0-9a-f]{12}\.webp$/,
+                    new RegExp(`/assets/${previewId}-preview-[0-9a-f]{12}\\.webp$`),
                 );
                 expect(bytes, `${route} cold bytes (${bytes})`).toBeGreaterThan(0);
                 expect(bytes, `${route} cold bytes (${bytes})`).toBeLessThanOrEqual(450_000);
@@ -1049,7 +1055,7 @@ test.describe("showcase poster and thumbnail upgrades", () => {
             await expect(film).toHaveAttribute("poster", expectedPoster);
             await expect(page.locator(".reel picture source")).toHaveCount(0);
             const thumbs = page.locator(".reel img");
-            await expect(thumbs).toHaveCount(demos.length);
+            await expect(thumbs).toHaveCount(stableDemos.length);
             await thumbs.evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
             expect(
                 await thumbs.evaluateAll((imgs) => imgs.every((img) => img.naturalWidth === 180)),
@@ -1075,20 +1081,21 @@ test.describe("showcase poster and thumbnail upgrades", () => {
         await page.goto("/");
         const film = page.locator("#film");
         await expect(film).toHaveAttribute("poster", /\/assets\/depth-preview-[0-9a-f]{12}\.webp$/);
-        await expect(page.locator(".reel picture source")).toHaveCount(demos.length);
+        await expect(page.locator(".reel picture source")).toHaveCount(stableDemos.length);
         expect(motionRequests).toEqual([]);
 
         await page.getByRole("link", { name: "Watch the scrolling demos" }).click();
         await expect(film).toHaveAttribute("poster", "/motion/depth.webp");
         await expect(page.locator(".reel picture source")).toHaveCount(0);
         const thumbs = page.locator(".reel img");
-        await expect(thumbs).toHaveCount(demos.length);
+        await expect(thumbs).toHaveCount(stableDemos.length);
         await thumbs.evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
         expect(
             await thumbs.evaluateAll((imgs) => imgs.every((img) => img.naturalWidth === 180)),
         ).toBe(true);
         expect(motionRequests).toContain("/motion/depth.webp");
-        for (const { id } of demos) expect(motionRequests).toContain(`/motion/${id}-thumb.webp`);
+        for (const { id } of stableDemos)
+            expect(motionRequests).toContain(`/motion/${id}-thumb.webp`);
     });
 
     test("playbar collapses to display none when media fallback is visible", async ({ page }) => {
@@ -1162,9 +1169,9 @@ test("without scripts responsive hero imagery, reel thumbnails, native player an
         ).toHaveLength(3);
 
         const thumbs = page.locator(".reel img");
-        await expect(thumbs).toHaveCount(demos.length);
+        await expect(thumbs).toHaveCount(stableDemos.length);
         await thumbs.evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
-        for (const { id } of demos) expect(loaded).toContain(`/motion/${id}-thumb.webp`);
+        for (const { id } of stableDemos) expect(loaded).toContain(`/motion/${id}-thumb.webp`);
 
         const film = page.locator("#film[controls]");
         await expect(film).toHaveAttribute("poster", /\/assets\/depth-preview-[0-9a-f]{12}\.webp$/);
@@ -1344,8 +1351,8 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 await page.evaluate(() => document.fonts.ready);
                 await page.waitForTimeout(300);
 
-                const video = page.locator(".sample-film video");
-                const play = page.locator(".sample-play");
+                const video = page.locator(".sample-film video").first();
+                const play = page.locator(".sample-play").first();
                 await expect(play, item.label).toBeVisible();
                 await expect(video.locator("source"), `${item.label} <source>`).toHaveCount(0);
                 await expect(video, `${item.label} pre-play src`).not.toHaveAttribute("src", /.+/);
@@ -1592,7 +1599,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
             expect(phoneMp4Requests.length).toBe(requestsBeforeResize);
 
             await phonePage.setViewportSize({ width: 390, height: 844 });
-            for (const [i, { id, label }] of demos.entries()) {
+            for (const [i, { id, label }] of stableDemos.entries()) {
                 if (i) {
                     await phonePage.getByRole("tab", { name: label, exact: true }).click();
                     await phonePage.getByRole("button", { name: "Play demo" }).click();
@@ -1608,7 +1615,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 expect(await film.evaluate((v) => v.error)).toBeNull();
                 if (i) await phonePage.getByRole("button", { name: "Pause demo" }).click();
             }
-            expect(phoneDownloads.size).toBe(demos.length);
+            expect(phoneDownloads.size).toBe(stableDemos.length);
             expect(phoneGifs).toEqual([]);
             expect(phoneErrors).toEqual([]);
         } finally {
@@ -1921,7 +1928,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 expect(gifs, `${target.label} zero unrequested GIFs`).toEqual([]);
 
                 // Verify every showcase panel exposes valid opt-in Download GIF link + size label
-                for (const { id } of demos) {
+                for (const { id } of stableDemos) {
                     const panel = page.locator("#story-" + id);
                     const download = panel.locator("a.download");
                     await expect(download).toHaveAttribute("href", "/gifs/" + id + ".gif");
@@ -1996,13 +2003,19 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
     test("sample pages pass axe WCAG 2.1 AA in light and dark schemes before and after activation without overflow", async ({
         page,
     }) => {
-        for (const route of ["/samples/tide-pool-descent/", "/next/samples/coastal-carousel/"]) {
+        for (const route of [
+            "/samples/tide-pool-descent/",
+            "/next/samples/coastal-carousel/",
+            "/next/samples/spatial-3d-gallery/",
+        ]) {
             for (const colorScheme of ["light", "dark"]) {
                 await page.emulateMedia({ colorScheme });
                 await page.setViewportSize({ width: 390, height: 844 });
                 await page.goto("about:blank");
                 await page.goto(route);
-                await expect(page.locator(".sample-play")).toBeVisible();
+                const firstPlay = page.locator(".sample-play").first();
+                const firstVideo = page.locator(".sample-film video").first();
+                await expect(firstPlay).toBeVisible();
 
                 const beforeResults = await new AxeBuilder({ page })
                     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -2021,11 +2034,11 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 ).toBeLessThan(2);
 
                 await page.setViewportSize({ width: 390, height: 844 });
-                await page.locator(".sample-play").click();
-                await expect(page.locator(".sample-play")).toBeHidden();
-                await expect(page.locator(".sample-film video")).toHaveJSProperty("controls", true);
+                await firstPlay.click();
+                await expect(firstPlay).toBeHidden();
+                await expect(firstVideo).toHaveJSProperty("controls", true);
                 await expect
-                    .poll(() => page.locator(".sample-film video").evaluate((v) => v.currentTime))
+                    .poll(() => firstVideo.evaluate((v) => v.currentTime))
                     .toBeGreaterThan(0);
 
                 const afterResults = await new AxeBuilder({ page })
