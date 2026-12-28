@@ -208,6 +208,7 @@ public final class PrintSelectionActivity extends Activity
         final int count = prints.getCheckedItemIds().length;
         final TextView status = findViewById(R.id.print_selection_status);
         status.setText(getString(R.string.print_selection_count, count, prints.getCount()));
+        status.setContentDescription(null);
         findViewById(R.id.print_selection_clear).setEnabled(count > 0);
     }
 
@@ -304,12 +305,53 @@ public final class PrintSelectionActivity extends Activity
         mPrints.setFoldHingeBounds(hinge);
     }
 
-    private void onColumnTierChanged(final int columnCount) {
+    private void onColumnTierChanged(
+            final int columnCount,
+            final int tierIndex,
+            final long focalStableId,
+            final int focalPosition) {
         mZoomColumns = columnCount;
         if (mHingeEnabled) {
             applyHingeBounds();
         }
         updateSubtitle();
+        if (mPrints != null) {
+            final int focusOrdinal =
+                    focalPosition != AdapterView.INVALID_POSITION ? focalPosition + 1 : 0;
+            final long stableId = focalStableId != AdapterView.INVALID_ROW_ID ? focalStableId : 0L;
+            mPrints.setContentDescription(
+                    getString(
+                            R.string.print_selection_grid_zoom_description,
+                            tierIndex + 1,
+                            ZOOM_COLUMNS.length,
+                            columnCount,
+                            focusOrdinal,
+                            stableId));
+        }
+    }
+
+    private void onRangeSelectionChanged(
+            final int anchorPosition, final int currentPosition, final int selectedCount) {
+        if (mPrints == null) {
+            return;
+        }
+        final int low = Math.min(anchorPosition, currentPosition);
+        final int high = Math.max(anchorPosition, currentPosition);
+        final TextView status = findViewById(R.id.print_selection_status);
+        status.setText(
+                getString(R.string.print_selection_count, selectedCount, mPrints.getCount()));
+        if (low >= 0) {
+            status.setContentDescription(
+                    getString(
+                            R.string.print_selection_range_description,
+                            selectedCount,
+                            mPrints.getCount(),
+                            low + 1,
+                            high + 1));
+        } else {
+            status.setContentDescription(null);
+        }
+        findViewById(R.id.print_selection_clear).setEnabled(selectedCount > 0);
     }
 
     private void updateSubtitle() {
@@ -352,7 +394,7 @@ public final class PrintSelectionActivity extends Activity
                 final int tierIndex,
                 final long focalStableId,
                 final int focalPosition) {
-            mActivity.onColumnTierChanged(columnCount);
+            mActivity.onColumnTierChanged(columnCount, tierIndex, focalStableId, focalPosition);
         }
     }
 
@@ -367,9 +409,7 @@ public final class PrintSelectionActivity extends Activity
         @Override
         public void onRangeSelectionChanged(
                 final int anchorPosition, final int currentPosition, final int selectedCount) {
-            if (mActivity.mPrints != null) {
-                mActivity.onCheckedItemsChanged(mActivity.mPrints);
-            }
+            mActivity.onRangeSelectionChanged(anchorPosition, currentPosition, selectedCount);
         }
     }
 

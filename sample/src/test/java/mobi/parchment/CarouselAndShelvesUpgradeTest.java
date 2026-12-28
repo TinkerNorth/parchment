@@ -146,17 +146,21 @@ public final class CarouselAndShelvesUpgradeTest {
         shadowOf(demo).clickMenuItem(R.id.demo_carousel_indicator_style);
         assertThat(indicator.getStyle()).isEqualTo(CarouselIndicatorView.Style.WORM);
 
-        // Auto-play toggle attaches and feeds indicator segment progress
+        // Auto-play toggle attaches and feeds indicator segment progress and active note
+        final TextView status = demo.findViewById(R.id.demo_status);
         assertThat(carousel.autoPlayController().isAttached()).isFalse();
         shadowOf(demo).clickMenuItem(R.id.demo_carousel_autoplay);
         assertThat(carousel.isAutoPlayEnabled()).isTrue();
         assertThat(carousel.autoPlayController().isAttached()).isTrue();
         assertThat(carousel.autoPlayController().getOnAutoPlayProgressListener()).isNotNull();
-        carousel.autoPlayController().getOnAutoPlayProgressListener().onAutoPlayProgress(0, 0.45f);
+        carousel.autoPlayController().getOnAutoPlayProgressListener().onAutoPlayProgress(1, 0.45f);
         assertThat(indicator.getSegmentProgress()).isCloseTo(0.45f, within(0.01f));
+        assertThat(carousel.lastAutoPlayPosition()).isEqualTo(1);
+        assertThat(status.getText().toString()).isEqualTo(carousel.noteAt(1));
         shadowOf(demo).clickMenuItem(R.id.demo_carousel_autoplay);
         assertThat(carousel.isAutoPlayEnabled()).isFalse();
         assertThat(carousel.autoPlayController().isAttached()).isFalse();
+        assertThat(carousel.lastAutoPlayPosition()).isEqualTo(-1);
         assertThat(indicator.getSegmentProgress()).isZero();
 
         // Tap-to-focus toggle
@@ -171,7 +175,17 @@ public final class CarouselAndShelvesUpgradeTest {
         shadowOf(demo).clickMenuItem(R.id.demo_carousel_parallax);
         assertThat(gallery.getItemMaskParallaxFactor()).isCloseTo(1.0f, within(0.01f));
         assertThat(gallery.isFocalSnapEnabled()).isTrue();
-        assertThat(gallery.getOnCarouselItemMaskListener()).isNotNull();
+        final MaskedCarouselView.OnCarouselItemMaskListener maskListener =
+                gallery.getOnCarouselItemMaskListener();
+        assertThat(maskListener).isNotNull();
+        final int focalPos = gallery.getCurrentFocalPosition();
+        final View sampleCard = gallery.getChildAt(0);
+        final View sampleNote = sampleCard.findViewById(R.id.coastal_note);
+        maskListener.onCarouselItemMaskChanged(
+                gallery, sampleCard, focalPos, 0.6f, 0.85f, 180, 300);
+        assertThat(sampleNote.getAlpha()).isCloseTo(0.6f, within(0.01f));
+        assertThat(status.getText().toString()).isEqualTo("Mask 60% (180/300 px) · Focal 85%");
+        assertThat(carousel.maskCallbackCount()).isPositive();
 
         // Survives recreation
         shadowOf(demo).clickMenuItem(R.id.demo_carousel_indicator_style);
@@ -187,11 +201,13 @@ public final class CarouselAndShelvesUpgradeTest {
         assertThat(restoredIndicator.getStyle())
                 .isEqualTo(CarouselIndicatorView.Style.EXPANDING_PILL);
 
-        // Toggle parallax off cleanly restores defaults
+        // Toggle parallax off cleanly restores defaults and note alphas
         shadowOf(restored).clickMenuItem(R.id.demo_carousel_parallax);
         assertThat(restoredGallery.getItemMaskParallaxFactor()).isCloseTo(0.5f, within(0.01f));
         assertThat(restoredGallery.isFocalSnapEnabled()).isFalse();
         assertThat(restoredGallery.getOnCarouselItemMaskListener()).isNull();
+        assertThat(restoredGallery.getChildAt(0).findViewById(R.id.coastal_note).getAlpha())
+                .isCloseTo(1.0f, within(0.01f));
 
         // Destroy detaches auto-play and indicator cleanly
         shadowOf(restored).clickMenuItem(R.id.demo_carousel_autoplay);

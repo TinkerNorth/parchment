@@ -6,6 +6,8 @@
     <string name="print_selection_help">Selection help and keyboard shortcuts</string>
     <string name="print_selection_clear">Clear</string>
     <string name="print_selection_count">Selected %1$d of %2$d</string>
+    <string name="print_selection_range_description">Selected %1$d of %2$d · range %3$d–%4$d</string>
+    <string name="print_selection_grid_zoom_description">Zoom tier %1$d of %2$d · lanes: %3$d · focus #%4$d (id %5$d)</string>
     <string name="print_selection_guide_title">Selecting prints</string>
     <string name="print_selection_guide">Tap a print to check or uncheck it. Hold another to add every print from the last one checked.\n\nUse the arrow keys to move between prints.\n\nCtrl + Space toggles a print.\nShift + arrow selects a range.\nCtrl + Shift + arrow adds a range.\nCtrl + A selects all prints.\nEscape clears your selection.</string>
     <string name="print_selection_zoom_in">Zoom in</string>

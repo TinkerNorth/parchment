@@ -9,6 +9,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Upgraded `:sample` (pure Java Views/XML) and `examples/compose/showcase` (Jetpack Compose) into visually and functionally aligned Nord Coastal editorial twin showcases sharing design tokens, coastal artwork prints, and typography, covering all Parchment layouts, 3D spatial presets and interactive card decks, Material 3 carousels, 1,000,000-row jumps, accordions, paired parallax, pinch-to-zoom, drag lasso selection, playback focus, and foldable hinge splits alongside compiled layout factories, ADPF hints, R8 minification, bundled ART baseline/startup profiles, and verified zero-unstable Compose stability.
 - Retired the standalone `:starter` sample app in favor of the [Compose Showcase app](examples/compose/README.md#run-the-showcase) and an isolated non-launcher `checks/compose/apk` DEX-purity check in `scripts/verify_compose_consumer.py`.
 
 ### Fixed
