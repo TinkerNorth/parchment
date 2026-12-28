@@ -38,9 +38,9 @@ against the version catalogs, module build scripts, and `website/versions.json` 
   recompiled Android consumer APKs (`checks/upgrade/`) verified across API **21**, **23**,
   **35**, and **37** covering both `:library` (`core`) and `:recyclerview` (`bridge`) in a
   4-way parallel matrix (`2.4.0`, `3.0.0`, `3.1.0`, `source`).
-- **Android CI device shards (`.github/workflows/android-ci.yml`):** 1,116 instrumented
-  tests across `:library`, `:adpf`, `examples/compose`, `:starter`, and `:showcase`
-  (`G1–G5`) plus starter APK launch verification run on API **35** emulators across six
+- **Android CI device shards (`.github/workflows/android-ci.yml`):** Instrumented
+  tests across `:library`, `:adpf`, `examples/compose`, and `:showcase`
+  (`G1–G6`) plus Showcase APK cold-launch verification run on API **35** emulators across six
   parallel shards (4 `:library` + 2 Compose) with exact JUnit XML inventory verification.
 - **Isolated offline consumer builds (`scripts/verify_consumer_archives.py`,
   `scripts/verify_compose_consumer.py`, `scripts/verify_compose_native_consumer.py`, and
@@ -52,8 +52,9 @@ against the version catalogs, module build scripts, and `website/versions.json` 
     current Kotlin **2.4.21** consumer compiler (`mv=[2,4,0]`).
   - `parchment-compose` verified across **both** Maven `.pom` and Gradle `.module`
     metadata, confirming compiled `invokestatic` bytecode calls, zero Compose Foundation
-    leakage, and exact classpath graphs against `checks/consumers/compose.tsv` and
-    `checks/consumers/coroutines.tsv`.
+    leakage, exact classpath graphs against `checks/consumers/compose.tsv` and
+    `checks/consumers/coroutines.tsv`, and isolated non-launcher `checks/compose/apk`
+    DEX purity via `apkanalyzer`.
   - `parchment-compose-native` verified across **both** Maven `.pom` and Gradle `.module`
     metadata, confirming compiled `invokestatic` bytecode calls, sibling zero-Foundation
     isolation, and exact classpath graphs against `checks/consumers/compose-native.tsv`.

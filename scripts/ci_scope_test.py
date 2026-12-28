@@ -85,8 +85,9 @@ class ChangeScopeTest(unittest.TestCase):
             "scripts/ci_scope.py",
             "scripts/android-gates.sh",
             "scripts/android_reports.py",
-            "scripts/check_starter_apk.py",
-            "scripts/check_starter_launch.py",
+            "scripts/check_compose_apk.py",
+            "scripts/check_showcase_apk.py",
+            "scripts/check_showcase_launch.py",
             "scripts/check_version_consistency.py",
             "library/src/main/java/mobi/parchment/Adapter.java",
             "library/gradle.lockfile",
@@ -321,15 +322,18 @@ class ChangeScopeTest(unittest.TestCase):
         files = {
             "examples": (
                 "compose/build.gradle.kts", "compose/src/main/java/mobi/parchment/compose/LazyMosaic.kt",
-                "compose/starter/build.gradle.kts", "compose/starter/gradle.lockfile",
-                "compose/starter/src/main/AndroidManifest.xml",
-                "compose/starter/src/main/java/mobi/parchment/starter/StarterActivity.kt",
-                "compose/starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt",
+                "compose/showcase/build.gradle.kts", "compose/showcase/gradle.lockfile",
+                "compose/showcase/src/main/AndroidManifest.xml",
+                "compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt",
+                "compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt",
             ),
             "compose": ("README.md", "src/main/java/mobi/parchment/compose/ParchmentShelf.kt"),
             "compose-native": ("build.gradle.kts", "src/main/java/mobi/parchment/compose/lazy/ParchmentState.kt"),
             "coroutines": ("README.md", "src/main/java/mobi/parchment/coroutines/ScrollAwait.kt"),
-            "checks/compose": ("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
+            "checks/compose": (
+                "build.gradle.kts", "src/main/java/probe/shelf/Reader.kt",
+                "apk/build.gradle.kts", "apk/src/main/java/probe/shelf/apk/ShelfProbeActivity.kt",
+            ),
             "checks/compose-native": ("build.gradle.kts", "src/main/java/probe/lazy/Reader.kt"),
             "checks/coroutines": ("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
             "checks/consumers": (
@@ -347,15 +351,14 @@ class ChangeScopeTest(unittest.TestCase):
                     self.assertIn(f"{directory}/**", review_paths)
                     self.assertFalse(any(fnmatchcase(path, pattern) for pattern in deploy_paths))
 
-    def test_host_retains_starter_lint_reports_without_uploading_the_apk(self):
+    def test_host_retains_showcase_lint_reports_without_uploading_the_apk(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         artifact = workflow.split("\n          name: lint-results\n", 1)[1].split("\n\n", 1)[0]
         paths = {line.strip() for line in artifact.splitlines()}
-        self.assertIn("examples/compose/starter/build/reports/lint-results-*.html", paths)
-        self.assertIn("examples/compose/starter/build/reports/ktlint/", paths)
         self.assertIn("examples/compose/showcase/build/reports/lint-results-*.html", paths)
         self.assertIn("examples/compose/showcase/build/reports/ktlint/", paths)
-        self.assertNotIn("examples/compose/starter/build/outputs/", workflow)
+        self.assertNotIn("examples/compose/starter", workflow)
+        self.assertNotIn("starter-test-results", workflow)
         self.assertNotIn("examples/compose/showcase/build/outputs/", workflow)
 
     def test_shards_collect_only_their_own_connected_test_xml(self):
@@ -363,9 +366,9 @@ class ChangeScopeTest(unittest.TestCase):
         step = workflow.split("\n      - name: Gather raw JUnit XML\n", 1)[1].split("\n\n", 1)[0]
         self.assertIn("SHARD: ${{ matrix.shard }}", step)
         script = step.split("run: |\n", 1)[1]
-        projects = ("library", "adpf", "examples/compose", "examples/compose/starter", "examples/compose/showcase")
+        projects = ("library", "adpf", "examples/compose", "examples/compose/showcase")
         expected_shards = (
-            ("0", ("compose", "starter")),
+            ("0", ("compose",)),
             ("1", ("library", "adpf")),
             ("2", ("library",)),
             ("3", ("library",)),
@@ -396,15 +399,6 @@ class ChangeScopeTest(unittest.TestCase):
                 env={"RUNNER_TEMP": directory, "SHARD": "6"},
             )
             self.assertEqual(2, bad.returncode)
-
-    def test_shard_zero_retains_the_starter_html_report_for_seven_days(self):
-        workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
-        steps = [step for step in workflow.split("\n      - name: ") if "name: starter-test-results\n" in step]
-        self.assertEqual(1, len(steps))
-        self.assertIn("if: ${{ always() && !cancelled() && matrix.shard == 0 }}", steps[0])
-        self.assertIn("uses: actions/upload-artifact@", steps[0])
-        self.assertIn("path: examples/compose/starter/build/reports/androidTests/\n", steps[0])
-        self.assertIn("retention-days: 7\n", steps[0])
 
     def test_shard_five_retains_the_showcase_html_report_for_seven_days(self):
         workflow = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
@@ -494,7 +488,7 @@ class ChangeScopeTest(unittest.TestCase):
             "shard: [0, 1, 2, 3, 4, 5]",
             "if: matrix.shard == 0\n"
             "        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose "
-            ":assembleDebugAndroidTest :starter:assembleDebug :starter:assembleDebugAndroidTest",
+            ":assembleDebugAndroidTest",
             "if: matrix.shard == 2 || matrix.shard == 3 || matrix.shard == 4\n"
             "        run: scripts/gradle-with-maven-retry.sh --console=plain "
             ":library:assembleDebug :library:assembleDebugAndroidTest",

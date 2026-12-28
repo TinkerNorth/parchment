@@ -7,9 +7,9 @@ All notable changes to Parchment, newest first. The format follows
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- [Kotlin shelf starter](examples/compose/README.md#launch-the-kotlin-shelf) for trying an Android adapter in Compose. Browse 40 local prints, add one at the start, rotate the device and hide or remove the shelf to try saving and clearing your place.
+- Retired the standalone `:starter` sample app in favor of the [Compose Showcase app](examples/compose/README.md#run-the-showcase) and an isolated non-launcher `checks/compose/apk` DEX-purity check in `scripts/verify_compose_consumer.py`.
 
 ### Fixed
 

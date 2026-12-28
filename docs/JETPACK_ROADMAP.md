@@ -10,7 +10,7 @@ the evidence required to recommend each path. It makes no release or speed promi
 | Starting point | Try today | Availability |
 | --- | --- | --- |
 | Java or Kotlin with Views | [Lists, sections, grids and motion](USAGE.md) and the optional [RecyclerView bridge](../recyclerview/README.md) | Published in 3.1.0. Core supports API 21 and has no runtime dependencies. Bundled ART `baseline-prof.txt` and embedded Android Lint rules (`lint/`) included in source builds. |
-| Android adapters in Compose | [Launch the Kotlin shelf](../examples/compose/README.md#launch-the-kotlin-shelf) or explore [eight AndroidView hosts](../compose/README.md) | Source-staged pre-release (`parchment-compose`, API 24+, zero Compose Foundation dependency). Includes `ParchmentHostController`, `Dp` helpers, `@Preview` safety, nested scroll, pooled Compose rows, and prefetch config. |
+| Android adapters in Compose | [Run the Showcase app](../examples/compose/README.md#run-the-showcase) or explore [eight AndroidView hosts](../compose/README.md) | Source-staged pre-release (`parchment-compose`, API 24+, zero Compose Foundation dependency). Includes `ParchmentHostController`, `Dp` helpers, `@Preview` safety, nested scroll, pooled Compose rows, and prefetch config. |
 | Viewport events or scroll completion | [Flow and suspend functions](../coroutines/README.md) | Source-staged pre-release (`parchment-coroutines`, API 21+, Kotlin 2.2 metadata floor). The screen owns collection and cancellation. |
 | Native composable collections | [Native Compose module](../compose-native/build.gradle.kts) and runnable [Showcase app](../examples/compose/showcase/build.gradle.kts) (`G1–G5`) | Source-staged pre-release (`parchment-compose-native`, API 24+). Standalone `LazyLayout` engine for pattern, list, shelf, grid, masonry, justified, carousel, pager, parallax, sticky headers, section scrubber, and motion recipes with live 3-engine switcher. |
 | Paged content | [Retry and fill placeholders](../checks/paging/README.md) | Optional Robolectric fixture (30 JVM tests covering bounded lifecycle, error recovery, presenter parity, and SQLite `RemoteMediator`). |
@@ -22,26 +22,22 @@ stay out of published installation instructions until release verification.
 
 ## Current progress
 
-The [starter app](../examples/compose/starter/src/main/java/mobi/parchment/starter/StarterActivity.kt)
-opens directly into a shelf of 40 prints. It uses a Kotlin `BaseAdapter`
-inside Compose. Android CI checks the app dependencies, inspects the APK
-and [starts the launcher](../scripts/check_starter_launch.py) on API 35.
-The first screen must show **Print shelf** and **Print 01** together.
-The [device tests](../examples/compose/README.md#verify-the-reading-position)
-recreate the Activity with Print 18 partly visible and Print 19 selected.
-They also measure all 40 labels at twice their usual size. With linear
-font scaling, a fixed width had clipped the numbers on short screens.
+The standalone `:starter` app was retired in favor of the runnable
+[Showcase app](../examples/compose/README.md#run-the-showcase)
+([ShowcaseActivity](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt))
+and an isolated non-launcher consumer APK probe (`checks/compose/apk`) inside
+`scripts/verify_compose_consumer.py`. Android CI checks `:parchment-compose`
+inputs via `:parchment-compose:checkComposeInputs`, inspects the Showcase debug
+APK (`scripts/check_showcase_apk.py`), verifies zero Compose Foundation,
+RecyclerView, or Paging DEX leakage in `checks/compose/apk`, and runs a cold
+launcher start on API 35 shard 5 (`scripts/check_showcase_launch.py`).
 
-Choose **Add print** to insert Print 00. The starter keeps the same
-adapter when you edit, hide and show the shelf. After rotation the
-rebuilt adapter uses the saved edit and the shelf restores its position.
-**Remove shelf** clears both. The tests also check that releasing a
-held button after it changes labels cannot trigger its new action.
-
-The [Kotlin starter guide](https://parchment.tinkernorth.com/next/guides/compose/#launch-the-kotlin-shelf)
-includes a screen capture and the three commands to build, install and
-open the app. The website checks the commands against the pinned README,
-builds the starter from that revision and inspects its launcher APK.
+The [Showcase device tests](../examples/compose/showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt)
+exercise the six adoption screens (`G1–G6`), live switching across native
+Compose, `AndroidView` hosts, and Compose Foundation baselines, and a
+1,000,000-row jump. The [Next Compose guide](https://parchment.tinkernorth.com/next/guides/compose/)
+documents the pinned preview revision, while the links above follow this
+checkout.
 
 The [six isolated builds](https://parchment.tinkernorth.com/next/guides/compose/#check-the-kotlin-libraries)
 compile the [Compose hosts](../compose/README.md#verify-the-private-android-consumer)
@@ -446,7 +442,8 @@ CI and are never inferred from emulator or synthetic checks:
 1. **Physical hardware 60/90/120 Hz performance trials (`PERF04D`, `PERF04`,
    `PERF05B2`, physical `PERF06`, `PERF07`, `T1–T6`):** Initial single-handset
    flagship verification on a physical Google Pixel 8 (Android 17 / API 37,
-   60 Hz & 120 Hz) — covering instrumented `:adpf` / `:starter` / `:showcase` /
+   60 Hz & 120 Hz) — covering instrumented `:adpf` / `:starter` (retired after
+   the historical `0d562eea6d` trial) / `:showcase` /
    native Compose suites (57/57), 96-launch dual-rate sparse mosaic pilot with
    continuous Perfetto display history, settled `F12` navigation, observer-cost
    controls, ART baseline profile ABBA trials (`mosaic-trial` and `:showcase`),

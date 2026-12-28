@@ -143,8 +143,6 @@ jobs:
             checks/mosaic-trial/build/reports/lint-results-*.html
             checks/mosaic-trial/build/reports/ktlint/
             examples/compose/build/reports/lint-results-*.html
-            examples/compose/starter/build/reports/lint-results-*.html
-            examples/compose/starter/build/reports/ktlint/
             examples/compose/showcase/build/reports/lint-results-*.html
             examples/compose/showcase/build/reports/ktlint/
             examples/compose/build/consumer-fixtures/reports/ktlint/
@@ -212,9 +210,9 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Build Compose and starter test APKs
+      - name: Build Compose test APK
         if: matrix.shard == 0
-        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose :assembleDebugAndroidTest :starter:assembleDebug :starter:assembleDebugAndroidTest
+        run: scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose :assembleDebugAndroidTest
 
       - name: Build library and ADPF test APKs
         if: matrix.shard == 1
@@ -263,7 +261,6 @@ jobs:
           case "$SHARD" in
             0)
               gather_xml examples/compose compose
-              gather_xml examples/compose/starter starter
               ;;
             1)
               gather_xml library library
@@ -314,14 +311,6 @@ jobs:
         with:
           name: compose-consumer-test-results-${{ matrix.shard }}
           path: examples/compose/build/reports/androidTests/
-          retention-days: 7
-
-      - name: Upload starter test results
-        if: ${{ always() && !cancelled() && matrix.shard == 0 }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: starter-test-results
-          path: examples/compose/starter/build/reports/androidTests/
           retention-days: 7
 
       - name: Upload showcase test results

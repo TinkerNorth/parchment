@@ -40,7 +40,6 @@ PROJECTS = {
     "library": ("library", (1, 2, 3, 4)),
     "adpf": ("adpf", (1,)),
     "compose": ("examples/compose", (0, 5)),
-    "starter": ("examples/compose/starter", (0,)),
     "showcase": ("examples/compose/showcase", (5,)),
 }
 

@@ -3,10 +3,10 @@
     <dimen name="atlas_title_size">26sp</dimen>
     <dimen name="atlas_note_gap">8dp</dimen>
     <dimen name="atlas_field_print_gap">6dp</dimen>
-    <color name="atlas_ink">#112F38</color>
-    <color name="atlas_paper">#F7EFD9</color>
-    <color name="atlas_red">#8E391F</color>
-    <color name="atlas_legend">#DB112F38</color>
+    <color name="atlas_ink">@color/coastal_atlas_ink</color>
+    <color name="atlas_paper">@color/coastal_atlas_paper</color>
+    <color name="atlas_red">@color/coastal_atlas_red</color>
+    <color name="atlas_legend">@color/coastal_atlas_legend</color>
     <string name="atlas_gallery">Parallax gallery</string>
     <string name="atlas_name">Tidal atlas</string>
     <string name="atlas_open">Explore Tidal atlas, the parallax gallery</string>

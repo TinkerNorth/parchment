@@ -13,8 +13,9 @@ dependencies. There is no published coordinate for this project.
 
 ## Vertical lists and horizontal shelves
 
-[Launch the Kotlin shelf](../examples/compose/README.md#launch-the-kotlin-shelf)
-to try a horizontal list with an Android adapter and 40 local prints.
+[Run the showcase](../examples/compose/README.md#run-the-showcase) or the
+[comparison gallery](../examples/compose/README.md#run-the-gallery) to try an
+Android adapter hosted in Compose on a device or emulator.
 
 Use `ParchmentList` for a vertical Android adapter list and `ParchmentShelf`
 for a horizontal one. Each shows the first item at the start of the viewport.
@@ -242,6 +243,11 @@ check that all three stay out of the library’s compile and runtime inputs.
 The JDK's `javap` verifies that both readers call the shelf, list, fixed
 grid, pattern grid, masonry grid, justified grid, carousel, parallax pair
 and state saver.
+
+The script also builds an isolated non-launcher consumer APK (`checks/compose/apk`)
+against the staged `parchment` and `parchment-compose` AARs and inspects its
+merged manifest and DEX class list with `apkanalyzer` to confirm zero Compose
+Foundation, RecyclerView, or Paging classes leak into the packaged APK.
 
 The verification publication exists only when a scratch directory is supplied.
 It has a local file destination and stays outside the signed release inventory.

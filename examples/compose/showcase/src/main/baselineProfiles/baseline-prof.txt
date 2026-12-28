@@ -1,0 +1,64 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for :showcase (mobi.parchment.showcase).
+# Pre-compiles launcher activity, shared Coastal tokens, chrome, datasets, and
+# all six Showcase adoption screens (G1-G6) for smooth cold launch and scrolling.
+
+# Launcher entry point, root composition, chrome, and Coastal design tokens
+Lmobi/parchment/showcase/ShowcaseActivity;
+HSPLmobi/parchment/showcase/ShowcaseActivity;-><init>()V
+HSPLmobi/parchment/showcase/ShowcaseActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/showcase/ShowcaseActivityKt;
+HSPLmobi/parchment/showcase/ShowcaseActivityKt;->**(**)**
+Lmobi/parchment/showcase/ShowcaseUiChromeKt;
+HSPLmobi/parchment/showcase/ShowcaseUiChromeKt;->**(**)**
+Lmobi/parchment/showcase/CoastalTokensKt;
+HSPLmobi/parchment/showcase/CoastalTokensKt;->**(**)**
+Lmobi/parchment/showcase/CoastalTokens;
+Lmobi/parchment/showcase/CoastalColors;
+Lmobi/parchment/showcase/CoastalSurfaceColors;
+Lmobi/parchment/showcase/CoastalInkColors;
+Lmobi/parchment/showcase/CoastalAtlasColors;
+Lmobi/parchment/showcase/CoastalSpacing;
+Lmobi/parchment/showcase/CoastalFonts;
+Lmobi/parchment/showcase/CoastalAtlasPrints;
+
+# Models, datasets, operations, and View-host adapters
+Lmobi/parchment/showcase/ShowcaseScreen;
+Lmobi/parchment/showcase/ShowcaseEngine;
+Lmobi/parchment/showcase/FeedLoadState;
+Lmobi/parchment/showcase/ShowcaseFoldPosture;
+Lmobi/parchment/showcase/SpatialGalleryMode;
+Lmobi/parchment/showcase/ShowcaseDatasetsKt;
+HSPLmobi/parchment/showcase/ShowcaseDatasetsKt;->**(**)**
+Lmobi/parchment/showcase/ShowcaseOpsKt;
+HSPLmobi/parchment/showcase/ShowcaseOpsKt;->**(**)**
+Lmobi/parchment/showcase/MillionArchiveSnapshot;
+Lmobi/parchment/showcase/ShowcaseViewAdapter;
+HSPLmobi/parchment/showcase/ShowcaseViewAdapter;->**(**)**
+Lmobi/parchment/showcase/ShowcaseMillionAdapter;
+HSPLmobi/parchment/showcase/ShowcaseMillionAdapter;->**(**)**
+Lmobi/parchment/showcase/MillionRowExtentProvider;
+Lmobi/parchment/showcase/ShowcaseSeekCoalescer;
+
+# Six Showcase screens (G1-G6) and supporting chrome/hosts
+Lmobi/parchment/showcase/SocialDiscoveryScreenKt;
+HSPLmobi/parchment/showcase/SocialDiscoveryScreenKt;->**(**)**
+Lmobi/parchment/showcase/PhotoLibraryScreenKt;
+HSPLmobi/parchment/showcase/PhotoLibraryScreenKt;->**(**)**
+Lmobi/parchment/showcase/PhotoLibraryChromeKt;
+HSPLmobi/parchment/showcase/PhotoLibraryChromeKt;->**(**)**
+Lmobi/parchment/showcase/PublicationIssueScreenKt;
+HSPLmobi/parchment/showcase/PublicationIssueScreenKt;->**(**)**
+Lmobi/parchment/showcase/PublicationIssueChromeKt;
+HSPLmobi/parchment/showcase/PublicationIssueChromeKt;->**(**)**
+Lmobi/parchment/showcase/TravelStoryScreenKt;
+HSPLmobi/parchment/showcase/TravelStoryScreenKt;->**(**)**
+Lmobi/parchment/showcase/MediaBrowserScreenKt;
+HSPLmobi/parchment/showcase/MediaBrowserScreenKt;->**(**)**
+Lmobi/parchment/showcase/SpatialGalleryScreenKt;
+HSPLmobi/parchment/showcase/SpatialGalleryScreenKt;->**(**)**
+Lmobi/parchment/showcase/SpatialGalleryViewHostKt;
+HSPLmobi/parchment/showcase/SpatialGalleryViewHostKt;->**(**)**
+Lmobi/parchment/showcase/ViewDeckUiState;

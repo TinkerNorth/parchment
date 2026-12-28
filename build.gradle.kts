@@ -40,7 +40,6 @@ spotless {
             "compose-native/src/**/*.kt",
             "coroutines/src/**/*.kt",
             "examples/compose/src/**/*.kt",
-            "examples/compose/starter/src/**/*.kt",
             "examples/compose/showcase/src/**/*.kt",
             "checks/paging/src/**/*.kt",
             "checks/mosaic-trial/src/**/*.kt",

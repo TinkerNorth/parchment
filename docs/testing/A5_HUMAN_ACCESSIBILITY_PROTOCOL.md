@@ -31,7 +31,7 @@ Run each applicable checklist against the surfaces affected by the release:
   6. `ParchmentCarousel`
   7. `ParchmentShelf`
   8. `ParchmentParallax`
-- **Native Compose layouts** (comparison gallery and starter surfaces: list,
+- **Native Compose layouts** (comparison gallery and Showcase surfaces: list,
   grid, repeating pattern/mosaic, masonry, justified rows, and carousel).
 - **Cross-cutting interaction patterns:** pinned section headers, circular
   carousels, horizontal shelves nested inside vertical feeds, multi-select

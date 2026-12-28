@@ -14,7 +14,7 @@ RATE_LIMIT = """* What went wrong:
 
 
 class AndroidGatesTest(unittest.TestCase):
-    def run_gate(self, *args, outcomes=None, trial_failure=None, starter_failure=None, jvm_status=0):
+    def run_gate(self, *args, outcomes=None, trial_failure=None, showcase_failure=None, jvm_status=0):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             scripts = root / "scripts"
@@ -58,6 +58,8 @@ class AndroidGatesTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (scripts / "verify_compose_consumer.py").write_text(
+                "import os\nfrom pathlib import Path\n"
+                "assert str(Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin') in os.get_exec_path()\n"
                 "with open('python_calls', 'a') as log: print('verify_compose_consumer', file=log)\n",
                 encoding="utf-8",
             )
@@ -83,19 +85,20 @@ class AndroidGatesTest(unittest.TestCase):
                 f"sys.exit({23 if trial_failure == 'apk' else 0})\n",
                 encoding="utf-8",
             )
-            (scripts / "check_starter_apk.py").write_text(
+            (scripts / "check_showcase_apk.py").write_text(
                 "import os, sys\nfrom pathlib import Path\n"
                 "assert sys.flags.dont_write_bytecode\n"
                 "assert str(Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin') in os.get_exec_path()\n"
-                "with open('python_calls', 'a') as log: print('check_starter_apk ' + ' '.join(sys.argv[1:]), file=log)\n"
-                f"sys.exit({24 if starter_failure == 'apk' else 0})\n",
+                "with open('python_calls', 'a') as log: print('check_showcase_apk ' + ' '.join(sys.argv[1:]), file=log)\n"
+                f"sys.exit({24 if showcase_failure == 'apk' else 0})\n",
                 encoding="utf-8",
             )
-            (scripts / "check_starter_launch.py").write_text(
-                "import os, sys\n"
+            (scripts / "check_showcase_launch.py").write_text(
+                "import os, sys\nfrom pathlib import Path\n"
                 "assert sys.flags.dont_write_bytecode and len(sys.argv) == 1\n"
-                "with open('python_calls', 'a') as log: print('check_starter_launch', os.environ['ANDROID_SERIAL'], file=log)\n"
-                f"sys.exit({25 if starter_failure == 'launch' else 0})\n",
+                "assert str(Path(os.environ['ANDROID_HOME']) / 'cmdline-tools/latest/bin') in os.get_exec_path()\n"
+                "with open('python_calls', 'a') as log: print('check_showcase_launch', os.environ['ANDROID_SERIAL'], file=log)\n"
+                f"sys.exit({25 if showcase_failure == 'launch' else 0})\n",
                 encoding="utf-8",
             )
             gradle = root / "gradlew"
@@ -191,7 +194,8 @@ class AndroidGatesTest(unittest.TestCase):
                 ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
                 ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
                 ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
-                ":starter:checkStarterInputs", ":starter:lintDebug", ":starter:lintRelease", ":starter:assembleDebug",
+                ":parchment-compose:checkComposeInputs", ":showcase:lintDebug", ":showcase:lintRelease",
+                ":showcase:assembleDebug", ":showcase:assembleRelease",
             ],
             calls[5],
         )
@@ -203,7 +207,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "jvm_reports",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
-                "check_starter_apk examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+                "check_showcase_apk examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
@@ -249,18 +253,18 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(5 if failure == "tests" else 6, len(python_calls))
                 self.assertEqual([], delays)
 
-    def test_starter_apk_failure_stops_before_archive_and_reader_checks(self):
-        status, calls, python_calls, delays = self.run_gate("build", starter_failure="apk")
+    def test_showcase_apk_failure_stops_before_archive_and_reader_checks(self):
+        status, calls, python_calls, delays = self.run_gate("build", showcase_failure="apk")
         self.assertEqual(24, status)
-        self.assertIn(":starter:assembleDebug", calls[-1])
+        self.assertIn(":showcase:assembleDebug", calls[-1])
         self.assertEqual(
-            "check_starter_apk examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+            "check_showcase_apk examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
             python_calls[-1],
         )
         self.assertEqual([], delays)
 
     def test_compose_verification_failure_stops_the_host_build(self):
-        for index, task in ((2, "detekt"), (3, "lintDebug"), (3, ":starter:checkStarterInputs")):
+        for index, task in ((2, "detekt"), (3, "lintDebug"), (3, ":parchment-compose:checkComposeInputs")):
             with self.subTest(task=task):
                 status, calls, python_calls, delays = self.run_gate(
                     "build",
@@ -292,7 +296,7 @@ class AndroidGatesTest(unittest.TestCase):
             calls,
         )
 
-    def test_six_shards_partition_library_compose_starter_and_adpf_cleanly(self):
+    def test_six_shards_partition_library_compose_showcase_and_adpf_cleanly(self):
         expected_calls = {
             0: [
                 [
@@ -300,10 +304,6 @@ class AndroidGatesTest(unittest.TestCase):
                     ":connectedDebugAndroidTest",
                     "-Pandroid.testInstrumentationRunnerArguments.numShards=2",
                     "-Pandroid.testInstrumentationRunnerArguments.shardIndex=0",
-                ],
-                [
-                    "--console=plain", "--stacktrace", "-p", "examples/compose",
-                    ":starter:connectedDebugAndroidTest", ":starter:assembleDebug",
                 ],
             ],
             1: [
@@ -344,7 +344,7 @@ class AndroidGatesTest(unittest.TestCase):
                 ],
                 [
                     "--console=plain", "--stacktrace", "-p", "examples/compose",
-                    ":showcase:connectedDebugAndroidTest",
+                    ":showcase:connectedDebugAndroidTest", ":showcase:assembleDebug",
                 ],
             ],
         }
@@ -353,13 +353,13 @@ class AndroidGatesTest(unittest.TestCase):
                 status, calls, python_calls, _ = self.run_gate("shard", str(index))
                 self.assertEqual(0, status)
                 self.assertEqual(expected_calls[index], calls)
-                self.assertEqual(["check_starter_launch emulator-5554"] if index == 0 else [], python_calls)
+                self.assertEqual(["check_showcase_launch emulator-5554"] if index == 5 else [], python_calls)
 
-    def test_starter_launch_failure_fails_shard_zero_without_retry(self):
-        status, calls, python_calls, delays = self.run_gate("shard", "0", starter_failure="launch")
+    def test_showcase_launch_failure_fails_shard_five_without_retry(self):
+        status, calls, python_calls, delays = self.run_gate("shard", "5", showcase_failure="launch")
         self.assertEqual(25, status)
-        self.assertIn(":starter:assembleDebug", calls[-1])
-        self.assertEqual(["check_starter_launch emulator-5554"], python_calls)
+        self.assertIn(":showcase:assembleDebug", calls[-1])
+        self.assertEqual(["check_showcase_launch emulator-5554"], python_calls)
         self.assertEqual([], delays)
 
     def test_compose_packaging_failure_stops_the_shard_without_retry(self):

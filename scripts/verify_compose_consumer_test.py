@@ -12,8 +12,8 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from verify_compose_consumer import (
-    VERSION, consume, stage, verify_compose_metadata, verify_coroutines, verify_inputs, verify_library,
-    verify_reader, verify_sources,
+    VERSION, consume, consume_apk, main, stage, verify_compose_metadata, verify_coroutines, verify_inputs,
+    verify_library, verify_reader, verify_sources,
 )
 
 
@@ -908,3 +908,79 @@ class ComposeMetadataTest(unittest.TestCase):
             variants = deepcopy(self.variants)
             del variants[0]["dependencies"][1]["attributes"]
             self.reject_variants(variants)
+
+
+class ComposeApkConsumerTest(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.staged = {}
+        for module in ("parchment", "parchment-compose"):
+            archive = self.root / f"{module}-{VERSION}.aar"
+            archive.write_bytes(module.encode())
+            archive.with_suffix(".module").write_bytes(f"{module}.module".encode())
+            archive.with_suffix(".pom").write_bytes(f"{module}.pom".encode())
+            self.staged[module] = archive
+
+    @patch("verify_compose_consumer.check_compose_apk.verify_apk")
+    @patch("verify_compose_consumer.gradle")
+    def test_consume_apk_copies_fixture_builds_debug_apk_and_verifies_purity(self, gradle, verify_apk):
+        project = self.root / "compose-apk/metadata"
+        with patch("builtins.print"):
+            consume_apk(project, self.staged, True, "metadata")
+
+        gradle.assert_called_once_with(project, True, "assembleDebug")
+        verify_apk.assert_called_once_with(project / "build/outputs/apk/debug/reader-debug.apk")
+        self.assertTrue((project / "build.gradle.kts").is_file())
+        self.assertTrue((project / "settings.gradle.kts").is_file())
+        self.assertTrue((project / "gradle.properties").is_file())
+        self.assertTrue((project / "gradle/libs.versions.toml").is_file())
+        self.assertTrue((project / "gradle/compose.versions.toml").is_file())
+        self.assertTrue((project / "src/main/AndroidManifest.xml").is_file())
+        self.assertTrue((project / "src/main/java/probe/shelf/apk/ShelfProbeActivity.kt").is_file())
+        self.assertFalse((project / "record-inputs.gradle.kts").exists())
+        for name, archive in self.staged.items():
+            directory = project / "consumer-maven/mobi/parchment" / name / VERSION
+            self.assertEqual(
+                {p.name: p.read_bytes() for p in directory.iterdir()},
+                {p.name: p.read_bytes() for p in (archive, archive.with_suffix(".module"))},
+            )
+
+    @patch("verify_compose_consumer.check_compose_apk.verify_apk")
+    @patch("verify_compose_consumer.gradle")
+    def test_consume_apk_rejects_bad_mode_artifacts_or_missing_metadata(self, gradle, verify_apk):
+        for directory, mode in (("unknown", "unknown"), ("pom", "metadata"), ("metadata", "pom")):
+            with self.subTest(directory=directory, mode=mode), self.assertRaisesRegex(ValueError, "mode"):
+                consume_apk(self.root / directory, self.staged, True, mode)
+
+        wrong = {"parchment": self.staged["parchment"], "parchment-coroutines": self.root / "coroutines.aar"}
+        with self.assertRaisesRegex(ValueError, "artifacts"):
+            consume_apk(self.root / "bad-artifacts/metadata", wrong, True, "metadata")
+
+        self.staged["parchment"].with_suffix(".module").unlink()
+        with self.assertRaises(FileNotFoundError):
+            consume_apk(self.root / "missing-module/metadata", self.staged, True, "metadata")
+
+        gradle.assert_not_called()
+        verify_apk.assert_not_called()
+
+    def test_main_runs_compose_apk_consumer_after_library_consumers(self):
+        staged = {
+            "parchment": self.root / "parchment.aar",
+            "parchment-compose": self.root / "parchment-compose.aar",
+            "parchment-coroutines": self.root / "parchment-coroutines.aar",
+        }
+        with patch("verify_compose_consumer.stage", return_value=staged) as mock_stage, patch(
+            "verify_compose_consumer.consume"
+        ) as mock_consume, patch("verify_compose_consumer.consume_apk") as mock_consume_apk:
+            main(["--offline"])
+
+        mock_stage.assert_called_once()
+        self.assertEqual(mock_consume.call_count, 6)
+        mock_consume_apk.assert_called_once()
+        apk_project, apk_staged, apk_offline, apk_mode = mock_consume_apk.call_args.args
+        self.assertEqual((apk_project.parent.name, apk_project.name), ("compose-apk", "metadata"))
+        self.assertEqual(apk_staged, {"parchment": staged["parchment"], "parchment-compose": staged["parchment-compose"]})
+        self.assertTrue(apk_offline)
+        self.assertEqual(apk_mode, "metadata")

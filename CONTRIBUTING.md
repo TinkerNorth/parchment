@@ -72,7 +72,7 @@ Preserve existing notices and keep all contributed code under Apache-2.0.
 
 ### Kotlin in the standalone Android build
 
-The standalone build includes the Compose gallery, the shelf starter app and the internal
+The standalone build includes the Compose gallery, the Showcase app and the internal
 [Compose](compose/README.md) and [viewport Flow](coroutines/README.md)
 libraries. Both libraries use explicit Kotlin API mode.
 Run these checks from the repository root.
@@ -83,24 +83,26 @@ The shared Android build runs them locally and on CI.
   -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true help ktlintCheck detekt
 ./gradlew -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
   checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
-  :parchment-compose:assembleRelease :parchment-coroutines:testDebugUnitTest --rerun \
-  :parchment-coroutines:assembleRelease :paging-check:testDebugUnitTest --rerun \
+  :parchment-compose:assembleRelease \
+  :parchment-compose-native:testDebugUnitTest --rerun :parchment-compose-native:assembleRelease \
+  :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
+  :paging-check:testDebugUnitTest --rerun \
   :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
   :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
-  :starter:checkStarterInputs :starter:lintDebug :starter:lintRelease :starter:assembleDebug
+  :parchment-compose:checkComposeInputs :showcase:lintDebug :showcase:lintRelease \
+  :showcase:assembleDebug :showcase:assembleRelease
 python3 -B scripts/jvm_reports.py
 ```
 
-`:starter:checkStarterInputs` checks the Kotlin compiler, Compose plugin
-and the app's compile and runtime dependencies for both build types.
-The starter depends directly on Activity and the Compose wrapper.
-The Kotlin plugin adds the standard library, and the wrapper brings in
-the local core library. After an intentional dependency change, run
-`./gradlew -p examples/compose :starter:dependencies --write-locks`
-and review `examples/compose/starter/gradle.lockfile`.
+`:parchment-compose:checkComposeInputs` checks the Kotlin compiler, Compose
+plugin, and `:parchment-compose` compile and runtime dependencies for both
+build types, confirming Compose Foundation, RecyclerView, and Paging stay off
+its dependency graph. After an intentional dependency change in `:showcase`,
+run `./gradlew -p examples/compose :showcase:dependencies --write-locks`
+and review `examples/compose/showcase/gradle.lockfile`.
 The debug Android test runtime has its own locked configuration. The
 runner and JUnit extension belong only to `androidTest`. Verify the
-installed example with the [starter tests](examples/compose/README.md#verify-the-reading-position).
+installed app with the [Showcase instructions](examples/compose/README.md#run-the-showcase).
 
 The host gate reruns the three JVM test tasks and matches each result to a
 JUnit declaration under `src/test`. Keep each test class in its own file.
@@ -114,11 +116,11 @@ seven days. Device shard reports have a separate check.
 The shared checks opt into the [Paging test](checks/paging/README.md) and
 [private mosaic trial](checks/mosaic-trial/README.md). The regular example
 build leaves both projects out. The host gate also tests the APK checkers
-and inspects the manifests and classes in the trial release and starter
-debug APKs. It looks for `apkanalyzer` on `PATH` or in the SDK's
-`cmdline-tools/latest/bin` under
+and inspects the manifests and classes in the trial release and Showcase
+debug APKs (`scripts/check_showcase_apk.py`). It looks for `apkanalyzer` on
+`PATH` or in the SDK's `cmdline-tools/latest/bin` under
 `ANDROID_HOME` or `ANDROID_SDK_ROOT`. Both APKs stay local to the build.
-Android CI keeps the starter's lint and ktlint reports in `lint-results`.
+Android CI keeps the Showcase app's lint and ktlint reports in `lint-results`.
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
 its Kotlin build scripts. Add `-PcheckConsumerFixtures=true` to check or format
@@ -132,8 +134,13 @@ the example's classpath. The checks also cover the intentionally invalid
 Kotlin probe in `checks/upgrade/contracts`. The upgrade suite separately
 requires both compiler diagnostics at their exact source positions.
 
-Run `python3 -B scripts/verify_compose_consumer.py` to reproduce the six
-isolated consumer builds. The [coroutines checks](coroutines/README.md#compile-a-plain-android-consumer)
+Run `python3 -B scripts/verify_compose_consumer.py` (with `apkanalyzer` on
+`PATH` or under `$ANDROID_HOME/cmdline-tools/latest/bin`) to reproduce the
+six isolated library consumer builds plus the isolated non-launcher
+`checks/compose/apk` DEX-purity check (`scripts/check_compose_apk.py`),
+which confirms zero Compose Foundation, RecyclerView, or Paging classes
+enter a packaged `:parchment-compose` consumer APK. The
+[coroutines checks](coroutines/README.md#compile-a-plain-android-consumer)
 exercise both the Android plugin’s bundled Kotlin compiler and the version
 in the standalone catalog. Keep the two consumer configurations distinct
 when updating the compiler or standard library.
@@ -329,17 +336,17 @@ need a C17 compiler named `cc`, POSIX headers and a 64-bit `time_t`.
 They use scripted clocks and a test log sink. Only the optional Android
 sampler build uses the NDK.
 
-After the Compose and starter device tests, API 35 shard 0 installs the starter on its emulator,
-resolves the launcher intent and checks that a cold start shows **Print 01**.
-To run just this check, add the SDK's `cmdline-tools/latest/bin` to `PATH`,
-start a clean, unlocked emulator and run
-`./gradlew -p examples/compose :starter:assembleDebug` followed by
-`python3 -B scripts/check_starter_launch.py`.
+After the Compose and Showcase device tests, API 35 shard 5 installs the Showcase
+app on its emulator, resolves the launcher intent, and checks that a cold start
+renders cleanly. To run just this check, add the SDK's `cmdline-tools/latest/bin`
+to `PATH`, start a clean, unlocked emulator, and run
+`./gradlew -p examples/compose :showcase:assembleDebug` followed by
+`python3 -B scripts/check_showcase_launch.py`.
 Set `ANDROID_SERIAL` if more than one device is connected. The check verifies
-the APK before installing, refuses to replace an existing app and removes
-its fresh installation when the check finishes. The starter's device tests
-have a separate HTML report in `starter-test-results` for seven days.
-Shard 0 must also supply their raw XML in the `starter` report directory.
+the APK before installing, refuses to replace an existing app, and removes
+its fresh installation when the check finishes. The Showcase device tests
+have a separate HTML report in `showcase-test-results` for seven days.
+Shard 5 must also supply their raw XML in the `showcase` report directory.
 
 The hosted `instrumented-test-results-0` and `instrumented-test-results-1` artifacts
 include each API 35 shard’s HTML test report and `input-windows/timeline.log`, while
@@ -377,8 +384,9 @@ Build + style:
   workflow, script, or ambiguous PR run the full suite: formatting, lint, JVM tests,
   runtime locks, the library, RecyclerView bridge, benchmark and sample builds, strict
   Javadoc archives, Maven publication staging and offline consumer rehearsal on PRs,
-  and two deterministic API 35 emulator shards (`API 35 shard 0` and `API 35 shard 1`,
-  with the Compose and starter suites and a fresh starter launch on shard 0). The
+  and six deterministic API 35 emulator shards (`API 35 shard 0` through `API 35 shard 5`,
+  with the Compose consumer suite across shards 0 and 5, the library and ADPF suites
+  across shards 1–4, and the Showcase suite plus cold-launch verification on shard 5). The
   `Instrumented tests (emulator)` aggregator verifies the shard JUnit XML
   reports with `scripts/android_reports.py`
   so any missing, unexpectedly skipped, duplicated, errored, or failed `@Test` fails
@@ -434,10 +442,10 @@ Security checks run on pull requests.
 - `codeql.yml` runs the CodeQL `java-kotlin` security-extended and
   security-and-quality query packs. Run `bash scripts/codeql-build.sh`
   to reproduce the clean compilation steps. The standalone build includes
-  the starter app, Paging, the mosaic trial, JVM tests and Android tests. Its
+  the Showcase app, Paging, the mosaic trial, JVM tests and Android tests. Its
   `checkAnalysisSources` task requires fresh compiler runs and checks
   every Kotlin source against the compiler inputs of its own module.
-  The six isolated consumer builds run separately in Android CI.
+  The isolated consumer builds run separately in Android CI.
 
 Wait for every PR check to pass before merging, including the release rehearsal,
 inventory verification, and version consistency. Branch protection requires the
