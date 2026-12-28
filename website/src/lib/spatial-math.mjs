@@ -591,6 +591,16 @@ export function evaluateSpatialPose(
     const safeViewport = Number.isFinite(viewportExtentPx) ? viewportExtentPx : 0;
 
     if (reducedMotion) {
+        if (preset === "deck") {
+            const stepExtent =
+                Number.isFinite(itemExtentPx) && itemExtentPx > 0
+                    ? itemExtentPx
+                    : safeViewport > 0
+                      ? safeViewport
+                      : 1;
+            const signedDepth = safeCenterDist / stepExtent;
+            return neutralPose(Math.max(0, DEFAULT_DECK_VISIBLE_DEPTH - Math.abs(signedDepth)));
+        }
         const zOrder = 1 - Math.min(1, Math.abs(safeCenterDist) / Math.max(1, safeViewport));
         return neutralPose(zOrder);
     }

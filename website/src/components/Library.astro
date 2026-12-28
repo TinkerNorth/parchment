@@ -551,7 +551,7 @@ const others =
                     ))}
                 </details>
             )}
-            {id === "adaptive" && <Resize />}
+            {id === "adaptive" && <Resize prefix={prefix} />}
             {p.html && <div class="prose" set:html={p.html} />}
             {(p.related || labLink) && (
                 <div class="related">
