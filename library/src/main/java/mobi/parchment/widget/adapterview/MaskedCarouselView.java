@@ -197,10 +197,26 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     }
 
     @Override
+    boolean willConsumeClickForFocus(final View row, final int position) {
+        if (mCarouselLayout == null
+                || !mCarouselLayout.isTapToFocusEnabled()
+                || !isItemEnabled(row, position)) {
+            return false;
+        }
+        final View windowRow =
+                row instanceof CarouselWindow ? row : mCarouselLayout.getViewForPosition(position);
+        if (windowRow == null || !isItemEnabled(windowRow, position)) {
+            return false;
+        }
+        return mCarouselLayout.isNonFocalPreview(windowRow, position);
+    }
+
+    @Override
     public boolean performItemClick(final View row, final int position, final long id) {
-        if (mCarouselLayout != null
-                && mCarouselLayout.isTapToFocusEnabled()
-                && mCarouselLayout.isNonFocalPreview(row, position)) {
+        if (!isItemEnabled(row, position)) {
+            return false;
+        }
+        if (willConsumeClickForFocus(row, position)) {
             if (mDispatchTouchDepth > 0) {
                 mPendingTapToFocusPosition = position;
                 return true;
@@ -483,6 +499,10 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     boolean readIndicatorPageState(final int[] outCountAndPage, final float[] outOffsetFraction) {
         return mCarouselLayout != null
                 && mCarouselLayout.readIndicatorPageState(outCountAndPage, outOffsetFraction);
+    }
+
+    int getAutoPlayStopCount() {
+        return mCarouselLayout != null ? mCarouselLayout.getReachableStopCount() : getCount();
     }
 
     boolean hasSoftwareLayerInHierarchy() {

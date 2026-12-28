@@ -422,7 +422,7 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                 setClipToOutline(false);
             }
             if ((installed || geometryChanged)
-                    && (getClipToOutline() || getElevation() != 0f || getTranslationZ() != 0f)) {
+                    && (getElevation() != 0f || getTranslationZ() != 0f)) {
                 mAgslOutlineInvalidationCount++;
                 invalidateOutline();
             }

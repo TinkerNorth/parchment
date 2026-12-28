@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mobi.parchment.widget.adapterview.CarouselIndicatorView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/carousel_indicator_styled"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    p:parchment_indicatorStyle="scrollingDots"
+    p:parchment_indicatorActiveColor="#FF112233"
+    p:parchment_indicatorInactiveColor="#66445566"
+    p:parchment_indicatorDotSize="10px"
+    p:parchment_indicatorDotSpacing="6px"
+    p:parchment_indicatorPillWidthMultiplier="3.0"
+    p:parchment_indicatorMaxVisibleDots="9"
+    p:parchment_indicatorCircular="true" />

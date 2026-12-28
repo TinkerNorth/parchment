@@ -94,7 +94,14 @@ final class CarouselGeometry {
                 mPeek = 0;
                 mMargin = 0;
             }
-            mCircularActive = circular && mCount > 1 && mFullWidth > 0 && step() > 0;
+            final long totalFiniteExtent =
+                    mCount > 0 ? (long) mCount * mFullWidth + (long) (mCount - 1) * mGap : 0L;
+            mCircularActive =
+                    circular
+                            && mCount > 1
+                            && mFullWidth > 0
+                            && step() > 0
+                            && totalFiniteExtent > mWidth;
             return;
         }
 
@@ -381,6 +388,43 @@ final class CarouselGeometry {
         return mCircularActive
                 ? floorModLongToInt(slot, mCount)
                 : (int) Math.max(0L, Math.min(mCount - 1L, slot));
+    }
+
+    /**
+     * Returns whether {@code slot} is the unique primary visible slot for its adapter position
+     * within {@code [firstSlot, endSlot)}, preventing small circular carousels from mounting
+     * duplicate views for the same adapter position mid-scroll.
+     */
+    boolean isPrimarySlotForPosition(
+            final long slot, final long scroll, final long firstSlot, final long endSlot) {
+        if (mCount <= 0) {
+            return false;
+        }
+        if (!mCircularActive || endSlot - firstSlot <= mCount) {
+            return true;
+        }
+        final int myStart = startForSlot(slot, scroll);
+        final int myEnd = endForSlot(slot, scroll);
+        final int myExposed = exposedInViewport(myStart, myEnd);
+        if (myExposed <= 0) {
+            return false;
+        }
+        final int targetPos = adapterPosition(slot);
+        for (long other = firstSlot; other < endSlot; other++) {
+            if (other == slot || adapterPosition(other) != targetPos) {
+                continue;
+            }
+            final int otherStart = startForSlot(other, scroll);
+            final int otherEnd = endForSlot(other, scroll);
+            if (otherEnd <= otherStart) {
+                continue;
+            }
+            final int otherExposed = exposedInViewport(otherStart, otherEnd);
+            if (otherExposed > myExposed || (otherExposed == myExposed && other > slot)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     int first(final long scroll) {
