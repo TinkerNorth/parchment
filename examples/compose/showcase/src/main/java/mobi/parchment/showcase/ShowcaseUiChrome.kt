@@ -84,12 +84,14 @@ internal fun ShowcaseStageScaffold(
                 .background(tokens.colors.surfaces.canvas),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ShowcaseStageTopBar(chrome = chrome, callbacks = callbacks)
+            if (!chrome.stageOnly) {
+                ShowcaseStageTopBar(chrome = chrome, callbacks = callbacks)
+            }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 content()
             }
         }
-        if (chrome.controlsOpen) {
+        if (chrome.controlsOpen && !chrome.stageOnly) {
             ShowcaseControlsSheet(
                 chrome = chrome,
                 callbacks = callbacks,

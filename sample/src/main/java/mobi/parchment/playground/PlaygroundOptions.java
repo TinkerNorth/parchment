@@ -4,6 +4,7 @@
 package mobi.parchment.playground;
 
 import android.os.Bundle;
+import androidx.annotation.Nullable;
 
 public final class PlaygroundOptions {
 
@@ -177,35 +178,73 @@ public final class PlaygroundOptions {
         return bundle;
     }
 
-    public static PlaygroundOptions fromBundle(final Bundle bundle) {
+    public static PlaygroundOptions fromBundle(@Nullable final Bundle bundle) {
+        if (bundle == null) {
+            return new Builder().build();
+        }
         return new Builder()
-                .viewKind(read(bundle, VIEW_KIND, ViewKind.class))
-                .orientation(read(bundle, ORIENTATION, OrientationOption.class))
-                .cellSpacing(read(bundle, CELL_SPACING, CellSpacingOption.class))
+                .viewKind(read(bundle, VIEW_KIND, ViewKind.class, ViewKind.listView))
+                .orientation(
+                        read(
+                                bundle,
+                                ORIENTATION,
+                                OrientationOption.class,
+                                OrientationOption.horizontal))
+                .cellSpacing(
+                        read(
+                                bundle,
+                                CELL_SPACING,
+                                CellSpacingOption.class,
+                                CellSpacingOption.large))
                 .snapToPosition(bundle.getBoolean(SNAP_TO_POSITION))
-                .snapPosition(read(bundle, SNAP_POSITION, SnapPositionOption.class))
+                .snapPosition(
+                        read(
+                                bundle,
+                                SNAP_POSITION,
+                                SnapPositionOption.class,
+                                SnapPositionOption.onScreen))
                 .scrollWithinContent(bundle.getBoolean(SCROLL_WITHIN_CONTENT))
                 .reverseLayout(bundle.getBoolean(REVERSE_LAYOUT))
                 .stackFromEnd(bundle.getBoolean(STACK_FROM_END))
                 .useLogicalDirection(bundle.getBoolean(USE_LOGICAL_DIRECTION))
                 .isCircularScroll(bundle.getBoolean(IS_CIRCULAR_SCROLL))
                 .isViewPager(bundle.getBoolean(IS_VIEW_PAGER))
-                .viewPagerInterval(read(bundle, VIEW_PAGER_INTERVAL, ViewPagerIntervalOption.class))
+                .viewPagerInterval(
+                        read(
+                                bundle,
+                                VIEW_PAGER_INTERVAL,
+                                ViewPagerIntervalOption.class,
+                                ViewPagerIntervalOption.viewport))
                 .selectOnSnap(bundle.getBoolean(SELECT_ON_SNAP))
                 .selectWhileScrolling(bundle.getBoolean(SELECT_WHILE_SCROLLING))
                 .hasDivider(bundle.getBoolean(HAS_DIVIDER))
-                .viewsPerCell(read(bundle, VIEWS_PER_CELL, ViewsPerCellOption.class))
+                .viewsPerCell(
+                        read(
+                                bundle,
+                                VIEWS_PER_CELL,
+                                ViewsPerCellOption.class,
+                                ViewsPerCellOption.two))
                 .adaptiveLanes(bundle.getBoolean(ADAPTIVE_LANES))
-                .gravity(read(bundle, GRAVITY, GravityOption.class))
-                .ratio(read(bundle, RATIO, RatioOption.class))
-                .pattern(read(bundle, PATTERN, PatternOption.class))
+                .gravity(read(bundle, GRAVITY, GravityOption.class, GravityOption.top))
+                .ratio(read(bundle, RATIO, RatioOption.class, RatioOption.golden))
+                .pattern(read(bundle, PATTERN, PatternOption.class, PatternOption.magazine))
                 .build();
     }
 
     private static <OPTION extends Enum<OPTION>> OPTION read(
-            final Bundle bundle, final String key, final Class<OPTION> type) {
+            final Bundle bundle,
+            final String key,
+            final Class<OPTION> type,
+            final OPTION fallback) {
         final String name = bundle.getString(key);
-        return Enum.valueOf(type, name);
+        if (name == null) {
+            return fallback;
+        }
+        try {
+            return Enum.valueOf(type, name);
+        } catch (final IllegalArgumentException ignored) {
+            return fallback;
+        }
     }
 
     public static final class Builder {

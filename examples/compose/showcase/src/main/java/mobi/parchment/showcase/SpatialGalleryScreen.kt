@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +36,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,19 +87,39 @@ private const val SPATIAL_PIN_PAD_V_DP: Int = 5
 private const val SPATIAL_MAX_LINES: Int = 2
 private const val SPATIAL_HALF_DIVISOR: Int = 2
 private const val SPATIAL_PREFETCH_LOOKAHEAD: Int = 3
+private const val KEY_SPATIAL_MODE: String = "spatial_mode"
+private const val KEY_SPATIAL_ACTION: String = "spatial_action"
+private const val KEY_SPATIAL_PINNED: String = "spatial_pinned"
 
 internal enum class SpatialDeckCommand {
     DISMISS_LEFT,
     DISMISS_RIGHT,
+    DISMISS_UP,
     UNDO,
     RESET,
 }
 
 @Stable
-private class SpatialGalleryUiState {
-    var mode: SpatialGalleryMode by mutableStateOf(SpatialGalleryMode.COVER_FLOW_3D)
+private class SpatialGalleryUiState(
+    initialMode: SpatialGalleryMode = SpatialGalleryMode.COVER_FLOW_3D,
+) {
+    var mode: SpatialGalleryMode by mutableStateOf(initialMode)
     var lastAction: String by mutableStateOf("init")
     var pinnedIds: PinnedIdSet by mutableStateOf(PinnedIdSet())
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putString(KEY_SPATIAL_MODE, mode.code)
+            putString(KEY_SPATIAL_ACTION, lastAction)
+            putLongArray(KEY_SPATIAL_PINNED, pinnedIds.ids.toLongArray())
+        }
+
+    fun restoreFromBundle(bundle: Bundle) {
+        mode = SpatialGalleryMode.fromCode(bundle.getString(KEY_SPATIAL_MODE))
+        lastAction = bundle.getString(KEY_SPATIAL_ACTION) ?: "init"
+        val savedPins = bundle.getLongArray(KEY_SPATIAL_PINNED)
+        pinnedIds = if (savedPins != null) PinnedIdSet(savedPins.toSet()) else PinnedIdSet()
+    }
 
     fun togglePin(id: Long) {
         val nextPinned = id !in pinnedIds
@@ -184,24 +207,21 @@ private class FixedSpatialExtentProvider(
 internal fun SpatialGalleryScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
+    initialMode: SpatialGalleryMode = SpatialGalleryMode.COVER_FLOW_3D,
 ) {
     val artifacts = remember { buildSpatialArtifacts() }
-    val uiState = remember { SpatialGalleryUiState() }
+    val uiState = rememberSaveable(saver = SpatialCardChrome.stateSaver()) { SpatialGalleryUiState(initialMode) }
     val nativeDeckState = rememberParchmentCardDeckState()
     val foundationDeckState = rememberParchmentCardDeckState()
-    val viewDeck = remember { ViewDeckUiState() }.also { it.bindArtifacts(artifacts) }
-
+    val viewDeck =
+        rememberSaveable(artifacts, saver = viewDeckUiStateSaver(artifacts)) { ViewDeckUiState() }
+            .also { it.bindArtifacts(artifacts) }
     val handles =
         remember(nativeDeckState, foundationDeckState, viewDeck, uiState) {
-            SpatialDeckHandles(
-                nativeState = nativeDeckState,
-                foundationState = foundationDeckState,
-                viewDeck = viewDeck,
-                onTogglePin = uiState::togglePin,
-            )
+            SpatialDeckHandles(nativeDeckState, foundationDeckState, viewDeck, uiState::togglePin)
         }
-    val dispatchDeck: (SpatialDeckCommand) -> Unit = { command ->
-        uiState.dispatchDeck(chrome.engine, artifacts.size, command, handles)
+    val dispatchDeck: (SpatialDeckCommand) -> Unit = { cmd ->
+        uiState.dispatchDeck(chrome.engine, artifacts.size, cmd, handles)
     }
     val resetDeck: () -> Unit = { dispatchDeck(SpatialDeckCommand.RESET) }
 
@@ -220,7 +240,7 @@ internal fun SpatialGalleryScreen(
         },
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            SpatialModeStrip(mode = uiState.mode, onSelectMode = { uiState.selectMode(it) })
+            if (!chrome.stageOnly) SpatialModeStrip(mode = uiState.mode, onSelectMode = { uiState.selectMode(it) })
             Box(Modifier.weight(1f).fillMaxWidth().semantics { testTag = "spatial_stage" }) {
                 SpatialStageContent(
                     chrome = chrome,
@@ -233,7 +253,7 @@ internal fun SpatialGalleryScreen(
                     onRestore = { callbacks.onSelectLoadState(FeedLoadState.READY) },
                 )
             }
-            if (uiState.mode == SpatialGalleryMode.CARD_DECK) {
+            if (!chrome.stageOnly && uiState.mode == SpatialGalleryMode.CARD_DECK) {
                 SpatialDeckActionBar(
                     dismissedProvider = { handles.activeDismissed(chrome.engine) },
                     onDeckCommand = dispatchDeck,
@@ -260,6 +280,13 @@ private fun applyComposeDeckAction(
             if (state.topIndex < itemCount) {
                 state.dismiss(ParchmentCardSwipeDirection.RIGHT)
                 "dismiss:right"
+            } else {
+                "deck:empty"
+            }
+        SpatialDeckCommand.DISMISS_UP ->
+            if (state.topIndex < itemCount) {
+                state.dismiss(ParchmentCardSwipeDirection.UP)
+                "dismiss:up"
             } else {
                 "deck:empty"
             }
@@ -313,6 +340,7 @@ private fun SpatialDeckActionBar(
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
     ) {
         CoastalChip("Nope", tag = "spatial_deck_nope") { onDeckCommand(SpatialDeckCommand.DISMISS_LEFT) }
+        CoastalChip("Super", tag = "spatial_deck_super") { onDeckCommand(SpatialDeckCommand.DISMISS_UP) }
         CoastalChip("Undo ($dismissedCount)", tag = "spatial_deck_undo") { onDeckCommand(SpatialDeckCommand.UNDO) }
         CoastalChip("Like", selected = true, tag = "spatial_deck_like") {
             onDeckCommand(SpatialDeckCommand.DISMISS_RIGHT)
@@ -624,6 +652,12 @@ private fun SpatialFoundationStage(
 
 @Immutable
 private object SpatialCardChrome {
+    fun stateSaver(): Saver<SpatialGalleryUiState, Bundle> =
+        Saver(
+            save = { it.saveToBundle() },
+            restore = { bundle -> SpatialGalleryUiState().apply { restoreFromBundle(bundle) } },
+        )
+
     @Composable
     fun PrefetchEffect(
         state: ParchmentState,

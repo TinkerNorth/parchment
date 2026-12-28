@@ -4,6 +4,7 @@
 package mobi.parchment.showcase
 
 import android.view.ViewGroup
+import android.widget.Adapter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.FlingBehavior
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +28,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -42,25 +47,30 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import mobi.parchment.compose.CarouselStyle
-import mobi.parchment.compose.ParchmentCarousel
-import mobi.parchment.compose.ParchmentCarouselController
+import androidx.compose.ui.viewinterop.AndroidView
 import mobi.parchment.compose.ParchmentGrid
+import mobi.parchment.compose.ParchmentJustifiedGrid
 import mobi.parchment.compose.ParchmentList
 import mobi.parchment.compose.ParchmentListController
+import mobi.parchment.compose.ParchmentMasonryGrid
 import mobi.parchment.compose.ParchmentPatternGrid
 import mobi.parchment.compose.ParchmentShelf
 import mobi.parchment.compose.ParchmentShelfController
 import mobi.parchment.compose.lazy.LazyHorizontalParchmentPattern
 import mobi.parchment.compose.lazy.LazyParchmentCarousel
 import mobi.parchment.compose.lazy.LazyParchmentGrid
+import mobi.parchment.compose.lazy.LazyParchmentJustifiedGrid
 import mobi.parchment.compose.lazy.LazyParchmentList
+import mobi.parchment.compose.lazy.LazyParchmentMasonryGrid
+import mobi.parchment.compose.lazy.LazyParchmentPager
 import mobi.parchment.compose.lazy.LazyParchmentPattern
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
@@ -70,6 +80,7 @@ import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
 import mobi.parchment.compose.lazy.ParchmentPattern
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
+import mobi.parchment.compose.lazy.ParchmentSectionDecoration
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
 import mobi.parchment.compose.lazy.maskClipFade
@@ -78,12 +89,14 @@ import mobi.parchment.compose.lazy.parchmentImageParallax
 import mobi.parchment.compose.lazy.parchmentPattern
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
 import mobi.parchment.compose.lazy.rememberParchmentState
-import mobi.parchment.compose.rememberParchmentCarouselController
 import mobi.parchment.compose.rememberParchmentGridController
+import mobi.parchment.compose.rememberParchmentJustifiedGridController
 import mobi.parchment.compose.rememberParchmentListController
+import mobi.parchment.compose.rememberParchmentMasonryGridController
 import mobi.parchment.compose.rememberParchmentPatternGridController
 import mobi.parchment.compose.rememberParchmentShelfController
 import mobi.parchment.compose.rememberShelfStateStore
+import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
@@ -92,10 +105,14 @@ import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 private const val STUDIO_SPACING_NONE_DP: Int = 0
 private const val STUDIO_SPACING_SM_DP: Int = 8
 private const val STUDIO_SPACING_LG_DP: Int = 16
+private const val STUDIO_MIN_COLUMNS: Int = 1
+private const val STUDIO_THREE_COLUMNS: Int = 3
+private const val STUDIO_MAX_COLUMNS: Int = 4
 private const val STUDIO_LIST_CARD_HEIGHT_DP: Int = 164
 private const val STUDIO_SHELF_CARD_WIDTH_DP: Int = 220
 private const val STUDIO_SHELF_CARD_HEIGHT_DP: Int = 240
 private const val STUDIO_GRID_CARD_HEIGHT_DP: Int = 148
+private const val STUDIO_JUSTIFIED_ROW_DP: Int = 132
 private const val STUDIO_CAROUSEL_CARD_DP: Int = 228
 private const val STUDIO_CAROUSEL_HEIGHT_DP: Int = 256
 private const val STUDIO_CAROUSEL_PARALLAX: Float = 0.5f
@@ -105,12 +122,28 @@ private const val STUDIO_BADGE_ALPHA: Float = 0.85f
 private const val STUDIO_PREFETCH_LOOKAHEAD: Int = 4
 private const val STUDIO_PREWARM_EXTENT_DP: Int = 220
 private const val STUDIO_MAX_NOTE_LINES: Int = 2
+private const val STUDIO_DIVIDER_STROKE_DP: Float = 1f
 private const val STUDIO_VIEW_LIST_ID: Long = 701L
 private const val STUDIO_VIEW_SHELF_ID: Long = 702L
 private const val STUDIO_VIEW_GRID_ID: Long = 703L
 private const val STUDIO_VIEW_PATTERN_ID: Long = 704L
-private const val STUDIO_VIEW_CAROUSEL_ID: Long = 705L
+private const val STUDIO_VIEW_MASONRY_ID: Long = 706L
+private const val STUDIO_VIEW_JUSTIFIED_ID: Long = 707L
 private const val STUDIO_PLATE_CONTENT_TYPE: String = "studio_plate"
+
+@Immutable
+private data class StudioControlCallbacks(
+    val onSelectLayout: (CustomStudioLayout) -> Unit,
+    val onToggleAxis: () -> Unit,
+    val onToggleCircular: () -> Unit,
+    val onToggleSnap: () -> Unit,
+    val onSelectSnap: (CustomStudioSnap) -> Unit,
+    val onCycleColumns: () -> Unit,
+    val onCycleSpacing: () -> Unit,
+    val onToggleReverse: () -> Unit,
+    val onToggleDividers: () -> Unit,
+    val onToggleReducedMotion: () -> Unit,
+)
 
 @Immutable
 private class StudioExtentProvider(
@@ -138,22 +171,46 @@ private data class StudioViewAdapters(
 )
 
 @Stable
-private class StudioNativeStates(
+private class StudioLinearStates(
     val verticalList: ParchmentState,
     val horizontalList: ParchmentState,
     val grid: ParchmentState,
+    val masonry: ParchmentState,
+    val justified: ParchmentState,
+)
+
+@Stable
+private class StudioSpatialStates(
     val verticalPattern: ParchmentState,
     val horizontalPattern: ParchmentState,
     val carousel: ParchmentState,
+    val pager: ParchmentState,
+)
+
+@Stable
+private class StudioNativeStates(
+    val linear: StudioLinearStates,
+    val spatial: StudioSpatialStates,
 ) {
     fun activeFor(config: CustomStudioConfig): ParchmentState =
         when (config.layout) {
             CustomStudioLayout.LIST ->
-                if (config.orientation == CustomStudioOrientation.VERTICAL) verticalList else horizontalList
-            CustomStudioLayout.GRID -> grid
+                if (config.orientation == CustomStudioOrientation.VERTICAL) {
+                    linear.verticalList
+                } else {
+                    linear.horizontalList
+                }
+            CustomStudioLayout.GRID -> linear.grid
+            CustomStudioLayout.MASONRY -> linear.masonry
+            CustomStudioLayout.JUSTIFIED -> linear.justified
             CustomStudioLayout.PATTERN ->
-                if (config.orientation == CustomStudioOrientation.VERTICAL) verticalPattern else horizontalPattern
-            else -> carousel
+                if (config.orientation == CustomStudioOrientation.VERTICAL) {
+                    spatial.verticalPattern
+                } else {
+                    spatial.horizontalPattern
+                }
+            CustomStudioLayout.CAROUSEL -> spatial.carousel
+            CustomStudioLayout.PAGER -> spatial.pager
         }
 }
 
@@ -166,7 +223,11 @@ internal fun CustomStudioScreen(
     var axisCode by rememberSaveable { mutableStateOf(CustomStudioOrientation.VERTICAL.code) }
     var circular by rememberSaveable { mutableStateOf(false) }
     var snapCode by rememberSaveable { mutableStateOf(CustomStudioSnap.NONE.code) }
+    var columns by rememberSaveable { mutableIntStateOf(CUSTOM_STUDIO_DEFAULT_COLUMNS) }
     var spacingDp by rememberSaveable { mutableIntStateOf(STUDIO_SPACING_SM_DP) }
+    var reverseLayout by rememberSaveable { mutableStateOf(false) }
+    var showDividers by rememberSaveable { mutableStateOf(false) }
+    var reducedMotion by rememberSaveable { mutableStateOf(false) }
 
     val plates = remember { buildCoastalPlates() }
     val config =
@@ -174,9 +235,27 @@ internal fun CustomStudioScreen(
             layout = StudioConfigOps.resolveLayout(layoutCode),
             orientation = StudioConfigOps.resolveOrientation(axisCode),
             snap = StudioConfigOps.resolveSnap(snapCode),
-            columns = CUSTOM_STUDIO_DEFAULT_COLUMNS,
+            columns = columns,
             spacingDp = spacingDp,
             circular = circular,
+            reverseLayout = reverseLayout,
+            showDividers = showDividers,
+            reducedMotion = reducedMotion,
+        )
+    val studioCallbacks =
+        StudioControlCallbacks(
+            onSelectLayout = { layoutCode = it.code },
+            onToggleAxis = { axisCode = StudioConfigOps.toggleOrientation(config.orientation).code },
+            onToggleCircular = { circular = !circular },
+            onToggleSnap = { snapCode = StudioConfigOps.toggleSnap(config.snap).code },
+            onSelectSnap = { target ->
+                snapCode = if (config.snap == target) CustomStudioSnap.NONE.code else target.code
+            },
+            onCycleColumns = { columns = StudioConfigOps.nextColumns(columns) },
+            onCycleSpacing = { spacingDp = StudioConfigOps.nextSpacing(spacingDp) },
+            onToggleReverse = { reverseLayout = !reverseLayout },
+            onToggleDividers = { showDividers = !showDividers },
+            onToggleReducedMotion = { reducedMotion = !reducedMotion },
         )
 
     ShowcaseStageScaffold(
@@ -184,22 +263,13 @@ internal fun CustomStudioScreen(
         callbacks = callbacks,
         statusTag = "custom:status",
         statusProvider = { StudioConfigOps.formatStatus(chrome.engine, config) },
-        controlsContent = {
-            StudioControlsParts.ControlsContent(
-                config = config,
-                onSelectLayout = { layoutCode = it.code },
-                onToggleAxis = { axisCode = StudioConfigOps.toggleOrientation(config.orientation).code },
-                onToggleCircular = { circular = !circular },
-                onToggleSnap = { snapCode = StudioConfigOps.toggleSnap(config.snap).code },
-                onCycleSpacing = { spacingDp = StudioConfigOps.nextSpacing(spacingDp) },
-            )
-        },
+        controlsContent = { StudioControlsParts.ControlsContent(config = config, callbacks = studioCallbacks) },
     ) {
         StudioStageBody(
             chrome = chrome,
             config = config,
             plates = plates,
-            onSelectLayout = { layoutCode = it.code },
+            onSelectLayout = studioCallbacks.onSelectLayout,
             onRestoreReady = { callbacks.onSelectLoadState(FeedLoadState.READY) },
         )
     }
@@ -214,12 +284,14 @@ private fun StudioStageBody(
     onRestoreReady: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        StudioControlsParts.LayoutBar(
-            activeLayout = config.layout,
-            useCanonicalTags = !chrome.controlsOpen,
-            onSelectLayout = onSelectLayout,
-        )
-        StudioControlsParts.ConfigSummaryStrip(config = config)
+        if (!chrome.stageOnly) {
+            StudioControlsParts.LayoutBar(
+                activeLayout = config.layout,
+                useCanonicalTags = !chrome.controlsOpen,
+                onSelectLayout = onSelectLayout,
+            )
+            StudioControlsParts.ConfigSummaryStrip(config = config)
+        }
         Box(
             modifier =
                 Modifier
@@ -247,27 +319,27 @@ private fun StudioNativeStage(
     config: CustomStudioConfig,
     plates: CoastalPlateList,
 ) {
-    val verticalList = rememberParchmentState()
-    val horizontalList = rememberParchmentState()
-    val gridState = rememberParchmentState()
-    val verticalPattern = rememberParchmentState()
-    val horizontalPattern = rememberParchmentState()
-    val carouselState = rememberParchmentState()
-    val states =
-        remember(verticalList, horizontalList, gridState, verticalPattern, horizontalPattern, carouselState) {
-            StudioNativeStates(
-                verticalList = verticalList,
-                horizontalList = horizontalList,
-                grid = gridState,
-                verticalPattern = verticalPattern,
-                horizontalPattern = horizontalPattern,
-                carousel = carouselState,
-            )
-        }
+    val linear =
+        StudioLinearStates(
+            verticalList = rememberParchmentState(),
+            horizontalList = rememberParchmentState(),
+            grid = rememberParchmentState(),
+            masonry = rememberParchmentState(),
+            justified = rememberParchmentState(),
+        )
+    val spatial =
+        StudioSpatialStates(
+            verticalPattern = rememberParchmentState(),
+            horizontalPattern = rememberParchmentState(),
+            carousel = rememberParchmentState(),
+            pager = rememberParchmentState(),
+        )
+    val states = remember(linear, spatial) { StudioNativeStates(linear, spatial) }
     val activeState = states.activeFor(config)
+    val snapAlignment = StudioConfigOps.toSnapAlignment(config.snap)
     val snapFling =
-        if (config.snap == CustomStudioSnap.CENTER) {
-            rememberParchmentSnapFlingBehavior(activeState, SnapAlignment.CENTER)
+        if (snapAlignment != null) {
+            rememberParchmentSnapFlingBehavior(activeState, snapAlignment)
         } else {
             ScrollableDefaults.flingBehavior()
         }
@@ -276,9 +348,12 @@ private fun StudioNativeStage(
 
     when (config.layout) {
         CustomStudioLayout.LIST -> StudioNativeParts.ListOrShelf(activeState, config, plates, snapFling)
-        CustomStudioLayout.GRID -> StudioNativeParts.Grid(activeState, config, plates, snapFling)
-        CustomStudioLayout.PATTERN -> StudioNativeParts.Pattern(activeState, config, plates, snapFling)
-        else -> StudioNativeParts.Carousel(activeState, config, plates)
+        CustomStudioLayout.GRID -> StudioNativeGridParts.Grid(activeState, config, plates, snapFling)
+        CustomStudioLayout.MASONRY -> StudioNativeGridParts.Masonry(activeState, config, plates, snapFling)
+        CustomStudioLayout.JUSTIFIED -> StudioNativeGridParts.Justified(activeState, config, plates, snapFling)
+        CustomStudioLayout.PATTERN -> StudioNativeGridParts.Pattern(activeState, config, plates, snapFling)
+        CustomStudioLayout.CAROUSEL -> StudioNativeParts.Carousel(activeState, config, plates)
+        CustomStudioLayout.PAGER -> StudioNativeParts.Pager(activeState, config, plates)
     }
 }
 
@@ -291,9 +366,11 @@ private fun StudioViewStage(
     val listController = rememberParchmentListController(store)
     val shelfController = rememberParchmentShelfController(store)
     val gridController = rememberParchmentGridController(store)
+    val masonryController = rememberParchmentMasonryGridController(store)
+    val justifiedController = rememberParchmentJustifiedGridController(store)
     val patternController = rememberParchmentPatternGridController(store)
-    val carouselController = rememberParchmentCarouselController(store)
     val patternLayout = remember { buildPhotoViewLayout() }
+    val justifiedRowPx = with(LocalDensity.current) { STUDIO_JUSTIFIED_ROW_DP.dp.roundToPx().coerceAtLeast(1) }
     val snapAlignment = StudioConfigOps.toSnapAlignment(config.snap)
     val adapters = StudioViewParts.rememberAdapters(plates, config.spacingDp / 2)
 
@@ -304,14 +381,23 @@ private fun StudioViewStage(
     }
 
     when (config.layout) {
-        CustomStudioLayout.LIST ->
-            StudioViewParts.ListOrShelf(config, adapters, listController, shelfController)
+        CustomStudioLayout.LIST -> StudioViewParts.ListOrShelf(config, adapters, listController, shelfController)
         CustomStudioLayout.GRID ->
-            ParchmentGrid(
-                STUDIO_VIEW_GRID_ID,
-                adapters.grid,
+            ParchmentGrid(STUDIO_VIEW_GRID_ID, adapters.grid, config.columns, gridController, Modifier.fillMaxSize())
+        CustomStudioLayout.MASONRY ->
+            ParchmentMasonryGrid(
+                STUDIO_VIEW_MASONRY_ID,
+                adapters.flexible,
                 config.columns,
-                gridController,
+                masonryController,
+                Modifier.fillMaxSize(),
+            )
+        CustomStudioLayout.JUSTIFIED ->
+            ParchmentJustifiedGrid(
+                STUDIO_VIEW_JUSTIFIED_ID,
+                adapters.flexible,
+                justifiedRowPx,
+                justifiedController,
                 Modifier.fillMaxSize(),
             )
         CustomStudioLayout.PATTERN ->
@@ -322,8 +408,8 @@ private fun StudioViewStage(
                 patternController,
                 Modifier.fillMaxSize(),
             )
-        else ->
-            StudioViewParts.Carousel(config, adapters.flexible, carouselController)
+        CustomStudioLayout.CAROUSEL, CustomStudioLayout.PAGER ->
+            StudioViewParts.Carousel(config, adapters.flexible)
     }
 }
 
@@ -333,50 +419,124 @@ private fun StudioFoundationStage(
     plates: CoastalPlateList,
 ) {
     val tokens = LocalCoastalTokens.current
-    val spacing = config.spacingDp.dp
     val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
     val isHorizontal = config.orientation == CustomStudioOrientation.HORIZONTAL
 
     when {
-        config.layout == CustomStudioLayout.GRID || config.layout == CustomStudioLayout.PATTERN -> {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(config.columns),
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = pad,
-                horizontalArrangement = Arrangement.spacedBy(spacing),
-                verticalArrangement = Arrangement.spacedBy(spacing),
-            ) {
-                items(items = plates.items, key = { it.id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { plate ->
-                    StudioPlateCard(plate = plate, modifier = Modifier.height(STUDIO_GRID_CARD_HEIGHT_DP.dp))
-                }
+        config.layout == CustomStudioLayout.MASONRY -> StudioFoundationParts.Masonry(config, plates, pad)
+        config.layout == CustomStudioLayout.GRID ||
+            config.layout == CustomStudioLayout.PATTERN ||
+            config.layout == CustomStudioLayout.JUSTIFIED -> StudioFoundationParts.Grid(config, plates, pad)
+        isHorizontal -> StudioFoundationParts.HorizontalRow(config, plates, pad)
+        else -> StudioFoundationParts.VerticalColumn(config, plates, pad)
+    }
+}
+
+@Immutable
+private object StudioFoundationParts {
+    @Composable
+    fun Masonry(
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+        pad: PaddingValues,
+    ) {
+        val spacing = config.spacingDp.dp
+        LazyVerticalStaggeredGrid(
+            columns = StaggeredGridCells.Fixed(config.columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pad,
+            reverseLayout = config.reverseLayout,
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalItemSpacing = spacing,
+        ) {
+            items(items = plates.items, key = { it.id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { plate ->
+                StudioPlateCard(plate = plate, modifier = Modifier.aspectRatio(plate.aspectRatio))
             }
         }
-        isHorizontal -> {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                LazyRow(
-                    modifier = Modifier.fillMaxWidth().height(STUDIO_SHELF_CARD_HEIGHT_DP.dp),
-                    contentPadding = pad,
-                    horizontalArrangement = Arrangement.spacedBy(spacing),
-                ) {
-                    items(items = plates.items, key = { it.id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { plate ->
-                        val cardMod =
-                            Modifier
-                                .width(STUDIO_SHELF_CARD_WIDTH_DP.dp)
-                                .height(STUDIO_SHELF_CARD_HEIGHT_DP.dp)
-                        StudioPlateCard(plate = plate, modifier = cardMod)
-                    }
-                }
+    }
+
+    @Composable
+    fun Grid(
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+        pad: PaddingValues,
+    ) {
+        val spacing = config.spacingDp.dp
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(config.columns),
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pad,
+            reverseLayout = config.reverseLayout,
+            horizontalArrangement = Arrangement.spacedBy(spacing),
+            verticalArrangement = Arrangement.spacedBy(spacing),
+        ) {
+            items(items = plates.items, key = { it.id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { plate ->
+                StudioPlateCard(plate = plate, modifier = Modifier.height(STUDIO_GRID_CARD_HEIGHT_DP.dp))
             }
         }
-        else -> {
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+    }
+
+    @Composable
+    fun HorizontalRow(
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+        pad: PaddingValues,
+    ) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            LazyRow(
+                modifier = Modifier.fillMaxWidth().height(STUDIO_SHELF_CARD_HEIGHT_DP.dp),
                 contentPadding = pad,
-                verticalArrangement = Arrangement.spacedBy(spacing),
+                reverseLayout = config.reverseLayout,
+                horizontalArrangement = Arrangement.spacedBy(config.spacingDp.dp),
             ) {
-                items(items = plates.items, key = { it.id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { plate ->
-                    val cardMod = Modifier.fillMaxWidth().height(STUDIO_LIST_CARD_HEIGHT_DP.dp)
+                itemsIndexed(
+                    items = plates.items,
+                    key = { _, plate -> plate.id },
+                    contentType = { _, _ -> STUDIO_PLATE_CONTENT_TYPE },
+                ) { _, plate ->
+                    val cardMod =
+                        Modifier
+                            .width(STUDIO_SHELF_CARD_WIDTH_DP.dp)
+                            .height(STUDIO_SHELF_CARD_HEIGHT_DP.dp)
                     StudioPlateCard(plate = plate, modifier = cardMod)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun VerticalColumn(
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+        pad: PaddingValues,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = pad,
+            reverseLayout = config.reverseLayout,
+            verticalArrangement = Arrangement.spacedBy(config.spacingDp.dp),
+        ) {
+            itemsIndexed(
+                items = plates.items,
+                key = { _, plate -> plate.id },
+                contentType = { _, _ -> STUDIO_PLATE_CONTENT_TYPE },
+            ) { idx, plate ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    StudioPlateCard(
+                        plate = plate,
+                        modifier = Modifier.fillMaxWidth().height(STUDIO_LIST_CARD_HEIGHT_DP.dp),
+                    )
+                    if (config.showDividers && idx < plates.size - 1) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = tokens.spacing.xs)
+                                    .height(STUDIO_DIVIDER_STROKE_DP.dp)
+                                    .background(tokens.colors.surfaces.outline),
+                        )
+                    }
                 }
             }
         }
@@ -472,6 +632,13 @@ private object StudioControlsParts {
     @Composable
     fun ConfigSummaryStrip(config: CustomStudioConfig) {
         val tokens = LocalCoastalTokens.current
+        val snapLabel =
+            when (config.snap) {
+                CustomStudioSnap.NONE -> "FREE SCROLL"
+                CustomStudioSnap.START -> "START SNAP"
+                CustomStudioSnap.CENTER -> "CENTER SNAP"
+                CustomStudioSnap.END -> "END SNAP"
+            }
         Row(
             modifier =
                 Modifier
@@ -482,19 +649,19 @@ private object StudioControlsParts {
         ) {
             CoastalBadgePill(label = config.orientation.label.uppercase())
             CoastalBadgePill(label = if (config.circular) "CIRCULAR" else "FINITE")
-            CoastalBadgePill(label = if (config.snap == CustomStudioSnap.CENTER) "CENTER SNAP" else "FREE SCROLL")
+            CoastalBadgePill(label = snapLabel)
+            CoastalBadgePill(label = "${config.columns} COLS")
             CoastalBadgePill(label = "${config.spacingDp}DP GAP")
+            if (config.reverseLayout) CoastalBadgePill(label = "REVERSED")
+            if (config.showDividers) CoastalBadgePill(label = "DIVIDERS")
+            if (config.reducedMotion) CoastalBadgePill(label = "REDUCED MOTION")
         }
     }
 
     @Composable
     fun ControlsContent(
         config: CustomStudioConfig,
-        onSelectLayout: (CustomStudioLayout) -> Unit,
-        onToggleAxis: () -> Unit,
-        onToggleCircular: () -> Unit,
-        onToggleSnap: () -> Unit,
-        onCycleSpacing: () -> Unit,
+        callbacks: StudioControlCallbacks,
     ) {
         val tokens = LocalCoastalTokens.current
         val typography = LocalCoastalTypography.current
@@ -507,10 +674,10 @@ private object StudioControlsParts {
                     horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
                     verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
                 ) {
-                    LayoutChips(config.layout, useCanonicalTags = true, onSelectLayout = onSelectLayout)
+                    LayoutChips(config.layout, useCanonicalTags = true, onSelectLayout = callbacks.onSelectLayout)
                 }
             }
-            BehaviorChips(config, onToggleAxis, onToggleCircular, onToggleSnap, onCycleSpacing)
+            BehaviorChips(config, callbacks)
         }
     }
 
@@ -521,32 +688,23 @@ private object StudioControlsParts {
         onSelectLayout: (CustomStudioLayout) -> Unit,
     ) {
         val prefix = if (useCanonicalTags) "custom:layout_" else "custom:stage_layout_"
-        CoastalChip("List", selected = activeLayout == CustomStudioLayout.LIST, tag = "${prefix}list") {
-            onSelectLayout(CustomStudioLayout.LIST)
-        }
-        CoastalChip("Grid", selected = activeLayout == CustomStudioLayout.GRID, tag = "${prefix}grid") {
-            onSelectLayout(CustomStudioLayout.GRID)
-        }
-        CoastalChip("Pattern", selected = activeLayout == CustomStudioLayout.PATTERN, tag = "${prefix}pattern") {
-            onSelectLayout(CustomStudioLayout.PATTERN)
-        }
-        CoastalChip("Carousel", selected = activeLayout == CustomStudioLayout.CAROUSEL, tag = "${prefix}carousel") {
-            onSelectLayout(CustomStudioLayout.CAROUSEL)
+        for (candidate in CustomStudioLayout.entries) {
+            CoastalChip(
+                label = candidate.label,
+                selected = activeLayout == candidate,
+                tag = "$prefix${candidate.code}",
+                onClick = { onSelectLayout(candidate) },
+            )
         }
     }
 
     @Composable
     private fun BehaviorChips(
         config: CustomStudioConfig,
-        onToggleAxis: () -> Unit,
-        onToggleCircular: () -> Unit,
-        onToggleSnap: () -> Unit,
-        onCycleSpacing: () -> Unit,
+        callbacks: StudioControlCallbacks,
     ) {
         val tokens = LocalCoastalTokens.current
         val typography = LocalCoastalTypography.current
-        val isHorizontal = config.orientation == CustomStudioOrientation.HORIZONTAL
-        val isCenterSnap = config.snap == CustomStudioSnap.CENTER
 
         Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
             BasicText(text = "BEHAVIOR & SPACING", style = typography.eyebrow)
@@ -555,32 +713,85 @@ private object StudioControlsParts {
                 horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
                 verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
             ) {
-                CoastalChip(
-                    label = if (isHorizontal) "Axis: Horizontal" else "Axis: Vertical",
-                    selected = isHorizontal,
-                    tag = "custom:axis_toggle",
-                    onClick = onToggleAxis,
-                )
-                CoastalChip(
-                    label = if (config.circular) "Wrap: Circular" else "Wrap: Finite",
-                    selected = config.circular,
-                    tag = "custom:circular_toggle",
-                    onClick = onToggleCircular,
-                )
-                CoastalChip(
-                    label = if (isCenterSnap) "Snap: Center" else "Snap: Free",
-                    selected = isCenterSnap,
-                    tag = "custom:snap_toggle",
-                    onClick = onToggleSnap,
-                )
-                CoastalChip(
-                    label = "Spacing: ${config.spacingDp}dp",
-                    selected = config.spacingDp > 0,
-                    tag = "custom:spacing_toggle",
-                    onClick = onCycleSpacing,
-                )
+                AxisAndSnapChips(config, callbacks)
+                OptionToggleChips(config, callbacks)
             }
         }
+    }
+
+    @Composable
+    private fun AxisAndSnapChips(
+        config: CustomStudioConfig,
+        callbacks: StudioControlCallbacks,
+    ) {
+        val isHorizontal = config.orientation == CustomStudioOrientation.HORIZONTAL
+        CoastalChip(
+            label = if (isHorizontal) "Axis: Horizontal" else "Axis: Vertical",
+            selected = isHorizontal,
+            tag = "custom:axis_toggle",
+            onClick = callbacks.onToggleAxis,
+        )
+        CoastalChip(
+            label = if (config.circular) "Wrap: Circular" else "Wrap: Finite",
+            selected = config.circular,
+            tag = "custom:circular_toggle",
+            onClick = callbacks.onToggleCircular,
+        )
+        CoastalChip(
+            label = "Snap: ${config.snap.label}",
+            selected = config.snap == CustomStudioSnap.CENTER,
+            tag = "custom:snap_toggle",
+            onClick = callbacks.onToggleSnap,
+        )
+        CoastalChip(
+            label = "Snap: Start",
+            selected = config.snap == CustomStudioSnap.START,
+            tag = "custom:snap_start",
+            onClick = { callbacks.onSelectSnap(CustomStudioSnap.START) },
+        )
+        CoastalChip(
+            label = "Snap: End",
+            selected = config.snap == CustomStudioSnap.END,
+            tag = "custom:snap_end",
+            onClick = { callbacks.onSelectSnap(CustomStudioSnap.END) },
+        )
+    }
+
+    @Composable
+    private fun OptionToggleChips(
+        config: CustomStudioConfig,
+        callbacks: StudioControlCallbacks,
+    ) {
+        CoastalChip(
+            label = "Cols: ${config.columns}",
+            selected = config.columns != CUSTOM_STUDIO_DEFAULT_COLUMNS,
+            tag = "custom:columns_toggle",
+            onClick = callbacks.onCycleColumns,
+        )
+        CoastalChip(
+            label = "Spacing: ${config.spacingDp}dp",
+            selected = config.spacingDp > 0,
+            tag = "custom:spacing_toggle",
+            onClick = callbacks.onCycleSpacing,
+        )
+        CoastalChip(
+            label = "Reverse",
+            selected = config.reverseLayout,
+            tag = "custom:reverse_toggle",
+            onClick = callbacks.onToggleReverse,
+        )
+        CoastalChip(
+            label = "Dividers",
+            selected = config.showDividers,
+            tag = "custom:dividers_toggle",
+            onClick = callbacks.onToggleDividers,
+        )
+        CoastalChip(
+            label = "Reduced Motion",
+            selected = config.reducedMotion,
+            tag = "custom:reduced_motion_toggle",
+            onClick = callbacks.onToggleReducedMotion,
+        )
     }
 }
 
@@ -621,6 +832,42 @@ private object StudioNativeParts {
     }
 
     @Composable
+    private fun rememberDividerDecoration(
+        showDividers: Boolean,
+        horizontal: Boolean,
+    ): ParchmentSectionDecoration? {
+        val dividerColor = LocalCoastalTokens.current.colors.surfaces.outline
+        val strokePx = with(LocalDensity.current) { STUDIO_DIVIDER_STROKE_DP.dp.toPx() }
+        return remember(showDividers, horizontal, dividerColor, strokePx) {
+            if (!showDividers) {
+                null
+            } else {
+                ParchmentSectionDecoration(
+                    divider = { offset, itemSize ->
+                        if (horizontal) {
+                            val x = (offset.x + itemSize.width).toFloat()
+                            drawLine(
+                                color = dividerColor,
+                                start = Offset(x, offset.y.toFloat()),
+                                end = Offset(x, (offset.y + itemSize.height).toFloat()),
+                                strokeWidth = strokePx,
+                            )
+                        } else {
+                            val y = (offset.y + itemSize.height).toFloat()
+                            drawLine(
+                                color = dividerColor,
+                                start = Offset(offset.x.toFloat(), y),
+                                end = Offset((offset.x + itemSize.width).toFloat(), y),
+                                strokeWidth = strokePx,
+                            )
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    @Composable
     private fun VerticalList(
         state: ParchmentState,
         config: CustomStudioConfig,
@@ -632,25 +879,29 @@ private object StudioNativeParts {
         val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
         val heightPx = with(density) { STUDIO_LIST_CARD_HEIGHT_DP.dp.roundToPx().coerceAtLeast(1) }
         val provider = remember(heightPx) { StudioExtentProvider(heightPx) }
+        val dividerDecoration = rememberDividerDecoration(config.showDividers, horizontal = false)
 
         LazyParchmentList(
             modifier = Modifier.fillMaxSize().parchmentFrameRate(state),
             state = state,
             contentPadding = pad,
+            reverseLayout = config.reverseLayout,
             spacing = config.spacingDp.dp,
             extentProvider = provider,
             circular = config.circular,
             flingBehavior = flingBehavior,
         ) {
+            if (dividerDecoration != null) sectionDecoration(dividerDecoration)
             items(
                 count = plates.size,
                 key = { plates[it].id },
                 contentType = { STUDIO_PLATE_CONTENT_TYPE },
             ) { idx ->
+                val parallaxMod = if (config.reducedMotion) Modifier else Modifier.parchmentImageParallax(state, idx)
                 StudioPlateCard(
                     plate = plates[idx],
                     modifier = Modifier.fillMaxWidth().height(STUDIO_LIST_CARD_HEIGHT_DP.dp),
-                    artworkModifier = Modifier.parchmentImageParallax(state, idx),
+                    artworkModifier = parallaxMod,
                 )
             }
         }
@@ -668,6 +919,7 @@ private object StudioNativeParts {
         val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
         val widthPx = with(density) { STUDIO_SHELF_CARD_WIDTH_DP.dp.roundToPx().coerceAtLeast(1) }
         val provider = remember(widthPx) { StudioExtentProvider(widthPx) }
+        val dividerDecoration = rememberDividerDecoration(config.showDividers, horizontal = true)
 
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             LazyParchmentShelf(
@@ -678,11 +930,13 @@ private object StudioNativeParts {
                         .parchmentFrameRate(state),
                 state = state,
                 contentPadding = pad,
+                reverseLayout = config.reverseLayout,
                 spacing = config.spacingDp.dp,
                 extentProvider = provider,
                 circular = config.circular,
                 flingBehavior = flingBehavior,
             ) {
+                if (dividerDecoration != null) sectionDecoration(dividerDecoration)
                 items(
                     count = plates.size,
                     key = { plates[it].id },
@@ -692,16 +946,135 @@ private object StudioNativeParts {
                         Modifier
                             .width(STUDIO_SHELF_CARD_WIDTH_DP.dp)
                             .height(STUDIO_SHELF_CARD_HEIGHT_DP.dp)
-                    StudioPlateCard(
-                        plate = plates[idx],
-                        modifier = cardMod,
-                        artworkModifier = Modifier.parchmentImageParallax(state, idx),
-                    )
+                    val parallaxMod =
+                        if (config.reducedMotion) Modifier else Modifier.parchmentImageParallax(state, idx)
+                    StudioPlateCard(plate = plates[idx], modifier = cardMod, artworkModifier = parallaxMod)
                 }
             }
         }
     }
 
+    @Composable
+    fun Carousel(
+        state: ParchmentState,
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val isVertical = config.orientation == CustomStudioOrientation.VERTICAL
+        val parallax = if (config.reducedMotion) 0f else STUDIO_CAROUSEL_PARALLAX
+        val options =
+            remember(isVertical, config.circular, parallax) {
+                ParchmentCarouselOptions(
+                    orientation = if (isVertical) Orientation.Vertical else Orientation.Horizontal,
+                    circular = config.circular,
+                    itemMaskParallaxFactor = parallax,
+                    tapToFocus = true,
+                )
+            }
+        val indicatorColors =
+            remember(tokens.colors.ink.accent, tokens.colors.surfaces.outline) {
+                ParchmentIndicatorColors(tokens.colors.ink.accent, tokens.colors.surfaces.outline)
+            }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = tokens.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val carouselMod =
+                if (isVertical) {
+                    Modifier.weight(1f).fillMaxWidth().parchmentFrameRate(state)
+                } else {
+                    Modifier.fillMaxWidth().height(STUDIO_CAROUSEL_HEIGHT_DP.dp).parchmentFrameRate(state)
+                }
+            LazyParchmentCarousel(
+                modifier = carouselMod,
+                preset = MaskedCarouselView.Preset.CENTERED_HERO,
+                preferredCardWidth = STUDIO_CAROUSEL_CARD_DP.dp,
+                state = state,
+                spacing = config.spacingDp.dp,
+                cornerRadius = tokens.spacing.cardRadius,
+                focalSnap = config.snap != CustomStudioSnap.NONE,
+                options = options,
+            ) {
+                items(
+                    count = plates.size,
+                    key = { plates[it].id },
+                    contentType = { STUDIO_PLATE_CONTENT_TYPE },
+                ) { idx ->
+                    StudioPlateCard(plate = plates[idx], modifier = Modifier.fillMaxSize(), fadeCaptionWithMask = true)
+                }
+            }
+            ParchmentPageIndicator(
+                state = state,
+                style = ParchmentIndicatorStyle.SCROLLING_DOTS,
+                circular = config.circular,
+                modifier = Modifier.fillMaxWidth().padding(vertical = tokens.spacing.xs),
+                colors = indicatorColors,
+            )
+        }
+    }
+
+    @Composable
+    fun Pager(
+        state: ParchmentState,
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val orientation =
+            if (config.orientation == CustomStudioOrientation.VERTICAL) Orientation.Vertical else Orientation.Horizontal
+        val indicatorColors =
+            remember(tokens.colors.ink.accent, tokens.colors.surfaces.outline) {
+                ParchmentIndicatorColors(tokens.colors.ink.accent, tokens.colors.surfaces.outline)
+            }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            LazyParchmentPager(
+                modifier = Modifier.weight(1f).fillMaxWidth().parchmentFrameRate(state),
+                state = state,
+                orientation = orientation,
+                circular = config.circular,
+                pageSpacing = config.spacingDp.dp,
+            ) {
+                items(
+                    count = plates.size,
+                    key = { plates[it].id },
+                    contentType = { STUDIO_PLATE_CONTENT_TYPE },
+                ) { idx ->
+                    StudioPlateCard(plate = plates[idx], modifier = Modifier.fillMaxSize())
+                }
+            }
+            ParchmentPageIndicator(
+                state = state,
+                style = ParchmentIndicatorStyle.EXPANDING_PILL,
+                circular = config.circular,
+                modifier = Modifier.fillMaxWidth().padding(vertical = tokens.spacing.xs),
+                colors = indicatorColors,
+            )
+        }
+    }
+
+    private fun prewarmEnteredPlates(
+        cache: CoastalArtworkCache,
+        plates: CoastalPlateList,
+        entered: IntArray,
+        extentPx: Int,
+    ) {
+        for (index in entered) {
+            if (index in plates.items.indices) {
+                val plate = plates[index]
+                cache.prewarm(plate.artworkRes, plate.framing, extentPx, extentPx)
+            }
+        }
+    }
+}
+
+@Immutable
+private object StudioNativeGridParts {
     @Composable
     fun Grid(
         state: ParchmentState,
@@ -716,12 +1089,65 @@ private object StudioNativeParts {
             modifier = Modifier.fillMaxSize().parchmentFrameRate(state),
             state = state,
             contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+            reverseLayout = config.reverseLayout,
             verticalSpacing = spacing,
             horizontalSpacing = spacing,
             flingBehavior = flingBehavior,
         ) {
             items(count = plates.size, key = { plates[it].id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { idx ->
                 StudioPlateCard(plate = plates[idx], modifier = Modifier.height(STUDIO_GRID_CARD_HEIGHT_DP.dp))
+            }
+        }
+    }
+
+    @Composable
+    fun Masonry(
+        state: ParchmentState,
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+        flingBehavior: FlingBehavior,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val spacing = config.spacingDp.dp
+        val ratios = remember(plates) { ItemAspectRatios { pos -> plates[pos].aspectRatio } }
+        LazyParchmentMasonryGrid(
+            columns = ParchmentGridCells.Fixed(config.columns),
+            aspectRatios = ratios,
+            modifier = Modifier.fillMaxSize().parchmentFrameRate(state),
+            state = state,
+            contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+            reverseLayout = config.reverseLayout,
+            horizontalSpacing = spacing,
+            verticalSpacing = spacing,
+            flingBehavior = flingBehavior,
+        ) {
+            items(count = plates.size, key = { plates[it].id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { idx ->
+                StudioPlateCard(plate = plates[idx], modifier = Modifier.fillMaxSize())
+            }
+        }
+    }
+
+    @Composable
+    fun Justified(
+        state: ParchmentState,
+        config: CustomStudioConfig,
+        plates: CoastalPlateList,
+        flingBehavior: FlingBehavior,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val ratios = remember(plates) { ItemAspectRatios { pos -> plates[pos].aspectRatio } }
+        LazyParchmentJustifiedGrid(
+            targetRowHeight = STUDIO_JUSTIFIED_ROW_DP.dp,
+            aspectRatios = ratios,
+            modifier = Modifier.fillMaxSize().parchmentFrameRate(state),
+            state = state,
+            contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+            reverseLayout = config.reverseLayout,
+            spacing = config.spacingDp.dp,
+            flingBehavior = flingBehavior,
+        ) {
+            items(count = plates.size, key = { plates[it].id }, contentType = { STUDIO_PLATE_CONTENT_TYPE }) { idx ->
+                StudioPlateCard(plate = plates[idx], modifier = Modifier.fillMaxSize())
             }
         }
     }
@@ -777,80 +1203,6 @@ private object StudioNativeParts {
             }
         }
     }
-
-    @Composable
-    fun Carousel(
-        state: ParchmentState,
-        config: CustomStudioConfig,
-        plates: CoastalPlateList,
-    ) {
-        val tokens = LocalCoastalTokens.current
-        val isVertical = config.orientation == CustomStudioOrientation.VERTICAL
-        val options =
-            remember(isVertical, config.circular) {
-                ParchmentCarouselOptions(
-                    orientation = if (isVertical) Orientation.Vertical else Orientation.Horizontal,
-                    circular = config.circular,
-                    itemMaskParallaxFactor = STUDIO_CAROUSEL_PARALLAX,
-                    tapToFocus = true,
-                )
-            }
-        val indicatorColors =
-            remember(tokens.colors.ink.accent, tokens.colors.surfaces.outline) {
-                ParchmentIndicatorColors(tokens.colors.ink.accent, tokens.colors.surfaces.outline)
-            }
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = tokens.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            val carouselMod =
-                if (isVertical) {
-                    Modifier.weight(1f).fillMaxWidth().parchmentFrameRate(state)
-                } else {
-                    Modifier.fillMaxWidth().height(STUDIO_CAROUSEL_HEIGHT_DP.dp).parchmentFrameRate(state)
-                }
-            LazyParchmentCarousel(
-                modifier = carouselMod,
-                preset = MaskedCarouselView.Preset.CENTERED_HERO,
-                preferredCardWidth = STUDIO_CAROUSEL_CARD_DP.dp,
-                state = state,
-                spacing = config.spacingDp.dp,
-                cornerRadius = tokens.spacing.cardRadius,
-                focalSnap = config.snap != CustomStudioSnap.NONE,
-                options = options,
-            ) {
-                items(
-                    count = plates.size,
-                    key = { plates[it].id },
-                    contentType = { STUDIO_PLATE_CONTENT_TYPE },
-                ) { idx ->
-                    StudioPlateCard(plate = plates[idx], modifier = Modifier.fillMaxSize(), fadeCaptionWithMask = true)
-                }
-            }
-            ParchmentPageIndicator(
-                state = state,
-                style = ParchmentIndicatorStyle.SCROLLING_DOTS,
-                circular = config.circular,
-                modifier = Modifier.fillMaxWidth().padding(vertical = tokens.spacing.xs),
-                colors = indicatorColors,
-            )
-        }
-    }
-
-    private fun prewarmEnteredPlates(
-        cache: CoastalArtworkCache,
-        plates: CoastalPlateList,
-        entered: IntArray,
-        extentPx: Int,
-    ) {
-        for (index in entered) {
-            if (index in plates.items.indices) {
-                val plate = plates[index]
-                cache.prewarm(plate.artworkRes, plate.framing, extentPx, extentPx)
-            }
-        }
-    }
 }
 
 @Immutable
@@ -869,19 +1221,19 @@ private object StudioViewParts {
 
         val listAdapter =
             remember(plates, insetDp, listHeightPx, artworkCache) {
-                StudioConfigOps.buildViewAdapter(plates, artworkCache, 0, listHeightPx, insetDp)
+                buildViewAdapter(plates, artworkCache, 0, listHeightPx, insetDp)
             }
         val shelfAdapter =
             remember(plates, insetDp, shelfWidthPx, shelfHeightPx, artworkCache) {
-                StudioConfigOps.buildViewAdapter(plates, artworkCache, shelfWidthPx, shelfHeightPx, insetDp)
+                buildViewAdapter(plates, artworkCache, shelfWidthPx, shelfHeightPx, insetDp)
             }
         val gridAdapter =
             remember(plates, insetDp, gridHeightPx, artworkCache) {
-                StudioConfigOps.buildViewAdapter(plates, artworkCache, 0, gridHeightPx, insetDp)
+                buildViewAdapter(plates, artworkCache, 0, gridHeightPx, insetDp)
             }
         val flexibleAdapter =
             remember(plates, insetDp, artworkCache) {
-                StudioConfigOps.buildViewAdapter(plates, artworkCache, 0, 0, insetDp)
+                buildViewAdapter(plates, artworkCache, 0, 0, insetDp)
             }
         return remember(listAdapter, shelfAdapter, gridAdapter, flexibleAdapter) {
             StudioViewAdapters(listAdapter, shelfAdapter, gridAdapter, flexibleAdapter)
@@ -913,94 +1265,54 @@ private object StudioViewParts {
     fun Carousel(
         config: CustomStudioConfig,
         adapter: ShowcaseViewAdapter,
-        controller: ParchmentCarouselController,
     ) {
         val tokens = LocalCoastalTokens.current
+        if (LocalInspectionMode.current) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                BasicText(text = "View Carousel Preview", style = LocalCoastalTypography.current.caption)
+            }
+            return
+        }
         val density = LocalDensity.current
         val isVertical = config.orientation == CustomStudioOrientation.VERTICAL
-        val style =
-            CarouselStyle(
-                preset = MaskedCarouselView.Preset.CENTERED_HERO,
-                preferredCardWidthPx = with(density) { STUDIO_CAROUSEL_CARD_DP.dp.roundToPx() },
-                cornerRadiusPx = with(density) { tokens.spacing.cardRadius.toPx() },
-                isVertical = isVertical,
-                isCircular = config.circular,
-                itemMaskParallaxFactor = STUDIO_CAROUSEL_PARALLAX,
-                tapToFocus = true,
-            )
+        val preset =
+            if (config.layout == CustomStudioLayout.PAGER) {
+                MaskedCarouselView.Preset.FULL_SCREEN
+            } else {
+                MaskedCarouselView.Preset.CENTERED_HERO
+            }
+        val preferredWidthPx = with(density) { STUDIO_CAROUSEL_CARD_DP.dp.roundToPx().coerceAtLeast(1) }
+        val cornerRadiusPx = with(density) { tokens.spacing.cardRadius.toPx() }
+        val focalSnap = config.layout == CustomStudioLayout.PAGER || config.snap != CustomStudioSnap.NONE
+        val parallax = if (config.reducedMotion) 0f else STUDIO_CAROUSEL_PARALLAX
         val carouselMod =
-            if (isVertical) {
+            if (isVertical || config.layout == CustomStudioLayout.PAGER) {
                 Modifier.fillMaxSize().padding(horizontal = tokens.spacing.lg)
             } else {
                 Modifier.fillMaxWidth().height(STUDIO_CAROUSEL_HEIGHT_DP.dp).padding(horizontal = tokens.spacing.lg)
             }
-        ParchmentCarousel(STUDIO_VIEW_CAROUSEL_ID, adapter, style, controller, carouselMod)
+        AndroidView(
+            factory = { context -> MaskedCarouselView<Adapter>(context) },
+            modifier = carouselMod,
+            onReset = { it.adapter = null },
+            onRelease = { it.adapter = null },
+            update = { view ->
+                view.preset = preset
+                view.preferredCardWidth = preferredWidthPx
+                view.cardCornerRadius = cornerRadiusPx
+                view.isVertical = isVertical
+                view.isCircularScroll = config.circular
+                view.isFocalSnapEnabled = focalSnap
+                view.itemMaskParallaxFactor = parallax
+                view.isTapToFocusEnabled = true
+                if (view.adapter !== adapter) {
+                    view.adapter = adapter
+                }
+            },
+        )
     }
-}
 
-@Immutable
-private object StudioConfigOps {
-    fun resolveLayout(code: String): CustomStudioLayout =
-        when (code) {
-            CustomStudioLayout.GRID.code -> CustomStudioLayout.GRID
-            CustomStudioLayout.PATTERN.code -> CustomStudioLayout.PATTERN
-            CustomStudioLayout.CAROUSEL.code -> CustomStudioLayout.CAROUSEL
-            else -> CustomStudioLayout.LIST
-        }
-
-    fun resolveOrientation(code: String): CustomStudioOrientation =
-        if (code == CustomStudioOrientation.HORIZONTAL.code) {
-            CustomStudioOrientation.HORIZONTAL
-        } else {
-            CustomStudioOrientation.VERTICAL
-        }
-
-    fun resolveSnap(code: String): CustomStudioSnap =
-        if (code == CustomStudioSnap.CENTER.code) CustomStudioSnap.CENTER else CustomStudioSnap.NONE
-
-    fun toggleOrientation(current: CustomStudioOrientation): CustomStudioOrientation =
-        if (current == CustomStudioOrientation.VERTICAL) {
-            CustomStudioOrientation.HORIZONTAL
-        } else {
-            CustomStudioOrientation.VERTICAL
-        }
-
-    fun toggleSnap(current: CustomStudioSnap): CustomStudioSnap =
-        if (current == CustomStudioSnap.CENTER) CustomStudioSnap.NONE else CustomStudioSnap.CENTER
-
-    fun nextSpacing(current: Int): Int =
-        when (current) {
-            STUDIO_SPACING_NONE_DP -> STUDIO_SPACING_SM_DP
-            STUDIO_SPACING_SM_DP -> STUDIO_SPACING_LG_DP
-            else -> STUDIO_SPACING_NONE_DP
-        }
-
-    fun toSnapAlignment(snap: CustomStudioSnap): SnapAlignment? =
-        when (snap) {
-            CustomStudioSnap.START -> SnapAlignment.START
-            CustomStudioSnap.CENTER -> SnapAlignment.CENTER
-            CustomStudioSnap.END -> SnapAlignment.END
-            CustomStudioSnap.NONE -> null
-        }
-
-    fun formatStatus(
-        engine: ShowcaseEngine,
-        config: CustomStudioConfig,
-    ): String =
-        "custom:${engine.code} layout=${config.layout.name.lowercase()} " +
-            "axis=${config.orientation.name.lowercase()} circular=${config.circular} " +
-            "snap=${config.snap.name.lowercase()} spacing=${config.spacingDp}"
-
-    fun buildHorizontalPattern(): ParchmentPattern =
-        parchmentPattern(orientation = Orientation.Horizontal) {
-            group(
-                GridPatternItemDefinition(0, 0, STUDIO_PATTERN_SPAN, STUDIO_PATTERN_SPAN),
-                GridPatternItemDefinition(0, STUDIO_PATTERN_SPAN, 1, 1),
-                GridPatternItemDefinition(1, STUDIO_PATTERN_SPAN, 1, 1),
-            )
-        }
-
-    fun buildViewAdapter(
+    private fun buildViewAdapter(
         plates: CoastalPlateList,
         artworkCache: CoastalArtworkCache?,
         fixedWidthPx: Int,
@@ -1031,4 +1343,74 @@ private object StudioConfigOps {
             verticalInsetDp = insetDp,
         )
     }
+}
+
+@Immutable
+private object StudioConfigOps {
+    fun resolveLayout(code: String): CustomStudioLayout =
+        CustomStudioLayout.entries.firstOrNull { it.code == code } ?: CustomStudioLayout.LIST
+
+    fun resolveOrientation(code: String): CustomStudioOrientation =
+        if (code == CustomStudioOrientation.HORIZONTAL.code) {
+            CustomStudioOrientation.HORIZONTAL
+        } else {
+            CustomStudioOrientation.VERTICAL
+        }
+
+    fun resolveSnap(code: String): CustomStudioSnap {
+        val matched = CustomStudioSnap.entries.firstOrNull { it.code == code }
+        return matched ?: CustomStudioSnap.NONE
+    }
+
+    fun toggleOrientation(current: CustomStudioOrientation): CustomStudioOrientation =
+        if (current == CustomStudioOrientation.VERTICAL) {
+            CustomStudioOrientation.HORIZONTAL
+        } else {
+            CustomStudioOrientation.VERTICAL
+        }
+
+    fun toggleSnap(current: CustomStudioSnap): CustomStudioSnap =
+        if (current == CustomStudioSnap.CENTER) CustomStudioSnap.NONE else CustomStudioSnap.CENTER
+
+    fun nextColumns(current: Int): Int =
+        when (current) {
+            STUDIO_MIN_COLUMNS -> CUSTOM_STUDIO_DEFAULT_COLUMNS
+            CUSTOM_STUDIO_DEFAULT_COLUMNS -> STUDIO_THREE_COLUMNS
+            STUDIO_THREE_COLUMNS -> STUDIO_MAX_COLUMNS
+            else -> STUDIO_MIN_COLUMNS
+        }
+
+    fun nextSpacing(current: Int): Int =
+        when (current) {
+            STUDIO_SPACING_NONE_DP -> STUDIO_SPACING_SM_DP
+            STUDIO_SPACING_SM_DP -> STUDIO_SPACING_LG_DP
+            else -> STUDIO_SPACING_NONE_DP
+        }
+
+    fun toSnapAlignment(snap: CustomStudioSnap): SnapAlignment? =
+        when (snap) {
+            CustomStudioSnap.START -> SnapAlignment.START
+            CustomStudioSnap.CENTER -> SnapAlignment.CENTER
+            CustomStudioSnap.END -> SnapAlignment.END
+            CustomStudioSnap.NONE -> null
+        }
+
+    fun formatStatus(
+        engine: ShowcaseEngine,
+        config: CustomStudioConfig,
+    ): String =
+        "custom:${engine.code} layout=${config.layout.name.lowercase()} " +
+            "axis=${config.orientation.name.lowercase()} circular=${config.circular} " +
+            "snap=${config.snap.name.lowercase()} spacing=${config.spacingDp} " +
+            "cols=${config.columns} rev=${config.reverseLayout} " +
+            "div=${config.showDividers} reduced=${config.reducedMotion}"
+
+    fun buildHorizontalPattern(): ParchmentPattern =
+        parchmentPattern(orientation = Orientation.Horizontal) {
+            group(
+                GridPatternItemDefinition(0, 0, STUDIO_PATTERN_SPAN, STUDIO_PATTERN_SPAN),
+                GridPatternItemDefinition(0, STUDIO_PATTERN_SPAN, 1, 1),
+                GridPatternItemDefinition(1, STUDIO_PATTERN_SPAN, 1, 1),
+            )
+        }
 }

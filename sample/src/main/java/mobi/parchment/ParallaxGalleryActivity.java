@@ -3,6 +3,7 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
@@ -18,6 +19,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 import java.util.Arrays;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
@@ -64,6 +66,7 @@ public final class ParallaxGalleryActivity extends Activity {
     private AdpfWorkloadHintSink mAdpfSink;
     private AbstractAdapterView<?, ?> mAdpfHost;
     private AbstractAdapterView<?, ?> mCropHost;
+    @Nullable private CaptureHooks.Session mCaptureHarness;
     private View mBlurredBackground;
     private AbstractAdapterView<?, ?> mBackdropParchmentScroller;
     private RecyclerView mBackdropRecyclerScroller;
@@ -94,16 +97,20 @@ public final class ParallaxGalleryActivity extends Activity {
         mCropParallaxEnabled = savedState != null && savedState.getBoolean(CROP_PARALLAX);
         mAdpfSink = AdpfWorkloadHintSink.create();
         mPlaneStatus = findViewById(R.id.atlas_plane_status);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
-        final Bundle custom = getIntent().getBundleExtra(CUSTOM);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setDisplayHomeAsUpEnabled(true);
+        }
+        final Intent intent = getIntent();
+        final Bundle custom = intent == null ? null : intent.getBundleExtra(CUSTOM);
         final Button navigate = findViewById(R.id.atlas_navigate);
         if (custom == null) {
             setTitle(R.string.atlas_name);
             final String walk =
                     savedState == null
-                            ? getIntent().getStringExtra(WALK)
+                            ? (intent == null ? null : intent.getStringExtra(WALK))
                             : savedState.getString(WALK);
-            showWalk(walk == null ? AtlasWalk.PASSAGE : AtlasWalk.valueOf(walk));
+            showWalk(parseWalk(walk));
             navigate.setText(R.string.atlas_choose_walk);
             if (savedState != null && savedState.getBoolean(CHOOSING_WALK)) chooseWalk();
         } else {
@@ -117,6 +124,27 @@ public final class ParallaxGalleryActivity extends Activity {
             navigate.setText(R.string.atlas_edit_setup);
         }
         navigate.setOnClickListener(new Navigate(this));
+        mCaptureHarness =
+                CaptureHooks.attachScroll(
+                        this,
+                        findViewById(R.id.atlas_stage),
+                        resolveActiveAdapterPlane(currentPair()),
+                        R.id.atlas_walk_title,
+                        R.id.atlas_walk_hint,
+                        R.id.atlas_plane_status,
+                        R.id.atlas_mode,
+                        R.id.atlas_navigate);
+    }
+
+    private static AtlasWalk parseWalk(@Nullable final String raw) {
+        if (raw == null) {
+            return AtlasWalk.PASSAGE;
+        }
+        try {
+            return AtlasWalk.valueOf(raw);
+        } catch (final IllegalArgumentException ignored) {
+            return AtlasWalk.PASSAGE;
+        }
     }
 
     @Override
@@ -243,6 +271,10 @@ public final class ParallaxGalleryActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (mCaptureHarness != null) {
+            mCaptureHarness.close();
+            mCaptureHarness = null;
+        }
         clearDepthBackdropAndBlur();
         clearCropParallax();
         detachAdpfHost();

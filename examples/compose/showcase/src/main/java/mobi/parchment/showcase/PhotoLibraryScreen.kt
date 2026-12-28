@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,6 +56,7 @@ import mobi.parchment.compose.lazy.ParchmentBackReturnState
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentIndicatorColors
+import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMorphContainer
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.ParchmentMorphScope
@@ -93,6 +97,17 @@ private const val PHOTO_PREWARM_EXTENT_DP: Int = 180
 private const val BACK_SCRUB_MID: Float = 0.5f
 private const val LASSO_DEMO_COUNT: Int = 3
 private const val PHOTO_CONTENT_TYPE: String = "coastal_photo"
+private const val KEY_PHOTO_MODE: String = "photo_mode"
+private const val KEY_PHOTO_PRESET: String = "photo_preset"
+private const val KEY_PHOTO_AUTOPLAY: String = "photo_autoplay"
+private const val KEY_PHOTO_VERTICAL: String = "photo_vertical"
+private const val KEY_PHOTO_CIRCULAR: String = "photo_circular"
+private const val KEY_PHOTO_INDICATOR: String = "photo_indicator"
+private const val KEY_PHOTO_SELECTED_ID: String = "photo_selected_id"
+private const val KEY_PHOTO_DETAIL_OPEN: String = "photo_detail_open"
+private const val KEY_PHOTO_PREPEND_COUNT: String = "photo_prepend_count"
+private const val KEY_PHOTO_IDS: String = "photo_ids"
+private const val NO_PHOTO_SELECTED_ID: Long = Long.MIN_VALUE
 
 private val photoColumnTiers: IntArray =
     intArrayOf(PHOTO_MIN_COLUMNS, PHOTO_INITIAL_COLUMNS, PHOTO_THREE_COLUMNS, PHOTO_MAX_COLUMNS)
@@ -115,13 +130,70 @@ private data class PhotoStageInput(
 @Stable
 private class PhotoLibraryUiState(
     initialPhotos: PhotoAlbumList,
+    initialMode: ParchmentMorphMode = ParchmentMorphMode.GRID,
+    initialCarousel: PhotoCarouselConfig = PhotoCarouselConfig(),
 ) {
     var photos: PhotoAlbumList by mutableStateOf(initialPhotos)
-    var mode: ParchmentMorphMode by mutableStateOf(ParchmentMorphMode.GRID)
-    var carousel: PhotoCarouselConfig by mutableStateOf(PhotoCarouselConfig())
+    var mode: ParchmentMorphMode by mutableStateOf(initialMode)
+    var carousel: PhotoCarouselConfig by mutableStateOf(initialCarousel)
     var selectedId: Long? by mutableStateOf(initialPhotos.items.firstOrNull()?.id)
     var detailOpen: Boolean by mutableStateOf(false)
     var prependCount: Int by mutableIntStateOf(0)
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putString(KEY_PHOTO_MODE, mode.name)
+            putString(KEY_PHOTO_PRESET, carousel.preset.code)
+            putBoolean(KEY_PHOTO_AUTOPLAY, carousel.autoPlayEnabled)
+            putBoolean(KEY_PHOTO_VERTICAL, carousel.vertical)
+            putBoolean(KEY_PHOTO_CIRCULAR, carousel.circular)
+            putString(KEY_PHOTO_INDICATOR, carousel.indicatorStyle.name)
+            putLong(KEY_PHOTO_SELECTED_ID, selectedId ?: NO_PHOTO_SELECTED_ID)
+            putBoolean(KEY_PHOTO_DETAIL_OPEN, detailOpen)
+            putInt(KEY_PHOTO_PREPEND_COUNT, prependCount)
+            putLongArray(KEY_PHOTO_IDS, photos.items.map { it.id }.toLongArray())
+        }
+
+    fun restoreFromBundle(
+        bundle: Bundle,
+        basePhotos: PhotoAlbumList,
+    ) {
+        mode = parsePhotoMorphMode(bundle.getString(KEY_PHOTO_MODE))
+        val savedIndicator =
+            ParchmentIndicatorStyle.entries.firstOrNull { it.name == bundle.getString(KEY_PHOTO_INDICATOR) }
+                ?: ParchmentIndicatorStyle.SCROLLING_DOTS
+        carousel =
+            PhotoCarouselConfig(
+                preset = PhotoCarouselPreset.fromCode(bundle.getString(KEY_PHOTO_PRESET)),
+                autoPlayEnabled = bundle.getBoolean(KEY_PHOTO_AUTOPLAY, false),
+                vertical = bundle.getBoolean(KEY_PHOTO_VERTICAL, false),
+                circular = bundle.getBoolean(KEY_PHOTO_CIRCULAR, false),
+                indicatorStyle = savedIndicator,
+            )
+        prependCount = bundle.getInt(KEY_PHOTO_PREPEND_COUNT, 0).coerceAtLeast(0)
+        val savedIds = bundle.getLongArray(KEY_PHOTO_IDS)
+        if (savedIds != null) {
+            val baseById = basePhotos.items.associateBy { it.id }
+            val restored =
+                savedIds.toList().mapNotNull { id ->
+                    baseById[id]
+                        ?: if (id > PHOTO_PREPEND_ID_BASE) {
+                            PhotoNativeParts.buildPrependedPhoto((id - PHOTO_PREPEND_ID_BASE).toInt())
+                        } else {
+                            null
+                        }
+                }
+            photos = PhotoAlbumList(restored)
+        }
+        val rawSelected = bundle.getLong(KEY_PHOTO_SELECTED_ID, NO_PHOTO_SELECTED_ID)
+        selectedId =
+            if (rawSelected == NO_PHOTO_SELECTED_ID) {
+                null
+            } else {
+                photos.items.firstOrNull { it.id == rawSelected }?.id ?: photos.items.firstOrNull()?.id
+            }
+        detailOpen = bundle.getBoolean(KEY_PHOTO_DETAIL_OPEN, false) && selectedId != null
+    }
 
     fun formatStatus(
         engine: ShowcaseEngine,
@@ -145,19 +217,7 @@ private class PhotoLibraryUiState(
 
     fun prependNewPhoto() {
         prependCount++
-        val ordinal = prependCount
-        val plate = coastalPlateForIndex(ordinal)
-        val added =
-            PhotoEntry(
-                id = PHOTO_PREPEND_ID_BASE + ordinal,
-                title = "New #$ordinal · ${plate.title}",
-                aspectRatio = CoastalDatasetStyle.aspectRatioForIndex(ordinal),
-                tint = CoastalDatasetStyle.tintForIndex(ordinal),
-                note = plate.note,
-                artworkRes = plate.artworkRes,
-                framing = plate.framing,
-            )
-        photos = PhotoAlbumList(listOf(added) + photos.items)
+        photos = PhotoAlbumList(listOf(PhotoNativeParts.buildPrependedPhoto(prependCount)) + photos.items)
     }
 
     fun dropSelected(selectionState: ParchmentSelectionState) {
@@ -223,14 +283,16 @@ internal fun PhotoLibraryScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
     backRegistry: ShowcasePredictiveBackRegistry,
+    launchConfig: ShowcaseLaunchConfig = ShowcaseLaunchConfig(),
 ) {
-    val uiState = remember { PhotoLibraryUiState(buildPhotoAlbum()) }
+    val basePhotos = remember { buildPhotoAlbum() }
+    val initialCarousel = remember(launchConfig) { PhotoNativeParts.carouselFromLaunch(launchConfig) }
+    val uiState =
+        rememberSaveable(basePhotos, saver = PhotoNativeParts.uiStateSaver(basePhotos)) {
+            PhotoLibraryUiState(basePhotos, launchConfig.photoMode, initialCarousel)
+        }
     val backState = rememberParchmentBackReturnState()
-    val zoomState =
-        rememberParchmentPinchZoomState(
-            columnTiers = photoColumnTiers,
-            initialColumns = PHOTO_INITIAL_COLUMNS,
-        )
+    val zoomState = rememberParchmentPinchZoomState(photoColumnTiers, initialColumns = PHOTO_INITIAL_COLUMNS)
     val selectionState = rememberParchmentSelectionState()
     val interactions = remember(zoomState, selectionState) { PhotoInteractionState(zoomState, selectionState) }
     val backInterceptor = remember(uiState, backState) { PhotoDetailBackInterceptor(uiState, backState) }
@@ -240,25 +302,29 @@ internal fun PhotoLibraryScreen(
         onDispose { backRegistry.unregister(backInterceptor) }
     }
 
-    ShowcaseStageScaffold(
-        chrome = chrome,
-        callbacks = callbacks,
-        statusTag = "g2:status",
-        statusProvider = { uiState.formatStatus(chrome.engine, backState, zoomState, selectionState) },
-        controlsContent = {
-            PhotoControlsSection(
-                state = PhotoControlsState(uiState.mode, uiState.carousel, selectionState.selectedKeys.isNotEmpty()),
-                onCarouselChange = { uiState.carousel = it },
-                onAction = { action -> applyPhotoAction(uiState, backState, interactions, action) },
-            )
-        },
-    ) {
-        PhotoStageSurface(
+    val selected = uiState.photos.items.firstOrNull { it.id == uiState.selectedId }
+    Box(modifier = Modifier.fillMaxSize()) {
+        ShowcaseStageScaffold(
             chrome = chrome,
-            uiState = uiState,
-            backState = backState,
-            interactions = interactions,
-            onRestoreReady = {
+            callbacks = callbacks,
+            statusTag = "g2:status",
+            statusProvider = { uiState.formatStatus(chrome.engine, backState, zoomState, selectionState) },
+            controlsContent = {
+                val controls =
+                    PhotoControlsState(
+                        uiState.mode,
+                        uiState.carousel,
+                        selectionState.selectedKeys.isNotEmpty(),
+                        uiState.detailOpen,
+                    )
+                PhotoControlsSection(
+                    state = controls,
+                    onCarouselChange = { uiState.carousel = it },
+                    onAction = { action -> applyPhotoAction(uiState, backState, interactions, action) },
+                )
+            },
+        ) {
+            PhotoStageSurface(chrome, uiState, interactions) {
                 uiState.photos = buildPhotoAlbum()
                 uiState.selectedId =
                     uiState.photos.items
@@ -266,8 +332,17 @@ internal fun PhotoLibraryScreen(
                         ?.id
                 selectionState.clear()
                 callbacks.onSelectLoadState(FeedLoadState.READY)
-            },
-        )
+            }
+        }
+        if (uiState.detailOpen && selected != null) {
+            PhotoDetailOverlay(
+                photo = selected,
+                backState = backState,
+                onBackCancel = { uiState.finishBack(backState, commit = false) },
+                onBackCommit = { uiState.finishBack(backState, commit = true) },
+                onClose = { uiState.finishBack(backState, commit = true) },
+            )
+        }
     }
 }
 
@@ -306,34 +381,26 @@ private fun applyLassoDemo(
 private fun PhotoStageSurface(
     chrome: ShowcaseStageChromeState,
     uiState: PhotoLibraryUiState,
-    backState: ParchmentBackReturnState,
     interactions: PhotoInteractionState,
     onRestoreReady: () -> Unit,
 ) {
     val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel, interactions)
-    val selected = uiState.photos.items.firstOrNull { it.id == uiState.selectedId }
 
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (!chrome.stageOnly) {
             PhotoModeSelectorBar(
                 activeMode = uiState.mode,
                 onModeChange = { uiState.mode = it },
             )
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                PhotoStageHost(
-                    engine = chrome.engine,
-                    loadState = chrome.loadState,
-                    stage = stage,
-                    onSelect = { uiState.selectedId = it },
-                    onRestore = onRestoreReady,
-                )
-            }
         }
-        if (uiState.detailOpen && selected != null) {
-            PhotoDetailOverlay(selected, backState) {
-                backState.commit()
-                uiState.detailOpen = false
-            }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            PhotoStageHost(
+                engine = chrome.engine,
+                loadState = chrome.loadState,
+                stage = stage,
+                onSelect = { uiState.selectedId = it },
+                onRestore = onRestoreReady,
+            )
         }
     }
 }
@@ -539,6 +606,39 @@ private fun PhotoFoundationCarousel(
 
 @Immutable
 private object PhotoNativeParts {
+    fun buildPrependedPhoto(ordinal: Int): PhotoEntry {
+        val plate = coastalPlateForIndex(ordinal)
+        return PhotoEntry(
+            id = PHOTO_PREPEND_ID_BASE + ordinal,
+            title = "New #$ordinal · ${plate.title}",
+            aspectRatio = CoastalDatasetStyle.aspectRatioForIndex(ordinal),
+            tint = CoastalDatasetStyle.tintForIndex(ordinal),
+            note = plate.note,
+            artworkRes = plate.artworkRes,
+            framing = plate.framing,
+        )
+    }
+
+    fun carouselFromLaunch(launchConfig: ShowcaseLaunchConfig): PhotoCarouselConfig =
+        PhotoCarouselConfig(
+            preset = launchConfig.carouselPreset,
+            autoPlayEnabled = launchConfig.carouselAutoPlay,
+            vertical = launchConfig.carouselVertical,
+            circular = launchConfig.carouselCircular,
+            indicatorStyle =
+                if (launchConfig.carouselAutoPlay) {
+                    ParchmentIndicatorStyle.SEGMENTED_BAR
+                } else {
+                    ParchmentIndicatorStyle.SCROLLING_DOTS
+                },
+        )
+
+    fun uiStateSaver(basePhotos: PhotoAlbumList): Saver<PhotoLibraryUiState, Bundle> =
+        Saver(
+            save = { it.saveToBundle() },
+            restore = { bundle -> PhotoLibraryUiState(basePhotos).apply { restoreFromBundle(bundle, basePhotos) } },
+        )
+
     @Composable
     fun PrefetchEffect(
         state: ParchmentState,

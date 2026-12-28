@@ -82,6 +82,17 @@ public final class CoastImage extends ImageView {
         show(resource, TOP);
     }
 
+    boolean isArtworkLoaded() {
+        if (mArtwork == 0) {
+            return true;
+        }
+        final Drawable drawable = getDrawable();
+        return drawable != null
+                && drawable != mPlaceholder
+                && drawable.getIntrinsicWidth() > 0
+                && drawable.getIntrinsicHeight() > 0;
+    }
+
     static Size sourceSize(final int resource) {
         return PRINT_SIZES.get(resource);
     }
