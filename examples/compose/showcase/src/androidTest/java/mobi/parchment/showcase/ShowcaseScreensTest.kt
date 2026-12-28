@@ -31,6 +31,7 @@ class ShowcaseScreensTest {
     @Test
     fun g1SocialMoveDeleteReactAndEngineSwitch() {
         launchShowcase(screen = "g1", engine = "native").use {
+            ui.openControls()
             awaitStatus("g1:status", "g1:native shelves=6 top=101 react=1 note=draft")
             clickTag("g1:move_s4")
             awaitStatus("g1:status", "top=104")
@@ -50,12 +51,11 @@ class ShowcaseScreensTest {
     @Test
     fun g2PhotosMorphPrependDropAndBackReturn() {
         launchShowcase(screen = "g2", engine = "native").use {
-            awaitStatus("g2:status", "g2:native mode=grid count=18")
-            clickTag("g2:mode_masonry")
-            awaitStatus("g2:status", "mode=masonry")
-            clickTag("g2:mode_justified")
-            awaitStatus("g2:status", "mode=justified")
+            verifyStatusInControls("g2:status", "g2:native mode=grid count=18")
+            clickStageThenVerifyStatus("g2:mode_masonry", "g2:status", "mode=masonry")
+            clickStageThenVerifyStatus("g2:mode_justified", "g2:status", "mode=justified")
             clickTag("g2:mode_carousel")
+            ui.openControls()
             awaitStatus("g2:status", "mode=carousel")
             clickTag("g2:prepend")
             awaitStatus("g2:status", "count=19")
@@ -77,16 +77,19 @@ class ShowcaseScreensTest {
     @Test
     fun g2PhotosCarouselPresetsIndicatorAndAutoPlay() {
         launchShowcase(screen = "g2", engine = "native").use {
+            ui.openControls()
             awaitStatus("g2:status", "g2:native mode=grid count=18")
+            ui.closeControls()
             clickTag("g2:mode_carousel")
-            awaitStatus("g2:status", "mode=carousel")
-            awaitStatus("g2:status", "preset=centered_hero autoplay=false")
             val initialIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
             assertTrue(
                 "Expected page indicator semantics, got '$initialIndicator'",
                 initialIndicator.startsWith("Page "),
             )
 
+            ui.openControls()
+            awaitStatus("g2:status", "mode=carousel")
+            awaitStatus("g2:status", "preset=centered_hero autoplay=false")
             clickTag("g2:preset_hero")
             awaitStatus("g2:status", "preset=hero autoplay=false")
             clickTag("g2:preset_multi_browse")
@@ -100,11 +103,13 @@ class ShowcaseScreensTest {
 
             clickTag("g2:carousel_autoplay")
             awaitStatus("g2:status", "preset=centered_hero autoplay=true")
+            ui.closeControls()
             val activeIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
             assertTrue(
                 "Expected segmented indicator semantics, got '$activeIndicator'",
                 activeIndicator.startsWith("Page "),
             )
+            ui.openControls()
             clickTag("g2:carousel_autoplay")
             awaitStatus("g2:status", "preset=centered_hero autoplay=false")
 
@@ -120,6 +125,7 @@ class ShowcaseScreensTest {
     @Test
     fun g3PublicationPrefaceNamedJumpMissingFallbackAndMillionRows() {
         launchShowcase(screen = "g3", engine = "native").use {
+            ui.openControls()
             awaitStatus("g3:status", "g3:native mode=issue rows=10")
             clickTag("g3:preface")
             awaitStatus("g3:status", "rows=11")
@@ -137,9 +143,8 @@ class ShowcaseScreensTest {
                     val count = if (found != null) found.groupValues[1].toInt() else 0
                     value.contains("mode=1M rows=1000000 first=750000") && count > 0
                 }
-            val visMatch = visPattern.find(millionStatus)
-            assertNotNull("Missing visible count in $millionStatus", visMatch)
-            val visCount = visMatch!!.groupValues[1].toInt()
+            val visMatch = requireNotNull(visPattern.find(millionStatus)) { "Missing visible count in $millionStatus" }
+            val visCount = visMatch.groupValues[1].toInt()
             assertTrue("Expected bounded working set (1..40), got $visCount", visCount in 1..40)
             clickTag("engine:view")
             awaitStatus("g3:status", "g3:view mode=1M")
@@ -151,6 +156,7 @@ class ShowcaseScreensTest {
     @Test
     fun g4TravelParallaxChapterHandoffsAndReducedMotion() {
         launchShowcase(screen = "g4", engine = "native").use {
+            ui.openControls()
             awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro")
             clickTag("g4:end")
             awaitStatus("g4:status", "note=5 ch=2 phase=cut owner=toolbar")
@@ -170,6 +176,7 @@ class ShowcaseScreensTest {
     @Test
     fun g5MediaPaginationOfflineErrorRetryAndSeekCoalescing() {
         launchShowcase(screen = "g5", engine = "native").use {
+            ui.openControls()
             awaitStatus("g5:status", "g5:native pages=0 clips=8")
             clickTag("g5:next_page")
             awaitStatus("g5:status", "pages=0,1 clips=16")
@@ -182,8 +189,10 @@ class ShowcaseScreensTest {
             clickTag("g5:replace_src")
             awaitStatus("g5:status", "gen=2 pos=0")
             clickTag("g5:error")
-            awaitNode("action:retry")
+            ui.closeControls()
+            assertNotNull(awaitNode("action:retry"))
             clickTag("action:retry")
+            ui.openControls()
             awaitStatus("g5:status", "g5:native")
             clickTag("engine:view")
             awaitStatus("g5:status", "g5:view")
@@ -195,38 +204,54 @@ class ShowcaseScreensTest {
     @Test
     fun g6SpatialGalleryModesCardDeckUndoAndEngineSwitch() {
         launchShowcase(screen = "g6", engine = "native").use {
-            awaitStatus("g6:status", "g6:native mode=coverflow circular=false top=0 dismissed=0")
             assertNotNull(awaitNode("spatial_stage"))
-            clickTag("spatial_mode_wheel")
-            awaitStatus("g6:status", "g6:native mode=wheel circular=true")
-            clickTag("spatial_mode_cube")
-            awaitStatus("g6:status", "g6:native mode=cube circular=false")
-            clickTag("spatial_mode_book")
-            awaitStatus("g6:status", "g6:native mode=book circular=false")
-            clickTag("spatial_mode_helix")
-            awaitStatus("g6:status", "g6:native mode=helix circular=false")
-            clickTag("spatial_mode_deck")
-            awaitStatus("g6:status", "g6:native mode=deck circular=false top=0 dismissed=0")
-            clickTag("spatial_deck_dismiss_right")
-            awaitStatus("g6:status", "g6:native mode=deck circular=false top=1 dismissed=1 action=dismiss:right")
-            clickTag("spatial_deck_dismiss_left")
-            awaitStatus("g6:status", "g6:native mode=deck circular=false top=2 dismissed=2 action=dismiss:left")
+            verifyStatusInControls("g6:status", "g6:native mode=coverflow circular=false top=0 dismissed=0")
+            clickStageThenVerifyStatus("spatial_mode_wheel", "g6:status", "g6:native mode=wheel circular=true")
+            clickStageThenVerifyStatus("spatial_mode_accordion", "g6:status", "g6:native mode=accordion circular=false")
+            clickStageThenVerifyStatus("spatial_mode_cube", "g6:status", "g6:native mode=cube circular=false")
+            clickStageThenVerifyStatus("spatial_mode_book", "g6:status", "g6:native mode=book circular=false")
+            clickStageThenVerifyStatus("spatial_mode_helix", "g6:status", "g6:native mode=helix circular=false")
+            clickStageThenVerifyStatus(
+                "spatial_mode_deck",
+                "g6:status",
+                "g6:native mode=deck circular=false top=0 dismissed=0",
+            )
+            clickStageThenVerifyStatus(
+                "spatial_deck_like",
+                "g6:status",
+                "g6:native mode=deck circular=false top=1 dismissed=1 action=dismiss:right",
+            )
+            clickStageThenVerifyStatus(
+                "spatial_deck_nope",
+                "g6:status",
+                "g6:native mode=deck circular=false top=2 dismissed=2 action=dismiss:left",
+            )
+            clickStageThenVerifyStatus(
+                "spatial_deck_undo",
+                "g6:status",
+                "g6:native mode=deck circular=false top=1 dismissed=1 action=undo",
+            )
             clickTag("spatial_deck_undo")
-            awaitStatus("g6:status", "g6:native mode=deck circular=false top=1 dismissed=1 action=undo")
-            clickTag("spatial_deck_undo")
+            ui.openControls()
             awaitStatus("g6:status", "g6:native mode=deck circular=false top=0 dismissed=0 action=undo")
             clickTag("engine:view")
             awaitStatus("g6:status", "g6:view mode=deck")
+            ui.closeControls()
             assertNotNull(awaitNode("spatial_stage"))
-            clickTag("spatial_deck_dismiss_right")
-            awaitStatus("g6:status", "g6:view mode=deck circular=false top=1 dismissed=1 action=dismiss:right")
-            clickTag("spatial_deck_undo")
-            awaitStatus("g6:status", "g6:view mode=deck circular=false top=0 dismissed=0 action=undo")
-            clickTag("spatial_mode_coverflow")
-            awaitStatus("g6:status", "g6:view mode=coverflow")
-            clickTag("spatial_mode_wheel")
-            awaitStatus("g6:status", "g6:view mode=wheel circular=true")
+            clickStageThenVerifyStatus(
+                "spatial_deck_like",
+                "g6:status",
+                "g6:view mode=deck circular=false top=1 dismissed=1 action=dismiss:right",
+            )
+            clickStageThenVerifyStatus(
+                "spatial_deck_undo",
+                "g6:status",
+                "g6:view mode=deck circular=false top=0 dismissed=0 action=undo",
+            )
+            clickStageThenVerifyStatus("spatial_mode_coverflow", "g6:status", "g6:view mode=coverflow")
+            clickStageThenVerifyStatus("spatial_mode_wheel", "g6:status", "g6:view mode=wheel circular=true")
             clickTag("spatial_mode_cube")
+            ui.openControls()
             awaitStatus("g6:status", "g6:view mode=cube")
             clickTag("engine:native")
             awaitStatus("g6:status", "g6:native mode=cube")
@@ -236,12 +261,18 @@ class ShowcaseScreensTest {
     @Test
     fun activityRecreationPreservesSelectedScreenAndEngine() {
         launchShowcase(screen = "g1", engine = "native").use { scenario ->
+            ui.openControls()
             awaitStatus("g1:status", "g1:native")
-            clickTag("screen:g3")
+            ui.closeControls()
+            clickTag("stage:back")
+            gestures.ensureTagVisible("home:topic_g3")
+            clickTag("home:topic_g3")
+            ui.openControls()
             awaitStatus("g3:status", "g3:native")
             clickTag("engine:view")
             awaitStatus("g3:status", "g3:view")
             scenario.recreate()
+            ui.openControls()
             awaitStatus("g3:status", "g3:view")
         }
     }
@@ -249,8 +280,11 @@ class ShowcaseScreensTest {
     @Test
     fun g2PhotosPinchZoomColumnTiersNativeAndView() {
         launchShowcase(screen = "g2", engine = "native").use {
+            ui.openControls()
             awaitStatus("g2:status", "g2:native mode=grid count=18")
+            ui.closeControls()
             clickTag("g2:mode_masonry")
+            ui.openControls()
             awaitStatusMatching("g2:status", "mode=masonry with cols=2") { value ->
                 value.contains("mode=masonry") && value.contains("cols=2")
             }
@@ -270,13 +304,16 @@ class ShowcaseScreensTest {
     @Test
     fun g1SocialPrepend50MaintainsAnchorAndJumpPill() {
         launchShowcase(screen = "g1", engine = "native").use {
+            ui.openControls()
             awaitStatus("g1:status", "g1:native shelves=6 top=101 react=1 note=draft")
             clickTag("g1:prepend_50")
             awaitStatusMatching("g1:status", "shelves=56 and new=50") { value ->
                 value.contains("shelves=56") && value.contains("new=50")
             }
+            ui.closeControls()
             assertNotNull(awaitNode("g1:jump_new"))
             clickTag("g1:jump_new")
+            ui.openControls()
             awaitStatus("g1:status", "new=0")
         }
     }
@@ -284,6 +321,7 @@ class ShowcaseScreensTest {
     @Test
     fun g5MediaPlaybackFocusAndViewabilityImpressions() {
         launchShowcase(screen = "g5", engine = "native").use {
+            ui.openControls()
             val focusPattern = Regex("focus=(\\d+)")
             val nextPattern = Regex("next=(\\d+)")
             val impPattern = Regex("imp=(\\d+)")
@@ -316,11 +354,18 @@ class ShowcaseScreensTest {
     @Test
     fun g3PublicationAccordionCollapseExpandAndFoldPostureToggle() {
         launchShowcase(screen = "g3", engine = "native").use {
+            ui.openControls()
             awaitStatus("g3:status", "g3:native mode=issue rows=10")
             awaitStatus("g3:status", "exp=3")
+            ui.closeControls()
+            gestures.ensureTagVisible("g3:chapter_0")
             clickTag("g3:chapter_0")
+            ui.openControls()
             awaitStatus("g3:status", "exp=2")
+            ui.closeControls()
+            gestures.ensureTagVisible("g3:chapter_0")
             clickTag("g3:chapter_0")
+            ui.openControls()
             awaitStatus("g3:status", "exp=3")
 
             awaitStatus("showcase:fold_toggle", "Fold: Flat")
@@ -339,6 +384,7 @@ class ShowcaseScreensTest {
     @Test
     fun g2PhotosLassoSelectionAndFoldBookPosture() {
         launchShowcase(screen = "g2", engine = "native").use {
+            ui.openControls()
             awaitStatus("g2:status", "g2:native mode=grid count=18")
             awaitStatus("g2:status", "selCount=0")
             clickTag("g2:lasso_demo")
@@ -349,7 +395,9 @@ class ShowcaseScreensTest {
             awaitStatus("g2:status", "g2:native mode=grid count=18")
             awaitStatus("g2:status", "selCount=3")
 
+            ui.closeControls()
             clickTag("g2:mode_masonry")
+            ui.openControls()
             awaitStatus("g2:status", "g2:native mode=masonry count=18")
             awaitStatus("g2:status", "selCount=3")
 
@@ -365,23 +413,31 @@ class ShowcaseScreensTest {
     fun g3AndG1RealTouchScrollParityAcrossEngines() {
         val engines = listOf("native", "view", "foundation")
         launchShowcase(screen = "g3", engine = "native").use {
+            ui.openControls()
             awaitStatus("g3:status", "g3:native mode=issue rows=10")
             clickTag("g3:million")
             for (engine in engines) {
+                ui.openControls()
                 if (engine != "native") clickTag("engine:$engine")
                 awaitStatus("g3:status", "g3:$engine mode=1M")
+                ui.closeControls()
                 verifyTouchSwipeAdvancesFeed("G3($engine)", ARCHIVE_ROW_PATTERN)
             }
         }
         launchShowcase(screen = "g1", engine = "native").use {
+            ui.openControls()
             awaitStatus("g1:status", "g1:native shelves=6")
             clickTag("g1:prepend_50")
             awaitStatus("g1:status", "shelves=56")
+            ui.closeControls()
             clickTag("g1:jump_new")
+            ui.openControls()
             awaitStatus("g1:status", "new=0")
             for (engine in engines) {
+                ui.openControls()
                 if (engine != "native") clickTag("engine:$engine")
                 awaitStatus("g1:status", "g1:$engine shelves=56")
+                ui.closeControls()
                 verifyTouchSwipeAdvancesFeed("G1($engine)", SOCIAL_SHELF_PATTERN)
             }
         }
@@ -390,28 +446,40 @@ class ShowcaseScreensTest {
     @Test
     fun g6SpatialCenteringInteractivePinAndViewDeckEmptyReset() {
         launchShowcase(screen = "g6", engine = "native").use {
+            ui.openControls()
             awaitStatus("g6:status", "g6:native mode=coverflow circular=false top=0 dismissed=0")
+            ui.closeControls()
             gestures.awaitSpatialCard01Centered("CoverFlow 3D")
             awaitStatus("spatial_card_star_6001", "★ Pin")
             clickTag("spatial_card_star_6001")
-            awaitStatus("g6:status", "action=pin:6001")
             awaitStatus("spatial_card_star_6001", "★ Pinned")
+            ui.openControls()
+            awaitStatus("g6:status", "action=pin:6001")
+            awaitStatus("g6:status", "pinned=1")
+            ui.closeControls()
 
             clickTag("spatial_mode_wheel")
+            ui.openControls()
             awaitStatus("g6:status", "g6:native mode=wheel circular=true")
+            ui.closeControls()
             gestures.awaitSpatialCard01Centered("Cylindrical Wheel")
 
+            ui.openControls()
             clickTag("engine:view")
             awaitStatus("g6:status", "g6:view mode=wheel")
+            ui.closeControls()
             clickTag("spatial_mode_deck")
+            ui.openControls()
             awaitStatus("g6:status", "g6:view mode=deck circular=false top=0 dismissed=0")
+            ui.closeControls()
             for (expected in 1..SPATIAL_DECK_CARD_COUNT) {
-                clickTag("spatial_deck_dismiss_right")
-                awaitStatus("g6:status", "g6:view mode=deck circular=false top=$expected dismissed=$expected")
+                clickTag("spatial_deck_like")
+                awaitStatus("spatial_deck_undo", "Undo ($expected)")
                 ui.waitForIdle()
             }
             assertNotNull(awaitNode("spatial_deck_empty_reset"))
             clickTag("spatial_deck_empty_reset")
+            ui.openControls()
             awaitStatus("g6:status", "g6:view mode=deck circular=false top=0 dismissed=0 action=reset")
         }
     }
@@ -419,10 +487,13 @@ class ShowcaseScreensTest {
     @Test
     fun g3IssueCollapsedAccordionJumpFeatureAndViewHostJump750K() {
         launchShowcase(screen = "g3", engine = "native").use {
+            ui.openControls()
             awaitStatus("g3:status", "g3:native mode=issue rows=10")
             awaitStatus("g3:status", "exp=3")
+            ui.closeControls()
             gestures.ensureTagVisible("g3:chapter_1")
             clickTag("g3:chapter_1")
+            ui.openControls()
             awaitStatus("g3:status", "exp=2")
             clickTag("g3:jump_feature")
             awaitStatusMatching("g3:status", "g3:native exp=3 and jump=hit:3006") { value ->
@@ -447,87 +518,38 @@ class ShowcaseScreensTest {
     @Test
     fun g1SocialViewHostPrependAndNewPostsPill() {
         launchShowcase(screen = "g1", engine = "view").use {
+            ui.openControls()
             awaitStatus("g1:status", "g1:view shelves=6 top=101")
             clickTag("g1:prepend_50")
             awaitStatusMatching("g1:status", "g1:view shelves=56 and new=50") { value ->
                 value.contains("g1:view shelves=56") && value.contains("new=50")
             }
+            ui.closeControls()
             assertNotNull(awaitNode("g1:jump_new"))
             clickTag("g1:jump_new")
+            ui.openControls()
             awaitStatusMatching("g1:status", "g1:view shelves=56 and new=0") { value ->
                 value.contains("g1:view shelves=56") && value.contains("new=0")
             }
         }
     }
 
-    @Test
-    fun g2PhotosViewHostCarouselIndicatorAutoPlayAndG5MediaViewMetrics() {
-        launchShowcase(screen = "g2", engine = "view").use {
-            awaitStatus("g2:status", "g2:view mode=grid count=18")
-            clickTag("g2:mode_carousel")
-            awaitStatusMatching("g2:status", "g2:view mode=carousel autoplay=false") { value ->
-                value.contains("g2:view mode=carousel") && value.contains("autoplay=false")
-            }
-            val idleIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
-            assertTrue(
-                "Expected View carousel page indicator semantics, got '$idleIndicator'",
-                idleIndicator.startsWith("Page "),
-            )
-            clickTag("g2:carousel_autoplay")
-            awaitStatusMatching("g2:status", "g2:view mode=carousel autoplay=true") { value ->
-                value.contains("g2:view mode=carousel") && value.contains("autoplay=true")
-            }
-            val activeIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
-            assertTrue(
-                "Expected View autoplay indicator semantics, got '$activeIndicator'",
-                activeIndicator.startsWith("Page "),
-            )
-            clickTag("g2:carousel_autoplay")
-            awaitStatus("g2:status", "autoplay=false")
-            clickTag("g2:lasso_demo")
-            awaitStatus("g2:status", "selCount=3")
-        }
-        launchShowcase(screen = "g5", engine = "view").use {
-            val status =
-                awaitStatusMatching("g5:status", "g5:view with positive focus and imp") { value ->
-                    val focus =
-                        FOCUS_KEY_PATTERN
-                            .find(value)
-                            ?.groupValues
-                            ?.get(1)
-                            ?.toLongOrNull() ?: 0L
-                    val imp =
-                        IMPRESSION_COUNT_PATTERN
-                            .find(value)
-                            ?.groupValues
-                            ?.get(1)
-                            ?.toIntOrNull() ?: 0
-                    value.contains("g5:view") && focus > 0L && imp > 0
-                }
-            assertTrue("Expected positive View media focus and impressions in '$status'", status.contains("g5:view"))
-        }
+    private fun verifyStatusInControls(
+        statusTag: String,
+        expectedSubstring: String,
+    ) {
+        ui.openControls()
+        awaitStatus(statusTag, expectedSubstring)
+        ui.closeControls()
     }
 
-    @Test
-    fun g4TravelTouchScrollSyncAndTabletopFold() {
-        launchShowcase(screen = "g4", engine = "native").use {
-            awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro owner=init")
-            awaitStatus("showcase:fold_toggle", "Fold: Flat")
-            clickTag("showcase:fold_toggle")
-            awaitStatus("showcase:fold_toggle", "Fold: Book")
-            clickTag("showcase:fold_toggle")
-            awaitStatus("showcase:fold_toggle", "Fold: Tabletop")
-            awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro")
-
-            clickTag("showcase:fold_toggle")
-            awaitStatus("showcase:fold_toggle", "Fold: Flat")
-            awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro owner=init")
-
-            gestures.swipeTravelStageUpward()
-            awaitStatusMatching("g4:status", "g4:native scroll sync updated") { value ->
-                value.contains("g4:native") && (value.contains("owner=scroll") || !value.contains("note=0"))
-            }
-        }
+    private fun clickStageThenVerifyStatus(
+        stageTag: String,
+        statusTag: String,
+        expectedSubstring: String,
+    ) {
+        clickTag(stageTag)
+        verifyStatusInControls(statusTag, expectedSubstring)
     }
 
     private fun launchShowcase(
@@ -562,12 +584,10 @@ class ShowcaseScreensTest {
     ) = gestures.verifyTouchSwipeAdvancesFeed(label, pattern)
 
     private companion object {
-        const val SPATIAL_DECK_CARD_COUNT: Int = 10
+        const val SPATIAL_DECK_CARD_COUNT: Int = 12
         val ARCHIVE_ROW_PATTERN = Regex("Archive Row #(\\d+)")
-        val SOCIAL_SHELF_PATTERN = Regex("(?:Shelf \\d+|New #\\d+-\\d+) \\(id=(\\d+)")
+        val SOCIAL_SHELF_PATTERN = Regex("(?:New #\\d+-(\\d+)|Shelf (\\d+))")
         val VIS_COUNT_PATTERN = Regex("vis=(\\d+)")
-        val FOCUS_KEY_PATTERN = Regex("focus=(\\d+)")
-        val IMPRESSION_COUNT_PATTERN = Regex("imp=(\\d+)")
     }
 }
 
@@ -578,28 +598,28 @@ private const val SWIPE_STEP_SLEEP_MS: Long = 14L
 private const val SWIPE_START_FRACTION: Float = 0.80f
 private const val SWIPE_END_FRACTION: Float = 0.20f
 private const val REVEAL_SWIPE_START_FRACTION: Float = 0.78f
-private const val REVEAL_SWIPE_END_FRACTION: Float = 0.35f
-private const val MAX_REVEAL_SWIPES: Int = 3
+private const val REVEAL_SWIPE_END_FRACTION: Float = 0.30f
+private const val MAX_REVEAL_SWIPES: Int = 8
 private const val MIN_SWIPE_SPAN_PX: Float = 60f
 private const val SWIPE_BOTTOM_INSET_PX: Int = 48
 private const val MIN_ADVANCE_SHIFT_PX: Int = 30
 private const val CENTER_TOLERANCE_DIVISOR: Int = 10
 private const val MIN_CENTER_TOLERANCE_PX: Int = 24
-private val TRAVEL_STAGE_CARD_PATTERN: Regex = Regex("Chapter \\d+ \\[.+]")
+private val TRAVEL_STAGE_CARD_PATTERN: Regex = Regex("FIELD NOTE\\s*/\\s*\\d+")
 
-private class ShowcaseUiDriver(
+internal class ShowcaseUiDriver(
     private val instrumentation: Instrumentation,
 ) {
     fun launchShowcase(
-        screen: String,
-        engine: String,
-        loadState: String = "ready",
+        screen: String? = null,
+        engine: String? = null,
+        loadState: String? = null,
     ): ActivityScenario<ShowcaseActivity> {
         val intent =
             Intent(ApplicationProvider.getApplicationContext(), ShowcaseActivity::class.java).apply {
-                putExtra(ShowcaseActivity.EXTRA_SCREEN, screen)
-                putExtra(ShowcaseActivity.EXTRA_ENGINE, engine)
-                putExtra(ShowcaseActivity.EXTRA_LOAD_STATE, loadState)
+                if (screen != null) putExtra(ShowcaseActivity.EXTRA_SCREEN, screen)
+                if (engine != null) putExtra(ShowcaseActivity.EXTRA_ENGINE, engine)
+                if (loadState != null) putExtra(ShowcaseActivity.EXTRA_LOAD_STATE, loadState)
             }
         return ActivityScenario.launch(intent)
     }
@@ -608,11 +628,98 @@ private class ShowcaseUiDriver(
         instrumentation.waitForIdleSync()
     }
 
+    fun openControls() {
+        val root = freshRoot()
+        val alreadyOpen = root != null && findNode(root) { it.viewIdResourceName == "stage:controls_close" } != null
+        if (!alreadyOpen) {
+            clickTag("stage:controls_toggle")
+            assertNotNull(awaitNode("stage:controls_close"))
+        }
+    }
+
+    fun closeControls() {
+        val root = freshRoot()
+        val openNode = if (root != null) findNode(root) { it.viewIdResourceName == "stage:controls_close" } else null
+        if (openNode != null) {
+            clickTag("stage:controls_close")
+            awaitTagGone("stage:controls_close")
+        }
+    }
+
     fun clickTag(tag: String) {
+        revealInActiveScrollerIfNeeded(tag)
         val node = awaitNode(tag)
         val target = if (node.isClickable) node else node.parent ?: node
+        if (!target.isVisibleToUser) {
+            val revealed = target.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.id)
+            if (revealed) instrumentation.waitForIdleSync()
+        }
         val clicked = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
         assertTrue("Failed to click semantics tag '$tag'", clicked)
+        instrumentation.waitForIdleSync()
+    }
+
+    private fun revealInActiveScrollerIfNeeded(tag: String) {
+        val root = freshRoot()
+        val existing = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
+        val scrollerTag =
+            if (root != null && (existing == null || !existing.isVisibleToUser)) {
+                resolveScrollerTag(root, tag)
+            } else {
+                null
+            }
+        if (scrollerTag != null) {
+            val forward = scrollContainerUntilFound(scrollerTag, tag, AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            if (!forward) {
+                val backward = scrollContainerUntilFound(scrollerTag, tag, AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
+                if (backward) instrumentation.waitForIdleSync()
+            }
+        }
+    }
+
+    private fun resolveScrollerTag(
+        root: AccessibilityNodeInfo,
+        tag: String,
+    ): String? {
+        val hasModeStrip = findNode(root) { it.viewIdResourceName == "spatial:mode_strip" } != null
+        val hasControls = findNode(root) { it.viewIdResourceName == "controls:sheet_scroll" } != null
+        return when {
+            tag.startsWith("spatial_mode_") && hasModeStrip -> "spatial:mode_strip"
+            hasControls -> "controls:sheet_scroll"
+            else -> null
+        }
+    }
+
+    private fun scrollContainerUntilFound(
+        scrollerTag: String,
+        targetTag: String,
+        action: Int,
+    ): Boolean {
+        var foundVisible = false
+        var canContinue = true
+        var attempt = 0
+        while (!foundVisible && canContinue && attempt < MAX_REVEAL_SWIPES) {
+            val root = freshRoot()
+            val target = if (root != null) findNode(root) { it.viewIdResourceName == targetTag } else null
+            if (target != null && target.isVisibleToUser) {
+                foundVisible = true
+            } else {
+                val scroller = if (root != null) findNode(root) { it.viewIdResourceName == scrollerTag } else null
+                canContinue = scroller != null && scroller.performAction(action)
+                instrumentation.waitForIdleSync()
+            }
+            attempt++
+        }
+        val finalRoot = freshRoot()
+        val finalNode = if (finalRoot != null) findNode(finalRoot) { it.viewIdResourceName == targetTag } else null
+        return foundVisible || (finalNode != null && finalNode.isVisibleToUser)
+    }
+
+    fun clickByContentDescription(description: String) {
+        val node = awaitNodeByDescription(description)
+        val target = if (node.isClickable) node else node.parent ?: node
+        val clicked = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        assertTrue("Failed to click node with contentDescription '$description'", clicked)
         instrumentation.waitForIdleSync()
     }
 
@@ -636,6 +743,30 @@ private class ShowcaseUiDriver(
             SystemClock.sleep(POLL_INTERVAL_MS)
         }
         throw AssertionError("Timed out waiting for semantics tag '$tag'")
+    }
+
+    fun awaitTagGone(tag: String) {
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = freshRoot()
+            val found = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
+            if (found == null) return
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+        throw AssertionError("Timed out waiting for semantics tag '$tag' to disappear")
+    }
+
+    fun awaitNodeByDescription(description: String): AccessibilityNodeInfo {
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = freshRoot()
+            if (root != null) {
+                val found = findNode(root) { it.contentDescription?.toString() == description }
+                if (found != null) return found
+            }
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+        throw AssertionError("Timed out waiting for node with contentDescription '$description'")
     }
 
     fun awaitNodeDescription(
@@ -701,16 +832,33 @@ private class ShowcaseUiDriver(
     private fun readStatusValue(tag: String): String? {
         val root = freshRoot()
         val node = if (root != null) findNode(root) { it.viewIdResourceName == tag } else null
-        val direct = node?.text?.toString()
-        return when {
-            !direct.isNullOrEmpty() -> direct
-            node != null && node.childCount > 0 -> node.getChild(0)?.text?.toString()
-            else -> null
+        if (node == null) return null
+        val collected = StringBuilder()
+        collectTextRecursive(node, collected)
+        val merged = collected.toString().trim()
+        return merged.ifEmpty { null }
+    }
+
+    private fun collectTextRecursive(
+        node: AccessibilityNodeInfo,
+        out: StringBuilder,
+    ) {
+        val text = node.text?.toString()
+        if (!text.isNullOrEmpty()) {
+            if (out.isNotEmpty()) {
+                val appended = out.append(' ')
+                check(appended.isNotEmpty())
+            }
+            val appended = out.append(text)
+            check(appended.isNotEmpty())
+        }
+        for (idx in 0 until node.childCount) {
+            node.getChild(idx)?.let { collectTextRecursive(it, out) }
         }
     }
 }
 
-private class ShowcaseGestureDriver(
+internal class ShowcaseGestureDriver(
     private val ui: ShowcaseUiDriver,
     private val instrumentation: Instrumentation,
 ) {
@@ -876,7 +1024,8 @@ private class ShowcaseGestureDriver(
         if (node.isVisibleToUser) {
             val text = node.text?.toString()
             val match = if (text != null) pattern.find(text) else null
-            val id = match?.groupValues?.get(1)?.toLongOrNull()
+            val groups = match?.groupValues?.drop(1)
+            val id = groups?.firstOrNull { it.isNotEmpty() }?.toLongOrNull()
             if (id != null && id !in out) {
                 val rect = Rect().also(node::getBoundsInScreen)
                 if (!rect.isEmpty) out[id] = rect

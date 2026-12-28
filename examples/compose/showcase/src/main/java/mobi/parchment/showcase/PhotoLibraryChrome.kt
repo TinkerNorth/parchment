@@ -7,21 +7,28 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.withFrameNanos
@@ -30,11 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import kotlinx.coroutines.delay
@@ -43,6 +53,7 @@ import mobi.parchment.compose.ParchmentCarousel
 import mobi.parchment.compose.ParchmentCarouselController
 import mobi.parchment.compose.ParchmentItemCallbacks
 import mobi.parchment.compose.lazy.ParchmentBackReturnState
+import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.maskClipFade
 import mobi.parchment.compose.lazy.parchmentBackReturnTransition
@@ -51,18 +62,19 @@ import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.ScrollState
 
-internal const val PHOTO_CAROUSEL_CARD_DP: Int = 210
-internal const val PHOTO_CAROUSEL_HEIGHT_DP: Int = 180
-internal const val PHOTO_CORNER_DP: Int = 14
+internal const val PHOTO_CAROUSEL_CARD_DP: Int = 224
+internal const val PHOTO_CAROUSEL_HEIGHT_DP: Int = 248
+internal const val PHOTO_CORNER_DP: Int = 16
 internal const val PHOTO_CAROUSEL_PARALLAX: Float = 0.5f
 
-private const val PHOTO_DETAIL_CORNER_DP: Int = 14
 private const val PHOTO_SELECTED_BORDER_DP: Int = 2
-private const val PHOTO_SELECTED_PILL_CORNER_DP: Int = 12
-private const val PHOTO_SELECTED_PILL_PAD_H_DP: Int = 8
-private const val PHOTO_SELECTED_PILL_PAD_V_DP: Int = 3
 private const val PHOTO_ACCENT_BAR_HEIGHT_DP: Int = 3
-private const val VIEW_INDICATOR_HEIGHT_DP: Int = 10
+private const val PHOTO_SCRIM_TOP_DP: Int = 32
+private const val PHOTO_CAROUSEL_SCRIM_TOP_DP: Int = 44
+private const val PHOTO_MAX_CAPTION_LINES: Int = 2
+private const val PHOTO_DETAIL_SHEET_MAX_FRACTION: Float = 0.48f
+private const val PHOTO_DETAIL_CLOSE_PAD_DP: Int = 12
+private const val VIEW_INDICATOR_HEIGHT_DP: Int = 12
 private const val VIEW_AUTOPLAY_INTERVAL_MS: Long = 4_000L
 private const val VIEW_AUTOPLAY_RESUME_DELAY_MS: Long = 1_500L
 private const val VIEW_AUTOPLAY_POLL_MS: Long = 100L
@@ -97,99 +109,122 @@ internal enum class PhotoCarouselPreset(
 
     val testTag: String
         get() = "g2:preset_$code"
+
+    fun next(): PhotoCarouselPreset =
+        when (this) {
+            HERO -> MULTI_BROWSE
+            MULTI_BROWSE -> CENTERED_HERO
+            CENTERED_HERO -> UNCONTAINED
+            UNCONTAINED -> FULL_SCREEN
+            FULL_SCREEN -> HERO
+        }
 }
 
 @Immutable
 internal data class PhotoCarouselConfig(
     val preset: PhotoCarouselPreset = PhotoCarouselPreset.CENTERED_HERO,
     val autoPlayEnabled: Boolean = false,
-)
+    val vertical: Boolean = false,
+    val circular: Boolean = false,
+    val indicatorStyle: ParchmentIndicatorStyle = ParchmentIndicatorStyle.SCROLLING_DOTS,
+) {
+    fun toggleAutoPlay(): PhotoCarouselConfig {
+        val nextAutoPlay = !autoPlayEnabled
+        val nextIndicator =
+            if (nextAutoPlay) {
+                ParchmentIndicatorStyle.SEGMENTED_BAR
+            } else {
+                ParchmentIndicatorStyle.SCROLLING_DOTS
+            }
+        return copy(autoPlayEnabled = nextAutoPlay, indicatorStyle = nextIndicator)
+    }
+
+    fun toggleIndicatorStyle(): PhotoCarouselConfig {
+        val nextIndicator =
+            if (indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+                ParchmentIndicatorStyle.SCROLLING_DOTS
+            } else {
+                ParchmentIndicatorStyle.SEGMENTED_BAR
+            }
+        return copy(indicatorStyle = nextIndicator)
+    }
+}
 
 @Immutable
-internal data class PhotoToolbarState(
+internal data class PhotoControlsState(
     val mode: ParchmentMorphMode,
     val carousel: PhotoCarouselConfig,
     val lassoActive: Boolean,
 )
 
+@Stable
 private class IndicatorViewHolder {
     var view: CarouselIndicatorView? = null
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun PhotoToolbar(
-    state: PhotoToolbarState,
+internal fun PhotoModeSelectorBar(
+    activeMode: ParchmentMorphMode,
     onModeChange: (ParchmentMorphMode) -> Unit,
-    onCarouselChange: (PhotoCarouselConfig) -> Unit,
-    onAction: (PhotoToolbarAction) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp)) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-        ) {
-            ShowcaseChip("Pattern", state.mode == ParchmentMorphMode.GRID, "g2:mode_pattern") {
-                onModeChange(ParchmentMorphMode.GRID)
-            }
-            ShowcaseChip("Masonry", state.mode == ParchmentMorphMode.MASONRY, "g2:mode_masonry") {
-                onModeChange(ParchmentMorphMode.MASONRY)
-            }
-            ShowcaseChip("Justified", state.mode == ParchmentMorphMode.JUSTIFIED, "g2:mode_justified") {
-                onModeChange(ParchmentMorphMode.JUSTIFIED)
-            }
-            ShowcaseChip("Carousel", state.mode == ParchmentMorphMode.CAROUSEL, "g2:mode_carousel") {
-                onModeChange(ParchmentMorphMode.CAROUSEL)
-            }
+    val tokens = LocalCoastalTokens.current
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CoastalChip("Pattern", selected = activeMode == ParchmentMorphMode.GRID, tag = "g2:mode_pattern") {
+            onModeChange(ParchmentMorphMode.GRID)
         }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-            verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-        ) {
-            ShowcaseChip("Prepend", tag = "g2:prepend") { onAction(PhotoToolbarAction.PREPEND) }
-            ShowcaseChip("Drop Sel", tag = "g2:drop_sel") { onAction(PhotoToolbarAction.DROP_SELECTED) }
-            ShowcaseChip("Detail", tag = "g2:detail") { onAction(PhotoToolbarAction.OPEN_DETAIL) }
-            ShowcaseChip("Back Cancel", tag = "g2:back_cancel") { onAction(PhotoToolbarAction.BACK_CANCEL) }
-            ShowcaseChip("Back Commit", tag = "g2:back_commit") { onAction(PhotoToolbarAction.BACK_COMMIT) }
-            ShowcaseChip("Cols -", tag = "g2:zoom_in") { onAction(PhotoToolbarAction.ZOOM_IN) }
-            ShowcaseChip("Cols +", tag = "g2:zoom_out") { onAction(PhotoToolbarAction.ZOOM_OUT) }
-            ShowcaseChip("Lasso 3", selected = state.lassoActive, tag = "g2:lasso_demo") {
-                onAction(PhotoToolbarAction.LASSO_DEMO)
-            }
+        CoastalChip("Masonry", selected = activeMode == ParchmentMorphMode.MASONRY, tag = "g2:mode_masonry") {
+            onModeChange(ParchmentMorphMode.MASONRY)
         }
-        if (state.mode == ParchmentMorphMode.CAROUSEL) {
-            PhotoCarouselToolbar(state.carousel, onCarouselChange)
+        CoastalChip("Justified", selected = activeMode == ParchmentMorphMode.JUSTIFIED, tag = "g2:mode_justified") {
+            onModeChange(ParchmentMorphMode.JUSTIFIED)
+        }
+        CoastalChip("Carousel", selected = activeMode == ParchmentMorphMode.CAROUSEL, tag = "g2:mode_carousel") {
+            onModeChange(ParchmentMorphMode.CAROUSEL)
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PhotoCarouselToolbar(
-    carousel: PhotoCarouselConfig,
+internal fun PhotoControlsSection(
+    state: PhotoControlsState,
     onCarouselChange: (PhotoCarouselConfig) -> Unit,
+    onAction: (PhotoToolbarAction) -> Unit,
 ) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-    ) {
-        for (option in PhotoCarouselPreset.entries) {
-            ShowcaseChip(
-                label = option.label,
-                selected = carousel.preset == option,
-                tag = option.testTag,
-                onClick = { onCarouselChange(carousel.copy(preset = option)) },
-            )
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)) {
+        Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
+            BasicText(text = "GALLERY & GRID", style = typography.eyebrow)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            ) {
+                CoastalChip("Prepend", tag = "g2:prepend") { onAction(PhotoToolbarAction.PREPEND) }
+                CoastalChip("Drop Sel", tag = "g2:drop_sel") { onAction(PhotoToolbarAction.DROP_SELECTED) }
+                CoastalChip("Detail", tag = "g2:detail") { onAction(PhotoToolbarAction.OPEN_DETAIL) }
+                CoastalChip("Back Cancel", tag = "g2:back_cancel") { onAction(PhotoToolbarAction.BACK_CANCEL) }
+                CoastalChip("Back Commit", tag = "g2:back_commit") { onAction(PhotoToolbarAction.BACK_COMMIT) }
+                CoastalChip("Cols -", tag = "g2:zoom_in") { onAction(PhotoToolbarAction.ZOOM_IN) }
+                CoastalChip("Cols +", tag = "g2:zoom_out") { onAction(PhotoToolbarAction.ZOOM_OUT) }
+                CoastalChip("Lasso 3", selected = state.lassoActive, tag = "g2:lasso_demo") {
+                    onAction(PhotoToolbarAction.LASSO_DEMO)
+                }
+            }
         }
-        ShowcaseChip(
-            label = if (carousel.autoPlayEnabled) "Pause" else "Auto-Play",
-            selected = carousel.autoPlayEnabled,
-            tag = "g2:carousel_autoplay",
-            onClick = { onCarouselChange(carousel.copy(autoPlayEnabled = !carousel.autoPlayEnabled)) },
-        )
+        if (state.mode == ParchmentMorphMode.CAROUSEL) {
+            PhotoChromeParts.CarouselControls(state.carousel, onCarouselChange)
+        }
     }
 }
 
@@ -201,79 +236,36 @@ internal fun PhotoCard(
     onSelect: (Long) -> Unit,
     captionOverlay: Boolean = false,
 ) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
+    val tokens = LocalCoastalTokens.current
+    val shapes = LocalCoastalShapes.current
+    val borderColor = if (selected) tokens.colors.ink.accent else tokens.colors.surfaces.outline
+    val borderWidth = if (selected) PHOTO_SELECTED_BORDER_DP.dp else SHOWCASE_BORDER_DP.dp
     val surfaceMod =
         if (captionOverlay) {
-            modifier.fillMaxWidth().background(Color(photo.tint))
+            modifier.fillMaxWidth().background(tokens.colors.surfaces.surface)
         } else {
-            val borderColor = if (selected) Color(COLOR_ACCENT) else Color(COLOR_BORDER)
-            val borderWidth = if (selected) PHOTO_SELECTED_BORDER_DP.dp else SHOWCASE_BORDER_DP.dp
             modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(Color(photo.tint))
-                .border(borderWidth, borderColor, shape)
+                .clip(shapes.card)
+                .background(tokens.colors.surfaces.surface)
+                .border(borderWidth, borderColor, shapes.card)
         }
-    Box(
-        modifier =
-            surfaceMod
-                .clickable { onSelect(photo.id) }
-                .padding(SHOWCASE_GAP_SM_DP.dp),
-    ) {
-        if (captionOverlay) {
-            PhotoCardCaptionOverlay(photo, selected, shape)
-        } else {
-            BasicText(text = photo.title, style = ShowcaseBodyStyle)
-        }
-    }
-}
 
-@Composable
-private fun BoxScope.PhotoCardCaptionOverlay(
-    photo: PhotoEntry,
-    selected: Boolean,
-    shape: RoundedCornerShape,
-) {
-    if (selected) {
-        val pillShape = RoundedCornerShape(PHOTO_SELECTED_PILL_CORNER_DP.dp)
-        Box(
-            modifier =
-                Modifier
-                    .align(Alignment.TopStart)
-                    .maskClipFade()
-                    .clip(pillShape)
-                    .background(Color(COLOR_ACCENT))
-                    .padding(
-                        horizontal = PHOTO_SELECTED_PILL_PAD_H_DP.dp,
-                        vertical = PHOTO_SELECTED_PILL_PAD_V_DP.dp,
-                    ),
-        ) {
-            BasicText(text = "Selected", style = ShowcaseMutedStyle.copy(color = Color(COLOR_SURFACE)))
-        }
-    }
-    Column(
-        modifier =
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .maskClipFade()
-                .clip(shape)
-                .background(Color(COLOR_SURFACE))
-                .padding(SHOWCASE_GAP_SM_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
+    Box(
+        modifier = surfaceMod.clickable(role = Role.Button) { onSelect(photo.id) },
     ) {
-        if (selected) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .height(PHOTO_ACCENT_BAR_HEIGHT_DP.dp)
-                        .clip(RoundedCornerShape(PHOTO_ACCENT_BAR_HEIGHT_DP.dp))
-                        .background(Color(COLOR_ACCENT)),
-            )
+        CoastalArtworkCanvas(
+            resId = photo.artworkRes,
+            framing = photo.framing,
+            modifier = Modifier.matchParentSize(),
+        )
+        with(PhotoChromeParts) {
+            if (captionOverlay) {
+                CarouselCaptionOverlay(photo, selected)
+            } else {
+                GridCaptionOverlay(photo, selected)
+            }
         }
-        BasicText(text = photo.title, style = ShowcaseTitleStyle)
-        BasicText(text = "Ratio ${photo.aspectRatio}", style = ShowcaseMutedStyle)
     }
 }
 
@@ -283,24 +275,48 @@ internal fun PhotoDetailOverlay(
     backState: ParchmentBackReturnState,
     onClose: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(PHOTO_DETAIL_CORNER_DP.dp)
-    Column(
+    val tokens = LocalCoastalTokens.current
+    val shapes = LocalCoastalShapes.current
+    val consumeSource = remember { MutableInteractionSource() }
+
+    BoxWithConstraints(
         modifier =
             Modifier
                 .fillMaxSize()
                 .parchmentBackReturnTransition(backState)
-                .clip(shape)
-                .background(Color(photo.tint))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_ACCENT), shape)
-                .padding(SHOWCASE_GAP_MD_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+                .background(tokens.colors.surfaces.canvas)
+                .clickable(interactionSource = consumeSource, indication = null, onClick = {})
+                .semantics { testTag = "g2:detail_overlay" },
     ) {
-        BasicText(text = "Detail: ${photo.title} (id=${photo.id})", style = ShowcaseTitleStyle)
-        BasicText(
-            text = "Aspect ratio ${photo.aspectRatio} • Back progress ${backState.progress}",
-            style = ShowcaseBodyStyle,
-        )
-        ShowcaseChip(label = "Close Detail", tag = "g2:close_detail", onClick = onClose)
+        val maxSheetHeight = maxHeight * PHOTO_DETAIL_SHEET_MAX_FRACTION
+        Column(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                CoastalArtworkCanvas(
+                    resId = photo.artworkRes,
+                    framing = photo.framing,
+                    modifier = Modifier.matchParentSize(),
+                    contentDescription = photo.title,
+                )
+                CoastalChip(
+                    label = "Close",
+                    selected = false,
+                    tag = "g2:detail_close",
+                    modifier =
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(PHOTO_DETAIL_CLOSE_PAD_DP.dp),
+                    onClick = onClose,
+                )
+            }
+            PhotoChromeParts.DetailAtlasSheet(
+                photo = photo,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = maxSheetHeight)
+                        .clip(shapes.sheetTop),
+            )
+        }
     }
 }
 
@@ -313,29 +329,38 @@ internal fun PhotoViewCarousel(
     pageCount: Int,
     carousel: PhotoCarouselConfig,
 ) {
+    val tokens = LocalCoastalTokens.current
     val density = LocalDensity.current
     val style =
         CarouselStyle(
             preset = carousel.preset.preset,
             preferredCardWidthPx = with(density) { PHOTO_CAROUSEL_CARD_DP.dp.roundToPx() },
             cornerRadiusPx = with(density) { PHOTO_CORNER_DP.dp.toPx() },
+            isVertical = carousel.vertical,
+            isCircular = carousel.circular,
             itemMaskParallaxFactor = PHOTO_CAROUSEL_PARALLAX,
             tapToFocus = true,
         )
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = tokens.spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        val carouselMod =
+            if (carousel.vertical) {
+                Modifier.weight(1f).fillMaxWidth()
+            } else {
+                Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp)
+            }
         ParchmentCarousel(
             carouselId = carouselId,
             adapter = adapter,
             style = style,
             controller = controller,
-            modifier = Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp),
+            modifier = carouselMod,
             callbacks = callbacks,
         )
-        PhotoViewCarouselIndicator(controller, pageCount, carousel.preset, carousel.autoPlayEnabled)
+        PhotoViewCarouselIndicator(controller, pageCount, carousel)
     }
 }
 
@@ -343,121 +368,354 @@ internal fun PhotoViewCarousel(
 internal fun PhotoViewCarouselIndicator(
     controller: ParchmentCarouselController,
     pageCount: Int,
-    preset: PhotoCarouselPreset,
-    autoPlayEnabled: Boolean,
+    carousel: PhotoCarouselConfig,
 ) {
+    val tokens = LocalCoastalTokens.current
     val isInspection = LocalInspectionMode.current
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = isInspection || coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val holder = remember { IndicatorViewHolder() }
-    val activePage = resolveViewCarouselPage(controller, pageCount, preset)
-    val style =
-        if (autoPlayEnabled) CarouselIndicatorView.Style.SEGMENTED_BAR else CarouselIndicatorView.Style.SCROLLING_DOTS
+    val activePage = PhotoChromeParts.resolveViewCarouselPage(controller, pageCount, carousel.preset)
+    val viewStyle =
+        if (carousel.indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+            CarouselIndicatorView.Style.SEGMENTED_BAR
+        } else {
+            CarouselIndicatorView.Style.SCROLLING_DOTS
+        }
     val description = if (pageCount > 0) "Page ${activePage + 1} of $pageCount" else ""
+    val activeArgb =
+        tokens.colors.ink.accent
+            .toArgb()
+    val inactiveArgb =
+        tokens.colors.surfaces.outline
+            .toArgb()
 
-    LaunchedEffect(controller, autoPlayEnabled, pageCount, preset, reducedMotion) {
-        if (autoPlayEnabled && pageCount > 1 && !reducedMotion) {
-            runViewCarouselAutoPlay(controller, pageCount, preset) { holder.view?.segmentProgress = it }
+    LaunchedEffect(controller, carousel.autoPlayEnabled, pageCount, carousel.preset, reducedMotion) {
+        if (carousel.autoPlayEnabled && pageCount > 1 && !reducedMotion) {
+            PhotoChromeParts.runViewCarouselAutoPlay(controller, pageCount, carousel.preset) {
+                holder.view?.segmentProgress = it
+            }
         } else {
             holder.view?.segmentProgress = 0f
         }
     }
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = SHOWCASE_GAP_XS_DP.dp)
-                .height(VIEW_INDICATOR_HEIGHT_DP.dp),
-    ) {
-        AndroidView(
-            factory = { context ->
-                CarouselIndicatorView(context).apply {
-                    activeColor = COLOR_ACCENT.toInt()
-                    inactiveColor = COLOR_BORDER.toInt()
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    holder.view = this
-                }
-            },
-            modifier = Modifier.fillMaxSize(),
-            onRelease = { holder.view = null },
-            update = { view ->
-                holder.view = view
-                view.style = style
-                view.setPageState(pageCount, activePage, 0f)
-                view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                if (!autoPlayEnabled) view.segmentProgress = 0f
-            },
-        )
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .semantics {
-                        testTag = "g2:carousel_indicator"
-                        if (description.isNotEmpty()) contentDescription = description
-                    },
-        )
-    }
+
+    PhotoChromeParts.ViewIndicatorBox(
+        holder = holder,
+        activeArgb = activeArgb,
+        inactiveArgb = inactiveArgb,
+        viewStyle = viewStyle,
+        pageCount = pageCount,
+        activePage = activePage,
+        autoPlayEnabled = carousel.autoPlayEnabled,
+        description = description,
+    )
 }
 
-private fun resolveViewCarouselPage(
-    controller: ParchmentCarouselController,
-    pageCount: Int,
-    preset: PhotoCarouselPreset,
-): Int =
-    if (pageCount <= 1 || controller.firstVisiblePosition < 0) {
-        0
-    } else {
-        val first = controller.firstVisiblePosition.coerceIn(0, pageCount - 1)
-        val last = controller.lastVisiblePosition.coerceIn(first, pageCount - 1)
-        when {
-            preset != PhotoCarouselPreset.CENTERED_HERO -> first
-            first == 0 && controller.scrollOffsetPx <= 0L -> 0
-            last - first >= CENTERED_VISIBLE_SPAN -> (first + last) / HALF_DIVISOR
-            last == pageCount - 1 && first > 0 -> last
-            else -> first
-        }
-    }
+@Immutable
+private object PhotoChromeParts {
+    @Composable
+    fun CarouselControls(
+        carousel: PhotoCarouselConfig,
+        onCarouselChange: (PhotoCarouselConfig) -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        val indicatorLabel =
+            if (carousel.indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR) {
+                "Indicator: Bars"
+            } else {
+                "Indicator: Dots"
+            }
 
-private suspend fun runViewCarouselAutoPlay(
-    controller: ParchmentCarouselController,
-    pageCount: Int,
-    preset: PhotoCarouselPreset,
-    onProgress: (Float) -> Unit,
-) {
-    val intervalNanos = VIEW_AUTOPLAY_INTERVAL_MS * NANOS_PER_MILLI
-    while (true) {
-        if (controller.scrollState != ScrollState.idle) {
-            onProgress(0f)
-            delay(VIEW_AUTOPLAY_POLL_MS)
-        } else {
-            val completed =
-                tickViewAutoPlayInterval(intervalNanos, { controller.scrollState != ScrollState.idle }, onProgress)
-            onProgress(0f)
-            val next = (resolveViewCarouselPage(controller, pageCount, preset) + 1) % pageCount
-            val interrupted =
-                completed && controller.smoothScrollToPosition(next) == ScrollCompletion.Outcome.INTERRUPTED
-            if (!completed || interrupted) {
-                delay(VIEW_AUTOPLAY_RESUME_DELAY_MS)
+        Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
+            BasicText(text = "CAROUSEL", style = typography.eyebrow)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            ) {
+                CoastalChip("Preset: ${carousel.preset.label}", selected = true, tag = "g2:carousel_preset") {
+                    onCarouselChange(carousel.copy(preset = carousel.preset.next()))
+                }
+                for (option in PhotoCarouselPreset.entries) {
+                    CoastalChip(option.label, selected = carousel.preset == option, tag = option.testTag) {
+                        onCarouselChange(carousel.copy(preset = option))
+                    }
+                }
+                CoastalChip(
+                    label = if (carousel.vertical) "Axis: Vertical" else "Axis: Horizontal",
+                    selected = carousel.vertical,
+                    tag = "g2:carousel_vertical",
+                    onClick = { onCarouselChange(carousel.copy(vertical = !carousel.vertical)) },
+                )
+                CoastalChip(
+                    label = if (carousel.circular) "Wrap: Circular" else "Wrap: Finite",
+                    selected = carousel.circular,
+                    tag = "g2:carousel_circular",
+                    onClick = { onCarouselChange(carousel.copy(circular = !carousel.circular)) },
+                )
+                CoastalChip(
+                    label = if (carousel.autoPlayEnabled) "Pause" else "Auto-Play",
+                    selected = carousel.autoPlayEnabled,
+                    tag = "g2:carousel_autoplay",
+                    onClick = { onCarouselChange(carousel.toggleAutoPlay()) },
+                )
+                CoastalChip(
+                    label = indicatorLabel,
+                    selected = carousel.indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR,
+                    tag = "g2:carousel_indicator_style",
+                    onClick = { onCarouselChange(carousel.toggleIndicatorStyle()) },
+                )
             }
         }
     }
-}
 
-private suspend fun tickViewAutoPlayInterval(
-    intervalNanos: Long,
-    isPaused: () -> Boolean,
-    onProgress: (Float) -> Unit,
-): Boolean {
-    onProgress(0f)
-    var lastFrameNanos = withFrameNanos { it }
-    var elapsedNanos = 0L
-    while (!isPaused() && elapsedNanos < intervalNanos) {
-        val frameNanos = withFrameNanos { it }
-        val delta = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
-        lastFrameNanos = frameNanos
-        elapsedNanos += delta
-        onProgress((elapsedNanos.toDouble() / intervalNanos.toDouble()).toFloat().coerceIn(0f, 1f))
+    @Composable
+    fun BoxScope.GridCaptionOverlay(
+        photo: PhotoEntry,
+        selected: Boolean,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+
+        if (selected) {
+            CoastalBadgePill(
+                label = "SELECTED",
+                background = tokens.colors.ink.accent,
+                textColor = tokens.colors.ink.onAccent,
+                borderColor = tokens.colors.ink.accent,
+                modifier = Modifier.align(Alignment.TopStart).padding(tokens.spacing.sm),
+            )
+        }
+        Box(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(tokens.colors.semantic.scrimBrush)
+                    .padding(
+                        start = tokens.spacing.sm,
+                        top = PHOTO_SCRIM_TOP_DP.dp,
+                        end = tokens.spacing.sm,
+                        bottom = tokens.spacing.sm,
+                    ),
+        ) {
+            BasicText(
+                text = photo.title,
+                style = typography.caption.copy(color = Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
-    return !isPaused() && elapsedNanos >= intervalNanos
+
+    @Composable
+    fun ViewIndicatorBox(
+        holder: IndicatorViewHolder,
+        activeArgb: Int,
+        inactiveArgb: Int,
+        viewStyle: CarouselIndicatorView.Style,
+        pageCount: Int,
+        activePage: Int,
+        autoPlayEnabled: Boolean,
+        description: String,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = tokens.spacing.xs)
+                    .height(VIEW_INDICATOR_HEIGHT_DP.dp),
+        ) {
+            AndroidView(
+                factory = { context ->
+                    CarouselIndicatorView(context).apply {
+                        activeColor = activeArgb
+                        inactiveColor = inactiveArgb
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                        holder.view = this
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { holder.view = null },
+                update = { view ->
+                    holder.view = view
+                    view.activeColor = activeArgb
+                    view.inactiveColor = inactiveArgb
+                    view.style = viewStyle
+                    view.setPageState(pageCount, activePage, 0f)
+                    view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    if (!autoPlayEnabled) view.segmentProgress = 0f
+                },
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .semantics {
+                            testTag = "g2:carousel_indicator"
+                            if (description.isNotEmpty()) contentDescription = description
+                        },
+            )
+        }
+    }
+
+    @Composable
+    fun BoxScope.CarouselCaptionOverlay(
+        photo: PhotoEntry,
+        selected: Boolean,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        if (selected) {
+            CoastalBadgePill(
+                label = "SELECTED",
+                background = tokens.colors.ink.accent,
+                textColor = tokens.colors.ink.onAccent,
+                borderColor = tokens.colors.ink.accent,
+                modifier = Modifier.align(Alignment.TopStart).maskClipFade().padding(tokens.spacing.md),
+            )
+        }
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .maskClipFade()
+                    .background(tokens.colors.semantic.scrimBrush)
+                    .padding(
+                        start = tokens.spacing.md,
+                        top = PHOTO_CAROUSEL_SCRIM_TOP_DP.dp,
+                        end = tokens.spacing.md,
+                        bottom = tokens.spacing.md,
+                    ),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+        ) {
+            if (selected) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .height(PHOTO_ACCENT_BAR_HEIGHT_DP.dp)
+                            .clip(RoundedCornerShape(PHOTO_ACCENT_BAR_HEIGHT_DP.dp))
+                            .background(tokens.colors.ink.accent),
+                )
+            }
+            BasicText(
+                text = photo.title,
+                style = typography.cardTitle.copy(color = Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (photo.note.isNotEmpty()) {
+                BasicText(
+                    text = photo.note,
+                    style = typography.caption.copy(color = tokens.colors.ink.muted),
+                    maxLines = PHOTO_MAX_CAPTION_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun DetailAtlasSheet(
+        photo: PhotoEntry,
+        modifier: Modifier = Modifier,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        val observation = photo.note.ifEmpty { "Coastal study plate captured along the headland." }
+
+        Column(
+            modifier =
+                modifier
+                    .background(tokens.colors.atlas.paper)
+                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.atlas.red, LocalCoastalShapes.current.sheetTop)
+                    .verticalScroll(rememberScrollState())
+                    .padding(tokens.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        ) {
+            BasicText(
+                text = "COASTAL PLATE  /  #${photo.id}",
+                style = typography.atlasStation,
+            )
+            BasicText(
+                text = photo.title,
+                style = typography.atlasPlace,
+            )
+            BasicText(
+                text = observation,
+                style = typography.atlasObservation,
+            )
+            BasicText(
+                text = "Swipe back edge to scrub predictive return transition.",
+                style = typography.caption.copy(color = tokens.colors.atlas.legend),
+            )
+        }
+    }
+
+    fun resolveViewCarouselPage(
+        controller: ParchmentCarouselController,
+        pageCount: Int,
+        preset: PhotoCarouselPreset,
+    ): Int =
+        if (pageCount <= 1 || controller.firstVisiblePosition < 0) {
+            0
+        } else {
+            val first = controller.firstVisiblePosition.coerceIn(0, pageCount - 1)
+            val last = controller.lastVisiblePosition.coerceIn(first, pageCount - 1)
+            when {
+                preset != PhotoCarouselPreset.CENTERED_HERO -> first
+                first == 0 && controller.scrollOffsetPx <= 0L -> 0
+                last - first >= CENTERED_VISIBLE_SPAN -> (first + last) / HALF_DIVISOR
+                last == pageCount - 1 && first > 0 -> last
+                else -> first
+            }
+        }
+
+    suspend fun runViewCarouselAutoPlay(
+        controller: ParchmentCarouselController,
+        pageCount: Int,
+        preset: PhotoCarouselPreset,
+        onProgress: (Float) -> Unit,
+    ) {
+        val intervalNanos = VIEW_AUTOPLAY_INTERVAL_MS * NANOS_PER_MILLI
+        while (true) {
+            if (controller.scrollState != ScrollState.idle) {
+                onProgress(0f)
+                delay(VIEW_AUTOPLAY_POLL_MS)
+            } else {
+                val completed =
+                    tickViewAutoPlayInterval(intervalNanos, { controller.scrollState != ScrollState.idle }, onProgress)
+                onProgress(0f)
+                val next = (resolveViewCarouselPage(controller, pageCount, preset) + 1) % pageCount
+                val interrupted =
+                    completed && controller.smoothScrollToPosition(next) == ScrollCompletion.Outcome.INTERRUPTED
+                if (!completed || interrupted) {
+                    delay(VIEW_AUTOPLAY_RESUME_DELAY_MS)
+                }
+            }
+        }
+    }
+
+    private suspend fun tickViewAutoPlayInterval(
+        intervalNanos: Long,
+        isPaused: () -> Boolean,
+        onProgress: (Float) -> Unit,
+    ): Boolean {
+        onProgress(0f)
+        var lastFrameNanos = withFrameNanos { it }
+        var elapsedNanos = 0L
+        while (!isPaused() && elapsedNanos < intervalNanos) {
+            val frameNanos = withFrameNanos { it }
+            val delta = (frameNanos - lastFrameNanos).coerceAtLeast(0L)
+            lastFrameNanos = frameNanos
+            elapsedNanos += delta
+            onProgress((elapsedNanos.toDouble() / intervalNanos.toDouble()).toFloat().coerceIn(0f, 1f))
+        }
+        return !isPaused() && elapsedNanos >= intervalNanos
+    }
 }

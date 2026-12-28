@@ -3,26 +3,22 @@
 
 package mobi.parchment.showcase
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,13 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTag
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.ParchmentShelf
@@ -47,40 +38,35 @@ import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentItemGestureCallbacks
 import mobi.parchment.compose.lazy.ParchmentItemGestureConfig
+import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentPrependAnchorPolicy
 import mobi.parchment.compose.lazy.ParchmentPrependEvent
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
+import mobi.parchment.compose.lazy.parchmentFrameRate
+import mobi.parchment.compose.lazy.parchmentImageParallax
 import mobi.parchment.compose.lazy.parchmentItemGestures
 import mobi.parchment.compose.lazy.rememberParchmentItemGestureState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.rememberShelfStateStore
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import kotlin.math.abs
 
 private const val FOURTH_SHELF_ID: Long = 104L
 private const val CARD_ID_STRIDE: Long = 100L
-private const val VIEW_CARD_WIDTH_DP: Int = SHOWCASE_CARD_WIDTH_DP
 private const val VIEW_CARD_INSET_H_DP: Int = 4
 private const val ROW_HEIGHT_COMPACT_DP: Int = 72
-private const val SOCIAL_CARD_MAX_LINES: Int = 2
-private const val NEW_POSTS_PILL_CORNER_DP: Int = 20
-private const val NEW_POSTS_PILL_PAD_H_DP: Int = 14
-private const val NEW_POSTS_PILL_PAD_V_DP: Int = 8
-
-private enum class SocialToolbarAction {
-    MOVE_FOURTH_TOP,
-    DELETE_FIRST,
-    REACT,
-    TOGGLE_EDIT,
-    PREPEND_50,
-    RESET,
-}
+private const val SOCIAL_PREFETCH_LOOKAHEAD: Int = 3
+private const val SOCIAL_PREWARM_CARDS_PER_SHELF: Int = 4
+private const val SOCIAL_SHELF_CONTENT_TYPE: String = "social_shelf"
+private const val SOCIAL_CARD_CONTENT_TYPE: String = "social_card"
 
 @Stable
 private class SocialFeedUiState(
-    initialShelves: List<SocialShelfSection>,
+    initialShelves: SocialShelfList,
 ) {
-    var shelves: List<SocialShelfSection> by mutableStateOf(initialShelves)
+    var shelves: SocialShelfList by mutableStateOf(initialShelves)
     var editedDraft: Boolean by mutableStateOf(false)
     var prependBatch: Int by mutableIntStateOf(0)
     var pendingNewCount: Int by mutableIntStateOf(0)
@@ -95,7 +81,7 @@ private class SocialFeedUiState(
         engine: ShowcaseEngine,
         nativeListState: ParchmentState,
     ): String {
-        val head = shelves.firstOrNull()
+        val head = shelves.items.firstOrNull()
         val editTag = if (editedDraft) "edited" else "draft"
         val visibleItems = nativeListState.layoutInfo.visibleItemsInfo
         val anchorY = visibleItems.firstOrNull { it.key == anchoredKey }?.offset?.y
@@ -113,33 +99,32 @@ private class SocialFeedUiState(
         engine: ShowcaseEngine,
         nativeListState: ParchmentState,
     ) {
-        val visibleItems = nativeListState.layoutInfo.visibleItemsInfo
-        val visibleFirst = visibleItems.firstOrNull()
+        val visibleFirst = nativeListState.layoutInfo.visibleItemsInfo.firstOrNull()
         expectedAnchorKey = visibleFirst?.key ?: -1L
         expectedAnchorY = visibleFirst?.offset?.y ?: 0
         prependBatch++
         val prepended =
-            buildPrependedSocialShelves(prependBatch).map { section ->
+            buildPrependedSocialShelves(prependBatch).items.map { section ->
                 if (section.rowHeightDp < ROW_HEIGHT_COMPACT_DP) {
                     section.copy(rowHeightDp = ROW_HEIGHT_COMPACT_DP)
                 } else {
                     section
                 }
             }
-        shelves = prepended + shelves
+        shelves = SocialShelfList(prepended + shelves.items)
         if (engine != ShowcaseEngine.PARCHMENT_NATIVE) {
             pendingNewCount += prepended.size
         }
     }
 
     fun reset(shelfStore: ShelfStateStore) {
-        for (section in shelves) {
+        for (section in shelves.items) {
             shelfStore.forget(section.id)
         }
         nativeShelfStates.clear()
         foundationShelfStates.clear()
         val initialShelves = buildSocialShelves()
-        for (section in initialShelves) {
+        for (section in initialShelves.items) {
             shelfStore.forget(section.id)
         }
         shelves = initialShelves
@@ -162,9 +147,8 @@ private class SocialFeedHostStates(
 
 @Composable
 internal fun SocialDiscoveryScreen(
-    engine: ShowcaseEngine,
-    loadState: FeedLoadState,
-    onLoadStateChange: (FeedLoadState) -> Unit,
+    chrome: ShowcaseStageChromeState,
+    callbacks: ShowcaseStageChromeCallbacks,
 ) {
     val uiState = remember { SocialFeedUiState(buildSocialShelves()) }
     val nativeListState = rememberParchmentState()
@@ -176,39 +160,42 @@ internal fun SocialDiscoveryScreen(
             SocialFeedHostStates(nativeListState, viewListState, foundationListState, shelfStore)
         }
     val scope = rememberCoroutineScope()
-    val status = uiState.formatStatus(engine, nativeListState)
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp)) {
-        ShowcaseStatusBar(status = status, tag = "g1:status")
-        SocialToolbar { action ->
-            applySocialAction(uiState, engine, hosts, action) {
-                onLoadStateChange(FeedLoadState.READY)
-                scope.launch {
-                    nativeListState.scrollToItem(0)
-                    viewListState.scrollToItem(0)
-                    foundationListState.scrollToItem(0)
-                }
-            }
-        }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            SocialFeedBody(engine, loadState, uiState, hosts) { onLoadStateChange(FeedLoadState.READY) }
-            if (uiState.pendingNewCount > 0) {
-                NewPostsPill(
-                    count = uiState.pendingNewCount,
-                    modifier = Modifier.align(Alignment.TopCenter).padding(top = SHOWCASE_GAP_SM_DP.dp),
-                ) {
-                    uiState.pendingNewCount = 0
-                    uiState.anchoredKey = -1L
+    ShowcaseStageScaffold(
+        chrome = chrome,
+        callbacks = callbacks,
+        statusTag = "g1:status",
+        statusProvider = { uiState.formatStatus(chrome.engine, hosts.nativeListState) },
+        controlsContent = {
+            SocialControlsSection(editedDraft = uiState.editedDraft) { action ->
+                applySocialAction(uiState, chrome.engine, hosts, action) {
+                    callbacks.onSelectLoadState(FeedLoadState.READY)
                     scope.launch {
-                        when (engine) {
-                            ShowcaseEngine.PARCHMENT_NATIVE -> nativeListState.animateScrollToItem(0)
-                            ShowcaseEngine.PARCHMENT_VIEW -> viewListState.animateScrollToItem(0)
-                            ShowcaseEngine.FOUNDATION -> foundationListState.animateScrollToItem(0)
-                        }
+                        nativeListState.scrollToItem(0)
+                        viewListState.scrollToItem(0)
+                        foundationListState.scrollToItem(0)
                     }
                 }
             }
-        }
+        },
+    ) {
+        SocialStageSurface(
+            chrome = chrome,
+            uiState = uiState,
+            hosts = hosts,
+            onRestore = { callbacks.onSelectLoadState(FeedLoadState.READY) },
+            onJumpNew = {
+                uiState.pendingNewCount = 0
+                uiState.anchoredKey = -1L
+                scope.launch {
+                    when (chrome.engine) {
+                        ShowcaseEngine.PARCHMENT_NATIVE -> nativeListState.animateScrollToItem(0)
+                        ShowcaseEngine.PARCHMENT_VIEW -> viewListState.animateScrollToItem(0)
+                        ShowcaseEngine.FOUNDATION -> foundationListState.animateScrollToItem(0)
+                    }
+                }
+            },
+        )
     }
 }
 
@@ -224,11 +211,11 @@ private fun applySocialAction(
             uiState.shelves = moveShelfToTop(uiState.shelves, FOURTH_SHELF_ID)
         }
         SocialToolbarAction.DELETE_FIRST -> {
-            uiState.shelves.firstOrNull()?.let { removed ->
+            uiState.shelves.items.firstOrNull()?.let { removed ->
                 hosts.shelfStore.forget(removed.id)
                 uiState.nativeShelfStates -= removed.id
                 uiState.foundationShelfStates -= removed.id
-                uiState.shelves = uiState.shelves.drop(1)
+                uiState.shelves = SocialShelfList(uiState.shelves.items.drop(1))
             }
         }
         SocialToolbarAction.REACT -> uiState.shelves = incrementTopReactions(uiState.shelves)
@@ -242,42 +229,36 @@ private fun applySocialAction(
 }
 
 @Composable
-private fun SocialToolbar(onAction: (SocialToolbarAction) -> Unit) {
-    FlowRow(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
-    ) {
-        ShowcaseChip("Move S4 Top", tag = "g1:move_s4") { onAction(SocialToolbarAction.MOVE_FOURTH_TOP) }
-        ShowcaseChip("Delete First", tag = "g1:delete_first") { onAction(SocialToolbarAction.DELETE_FIRST) }
-        ShowcaseChip("React +1", tag = "g1:react") { onAction(SocialToolbarAction.REACT) }
-        ShowcaseChip("Toggle Edit", tag = "g1:edit") { onAction(SocialToolbarAction.TOGGLE_EDIT) }
-        ShowcaseChip("Prepend 50", tag = "g1:prepend_50") { onAction(SocialToolbarAction.PREPEND_50) }
-        ShowcaseChip("Reset", tag = "g1:reset") { onAction(SocialToolbarAction.RESET) }
-    }
-}
-
-@Composable
-private fun NewPostsPill(
-    count: Int,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+private fun SocialStageSurface(
+    chrome: ShowcaseStageChromeState,
+    uiState: SocialFeedUiState,
+    hosts: SocialFeedHostStates,
+    onRestore: () -> Unit,
+    onJumpNew: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(NEW_POSTS_PILL_CORNER_DP.dp)
-    Box(
-        modifier =
-            modifier
-                .clip(shape)
-                .background(Color(COLOR_ACCENT))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_SURFACE), shape)
-                .semantics { testTag = "g1:jump_new" }
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = NEW_POSTS_PILL_PAD_H_DP.dp, vertical = NEW_POSTS_PILL_PAD_V_DP.dp),
-    ) {
-        BasicText(
-            text = "↑ $count new",
-            style = ShowcaseTitleStyle.copy(color = Color(COLOR_SURFACE)),
-        )
+    val tokens = LocalCoastalTokens.current
+    val topTitle =
+        uiState.shelves.items
+            .firstOrNull()
+            ?.title ?: "Coastal Shelf"
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        if (uiState.editedDraft) {
+            SocialAtlasDraftBanner(
+                topShelfTitle = topTitle,
+                modifier = Modifier.padding(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+            )
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            SocialFeedBody(chrome.engine, chrome.loadState, uiState, hosts, onRestore)
+            if (uiState.pendingNewCount > 0) {
+                SocialNewPostsPill(
+                    count = uiState.pendingNewCount,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = tokens.spacing.sm),
+                    onClick = onJumpNew,
+                )
+            }
+        }
     }
 }
 
@@ -291,10 +272,10 @@ private fun SocialFeedBody(
 ) {
     when {
         loadState == FeedLoadState.ERROR -> {
-            ShowcaseErrorPanel(message = "Offline sync paused for social feed.", onRetry = onRestore)
+            CoastalErrorState(message = "Offline sync paused for coastal shelves.", onRetry = onRestore)
         }
         loadState == FeedLoadState.EMPTY || uiState.shelves.isEmpty() -> {
-            ShowcaseEmptyPanel(message = "All social shelves removed.", onRestore = onRestore)
+            CoastalEmptyState(message = "All coastal shelves removed.", onRestore = onRestore)
         }
         engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
             NativeSocialFeed(uiState, hosts.nativeListState) { event ->
@@ -317,6 +298,8 @@ private fun NativeSocialFeed(
     listState: ParchmentState,
     onPrepend: (ParchmentPrependEvent) -> Unit,
 ) {
+    val tokens = LocalCoastalTokens.current
+    val density = LocalDensity.current
     val shelves = uiState.shelves
     val gestureState = rememberParchmentItemGestureState(listState)
     val gestureConfig = remember { ParchmentItemGestureConfig(dragEnabled = true) }
@@ -326,15 +309,26 @@ private fun NativeSocialFeed(
                 onMove = { from, to -> uiState.shelves = reorderShelves(uiState.shelves, from, to) },
             )
         }
+    val cardWidthPx = with(density) { SOCIAL_CARD_WIDTH_DP.dp.roundToPx().coerceAtLeast(1) }
+    val cardExtentProvider = remember(cardWidthPx) { FixedCardExtentProvider(cardWidthPx) }
+
+    SocialFeedParts.PrefetchEffect(listState = listState, shelves = shelves)
+
     LazyParchmentList(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().parchmentFrameRate(listState),
         state = listState,
-        spacing = SHOWCASE_GAP_SM_DP.dp,
+        contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.md),
+        spacing = tokens.spacing.md,
         prependAnchorPolicy = ParchmentPrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR,
         onPrepend = onPrepend,
     ) {
-        items(count = shelves.size, key = { shelves[it].id }) { index ->
+        items(
+            count = shelves.size,
+            key = { shelves[it].id },
+            contentType = { SOCIAL_SHELF_CONTENT_TYPE },
+        ) { index ->
             val section = shelves[index]
+            val cardHeightDp = resolveSocialCardHeightDp(section, density.fontScale)
             val shelfState =
                 remember(section.id, uiState.resetEpoch) {
                     uiState.nativeShelfStates.getOrPut(section.id) { ParchmentState() }
@@ -346,23 +340,9 @@ private fun NativeSocialFeed(
                     Modifier
                         .fillMaxWidth()
                         .animateItem()
-                        .parchmentItemGestures(
-                            key = section.id,
-                            index = index,
-                            gestureState = gestureState,
-                            config = gestureConfig,
-                            callbacks = gestureCallbacks,
-                        ),
+                        .parchmentItemGestures(section.id, index, gestureState, gestureConfig, gestureCallbacks),
             ) {
-                LazyParchmentShelf(
-                    modifier = Modifier.fillMaxWidth().height(section.rowHeightDp.dp),
-                    state = shelfState,
-                    spacing = SHOWCASE_GAP_SM_DP.dp,
-                ) {
-                    items(count = section.cards.size, key = { section.id * CARD_ID_STRIDE + it }) { cardIndex ->
-                        SocialCardTile(section.cards[cardIndex], tintForIndex(cardIndex), section.rowHeightDp)
-                    }
-                }
+                SocialFeedParts.NativeShelfRail(section, shelfState, cardHeightDp, cardExtentProvider)
             }
         }
     }
@@ -374,44 +354,40 @@ private fun ViewHostSocialFeed(
     listState: LazyListState,
     shelfStore: ShelfStateStore,
 ) {
+    val tokens = LocalCoastalTokens.current
     val shelves = uiState.shelves
     val density = LocalDensity.current
-    val cardWidthPx = with(density) { VIEW_CARD_WIDTH_DP.dp.roundToPx() }
+    val artworkCache = LocalCoastalArtworkCache.current
+    val cardWidthPx = with(density) { SOCIAL_CARD_WIDTH_DP.dp.roundToPx() }
+    val headId = shelves.items.firstOrNull()?.id
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+        contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
     ) {
-        items(items = shelves, key = { it.id }) { section ->
-            val heightDp = section.rowHeightDp.coerceAtLeast(1)
-            val cardHeightPx = with(density) { heightDp.dp.roundToPx() }
+        itemsIndexed(
+            items = shelves.items,
+            key = { _, section -> section.id },
+            contentType = { _, _ -> SOCIAL_SHELF_CONTENT_TYPE },
+        ) { _, section ->
+            val cardHeightDp = resolveSocialCardHeightDp(section, density.fontScale)
+            val cardHeightPx = with(density) { cardHeightDp.roundToPx().coerceAtLeast(1) }
             val adapter =
-                remember(section.id, section.cards, cardWidthPx, cardHeightPx, uiState.resetEpoch) {
-                    val specs =
-                        section.cards.mapIndexed { idx, label ->
-                            ViewRowSpec(section.id * CARD_ID_STRIDE + idx, label, 1f, tintForIndex(idx))
-                        }
-                    ShowcaseViewAdapter(
-                        rows = specs,
-                        fixedWidthPx = cardWidthPx,
-                        fixedHeightPx = cardHeightPx,
-                        horizontalInsetDp = VIEW_CARD_INSET_H_DP,
-                        verticalInsetDp = 0,
-                    )
+                remember(section.id, section.cards, cardWidthPx, cardHeightPx, uiState.resetEpoch, artworkCache) {
+                    SocialFeedParts.buildShelfAdapter(section, artworkCache, cardWidthPx, cardHeightPx)
                 }
             SocialSectionShell(
                 section = section,
-                editedDraft = uiState.editedDraft && shelves.firstOrNull()?.id == section.id,
+                editedDraft = uiState.editedDraft && headId == section.id,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ParchmentShelf(
                     shelfId = section.id,
                     adapter = adapter,
                     state = shelfStore,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(section.rowHeightDp.dp),
+                    modifier = Modifier.fillMaxWidth().height(cardHeightDp),
                 )
             }
         }
@@ -423,91 +399,166 @@ private fun FoundationSocialFeed(
     uiState: SocialFeedUiState,
     listState: LazyListState,
 ) {
+    val tokens = LocalCoastalTokens.current
+    val density = LocalDensity.current
     val shelves = uiState.shelves
+    val headId = shelves.items.firstOrNull()?.id
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+        contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.md),
+        verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
     ) {
-        items(items = shelves, key = { it.id }) { section ->
+        itemsIndexed(
+            items = shelves.items,
+            key = { _, section -> section.id },
+            contentType = { _, _ -> SOCIAL_SHELF_CONTENT_TYPE },
+        ) { _, section ->
+            val cardHeightDp = resolveSocialCardHeightDp(section, density.fontScale)
             val rowState =
                 remember(section.id, uiState.resetEpoch) {
                     uiState.foundationShelfStates.getOrPut(section.id) { LazyListState() }
                 }
             SocialSectionShell(
                 section = section,
-                editedDraft = uiState.editedDraft && shelves.firstOrNull()?.id == section.id,
+                editedDraft = uiState.editedDraft && headId == section.id,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                LazyRow(
-                    state = rowState,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(section.rowHeightDp.dp),
-                    horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-                ) {
-                    items(count = section.cards.size, key = { section.id * CARD_ID_STRIDE + it }) { cardIndex ->
-                        SocialCardTile(
-                            title = section.cards[cardIndex],
-                            tint = tintForIndex(cardIndex),
-                            heightDp = section.rowHeightDp,
-                        )
-                    }
-                }
+                SocialFeedParts.FoundationShelfRail(section, rowState, cardHeightDp)
             }
         }
     }
 }
 
-@Composable
-private fun SocialSectionShell(
-    section: SocialShelfSection,
-    editedDraft: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
-    val noteSuffix = if (editedDraft) " • Note edited" else ""
-    Column(
-        modifier =
-            modifier
-                .clip(shape)
-                .background(Color(COLOR_SURFACE))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_BORDER), shape)
-                .padding(SHOWCASE_GAP_SM_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
+@Immutable
+private object SocialFeedParts {
+    @Composable
+    fun PrefetchEffect(
+        listState: ParchmentState,
+        shelves: SocialShelfList,
     ) {
-        BasicText(
-            text = "${section.title} (id=${section.id}, reactions=${section.reactions})$noteSuffix",
-            style = ShowcaseTitleStyle,
-        )
-        content()
-    }
-}
+        val artworkCache = LocalCoastalArtworkCache.current
+        val density = LocalDensity.current
 
-@Composable
-private fun SocialCardTile(
-    title: String,
-    tint: Long,
-    heightDp: Int,
-) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
-    Box(
-        modifier =
-            Modifier
-                .width(SHOWCASE_CARD_WIDTH_DP.dp)
-                .height(heightDp.dp)
-                .clip(shape)
-                .background(Color(tint))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_BORDER), shape)
-                .padding(SHOWCASE_GAP_SM_DP.dp),
+        LaunchedEffect(listState, shelves, artworkCache, density) {
+            val cardWidthPx = with(density) { SOCIAL_CARD_WIDTH_DP.dp.roundToPx() }
+            val cardHeightPx =
+                with(density) { (DEFAULT_SOCIAL_ROW_HEIGHT_DP + SOCIAL_CARD_PHOTO_EXTRA_DP).dp.roundToPx() }
+            val observer =
+                ParchmentWorkingRangeObserver { entered, _, _ ->
+                    if (artworkCache != null) {
+                        prewarmEnteredShelves(artworkCache, shelves, entered, cardWidthPx, cardHeightPx)
+                    }
+                }
+            listState.prefetchConfig = ParchmentPrefetchConfig(SOCIAL_PREFETCH_LOOKAHEAD, observer)
+        }
+    }
+
+    @Composable
+    fun NativeShelfRail(
+        section: SocialShelfSection,
+        shelfState: ParchmentState,
+        cardHeightDp: Dp,
+        extentProvider: ItemExtentProvider,
     ) {
-        BasicText(
-            text = title,
-            style = ShowcaseBodyStyle,
-            maxLines = SOCIAL_CARD_MAX_LINES,
-            overflow = TextOverflow.Ellipsis,
+        val tokens = LocalCoastalTokens.current
+        LazyParchmentShelf(
+            modifier = Modifier.fillMaxWidth().height(cardHeightDp).parchmentFrameRate(shelfState),
+            state = shelfState,
+            spacing = tokens.spacing.sm,
+            extentProvider = extentProvider,
+        ) {
+            items(
+                count = section.cards.size,
+                key = { section.id * CARD_ID_STRIDE + it },
+                contentType = { SOCIAL_CARD_CONTENT_TYPE },
+            ) { cardIndex ->
+                SocialPhotoCard(
+                    title = section.cards[cardIndex],
+                    indexLabel = CoastalDatasetStyle.twoDigit(cardIndex + 1),
+                    plate = resolveSocialCardPlate(section, cardIndex),
+                    heightDp = cardHeightDp,
+                    artworkModifier = Modifier.parchmentImageParallax(shelfState, cardIndex),
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun FoundationShelfRail(
+        section: SocialShelfSection,
+        rowState: LazyListState,
+        cardHeightDp: Dp,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        LazyRow(
+            state = rowState,
+            modifier = Modifier.fillMaxWidth().height(cardHeightDp),
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        ) {
+            items(
+                count = section.cards.size,
+                key = { section.id * CARD_ID_STRIDE + it },
+                contentType = { SOCIAL_CARD_CONTENT_TYPE },
+            ) { cardIndex ->
+                SocialPhotoCard(
+                    title = section.cards[cardIndex],
+                    indexLabel = CoastalDatasetStyle.twoDigit(cardIndex + 1),
+                    plate = resolveSocialCardPlate(section, cardIndex),
+                    heightDp = cardHeightDp,
+                )
+            }
+        }
+    }
+
+    fun buildShelfAdapter(
+        section: SocialShelfSection,
+        artworkCache: CoastalArtworkCache?,
+        cardWidthPx: Int,
+        cardHeightPx: Int,
+    ): ShowcaseViewAdapter {
+        val specs =
+            ViewRowSpecList(
+                section.cards.items.mapIndexed { idx, label ->
+                    val plate = resolveSocialCardPlate(section, idx)
+                    ViewRowSpec(
+                        id = section.id * CARD_ID_STRIDE + idx,
+                        label = label,
+                        aspectRatio = plate.aspectRatio,
+                        tint = CoastalDatasetStyle.tintForIndex(idx),
+                        subtitle = plate.note,
+                        artworkRes = plate.artworkRes,
+                        framing = plate.framing,
+                        fullBleedArtwork = true,
+                    )
+                },
+            )
+        return ShowcaseViewAdapter(
+            rows = specs,
+            artworkCache = artworkCache,
+            fixedWidthPx = cardWidthPx,
+            fixedHeightPx = cardHeightPx,
+            horizontalInsetDp = VIEW_CARD_INSET_H_DP,
+            verticalInsetDp = 0,
         )
+    }
+
+    private fun prewarmEnteredShelves(
+        cache: CoastalArtworkCache,
+        shelves: SocialShelfList,
+        entered: IntArray,
+        cardWidthPx: Int,
+        cardHeightPx: Int,
+    ) {
+        for (index in entered) {
+            if (index !in shelves.items.indices) continue
+            val section = shelves[index]
+            val warmCount = minOf(section.cards.size, SOCIAL_PREWARM_CARDS_PER_SHELF)
+            for (cardIdx in 0 until warmCount) {
+                val plate = resolveSocialCardPlate(section, cardIdx)
+                cache.prewarm(plate.artworkRes, plate.framing, cardWidthPx, cardHeightPx)
+            }
+        }
     }
 }

@@ -2,15 +2,22 @@
 # Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 #
 # ART Baseline Profile for :showcase (mobi.parchment.showcase).
-# Pre-compiles launcher activity, shared Coastal tokens, chrome, datasets, and
-# all six Showcase adoption screens (G1-G6) for smooth cold launch and scrolling.
+# Pre-compiles launcher activity, Coastal Home, shared Coastal tokens, zero-jank bitmap pipeline,
+# stage chrome, datasets, View-host adapters, and all seven Showcase stages (G1-G7).
 
-# Launcher entry point, root composition, chrome, and Coastal design tokens
+# Launcher entry point, predictive back, Home gallery, chrome, and Coastal design tokens
 Lmobi/parchment/showcase/ShowcaseActivity;
 HSPLmobi/parchment/showcase/ShowcaseActivity;-><init>()V
 HSPLmobi/parchment/showcase/ShowcaseActivity;->onCreate(Landroid/os/Bundle;)V
 Lmobi/parchment/showcase/ShowcaseActivityKt;
 HSPLmobi/parchment/showcase/ShowcaseActivityKt;->**(**)**
+Lmobi/parchment/showcase/ShowcaseBackCoordinator;
+HSPLmobi/parchment/showcase/ShowcaseBackCoordinator;->**(**)**
+Lmobi/parchment/showcase/ShowcaseBackBridge;
+Lmobi/parchment/showcase/ShowcasePredictiveBackRegistry;
+HSPLmobi/parchment/showcase/ShowcasePredictiveBackRegistry;->**(**)**
+Lmobi/parchment/showcase/CoastalHomeScreenKt;
+HSPLmobi/parchment/showcase/CoastalHomeScreenKt;->**(**)**
 Lmobi/parchment/showcase/ShowcaseUiChromeKt;
 HSPLmobi/parchment/showcase/ShowcaseUiChromeKt;->**(**)**
 Lmobi/parchment/showcase/CoastalTokensKt;
@@ -20,9 +27,31 @@ Lmobi/parchment/showcase/CoastalColors;
 Lmobi/parchment/showcase/CoastalSurfaceColors;
 Lmobi/parchment/showcase/CoastalInkColors;
 Lmobi/parchment/showcase/CoastalAtlasColors;
+Lmobi/parchment/showcase/CoastalSemanticColors;
 Lmobi/parchment/showcase/CoastalSpacing;
 Lmobi/parchment/showcase/CoastalFonts;
 Lmobi/parchment/showcase/CoastalAtlasPrints;
+Lmobi/parchment/showcase/CoastalTypography;
+Lmobi/parchment/showcase/CoastalShapes;
+
+# Zero-jank coastal artwork bitmap cache and View-host artwork renderers
+Lmobi/parchment/showcase/CoastalArtworkCacheKt;
+HSPLmobi/parchment/showcase/CoastalArtworkCacheKt;->**(**)**
+Lmobi/parchment/showcase/CoastalArtworkCache;
+HSPLmobi/parchment/showcase/CoastalArtworkCache;->**(**)**
+Lmobi/parchment/showcase/CoastalPlates;
+HSPLmobi/parchment/showcase/CoastalPlates;->**(**)**
+Lmobi/parchment/showcase/CoastalPlateMeta;
+Lmobi/parchment/showcase/CoastFraming;
+Lmobi/parchment/showcase/CoastalDecodeKey;
+Lmobi/parchment/showcase/CachedCoastalPlate;
+Lmobi/parchment/showcase/CoastalCropGeometry;
+Lmobi/parchment/showcase/CoastalViewArtworkKt;
+HSPLmobi/parchment/showcase/CoastalViewArtworkKt;->**(**)**
+Lmobi/parchment/showcase/CoastalPlateImageView;
+HSPLmobi/parchment/showcase/CoastalPlateImageView;->**(**)**
+Lmobi/parchment/showcase/CoastalPlateCardView;
+HSPLmobi/parchment/showcase/CoastalPlateCardView;->**(**)**
 
 # Models, datasets, operations, and View-host adapters
 Lmobi/parchment/showcase/ShowcaseScreen;
@@ -30,10 +59,22 @@ Lmobi/parchment/showcase/ShowcaseEngine;
 Lmobi/parchment/showcase/FeedLoadState;
 Lmobi/parchment/showcase/ShowcaseFoldPosture;
 Lmobi/parchment/showcase/SpatialGalleryMode;
+Lmobi/parchment/showcase/CustomStudioLayout;
+Lmobi/parchment/showcase/CustomStudioOrientation;
+Lmobi/parchment/showcase/CustomStudioSnap;
+Lmobi/parchment/showcase/CustomStudioConfig;
+Lmobi/parchment/showcase/HomeTopicCardModel;
+Lmobi/parchment/showcase/HomeTopicList;
+Lmobi/parchment/showcase/CoastalPlateSpec;
+Lmobi/parchment/showcase/CoastalPlateList;
+Lmobi/parchment/showcase/ShowcaseStageChromeState;
+Lmobi/parchment/showcase/ShowcaseStageChromeCallbacks;
 Lmobi/parchment/showcase/ShowcaseDatasetsKt;
 HSPLmobi/parchment/showcase/ShowcaseDatasetsKt;->**(**)**
+Lmobi/parchment/showcase/CoastalDatasetStyle;
 Lmobi/parchment/showcase/ShowcaseOpsKt;
 HSPLmobi/parchment/showcase/ShowcaseOpsKt;->**(**)**
+Lmobi/parchment/showcase/TravelParallaxOps;
 Lmobi/parchment/showcase/MillionArchiveSnapshot;
 Lmobi/parchment/showcase/ShowcaseViewAdapter;
 HSPLmobi/parchment/showcase/ShowcaseViewAdapter;->**(**)**
@@ -42,7 +83,7 @@ HSPLmobi/parchment/showcase/ShowcaseMillionAdapter;->**(**)**
 Lmobi/parchment/showcase/MillionRowExtentProvider;
 Lmobi/parchment/showcase/ShowcaseSeekCoalescer;
 
-# Six Showcase screens (G1-G6) and supporting chrome/hosts
+# Seven Showcase stages (G1-G7) and supporting chrome/hosts
 Lmobi/parchment/showcase/SocialDiscoveryScreenKt;
 HSPLmobi/parchment/showcase/SocialDiscoveryScreenKt;->**(**)**
 Lmobi/parchment/showcase/PhotoLibraryScreenKt;
@@ -62,3 +103,5 @@ HSPLmobi/parchment/showcase/SpatialGalleryScreenKt;->**(**)**
 Lmobi/parchment/showcase/SpatialGalleryViewHostKt;
 HSPLmobi/parchment/showcase/SpatialGalleryViewHostKt;->**(**)**
 Lmobi/parchment/showcase/ViewDeckUiState;
+Lmobi/parchment/showcase/CustomStudioScreenKt;
+HSPLmobi/parchment/showcase/CustomStudioScreenKt;->**(**)**

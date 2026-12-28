@@ -23,41 +23,42 @@ import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 
 private const val PHOTO_GRID_HERO_SPAN: Int = 2
 private const val PHOTO_GRID_COL_TWO: Int = 2
+private const val CHAPTER_KEY_BASE: Long = 100_000_000_000L
 private const val SECTION_KEY_BASE: Long = 800L
 private const val TRAVEL_FG_HEIGHT_DP: Int = 116
-private const val TRAVEL_BG_FAR_HEIGHT_DP: Int = 440
-private const val TRAVEL_BG_MID_HEIGHT_DP: Int = 520
-private const val TRAVEL_BG_FAR_DEPTH: Float = 0.25f
-private const val TRAVEL_BG_MID_DEPTH: Float = 0.55f
-private const val TRAVEL_BG_REDUCED_DEPTH: Float = 1f
-private const val TRAVEL_BG_FAR_ID_BASE: Long = 9100L
-private const val TRAVEL_BG_MID_ID_BASE: Long = 9200L
-private const val TRAVEL_BG_SCENE_COUNT: Int = 3
+private const val OPS_TRAVEL_BG_FAR_HEIGHT_DP: Int = 440
+private const val OPS_TRAVEL_BG_MID_HEIGHT_DP: Int = 520
+private const val OPS_TRAVEL_BG_FAR_DEPTH: Float = 0.25f
+private const val OPS_TRAVEL_BG_MID_DEPTH: Float = 0.55f
+private const val OPS_TRAVEL_BG_REDUCED_DEPTH: Float = 1f
+private const val OPS_TRAVEL_BG_FAR_ID_BASE: Long = 9100L
+private const val OPS_TRAVEL_BG_MID_ID_BASE: Long = 9200L
+private const val OPS_TRAVEL_BG_SCENE_COUNT: Int = 3
 
 internal fun moveShelfToTop(
-    shelves: List<SocialShelfSection>,
+    shelves: SocialShelfList,
     targetId: Long,
-): List<SocialShelfSection> {
-    val target = shelves.firstOrNull { it.id == targetId } ?: return shelves
-    return listOf(target) + shelves.filterNot { it.id == targetId }
+): SocialShelfList {
+    val target = shelves.items.firstOrNull { it.id == targetId } ?: return shelves
+    return SocialShelfList(listOf(target) + shelves.items.filterNot { it.id == targetId })
 }
 
-internal fun incrementTopReactions(shelves: List<SocialShelfSection>): List<SocialShelfSection> {
+internal fun incrementTopReactions(shelves: SocialShelfList): SocialShelfList {
     if (shelves.isEmpty()) return shelves
-    val head = shelves.first()
-    return listOf(head.copy(reactions = head.reactions + 1)) + shelves.drop(1)
+    val head = shelves.items.first()
+    return SocialShelfList(listOf(head.copy(reactions = head.reactions + 1)) + shelves.items.drop(1))
 }
 
 internal fun reorderShelves(
-    shelves: List<SocialShelfSection>,
+    shelves: SocialShelfList,
     from: Int,
     to: Int,
-): List<SocialShelfSection> {
-    if (from !in shelves.indices || to !in shelves.indices || from == to) return shelves
-    val mutable = shelves.toMutableList()
+): SocialShelfList {
+    if (from !in shelves.items.indices || to !in shelves.items.indices || from == to) return shelves
+    val mutable = shelves.items.toMutableList()
     val item = mutable.removeAt(from)
     mutable.add(to, item)
-    return mutable
+    return SocialShelfList(mutable)
 }
 
 internal fun buildPhotoPattern(): ParchmentPattern =
@@ -95,20 +96,38 @@ internal class MillionArchiveSnapshot(
     }
 }
 
+internal fun chapterKeyFor(chapter: String): Long = CHAPTER_KEY_BASE + chapter.hashCode().toLong()
+
+internal fun groupPublicationChapters(articles: PublicationArticleList): PublicationChapterList {
+    val grouped = LinkedHashMap<String, MutableList<PublicationArticle>>()
+    for (article in articles.items) {
+        grouped.getOrPut(article.chapter) { ArrayList() } += article
+    }
+    val chapters =
+        grouped.entries.map { (chapter, items) ->
+            PublicationChapterGroup(
+                key = chapterKeyFor(chapter),
+                title = chapter,
+                articles = PublicationArticleList(items),
+            )
+        }
+    return PublicationChapterList(chapters)
+}
+
 internal fun buildPublicationSections(
-    articles: List<PublicationArticle>,
-    expandedKeys: Set<Long>? = null,
+    articles: PublicationArticleList,
+    expandedKeys: PinnedIdSet? = null,
     leadingItemCount: Int = 0,
 ): ParchmentSectionList {
     val chapters = groupPublicationChapters(articles)
     var listPosition = leadingItemCount.coerceAtLeast(0)
     val sections =
-        chapters.mapIndexed { idx, chapter ->
+        chapters.items.mapIndexed { idx, chapter ->
             val sectionStart = if (idx == 0) 0 else listPosition
             listPosition++
             if (expandedKeys == null || chapter.key in expandedKeys) {
                 var lastSub = ""
-                for (article in chapter.articles) {
+                for (article in chapter.articles.items) {
                     if (article.subChapter != lastSub) {
                         lastSub = article.subChapter
                         listPosition++
@@ -123,22 +142,22 @@ internal fun buildPublicationSections(
 
 internal fun publicationListIndexForArticle(
     engine: ShowcaseEngine,
-    articles: List<PublicationArticle>,
+    articles: PublicationArticleList,
     articleId: Long,
-    expandedKeys: Set<Long>? = null,
+    expandedKeys: PinnedIdSet? = null,
     leadingItemCount: Int = 0,
 ): Int {
     if (engine != ShowcaseEngine.PARCHMENT_NATIVE) {
-        return articles.indexOfFirst { it.id == articleId }
+        return articles.items.indexOfFirst { it.id == articleId }
     }
     val chapters = groupPublicationChapters(articles)
     var listPosition = leadingItemCount.coerceAtLeast(0)
     var matched = -1
-    for (chapter in chapters) {
+    for (chapter in chapters.items) {
         listPosition++
         if (expandedKeys != null && chapter.key !in expandedKeys) continue
         var lastSub = ""
-        for (article in chapter.articles) {
+        for (article in chapter.articles.items) {
             if (article.subChapter != lastSub) {
                 lastSub = article.subChapter
                 listPosition++
@@ -152,58 +171,62 @@ internal fun publicationListIndexForArticle(
     return matched
 }
 
-internal fun buildTravelForegroundScenes(notes: List<TravelNote>): ParchmentSceneList =
-    ParchmentSceneList(notes.map { ParchmentSceneSpec(it.id, TRAVEL_FG_HEIGHT_DP.dp) })
+@Immutable
+internal object TravelParallaxOps {
+    fun buildForegroundScenes(notes: TravelNoteList): ParchmentSceneList =
+        ParchmentSceneList(notes.items.map { ParchmentSceneSpec(it.id, TRAVEL_FG_HEIGHT_DP.dp) })
 
-internal fun buildTravelParallaxOptions(
-    notes: List<TravelNote>,
-    motionEnabled: Boolean,
-): ParallaxOptions {
-    val targets = IntArray(notes.size) { index -> notes[index].chapterIndex }
-    val presentation =
-        if (motionEnabled) {
-            ParallaxOptions.Presentation.STRIP
-        } else {
-            ParallaxOptions.Presentation.ONE_SCENE
-        }
-    return ParallaxOptions
-        .Builder()
-        .presentation(presentation)
-        .sceneMap(ParallaxSceneMap.byPosition(targets))
-        .build()
-}
+    fun buildParallaxOptions(
+        notes: TravelNoteList,
+        motionEnabled: Boolean,
+    ): ParallaxOptions {
+        val targets = IntArray(notes.size) { index -> notes[index].chapterIndex }
+        val presentation =
+            if (motionEnabled) {
+                ParallaxOptions.Presentation.STRIP
+            } else {
+                ParallaxOptions.Presentation.ONE_SCENE
+            }
+        return ParallaxOptions
+            .Builder()
+            .presentation(presentation)
+            .sceneMap(ParallaxSceneMap.byPosition(targets))
+            .build()
+    }
 
-internal fun buildTravelBackdropLayers(
-    farContent: @Composable (Long) -> Unit,
-    midContent: @Composable (Long) -> Unit,
-    motionEnabled: Boolean = true,
-): ParchmentParallaxLayerList {
-    val farScenes =
-        ParchmentSceneList(
-            List(TRAVEL_BG_SCENE_COUNT) { idx ->
-                ParchmentSceneSpec(TRAVEL_BG_FAR_ID_BASE + idx, TRAVEL_BG_FAR_HEIGHT_DP.dp)
-            },
+    fun buildBackdropLayers(
+        farContent: @Composable (Long) -> Unit,
+        midContent: @Composable (Long) -> Unit,
+        motionEnabled: Boolean = true,
+        sceneCount: Int = OPS_TRAVEL_BG_SCENE_COUNT,
+    ): ParchmentParallaxLayerList {
+        val farScenes =
+            ParchmentSceneList(
+                List(sceneCount) { idx ->
+                    ParchmentSceneSpec(OPS_TRAVEL_BG_FAR_ID_BASE + idx, OPS_TRAVEL_BG_FAR_HEIGHT_DP.dp)
+                },
+            )
+        val midScenes =
+            ParchmentSceneList(
+                List(sceneCount) { idx ->
+                    ParchmentSceneSpec(OPS_TRAVEL_BG_MID_ID_BASE + idx, OPS_TRAVEL_BG_MID_HEIGHT_DP.dp)
+                },
+            )
+        val farDepth = if (motionEnabled) OPS_TRAVEL_BG_FAR_DEPTH else OPS_TRAVEL_BG_REDUCED_DEPTH
+        val midDepth = if (motionEnabled) OPS_TRAVEL_BG_MID_DEPTH else OPS_TRAVEL_BG_REDUCED_DEPTH
+        return ParchmentParallaxLayerList.of(
+            ParchmentParallaxLayer(
+                layerId = 1,
+                depthFactor = farDepth,
+                scenes = farScenes,
+                content = farContent,
+            ),
+            ParchmentParallaxLayer(
+                layerId = 2,
+                depthFactor = midDepth,
+                scenes = midScenes,
+                content = midContent,
+            ),
         )
-    val midScenes =
-        ParchmentSceneList(
-            List(TRAVEL_BG_SCENE_COUNT) { idx ->
-                ParchmentSceneSpec(TRAVEL_BG_MID_ID_BASE + idx, TRAVEL_BG_MID_HEIGHT_DP.dp)
-            },
-        )
-    val farDepth = if (motionEnabled) TRAVEL_BG_FAR_DEPTH else TRAVEL_BG_REDUCED_DEPTH
-    val midDepth = if (motionEnabled) TRAVEL_BG_MID_DEPTH else TRAVEL_BG_REDUCED_DEPTH
-    return ParchmentParallaxLayerList.of(
-        ParchmentParallaxLayer(
-            layerId = 1,
-            depthFactor = farDepth,
-            scenes = farScenes,
-            content = farContent,
-        ),
-        ParchmentParallaxLayer(
-            layerId = 2,
-            depthFactor = midDepth,
-            scenes = midScenes,
-            content = midContent,
-        ),
-    )
+    }
 }

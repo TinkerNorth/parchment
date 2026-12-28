@@ -8,17 +8,28 @@ import androidx.compose.ui.tooling.preview.Preview
 
 private const val LARGE_FONT_SCALE: Float = 2f
 
-@Preview(name = "Showcase Initial", showBackground = true)
+@Preview(name = "Coastal Home", showBackground = true, backgroundColor = COASTAL_CANVAS_HEX)
+@Composable
+internal fun ShowcaseHomePreview() {
+    ShowcaseAppRoot(
+        initialScreen = ShowcaseScreen.HOME,
+        initialEngine = ShowcaseEngine.PARCHMENT_NATIVE,
+        initialLoadState = FeedLoadState.READY,
+    )
+}
+
+@Preview(name = "Showcase Controls Open", showBackground = true, backgroundColor = COASTAL_CANVAS_HEX)
 @Composable
 internal fun ShowcaseInitialPreview() {
     ShowcaseAppRoot(
         initialScreen = ShowcaseScreen.G1_SOCIAL,
         initialEngine = ShowcaseEngine.PARCHMENT_NATIVE,
         initialLoadState = FeedLoadState.READY,
+        initialControlsOpen = true,
     )
 }
 
-@Preview(name = "Showcase Empty", showBackground = true)
+@Preview(name = "Showcase Empty", showBackground = true, backgroundColor = COASTAL_CANVAS_HEX)
 @Composable
 internal fun ShowcaseEmptyPreview() {
     ShowcaseAppRoot(
@@ -28,7 +39,7 @@ internal fun ShowcaseEmptyPreview() {
     )
 }
 
-@Preview(name = "Showcase Error", showBackground = true)
+@Preview(name = "Showcase Error", showBackground = true, backgroundColor = COASTAL_CANVAS_HEX)
 @Composable
 internal fun ShowcaseErrorPreview() {
     ShowcaseAppRoot(
@@ -38,11 +49,16 @@ internal fun ShowcaseErrorPreview() {
     )
 }
 
-@Preview(name = "Showcase Large Text", showBackground = true, fontScale = LARGE_FONT_SCALE)
+@Preview(
+    name = "Showcase Large Text",
+    showBackground = true,
+    backgroundColor = COASTAL_CANVAS_HEX,
+    fontScale = LARGE_FONT_SCALE,
+)
 @Composable
 internal fun ShowcaseLargeTextPreview() {
     ShowcaseAppRoot(
-        initialScreen = ShowcaseScreen.G3_PUBLICATION,
+        initialScreen = ShowcaseScreen.HOME,
         initialEngine = ShowcaseEngine.PARCHMENT_NATIVE,
         initialLoadState = FeedLoadState.READY,
     )

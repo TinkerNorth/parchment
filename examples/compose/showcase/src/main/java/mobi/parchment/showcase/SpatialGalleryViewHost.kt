@@ -5,7 +5,6 @@ package mobi.parchment.showcase
 
 import android.content.Context
 import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
@@ -13,6 +12,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.Adapter
 import android.widget.BaseAdapter
+import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.compose.foundation.background
@@ -25,10 +26,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -45,10 +46,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import mobi.parchment.widget.adapterview.AdapterViewInitializer
 import mobi.parchment.widget.adapterview.AdapterViewManager
@@ -62,21 +60,30 @@ import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager
 import mobi.parchment.widget.adapterview.listview.ListView
 
-private const val VIEW_SHELF_CARD_W_DP: Int = 200
-private const val VIEW_CARD_H_DP: Int = 236
-private const val VIEW_DECK_CARD_H_DP: Int = 264
+private const val VIEW_SHELF_CARD_W_DP: Int = 212
+private const val VIEW_CARD_H_DP: Int = 264
+private const val VIEW_DECK_CARD_H_DP: Int = 280
 private const val VIEW_DECK_MIN_CARD_H_DP: Int = 160
-private const val VIEW_DECK_MIN_CLEARANCE_DP: Int = 64
+private const val VIEW_DECK_MIN_CLEARANCE_DP: Int = 48
 private const val VIEW_DECK_PAD_H_DP: Int = 24
 private const val VIEW_SHELF_SPACING_DP: Int = 12
 private const val VIEW_CARD_CORNER_DP: Int = 16
-private const val VIEW_CARD_BORDER_DP: Int = 2
-private const val VIEW_CARD_PAD_DP: Int = 16
+private const val VIEW_CARD_BORDER_DP: Int = 1
+private const val VIEW_HEADER_PAD_START_DP: Int = 10
+private const val VIEW_HEADER_PAD_END_DP: Int = 6
+private const val VIEW_HEADER_PAD_TOP_DP: Int = 6
+private const val VIEW_SCRIM_PAD_H_DP: Int = 14
+private const val VIEW_SCRIM_PAD_TOP_DP: Int = 36
+private const val VIEW_SCRIM_PAD_BOTTOM_DP: Int = 14
 private const val VIEW_BADGE_PAD_H_DP: Int = 8
 private const val VIEW_BADGE_PAD_V_DP: Int = 4
-private const val VIEW_CARD_TITLE_SP: Float = 18f
+private const val VIEW_BADGE_CORNER_DP: Int = 8
+private const val VIEW_PIN_MIN_TOUCH_DP: Int = 48
+private const val VIEW_PIN_PAD_H_DP: Int = 10
+private const val VIEW_PIN_PAD_V_DP: Int = 6
+private const val VIEW_PIN_CORNER_DP: Int = 20
+private const val VIEW_CARD_TITLE_SP: Float = 17f
 private const val VIEW_CARD_SUBTITLE_SP: Float = 13f
-private const val VIEW_CARD_CAPTION_SP: Float = 12f
 private const val VIEW_BADGE_SP: Float = 11f
 private const val VIEW_CARD_TITLE_MAX_LINES: Int = 2
 private const val VIEW_HALF_DIVISOR: Int = 2
@@ -86,17 +93,11 @@ private const val BADGE_BORDER_DP: Int = 2
 private const val BADGE_PAD_H_DP: Int = 12
 private const val BADGE_PAD_V_DP: Int = 6
 private const val BADGE_INSET_DP: Int = 16
-private const val BADGE_FONT_SP: Int = 14
-private const val COLOR_LIKE_BG: Long = 0xFFE3F6EC
-private const val COLOR_LIKE_INK: Long = 0xFF146C43
-private const val COLOR_NOPE_BG: Long = 0xFFFCE6E4
-private const val COLOR_NOPE_INK: Long = 0xFF9E2A2B
-private const val COLOR_SUPER_BG: Long = 0xFFE4E9FA
-private const val COLOR_SUPER_INK: Long = 0xFF2846A6
 
 private enum class SpatialViewHostKind {
     SHELF,
     CIRCULAR_WHEEL,
+    ACCORDION,
     PAGER,
     ;
 
@@ -104,6 +105,7 @@ private enum class SpatialViewHostKind {
         fun forMode(mode: SpatialGalleryMode): SpatialViewHostKind =
             when (mode) {
                 SpatialGalleryMode.CYLINDRICAL_WHEEL -> CIRCULAR_WHEEL
+                SpatialGalleryMode.ACCORDION -> ACCORDION
                 SpatialGalleryMode.CARD_CUBE, SpatialGalleryMode.BOOK_FLIP -> PAGER
                 else -> SHELF
             }
@@ -114,6 +116,7 @@ private enum class SpatialViewHostKind {
         ): SpatialListViewHost =
             when (kind) {
                 CIRCULAR_WHEEL -> CircularSpatialListView(context)
+                ACCORDION -> AccordionSpatialListView(context)
                 PAGER -> PagerSpatialListView(context)
                 SHELF -> HorizontalSpatialListView(context)
             }
@@ -125,25 +128,25 @@ internal class ViewDeckUiState {
     val controller: CardDeckTouchController = CardDeckTouchController()
     var topIndex: Int by mutableIntStateOf(0)
     var dismissedCount: Int by mutableIntStateOf(0)
-    var deckItems: List<SpatialArtifact> by mutableStateOf(emptyList())
+    var deckItems: SpatialArtifactList by mutableStateOf(SpatialArtifactList(emptyList()))
         private set
 
-    private var sourceArtifacts: List<SpatialArtifact> = emptyList()
+    private var sourceArtifacts: SpatialArtifactList = SpatialArtifactList(emptyList())
     private val undoStack: ArrayDeque<SpatialArtifact> = ArrayDeque()
 
-    fun bindArtifacts(artifacts: List<SpatialArtifact>) {
-        if (sourceArtifacts.isEmpty() && artifacts.isNotEmpty()) {
+    fun bindArtifacts(artifacts: SpatialArtifactList) {
+        if (sourceArtifacts.isEmpty() && !artifacts.isEmpty()) {
             sourceArtifacts = artifacts
             deckItems = artifacts
         }
     }
 
     fun recordDismiss(itemId: Long) {
-        val current = deckItems
+        val current = deckItems.items
         val dismissed = current.firstOrNull { it.id == itemId } ?: current.firstOrNull()
         if (dismissed != null) {
             undoStack.addLast(dismissed)
-            deckItems = current.filterNot { it.id == dismissed.id }
+            deckItems = SpatialArtifactList(current.filterNot { it.id == dismissed.id })
         }
         topIndex = undoStack.size
         dismissedCount = controller.dismissedCount
@@ -151,21 +154,21 @@ internal class ViewDeckUiState {
 
     fun recordUndo(itemId: Long) {
         val popped = undoStack.removeLastOrNull()
-        val restored = popped ?: sourceArtifacts.firstOrNull { it.id == itemId }
+        val restored = popped ?: sourceArtifacts.items.firstOrNull { it.id == itemId }
         if (restored != null) {
-            deckItems = listOf(restored) + deckItems.filterNot { it.id == restored.id }
+            deckItems = SpatialArtifactList(listOf(restored) + deckItems.items.filterNot { it.id == restored.id })
         }
         topIndex = undoStack.size
         dismissedCount = controller.dismissedCount
     }
 
     fun promoteFocusedCard(itemId: Long): Int {
-        val focused = deckItems.firstOrNull { it.id == itemId } ?: return -1
-        if (deckItems.firstOrNull()?.id != itemId) {
-            deckItems = listOf(focused) + deckItems.filterNot { it.id == itemId }
+        val focused = deckItems.items.firstOrNull { it.id == itemId } ?: return -1
+        if (deckItems.items.firstOrNull()?.id != itemId) {
+            deckItems = SpatialArtifactList(listOf(focused) + deckItems.items.filterNot { it.id == itemId })
         }
         dismissedCount = controller.dismissedCount
-        return sourceArtifacts.indexOfFirst { it.id == itemId }
+        return sourceArtifacts.items.indexOfFirst { it.id == itemId }
     }
 
     fun resetDeck() {
@@ -186,22 +189,21 @@ private class ViewSwipeProgressHolder {
 @Composable
 internal fun SpatialViewHostStage(
     mode: SpatialGalleryMode,
-    artifacts: List<SpatialArtifact>,
+    artifacts: SpatialArtifactList,
     viewDeck: ViewDeckUiState,
-    pinnedIds: Set<Long>,
+    pinnedIds: PinnedIdSet,
     onTogglePin: (Long) -> Unit,
     onDeckAction: (String) -> Unit,
     onDeckReset: () -> Unit,
 ) {
     if (LocalInspectionMode.current) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
         Box(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(Color(COLOR_SURFACE_ALT)),
+            modifier = Modifier.fillMaxSize().background(tokens.colors.surfaces.surface),
             contentAlignment = Alignment.Center,
         ) {
-            BasicText(text = "View Host Preview (${mode.label})", style = ShowcaseMutedStyle)
+            BasicText(text = "View Host Preview (${mode.label})", style = typography.caption)
         }
         return
     }
@@ -215,12 +217,13 @@ internal fun SpatialViewHostStage(
 @Composable
 private fun SpatialViewMotionStage(
     mode: SpatialGalleryMode,
-    artifacts: List<SpatialArtifact>,
-    pinnedIds: Set<Long>,
+    artifacts: SpatialArtifactList,
+    pinnedIds: PinnedIdSet,
     onTogglePin: (Long) -> Unit,
 ) {
     val hostKind = SpatialViewHostKind.forMode(mode)
     val density = LocalDensity.current
+    val artworkCache = LocalCoastalArtworkCache.current
     val policy = remember(mode) { resolveViewMotionPolicy(mode) }
     val latestOnTogglePin = rememberUpdatedState(onTogglePin)
 
@@ -231,13 +234,13 @@ private fun SpatialViewMotionStage(
             if (hostKind == SpatialViewHostKind.PAGER) {
                 (maxWidthPx / VIEW_HALF_DIVISOR).coerceAtLeast(1)
             } else {
-                with(density) { VIEW_SHELF_CARD_W_DP.dp.roundToPx() }
+                with(density) { VIEW_SHELF_CARD_W_DP.dp.roundToPx() }.coerceAtMost(maxWidthPx)
             }
         val cardHeightPx = with(density) { VIEW_CARD_H_DP.dp.roundToPx() }.coerceAtMost(maxHeightPx)
         val centeredOffsetPx = ((maxWidthPx - cardWidthPx) / VIEW_HALF_DIVISOR).coerceAtLeast(0)
         val adapter =
-            remember(artifacts, cardWidthPx, cardHeightPx) {
-                SpatialCardViewAdapter(artifacts, cardWidthPx, cardHeightPx, pinnedIds) { id ->
+            remember(artifacts, artworkCache, cardWidthPx, cardHeightPx) {
+                SpatialCardViewAdapter(artifacts, artworkCache, cardWidthPx, cardHeightPx, pinnedIds) { id ->
                     latestOnTogglePin.value(id)
                 }
             }
@@ -249,7 +252,7 @@ private fun SpatialViewMotionStage(
                 onReset = { it.resetSpatialHost() },
                 onRelease = { it.resetSpatialHost() },
                 update = { view ->
-                    if (view is PagerSpatialListView) view.applyHorizontalPadding(centeredOffsetPx)
+                    if (view !is CircularSpatialListView) view.applyHorizontalPadding(centeredOffsetPx)
                     if (view.adapter !== adapter) view.adapter = adapter
                     if (view.itemMotionPolicy !== policy) view.itemMotionPolicy = policy
                     adapter.updatePinnedState(view, pinnedIds)
@@ -263,15 +266,16 @@ private fun SpatialViewMotionStage(
 
 @Composable
 private fun SpatialViewDeckStage(
-    artifacts: List<SpatialArtifact>,
+    artifacts: SpatialArtifactList,
     viewDeck: ViewDeckUiState,
-    pinnedIds: Set<Long>,
+    pinnedIds: PinnedIdSet,
     onTogglePin: (Long) -> Unit,
     onDeckAction: (String) -> Unit,
     onDeckReset: () -> Unit,
 ) {
     viewDeck.bindArtifacts(artifacts)
     val remaining = viewDeck.deckItems
+    val artworkCache = LocalCoastalArtworkCache.current
     val deckPolicy = remember { CardTransformPresets.cardDeckStack() }
     val swipeProgress = remember { ViewSwipeProgressHolder() }
     val latestOnAction = rememberUpdatedState(onDeckAction)
@@ -286,8 +290,10 @@ private fun SpatialViewDeckStage(
         val cardHeightDp = VIEW_DECK_CARD_H_DP.dp.coerceAtMost(maxCardHeight).coerceAtMost(maxHeight)
         val cardHeightPx = with(LocalDensity.current) { cardHeightDp.roundToPx() }.coerceAtLeast(1)
         val adapter =
-            remember(remaining, cardHeightPx) {
-                SpatialCardViewAdapter(remaining, 0, cardHeightPx, pinnedIds) { latestOnTogglePin.value(it) }
+            remember(remaining, artworkCache, cardHeightPx) {
+                SpatialCardViewAdapter(remaining, artworkCache, 0, cardHeightPx, pinnedIds) { id ->
+                    latestOnTogglePin.value(id)
+                }
             }
 
         AndroidView(
@@ -322,13 +328,15 @@ private fun SpatialViewDeckEmptyOverlay(
     totalCount: Int,
     onDeckReset: () -> Unit,
 ) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
     Column(
         modifier = Modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm, Alignment.CenterVertically),
     ) {
-        BasicText(text = "All $totalCount cards reviewed", style = ShowcaseTitleStyle)
-        ShowcaseChip(label = "Reset Deck", tag = "spatial_deck_empty_reset", onClick = onDeckReset)
+        BasicText(text = "All $totalCount cards reviewed", style = typography.cardTitle)
+        CoastalChip(label = "Reset Deck", selected = true, tag = "spatial_deck_empty_reset", onClick = onDeckReset)
     }
 }
 
@@ -338,11 +346,12 @@ internal fun SpatialSwipeBadges(
     progressY: () -> Float,
     modifier: Modifier = Modifier,
 ) {
+    val semantic = LocalCoastalTokens.current.colors.semantic
     Box(modifier = modifier.padding(BADGE_INSET_DP.dp)) {
         SpatialSwipeBadgePill(
             label = "LIKE",
-            backgroundColor = Color(COLOR_LIKE_BG),
-            inkColor = Color(COLOR_LIKE_INK),
+            backgroundColor = semantic.likeSurface,
+            inkColor = semantic.likeInk,
             modifier =
                 Modifier
                     .align(Alignment.TopStart)
@@ -353,8 +362,8 @@ internal fun SpatialSwipeBadges(
         )
         SpatialSwipeBadgePill(
             label = "NOPE",
-            backgroundColor = Color(COLOR_NOPE_BG),
-            inkColor = Color(COLOR_NOPE_INK),
+            backgroundColor = semantic.nopeSurface,
+            inkColor = semantic.nopeInk,
             modifier =
                 Modifier
                     .align(Alignment.TopEnd)
@@ -365,8 +374,8 @@ internal fun SpatialSwipeBadges(
         )
         SpatialSwipeBadgePill(
             label = "SUPER LIKE",
-            backgroundColor = Color(COLOR_SUPER_BG),
-            inkColor = Color(COLOR_SUPER_INK),
+            backgroundColor = semantic.superLikeSurface,
+            inkColor = semantic.superLikeInk,
             modifier =
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -384,18 +393,19 @@ private fun SpatialSwipeBadgePill(
     inkColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
     Box(
         modifier =
             modifier
-                .clip(shape)
+                .clip(shapes.badge)
                 .background(backgroundColor)
-                .border(BADGE_BORDER_DP.dp, inkColor, shape)
+                .border(BADGE_BORDER_DP.dp, inkColor, shapes.badge)
                 .padding(horizontal = BADGE_PAD_H_DP.dp, vertical = BADGE_PAD_V_DP.dp),
     ) {
         BasicText(
             text = label,
-            style = TextStyle(color = inkColor, fontSize = BADGE_FONT_SP.sp, fontWeight = FontWeight.Bold),
+            style = typography.stageTitle.copy(color = inkColor),
         )
     }
 }
@@ -404,6 +414,7 @@ private fun resolveViewMotionPolicy(mode: SpatialGalleryMode): SpatialMotionPoli
     when (mode) {
         SpatialGalleryMode.COVER_FLOW_3D -> CardTransformPresets.coverFlow3D()
         SpatialGalleryMode.CYLINDRICAL_WHEEL -> CardTransformPresets.cylindricalWheel()
+        SpatialGalleryMode.ACCORDION -> CardTransformPresets.accordionFold()
         SpatialGalleryMode.CARD_CUBE -> CardTransformPresets.cardCube()
         SpatialGalleryMode.BOOK_FLIP -> CardTransformPresets.bookFlip()
         SpatialGalleryMode.HELIX_DEPTH -> CardTransformPresets.helixDepthWheel()
@@ -462,18 +473,20 @@ internal fun applyViewDeckAction(
     }
 }
 
+@Immutable
 private data class SpatialCardRow(
     val id: Long,
     val badge: String,
     val title: String,
     val subtitle: String,
-    val idLabel: String,
     val cardDescription: String,
     val pinTag: String,
-    val tint: Long,
+    val artworkRes: Int,
+    val framing: CoastFraming,
     val accent: Long,
 )
 
+@Immutable
 private data class SpatialPinAppearance(
     val label: String,
     val description: String,
@@ -482,16 +495,19 @@ private data class SpatialPinAppearance(
     val strokeColor: Int,
 )
 
+@Stable
 private class SpatialCardViews(
+    val imageView: CoastalPlateImageView,
     val badgeView: TextView,
-    val pinView: TextView,
+    val pinView: Button,
     val titleView: TextView,
     val subtitleView: TextView,
-    val idView: TextView,
+    val borderOverlay: View,
 )
 
+@Stable
 private class SpatialCardViewHolder(
-    val root: LinearLayout,
+    val root: FrameLayout,
     private val views: SpatialCardViews,
     private val onTogglePin: (Long) -> Unit,
 ) {
@@ -513,26 +529,26 @@ private class SpatialCardViewHolder(
     ) {
         boundRow = row
         val context = root.context
-        val cardBg = GradientDrawable()
-        cardBg.cornerRadius = dpPx(context, VIEW_CARD_CORNER_DP).toFloat()
-        cardBg.setColor(row.tint.toInt())
-        cardBg.setStroke(dpPx(context, VIEW_CARD_BORDER_DP), row.accent.toInt())
-        root.background = cardBg
+        views.imageView.bindArtwork(row.artworkRes, row.framing)
         root.contentDescription = row.cardDescription
 
-        val badgeBg = GradientDrawable()
-        badgeBg.cornerRadius = dpPx(context, SHOWCASE_CORNER_DP).toFloat()
-        badgeBg.setColor(row.accent.toInt())
-        views.badgeView.background = badgeBg
+        views.badgeView.background =
+            createCoastalRoundedBackground(
+                context = context,
+                fillColor = COASTAL_ATLAS_LEGEND_HEX.toInt(),
+                strokeColor = row.accent.toInt(),
+                cornerDp = VIEW_BADGE_CORNER_DP,
+            )
         views.badgeView.text = row.badge
-
         views.titleView.text = row.title
         views.subtitleView.text = row.subtitle
-        views.idView.text = row.idLabel
         bindPin(row, pinned)
 
         val width = if (widthPx > 0) widthPx else ViewGroup.LayoutParams.MATCH_PARENT
-        root.layoutParams = ViewGroup.LayoutParams(width, heightPx)
+        val params = root.layoutParams
+        if (params == null || params.width != width || params.height != heightPx) {
+            root.layoutParams = ViewGroup.LayoutParams(width, heightPx)
+        }
     }
 
     fun bindPin(
@@ -541,11 +557,21 @@ private class SpatialCardViewHolder(
     ) {
         val context = views.pinView.context
         val appearance = resolvePinAppearance(row, pinned)
-        val pinBg = GradientDrawable()
-        pinBg.cornerRadius = dpPx(context, SHOWCASE_CORNER_DP).toFloat()
-        pinBg.setColor(appearance.fillColor)
-        pinBg.setStroke(dpPx(context, SHOWCASE_BORDER_DP), appearance.strokeColor)
-        views.pinView.background = pinBg
+        views.borderOverlay.background =
+            createCoastalRoundedBackground(
+                context = context,
+                fillColor = 0,
+                strokeColor = if (pinned) row.accent.toInt() else COASTAL_OUTLINE_HEX.toInt(),
+                cornerDp = VIEW_CARD_CORNER_DP,
+                strokeDp = VIEW_CARD_BORDER_DP,
+            )
+        views.pinView.background =
+            createCoastalRoundedBackground(
+                context = context,
+                fillColor = appearance.fillColor,
+                strokeColor = appearance.strokeColor,
+                cornerDp = VIEW_PIN_CORNER_DP,
+            )
         views.pinView.setTextColor(appearance.inkColor)
         views.pinView.text = appearance.label
         views.pinView.contentDescription = appearance.description
@@ -555,60 +581,86 @@ private class SpatialCardViewHolder(
     companion object {
         fun create(
             context: Context,
+            cache: CoastalArtworkCache,
             onTogglePin: (Long) -> Unit,
         ): SpatialCardViewHolder {
-            val cardPad = dpPx(context, VIEW_CARD_PAD_DP)
             val root =
-                LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    setPadding(cardPad, cardPad, cardPad, cardPad)
+                FrameLayout(context).apply {
+                    applyCoastalRoundedOutline(this, VIEW_CARD_CORNER_DP)
                 }
+            val imageView = CoastalPlateImageView(context, cache)
+            val borderOverlay = View(context)
             val (headerRow, badgeView, pinView) = createHeaderRow(context)
-            val (body, titleView, subtitleView) = createBodyColumn(context)
-            val idView =
-                TextView(context).apply {
-                    setTextColor(COLOR_MUTED.toInt())
-                    textSize = VIEW_CARD_CAPTION_SP
-                    maxLines = 1
-                }
-            val matchWrap =
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            root.addView(headerRow, matchWrap)
-            root.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            val (scrimColumn, titleView, subtitleView) = createCaptionScrim(context)
+            val match =
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                )
+            root.addView(imageView, match)
             root.addView(
-                idView,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                scrimColumn,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM,
+                ),
             )
-            val views = SpatialCardViews(badgeView, pinView, titleView, subtitleView, idView)
+            root.addView(
+                borderOverlay,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+            )
+            root.addView(
+                headerRow,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP,
+                ),
+            )
+            val views = SpatialCardViews(imageView, badgeView, pinView, titleView, subtitleView, borderOverlay)
             val holder = SpatialCardViewHolder(root, views, onTogglePin)
             root.tag = holder
             return holder
         }
 
-        private fun createHeaderRow(context: Context): Triple<LinearLayout, TextView, TextView> {
-            val badgePadH = dpPx(context, VIEW_BADGE_PAD_H_DP)
-            val badgePadV = dpPx(context, VIEW_BADGE_PAD_V_DP)
+        private fun createHeaderRow(context: Context): Triple<LinearLayout, TextView, Button> {
+            val badgePadH = coastalDpToPx(context, VIEW_BADGE_PAD_H_DP)
+            val badgePadV = coastalDpToPx(context, VIEW_BADGE_PAD_V_DP)
+            val pinMinPx = coastalDpToPx(context, VIEW_PIN_MIN_TOUCH_DP)
+            val pinPadH = coastalDpToPx(context, VIEW_PIN_PAD_H_DP)
+            val pinPadV = coastalDpToPx(context, VIEW_PIN_PAD_V_DP)
             val headerRow =
                 LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    setPadding(
+                        coastalDpToPx(context, VIEW_HEADER_PAD_START_DP),
+                        coastalDpToPx(context, VIEW_HEADER_PAD_TOP_DP),
+                        coastalDpToPx(context, VIEW_HEADER_PAD_END_DP),
+                        0,
+                    )
                 }
             val badgeView =
                 TextView(context).apply {
-                    setTextColor(COLOR_SURFACE.toInt())
+                    typeface = Typeface.MONOSPACE
+                    setTextColor(COASTAL_TEXT_HEX.toInt())
                     textSize = VIEW_BADGE_SP
-                    setTypeface(null, Typeface.BOLD)
-                    maxLines = 1
                     setPadding(badgePadH, badgePadV, badgePadH, badgePadV)
+                    maxLines = 1
                 }
             val pinView =
-                TextView(context).apply {
+                Button(context).apply {
+                    isAllCaps = false
+                    typeface = Typeface.MONOSPACE
                     textSize = VIEW_BADGE_SP
-                    setTypeface(null, Typeface.BOLD)
+                    gravity = Gravity.CENTER
                     maxLines = 1
-                    isClickable = true
-                    isFocusable = true
-                    setPadding(badgePadH, badgePadV, badgePadH, badgePadV)
+                    minWidth = pinMinPx
+                    minHeight = pinMinPx
+                    minimumWidth = pinMinPx
+                    minimumHeight = pinMinPx
+                    setPadding(pinPadH, pinPadV, pinPadH, pinPadV)
                 }
             headerRow.addView(
                 badgeView,
@@ -622,15 +674,22 @@ private class SpatialCardViewHolder(
             return Triple(headerRow, badgeView, pinView)
         }
 
-        private fun createBodyColumn(context: Context): Triple<LinearLayout, TextView, TextView> {
-            val body =
+        private fun createCaptionScrim(context: Context): Triple<LinearLayout, TextView, TextView> {
+            val scrim =
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    gravity = Gravity.CENTER_VERTICAL
+                    background = createCoastalScrimDrawable()
+                    val padH = coastalDpToPx(context, VIEW_SCRIM_PAD_H_DP)
+                    setPadding(
+                        padH,
+                        coastalDpToPx(context, VIEW_SCRIM_PAD_TOP_DP),
+                        padH,
+                        coastalDpToPx(context, VIEW_SCRIM_PAD_BOTTOM_DP),
+                    )
                 }
             val titleView =
                 TextView(context).apply {
-                    setTextColor(COLOR_INK.toInt())
+                    setTextColor(COASTAL_TEXT_HEX.toInt())
                     textSize = VIEW_CARD_TITLE_SP
                     setTypeface(null, Typeface.BOLD)
                     maxLines = VIEW_CARD_TITLE_MAX_LINES
@@ -638,18 +697,20 @@ private class SpatialCardViewHolder(
                 }
             val subtitleView =
                 TextView(context).apply {
-                    setTextColor(COLOR_INK.toInt())
+                    setTextColor(COASTAL_MUTED_HEX.toInt())
                     textSize = VIEW_CARD_SUBTITLE_SP
+                    maxLines = VIEW_CARD_TITLE_MAX_LINES
+                    ellipsize = TextUtils.TruncateAt.END
                 }
             val subtitleParams =
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-            subtitleParams.topMargin = dpPx(context, SHOWCASE_GAP_XS_DP)
-            body.addView(
+            subtitleParams.topMargin = coastalDpToPx(context, SHOWCASE_GAP_XS_DP)
+            scrim.addView(
                 titleView,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
             )
-            body.addView(subtitleView, subtitleParams)
-            return Triple(body, titleView, subtitleView)
+            scrim.addView(subtitleView, subtitleParams)
+            return Triple(scrim, titleView, subtitleView)
         }
 
         private fun resolvePinAppearance(
@@ -657,57 +718,53 @@ private class SpatialCardViewHolder(
             pinned: Boolean,
         ): SpatialPinAppearance {
             val accentInt = row.accent.toInt()
-            val surfaceInt = COLOR_SURFACE.toInt()
             return if (pinned) {
                 SpatialPinAppearance(
                     label = "★ Pinned",
-                    description = "Unpin ${row.title}",
+                    description = "Pinned ${row.title}",
                     fillColor = accentInt,
-                    inkColor = surfaceInt,
+                    inkColor = COASTAL_CANVAS_HEX.toInt(),
                     strokeColor = accentInt,
                 )
             } else {
                 SpatialPinAppearance(
                     label = "★ Pin",
                     description = "Pin ${row.title}",
-                    fillColor = surfaceInt,
-                    inkColor = accentInt,
+                    fillColor = COASTAL_ATLAS_LEGEND_HEX.toInt(),
+                    inkColor = COASTAL_TEXT_HEX.toInt(),
                     strokeColor = accentInt,
                 )
             }
         }
-
-        private fun dpPx(
-            context: Context,
-            dp: Int,
-        ): Int = (dp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
     }
 }
 
+@Stable
 private class SpatialCardViewAdapter(
-    artifacts: List<SpatialArtifact>,
+    artifacts: SpatialArtifactList,
+    private val artworkCache: CoastalArtworkCache?,
     private val fixedWidthPx: Int,
     private val fixedHeightPx: Int,
-    initialPinnedIds: Set<Long>,
+    initialPinnedIds: PinnedIdSet,
     private val onTogglePin: (Long) -> Unit,
 ) : BaseAdapter(),
     FixedItemExtentProvider,
     ItemExtentProvider {
     private val rows: List<SpatialCardRow> =
-        artifacts.map { item ->
+        artifacts.items.map { item ->
             SpatialCardRow(
                 id = item.id,
                 badge = item.badge,
                 title = item.title,
                 subtitle = item.subtitle,
-                idLabel = "ID #${item.id}",
                 cardDescription = "${item.badge} ${item.title}. ${item.subtitle}",
                 pinTag = "spatial_card_star_${item.id}",
-                tint = item.tint,
+                artworkRes = item.artworkRes,
+                framing = item.framing,
                 accent = item.accent,
             )
         }
-    private var pinnedIds: Set<Long> = initialPinnedIds
+    private var pinnedIds: PinnedIdSet = initialPinnedIds
 
     override fun getCount(): Int = rows.size
 
@@ -739,7 +796,7 @@ private class SpatialCardViewAdapter(
 
     fun updatePinnedState(
         host: ViewGroup,
-        nextPinnedIds: Set<Long>,
+        nextPinnedIds: PinnedIdSet,
     ) {
         if (pinnedIds == nextPinnedIds) return
         pinnedIds = nextPinnedIds
@@ -758,14 +815,17 @@ private class SpatialCardViewAdapter(
         parent: ViewGroup,
     ): View {
         val row = rows[position]
+        val context = parent.context
+        val cache = artworkCache ?: resolveSharedArtworkCache(context)
         val holder =
             (convertView?.tag as? SpatialCardViewHolder)
-                ?: SpatialCardViewHolder.create(parent.context, onTogglePin)
+                ?: SpatialCardViewHolder.create(context, cache, onTogglePin)
         holder.bind(row, row.id in pinnedIds, fixedWidthPx, fixedHeightPx)
         return holder.root
     }
 }
 
+@Stable
 private open class SpatialListViewHost(
     context: Context,
 ) : ListView<Adapter>(context) {
@@ -781,6 +841,16 @@ private open class SpatialListViewHost(
     protected open val spacingDp: Int
         get() = VIEW_SHELF_SPACING_DP
 
+    init {
+        clipToPadding = false
+    }
+
+    fun applyHorizontalPadding(horizontalPaddingPx: Int) {
+        if (paddingLeft != horizontalPaddingPx || paddingRight != horizontalPaddingPx) {
+            setPadding(horizontalPaddingPx, 0, horizontalPaddingPx, 0)
+        }
+    }
+
     open fun resetSpatialHost() {
         itemMotionPolicy = null
         adapter = null
@@ -791,7 +861,7 @@ private open class SpatialListViewHost(
         attributeSet: AttributeSet?,
     ): AdapterViewInitializer<View> {
         val manager = AdapterViewManager()
-        val spacingPx = (spacingDp * context.resources.displayMetrics.density).toInt()
+        val spacingPx = if (spacingDp > 0) coastalDpToPx(context, spacingDp) else 0
         val attributes =
             LayoutManagerAttributes(
                 circularHost,
@@ -810,10 +880,20 @@ private open class SpatialListViewHost(
     }
 }
 
+@Stable
 private class HorizontalSpatialListView(
     context: Context,
 ) : SpatialListViewHost(context)
 
+@Stable
+private class AccordionSpatialListView(
+    context: Context,
+) : SpatialListViewHost(context) {
+    override val spacingDp: Int
+        get() = 0
+}
+
+@Stable
 private class CircularSpatialListView(
     context: Context,
 ) : SpatialListViewHost(context) {
@@ -835,6 +915,7 @@ private class CircularSpatialListView(
     }
 }
 
+@Stable
 private class PagerSpatialListView(
     context: Context,
 ) : SpatialListViewHost(context) {
@@ -843,18 +924,9 @@ private class PagerSpatialListView(
 
     override val spacingDp: Int
         get() = 0
-
-    init {
-        clipToPadding = false
-    }
-
-    fun applyHorizontalPadding(horizontalPaddingPx: Int) {
-        if (paddingLeft != horizontalPaddingPx || paddingRight != horizontalPaddingPx) {
-            setPadding(horizontalPaddingPx, 0, horizontalPaddingPx, 0)
-        }
-    }
 }
 
+@Stable
 private class DeckSpatialListView(
     context: Context,
 ) : SpatialListViewHost(context) {
@@ -865,9 +937,8 @@ private class DeckSpatialListView(
         get() = 0
 
     init {
-        val padHorizontalPx = (VIEW_DECK_PAD_H_DP * context.resources.displayMetrics.density).toInt()
+        val padHorizontalPx = coastalDpToPx(context, VIEW_DECK_PAD_H_DP)
         setPadding(padHorizontalPx, 0, padHorizontalPx, 0)
-        clipToPadding = false
     }
 
     fun releaseDeckHost(viewDeck: ViewDeckUiState) {

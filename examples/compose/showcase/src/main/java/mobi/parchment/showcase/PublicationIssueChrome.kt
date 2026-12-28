@@ -9,14 +9,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -24,44 +27,71 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.ParchmentListScope
 
-private const val CHAPTER_KEY_BASE: Long = 100_000_000_000L
+internal const val PUBLICATION_THUMB_DP: Int = 56
+internal const val PUBLICATION_HERO_MIN_HEIGHT_DP: Int = 148
+internal const val PUBLICATION_ARTICLE_MIN_HEIGHT_DP: Int = 76
+
 private const val SUBHEADER_KEY_BASE: Long = 36_000L
-private const val ARTICLE_HEIGHT_DP: Int = 64
-private const val ROW_PAD_V_DP: Int = 6
+private const val TOUCH_TARGET_MIN_DP: Int = 48
+private const val HERO_PAD_TOP_DP: Int = 42
+private const val CHAPTER_ACCENT_BAR_WIDTH_DP: Int = 3
+private const val CHAPTER_ACCENT_BAR_HEIGHT_DP: Int = 22
+private const val ARTICLE_MAX_SUMMARY_LINES: Int = 2
+private const val SUBCHAPTER_CONTENT_TYPE: String = "pub_subchapter"
+private const val ARTICLE_CONTENT_TYPE: String = "pub_article"
 
-@Immutable
-internal data class PublicationChapterGroup(
-    val key: Long,
-    val title: String,
-    val articles: List<PublicationArticle>,
-)
-
-internal fun chapterKeyFor(chapter: String): Long = CHAPTER_KEY_BASE + chapter.hashCode().toLong()
-
-internal fun groupPublicationChapters(articles: List<PublicationArticle>): List<PublicationChapterGroup> {
-    val grouped = LinkedHashMap<String, MutableList<PublicationArticle>>()
-    for (article in articles) {
-        grouped.getOrPut(article.chapter) { ArrayList() }.add(article)
-    }
-    return grouped.entries.map { (chapter, items) ->
-        PublicationChapterGroup(key = chapterKeyFor(chapter), title = chapter, articles = items)
-    }
+internal enum class PublicationToolbarAction {
+    ADD_PREFACE,
+    REMOVE_CH2,
+    JUMP_FEATURE,
+    JUMP_MISSING,
+    TOGGLE_MILLION,
+    JUMP_MILLION,
 }
 
 internal fun ParchmentListScope.emitPublicationChapterItems(chapter: PublicationChapterGroup) {
     var lastSub = ""
-    for (article in chapter.articles) {
+    for (article in chapter.articles.items) {
         if (article.subChapter != lastSub) {
             lastSub = article.subChapter
-            nestedStickyHeader(key = SUBHEADER_KEY_BASE + article.id) {
+            nestedStickyHeader(key = SUBHEADER_KEY_BASE + article.id, contentType = SUBCHAPTER_CONTENT_TYPE) {
                 PublicationSubChapterBanner(article.subChapter)
             }
         }
-        item(key = article.id) {
-            PublicationRowCard(article.title, "${article.chapter} • ${article.subChapter}", ARTICLE_HEIGHT_DP)
+        item(key = article.id, contentType = ARTICLE_CONTENT_TYPE) {
+            PublicationArticleCard(article = article)
+        }
+    }
+}
+
+@Composable
+internal fun PublicationControlsSection(
+    millionMode: Boolean,
+    onAction: (PublicationToolbarAction) -> Unit,
+) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
+        BasicText(text = "ISSUE & ARCHIVE CONTROLS", style = typography.eyebrow)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        ) {
+            CoastalChip("Add Preface", tag = "g3:preface") { onAction(PublicationToolbarAction.ADD_PREFACE) }
+            CoastalChip("Remove Ch2", tag = "g3:remove_ch2") { onAction(PublicationToolbarAction.REMOVE_CH2) }
+            CoastalChip("Jump Feature", tag = "g3:jump_feature") { onAction(PublicationToolbarAction.JUMP_FEATURE) }
+            CoastalChip("Jump Missing", tag = "g3:jump_missing") { onAction(PublicationToolbarAction.JUMP_MISSING) }
+            CoastalChip("1M Survey", selected = millionMode, tag = "g3:million") {
+                onAction(PublicationToolbarAction.TOGGLE_MILLION)
+            }
+            CoastalChip("Jump 750K", tag = "g3:jump_750k") { onAction(PublicationToolbarAction.JUMP_MILLION) }
         }
     }
 }
@@ -72,23 +102,58 @@ internal fun PublicationIssueHeroBanner(
     expandedCount: Int,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
-    Column(
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
+
+    Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clip(shape)
-                .background(Color(COLOR_ACCENT_SOFT))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_ACCENT), shape)
-                .semantics { testTag = "g3:hero_banner" }
-                .padding(horizontal = SHOWCASE_GAP_MD_DP.dp, vertical = SHOWCASE_GAP_SM_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
+                .heightIn(min = PUBLICATION_HERO_MIN_HEIGHT_DP.dp)
+                .clip(shapes.card)
+                .background(tokens.colors.surfaces.surface)
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                .semantics(mergeDescendants = true) { testTag = "g3:hero_banner" },
     ) {
-        BasicText(text = "Issue No. 42 · Craft & Motion", style = ShowcaseTitleStyle)
-        BasicText(
-            text = "$articleCount articles · $expandedCount chapters open",
-            style = ShowcaseMutedStyle,
+        CoastalArtworkCanvas(
+            resId = tokens.atlasPrints.stacks,
+            framing = CoastFraming.StandardPrimary,
+            modifier = Modifier.matchParentSize(),
         )
+        Column(
+            modifier =
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(tokens.colors.semantic.scrimBrush)
+                    .padding(
+                        start = tokens.spacing.lg,
+                        top = HERO_PAD_TOP_DP.dp,
+                        end = tokens.spacing.lg,
+                        bottom = tokens.spacing.md,
+                    ),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+        ) {
+            BasicText(
+                text = "ISSUE NO. 42 · COASTAL ARCHIVE",
+                style = typography.eyebrow.copy(color = tokens.colors.ink.gold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = "Craft & Motion",
+                style = typography.heroDisplay,
+                maxLines = ARTICLE_MAX_SUMMARY_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = "$articleCount articles · $expandedCount chapters open",
+                style = typography.caption.copy(color = Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -100,64 +165,159 @@ internal fun PublicationChapterHeader(
     tag: String,
     onToggle: () -> Unit,
 ) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
     val glyph = if (isExpanded) "▾" else "▸"
+
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(Color(COLOR_ACCENT))
+                .heightIn(min = TOUCH_TARGET_MIN_DP.dp)
+                .clip(shapes.badge)
+                .background(tokens.colors.surfaces.raised)
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
                 .semantics {
                     heading()
                     testTag = tag
                 }.clickable(role = Role.Button, onClick = onToggle)
-                .padding(horizontal = SHOWCASE_GAP_SM_DP.dp, vertical = SHOWCASE_GAP_XS_DP.dp),
-        horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
     ) {
+        Box(
+            modifier =
+                Modifier
+                    .width(CHAPTER_ACCENT_BAR_WIDTH_DP.dp)
+                    .height(CHAPTER_ACCENT_BAR_HEIGHT_DP.dp)
+                    .clip(shapes.badge)
+                    .background(tokens.colors.ink.accent),
+        )
         BasicText(
             text = "$glyph $label",
             modifier = Modifier.weight(1f),
-            style = ShowcaseTitleStyle.copy(color = Color(COLOR_SURFACE)),
+            style = typography.cardTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
-        BasicText(
-            text = "$articleCount articles",
-            style = ShowcaseMutedStyle.copy(color = Color(COLOR_ACCENT_SOFT)),
-        )
+        CoastalBadgePill(label = "$articleCount articles")
     }
 }
 
 @Composable
 internal fun PublicationSubChapterBanner(label: String) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+
     Box(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .background(Color(COLOR_ACCENT_SOFT))
+                .background(tokens.colors.surfaces.canvas)
                 .semantics { heading() }
-                .padding(horizontal = SHOWCASE_GAP_SM_DP.dp, vertical = SHOWCASE_GAP_XS_DP.dp),
+                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.xs),
     ) {
-        BasicText(text = label, style = ShowcaseTitleStyle.copy(color = Color(COLOR_INK)))
+        BasicText(
+            text = label.uppercase(),
+            style = typography.eyebrow,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-internal fun PublicationRowCard(
-    title: String,
-    subtitle: String,
-    heightDp: Int,
+internal fun PublicationArticleCard(
+    article: PublicationArticle,
+    modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(SHOWCASE_CORNER_DP.dp)
-    Column(
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
+
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .heightIn(min = PUBLICATION_ARTICLE_MIN_HEIGHT_DP.dp)
+                .clip(shapes.card)
+                .background(tokens.colors.surfaces.surface)
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                .padding(tokens.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+    ) {
+        CoastalArtworkCanvas(
+            resId = article.artworkRes,
+            framing = article.framing,
+            modifier = Modifier.size(PUBLICATION_THUMB_DP.dp).clip(shapes.thumbnail),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+        ) {
+            BasicText(
+                text = article.title,
+                style = typography.cardTitle,
+                maxLines = ARTICLE_MAX_SUMMARY_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (article.summary.isNotEmpty()) {
+                BasicText(
+                    text = article.summary,
+                    style = typography.subtitle,
+                    maxLines = ARTICLE_MAX_SUMMARY_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            BasicText(
+                text = "${article.chapter} · ${article.subChapter}",
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun PublicationArchiveRowCard(
+    index: Int,
+    subtitle: String,
+    rowHeightDp: Dp,
+) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
+    val ordinal = index + 1
+
+    Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = heightDp.dp)
-                .clip(shape)
-                .background(Color(COLOR_SURFACE))
-                .border(SHOWCASE_BORDER_DP.dp, Color(COLOR_BORDER), shape)
-                .padding(horizontal = SHOWCASE_GAP_SM_DP.dp, vertical = ROW_PAD_V_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
+                .height(rowHeightDp)
+                .clip(shapes.badge)
+                .background(tokens.colors.surfaces.surface)
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
+                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
     ) {
-        BasicText(text = title, style = ShowcaseTitleStyle)
-        BasicText(text = subtitle, style = ShowcaseMutedStyle)
+        CoastalBadgePill(label = "#$ordinal")
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText(
+                text = "Archive Row #$ordinal",
+                style = typography.body,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = subtitle,
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
