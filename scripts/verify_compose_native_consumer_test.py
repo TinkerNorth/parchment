@@ -17,6 +17,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from check_companion_payloads_test import _class_bytes_with_methods  # noqa: E402
 from check_maven_archives_test import _class_bytes  # noqa: E402
 from verify_compose_native_consumer import (  # noqa: E402
     COMPANION,
@@ -61,7 +62,7 @@ def make_zip(entries: dict[str, bytes | str]) -> bytes:
 def synthetic_classes() -> dict[str, bytes]:
     inventory = ROOT / "checks/consumers/compose-native-classes.txt"
     names = [line for line in inventory.read_text(encoding="utf-8").splitlines() if line]
-    entries = {name: _class_bytes(name.removesuffix(".class"), 0x21) for name in names}
+    entries = {name: _class_bytes_with_methods(name.removesuffix(".class"), 0x21) for name in names}
     entries[f"META-INF/{COMPANION}.kotlin_module"] = b"metadata"
     return entries
 
@@ -221,6 +222,7 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
             b"not-valid-hrf\n",
             b"Landroidx/compose/foundation/Lazy;\n",
             b"Lmobi/parchment/compose/lazy/DeletedClassKt;\n",
+            f"HSPL{sample_class};->nonExistentMethod()V\n".encode(),
         ):
             with self.subTest(bad_profile=bad_profile), self.assertRaises(ValueError):
                 self.check_payload(entries | {"baseline-prof.txt": bad_profile})

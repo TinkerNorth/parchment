@@ -153,6 +153,11 @@
         transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
         opacity 0.2s ease;
 }
+.spatial-card[tabindex="0"]:focus-visible {
+    outline: 3px solid var(--overlay-accent);
+    outline-offset: 4px;
+    border-radius: 16px;
+}
 .spatial-stage.is-dragging .spatial-card,
 .spatial-stage[data-hydrated="true"] .spatial-card {
     transition: none;
@@ -269,8 +274,12 @@
     background: #07161a;
     opacity: var(--card-dim, 0);
 }
+.spatial-stage[data-unclipped="true"] .spatial-card-scrim {
+    opacity: 0;
+}
 .spatial-stage[data-scrim="false"] .spatial-card-scrim,
-.spatial-stage[data-scrim="false"] .spatial-card-spec {
+.spatial-stage[data-scrim="false"] .spatial-card-spec,
+.spatial-stage[data-scrim="false"] .spatial-card-unclipped-ghost {
     opacity: 0 !important;
 }
 .spatial-card-spec {
@@ -293,12 +302,16 @@
     inset: -2px;
     pointer-events: none;
     border-radius: 0;
-    background: #051114b3;
+    background: #07161a;
     border: 2px dashed #ff9b71;
+    opacity: var(--card-dim, 0);
     z-index: 2;
 }
 .spatial-stage[data-unclipped="true"] .spatial-card-unclipped-ghost {
     display: block;
+}
+.spatial-stage[data-scrim="false"] .spatial-card-unclipped-ghost {
+    display: none;
 }
 .spatial-card-body {
     position: absolute;
@@ -653,8 +666,12 @@
     overflow: hidden;
 }
 .hinge-stage[data-posture="flat"] {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+    gap: 8px;
+    background: var(--sheet);
+}
+.hinge-stage[data-posture="flat"] .hinge-pane {
+    display: contents;
 }
 .hinge-stage[data-posture="flat"] .hinge-crease {
     display: none;
@@ -663,8 +680,8 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto 24px auto;
 }
-.hinge-stage[data-span="left"] .pane-secondary,
-.hinge-stage[data-span="right"] .pane-primary {
+.hinge-stage:not([data-posture="flat"])[data-span="left"] .pane-secondary,
+.hinge-stage:not([data-posture="flat"])[data-span="right"] .pane-primary {
     opacity: 0.32;
 }
 .hinge-pane {
@@ -886,9 +903,11 @@
     font-size: 13px;
     font-weight: 700;
     box-shadow: 0 6px 16px #0b202344;
+    visibility: visible;
     transition:
         transform 0.18s ease,
-        opacity 0.18s ease;
+        opacity 0.18s ease,
+        visibility 0s linear 0s;
 }
 .night .chrome-fab {
     color: #0e2226;
@@ -897,6 +916,11 @@
     opacity: 0;
     transform: translateY(16px);
     pointer-events: none;
+    visibility: hidden;
+    transition:
+        transform 0.18s ease,
+        opacity 0.18s ease,
+        visibility 0s linear 0.18s;
 }
 .chrome-scrubber {
     display: flex;
@@ -1168,9 +1192,6 @@
 }
 
 /* Reduced motion override toggled from toolbar */
-.motion-lab[data-reduced-motion="on"] *,
-.motion-lab[data-reduced-motion="on"] *::before,
-.motion-lab[data-reduced-motion="on"] *::after,
 .motion-lab[data-reduced-motion="true"] *,
 .motion-lab[data-reduced-motion="true"] *::before,
 .motion-lab[data-reduced-motion="true"] *::after {

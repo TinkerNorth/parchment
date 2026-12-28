@@ -84,6 +84,7 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
                                     "LazyParchmentPager",
+                                    "LazyParchmentCardDeck",
                                     "LazyColumn",
                                     "LazyRow",
                                     "LazyVerticalGrid",

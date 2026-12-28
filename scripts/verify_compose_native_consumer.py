@@ -22,6 +22,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from check_aar_extras import extract_jar_class_methods  # noqa: E402
 from check_companion_payloads import (  # noqa: E402
     AAR_METADATA,
     OPTIONAL_AAR_ENTRIES,
@@ -125,12 +126,25 @@ def verify_payload(library: Path) -> None:
             raise ValueError("Unexpected compose-native AAR metadata")
         if archive.read("R.txt").decode().strip():
             raise ValueError("Unexpected compose-native resource symbols")
-        known_classes = verify_classes(archive.read("classes.jar"))
+        classes_bytes = archive.read("classes.jar")
+        known_classes = verify_classes(classes_bytes)
         if "proguard.txt" in required_entries or "proguard.txt" in optional_present:
             verify_proguard(archive.read("proguard.txt"), "compose-native")
+        class_methods = (
+            extract_jar_class_methods(classes_bytes, f"{COMPANION}.aar!/classes.jar")
+            if any(name in optional_present for name in ("baseline-prof.txt", "startup-prof.txt"))
+            else None
+        )
         for profile_name in ("baseline-prof.txt", "startup-prof.txt"):
             if profile_name in optional_present:
-                verify_profile(archive.read(profile_name), profile_name, "compose-native", known_classes)
+                verify_profile(
+                    archive.read(profile_name),
+                    profile_name,
+                    "compose-native",
+                    known_classes,
+                    class_methods=class_methods,
+                    classes_jar_bytes=classes_bytes,
+                )
         if "lint.jar" in optional_present:
             verify_lint_jar(archive.read("lint.jar"), "compose-native")
 

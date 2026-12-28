@@ -64,7 +64,8 @@ class AndroidGatesTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (scripts / "stub_test.py").write_text(
-                "import unittest\nclass StubTest(unittest.TestCase):\n    def test_ok(self): pass\n",
+                "import sys, unittest\nclass StubTest(unittest.TestCase):\n"
+                "    def test_ok(self): self.assertTrue(sys.flags.dont_write_bytecode)\n",
                 encoding="utf-8",
             )
             trial = root / "checks/mosaic-trial"

@@ -242,6 +242,46 @@ public final class PredictiveItemAnimationsTest {
         assertThat(mounted.mLayout.supportsPredictiveItemAnimations()).isTrue();
     }
 
+    @Test
+    public void directionFlipDuringAdapterEdit_preservesAnchorWithoutCorruptingLayout() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        mRoot.removeAllViews();
+        final RecyclerView host = new RecyclerView(mActivity);
+        final RecordingDefaultItemAnimator animator = new RecordingDefaultItemAnimator();
+        final GridPatternGroupDefinition group =
+                new GridPatternGroupDefinition(
+                        false,
+                        Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
+        final PatternLayoutManager layoutManager =
+                new PatternLayoutManager(
+                        RecyclerView.HORIZONTAL, 0, 1f, Collections.singletonList(group));
+        final StableTileAdapter adapter = new StableTileAdapter(INITIAL_COUNT);
+        host.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        host.setItemAnimator(animator);
+        host.setLayoutManager(layoutManager);
+        host.setAdapter(adapter);
+        mRoot.addView(host, new FrameLayout.LayoutParams(LIST_HEIGHT, LIST_WIDTH));
+        layout(host, LIST_HEIGHT, LIST_WIDTH);
+
+        layoutManager.scrollToPositionWithOffset(4, -20);
+        layout(host, LIST_HEIGHT, LIST_WIDTH);
+        assertThat(layoutManager.findViewByPosition(4).getLeft()).isEqualTo(-20);
+        assertThat(layoutManager.supportsPredictiveItemAnimations()).isTrue();
+
+        layoutManager.setUseLogicalDirection(true);
+        assertThat(layoutManager.supportsPredictiveItemAnimations()).isFalse();
+        adapter.removeAt(0);
+        layout(host, LIST_HEIGHT, LIST_WIDTH);
+        finishAnimations(host, LIST_HEIGHT, LIST_WIDTH);
+
+        // Position 4 shifted to position 3 after removal of 0 and mirrored to RTL right edge.
+        final View anchored = layoutManager.findViewByPosition(3);
+        assertThat(anchored).isNotNull();
+        assertThat(anchored.getRight()).isEqualTo(LIST_HEIGHT + 20);
+        assertThat(layoutManager.supportsPredictiveItemAnimations()).isTrue();
+    }
+
     private Mounted mountTwoColumnGrid(final int count) {
         final List<GridPatternItemDefinition> items = new ArrayList<>();
         items.add(new GridPatternItemDefinition(0, 0, 1, 1));

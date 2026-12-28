@@ -103,6 +103,17 @@ public final class ParchmentLintDetectorsTest {
                             + "import androidx.compose.ui.Modifier\n"
                             + "class ParchmentState\n"
                             + "class ParchmentSelectionState\n"
+                            + "class ParchmentCardDeckState\n"
+                            + "class ParchmentAccordionState\n"
+                            + "class ParchmentBackReturnState\n"
+                            + "class ParchmentChromeScrollState\n"
+                            + "class ParchmentCrossCollectionDragState\n"
+                            + "class ParchmentItemGestureState\n"
+                            + "class ParchmentPinchZoomState\n"
+                            + "class ParchmentPlaybackFocusState\n"
+                            + "class ParchmentViewabilityTracker\n"
+                            + "class ParchmentAutoPlayController\n"
+                            + "class ParchmentHapticDetentController\n"
                             + "class ParchmentPattern(val items: List<Any>) {\n"
                             + "    companion object {\n"
                             + "        fun vertical(items: List<Any>): ParchmentPattern ="
@@ -155,7 +166,20 @@ public final class ParchmentLintDetectorsTest {
                             + "@Composable fun LazyParchmentPager(\n"
                             + "    state: ParchmentState,\n"
                             + "    content: ParchmentPatternScope.() -> Unit = {},\n"
-                            + ") {}\n");
+                            + ") {}\n"
+                            + "@Composable fun LazyParchmentCardDeck(\n"
+                            + "    state: ParchmentCardDeckState,\n"
+                            + "    content: ParchmentPatternScope.() -> Unit = {},\n"
+                            + ") {}\n"
+                            + "@Composable fun ParchmentMorphContainer(\n"
+                            + "    content: @Composable () -> Unit = {},\n"
+                            + ") { content() }\n"
+                            + "@Composable fun ParchmentDepthBackdrop(\n"
+                            + "    content: @Composable () -> Unit = {},\n"
+                            + ") { content() }\n"
+                            + "@Composable fun ParchmentDragHost(\n"
+                            + "    content: @Composable () -> Unit = {},\n"
+                            + ") { content() }\n");
 
     private static final TestFile ADAPTER_STUBS =
             java("" + "package android.widget;\n" + "public interface Adapter {}\n");
@@ -1365,5 +1389,257 @@ public final class ParchmentLintDetectorsTest {
                 .allowMissingSdk()
                 .run()
                 .expectWarningCount(4);
+    }
+
+    @Test
+    public void unrememberedStateFlagsAllComposeNativeStatesTrackersControllersAndContainers() {
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import androidx.compose.runtime.remember\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentAccordionState\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentAutoPlayController\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentBackReturnState\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentCardDeckState\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentChromeScrollState\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentCrossCollectionDragState\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentDepthBackdrop\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentDragHost\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentHapticDetentController\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentItemGestureState\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentMorphContainer\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentPinchZoomState\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentPlaybackFocusState\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentViewabilityTracker\n"
+                                    + "@Composable\n"
+                                    + "fun BadComposeNativeStates() {\n"
+                                    + "    val deck = ParchmentCardDeckState()\n"
+                                    + "    val accordion = ParchmentAccordionState()\n"
+                                    + "    val backReturn = ParchmentBackReturnState()\n"
+                                    + "    val chrome = ParchmentChromeScrollState()\n"
+                                    + "    val drag = ParchmentCrossCollectionDragState()\n"
+                                    + "    ParchmentMorphContainer {\n"
+                                    + "        val gesture = ParchmentItemGestureState()\n"
+                                    + "        val zoom = ParchmentPinchZoomState()\n"
+                                    + "    }\n"
+                                    + "    ParchmentDepthBackdrop {\n"
+                                    + "        val playback = ParchmentPlaybackFocusState()\n"
+                                    + "        val viewability = ParchmentViewabilityTracker()\n"
+                                    + "    }\n"
+                                    + "    ParchmentDragHost {\n"
+                                    + "        val autoPlay = ParchmentAutoPlayController()\n"
+                                    + "        val haptic = ParchmentHapticDetentController()\n"
+                                    + "    }\n"
+                                    + "}\n"
+                                    + "@Composable\n"
+                                    + "fun GoodComposeNativeStates() {\n"
+                                    + "    val deck = remember { ParchmentCardDeckState() }\n"
+                                    + "    val accordion = remember { ParchmentAccordionState() }\n"
+                                    + "    val backReturn = remember { ParchmentBackReturnState()"
+                                    + " }\n"
+                                    + "    val chrome = remember { ParchmentChromeScrollState() }\n"
+                                    + "    val drag = remember {"
+                                    + " ParchmentCrossCollectionDragState() }\n"
+                                    + "    val gesture = remember { ParchmentItemGestureState() }\n"
+                                    + "    val zoom = remember { ParchmentPinchZoomState() }\n"
+                                    + "    val playback = remember { ParchmentPlaybackFocusState()"
+                                    + " }\n"
+                                    + "    val viewability = remember {"
+                                    + " ParchmentViewabilityTracker() }\n"
+                                    + "    val autoPlay = remember { ParchmentAutoPlayController()"
+                                    + " }\n"
+                                    + "    val haptic = remember {"
+                                    + " ParchmentHapticDetentController() }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnrememberedStateDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(11);
+    }
+
+    @Test
+    public void duplicateHostControllerCoversLazyParchmentCardDeckAndNewContainers() {
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import mobi.parchment.compose.lazy.LazyParchmentCardDeck\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentCardDeckState\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentDepthBackdrop\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentDragHost\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentMorphContainer\n"
+                                    + "@Composable\n"
+                                    + "fun BadDeckSharing(deck: ParchmentCardDeckState) {\n"
+                                    + "    ParchmentMorphContainer {\n"
+                                    + "        ParchmentDepthBackdrop {\n"
+                                    + "            LazyParchmentCardDeck(state = deck)\n"
+                                    + "        }\n"
+                                    + "        ParchmentDragHost {\n"
+                                    + "            LazyParchmentCardDeck(state = deck)\n"
+                                    + "        }\n"
+                                    + "    }\n"
+                                    + "}\n"
+                                    + "@Composable\n"
+                                    + "fun GoodDeckBranches(deck: ParchmentCardDeckState, flip:"
+                                    + " Boolean) {\n"
+                                    + "    if (flip) {\n"
+                                    + "        LazyParchmentCardDeck(state = deck)\n"
+                                    + "    } else {\n"
+                                    + "        LazyParchmentCardDeck(state = deck)\n"
+                                    + "    }\n"
+                                    + "}\n"))
+                .issues(ParchmentDuplicateHostControllerDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(1);
+    }
+
+    @Test
+    public void missingStableKeyRespectsLazyParchmentCardDeckBoundary() {
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.foundation.layout.Box\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import androidx.compose.ui.Modifier\n"
+                                    + "import mobi.parchment.compose.lazy.LazyParchmentCardDeck\n"
+                                    + "import mobi.parchment.compose.lazy.LazyParchmentList\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentCardDeckState\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentState\n"
+                                    + "@Composable\n"
+                                    + "fun NestedCardDeckBoundary(\n"
+                                    + "    listState: ParchmentState,\n"
+                                    + "    deckState: ParchmentCardDeckState,\n"
+                                    + ") {\n"
+                                    + "    LazyParchmentList(state = listState) {\n"
+                                    + "        items(5) { _ ->\n"
+                                    + "            LazyParchmentCardDeck(state = deckState) {\n"
+                                    + "                items(count = 3, key = { it.toLong() }) { _"
+                                    + " ->\n"
+                                    + "                    Box(Modifier.animateItem())\n"
+                                    + "                }\n"
+                                    + "            }\n"
+                                    + "        }\n"
+                                    + "    }\n"
+                                    + "}\n"))
+                .issues(ParchmentMissingStableKeyDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
+    }
+
+    @Test
+    public void unclosedAdpfSinkHandlesByLazyDelegatesAndAlsoApplyScopeCalls() {
+        lint().files(
+                        ADPF_STUBS,
+                        COMPOSE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import androidx.compose.runtime.DisposableEffect\n"
+                                    + "import androidx.compose.runtime.remember\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                    + "class GoodLazyDelegateOwner {\n"
+                                    + "    private val sink by lazy { AdpfWorkloadHintSink.create()"
+                                    + " }\n"
+                                    + "    private val configured by lazy {\n"
+                                    + "        AdpfWorkloadHintSink.create().also { it.hashCode()"
+                                    + " }\n"
+                                    + "    }\n"
+                                    + "    fun onDestroy() {\n"
+                                    + "        sink.close()\n"
+                                    + "        configured.close()\n"
+                                    + "    }\n"
+                                    + "}\n"
+                                    + "class GoodScopeCallOwner {\n"
+                                    + "    private val sinkField ="
+                                    + " AdpfWorkloadHintSink.create().apply { hashCode() }\n"
+                                    + "    private var assignedField: AdpfWorkloadHintSink? ="
+                                    + " null\n"
+                                    + "    fun attach() {\n"
+                                    + "        assignedField = AdpfWorkloadHintSink.create().also {"
+                                    + " it.hashCode() }.apply { hashCode() }\n"
+                                    + "    }\n"
+                                    + "    fun detach() {\n"
+                                    + "        sinkField.close()\n"
+                                    + "        assignedField?.close()\n"
+                                    + "    }\n"
+                                    + "}\n"
+                                    + "fun goodLocalAndReturnAndUse(): AdpfWorkloadHintSink {\n"
+                                    + "    val localAlso = AdpfWorkloadHintSink.create().also {"
+                                    + " it.hashCode() }\n"
+                                    + "    localAlso.close()\n"
+                                    + "    val localApply = AdpfWorkloadHintSink.create().apply {"
+                                    + " hashCode() }\n"
+                                    + "    localApply.close()\n"
+                                    + "    AdpfWorkloadHintSink.create().also { it.hashCode() }.use"
+                                    + " { it.hashCode() }\n"
+                                    + "    return AdpfWorkloadHintSink.create().apply { hashCode()"
+                                    + " }\n"
+                                    + "}\n"
+                                    + "@Composable\n"
+                                    + "fun GoodRememberedAlsoApply() {\n"
+                                    + "    val sink = remember {\n"
+                                    + "        AdpfWorkloadHintSink.create().also { it.hashCode()"
+                                    + " }\n"
+                                    + "    }\n"
+                                    + "    DisposableEffect(sink) { onDispose { sink.close() } }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
+
+        lint().files(
+                        ADPF_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                    + "class BadLazyDelegateOwner {\n"
+                                    + "    private val sink by lazy { AdpfWorkloadHintSink.create()"
+                                    + " }\n"
+                                    + "    private val other by lazy {"
+                                    + " AdpfWorkloadHintSink.create() }\n"
+                                    + "    fun onDestroy() {\n"
+                                    + "        other.close()\n"
+                                    + "    }\n"
+                                    + "}\n"
+                                    + "fun badScopeCalls() {\n"
+                                    + "    val unclosedAlso = AdpfWorkloadHintSink.create().also {"
+                                    + " it.hashCode() }\n"
+                                    + "    unclosedAlso.hashCode()\n"
+                                    + "    AdpfWorkloadHintSink.create().apply { hashCode() }\n"
+                                    + "    val letResult = AdpfWorkloadHintSink.create().let {"
+                                    + " it.hashCode() }\n"
+                                    + "    letResult.hashCode()\n"
+                                    + "    val runResult = AdpfWorkloadHintSink.create().run {"
+                                    + " hashCode() }\n"
+                                    + "    runResult.hashCode()\n"
+                                    + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(5);
     }
 }
