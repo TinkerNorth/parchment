@@ -6,10 +6,14 @@ package mobi.parchment.compose
 import android.content.Context
 import android.view.View
 import android.widget.Adapter
+import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
@@ -85,34 +89,43 @@ public class ParchmentGridController(
     private var observedFixedColumns: Int = 0
     private var spanSizeLookup: GridSpanSizeLookup? = null
     private var snapAlignment: SnapAlignment? = null
+    private var resolvedLaneCountState: Int by mutableIntStateOf(0)
 
     private val attachedGrid: GridView<*>?
         get() = attachedView as? GridView<*>
 
-    /** Resolved active lane count of the attached grid, or `0` while detached. */
+    /** Snapshot-backed resolved active lane count of the attached grid, or `0` while detached. */
     public val resolvedLaneCount: Int
-        get() = attachedGrid?.resolvedLaneCount ?: 0
+        get() = resolvedLaneCountState
 
     /**
      * Switches the attached grid to adaptive lane sizing with minimum lane width [minimumSizePx].
      *
      * @param minimumSizePx positive minimum lane size in pixels
      */
+    @MainThread
     public fun setMinLaneSize(minimumSizePx: Int) {
         require(minimumSizePx > 0) { "Minimum lane size must be positive" }
         minLaneSizePx = minimumSizePx
         if (attachedView == null) {
             observedFixedColumns = 0
         }
-        attachedGrid?.setMinLaneSize(minimumSizePx)
+        val grid = attachedGrid ?: return
+        grid.setMinLaneSize(minimumSizePx)
+        syncViewState(grid)
+        bridge.schedulePostLayoutSync(grid)
     }
 
     /** Clears adaptive minimum lane sizing and restores the host's fixed column count. */
+    @MainThread
     public fun clearMinLaneSize() {
         minLaneSizePx = null
         val columns = observedFixedColumns
+        val grid = attachedGrid ?: return
         if (columns > 0) {
-            attachedGrid?.setFixedLaneCount(columns)
+            grid.setFixedLaneCount(columns)
+            syncViewState(grid)
+            bridge.schedulePostLayoutSync(grid)
         }
     }
 
@@ -121,6 +134,7 @@ public class ParchmentGridController(
      *
      * @param lookup span lookup, or `null` for uniform 1-span cells
      */
+    @MainThread
     public fun setSpanSizeLookup(lookup: GridSpanSizeLookup?) {
         spanSizeLookup = lookup
         attachedGrid?.setSpanSizeLookup(lookup)
@@ -131,6 +145,7 @@ public class ParchmentGridController(
      *
      * @param alignment snap alignment rule, or `null` to disable snapping
      */
+    @MainThread
     public fun setSnapAlignment(alignment: SnapAlignment?) {
         snapAlignment = alignment
         attachedGrid?.setSnapAlignment(alignment)
@@ -143,6 +158,10 @@ public class ParchmentGridController(
      *
      * Cancellation before main-thread dispatch skips the request. After submission, cancellation
      * stops only this wait.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment optional snap alignment overriding the configured rule for this scroll
+     * @return terminal scroll [Outcome], or `null` when detached or rejected
      */
     public suspend fun smoothScrollToItemId(
         itemId: Long,
@@ -167,12 +186,23 @@ public class ParchmentGridController(
         } else {
             grid.setFixedLaneCount(columns)
         }
+        syncViewState(grid)
+        bridge.schedulePostLayoutSync(grid)
     }
 
     internal fun applyGridSettings(view: AbstractAdapterView<*, *>) {
         val grid = view as? GridView<*> ?: return
         grid.setSpanSizeLookup(spanSizeLookup)
         grid.setSnapAlignment(snapAlignment)
+    }
+
+    override fun syncViewState(view: AbstractAdapterView<*, *>) {
+        val grid = view as? GridView<*> ?: return
+        resolvedLaneCountState = grid.resolvedLaneCount
+    }
+
+    override fun clearViewState() {
+        resolvedLaneCountState = 0
     }
 }
 

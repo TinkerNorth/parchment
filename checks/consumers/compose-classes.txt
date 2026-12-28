@@ -4,7 +4,7 @@ mobi/parchment/compose/BoundRowSlot.class
 mobi/parchment/compose/CarouselStyle.class
 mobi/parchment/compose/CarouselStyleKt.class
 mobi/parchment/compose/CollectionHost$1.class
-mobi/parchment/compose/CollectionHost$Content$lambda$6$0$$inlined$onDispose$1.class
+mobi/parchment/compose/CollectionHost$Content$lambda$5$0$$inlined$onDispose$1.class
 mobi/parchment/compose/CollectionHost.class
 mobi/parchment/compose/CollectionHostKt.class
 mobi/parchment/compose/ComposeNestedFling.class
@@ -16,6 +16,7 @@ mobi/parchment/compose/HostControllerBridge.class
 mobi/parchment/compose/HostControllerBridgeKt.class
 mobi/parchment/compose/ParallaxLayers.class
 mobi/parchment/compose/ParallaxLayersKt.class
+mobi/parchment/compose/ParallaxStageObserver.class
 mobi/parchment/compose/ParchmentCarouselController.class
 mobi/parchment/compose/ParchmentCarouselKt$carouselHost$1.class
 mobi/parchment/compose/ParchmentCarouselKt$carouselHost$2.class
@@ -56,8 +57,8 @@ mobi/parchment/compose/ParchmentParallaxController.class
 mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$2$1.class
 mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$3$1.class
 mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$4$1.class
-mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$9$1.class
-mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$lambda$11$0$$inlined$onDispose$1.class
+mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$8$1.class
+mobi/parchment/compose/ParchmentParallaxKt$ParchmentParallax$lambda$10$0$$inlined$onDispose$1.class
 mobi/parchment/compose/ParchmentParallaxKt.class
 mobi/parchment/compose/ParchmentPatternGridController.class
 mobi/parchment/compose/ParchmentPatternGridKt$patternHost$1.class
