@@ -230,7 +230,7 @@ test("guide helpers handle adaptive, changelog and next-bridge transforms", () =
     assert.ok(rewritten.includes("/next/guides/start/#test-a-feature-from-your-own-app"));
 });
 
-test("preview checks companions and the starter only on request", function verifyPreview() {
+test("preview checks companions and the showcase only on request", function verifyPreview() {
     const python = pythonCommand(process.platform);
     for (const offline of [[], ["--offline"]]) {
         for (const verify of [false, true]) {
@@ -286,15 +286,14 @@ test("preview checks companions and the starter only on request", function verif
                 ...flags,
                 "-p",
                 "examples/compose",
-                ":starter:checkStarterInputs",
-                ":starter:assembleDebug",
+                ":showcase:assembleDebug",
             ]);
             const apk = {
                 command: python,
                 args: [
                     "-B",
-                    "scripts/check_starter_apk.py",
-                    "examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+                    "scripts/check_showcase_apk.py",
+                    "examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
                 ],
                 cwd: source,
             };
@@ -316,7 +315,7 @@ test("the APK checker searches the configured Android SDK", function checkSdkPat
         const env = { ...settings, PATH: "bin" };
         const paths = [];
         function record(_, args, options) {
-            if (args.includes("scripts/check_starter_apk.py")) {
+            if (args.includes("scripts/check_showcase_apk.py")) {
                 paths.push(options.env.PATH);
             } else {
                 assert.equal(options.env.PATH, env.PATH);
@@ -332,8 +331,8 @@ test("the APK checker searches the configured Android SDK", function checkSdkPat
 
 for (const step of [
     "scripts/verify_compose_consumer.py",
-    ":starter:assembleDebug",
-    "scripts/check_starter_apk.py",
+    ":showcase:assembleDebug",
+    "scripts/check_showcase_apk.py",
 ]) {
     test(`preview stops and removes the archive when ${step} fails`, function stopOnFailure() {
         let failedIn;

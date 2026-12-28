@@ -1,4 +1,5 @@
-"""Regression checks for the versioned sample catalog and promoted 3.1.0 showcase terms."""
+"""Regression checks for the versioned sample catalog, shipped 3.1.0 terms, and Next additions."""
+from collections import Counter
 import json
 from pathlib import Path
 import sys
@@ -14,10 +15,12 @@ from samples import (
     NEXT,
     NEXT_ACTIVITY_TERMS,
     NEXT_PRESET_TERMS,
+    NEXT_TOPIC_COUNTS,
     NEXT_WALK_TERMS,
     OUTPUT,
     PRESET_TERMS,
     STABLE,
+    STABLE_TOPIC_COUNTS,
     WALK_TERMS,
 )
 
@@ -29,10 +32,26 @@ class SamplesCatalogTest(unittest.TestCase):
         cls.stable = {row["title"]: row for row in cls.data["stable"]}
         cls.next = {row["title"]: row for row in cls.data["next"]}
 
-    def test_both_tracks_have_45_entries_with_pinned_source_revisions(self):
+    def test_tracks_have_expected_counts_and_pinned_source_revisions(self):
         self.assertEqual(len(self.data["stable"]), 45)
-        self.assertEqual(len(self.data["next"]), 45)
-        self.assertEqual(set(self.stable), set(self.next))
+        self.assertEqual(len(self.data["next"]), 48)
+        self.assertEqual(
+            list(Counter(row["topic"] for row in self.data["stable"]).values()),
+            STABLE_TOPIC_COUNTS,
+        )
+        self.assertEqual(
+            list(Counter(row["topic"] for row in self.data["next"]).values()),
+            NEXT_TOPIC_COUNTS,
+        )
+        self.assertTrue(set(self.stable).issubset(set(self.next)))
+        self.assertEqual(
+            set(self.next) - set(self.stable),
+            {
+                "Editorial issue & 1M survey",
+                "Spatial 3D gallery",
+                "Shoreline cinema",
+            },
+        )
         for row in self.data["stable"]:
             self.assertIn(f"/blob/{STABLE}/", row["source"])
         for row in self.data["next"]:
@@ -115,10 +134,66 @@ class SamplesCatalogTest(unittest.TestCase):
                     self.assertIn(term, self.stable[title]["terms"], ("stable", title, term))
                     self.assertIn(term, self.next[title]["terms"], ("next", title, term))
 
-    def test_promoted_term_maps_cover_all_showcases_and_leave_next_maps_empty(self):
+    def test_next_only_activities_expose_expected_metadata_and_search_terms(self):
+        next_cases = {
+            "Spatial 3D gallery": (
+                "Scrolling & paging",
+                "SpatialGalleryActivity.java",
+                (
+                    "3D spatial",
+                    "coverflow 3d",
+                    "cylinder",
+                    "cube",
+                    "book flip",
+                    "accordion fold",
+                    "helix",
+                    "card deck",
+                    "undo",
+                    "pin",
+                ),
+            ),
+            "Editorial issue & 1M survey": (
+                "Sections & shelves",
+                "EditorialIssueActivity.java",
+                (
+                    "collapsible accordions",
+                    "collapsing header chrome",
+                    "section scrubber",
+                    "million rows",
+                    "1m survey",
+                ),
+            ),
+            "Shoreline cinema": (
+                "Data & recycling",
+                "CoastalCinemaActivity.java",
+                (
+                    "active playback focus",
+                    "media prefetch",
+                    "video autoplay",
+                    "dwell",
+                ),
+            ),
+        }
+        for title, (topic, source_file, terms) in next_cases.items():
+            with self.subTest(title=title):
+                self.assertNotIn(title, self.stable)
+                row = self.next[title]
+                self.assertEqual(row["topic"], topic)
+                self.assertTrue(row["source"].endswith(f"/{source_file}"), row["source"])
+                for term in terms:
+                    self.assertIn(term, row["terms"], (title, term))
+
+    def test_promoted_term_maps_cover_all_showcases_and_next_activities(self):
         self.assertEqual(NEXT_PRESET_TERMS, {})
         self.assertEqual(NEXT_WALK_TERMS, {})
-        self.assertEqual(NEXT_ACTIVITY_TERMS, {})
+        self.assertEqual(
+            set(NEXT_ACTIVITY_TERMS),
+            {
+                "SpatialGalleryActivity",
+                "EditorialIssueActivity",
+                "CoastalCinemaActivity",
+            },
+        )
         self.assertIn("parchment_cardCornerRadius", PRESET_TERMS["coastalCarousel"])
         for walk_key, walk_terms in WALK_TERMS.items():
             self.assertIn("setHardwareBackgroundPlaneEnabled", walk_terms, walk_key)

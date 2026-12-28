@@ -221,17 +221,18 @@ function composeTestCommand(testClass) {
     ].join("\n");
 }
 
-test("Next Compose starter opens from setup and copies the launch commands at 320px", async ({
+test("Next Compose showcase opens from setup and copies the launch commands at 320px", async ({
     page,
     context,
     browserName,
 }) => {
-    const anchor = "#launch-the-kotlin-shelf";
-    const title = "Launch the Kotlin shelf";
+    const anchor = "#run-the-compose-showcase";
+    const title = "Run the Compose Showcase";
     await enableClipboard(page, context, browserName);
     await page.setViewportSize({ width: 320, height: 860 });
     await page.goto("/next/guides/start/");
-    await page.getByRole("link", { name: title, exact: true }).click();
+    await page.getByRole("link", { name: "run the Compose Showcase", exact: true }).click();
+    await expect(page).toHaveURL(/\/next\/guides\/compose\/#run-the-compose-showcase$/);
     await expect(page.locator("h2:target")).toHaveText(title);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(anchor)).toBeInViewport();
@@ -242,13 +243,22 @@ test("Next Compose starter opens from setup and copies the launch commands at 32
     await expectCommandCopy(
         page,
         [
-            "./gradlew -p examples/compose :starter:assembleDebug",
-            "adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
-            "adb shell am start -W -n mobi.parchment.starter/.StarterActivity",
+            "./gradlew -p examples/compose :showcase:assembleDebug",
+            "adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
+            "adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity",
         ].join("\n"),
     );
-    const image = page.locator('img[src$="/screens/compose-starter.png"]');
-    await expectComposeCapture(image, /40 prints.*Add print.*Hide shelf.*Print 01.*Print 02/);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+
+    await page
+        .locator(".prose")
+        .getByRole("link", { name: "Parchment Native Compose", exact: true })
+        .first()
+        .click();
+    await expect(page).toHaveURL(/\/next\/guides\/compose-native\/$/);
+    await expect(page.locator("h1")).toHaveText("Parchment Native Compose");
     expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThan(2);
@@ -256,8 +266,7 @@ test("Next Compose starter opens from setup and copies the launch commands at 32
     await page.goto("/guides/compose/");
     await expect(link).toHaveCount(0);
     await expect(page.locator(anchor)).toHaveCount(0);
-    await expect(page.locator(".prose")).not.toContainText("StarterActivity");
-    await expect(image).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText("ShowcaseActivity");
 });
 
 test("Next Compose Android carousel links to the host checks and copies the command at 320px", async ({

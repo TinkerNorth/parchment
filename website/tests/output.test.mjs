@@ -158,6 +158,23 @@ test("the main routes exist on both tracks", () => {
     for (const path of ["donate/", "guides/adapters/"]) {
         assert.ok(pages.has(path), `Missing /${path}`);
     }
+    for (const path of [
+        "guides/compose-native/",
+        "guides/coroutines/",
+        "guides/spatial-3d-motion-and-card-transforms/",
+        "guides/interactive-card-decks/",
+        "guides/crop-parallax-and-depth-backdrops/",
+        "guides/foldable-hinges-and-multi-pane-grids/",
+        "guides/collapsible-accordion-sections/",
+        "guides/collapsing-headers-and-chrome/",
+        "guides/haptic-detents/",
+        "guides/pinch-to-zoom-grid-columns/",
+        "guides/zero-jump-prepend-anchoring/",
+        "guides/active-playback-focus/",
+    ]) {
+        assert.ok(pages.has("next/" + path), `Missing /next/${path}`);
+        assert.ok(!pages.has(path), `Next-only route leaked to stable /${path}`);
+    }
 });
 
 test("each page has exactly one canonical URL on its deployment path", () => {
@@ -1318,11 +1335,19 @@ test("every sample route links Read the guide before Open the code to an explici
         "espresso-actions": "testing/",
         "build-and-install": "start/",
     };
+    const nextOnlyCatalogGuides = {
+        "editorial-issue-1m-survey": "collapsible-accordion-sections/",
+        "spatial-3d-gallery": "spatial-3d-motion-and-card-transforms/",
+        "shoreline-cinema": "active-playback-focus/",
+    };
     const expected = {};
     for (const [sampleSlug, guide] of Object.entries(catalogGuides)) {
         expected["samples/" + sampleSlug + "/"] = guide;
         expected["next/samples/" + sampleSlug + "/"] =
             sampleSlug === "linear-list" ? "xml/" : guide;
+    }
+    for (const [sampleSlug, guide] of Object.entries(nextOnlyCatalogGuides)) {
+        expected["next/samples/" + sampleSlug + "/"] = guide;
     }
 
     const actualSampleRoutes = [...pages.keys()]
@@ -1331,9 +1356,9 @@ test("every sample route links Read the guide before Open the code to an explici
     assert.deepEqual(
         actualSampleRoutes,
         Object.keys(expected).sort(),
-        "Expected sample route list must match all 90 built sample pages",
+        "Expected sample route list must match all 93 built sample pages",
     );
-    assert.equal(actualSampleRoutes.length, 90);
+    assert.equal(actualSampleRoutes.length, 93);
 
     const codeGuideSources = {
         "compose-shelves": {
@@ -1776,4 +1801,53 @@ test("Promoted 3.1.0 Phase 14 APIs and cardCornerRadius XML attr render on both 
         /\bonce published\b|\buntil the next release\b/i,
         "search.json must not retain pre-publication phrasing",
     );
+});
+
+test("Next-only 3.2.0 APIs, 5-preset MaskedCarouselView, and companion guides stay scoped to Next", () => {
+    for (const [type, guide] of [
+        ["CardTransformPresets", "spatial-3d-motion-and-card-transforms/"],
+        ["SpatialMotionPolicy", "spatial-3d-motion-and-card-transforms/"],
+        ["CardDeckTouchController", "interactive-card-decks/"],
+        ["CarouselIndicatorView", "masked-photo-carousels/"],
+        ["CarouselAutoPlayController", "masked-photo-carousels/"],
+        ["ImageCropParallax", "crop-parallax-and-depth-backdrops/"],
+        ["FoldHingeBounds", "foldable-hinges-and-multi-pane-grids/"],
+        ["CollapsingChromeTracker", "collapsing-headers-and-chrome/"],
+        ["HapticDetentConfig", "haptic-detents/"],
+        ["DragRangeSelectController", "check-multiple-rows/"],
+        ["GridPinchZoomController", "pinch-to-zoom-grid-columns/"],
+        ["PrependAnchorPolicy", "zero-jump-prepend-anchoring/"],
+        ["PlaybackFocusConfig", "active-playback-focus/"],
+        ["ActivePlaybackFocusController", "active-playback-focus/"],
+    ]) {
+        const nextPage = pages.get(`next/api/${type}/`);
+        assert.ok(nextPage, `Missing /next/api/${type}/`);
+        assert.ok(
+            nextPage.links.has(`${site.pathname}next/guides/${guide}`),
+            `/next/api/${type}/ must link to /next/guides/${guide}`,
+        );
+        assert.ok(!pages.has(`api/${type}/`), `Next-only API ${type} leaked to stable`);
+    }
+
+    const nextCarouselPreset = pages
+        .get("next/api/MaskedCarouselView/")
+        .html.match(/<section id="attr-parchment_carouselPreset"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(nextCarouselPreset, "Missing #attr-parchment_carouselPreset on Next");
+    for (const preset of ["hero", "multiBrowse", "centeredHero", "uncontained", "fullScreen"]) {
+        assert.ok(
+            nextCarouselPreset.includes(preset),
+            `Next MaskedCarouselView must document preset ${preset}`,
+        );
+    }
+
+    const stableCarouselPreset = pages
+        .get("api/MaskedCarouselView/")
+        .html.match(/<section id="attr-parchment_carouselPreset"[\s\S]*?<\/section>/)?.[0];
+    assert.ok(stableCarouselPreset, "Missing #attr-parchment_carouselPreset on stable");
+    for (const nextOnlyPreset of ["centeredHero", "uncontained", "fullScreen"]) {
+        assert.ok(
+            !stableCarouselPreset.includes(nextOnlyPreset),
+            `Stable MaskedCarouselView must not leak Next preset ${nextOnlyPreset}`,
+        );
+    }
 });

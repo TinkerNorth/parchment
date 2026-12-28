@@ -13,7 +13,14 @@ from pathlib import Path
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
-from reference_catalog import ADPF, BRIDGE, CATALOG, INHERITED_STYLEABLES, XML_CONTRACTS
+from reference_catalog import (
+    ADPF,
+    BRIDGE,
+    CATALOG,
+    INHERITED_STYLEABLES,
+    NEXT_XML_CONTRACTS,
+    XML_CONTRACTS,
+)
 
 
 WEBSITE = Path(__file__).resolve().parents[1]
@@ -101,7 +108,7 @@ def short_name(qualified):
     return qualified.rsplit(".", 1)[1].replace("$", ".")
 
 
-def inspect_aar(aar, module, references, supertypes):
+def inspect_aar(aar, module, references, supertypes, *, include_preview=True):
     with ZipFile(aar) as archive:
         classes = archive.read("classes.jar")
     with ZipFile(io.BytesIO(classes)) as binaries:
@@ -109,7 +116,11 @@ def inspect_aar(aar, module, references, supertypes):
             name[:-6].replace("/", ".") for name in binaries.namelist()
             if name.startswith("mobi/parchment/") and name.endswith(".class")
         ]
-    wanted = sorted(name for name in candidates if short_name(name) in CATALOG)
+    wanted = sorted(
+        name
+        for name in candidates
+        if (spec := CATALOG.get(short_name(name))) is not None and (include_preview or spec.stable)
+    )
     if not wanted:
         raise ValueError(f"Missing Parchment classes in {aar}")
     for name in wanted:
@@ -145,6 +156,7 @@ def verified_source(name, module, revision, read_source):
 def card(name, fields, source, revision, used):
     label = short_name(name)
     spec = CATALOG[label]
+    contracts = {**spec.contracts, **spec.next_contracts} if revision == NEXT else spec.contracts
     members = []
     docs = {}
     for signature in fields:
@@ -154,17 +166,17 @@ def card(name, fields, source, revision, used):
         if signature.startswith("protected "):
             key = signature
         else:
-            key = exact if exact in spec.contracts else member
-        if key not in spec.contracts:
+            key = exact if exact in contracts else member
+        if key not in contracts:
             continue
         if signature in members:
             raise ValueError(f"Ambiguous short signature in {label}: {signature}")
         used.add((label, key))
         members.append(signature)
-        contract = spec.contracts[key]
+        contract = contracts[key]
         if contract:
             docs[signature] = contract
-    if not members and spec.contracts:
+    if not members and contracts:
         raise ValueError(f"No selected members for {label} at {revision}")
     return {
         "name": label,
@@ -233,7 +245,10 @@ def verify_xml(aar, revision):
     source = xml_attributes(pinned_file(revision, "library/src/main/res/values/attrs.xml"))
     if packaged != source or symbols != source.keys():
         raise ValueError(f"Packaged XML attributes differ from {revision}")
-    if revision == NEXT and symbols != {"parchment_" + name for name in XML_CONTRACTS}:
+    if revision == NEXT and (
+        symbols != {"parchment_" + name for name in XML_CONTRACTS}
+        or not set(NEXT_XML_CONTRACTS) <= set(XML_CONTRACTS)
+    ):
         raise ValueError(f"Update XML contracts for {revision}")
     return packaged
 
@@ -263,9 +278,10 @@ def connect_types(entries, qualified, references, supertypes=None):
                 raise ValueError(f"No selected members or cataloged supertypes for {label}")
 
 
-def attach_xml_attributes(entries, attributes):
+def attach_xml_attributes(entries, attributes, *, revision=None):
     for name, attr in sorted(attributes.items()):
-        contract = XML_CONTRACTS[name.removeprefix("parchment_")]
+        key = name.removeprefix("parchment_")
+        contract = (NEXT_XML_CONTRACTS.get(key) if revision == NEXT else None) or XML_CONTRACTS[key]
         owner_name = attr["owner"]
         owner = entries[owner_name]
         owner.setdefault("attributes", {})[name] = {**attr, "description": contract}
@@ -308,7 +324,7 @@ def catalog(args, revision):
             root = args.stable / f"{artifact}-{revision}"
             aar = Path(f"{root}.aar")
             with ZipFile(f"{root}-sources.jar") as sources:
-                records = inspect_aar(aar, module, references, supertypes)
+                records = inspect_aar(aar, module, references, supertypes, include_preview=False)
 
                 def read_java(path):
                     return verify_pinned(sources.read(path), revision, module + "/src/main/java/" + path)
@@ -316,7 +332,7 @@ def catalog(args, revision):
                 links = {name: verified_source(name, module, revision, read_java) for name in records}
         else:
             aar = next_aars[module]
-            records = inspect_aar(aar, module, references, supertypes)
+            records = inspect_aar(aar, module, references, supertypes, include_preview=True)
 
             def read_java(path):
                 filename = module + "/src/main/java/" + path
@@ -332,13 +348,17 @@ def catalog(args, revision):
             qualified[label] = name
             entries[label] = card(name, fields, links[name], revision, used)
     connect_types(entries, qualified, references, supertypes)
-    attach_xml_attributes(entries, attributes)
+    attach_xml_attributes(entries, attributes, revision=revision)
     expected = {label for label, spec in CATALOG.items() if revision == NEXT or spec.stable}
     if expected != entries.keys():
         mismatch = sorted(expected ^ entries.keys())
         raise ValueError(f"Check artifact versions. Unexpected class set at {revision}: {mismatch}")
     if revision == NEXT:
-        selectors = {(name, key) for name, spec in CATALOG.items() for key in spec.contracts}
+        selectors = {
+            (name, key)
+            for name, spec in CATALOG.items()
+            for key in (*spec.contracts, *spec.next_contracts)
+        }
         if selectors - used:
             raise ValueError(f"Stale member contracts: {sorted(selectors - used)}")
     return [entries[key] for key in CATALOG if key in entries]
