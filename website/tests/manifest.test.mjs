@@ -20,6 +20,7 @@ import {
     extractChangelogSection,
     extractComposeShelf,
     rewriteNextBridge,
+    workingTreeDocs,
 } from "../src/lib/guides.mjs";
 import {
     artifactGroup,
@@ -46,10 +47,7 @@ function copyMinimalTree() {
     const dir = mkdtempSync(join(tmpdir(), "parchment-drift-"));
     for (const rel of [
         "docs/USAGE.md",
-        "docs/ADAPTER_UPDATES.md",
-        "docs/TESTING.md",
-        "recyclerview/README.md",
-        "examples/compose/README.md",
+        ...workingTreeDocs,
         "CHANGELOG.md",
         "website/src/content",
     ]) {
@@ -98,7 +96,7 @@ test("renderTutorial expands all manifest placeholders and rejects unknown field
 test("working-tree drift check passes on the repository and catches guide or changelog drift", () => {
     const summary = checkWorkingTree(repoRoot);
     assert.ok(summary.usageHeadings >= 46);
-    assert.equal(summary.docs, 4);
+    assert.equal(summary.docs, 6);
     assert.equal(summary.tutorials, 6);
 
     const copy = copyMinimalTree();
@@ -138,6 +136,19 @@ test("working-tree drift check passes on the repository and catches guide or cha
             assert.throws(() => checkWorkingTree(copy), /Compose shelf section/);
         }
         writeFileSync(composePath, gallery + shelf);
+
+        for (const extraDoc of ["compose-native/README.md", "coroutines/README.md"]) {
+            const docPath = join(copy, extraDoc);
+            const original = readFileSync(docPath, "utf8");
+            writeFileSync(docPath, "No level-1 heading.\n");
+            assert.throws(
+                () => checkWorkingTree(copy),
+                new RegExp(
+                    `${extraDoc.replaceAll("/", "\\/")} must start with a non-empty level-1 heading`,
+                ),
+            );
+            writeFileSync(docPath, original);
+        }
 
         const changelogPath = join(copy, "CHANGELOG.md");
         const changelog = readFileSync(changelogPath, "utf8");

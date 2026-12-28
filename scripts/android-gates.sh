@@ -11,7 +11,7 @@ case "${1:-}" in
     python3 scripts/check_version_consistency.py
     python3 -B scripts/check_kotlin_kdoc.py --strict
     python3 -B scripts/check_compatibility_matrix.py
-    python3 -m unittest discover -s scripts -p '*_test.py'
+    python3 -B -m unittest discover -s scripts -p '*_test.py'
     scripts/gradle-with-maven-retry.sh --console=plain --no-configuration-cache resolveRuntimeDependencies
     scripts/gradle-with-maven-retry.sh --console=plain spotlessCheck :layout-compiler:check :lint:check \
       :library:lintDebug :sample:lintDebug \

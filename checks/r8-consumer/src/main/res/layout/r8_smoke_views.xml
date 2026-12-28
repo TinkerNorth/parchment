@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/r8_list_view"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+
+    <mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+        android:id="@+id/r8_grid_pattern_view"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+
+    <mobi.parchment.widget.adapterview.MaskedCarouselView
+        android:id="@+id/r8_masked_carousel_view"
+        android:layout_width="match_parent"
+        android:layout_height="48dp" />
+
+    <mobi.parchment.widget.adapterview.CarouselIndicatorView
+        android:id="@+id/r8_carousel_indicator_view"
+        android:layout_width="match_parent"
+        android:layout_height="16dp" />
+
+    <mobi.parchment.widget.adapterview.SectionScrubber
+        android:id="@+id/r8_section_scrubber"
+        android:layout_width="match_parent"
+        android:layout_height="32dp" />
+
+</LinearLayout>
