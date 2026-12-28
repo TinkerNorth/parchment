@@ -479,6 +479,7 @@ class ChangeScopeTest(unittest.TestCase):
             "  build:\n",
             "python3 -I scripts/ci_scope.py check-build",
             "python3 -I scripts/check_version_consistency.py",
+            "python3 -I -B scripts/check_compatibility_matrix.py",
             "scripts/android-gates.sh build",
             "checks/mosaic-trial/build/reports/lint-results-*.html",
             "checks/mosaic-trial/build/reports/ktlint/",
@@ -519,6 +520,9 @@ class ChangeScopeTest(unittest.TestCase):
 
         upgrade_yml = (REPO_ROOT / ".github/workflows/upgrade.yml").read_text(encoding="utf-8")
         self.assertIn('"lint/**"', upgrade_yml)
+
+        version_yml = (REPO_ROOT / ".github/workflows/version-consistency.yml").read_text(encoding="utf-8")
+        self.assertIn("python3 -I -B scripts/check_compatibility_matrix.py", version_yml)
 
         website_yml = (REPO_ROOT / ".github/workflows/website.yml").read_text(encoding="utf-8")
         for snippet in (

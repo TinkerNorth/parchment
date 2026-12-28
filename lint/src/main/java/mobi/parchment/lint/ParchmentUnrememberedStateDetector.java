@@ -27,8 +27,9 @@ import org.jetbrains.uast.UastCallKind;
 
 /**
  * Warns when {@code ParchmentState}, {@code ShelfStateStore}, {@code ParchmentSelectionState},
- * {@code ParchmentPattern}, or a {@code Parchment*Controller} is constructed directly inside a
- * {@code @Composable} function outside {@code remember} / {@code rememberSaveable}.
+ * {@code ParchmentPattern}, {@code ParchmentViewabilityTracker}, a {@code Parchment*State}, or a
+ * {@code Parchment*Controller} is constructed directly inside a {@code @Composable} function
+ * outside {@code remember} / {@code rememberSaveable}.
  */
 public final class ParchmentUnrememberedStateDetector extends Detector
         implements SourceCodeScanner {
@@ -36,16 +37,19 @@ public final class ParchmentUnrememberedStateDetector extends Detector
     public static final Issue ISSUE =
             Issue.create(
                     "ParchmentUnrememberedState",
-                    "Parchment state, pattern, or controller allocated without remember in"
+                    "Parchment state, pattern, tracker, or controller allocated without remember in"
                             + " Composable",
                     "Constructing ParchmentState, ShelfStateStore, ParchmentSelectionState,"
-                            + " ParchmentPattern, or a Parchment*Controller directly inside a"
-                            + " @Composable function resets scroll/selection state or rebuilds"
-                            + " pattern geometry on every recomposition. Use"
-                            + " rememberParchmentState(), rememberShelfStateStore(),"
-                            + " rememberParchmentSelectionState(), rememberParchment*Controller(),"
-                            + " or wrap the allocation in remember { ... } / rememberSaveable {"
-                            + " ... }.",
+                            + " ParchmentPattern, ParchmentCardDeckState, ParchmentAccordionState,"
+                            + " ParchmentBackReturnState, ParchmentChromeScrollState,"
+                            + " ParchmentCrossCollectionDragState, ParchmentItemGestureState,"
+                            + " ParchmentPinchZoomState, ParchmentPlaybackFocusState,"
+                            + " ParchmentViewabilityTracker, or a Parchment*Controller directly"
+                            + " inside a @Composable function resets scroll, deck, gesture,"
+                            + " zoom, viewability, or selection state or rebuilds pattern geometry"
+                            + " on every recomposition. Use the matching rememberParchment*()"
+                            + " helper, rememberShelfStateStore(), or wrap the allocation in"
+                            + " remember { ... } / rememberSaveable { ... }.",
                     Category.PERFORMANCE,
                     7,
                     Severity.WARNING,
@@ -60,6 +64,17 @@ public final class ParchmentUnrememberedStateDetector extends Detector
                                     "mobi.parchment.widget.adapterview.ShelfStateStore",
                                     "mobi.parchment.compose.lazy.ParchmentSelectionState",
                                     "mobi.parchment.compose.lazy.ParchmentPattern",
+                                    "mobi.parchment.compose.lazy.ParchmentCardDeckState",
+                                    "mobi.parchment.compose.lazy.ParchmentAccordionState",
+                                    "mobi.parchment.compose.lazy.ParchmentBackReturnState",
+                                    "mobi.parchment.compose.lazy.ParchmentChromeScrollState",
+                                    "mobi.parchment.compose.lazy.ParchmentCrossCollectionDragState",
+                                    "mobi.parchment.compose.lazy.ParchmentItemGestureState",
+                                    "mobi.parchment.compose.lazy.ParchmentPinchZoomState",
+                                    "mobi.parchment.compose.lazy.ParchmentPlaybackFocusState",
+                                    "mobi.parchment.compose.lazy.ParchmentViewabilityTracker",
+                                    "mobi.parchment.compose.lazy.ParchmentAutoPlayController",
+                                    "mobi.parchment.compose.lazy.ParchmentHapticDetentController",
                                     "mobi.parchment.compose.ParchmentHostController",
                                     "mobi.parchment.compose.ParchmentListController",
                                     "mobi.parchment.compose.ParchmentShelfController",
@@ -73,6 +88,17 @@ public final class ParchmentUnrememberedStateDetector extends Detector
                                     "ShelfStateStore",
                                     "ParchmentSelectionState",
                                     "ParchmentPattern",
+                                    "ParchmentCardDeckState",
+                                    "ParchmentAccordionState",
+                                    "ParchmentBackReturnState",
+                                    "ParchmentChromeScrollState",
+                                    "ParchmentCrossCollectionDragState",
+                                    "ParchmentItemGestureState",
+                                    "ParchmentPinchZoomState",
+                                    "ParchmentPlaybackFocusState",
+                                    "ParchmentViewabilityTracker",
+                                    "ParchmentAutoPlayController",
+                                    "ParchmentHapticDetentController",
                                     "ParchmentHostController",
                                     "ParchmentListController",
                                     "ParchmentShelfController",

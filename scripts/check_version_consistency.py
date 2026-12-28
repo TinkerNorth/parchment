@@ -27,6 +27,19 @@ LAYOUT_COMPILER_ARCHIVES_NAME = re.compile(
     r'\barchivesName\s*(?:\.\s*set\s*\(|=\s*)\s*"parchment-layout-compiler"'
 )
 LAYOUT_COMPILER_PLUGIN_ID = re.compile(r'\bid\s*=\s*"([^"]+)"')
+BOM_GRADLE_PROPERTY = re.compile(
+    r'providers\s*\.\s*gradleProperty\s*\(\s*"([^"]+)"\s*\)\s*\.\s*get\s*\(\s*\)'
+)
+BOM_CONSTRAINT_API = re.compile(r'\bapi\s*\(\s*"([^"]+)"\s*\)')
+BOM_EXPECTED_ARTIFACTS = (
+    "parchment",
+    "parchment-recyclerview",
+    "parchment-adpf",
+    "parchment-layout-compiler",
+)
+LINT_REGISTRY_ATTR = re.compile(
+    r'"Lint-Registry-v2"\s+to\s+"mobi\.parchment\.lint\.ParchmentIssueRegistry"'
+)
 
 
 def semver(version):
@@ -264,6 +277,91 @@ def check_layout_compiler_build(layout_compiler_build):
         )
 
 
+def check_bom_build(bom_build):
+    uncommented = strip_kotlin_comments(bom_build)
+    read_props = set(BOM_GRADLE_PROPERTY.findall(uncommented))
+    for prop in ("GROUP", "VERSION_NAME"):
+        if prop not in read_props:
+            raise ValueError(
+                f"bom/build.gradle.kts must read {prop} via providers.gradleProperty(\"{prop}\").get()"
+            )
+    if LAYOUT_COMPILER_HARDCODED_VERSION.search(uncommented):
+        raise ValueError("bom/build.gradle.kts must not hardcode a version literal")
+    if LAYOUT_COMPILER_HARDCODED_GROUP.search(uncommented):
+        raise ValueError("bom/build.gradle.kts must not hardcode a group literal")
+    artifact_ids = []
+    for call_args in extract_coordinates_calls(uncommented):
+        parts = split_kotlin_args(call_args)
+        for pos, part in enumerate(parts):
+            name, value = split_named_kotlin_arg(part)
+            if name is not None:
+                if name == "groupId" and value.startswith('"'):
+                    raise ValueError("bom/build.gradle.kts must not hardcode a group literal")
+                if name == "version" and value.startswith('"'):
+                    raise ValueError("bom/build.gradle.kts must not hardcode a version literal")
+                if name == "artifactId":
+                    match = re.fullmatch(r'"([^"]+)"', value)
+                    if match:
+                        artifact_ids.append(match.group(1))
+            else:
+                if pos == 0 and value.startswith('"'):
+                    raise ValueError("bom/build.gradle.kts must not hardcode a group literal")
+                if pos == 1:
+                    match = re.fullmatch(r'"([^"]+)"', value)
+                    if match:
+                        artifact_ids.append(match.group(1))
+                if pos == 2 and value.startswith('"'):
+                    raise ValueError("bom/build.gradle.kts must not hardcode a version literal")
+    if artifact_ids != ["parchment-bom"]:
+        raise ValueError(
+            'bom/build.gradle.kts needs one coordinates(artifactId = "parchment-bom") declaration'
+        )
+    constraints = BOM_CONSTRAINT_API.findall(uncommented)
+    found_artifacts = []
+    for coord in constraints:
+        parts = coord.split(":")
+        if len(parts) != 3:
+            raise ValueError(f"bom/build.gradle.kts has malformed BOM constraint {coord!r}")
+        group_expr, artifact_id, version_expr = parts
+        if not group_expr.startswith("$"):
+            raise ValueError(
+                f"bom/build.gradle.kts constraint {coord!r} must interpolate GROUP rather than hardcoding group"
+            )
+        if not version_expr.startswith("$"):
+            raise ValueError(
+                f"bom/build.gradle.kts constraint {coord!r} must interpolate VERSION_NAME rather than hardcoding version"
+            )
+        found_artifacts.append(artifact_id)
+    if sorted(found_artifacts) != sorted(BOM_EXPECTED_ARTIFACTS) or len(found_artifacts) != len(BOM_EXPECTED_ARTIFACTS):
+        raise ValueError(
+            f"bom/build.gradle.kts constraints {found_artifacts} must match {list(BOM_EXPECTED_ARTIFACTS)}"
+        )
+
+
+def check_lint_build(lint_build):
+    uncommented = strip_kotlin_comments(lint_build)
+    if '"../gradle.properties"' not in uncommented:
+        raise ValueError(
+            "lint/build.gradle.kts must read GROUP and VERSION_NAME from ../gradle.properties"
+        )
+    for prop in ("GROUP", "VERSION_NAME"):
+        if f'"{prop}"' not in uncommented:
+            raise ValueError(f"lint/build.gradle.kts must read {prop} from ../gradle.properties")
+    if LAYOUT_COMPILER_HARDCODED_VERSION.search(uncommented):
+        raise ValueError("lint/build.gradle.kts must not hardcode a version literal")
+    if LAYOUT_COMPILER_HARDCODED_GROUP.search(uncommented):
+        raise ValueError("lint/build.gradle.kts must not hardcode a group literal")
+    if not LAYOUT_COMPILER_GROUP_ASSIGNMENT.search(uncommented):
+        raise ValueError("lint/build.gradle.kts must assign group from GROUP in ../gradle.properties")
+    if not LAYOUT_COMPILER_VERSION_ASSIGNMENT.search(uncommented):
+        raise ValueError("lint/build.gradle.kts must assign version from VERSION_NAME in ../gradle.properties")
+    if not LINT_REGISTRY_ATTR.search(uncommented):
+        raise ValueError(
+            'lint/build.gradle.kts must declare manifest attribute "Lint-Registry-v2" to '
+            '"mobi.parchment.lint.ParchmentIssueRegistry"'
+        )
+
+
 def check_readme_coordinates(
     readme, recyclerview_readme, published, artifacts, adpf_readme=None, layout_compiler_readme=None
 ):
@@ -460,6 +558,8 @@ if __name__ == "__main__":
         )
         check_sample_version((root / "sample/build.gradle.kts").read_text(encoding="utf-8"))
         check_layout_compiler_build((root / "layout-compiler/build.gradle.kts").read_text(encoding="utf-8"))
+        check_bom_build((root / "bom/build.gradle.kts").read_text(encoding="utf-8"))
+        check_lint_build((root / "lint/build.gradle.kts").read_text(encoding="utf-8"))
         check_website(root, (published, release_date), artifacts)
     except (ValueError, TypeError, KeyError, OSError) as error:
         parser.exit(1, f"{error}\n")
