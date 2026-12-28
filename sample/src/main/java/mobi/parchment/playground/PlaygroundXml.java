@@ -7,6 +7,7 @@ import android.content.res.Resources;
 import android.util.TypedValue;
 import java.util.Locale;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
@@ -79,6 +80,28 @@ public final class PlaygroundXml {
 
     public static String carousel(
             final Resources resources, final MaskedCarouselView.Preset preset) {
+        return carousel(
+                resources,
+                preset,
+                false,
+                false,
+                true,
+                false,
+                false,
+                false,
+                CarouselIndicatorView.Style.WORM);
+    }
+
+    public static String carousel(
+            final Resources resources,
+            final MaskedCarouselView.Preset preset,
+            final boolean vertical,
+            final boolean circular,
+            final boolean agslMaskEnabled,
+            final boolean tapToFocus,
+            final boolean parallax,
+            final boolean autoPlay,
+            final CarouselIndicatorView.Style indicatorStyle) {
         final StringBuilder xml = new StringBuilder();
         appendOpeningTag(xml, MaskedCarouselView.class.getName());
         parchment(xml, "carouselPreset", carouselPresetValue(preset));
@@ -93,7 +116,37 @@ public final class PlaygroundXml {
                                 .getCellSpacing()
                                 .getDimensionResourceId()));
         parchment(xml, "cardCornerRadius", dp(resources, R.dimen.carousel_card_corner_radius));
-        return xml.append(CLOSING_TAG).toString();
+        xml.append(CLOSING_TAG);
+        final StringBuilder codeConfig = new StringBuilder();
+        if (vertical) appendStatement(codeConfig, "carousel.setVertical(true);");
+        if (circular) appendStatement(codeConfig, "carousel.setCircularScroll(true);");
+        if (!agslMaskEnabled) {
+            appendStatement(codeConfig, "carousel.setHardwareShaderMaskingEnabled(false);");
+        }
+        if (tapToFocus) appendStatement(codeConfig, "carousel.setTapToFocusEnabled(true);");
+        if (parallax) {
+            appendStatement(
+                    codeConfig,
+                    "carousel.setItemMaskParallaxFactor(1.0f);"
+                            + " carousel.setFocalSnapEnabled(true);");
+        }
+        if (indicatorStyle != null && indicatorStyle != CarouselIndicatorView.Style.WORM) {
+            appendStatement(
+                    codeConfig,
+                    "indicator.setStyle(CarouselIndicatorView.Style."
+                            + indicatorStyle.name()
+                            + ");");
+        }
+        if (autoPlay) appendStatement(codeConfig, "autoPlay.attach(carousel);");
+        if (codeConfig.length() > 0) {
+            xml.append("\n<!-- ").append(codeConfig).append(" -->");
+        }
+        return xml.toString();
+    }
+
+    private static void appendStatement(final StringBuilder builder, final String statement) {
+        if (builder.length() > 0) builder.append(' ');
+        builder.append(statement);
     }
 
     private static String carouselPresetValue(final MaskedCarouselView.Preset preset) {

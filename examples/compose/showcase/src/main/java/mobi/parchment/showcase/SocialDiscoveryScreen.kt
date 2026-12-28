@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +64,12 @@ private const val SOCIAL_PREFETCH_LOOKAHEAD: Int = 3
 private const val SOCIAL_PREWARM_CARDS_PER_SHELF: Int = 4
 private const val SOCIAL_SHELF_CONTENT_TYPE: String = "social_shelf"
 private const val SOCIAL_CARD_CONTENT_TYPE: String = "social_card"
+private const val KEY_SOCIAL_SHELF_IDS: String = "social_shelf_ids"
+private const val KEY_SOCIAL_REACTIONS: String = "social_reactions"
+private const val KEY_SOCIAL_EDITED: String = "social_edited"
+private const val KEY_SOCIAL_PREPEND_BATCH: String = "social_prepend_batch"
+private const val KEY_SOCIAL_PENDING_NEW: String = "social_pending_new"
+private const val KEY_SOCIAL_RESET_EPOCH: String = "social_reset_epoch"
 
 @Stable
 private class SocialFeedUiState(
@@ -76,6 +85,41 @@ private class SocialFeedUiState(
     var resetEpoch: Int by mutableIntStateOf(0)
     val nativeShelfStates: MutableMap<Long, ParchmentState> = mutableMapOf()
     val foundationShelfStates: MutableMap<Long, LazyListState> = mutableMapOf()
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putLongArray(KEY_SOCIAL_SHELF_IDS, shelves.items.map { it.id }.toLongArray())
+            putIntArray(KEY_SOCIAL_REACTIONS, shelves.items.map { it.reactions }.toIntArray())
+            putBoolean(KEY_SOCIAL_EDITED, editedDraft)
+            putInt(KEY_SOCIAL_PREPEND_BATCH, prependBatch)
+            putInt(KEY_SOCIAL_PENDING_NEW, pendingNewCount)
+            putInt(KEY_SOCIAL_RESET_EPOCH, resetEpoch)
+        }
+
+    fun restoreFromBundle(bundle: Bundle) {
+        prependBatch = bundle.getInt(KEY_SOCIAL_PREPEND_BATCH, 0).coerceAtLeast(0)
+        editedDraft = bundle.getBoolean(KEY_SOCIAL_EDITED, false)
+        pendingNewCount = bundle.getInt(KEY_SOCIAL_PENDING_NEW, 0).coerceAtLeast(0)
+        resetEpoch = bundle.getInt(KEY_SOCIAL_RESET_EPOCH, 0).coerceAtLeast(0)
+        val savedIds = bundle.getLongArray(KEY_SOCIAL_SHELF_IDS) ?: return
+        val savedReactions = bundle.getIntArray(KEY_SOCIAL_REACTIONS)
+        val catalog = LinkedHashMap<Long, SocialShelfSection>()
+        for (section in buildSocialShelves().items) {
+            catalog[section.id] = section
+        }
+        for (batch in 1..prependBatch) {
+            for (section in buildNormalizedPrependedShelves(batch)) {
+                catalog[section.id] = section
+            }
+        }
+        val restored =
+            savedIds.toList().mapIndexedNotNull { idx, id ->
+                val section = catalog[id] ?: return@mapIndexedNotNull null
+                val reactions = savedReactions?.getOrNull(idx) ?: section.reactions
+                if (reactions == section.reactions) section else section.copy(reactions = reactions)
+            }
+        shelves = SocialShelfList(restored)
+    }
 
     fun formatStatus(
         engine: ShowcaseEngine,
@@ -103,14 +147,7 @@ private class SocialFeedUiState(
         expectedAnchorKey = visibleFirst?.key ?: -1L
         expectedAnchorY = visibleFirst?.offset?.y ?: 0
         prependBatch++
-        val prepended =
-            buildPrependedSocialShelves(prependBatch).items.map { section ->
-                if (section.rowHeightDp < ROW_HEIGHT_COMPACT_DP) {
-                    section.copy(rowHeightDp = ROW_HEIGHT_COMPACT_DP)
-                } else {
-                    section
-                }
-            }
+        val prepended = buildNormalizedPrependedShelves(prependBatch)
         shelves = SocialShelfList(prepended + shelves.items)
         if (engine != ShowcaseEngine.PARCHMENT_NATIVE) {
             pendingNewCount += prepended.size
@@ -145,12 +182,27 @@ private class SocialFeedHostStates(
     val shelfStore: ShelfStateStore,
 )
 
+private fun buildNormalizedPrependedShelves(batch: Int): List<SocialShelfSection> =
+    buildPrependedSocialShelves(batch).items.map { section ->
+        if (section.rowHeightDp < ROW_HEIGHT_COMPACT_DP) {
+            section.copy(rowHeightDp = ROW_HEIGHT_COMPACT_DP)
+        } else {
+            section
+        }
+    }
+
+private fun socialFeedUiStateSaver(): Saver<SocialFeedUiState, Bundle> =
+    Saver(
+        save = { it.saveToBundle() },
+        restore = { bundle -> SocialFeedUiState(buildSocialShelves()).apply { restoreFromBundle(bundle) } },
+    )
+
 @Composable
 internal fun SocialDiscoveryScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
 ) {
-    val uiState = remember { SocialFeedUiState(buildSocialShelves()) }
+    val uiState = rememberSaveable(saver = socialFeedUiStateSaver()) { SocialFeedUiState(buildSocialShelves()) }
     val nativeListState = rememberParchmentState()
     val viewListState = rememberLazyListState()
     val foundationListState = rememberLazyListState()
