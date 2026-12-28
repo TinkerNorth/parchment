@@ -2228,6 +2228,100 @@ public final class PatternLayoutManagerTest {
         mount(vertical, mRows);
     }
 
+    @Test
+    public void
+            focusSearchFailedAlignsForwardAndBackwardWithReverseOrderAndRecyclesOffscreenViews() {
+        for (final boolean vertical : new boolean[] {true, false}) {
+            mRows.mCount = 20;
+            mLayout = single(vertical);
+            mLayout.setReverseLayout(true);
+            mount(vertical);
+            mLayout.scrollToPositionWithOffset(6, 0);
+            layout(vertical);
+
+            // Under reverseLayout, scrollToPositionWithOffset(6, 0) places tile 6 at physical
+            // top/left (start of reading order) and tile 5 at physical bottom/right (end of
+            // reading order). FOCUS_FORWARD from tile 5 must reveal tile 4 (lower position,
+            // physically further down/right) and recycle extra off-screen tiles (e.g. tile 3).
+            final int visibleBefore = mLayout.getChildCount();
+            assertThat(visibleBefore).isEqualTo(2);
+            final View bottomOrRight = mLayout.findViewByPosition(5);
+            assertThat(bottomOrRight).isNotNull();
+            assertThat(bottomOrRight.requestFocus()).isTrue();
+
+            final View forwardTarget = mView.focusSearch(bottomOrRight, View.FOCUS_FORWARD);
+            assertThat(forwardTarget).isNotNull();
+            assertThat(mLayout.getPosition(forwardTarget)).isEqualTo(4);
+            assertThat(mLayout.getChildCount()).isEqualTo(visibleBefore + 1);
+            assertThat(mLayout.findViewByPosition(3)).isNull();
+
+            // Reset layout and verify FOCUS_BACKWARD from tile 6 reveals tile 7 (higher position,
+            // physically further up/left) and recycles extra off-screen tiles (e.g. tile 8).
+            mLayout.scrollToPositionWithOffset(6, 0);
+            layout(vertical);
+            final View topOrLeft = mLayout.findViewByPosition(6);
+            assertThat(topOrLeft).isNotNull();
+            assertThat(topOrLeft.requestFocus()).isTrue();
+            final View backwardTarget = mView.focusSearch(topOrLeft, View.FOCUS_BACKWARD);
+            assertThat(backwardTarget).isNotNull();
+            assertThat(mLayout.getPosition(backwardTarget)).isEqualTo(7);
+            assertThat(mLayout.getChildCount()).isEqualTo(visibleBefore + 1);
+            assertThat(mLayout.findViewByPosition(8)).isNull();
+        }
+    }
+
+    @Test
+    public void focusSearchFailedDoesNotLeakUnfocusableOffscreenViews() {
+        final Rows nonFocusableOffscreen =
+                new Rows() {
+                    @Override
+                    public void onBindViewHolder(final Holder holder, final int position) {
+                        super.onBindViewHolder(holder, position);
+                        holder.itemView.setFocusable(position < 2);
+                    }
+                };
+        nonFocusableOffscreen.mCount = 30;
+        mLayout = single(true);
+        mount(true, nonFocusableOffscreen);
+        final int visibleBefore = mLayout.getChildCount();
+        final View lastVisible = mLayout.findViewByPosition(1);
+        assertThat(lastVisible).isNotNull();
+        assertThat(lastVisible.requestFocus()).isTrue();
+
+        final View next = mView.focusSearch(lastVisible, View.FOCUS_DOWN);
+        assertThat(next).isNull();
+        assertThat(mLayout.getChildCount()).isEqualTo(visibleBefore);
+    }
+
+    @Test
+    public void
+            setUseLogicalDirectionInvalidatesCommittedScenesAndPredictiveAnimationsUntilLayout() {
+        mActivity.getApplicationInfo().flags |=
+                android.content.pm.ApplicationInfo.FLAG_SUPPORTS_RTL;
+        mRows.mCount = 40;
+        mLayout = single(false);
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mount(false);
+        assertThat(mLayout.committedScenes(mView)).isNotNull();
+        assertThat(mLayout.supportsPredictiveItemAnimations()).isTrue();
+
+        mLayout.setUseLogicalDirection(true);
+        assertThat(mLayout.committedScenes(mView)).isNull();
+        assertThat(mLayout.supportsPredictiveItemAnimations()).isFalse();
+
+        layout(false);
+        assertThat(mLayout.committedScenes(mView)).isNotNull();
+        assertThat(mLayout.supportsPredictiveItemAnimations()).isTrue();
+
+        // Flipping View layout direction directly also disables predictive animations until laid
+        // out.
+        mView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        assertThat(mLayout.supportsPredictiveItemAnimations()).isFalse();
+        mView.requestLayout();
+        layout(false);
+        assertThat(mLayout.supportsPredictiveItemAnimations()).isTrue();
+    }
+
     private void mount(final boolean vertical, final RecyclerView.Adapter<?> adapter) {
         mActivity.setContentView(mView);
         mView.setPadding(5, 3, 7, 9);

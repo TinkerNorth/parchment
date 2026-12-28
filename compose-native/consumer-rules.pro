@@ -7,9 +7,24 @@
     public <init>(...);
 }
 
-# Keep the cross-AAR package-private Geometry SPI boundary and internal bridges under
-# R8 -repackageclasses while still permitting shrinking and optimization of unused members.
--keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.**
+# Keep only the compose-native internal bridges and the package-private :library Geometry SPI
+# classes they access under R8 -repackageclasses while permitting shrinking and optimization.
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.CarouselSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.CarouselSurfaceKt
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.LegacyCarouselEngine
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.ParallaxPlaneStrip
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.ParallaxSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.ScrollPhysicsSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.ScrollPhysicsSurface$*
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.SpatialIndexSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.SpatialIndexSurface$*
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.gridpatternview.PatternGroupSpec
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.gridpatternview.PatternViewportSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.gridview.GridSpanSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.listview.ExtentRunParams
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.listview.ExtentRunParamsKt
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.listview.ListExtentSurface
+-keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.listview.ListExtentSurface$*
 -keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.CarouselGeometry
 -keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.JustifiedIndex
 -keep,allowshrinking,allowoptimization class mobi.parchment.widget.adapterview.MasonryIndex

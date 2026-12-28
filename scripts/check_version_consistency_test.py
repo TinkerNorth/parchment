@@ -12,8 +12,10 @@ if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
 
 from check_version_consistency import (
+    check_bom_build,
     check_documentation,
     check_layout_compiler_build,
+    check_lint_build,
     check_versions,
     check_website,
     parse_artifacts,
@@ -571,7 +573,89 @@ class VersionConsistencyTest(unittest.TestCase):
             adpf_readme=(root / "adpf/README.md").read_text(encoding="utf-8"),
             layout_compiler_readme=(root / "layout-compiler/README.md").read_text(encoding="utf-8"),
         )
+        check_bom_build((root / "bom/build.gradle.kts").read_text(encoding="utf-8"))
+        check_lint_build((root / "lint/build.gradle.kts").read_text(encoding="utf-8"))
         check_website(root, (published, release_date), artifacts)
+
+    def test_bom_build_requires_dynamic_properties_and_exact_constraints(self):
+        valid_bom = (
+            'val groupId = providers.gradleProperty("GROUP").get()\n'
+            'val versionName = providers.gradleProperty("VERSION_NAME").get()\n'
+            'dependencies {\n'
+            '    constraints {\n'
+            '        api("$groupId:parchment:$versionName")\n'
+            '        api("$groupId:parchment-recyclerview:$versionName")\n'
+            '        api("$groupId:parchment-adpf:$versionName")\n'
+            '        api("$groupId:parchment-layout-compiler:$versionName")\n'
+            '    }\n'
+            '}\n'
+            'mavenPublishing {\n'
+            '    coordinates(artifactId = "parchment-bom")\n'
+            '}\n'
+        )
+        check_bom_build(valid_bom)
+        cases = (
+            ("missing-group-prop", valid_bom.replace('"GROUP"', '"OTHER"'), "GROUP"),
+            ("missing-version-prop", valid_bom.replace('"VERSION_NAME"', '"OTHER"'), "VERSION_NAME"),
+            (
+                "hardcoded-constraint-version",
+                valid_bom.replace("$versionName", "2.3.0", 1),
+                "interpolate VERSION_NAME",
+            ),
+            (
+                "hardcoded-constraint-group",
+                valid_bom.replace("$groupId", "mobi.parchment", 1),
+                "interpolate GROUP",
+            ),
+            (
+                "missing-constraint",
+                valid_bom.replace('        api("$groupId:parchment-adpf:$versionName")\n', ""),
+                "constraints",
+            ),
+            (
+                "wrong-bom-artifact",
+                valid_bom.replace('artifactId = "parchment-bom"', 'artifactId = "other-bom"'),
+                "parchment-bom",
+            ),
+            (
+                "hardcoded-coord-version",
+                valid_bom.replace('coordinates(artifactId = "parchment-bom")', 'coordinates(artifactId = "parchment-bom", version = "2.3.0")'),
+                "hardcode a version",
+            ),
+        )
+        for label, build_script, pattern in cases:
+            with self.subTest(case=label), self.assertRaisesRegex(ValueError, pattern):
+                check_bom_build(build_script)
+
+    def test_lint_build_requires_shared_root_properties_and_registry_manifest(self):
+        valid_lint = (
+            'val rootProps = Properties().apply {\n'
+            '    providers.fileContents(layout.projectDirectory.file("../gradle.properties")).asText.get().reader().use(::load)\n'
+            '}\n'
+            'val groupId = releaseProperty("GROUP")\n'
+            'val versionName = releaseProperty("VERSION_NAME")\n'
+            'group = groupId\n'
+            'version = versionName\n'
+            'tasks.named<Jar>("jar") {\n'
+            '    manifest {\n'
+            '        attributes("Lint-Registry-v2" to "mobi.parchment.lint.ParchmentIssueRegistry")\n'
+            '    }\n'
+            '}\n'
+        )
+        check_lint_build(valid_lint)
+        cases = (
+            ("missing-root-props", valid_lint.replace('"../gradle.properties"', '"gradle.properties"'), "../gradle.properties"),
+            ("missing-group-prop", valid_lint.replace('"GROUP"', '"OTHER"'), "GROUP"),
+            ("missing-version-prop", valid_lint.replace('"VERSION_NAME"', '"OTHER"'), "VERSION_NAME"),
+            ("hardcoded-version", valid_lint.replace("version = versionName", 'version = "2.3.0"'), "hardcode a version"),
+            ("hardcoded-group", valid_lint.replace("group = groupId", 'group = "mobi.parchment"'), "hardcode a group"),
+            ("missing-version-assign", valid_lint.replace("version = versionName\n", ""), "assign version"),
+            ("missing-group-assign", valid_lint.replace("group = groupId\n", ""), "assign group"),
+            ("missing-registry", valid_lint.replace("ParchmentIssueRegistry", "OtherRegistry"), "Lint-Registry-v2"),
+        )
+        for label, build_script, pattern in cases:
+            with self.subTest(case=label), self.assertRaisesRegex(ValueError, pattern):
+                check_lint_build(build_script)
 
 
 class DocumentationVersionTest(unittest.TestCase):

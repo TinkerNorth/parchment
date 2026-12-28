@@ -15,10 +15,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from verify_bom_consumer import (
     BOM_ARTIFACT,
     EXPECTED_CONSTRAINTS,
+    FORBIDDEN_ADPF_CONSUMER_ARTIFACTS,
     FORBIDDEN_CONSUMER_ARTIFACTS,
     GROUP,
+    REQUESTED_ADPF_CONSUMER_ARTIFACTS,
     REQUESTED_CONSUMER_ARTIFACTS,
     parse_args,
+    stage_bom_artifacts,
     strip_module_metadata,
     verify_bom_module,
     verify_bom_pom,
@@ -216,6 +219,33 @@ class VerifyBomConsumerTest(unittest.TestCase):
         self.assertEqual(args.version, "3.2.0")
         self.assertTrue(args.offline)
         self.assertIsNone(args.repo_dir)
+
+    def test_adpf_bom_resolution_prefix_and_stage_includes_layout_compiler(self) -> None:
+        adpf_lines = [
+            "RESOLVED\tmobi.parchment\tparchment\t0.0.0-bom-test",
+            "RESOLVED\tmobi.parchment\tparchment-recyclerview\t0.0.0-bom-test",
+            "RESOLVED_ADPF\tmobi.parchment\tparchment-bom\t0.0.0-bom-test",
+            "RESOLVED_ADPF\tmobi.parchment\tparchment\t0.0.0-bom-test",
+            "RESOLVED_ADPF\tmobi.parchment\tparchment-adpf\t0.0.0-bom-test",
+        ]
+        resolved = verify_resolved_coordinates(
+            adpf_lines,
+            expected_artifacts=REQUESTED_ADPF_CONSUMER_ARTIFACTS,
+            forbidden_artifacts=FORBIDDEN_ADPF_CONSUMER_ARTIFACTS,
+            expected_version="0.0.0-bom-test",
+            prefix="RESOLVED_ADPF",
+        )
+        self.assertEqual(resolved["parchment-adpf"], "0.0.0-bom-test")
+        self.assertEqual(resolved["parchment"], "0.0.0-bom-test")
+        self.assertNotIn("parchment-recyclerview", resolved)
+
+        from unittest.mock import patch
+
+        with patch("verify_bom_consumer._run_gradle") as run_gradle:
+            stage_bom_artifacts(Path("/tmp/repo"), "0.0.0-bom-test", True)
+        called_args = run_gradle.call_args[0]
+        self.assertIn(":layout-compiler:publishToMavenLocal", called_args)
+        self.assertIn(":adpf:publishToMavenLocal", called_args)
 
 
 if __name__ == "__main__":

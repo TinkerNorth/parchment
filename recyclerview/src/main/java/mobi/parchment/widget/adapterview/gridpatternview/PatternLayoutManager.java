@@ -290,6 +290,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (mVertical || mUseLogicalDirection == enabled) return;
         mUseLogicalDirection = enabled;
         mCommittedScenes = null;
+        mRequestedVersion++;
         requestLayout();
     }
 
@@ -501,7 +502,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                             mAnchor);
         }
         mRecoverSectionAnchor = false;
-        if (mLayoutIndex == index && mBreadth == breadth) return;
+        if (mLayoutIndex == index && mBreadth == breadth) {
+            if (version >= 0) mLayoutVersion = version;
+            return;
+        }
         mBreadth = breadth;
         mLayoutVersion = version;
         mLayoutSections = sections;
@@ -601,6 +605,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return !mInitialAnchor
                 && mPixels != null
                 && mLayoutVersion == mRequestedVersion
+                && mReverseLayout == desiredReverseLayout()
                 && mPendingPosition == RecyclerView.NO_POSITION
                 && mRestoredTile == RecyclerView.NO_POSITION
                 && mLookup == null
@@ -616,12 +621,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                         : getWidth() - getPaddingLeft() - getPaddingRight());
     }
 
-    private void resolveLayoutDirection() {
+    private boolean desiredReverseLayout() {
         final boolean rtl =
                 mUseLogicalDirection && getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        final boolean reversed = mRequestedReverse != rtl;
+        return mRequestedReverse != rtl;
+    }
+
+    private void resolveLayoutDirection() {
+        final boolean reversed = desiredReverseLayout();
         if (mReverseLayout == reversed) return;
         mReverseLayout = reversed;
+        mCommittedScenes = null;
         final RecyclerView host = mHost.get();
         if (host != null
                 && host.getLayoutManager() == this
@@ -635,9 +645,23 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onLayoutChildren(
             final RecyclerView.Recycler recycler, final RecyclerView.State state) {
-        resolveLayoutDirection();
         final boolean preLayout = state.isPreLayout();
         mCount = state.getItemCount();
+        int preLayoutAnchorPosition = RecyclerView.NO_POSITION;
+        int preLayoutAnchorInset = 0;
+        if (preLayout && mCount > 0) {
+            for (int index = 0; index < getChildCount(); index++) {
+                final View child = getChildAt(index);
+                if (child == null) continue;
+                final int pos = getPosition(child);
+                if (pos < 0 || pos >= mCount) continue;
+                getDecoratedBoundsWithMargins(child, mDecor);
+                preLayoutAnchorPosition = pos;
+                preLayoutAnchorInset = leadingInset(mDecor);
+                break;
+            }
+        }
+        resolveLayoutDirection();
         final RecyclerView previousHost = mHost.get();
         if (previousHost != null && previousHost.getLayoutManager() != this) {
             mHost.clear();
@@ -657,20 +681,6 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         final RecyclerView host = mHost.get();
         final boolean ownedKeyboard = !preLayout && host != null && host.hasFocus();
-        int preLayoutAnchorPosition = RecyclerView.NO_POSITION;
-        int preLayoutAnchorInset = 0;
-        if (preLayout && mCount > 0) {
-            for (int index = 0; index < getChildCount(); index++) {
-                final View child = getChildAt(index);
-                if (child == null) continue;
-                final int pos = getPosition(child);
-                if (pos < 0 || pos >= mCount) continue;
-                getDecoratedBoundsWithMargins(child, mDecor);
-                preLayoutAnchorPosition = pos;
-                preLayoutAnchorInset = leadingInset(mDecor);
-                break;
-            }
-        }
         mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
@@ -1550,27 +1560,58 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int direction,
             final RecyclerView.Recycler recycler,
             final RecyclerView.State state) {
-        if (getChildCount() == 0) return null;
+        if (getChildCount() == 0 || mPixels == null || mLayoutIndex == null) return null;
+        final int resolvedDirection;
+        if (direction == View.FOCUS_FORWARD) {
+            resolvedDirection =
+                    mVertical
+                            ? View.FOCUS_DOWN
+                            : (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                                    ? View.FOCUS_LEFT
+                                    : View.FOCUS_RIGHT);
+        } else if (direction == View.FOCUS_BACKWARD) {
+            resolvedDirection =
+                    mVertical
+                            ? View.FOCUS_UP
+                            : (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                                    ? View.FOCUS_RIGHT
+                                    : View.FOCUS_LEFT);
+        } else {
+            resolvedDirection = direction;
+        }
         final boolean forward =
-                direction == View.FOCUS_FORWARD
-                        || direction
-                                == (mVertical
-                                        ? (mReverseLayout ? View.FOCUS_UP : View.FOCUS_DOWN)
-                                        : (mReverseLayout ? View.FOCUS_LEFT : View.FOCUS_RIGHT));
+                resolvedDirection
+                        == (mVertical
+                                ? (mReverseLayout ? View.FOCUS_UP : View.FOCUS_DOWN)
+                                : (mReverseLayout ? View.FOCUS_LEFT : View.FOCUS_RIGHT));
         final boolean backward =
-                direction == View.FOCUS_BACKWARD
-                        || direction
-                                == (mVertical
-                                        ? (mReverseLayout ? View.FOCUS_DOWN : View.FOCUS_UP)
-                                        : (mReverseLayout ? View.FOCUS_RIGHT : View.FOCUS_LEFT));
+                resolvedDirection
+                        == (mVertical
+                                ? (mReverseLayout ? View.FOCUS_DOWN : View.FOCUS_UP)
+                                : (mReverseLayout ? View.FOCUS_RIGHT : View.FOCUS_LEFT));
         if (!forward && !backward) return null;
         final int size = viewport();
+        if (size <= 0) return null;
         final long start = forward ? mOffset : Math.max(0, mOffset - size);
         final long end = forward ? Math.min(mContent, mOffset + 2L * size) : mOffset + size;
         if (start == mOffset && end <= mOffset + size) return null;
         fill(recycler, start, end, state.isPreLayout());
         final ViewGroup host = (ViewGroup) getChildAt(0).getParent();
-        return FocusFinder.getInstance().findNextFocus(host, focused, direction);
+        final View nextFocus =
+                host != null
+                        ? FocusFinder.getInstance().findNextFocus(host, focused, direction)
+                        : null;
+        final View keepChild = nextFocus != null ? findContainingItemView(nextFocus) : null;
+        final View focusedChild = focused != null ? findContainingItemView(focused) : null;
+        for (int index = getChildCount() - 1; index >= 0; index--) {
+            final View child = getChildAt(index);
+            if (child == null || child == keepChild || child == focusedChild) continue;
+            final int position = getPosition(child);
+            if (!isPositionVisible(position)) {
+                removeAndRecycleViewAt(index, recycler);
+            }
+        }
+        return nextFocus;
     }
 
     @Override

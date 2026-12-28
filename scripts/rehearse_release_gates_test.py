@@ -605,6 +605,64 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertEqual(explicit_report.results[0].status, "FAIL")
         self.assertIn("parchment-bom", explicit_report.results[0].summary)
 
+    def test_aar_extras_applies_per_module_profile_and_lint_expectations(self) -> None:
+        call_log = self.root / "aar-extras-flags.log"
+        self._install_passing_gates(log_file=call_log)
+        for artifact in ("parchment-compose", "parchment-compose-native", "parchment-coroutines"):
+            folder = self.repo / "mobi/parchment" / artifact / self.version
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{artifact}-{self.version}.aar").write_bytes(b"staged")
+
+        report = rehearse_release_gates(
+            RehearsalConfig(
+                repo=self.repo,
+                version=self.version,
+                project_root=self.project_root,
+                scripts_dir=self.scripts_dir,
+                gates=("aar-extras",),
+                require_profile=True,
+                require_lint=True,
+            )
+        )
+        self.assertTrue(report.passed)
+        lines = call_log.read_text(encoding="utf-8").splitlines()
+        by_artifact: dict[str, str] = {}
+        for line in lines:
+            for artifact in (
+                "parchment-recyclerview",
+                "parchment-adpf",
+                "parchment-compose-native",
+                "parchment-compose",
+                "parchment-coroutines",
+                "parchment",
+            ):
+                if f"/{artifact}-{self.version}.aar" in line:
+                    by_artifact[artifact] = line
+                    break
+        self.assertEqual(
+            set(by_artifact),
+            {
+                "parchment",
+                "parchment-recyclerview",
+                "parchment-adpf",
+                "parchment-compose",
+                "parchment-compose-native",
+                "parchment-coroutines",
+            },
+        )
+        for full_artifact in (
+            "parchment",
+            "parchment-recyclerview",
+            "parchment-compose",
+            "parchment-compose-native",
+        ):
+            self.assertIn("'--require-profile'", by_artifact[full_artifact])
+            self.assertIn("'--require-lint'", by_artifact[full_artifact])
+        self.assertNotIn("'--require-profile'", by_artifact["parchment-adpf"])
+        self.assertIn("'--require-lint'", by_artifact["parchment-adpf"])
+        self.assertNotIn("'--require-profile'", by_artifact["parchment-coroutines"])
+        self.assertNotIn("'--require-lint'", by_artifact["parchment-coroutines"])
+
 
 if __name__ == "__main__":
     unittest.main()
