@@ -18,6 +18,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -32,6 +34,7 @@ private const val HALF = 0.5f
 private const val MILLIS_PER_SECOND = 1_000f
 private const val MIN_VELOCITY_DT_MILLIS = 8L
 private const val MIN_SETTLE_RECHECK_MILLIS = 80L
+private const val MAX_UPCOMING_LOOKAHEAD = 64
 private const val DEFAULT_PLAYBACK_MIN_VISIBLE_FRACTION = 0.6f
 private const val DEFAULT_PLAYBACK_TARGET_FOCUS_FRACTION = 0.5f
 private const val DEFAULT_PLAYBACK_MAX_VELOCITY_PX_PER_SEC = 1_500f
@@ -144,6 +147,16 @@ public class ParchmentPlaybackFocusState(
 
     private var pendingCandidateKey: Long? = null
     private var pendingSinceMillis: Long = 0L
+    private var layoutDirection: LayoutDirection = LayoutDirection.Ltr
+    private var snapshot: ParchmentSnapshot? = null
+
+    internal fun syncContext(
+        layoutDirection: LayoutDirection,
+        snapshot: ParchmentSnapshot?,
+    ) {
+        this.layoutDirection = layoutDirection
+        this.snapshot = snapshot
+    }
 
     /** Stable key of the currently focused autoplay item, or `null` when playback is idle. */
     public val activePlaybackKey: Long?
@@ -227,7 +240,9 @@ public class ParchmentPlaybackFocusState(
         isPlayable: (index: Int, key: Long) -> Boolean,
     ): PlaybackScanResult {
         val vertical = info.orientation == Orientation.Vertical
-        val focusPoint = viewportMain.toFloat() * config.targetFocusFraction
+        val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+        val effectiveFraction = if (mirrored) 1f - config.targetFocusFraction else config.targetFocusFraction
+        val focusPoint = viewportMain.toFloat() * effectiveFraction
         val currentActiveKey = activePlaybackKeyState
         var bestEligible: PlaybackCandidate? = null
         var activeEligible: PlaybackCandidate? = null
@@ -321,16 +336,26 @@ public class ParchmentPlaybackFocusState(
         for (i in visible.indices) {
             val item = visible[i]
             val matchesDirection = if (forward) item.index > anchorIndex else item.index < anchorIndex
-            if (!matchesDirection || !isPlayable(item.index, item.key)) continue
-            val isCloser =
+            val closer =
                 chosen == null ||
-                    (forward && item.index < chosen.index) ||
-                    (!forward && item.index > chosen.index)
-            if (isCloser) {
+                    if (forward) item.index < chosen.index else item.index > chosen.index
+            if (matchesDirection && closer && isPlayable(item.index, item.key)) {
                 chosen = item
             }
         }
-        setUpcoming(chosen?.key, chosen?.index ?: -1)
+        if (chosen != null) {
+            setUpcoming(chosen.key, chosen.index)
+        } else {
+            val foundIndex = scanOffscreenUpcomingIndex(info, anchorIndex, forward, snapshot, isPlayable)
+            val snap = snapshot
+            val foundKey =
+                if (foundIndex >= 0 && snap != null && snap.itemCount == info.totalItemsCount) {
+                    snap.idAt(foundIndex)
+                } else {
+                    null
+                }
+            setUpcoming(foundKey, foundIndex)
+        }
     }
 
     private fun setActive(
@@ -386,6 +411,7 @@ private fun PlaybackFocusEffects(
     isPlayable: (index: Int, key: Long) -> Boolean,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val layoutDirection = LocalLayoutDirection.current
     var lifecycleStarted by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
@@ -411,18 +437,19 @@ private fun PlaybackFocusEffects(
         }
     }
 
-    LaunchedEffect(state, focusState, config, lifecycleStarted) {
+    LaunchedEffect(state, focusState, config, lifecycleStarted, layoutDirection) {
         if (!lifecycleStarted) {
             focusState.clearFocus()
             return@LaunchedEffect
         }
-        runPlaybackFocusCollection(state, focusState, config, isPlayable)
+        runPlaybackFocusCollection(state, focusState, config, layoutDirection, isPlayable)
     }
 }
 
-private class VelocitySampleTracker {
+internal class VelocitySampleTracker {
     private var lastOffset: Long? = null
     private var lastTimeMillis: Long = 0L
+    private var lastVelocity: Float = 0f
     var lastDirection: Int = 1
         private set
 
@@ -433,25 +460,51 @@ private class VelocitySampleTracker {
     ): Float {
         val prevOffset = lastOffset
         val deltaPx = if (prevOffset != null) currentOffset - prevOffset else 0L
-        val dt = (nowMillis - lastTimeMillis).coerceAtLeast(1L)
         if (deltaPx != 0L) {
             lastDirection = if (deltaPx > 0L) 1 else -1
         }
-        lastOffset = currentOffset
-        lastTimeMillis = nowMillis
-        val hasSpeed = scrolling && prevOffset != null && deltaPx != 0L
-        return if (hasSpeed && dt >= MIN_VELOCITY_DT_MILLIS) {
-            deltaPx.toFloat() * MILLIS_PER_SECOND / dt.toFloat()
-        } else {
-            0f
+        val dt = nowMillis - lastTimeMillis
+        return when {
+            !scrolling || prevOffset == null || dt < 0L -> {
+                lastOffset = currentOffset
+                lastTimeMillis = nowMillis
+                lastVelocity = 0f
+                0f
+            }
+            dt < MIN_VELOCITY_DT_MILLIS -> lastVelocity
+            else -> {
+                lastOffset = currentOffset
+                lastTimeMillis = nowMillis
+                val velocity =
+                    if (deltaPx != 0L) {
+                        deltaPx.toFloat() * MILLIS_PER_SECOND / dt.toFloat()
+                    } else {
+                        0f
+                    }
+                lastVelocity = velocity
+                velocity
+            }
         }
     }
 }
+
+private fun resolvePlaybackSnapshot(state: ParchmentState): ParchmentSnapshot? =
+    when (val resolver = state.targetResolver) {
+        is ListLayoutController -> resolver.currentProvider
+        is GridLayoutController -> resolver.currentProvider
+        is SpatialGridController -> resolver.currentProvider
+        is PagerLayoutController -> resolver.currentProvider
+        is PatternLayoutController -> resolver.currentProvider
+        is CarouselLayoutController -> resolver.currentProvider
+        is ParchmentSnapshot -> resolver
+        else -> null
+    }
 
 private suspend fun runPlaybackFocusCollection(
     state: ParchmentState,
     focusState: ParchmentPlaybackFocusState,
     config: ParchmentPlaybackFocusConfig,
+    layoutDirection: LayoutDirection,
     isPlayable: (index: Int, key: Long) -> Boolean,
 ) = coroutineScope {
     val tracker = VelocitySampleTracker()
@@ -461,6 +514,7 @@ private suspend fun runPlaybackFocusCollection(
         val now = SystemClock.uptimeMillis()
         val velocity = tracker.sample(info.viewportStartOffset, now, scrolling)
         val direction = tracker.lastDirection
+        focusState.syncContext(layoutDirection, resolvePlaybackSnapshot(state))
         val nextDelay = focusState.evaluate(info, velocity, direction, now, isPlayable)
         val scheduleDelay =
             nextDelay ?: if (focusState.isScrollingTooFast) {
@@ -490,6 +544,32 @@ private suspend fun runPlaybackFocusWakeup(
         val now = SystemClock.uptimeMillis()
         nextDelay = focusState.evaluate(state.layoutInfo, 0f, scrollDirection, now, isPlayable)
     }
+}
+
+private fun scanOffscreenUpcomingIndex(
+    info: ParchmentLayoutInfo,
+    anchorIndex: Int,
+    forward: Boolean,
+    snapshot: ParchmentSnapshot?,
+    isPlayable: (index: Int, key: Long) -> Boolean,
+): Int {
+    val total = info.totalItemsCount
+    val hasKeys = snapshot != null && snapshot.itemCount == total
+    val step = if (forward) 1 else -1
+    var candidate = anchorIndex + step
+    var scanned = 0
+    var found = -1
+    while (found < 0 && scanned < MAX_UPCOMING_LOOKAHEAD && candidate in 0 until total) {
+        if (info.findVisibleItem(candidate) == null) {
+            val key = if (hasKeys) snapshot.idAt(candidate) else -1L
+            if (isPlayable(candidate, key)) {
+                found = candidate
+            }
+        }
+        candidate += step
+        scanned++
+    }
+    return found
 }
 
 private fun isBetterCandidate(

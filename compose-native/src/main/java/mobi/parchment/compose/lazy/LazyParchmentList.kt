@@ -427,9 +427,8 @@ private class ListCollectorScope(
         content: @Composable ParchmentItemScope.() -> Unit,
     ) {
         val position = inner.currentCount
-        val resolvedKey = key ?: position.toLong()
         footerList.add(position)
-        inner.item(key = resolvedKey, contentType = contentType, content = content)
+        inner.item(key = key, contentType = contentType, content = content)
     }
 
     override fun sectionDecoration(decoration: ParchmentSectionDecoration) {
@@ -445,7 +444,7 @@ private class ListCollectorScope(
         val position = inner.currentCount
         val resolvedKey = key ?: position.toLong()
         stickyList.add(StickyHeaderEntry(position, level = level))
-        inner.item(key = resolvedKey, contentType = contentType) {
+        inner.item(key = key, contentType = contentType) {
             val itemScope = this
             Box(
                 modifier = Modifier.semantics { heading() },

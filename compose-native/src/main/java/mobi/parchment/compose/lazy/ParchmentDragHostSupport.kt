@@ -32,8 +32,8 @@ internal class RegisteredDropZone(
     var onTransfer: ((payload: ParchmentDragPayload, targetIndex: Int) -> Unit)?,
 )
 
-internal data class DragHostOriginElement(
-    val dragState: ParchmentCrossCollectionDragState,
+internal class DragHostOriginElement(
+    private val dragState: ParchmentCrossCollectionDragState,
 ) : ModifierNodeElement<DragHostOriginNode>() {
     override fun create(): DragHostOriginNode = DragHostOriginNode(dragState)
 
@@ -44,6 +44,13 @@ internal data class DragHostOriginElement(
     override fun InspectorInfo.inspectableProperties() {
         name = "parchmentDragHostOrigin"
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is DragHostOriginElement && dragState == other.dragState
+    }
+
+    override fun hashCode(): Int = dragState.hashCode()
 }
 
 internal class DragHostOriginNode(
@@ -57,12 +64,12 @@ internal class DragHostOriginNode(
     }
 }
 
-internal data class ParchmentDragSourceElement(
-    val dragState: ParchmentCrossCollectionDragState,
-    val collectionId: Any,
-    val itemKey: Long,
-    val index: Int,
-    val enabled: Boolean,
+internal class ParchmentDragSourceElement(
+    private val dragState: ParchmentCrossCollectionDragState,
+    private val collectionId: Any,
+    private val itemKey: Long,
+    private val index: Int,
+    private val enabled: Boolean,
 ) : ModifierNodeElement<ParchmentDragSourceNode>() {
     override fun create(): ParchmentDragSourceNode =
         ParchmentDragSourceNode(
@@ -83,6 +90,24 @@ internal data class ParchmentDragSourceElement(
         properties["itemKey"] = itemKey
         properties["index"] = index
         properties["enabled"] = enabled
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentDragSourceElement &&
+            dragState == other.dragState &&
+            collectionId == other.collectionId &&
+            itemKey == other.itemKey &&
+            index == other.index &&
+            enabled == other.enabled
+    }
+
+    override fun hashCode(): Int {
+        var result = dragState.hashCode()
+        result = 31 * result + collectionId.hashCode()
+        result = 31 * result + itemKey.hashCode()
+        result = 31 * result + index
+        return 31 * result + enabled.hashCode()
     }
 }
 
@@ -229,11 +254,11 @@ internal class ParchmentDragSourceNode(
     }
 }
 
-internal data class ParchmentDropTargetElement(
-    val dragState: ParchmentCrossCollectionDragState,
-    val collectionId: Any,
-    val state: ParchmentState,
-    val onTransfer: (payload: ParchmentDragPayload, targetIndex: Int) -> Unit,
+internal class ParchmentDropTargetElement(
+    private val dragState: ParchmentCrossCollectionDragState,
+    private val collectionId: Any,
+    private val state: ParchmentState,
+    private val onTransfer: (payload: ParchmentDragPayload, targetIndex: Int) -> Unit,
 ) : ModifierNodeElement<ParchmentDropTargetNode>() {
     override fun create(): ParchmentDropTargetNode =
         ParchmentDropTargetNode(
@@ -250,6 +275,22 @@ internal data class ParchmentDropTargetElement(
     override fun InspectorInfo.inspectableProperties() {
         name = "parchmentDropTarget"
         properties["collectionId"] = collectionId
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentDropTargetElement &&
+            dragState == other.dragState &&
+            collectionId == other.collectionId &&
+            state == other.state &&
+            onTransfer == other.onTransfer
+    }
+
+    override fun hashCode(): Int {
+        var result = dragState.hashCode()
+        result = 31 * result + collectionId.hashCode()
+        result = 31 * result + state.hashCode()
+        return 31 * result + onTransfer.hashCode()
     }
 }
 

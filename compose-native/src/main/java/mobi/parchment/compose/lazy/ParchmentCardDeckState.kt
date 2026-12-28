@@ -114,9 +114,26 @@ public class ParchmentCardDeckState(
     }
 
     internal fun syncItemCount(count: Int) {
-        attachedItemCount = count.coerceAtLeast(0)
-        if (attachedItemCount == 0 && topIndex != 0) {
-            topIndex = 0
+        val clampedCount = count.coerceAtLeast(0)
+        attachedItemCount = clampedCount
+        if (topIndex > clampedCount) {
+            topIndex = clampedCount
+            clearDrag()
+        }
+        if (dismissedHistory.isNotEmpty()) {
+            var write = 0
+            for (read in dismissedHistory.indices) {
+                val idx = dismissedHistory[read]
+                if (idx in 0 until clampedCount) {
+                    dismissedHistory[write++] = idx
+                }
+            }
+            while (dismissedHistory.size > write) {
+                dismissedHistory.removeAt(dismissedHistory.lastIndex)
+            }
+            if (dismissedCount != dismissedHistory.size) {
+                dismissedCount = dismissedHistory.size
+            }
         }
     }
 
