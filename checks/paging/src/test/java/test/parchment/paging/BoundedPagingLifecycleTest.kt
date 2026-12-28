@@ -3,6 +3,7 @@
 
 package test.parchment.paging
 
+import android.widget.AdapterView
 import androidx.core.view.isNotEmpty
 import androidx.paging.LoadState
 import androidx.paging.Pager
@@ -14,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,8 +46,10 @@ internal class BoundedPagingLifecycleTest {
                 enablePlaceholders = true,
                 maxSize = 12,
             )
-        host.collect(pager)
+        host.collect(pager, placeholdersEnabled = true)
         host.await("initial bounded page") { host.adapter.count == 24 && host.visibleItemKeys().first() == 0L }
+        assertFalse(host.adapter.hasStableIds())
+        assertEquals(AdapterView.INVALID_ROW_ID, host.adapter.getItemId(20))
         host.adapter.recorder.clear()
 
         for (target in listOf(4, 8, 12, 16)) {
@@ -84,8 +88,9 @@ internal class BoundedPagingLifecycleTest {
                 enablePlaceholders = false,
                 maxSize = 12,
             )
-        host.collect(pager)
+        host.collect(pager, placeholdersEnabled = false)
         host.await("initial unpadded page") { host.adapter.count >= 4 }
+        assertTrue(host.adapter.hasStableIds())
         host.adapter.recorder.clear()
 
         var step = 0
@@ -129,7 +134,7 @@ internal class BoundedPagingLifecycleTest {
     @Test
     fun refreshAppendAndPrependErrorsRecoverCleanlyViaRetry() {
         val pager = errorOncePager()
-        host.collect(pager)
+        host.collect(pager, placeholdersEnabled = true)
         host.await("refresh error") {
             host.adapter.presenter.loadStateFlow.value
                 ?.refresh is LoadState.Error

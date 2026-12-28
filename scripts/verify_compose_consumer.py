@@ -118,7 +118,17 @@ def verify_library(library):
 def verify_coroutines(library):
     with open_classes(library) as jar:
         names = set(jar.namelist())
-    required = {f"mobi/parchment/coroutines/{name}Kt.class" for name in ("ScrollAwait", "ViewportFlow")}
+    required = {
+        f"mobi/parchment/coroutines/{name}Kt.class"
+        for name in (
+            "AsyncListAdapterAwait",
+            "CheckedItemsFlow",
+            "ScrollAwait",
+            "ViewportFlow",
+            "WorkingRangeFlow",
+        )
+    }
+    required.add("mobi/parchment/coroutines/WorkingRangeEvent.class")
     if missing := required - names:
         raise ValueError(f"Coroutines AAR lacks classes: {sorted(missing)}")
     if not any(name.endswith(".kotlin_module") for name in names):
@@ -605,9 +615,23 @@ def verify_coroutines_reader(archive, compiler):
     if compiler not in expected or metadata != [expected[compiler]]:
         raise ValueError(f"Wrong {compiler} compiler metadata: {metadata}")
     view = "Lmobi/parchment/widget/adapterview/AbstractAdapterView;"
+    list_view = "Lmobi/parchment/widget/adapterview/listview/ListView;"
+    grid_view = "Lmobi/parchment/widget/adapterview/gridview/GridView;"
+    pattern_view = "Lmobi/parchment/widget/adapterview/gridpatternview/GridPatternView;"
+    alignment = "Lmobi/parchment/widget/adapterview/SnapAlignment;"
+    adapter = "Lmobi/parchment/widget/adapterview/AsyncListAdapter;"
+    cont = "Lkotlin/coroutines/Continuation;"
     required = {
         f"ViewportFlowKt.viewportStates:({view})Lkotlinx/coroutines/flow/Flow;",
-        f"ScrollAwaitKt.awaitSmoothScrollToPosition:({view}ILkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+        f"CheckedItemsFlowKt.checkedItemIds:({view})Lkotlinx/coroutines/flow/Flow;",
+        f"WorkingRangeFlowKt.workingRangeSnapshots:({view})Lkotlinx/coroutines/flow/Flow;",
+        f"WorkingRangeFlowKt.workingRangeEvents:({view})Lkotlinx/coroutines/flow/Flow;",
+        "AsyncListAdapterAwaitKt.asDiffExecutor:(Lkotlinx/coroutines/CoroutineDispatcher;)Ljava/util/concurrent/Executor;",
+        f"AsyncListAdapterAwaitKt.submitListAndAwait:({adapter}Ljava/util/List;{cont})Ljava/lang/Object;",
+        f"ScrollAwaitKt.awaitSmoothScrollToPosition:({view}I{cont})Ljava/lang/Object;",
+        f"ScrollAwaitKt.awaitSmoothScrollToItemId:({list_view}J{alignment}{cont})Ljava/lang/Object;",
+        f"ScrollAwaitKt.awaitSmoothScrollToItemId:({grid_view}J{alignment}{cont})Ljava/lang/Object;",
+        f"ScrollAwaitKt.awaitSmoothScrollToItemId:({pattern_view}J{alignment}{cont})Ljava/lang/Object;",
     }
     called = re.findall(
         r"^\s*\d+:\s+invokestatic\s+#\d+\s+// Method mobi/parchment/coroutines/(\S+)$", code, re.MULTILINE

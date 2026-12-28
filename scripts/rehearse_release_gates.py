@@ -50,10 +50,10 @@ OPTIONAL_COMPANION_MODULES: tuple[tuple[str, str, str, bool], ...] = (
 )
 
 PROFILE_REQUIRED_MODULES: frozenset[str] = frozenset(
-    {"library", "recyclerview", "compose", "compose-native"}
+    {"library", "recyclerview", "compose", "compose-native", "coroutines"}
 )
 LINT_REQUIRED_MODULES: frozenset[str] = frozenset(
-    {"library", "recyclerview", "adpf", "compose", "compose-native"}
+    {"library", "recyclerview", "adpf", "compose", "compose-native", "coroutines"}
 )
 
 LAYOUT_COMPILER_MARKER_PATH = (
