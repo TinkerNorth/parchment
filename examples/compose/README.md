@@ -126,7 +126,12 @@ followed by
 `python3 -B scripts/check_compose_metrics.py examples/compose/showcase/build/compose-metrics --include-non-public`.
 
 The [showcase build](showcase/build.gradle.kts) compiles against the local
-core, Compose interop, and native Compose libraries. Run the
+core, [Parchment Compose](../../compose/README.md), and
+[Parchment Native Compose](../../compose-native/README.md) libraries. For
+module guides across the Jetpack build, see
+[Parchment Native Compose](../../compose-native/README.md),
+[Parchment Compose](../../compose/README.md), and
+[Coroutines for native collections](../../coroutines/README.md). Run the
 [Showcase tests](showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt)
 and [editorial parity tests](showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt)
 on an attached device or emulator with
