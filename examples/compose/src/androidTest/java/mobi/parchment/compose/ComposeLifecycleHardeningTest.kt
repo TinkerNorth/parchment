@@ -136,7 +136,20 @@ class ComposeLifecycleHardeningTest {
 
             callbacks.value = ParchmentItemCallbacks(onItemClick = { _, _ -> }, multiSelectEnabled = false)
             awaitFrame()
-            assertFalse("Updated multiSelectEnabled=false disables restored multi-select", list.isMultiSelectEnabled)
+            assertTrue(
+                "Unrelated onItemClick recomposition must preserve restored checked items",
+                list.isMultiSelectEnabled,
+            )
+            assertEquals(listOf(id1, id3), controller.checkedItemIds)
+
+            callbacks.value = ParchmentItemCallbacks(onItemClick = { _, _ -> }, multiSelectEnabled = true)
+            awaitFrame()
+            assertTrue(list.isMultiSelectEnabled)
+            assertEquals(listOf(id1, id3), controller.checkedItemIds)
+
+            callbacks.value = ParchmentItemCallbacks(onItemClick = { _, _ -> }, multiSelectEnabled = false)
+            awaitFrame()
+            assertFalse("Explicit multiSelectEnabled=false transition disables multi-select", list.isMultiSelectEnabled)
             assertTrue(controller.checkedItemIds.isEmpty())
             screen.setContentView(View(screen))
         }

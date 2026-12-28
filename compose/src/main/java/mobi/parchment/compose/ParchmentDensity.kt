@@ -15,13 +15,31 @@ import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
 /**
- * Converts `Dp` carousel dimensions into a pixel-based [CarouselStyle] using this [Density].
+ * Converts `Dp` carousel dimensions and styling options into a pixel-based [CarouselStyle] using
+ * this [Density].
+ *
+ * @param preset carousel sizing preset
+ * @param preferredCardWidth finite positive preferred card width in `Dp`
+ * @param cornerRadius finite nonnegative corner mask radius in `Dp`
+ * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
+ * @param isVertical whether the carousel scrolls vertically instead of horizontally
+ * @param isCircular whether the carousel wraps infinitely at both ends
+ * @param itemMaskParallaxFactor normalized content alignment factor in `[0f, 1f]` inside clipped windows
+ * @param tapToFocus whether tapping a cropped non-focal preview card smoothly scrolls it into focus
+ * @param focalSnap whether drag releases and flings snap to reachable focal offsets
+ * @return immutable pixel-based [CarouselStyle]
  */
+@Suppress("LongParameterList")
 public fun Density.carouselStyle(
     preset: MaskedCarouselView.Preset,
     preferredCardWidth: Dp,
     cornerRadius: Dp = 0.dp,
     hardwareShaderMasking: Boolean = true,
+    isVertical: Boolean = false,
+    isCircular: Boolean = false,
+    itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+    tapToFocus: Boolean = false,
+    focalSnap: Boolean = false,
 ): CarouselStyle {
     require(preferredCardWidth.value.isFinite() && preferredCardWidth.value > 0f) {
         "Preferred card width must be finite and positive"
@@ -36,11 +54,58 @@ public fun Density.carouselStyle(
         preferredCardWidthPx = preferredCardWidthPx,
         cornerRadiusPx = cornerRadiusPx,
         hardwareShaderMasking = hardwareShaderMasking,
+        isVertical = isVertical,
+        isCircular = isCircular,
+        itemMaskParallaxFactor = itemMaskParallaxFactor,
+        tapToFocus = tapToFocus,
+        focalSnap = focalSnap,
     )
 }
 
 /**
- * Remembers a [CarouselStyle] converted from `Dp` dimensions with [LocalDensity].
+ * Binary-compatibility overload forwarding precompiled 4-parameter callers to [carouselStyle].
+ *
+ * @param preset carousel sizing preset
+ * @param preferredCardWidth finite positive preferred card width in `Dp`
+ * @param cornerRadius finite nonnegative corner mask radius in `Dp`
+ * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
+ * @return immutable pixel-based [CarouselStyle]
+ */
+@Deprecated(
+    message = "Binary compatibility overload for callers compiled before carousel extensions were added.",
+    level = DeprecationLevel.HIDDEN,
+)
+public fun Density.carouselStyle(
+    preset: MaskedCarouselView.Preset,
+    preferredCardWidth: Dp,
+    cornerRadius: Dp = 0.dp,
+    hardwareShaderMasking: Boolean = true,
+): CarouselStyle =
+    carouselStyle(
+        preset = preset,
+        preferredCardWidth = preferredCardWidth,
+        cornerRadius = cornerRadius,
+        hardwareShaderMasking = hardwareShaderMasking,
+        isVertical = false,
+        isCircular = false,
+        itemMaskParallaxFactor = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+        tapToFocus = false,
+        focalSnap = false,
+    )
+
+/**
+ * Remembers a [CarouselStyle] converted from `Dp` dimensions and styling options with [LocalDensity].
+ *
+ * @param preset carousel sizing preset
+ * @param preferredCardWidth finite positive preferred card width in `Dp`
+ * @param cornerRadius finite nonnegative corner mask radius in `Dp`
+ * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
+ * @param isVertical whether the carousel scrolls vertically instead of horizontally
+ * @param isCircular whether the carousel wraps infinitely at both ends
+ * @param itemMaskParallaxFactor normalized content alignment factor in `[0f, 1f]` inside clipped windows
+ * @param tapToFocus whether tapping a cropped non-focal preview card smoothly scrolls it into focus
+ * @param focalSnap whether drag releases and flings snap to reachable focal offsets
+ * @return remembered pixel-based [CarouselStyle]
  */
 @Composable
 public fun rememberCarouselStyle(
@@ -48,17 +113,70 @@ public fun rememberCarouselStyle(
     preferredCardWidth: Dp,
     cornerRadius: Dp = 0.dp,
     hardwareShaderMasking: Boolean = true,
+    isVertical: Boolean = false,
+    isCircular: Boolean = false,
+    itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+    tapToFocus: Boolean = false,
+    focalSnap: Boolean = false,
 ): CarouselStyle {
     val density = LocalDensity.current
-    return remember(density, preset, preferredCardWidth, cornerRadius, hardwareShaderMasking) {
+    return remember(
+        density,
+        preset,
+        preferredCardWidth,
+        cornerRadius,
+        hardwareShaderMasking,
+        isVertical,
+        isCircular,
+        itemMaskParallaxFactor,
+        tapToFocus,
+        focalSnap,
+    ) {
         density.carouselStyle(
             preset = preset,
             preferredCardWidth = preferredCardWidth,
             cornerRadius = cornerRadius,
             hardwareShaderMasking = hardwareShaderMasking,
+            isVertical = isVertical,
+            isCircular = isCircular,
+            itemMaskParallaxFactor = itemMaskParallaxFactor,
+            tapToFocus = tapToFocus,
+            focalSnap = focalSnap,
         )
     }
 }
+
+/**
+ * Binary-compatibility overload forwarding precompiled 4-parameter callers to [rememberCarouselStyle].
+ *
+ * @param preset carousel sizing preset
+ * @param preferredCardWidth finite positive preferred card width in `Dp`
+ * @param cornerRadius finite nonnegative corner mask radius in `Dp`
+ * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
+ * @return remembered pixel-based [CarouselStyle]
+ */
+@Deprecated(
+    message = "Binary compatibility overload for callers compiled before carousel extensions were added.",
+    level = DeprecationLevel.HIDDEN,
+)
+@Composable
+public fun rememberCarouselStyle(
+    preset: MaskedCarouselView.Preset,
+    preferredCardWidth: Dp,
+    cornerRadius: Dp = 0.dp,
+    hardwareShaderMasking: Boolean = true,
+): CarouselStyle =
+    rememberCarouselStyle(
+        preset = preset,
+        preferredCardWidth = preferredCardWidth,
+        cornerRadius = cornerRadius,
+        hardwareShaderMasking = hardwareShaderMasking,
+        isVertical = false,
+        isCircular = false,
+        itemMaskParallaxFactor = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+        tapToFocus = false,
+        focalSnap = false,
+    )
 
 /**
  * Hosts a Parchment [mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView] using a density-aware
