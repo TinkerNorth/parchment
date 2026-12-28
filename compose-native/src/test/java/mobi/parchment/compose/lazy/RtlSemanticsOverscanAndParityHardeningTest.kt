@@ -147,17 +147,16 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
 
         // ParallaxStageResolver.foreground is snapshot-backed so rowCount updates reactively.
         val resolver = ParallaxStageResolver(ParchmentState())
-        var readCount = 0
-        var observedRows = -1
-        val snapshot =
-            Snapshot.takeSnapshot(readObserver = { readCount++ })
-        try {
-            snapshot.enter { observedRows = resolver.lineCount }
-        } finally {
-            snapshot.dispose()
-        }
+        val observedReads = ArrayList<Any>()
+        val snapshot = Snapshot.takeSnapshot(readObserver = { observedReads.add(it) })
+        val observedRows =
+            try {
+                snapshot.enter { resolver.lineCount }
+            } finally {
+                snapshot.dispose()
+            }
         assertEquals(0, observedRows)
-        assertTrue("Expected snapshot read on ParallaxStageResolver.foreground", readCount > 0)
+        assertTrue("Expected snapshot read on ParallaxStageResolver.foreground", observedReads.isNotEmpty())
 
         val strip =
             ParallaxPlaneStrip(
