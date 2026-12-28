@@ -328,8 +328,13 @@ test.describe("throttled hydration layout stability", () => {
         const held = [];
         let released = false;
         const mp4Requests = [];
+        const woff2Statuses = new Map();
         page.on("request", (request) => {
             if (request.url().endsWith(".mp4")) mp4Requests.push(new URL(request.url()).pathname);
+        });
+        page.on("response", (response) => {
+            const pathname = new URL(response.url()).pathname;
+            if (pathname.endsWith(".woff2")) woff2Statuses.set(pathname, response.status());
         });
         await page.route("**/_astro/*.js", async (routeReq) => {
             if (!released) await new Promise((resolve) => held.push(resolve));
@@ -362,18 +367,29 @@ test.describe("throttled hydration layout stability", () => {
                     requestAnimationFrame(() => requestAnimationFrame(resolve)),
                 );
             });
-            expect(
-                await page.evaluate(() => {
-                    const webFonts = [...document.fonts].filter((font) => {
+            const isWebKit = browser.browserType().name() === "webkit";
+            const fontStatesBefore = await page.evaluate(() =>
+                [...document.fonts]
+                    .filter((font) => {
                         const family = font.family.replace(/^["']|["']$/g, "");
                         return family === "Inter" || family === "Mono";
-                    });
-                    return (
-                        webFonts.length === 3 && webFonts.every((font) => font.status === "loaded")
-                    );
-                }),
-                "pre-hydration precondition: web fonts loaded before geometry snapshot",
+                    })
+                    .map((font) => font.status),
+            );
+            expect(
+                fontStatesBefore.length === 3 &&
+                    fontStatesBefore.every(
+                        (status) => status === "loaded" || (isWebKit && status === "error"),
+                    ),
+                `pre-hydration precondition: web fonts settled before geometry snapshot (${fontStatesBefore.join(", ")})`,
             ).toBe(true);
+            if (isWebKit && fontStatesBefore.includes("error")) {
+                expect(
+                    woff2Statuses.size >= 1 &&
+                        [...woff2Statuses.values()].every((status) => status === 200),
+                    `pre-hydration precondition: WOFF2 responses healthy (${JSON.stringify([...woff2Statuses])})`,
+                ).toBe(true);
+            }
             expect(
                 await page.evaluate(() => document.querySelector("#find").hasAttribute("hidden")),
                 "pre-hydration precondition: #find still hidden",
@@ -392,6 +408,18 @@ test.describe("throttled hydration layout stability", () => {
                         ),
                 ),
             );
+            const fontStatesAfter = await page.evaluate(() =>
+                [...document.fonts]
+                    .filter((font) => {
+                        const family = font.family.replace(/^["']|["']$/g, "");
+                        return family === "Inter" || family === "Mono";
+                    })
+                    .map((font) => font.status),
+            );
+            expect(
+                fontStatesAfter,
+                "post-hydration invariant: no font-status transition occurred during script hydration",
+            ).toEqual(fontStatesBefore);
             const after = await page.evaluate(capture);
             const metrics = await page.evaluate(() => ({
                 clsSupported: window.__clsSupported,
