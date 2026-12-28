@@ -154,7 +154,7 @@ class ShowcaseEditorialParityTest {
                 activity.window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
                 val composeView = activity.findViewById<ComposeView>(R.id.showcase_compose_root)
                 composeView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-                val cache = CoastalArtworkCache(activity.applicationContext)
+                val cache = resolveSharedArtworkCache(activity.applicationContext)
                 composeView.setContent {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         ShowcaseAppRoot(artworkCache = cache)
@@ -185,7 +185,7 @@ class ShowcaseEditorialParityTest {
             scenario.onActivity { activity ->
                 densityValue = activity.resources.displayMetrics.density
                 val composeView = activity.findViewById<ComposeView>(R.id.showcase_compose_root)
-                val cache = CoastalArtworkCache(activity.applicationContext)
+                val cache = resolveSharedArtworkCache(activity.applicationContext)
                 composeView.setContent {
                     CompositionLocalProvider(LocalDensity provides Density(densityValue, DOUBLE_FONT_SCALE)) {
                         ShowcaseAppRoot(artworkCache = cache)

@@ -503,11 +503,11 @@ internal suspend fun animateTapToFocus(
     }
 }
 
-private data class ParchmentTapToFocusElement(
-    val state: ParchmentState,
-    val itemIndex: Int,
-    val alignment: SnapAlignment,
-    val enabled: Boolean,
+private class ParchmentTapToFocusElement(
+    private val state: ParchmentState,
+    private val itemIndex: Int,
+    private val alignment: SnapAlignment,
+    private val enabled: Boolean,
 ) : ModifierNodeElement<ParchmentTapToFocusNode>() {
     override fun create(): ParchmentTapToFocusNode = ParchmentTapToFocusNode(state, itemIndex, alignment, enabled)
 
@@ -520,6 +520,22 @@ private data class ParchmentTapToFocusElement(
         properties["itemIndex"] = itemIndex
         properties["alignment"] = alignment
         properties["enabled"] = enabled
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentTapToFocusElement &&
+            state == other.state &&
+            itemIndex == other.itemIndex &&
+            alignment == other.alignment &&
+            enabled == other.enabled
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = HASH_MULTIPLIER * result + itemIndex
+        result = HASH_MULTIPLIER * result + alignment.hashCode()
+        return HASH_MULTIPLIER * result + enabled.hashCode()
     }
 }
 

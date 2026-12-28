@@ -60,10 +60,12 @@ public fun ParchmentDepthBackdrop(
     }
 }
 
-private data class DepthLayerOffsetElement(
-    val state: ParchmentState,
-    val layer: ParchmentDepthLayer,
-    val orientation: Orientation,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+private class DepthLayerOffsetElement(
+    private val state: ParchmentState,
+    private val layer: ParchmentDepthLayer,
+    private val orientation: Orientation,
 ) : ModifierNodeElement<DepthLayerOffsetNode>() {
     override fun create(): DepthLayerOffsetNode = DepthLayerOffsetNode(state, layer, orientation)
 
@@ -76,6 +78,20 @@ private data class DepthLayerOffsetElement(
         properties["speed"] = layer.speed
         properties["phaseWrapPx"] = layer.phaseWrapPx
         properties["orientation"] = orientation
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is DepthLayerOffsetElement &&
+            state == other.state &&
+            layer == other.layer &&
+            orientation == other.orientation
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + layer.hashCode()
+        return ELEMENT_HASH_MULTIPLIER * result + orientation.hashCode()
     }
 }
 

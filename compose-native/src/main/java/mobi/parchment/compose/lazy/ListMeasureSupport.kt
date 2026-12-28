@@ -15,6 +15,8 @@ import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 
 internal const val MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS: Int = 64
+private const val PACK_INDEX_SHIFT = 32
+private const val LOW_INT_MASK = 0xFFFF_FFFFL
 
 internal class ListLayoutFlags(
     val reverseLayout: Boolean,
@@ -95,8 +97,10 @@ internal class ListMeasurePass(
     var lastMeasured: Int = -1
     var circularMeasuredCount: Int = 0
     var firstCircularMainCoord: Int? = null
+    var firstVisibleCircular: Long = -1L
     var circularAnchorIndex: Int = -1
     var circularAnchorMainCoord: Int = 0
+    var windowClipToPadding: Boolean = false
     var pinToTail: Boolean = false
     var upwardAnchorPosition: Int = -1
     var silentOffsetShift: Long = 0L
@@ -189,6 +193,7 @@ internal class ListMeasurePass(
         clipToPadding: Boolean,
         effectiveCircular: Boolean,
     ) {
+        windowClipToPadding = clipToPadding
         if (effectiveCircular) {
             measureCircularListWindow(state, this@ListMeasurePass, clipToPadding)
         } else {
@@ -223,6 +228,55 @@ internal class ListMeasurePass(
         val key = provider.idAt(focusIndex)
         rows.add(ListMeasuredRow(focusIndex, key, primary, posOffset, extraPlaceables = measured.extras))
     }
+
+    fun selectFirstCircular(): ParchmentItemInfo? {
+        val idx = if (firstVisibleCircular != -1L) (firstVisibleCircular ushr PACK_INDEX_SHIFT).toInt() else -1
+        return infos.firstOrNull { it.index == idx } ?: infos.firstOrNull()
+    }
+
+    fun selectFirstFinite(
+        overscanPx: Int,
+        offset: Long,
+    ): ParchmentItemInfo? {
+        val leadEdge = if (windowClipToPadding) padding.beforePx.toLong() else 0L
+        var chosen: ParchmentItemInfo? = null
+        var fallback: ParchmentItemInfo? = null
+        var i = 0
+        while (i < infos.size && chosen == null) {
+            val item = infos[i]
+            if (item.index >= firstMeasured) {
+                if (fallback == null) fallback = item
+                val extent = (if (vertical) item.size.height else item.size.width).toLong()
+                val end = surface.startOf(item.index) - offset + padding.beforePx.toLong() + extent
+                if (overscanPx <= 0 || end > leadEdge) {
+                    chosen = item
+                }
+            }
+            i++
+        }
+        return chosen ?: fallback ?: infos.firstOrNull()
+    }
+
+    fun resolveFirstEdge(
+        first: ParchmentItemInfo?,
+        offset: Long,
+        effectiveCircular: Boolean,
+    ): Int =
+        when {
+            first == null -> 0
+            !effectiveCircular -> (surface.startOf(first.index) - offset).toInt()
+            else -> {
+                val hasVisible = firstVisibleCircular != -1L
+                val visibleIdx = if (hasVisible) (firstVisibleCircular ushr PACK_INDEX_SHIFT).toInt() else -1
+                val logicalMain =
+                    if (hasVisible && first.index == visibleIdx) {
+                        firstVisibleCircular.toInt()
+                    } else {
+                        firstCircularMainCoord ?: (if (vertical) first.offset.y else first.offset.x)
+                    }
+                logicalMain - padding.beforePx
+            }
+        }
 }
 
 internal fun listCircularPeriod(
@@ -292,7 +346,7 @@ internal class ListOffsetRestoreContext(
             val event = target.event
             if (event != null) {
                 state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-                prependOptions.onPrepend?.invoke(event)
+                dispatchPrependEvent(prependOptions.onPrepend, event)
             }
             ListOffsetRestoreOutcome(
                 silentShift = state.scrollEngine.offset - before,
@@ -650,6 +704,11 @@ private class CircularListWindowMeasurer(
             pass.firstMeasured = entry.dataIndex
             pass.firstCircularMainCoord = entry.mainCoord
         }
+        val visibleLeadEdge = if (pass.windowClipToPadding) pass.padding.beforePx else 0
+        if (pass.firstVisibleCircular == -1L && entry.mainCoord + entry.measuredMain > visibleLeadEdge) {
+            pass.firstVisibleCircular =
+                (entry.dataIndex.toLong() shl PACK_INDEX_SHIFT) or (entry.mainCoord.toLong() and LOW_INT_MASK)
+        }
         val reachesPad =
             entry.mainCoord >= pass.padding.beforePx || entry.mainCoord + entry.measuredMain > pass.padding.beforePx
         if (pass.circularAnchorIndex < 0 && reachesPad) {
@@ -751,22 +810,14 @@ internal fun recordListState(
     pass: ListMeasurePass,
 ) {
     val effectiveCircular = pass.config.circular && pass.provider.itemCount > 1
-    val first =
-        if (pass.firstMeasured >= 0 && !effectiveCircular) {
-            pass.infos.firstOrNull { it.index >= pass.firstMeasured } ?: pass.infos.firstOrNull()
-        } else {
-            pass.infos.firstOrNull()
-        }
     val offset = state.scrollEngine.offset
-    val edgeFromPadding =
-        if (first == null) {
-            0
-        } else if (effectiveCircular) {
-            val logicalMain = pass.firstCircularMainCoord ?: (if (pass.vertical) first.offset.y else first.offset.x)
-            logicalMain - pass.padding.beforePx
+    val first =
+        if (effectiveCircular) {
+            pass.selectFirstCircular()
         } else {
-            (pass.surface.startOf(first.index) - offset).toInt()
+            pass.selectFirstFinite(state.candidateOverscanPx, offset)
         }
+    val edgeFromPadding = pass.resolveFirstEdge(first, offset, effectiveCircular)
     val anchor =
         if (effectiveCircular && pass.circularAnchorIndex >= 0) {
             ParchmentAnchor(

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
@@ -23,53 +24,64 @@
         android:textSize="13sp" />
 
     <FrameLayout
-        android:id="@+id/editorial_hero_banner"
+        android:id="@+id/editorial_hero_slot"
         android:layout_width="match_parent"
         android:layout_height="@dimen/editorial_hero_height"
         android:layout_marginBottom="@dimen/suite_space_xs"
-        android:background="@drawable/suite_panel">
+        android:clipChildren="true">
 
-        <mobi.parchment.CoastImage
-            android:id="@+id/editorial_hero_art"
+        <!-- Inner banner keeps its fixed hero height and translates upward inside the shrinking
+             clipped slot so it never overlaps editorial_status or leaves a collapsed gap. -->
+        <FrameLayout
+            android:id="@+id/editorial_hero_banner"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@null"
-            android:importantForAccessibility="no" />
+            android:layout_height="@dimen/editorial_hero_height"
+            android:background="@drawable/suite_panel"
+            tools:ignore="UselessParent">
 
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom"
-            android:background="@drawable/demo_caption_scrim"
-            android:orientation="vertical"
-            android:paddingStart="@dimen/suite_space_md"
-            android:paddingTop="@dimen/suite_space_xs"
-            android:paddingEnd="@dimen/suite_space_md"
-            android:paddingBottom="@dimen/suite_space_xs">
+            <mobi.parchment.CoastImage
+                android:id="@+id/editorial_hero_art"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no" />
 
-            <TextView
-                style="@style/MenuEyebrow"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/editorial_hero_kicker"
-                android:textColor="@color/suite_gold" />
+                android:layout_gravity="bottom"
+                android:background="@drawable/demo_caption_scrim"
+                android:orientation="vertical"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="@dimen/suite_space_xs">
 
-            <TextView
-                android:id="@+id/editorial_hero_title"
-                style="@style/SuiteHeading"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/editorial_hero_title"
-                android:textColor="@android:color/white"
-                android:textSize="16sp" />
-        </LinearLayout>
+                <TextView
+                    style="@style/MenuEyebrow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/editorial_hero_kicker"
+                    android:textColor="@color/suite_gold" />
+
+                <TextView
+                    android:id="@+id/editorial_hero_title"
+                    style="@style/SuiteHeading"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/editorial_hero_title"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp" />
+            </LinearLayout>
+        </FrameLayout>
     </FrameLayout>
 
     <LinearLayout
+        android:id="@+id/editorial_controls_primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal">

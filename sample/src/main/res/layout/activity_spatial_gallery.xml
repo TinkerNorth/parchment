@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
@@ -18,6 +19,7 @@
         android:textColor="@color/suite_gold" />
 
     <HorizontalScrollView
+        android:id="@+id/spatial_mode_strip"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clipToPadding="false"
@@ -139,23 +141,27 @@
             android:importantForAccessibility="noHideDescendants"
             android:padding="@dimen/suite_space_xl">
 
+            <!-- Physical left/right keeps LIKE/NOPE badges anchored to the exposed corner during
+                 physical right/left drags in both LTR and RTL without backwards tilt. -->
             <TextView
                 android:id="@+id/spatial_badge_like"
                 style="@style/SpatialSwipeBadge"
-                android:layout_gravity="top|start"
+                android:layout_gravity="top|left"
                 android:alpha="0"
                 android:rotation="-12"
                 android:text="@string/spatial_badge_like"
-                android:textColor="@color/spatial_badge_like_ink" />
+                android:textColor="@color/spatial_badge_like_ink"
+                tools:ignore="RtlHardcoded" />
 
             <TextView
                 android:id="@+id/spatial_badge_nope"
                 style="@style/SpatialSwipeBadge"
-                android:layout_gravity="top|end"
+                android:layout_gravity="top|right"
                 android:alpha="0"
                 android:rotation="12"
                 android:text="@string/spatial_badge_nope"
-                android:textColor="@color/spatial_badge_nope_ink" />
+                android:textColor="@color/spatial_badge_nope_ink"
+                tools:ignore="RtlHardcoded" />
 
             <TextView
                 android:id="@+id/spatial_badge_super"

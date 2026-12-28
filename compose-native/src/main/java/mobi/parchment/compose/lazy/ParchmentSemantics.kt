@@ -144,12 +144,12 @@ internal fun handleParchmentNavigationKey(
     surface: ParchmentSemantics,
     key: Key,
     type: KeyEventType,
-    layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    @Suppress("UNUSED_PARAMETER") layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Boolean {
     if (type != KeyEventType.KeyDown) return false
     return when (key) {
-        Key.PageDown -> scrollSurfaceByPage(surface, forward = true, layoutDirection = layoutDirection)
-        Key.PageUp -> scrollSurfaceByPage(surface, forward = false, layoutDirection = layoutDirection)
+        Key.PageDown -> scrollSurfaceByPage(surface, forward = true)
+        Key.PageUp -> scrollSurfaceByPage(surface, forward = false)
         Key.MoveHome -> surface.itemCount > 0 && surface.scrollToIndex(0)
         Key.MoveEnd -> surface.itemCount > 0 && surface.scrollToIndex(surface.itemCount - 1)
         else -> false
@@ -159,14 +159,12 @@ internal fun handleParchmentNavigationKey(
 private fun scrollSurfaceByPage(
     surface: ParchmentSemantics,
     forward: Boolean,
-    layoutDirection: LayoutDirection,
 ): Boolean {
     val pageExtent = surface.viewportExtent.toFloat()
     val valid = surface.itemCount > 0 && pageExtent.isFinite() && pageExtent > 0f
     if (!valid) return false
-    val effectiveReverse = isEffectiveReverseScrolling(surface.orientation, surface.reverseLayout, layoutDirection)
     val raw = if (forward) pageExtent else -pageExtent
-    val signed = if (effectiveReverse) -raw else raw
+    val signed = if (surface.reverseLayout) -raw else raw
     val consumed = surface.scrollHostState.dispatchRawDelta(signed)
     val scrollable =
         surface.maxScrollOffset > 0L &&
@@ -178,38 +176,85 @@ internal fun Modifier.parchmentSemantics(
     surface: ParchmentSemantics,
     layoutDirection: LayoutDirection? = null,
     isCircular: Boolean? = null,
-): Modifier = this.then(ParchmentSemanticsElement(surface, layoutDirection, isCircular))
+): Modifier =
+    this.then(
+        ParchmentSemanticsElement(
+            surface = surface,
+            orientation = surface.orientation,
+            reverseLayout = surface.reverseLayout,
+            circular = isCircular ?: surface.isCircular,
+            explicitLayoutDirection = layoutDirection,
+            explicitCircular = isCircular,
+        ),
+    )
 
-private data class ParchmentSemanticsElement(
-    val surface: ParchmentSemantics,
-    val explicitLayoutDirection: LayoutDirection?,
-    val explicitCircular: Boolean?,
+private const val HASH_MULTIPLIER = 31
+
+private class ParchmentSemanticsElement(
+    private val surface: ParchmentSemantics,
+    private val orientation: Orientation,
+    private val reverseLayout: Boolean,
+    private val circular: Boolean,
+    private val explicitLayoutDirection: LayoutDirection?,
+    private val explicitCircular: Boolean?,
 ) : ModifierNodeElement<ParchmentSemanticsNode>() {
     override fun create(): ParchmentSemanticsNode =
         ParchmentSemanticsNode(
             surface = surface,
             explicitLayoutDirection = explicitLayoutDirection,
             explicitCircular = explicitCircular,
-        )
+        ).also {
+            it.lastOrientation = orientation
+            it.lastReverseLayout = reverseLayout
+            it.lastCircular = circular
+        }
 
     override fun update(node: ParchmentSemanticsNode) {
-        val changed =
+        val surfaceChanged =
             node.surface !== surface ||
                 node.explicitLayoutDirection != explicitLayoutDirection ||
                 node.explicitCircular != explicitCircular
+        val configChanged =
+            node.lastOrientation != orientation ||
+                node.lastReverseLayout != reverseLayout ||
+                node.lastCircular != circular
         node.surface = surface
+        node.lastOrientation = orientation
+        node.lastReverseLayout = reverseLayout
+        node.lastCircular = circular
         node.explicitLayoutDirection = explicitLayoutDirection
         node.explicitCircular = explicitCircular
-        if (changed) {
+        if (surfaceChanged || configChanged) {
             node.invalidateSemantics()
         }
     }
 
     override fun InspectorInfo.inspectableProperties() {
         name = "parchmentSemantics"
-        properties["orientation"] = surface.orientation
-        properties["reverseLayout"] = surface.reverseLayout
-        properties["isCircular"] = explicitCircular ?: surface.isCircular
+        properties["orientation"] = orientation
+        properties["reverseLayout"] = reverseLayout
+        properties["isCircular"] = circular
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentSemanticsElement) return false
+        return surface == other.surface &&
+            orientation == other.orientation &&
+            reverseLayout == other.reverseLayout &&
+            circular == other.circular &&
+            explicitLayoutDirection == other.explicitLayoutDirection &&
+            explicitCircular == other.explicitCircular
+    }
+
+    override fun hashCode(): Int {
+        var result = surface.hashCode()
+        result = HASH_MULTIPLIER * result + orientation.hashCode()
+        result = HASH_MULTIPLIER * result + reverseLayout.hashCode()
+        result = HASH_MULTIPLIER * result + circular.hashCode()
+        result = HASH_MULTIPLIER * result + (explicitLayoutDirection?.hashCode() ?: 0)
+        result = HASH_MULTIPLIER * result + (explicitCircular?.hashCode() ?: 0)
+        return result
     }
 }
 
@@ -220,6 +265,10 @@ private class ParchmentSemanticsNode(
 ) : Modifier.Node(),
     SemanticsModifierNode,
     KeyInputModifierNode {
+    var lastOrientation: Orientation = surface.orientation
+    var lastReverseLayout: Boolean = surface.reverseLayout
+    var lastCircular: Boolean = explicitCircular ?: surface.isCircular
+
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
