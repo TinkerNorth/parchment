@@ -72,6 +72,11 @@ public final class PrintSelectionAndDispatchesUpgradeTest {
             idleMain();
             assertThat(zoom.getCurrentColumnCount()).isEqualTo(3);
             assertThat(grid.getResolvedLaneCount()).isEqualTo(3);
+            assertThat(grid.getContentDescription().toString())
+                    .contains("Zoom tier 3 of 4")
+                    .contains("lanes: 3")
+                    .contains("focus #")
+                    .contains("id ");
 
             assertThat(
                             activity.onOptionsItemSelected(
@@ -129,6 +134,8 @@ public final class PrintSelectionAndDispatchesUpgradeTest {
             final TextView status = activity.findViewById(R.id.print_selection_status);
             assertThat(status.getText().toString())
                     .isEqualTo("Selected 4 of " + CoastAdapter.itemCount());
+            assertThat(status.getContentDescription().toString())
+                    .isEqualTo("Selected 4 of " + CoastAdapter.itemCount() + " · range 2–5");
 
             screen.recreate();
             idleMain();

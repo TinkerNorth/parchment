@@ -96,12 +96,20 @@ renderers or changing the album starts again at **Print 01**.
 ## Run the showcase
 
 The standalone [Showcase app](showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt)
-hosts six offline adoption screens (`G1–G6`) with a live engine switcher
-comparing `:parchment-compose-native`, `:parchment-compose`, and Compose
-Foundation, plus simulated fold postures. Use JDK 21, Android SDK platforms
-37 and 37.1, and `adb` on your path with one device or emulator running
-API 24 or later. From the repository root, build, install, and launch
-**Parchment Showcase**.
+is the Jetpack Compose editorial twin of the pure-Java `:sample` app. It opens
+on a coastal [home screen](showcase/src/main/java/mobi/parchment/showcase/CoastalHomeScreen.kt)
+sharing `:sample`’s Nord Coastal palette, artwork prints, and typography, and
+launches seven offline stages (`G1–G6` plus `Custom Studio`) covering shelves,
+pattern/masonry/justified grids, all five Material 3 carousel presets (horizontal,
+vertical, circular, and auto-play), nested sticky sections and accordions,
+1,000,000-row jumps, paired parallax, playback focus, all seven 3D spatial
+presets (`CoverFlow`, `Cylinder`, `Cube`, `Book Flip`, `Accordion`, `Helix`, and
+`Card Deck` with interactive in-card actions), simulated `Book`/`Tabletop` fold
+postures, and a collapsible live engine switcher comparing
+`:parchment-compose-native`, `:parchment-compose`, and Compose Foundation. Use
+JDK 21, Android SDK platforms 37 and 37.1, and `adb` on your path with one
+device or emulator running API 24 or later. From the repository root, build,
+install, and launch **Parchment Showcase**.
 
 ```sh
 ./gradlew -p examples/compose :showcase:assembleDebug
@@ -109,9 +117,18 @@ adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.
 adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity
 ```
 
+For production performance profiling, build the R8-minified APK with bundled
+ART baseline and startup profiles using
+`./gradlew -p examples/compose :showcase:assembleRelease`, and verify zero
+unstable classes and 100% skippable composables with
+`./gradlew -p examples/compose :showcase:compileReleaseKotlin -PparchmentComposeMetrics=true --rerun-tasks`
+followed by
+`python3 -B scripts/check_compose_metrics.py examples/compose/showcase/build/compose-metrics --include-non-public`.
+
 The [showcase build](showcase/build.gradle.kts) compiles against the local
 core, Compose interop, and native Compose libraries. Run the
 [Showcase tests](showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt)
+and [editorial parity tests](showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt)
 on an attached device or emulator with
 `./gradlew -p examples/compose :showcase:connectedDebugAndroidTest`.
 

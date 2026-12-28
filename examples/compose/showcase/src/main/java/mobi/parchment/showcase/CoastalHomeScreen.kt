@@ -232,8 +232,6 @@ private fun CoastalHomeHeader(
                 BasicText(
                     text = "Coastal Compose Showcase",
                     style = typography.caption,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -306,7 +304,7 @@ private fun CoastalHomeHeroCard(onClick: () -> Unit) {
             BasicText(
                 text = "PARALLAX GALLERY",
                 style = typography.eyebrow.copy(color = tokens.colors.ink.gold),
-                maxLines = 1,
+                maxLines = HOME_MAX_TEXT_LINES,
                 overflow = TextOverflow.Ellipsis,
             )
             Row(
@@ -463,14 +461,10 @@ private fun CoastalHomeTopicCard(
             BasicText(
                 text = topic.title,
                 style = typography.cardTitle,
-                maxLines = HOME_MAX_TEXT_LINES,
-                overflow = TextOverflow.Ellipsis,
             )
             BasicText(
                 text = topic.subtitle,
                 style = typography.subtitle,
-                maxLines = HOME_MAX_TEXT_LINES,
-                overflow = TextOverflow.Ellipsis,
             )
         }
         CoastalChevronIcon(CoastalChevronDirection.FORWARD, tokens.colors.ink.accent)
