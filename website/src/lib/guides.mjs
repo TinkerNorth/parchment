@@ -8,7 +8,7 @@ import {
     sampleCheckout,
     stable,
 } from "./paths.mjs";
-import { renderTutorial } from "./tutorials.mjs";
+import { nextTutorials, renderTutorial, stableTutorials } from "./tutorials.mjs";
 
 export const headingKey = (value) =>
     value
@@ -64,6 +64,14 @@ export function trimDescription(raw, limit = 160) {
 export const guideDescriptions = {
     xml: "Declare a Parchment ListView, GridView, or GridPatternView in Android XML with orientation, spacing, snapping, and paging attributes.",
     java: "Attach an Android Adapter to a Parchment view in Java and configure repeating GridPatternView tile groups in code.",
+    "spatial-3d":
+        "Build a 3D spatial gallery in Android Views and Compose Native using CoverFlow 3D, Cylinder, Cube, Book Flip, Accordion, and Helix.",
+    "card-deck":
+        "Build a 2D swipeable card deck with LIKE, NOPE, and SUPER overlays, in-card pin buttons, background tap-to-focus, and multi-step undo.",
+    "m3-carousel":
+        "Build Material 3 masked carousels across all five presets with vertical and circular modes, mask parallax, indicators, and auto-play.",
+    "compose-native-start":
+        "Build LazyParchmentList and LazyParchmentGrid screens with 3D spatial motion, pinch-to-zoom columns, and the Compose Showcase.",
     "spatial-3d-motion-and-card-transforms":
         "Apply zero-allocation 3D spatial transforms, cover-flow, wheel, cube, flip, accordion, and helix presets to Parchment collections.",
     "interactive-card-decks":
@@ -331,6 +339,9 @@ export function checkWorkingTree(repoRoot) {
         if (!entry) throw Error(`Missing tutorial website/src/content/${track}/${name}`);
         return entry.rendered;
     };
+    for (const id of stableTutorials) {
+        getTutorial("stable", `${id}.md`);
+    }
     const stableStart = getTutorial("stable", "start.md");
     if (!stableStart.includes(`${coreArtifact}:${stable}`)) {
         throw Error(`stable/start.md must reference ${coreArtifact}:${stable}`);
@@ -339,8 +350,10 @@ export function checkWorkingTree(repoRoot) {
     if (!stableBridge.includes(`${bridgeArtifact}:${stable}`)) {
         throw Error(`stable/bridge.md must reference ${bridgeArtifact}:${stable}`);
     }
+    for (const id of nextTutorials) {
+        getTutorial("next", `${id}.md`);
+    }
     const nextStart = getTutorial("next", "start.md");
-    getTutorial("next", "grid.md");
     for (const expected of [
         sampleCheckout(true),
         `-PVERSION_NAME=${localVersion}`,

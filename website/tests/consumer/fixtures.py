@@ -40,6 +40,7 @@ PINNED_COMMANDS = {
     "mosaic_schedule": (MOSAIC_SCHEDULE, "scripts/mosaic_schedule.py"),
     "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
     "compose_showcase": (COMPOSE_SHOWCASE, "examples/compose/README.md"),
+    "tutorial_compose_native_showcase": (COMPOSE_SHOWCASE, "examples/compose/README.md"),
     "compose_native_assemble": (COMPOSE_NATIVE_ASSEMBLE, "compose-native/build.gradle.kts"),
     "verify_compose_native": (VERIFY_COMPOSE_NATIVE, "scripts/verify_compose_native_consumer.py"),
     "compose_native_metrics": (COMPOSE_NATIVE_METRICS, "scripts/check_compose_metrics.py"),
@@ -416,6 +417,7 @@ def shell_commands(blocks, preview, meta):
                 "verify_companions": [VERIFY_COMPANIONS],
                 "mosaic_schedule": [MOSAIC_SCHEDULE],
                 "compose_showcase": COMPOSE_SHOWCASE.splitlines(),
+                "tutorial_compose_native_showcase": COMPOSE_SHOWCASE.splitlines(),
                 "compose_native_assemble": [COMPOSE_NATIVE_ASSEMBLE],
                 "verify_compose_native": [VERIFY_COMPOSE_NATIVE],
                 "compose_native_metrics": COMPOSE_NATIVE_METRICS.replace("\\\n", " ").splitlines(),
@@ -476,6 +478,14 @@ def layouts(main, blocks, preview=False):
         "justified",
         "carousel",
     ]
+    if preview:
+        standalone.extend(
+            [
+                "tutorial_spatial_xml",
+                "tutorial_deck_xml",
+                "tutorial_carousel_xml",
+            ]
+        )
     for key in standalone:
         put(main / f"res/layout/{key}.xml", blocks.example(key, "xml"))
     contextual = ["sizing", "snap", "paging", "circular"]
@@ -694,6 +704,69 @@ public final class NextFeatureFragments {{
 }}"""
 
 
+def next_tutorial_fragments(blocks):
+    snippets = {
+        key: indent(blocks.fragment(key, "java"), "        ")
+        for key in (
+            "tutorial_spatial_views_presets",
+            "tutorial_spatial_views_custom",
+            "tutorial_deck_views_controller",
+            "tutorial_carousel_views",
+        )
+    }
+    deck_state = indent(blocks.fragment("tutorial_deck_views_state", "java"), "    ")
+    return f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import android.os.Bundle;
+import android.view.View;
+import mobi.parchment.widget.adapterview.CardDeckTouchController;
+import mobi.parchment.widget.adapterview.CardTransformPresets;
+import mobi.parchment.widget.adapterview.CarouselAutoPlayController;
+import mobi.parchment.widget.adapterview.CarouselIndicatorView;
+import mobi.parchment.widget.adapterview.ItemMotionPose;
+import mobi.parchment.widget.adapterview.MaskedCarouselView;
+import mobi.parchment.widget.adapterview.MotionTransform3D;
+import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+public final class NextTutorialFragments {{
+    private NextTutorialFragments() {{}}
+
+    public static void spatialPresets(final ListView<?> gallery, final int presetIndex) {{
+{snippets["tutorial_spatial_views_presets"]}
+    }}
+
+    public static void customSpatialPolicy(final ListView<?> gallery) {{
+{snippets["tutorial_spatial_views_custom"]}
+    }}
+
+    public static CardDeckTouchController swipeDeck(
+            final ListView<?> deckList,
+            final View likeBadge,
+            final View nopeBadge,
+            final View superBadge,
+            final View pinButton,
+            final Runnable onTogglePin,
+            final CardDeckTouchController.OnCardDismissedListener dismissListener,
+            final CardDeckTouchController.OnCardUndoListener undoListener,
+            final CardDeckTouchController.OnCardFocusListener focusListener) {{
+{snippets["tutorial_deck_views_controller"]}
+        return deck;
+    }}
+
+{deck_state}
+
+    public static CarouselAutoPlayController m3Carousel(
+            final MaskedCarouselView<?> carousel, final CarouselIndicatorView indicator) {{
+{snippets["tutorial_carousel_views"]}
+        return autoPlay;
+    }}
+}}"""
+
+
 def compose_native(root, blocks, ref, core_deps):
     module = root / "compose-native"
     for full_path in git_list_tree(ref, "compose-native/src/main"):
@@ -730,6 +803,135 @@ internal fun PrintTile(print: PrintItem, modifier: Modifier) {{
 @Composable
 internal fun NativePatternSample(prints: List<PrintItem>) {{
 {pattern_body}
+}}""",
+    )
+    spatial_body = indent(blocks.fragment("tutorial_spatial_compose", "kotlin"), "    ")
+    deck_body = indent(blocks.fragment("tutorial_deck_compose", "kotlin"), "    ")
+    carousel_body = indent(blocks.fragment("tutorial_carousel_compose", "kotlin"), "    ")
+    list_body = indent(blocks.fragment("tutorial_compose_native_list", "kotlin"), "    ")
+    grid_body = indent(blocks.fragment("tutorial_compose_native_grid", "kotlin"), "    ")
+    shelf_body = indent(blocks.fragment("tutorial_compose_native_spatial", "kotlin"), "    ")
+    put(
+        module / "src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.lazy
+
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.LazyParchmentCardDeck
+import mobi.parchment.compose.lazy.LazyParchmentCarousel
+import mobi.parchment.compose.lazy.LazyParchmentGrid
+import mobi.parchment.compose.lazy.LazyParchmentList
+import mobi.parchment.compose.lazy.LazyParchmentShelf
+import mobi.parchment.compose.lazy.ParchmentAutoPlayLoopMode
+import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
+import mobi.parchment.compose.lazy.ParchmentCarouselOptions
+import mobi.parchment.compose.lazy.ParchmentGridCells
+import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
+import mobi.parchment.compose.lazy.ParchmentMotionPresets
+import mobi.parchment.compose.lazy.ParchmentPageIndicator
+import mobi.parchment.compose.lazy.items
+import mobi.parchment.compose.lazy.itemsIndexed
+import mobi.parchment.compose.lazy.maskClipFade
+import mobi.parchment.compose.lazy.parchmentPinchToZoom
+import mobi.parchment.compose.lazy.parchmentSpatialMotion
+import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
+import mobi.parchment.compose.lazy.rememberParchmentCardDeckState
+import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
+import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
+import mobi.parchment.compose.lazy.rememberParchmentState
+import mobi.parchment.widget.adapterview.MaskedCarouselView
+
+@Composable
+internal fun ChapterBanner(pinProgress: Float) {{
+    check(pinProgress.isFinite())
+}}
+
+@Composable
+internal fun PrintRow(print: PrintItem, modifier: Modifier) {{
+    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun PrintCard(print: PrintItem, modifier: Modifier) {{
+    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun DeckCard(card: PrintItem, onPinClick: () -> Unit) {{
+    check(card.toString().isNotEmpty() && onPinClick.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun DeckActionBar(
+    canUndo: Boolean,
+    onNope: () -> Unit,
+    onLike: () -> Unit,
+    onSuperLike: () -> Unit,
+    onUndo: () -> Unit,
+    onReset: () -> Unit,
+) {{
+    check(
+        canUndo.toString().isNotEmpty() &&
+            onNope.toString().isNotEmpty() &&
+            onLike.toString().isNotEmpty() &&
+            onSuperLike.toString().isNotEmpty() &&
+            onUndo.toString().isNotEmpty() &&
+            onReset.toString().isNotEmpty(),
+    )
+}}
+
+@Composable
+internal fun CarouselPrintCard(print: PrintItem, captionModifier: Modifier) {{
+    check(print.toString().isNotEmpty() && captionModifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun NativeSpatialTutorialSample(prints: List<PrintItem>, presetIndex: Int) {{
+{spatial_body}
+}}
+
+@Composable
+internal fun NativeCardDeckTutorialSample(
+    cards: List<PrintItem>,
+    onDismissed: (Int, Long, ParchmentCardSwipeDirection) -> Unit,
+    onTogglePin: (Long) -> Unit,
+) {{
+{deck_body}
+}}
+
+@Composable
+internal fun NativeCarouselTutorialSample(prints: List<PrintItem>) {{
+{carousel_body}
+}}
+
+@Composable
+internal fun NativeListQuickstartSample(prints: List<PrintItem>) {{
+{list_body}
+}}
+
+@Composable
+internal fun NativeGridQuickstartSample(
+    prints: List<PrintItem>,
+    onColumnTierChanged: (Int) -> Unit,
+) {{
+{grid_body}
+}}
+
+@Composable
+internal fun NativeSpatialQuickstartSample(prints: List<PrintItem>) {{
+{shelf_body}
 }}""",
     )
     put(
@@ -1136,6 +1338,7 @@ def fragments(root, blocks, preview, meta):
     )
     if preview:
         put(app / "NextFeatureFragments.java", next_feature_fragments(blocks))
+        put(app / "NextTutorialFragments.java", next_tutorial_fragments(blocks))
     bridge = root / "bridge"
     put(
         bridge / "src/main/res/values/ids.xml",

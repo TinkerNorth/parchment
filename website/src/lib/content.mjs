@@ -17,7 +17,7 @@ import {
 } from "./guides.mjs";
 import { demos, motionGuide } from "./motion.mjs";
 import { repo, stable, releaseRef, nextRef, slug, to, trackName } from "./paths.mjs";
-import { renderTutorial } from "./tutorials.mjs";
+import { renderTutorial, stableTutorials } from "./tutorials.mjs";
 
 const read = (name) => readFileSync("src/" + name, "utf8");
 const types = JSON.parse(read("data/api.json"));
@@ -173,6 +173,24 @@ const links = {
     snapping: ["AbstractAdapterView", "Center snap"],
     paging: ["ListView", "Paging"],
 };
+const nextLinks = {
+    "spatial-3d-motion-and-card-transforms": ["SpatialMotionPolicy", "Spatial 3D gallery"],
+    "interactive-card-decks": ["CardDeckTouchController", "Spatial 3D gallery"],
+    "crop-parallax-and-depth-backdrops": ["ImageCropParallax", "Headland passage"],
+    "foldable-hinges-and-multi-pane-grids": ["FoldHingeBounds", "Print selection"],
+    "collapsible-accordion-sections": ["SectionAdapter", "Editorial issue & 1M survey"],
+    "collapsing-headers-and-chrome": ["CollapsingChromeTracker", "Editorial issue & 1M survey"],
+    "haptic-detents": ["HapticDetentConfig", "Coastal shelves"],
+    "pinch-to-zoom-grid-columns": ["GridPinchZoomController", "Print selection"],
+    "zero-jump-prepend-anchoring": ["PrependAnchorPolicy", "Coastal dispatches"],
+    "active-playback-focus": ["ActivePlaybackFocusController", "Shoreline cinema"],
+    "compose-native": ["ItemExtentProvider", "Compose shelves"],
+    coroutines: ["ViewportState", "Scroll listener"],
+    "spatial-3d": ["CardTransformPresets", "Spatial 3D gallery"],
+    "card-deck": ["CardDeckTouchController", "Spatial 3D gallery"],
+    "m3-carousel": ["MaskedCarouselView", "Coastal carousel"],
+    "compose-native-start": ["SpatialMotionPolicy", "Compose shelves"],
+};
 const shots = {
     "Configure a grid": "grid",
     "Design a mosaic": "pinwheel",
@@ -308,7 +326,7 @@ To keep your Android adapter, open the [development gallery](./README.md#run-the
 
 Start with the [Kotlin Covers example](../../compose/README.md#masked-carousels). Keep the adapter and carousel ID stable across recompositions. Pass them to \`ParchmentCarousel\` with a \`CarouselStyle\`, the store from \`rememberShelfStateStore()\` and a modifier that bounds the strip. The style takes pixels. In [GalleryActivity.kt](./src/androidTest/java/mobi/parchment/compose/GalleryActivity.kt), \`CarouselPrints\` uses the current density to convert a preferred width of 180 dp and a corner radius of 12 dp.
 
-If a card loads a thumbnail, cancel the previous request in \`RowLifecycle.onRowUnbound()\`. Dispose of the card’s own resources in \`onRowReleased()\`. A list and carousel using the same Android \`Context\` instance can [share compatible cards](../../docs/USAGE.md#row-resources) through \`SharedRowPoolProvider\`. The Compose host has no prefetch setting.
+If a card loads a thumbnail, cancel the previous request in \`RowLifecycle.onRowUnbound()\`. Dispose of the card’s own resources in \`onRowReleased()\`. A list and carousel using the same Android \`Context\` instance can [share compatible cards](../../docs/USAGE.md#row-resources) through \`SharedRowPoolProvider\`. Prefetching is off by default; when using a controller-managed host, assign \`controller.prefetchConfig\` (\`ParchmentPrefetchConfig\`) to opt into speculative item prefetch and concentric working ranges, or reset it to \`null\` or \`ParchmentPrefetchConfig.Disabled\` to cancel active preparations.
 
 With the gallery test APK installed and one device connected, run the [three AndroidView host checks](./src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt) in Bash.
 
@@ -419,7 +437,7 @@ For a separate correctness check, [run one settled work trial](../../checks/mosa
 
 For offline analysis, \`telemetry_runs\` in [check_mosaic_telemetry.py](../../scripts/check_mosaic_telemetry.py) keeps all five validated callback timestamps separate from the outer setup and drain bounds. Once \`check_recording\` finishes with \`--processes\`, pass its validated UTC \`Recording\` directly to [mosaic_pairs.py](../../scripts/mosaic_pairs.py) to confirm checked primers, exclude them from measured blocks, extract paired contrasts per block and classify deltas only against an explicit caller margin. Both checks verify format and synthetic fixtures only.
 
-**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.
+**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. Log checks alone cannot confirm the display rate throughout a run; on a physical Pixel 8 (API 37), a full 96-launch dual-rate 60 Hz and 120 Hz pilot passed with a continuous display-history trace, while multi-tier handset and 90 Hz panel confirmation remains open. Work counts alone cannot establish speed or parity.
 
 ### Check the assigned device before recording
 
@@ -460,7 +478,7 @@ export function guides(next, ref) {
             ...render(text, file, ref),
             description,
             source: file ? repo + "/blob/" + ref + "/" + file + anchor : "",
-            related: links[id],
+            related: next ? nextLinks[id] || links[id] : links[id],
         });
     }
     function full(id, group, file) {
@@ -476,7 +494,7 @@ export function guides(next, ref) {
         put(id, h.replace(/^# /, ""), group, body, file);
     }
     if (next) full("start", "Getting started");
-    else for (const key of ["start", "grid", "bridge", "adapters"]) full(key, "Add to your app");
+    else for (const key of stableTutorials) full(key, "Add to your app");
     const file = "docs/USAGE.md";
     const usage = source(ref, file);
     put(
@@ -541,6 +559,9 @@ $&`,
             );
         put(key, topicNames[key] || textOf(text), group, body, file, "#" + key);
     });
+    if (next) {
+        for (const id of ["spatial-3d", "card-deck", "m3-carousel"]) full(id, "Layouts");
+    }
     full("update-data", "Data and interaction", "docs/ADAPTER_UPDATES.md");
     if (next) {
         full("bridge", "Integrations", "recyclerview/README.md");
@@ -556,6 +577,7 @@ $&`,
     );
     if (next) {
         full("compose-native", "Integrations", "compose-native/README.md");
+        full("compose-native-start", "Integrations");
         full("coroutines", "Integrations", "coroutines/README.md");
     }
     full("testing", "Integrations", "docs/TESTING.md");
@@ -585,7 +607,9 @@ function pagesFor(key) {
         page("", "", "Scrolling layouts for Android"),
         page("demos", "", "Interactive motion lab", {
             group: "Motion lab",
-            terms: "interactive comparisons snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction",
+            terms: next
+                ? "interactive comparisons 3d spatial motion coverflow cylindrical wheel cube book flip accordion helix swipeable card deck material 3 masked carousels indicators auto-play pinch to zoom drag lasso foldable hinge prepend anchor collapsing chrome million rows depth parallax snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction"
+                : "interactive comparisons snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction",
         }),
         page("guides", "", "Guides"),
         page("samples", "", "Sample gallery"),
@@ -742,7 +766,9 @@ export const titleFor = (kind) =>
 export const summaryFor = (p) =>
     p.description ||
     {
-        demos: "Compare Parchment snap vs paging, paired parallax, scrubbing, 416 dp reflow, masonry vs justified, undo, nested shelves, and chapters.",
+        demos: p.next
+            ? "Explore 3D spatial motion, swipeable card deck, Material 3 carousels, and modern interactions alongside paired comparisons."
+            : "Compare Parchment snap vs paging, paired parallax, scrubbing, 416 dp reflow, masonry vs justified, undo, nested shelves, and chapters.",
         guides: "Set up Parchment in your Android app with Gradle, XML, Kotlin and Java examples.",
         api: "Browse Android collection views, adapters, layouts and the optional RecyclerView bridge.",
         samples:

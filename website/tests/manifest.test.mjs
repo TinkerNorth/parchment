@@ -97,7 +97,7 @@ test("working-tree drift check passes on the repository and catches guide or cha
     const summary = checkWorkingTree(repoRoot);
     assert.ok(summary.usageHeadings >= 46);
     assert.equal(summary.docs, 6);
-    assert.equal(summary.tutorials, 6);
+    assert.equal(summary.tutorials, 10);
 
     const copy = copyMinimalTree();
     try {

@@ -135,16 +135,18 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 85)):
+        for cases, count in ((stable, 62), (preview, 100)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(87, len(preview.blocks))
+        self.assertEqual(102, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(13, len(preview.keys_of_kind("command")))
+        self.assertEqual(14, len(preview.keys_of_kind("command")))
         self.assertNotIn("mosaic_schedule", stable.blocks)
         self.assertEqual(MOSAIC_SCHEDULE, preview.command("mosaic_schedule"))
         self.assertNotIn("compose_showcase", stable.blocks)
         self.assertEqual(COMPOSE_SHOWCASE, preview.command("compose_showcase"))
+        self.assertNotIn("tutorial_compose_native_showcase", stable.blocks)
+        self.assertEqual(COMPOSE_SHOWCASE, preview.command("tutorial_compose_native_showcase"))
         self.assertNotIn("compose_native_assemble", stable.blocks)
         self.assertEqual(COMPOSE_NATIVE_ASSEMBLE, preview.command("compose_native_assemble"))
         self.assertNotIn("verify_compose_native", stable.blocks)
@@ -618,6 +620,27 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
         ):
             self.assertIn(token, feature_java)
 
+        tutorial_java = fixtures.next_tutorial_fragments(preview)
+        self.assertTrue(tutorial_java.startswith("// SPDX-License-Identifier: Apache-2.0\n"))
+        self.assertNotIn(".*", tutorial_java)
+        self.assertNotIn("@Suppress", tutorial_java)
+        for token in (
+            "CardTransformPresets.coverFlow3D()",
+            "CardTransformPresets.cylindricalWheel()",
+            "CardTransformPresets.cardCube()",
+            "CardTransformPresets.bookFlip()",
+            "CardTransformPresets.accordionFold()",
+            "CardTransformPresets.helixDepthWheel()",
+            "CardTransformPresets.cardDeckStack()",
+            "setTapBackgroundToFocusEnabled(true)",
+            "undoLastDismiss()",
+            "setItemMaskParallaxFactor(0.5f)",
+            "setTapToFocusEnabled(true)",
+            "CarouselIndicatorView.Style.SEGMENTED_BAR",
+            "CarouselAutoPlayController",
+        ):
+            self.assertIn(token, tutorial_java)
+
     def test_full_consumer_staging_consumes_every_block_for_both_tracks(self):
         for is_preview in (False, True):
             with self.subTest(preview=is_preview), tempfile.TemporaryDirectory() as directory:
@@ -649,7 +672,22 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
                         (root / "app/src/main/java/com/example/coast/NextFeatureFragments.java").is_file()
                     )
                     self.assertTrue(
+                        (root / "app/src/main/java/com/example/coast/NextTutorialFragments.java").is_file()
+                    )
+                    for layout_name in (
+                        "tutorial_spatial_xml.xml",
+                        "tutorial_deck_xml.xml",
+                        "tutorial_carousel_xml.xml",
+                    ):
+                        self.assertTrue(
+                            (root / "app/src/main/res/layout" / layout_name).is_file(),
+                            layout_name,
+                        )
+                    self.assertTrue(
                         (root / "compose-native/src/main/java/com/example/coast/lazy/NativePatternSample.kt").is_file()
+                    )
+                    self.assertTrue(
+                        (root / "compose-native/src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt").is_file()
                     )
                     self.assertTrue(
                         (root / "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentPattern.kt").is_file()

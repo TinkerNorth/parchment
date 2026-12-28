@@ -125,8 +125,18 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
         <div class="eyebrow">{eyebrowLabel(next)} / Motion lab</div>
         <h1 id="lab-heading">Interactive motion lab</h1>
         <p class="lead">
-            Drag two strips together to compare where they stop. Follow a caption across a changing
-            coastline, resize a photo grid or jump to a chapter.
+            {next ? (
+                <>
+                    Explore 3D spatial motion, a swipeable card deck, Material 3 masked carousels,
+                    and modern grid interactions alongside paired snap, parallax, reflow, and shelf
+                    comparisons.
+                </>
+            ) : (
+                <>
+                    Drag two strips together to compare where they stop. Follow a caption across a
+                    changing coastline, resize a photo grid or jump to a chapter.
+                </>
+            )}
         </p>
         <p class="lab-model-note">
             <strong>These controls run in your browser.</strong> Turn on overlays to see how the
