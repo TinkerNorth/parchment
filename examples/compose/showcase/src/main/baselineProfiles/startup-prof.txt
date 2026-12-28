@@ -1,0 +1,31 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# R8 Startup Profile for :showcase (mobi.parchment.showcase).
+# Exact class and method descriptors (no wildcards) kept in primary DEX for fast cold launch.
+
+Lmobi/parchment/showcase/ShowcaseActivity;
+HSPLmobi/parchment/showcase/ShowcaseActivity;-><init>()V
+HSPLmobi/parchment/showcase/ShowcaseActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/showcase/ShowcaseActivityKt;
+Lmobi/parchment/showcase/ShowcaseUiChromeKt;
+Lmobi/parchment/showcase/CoastalTokensKt;
+Lmobi/parchment/showcase/CoastalTokens;
+Lmobi/parchment/showcase/CoastalColors;
+Lmobi/parchment/showcase/CoastalSurfaceColors;
+Lmobi/parchment/showcase/CoastalInkColors;
+Lmobi/parchment/showcase/CoastalAtlasColors;
+Lmobi/parchment/showcase/CoastalSpacing;
+Lmobi/parchment/showcase/CoastalFonts;
+Lmobi/parchment/showcase/CoastalAtlasPrints;
+Lmobi/parchment/showcase/ShowcaseScreen;
+Lmobi/parchment/showcase/ShowcaseEngine;
+Lmobi/parchment/showcase/FeedLoadState;
+Lmobi/parchment/showcase/ShowcaseFoldPosture;
+Lmobi/parchment/showcase/ShowcaseDatasetsKt;
+Lmobi/parchment/showcase/SocialDiscoveryScreenKt;
+Lmobi/parchment/showcase/PhotoLibraryScreenKt;
+Lmobi/parchment/showcase/PublicationIssueScreenKt;
+Lmobi/parchment/showcase/TravelStoryScreenKt;
+Lmobi/parchment/showcase/MediaBrowserScreenKt;
+Lmobi/parchment/showcase/SpatialGalleryScreenKt;

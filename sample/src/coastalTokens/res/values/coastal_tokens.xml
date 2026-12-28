@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Coastal Suite dark tokens -->
+    <color name="coastal_canvas">#2E3440</color>
+    <color name="coastal_surface">#3B4252</color>
+    <color name="coastal_raised">#434C5E</color>
+    <color name="coastal_text">#ECEFF4</color>
+    <color name="coastal_muted">#B8C1D1</color>
+    <color name="coastal_accent">#88C0D0</color>
+    <color name="coastal_gold">#EBCB8B</color>
+    <color name="coastal_on_accent">@color/coastal_canvas</color>
+    <color name="coastal_outline">#596579</color>
+    <color name="coastal_focus">#3888C0D0</color>
+
+    <!-- Tidal Atlas editorial tokens -->
+    <color name="coastal_atlas_ink">#112F38</color>
+    <color name="coastal_atlas_paper">#F7EFD9</color>
+    <color name="coastal_atlas_red">#8E391F</color>
+    <color name="coastal_atlas_legend">#DB112F38</color>
+
+    <!-- Shared spacing and shape tokens -->
+    <dimen name="coastal_space_xs">4dp</dimen>
+    <dimen name="coastal_space_sm">8dp</dimen>
+    <dimen name="coastal_space_md">12dp</dimen>
+    <dimen name="coastal_space_lg">16dp</dimen>
+    <dimen name="coastal_space_xl">24dp</dimen>
+    <dimen name="coastal_radius_card">16dp</dimen>
+</resources>

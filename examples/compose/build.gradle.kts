@@ -83,7 +83,13 @@ val consumerSources =
         val readerFiles =
             mapOf(
                 "upgrade" to listOf("settings.gradle.kts", "artifacts.gradle.kts", "app/build.gradle.kts", "client/build.gradle.kts"),
-                "compose" to listOf("build.gradle.kts", "src/main/java/probe/shelf/Reader.kt"),
+                "compose" to
+                    listOf(
+                        "build.gradle.kts",
+                        "src/main/java/probe/shelf/Reader.kt",
+                        "apk/build.gradle.kts",
+                        "apk/src/main/java/probe/shelf/apk/ShelfProbeActivity.kt",
+                    ),
                 "compose-native" to listOf("build.gradle.kts", "src/main/java/probe/lazy/Reader.kt"),
                 "coroutines" to listOf("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
                 "consumers" to listOf("record-inputs.gradle.kts", "settings.gradle.kts"),
@@ -207,7 +213,6 @@ if (findProject(":paging-check") != null && findProject(":mosaic-trial") != null
         val variants =
             mapOf(
                 ":" to listOf("Debug", "DebugAndroidTest"),
-                ":starter" to listOf("Debug", "DebugAndroidTest"),
                 ":parchment-compose" to listOf("Debug"),
                 ":parchment-compose-native" to listOf("Debug", "DebugUnitTest"),
                 ":parchment-coroutines" to listOf("Debug", "DebugUnitTest"),

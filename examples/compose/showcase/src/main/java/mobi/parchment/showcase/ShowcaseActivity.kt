@@ -116,6 +116,7 @@ internal fun ShowcaseAppRoot(
     val activeLoad = FeedLoadState.fromCode(loadCode)
     val activeFold = ShowcaseFoldPosture.fromCode(foldCode)
     val simulatedHinge = rememberSimulatedHinge(activeFold, contentSize)
+    val coastalTokens = rememberCoastalTokens()
 
     Column(
         modifier =
@@ -145,7 +146,10 @@ internal fun ShowcaseAppRoot(
                     .clipToBounds()
                     .onSizeChanged { contentSize = it },
         ) {
-            CompositionLocalProvider(LocalParchmentHingeBounds provides simulatedHinge) {
+            CompositionLocalProvider(
+                LocalParchmentHingeBounds provides simulatedHinge,
+                LocalCoastalTokens provides coastalTokens,
+            ) {
                 ShowcaseActiveContent(activeScreen, activeEngine, activeLoad) { nextLoad ->
                     loadCode = nextLoad.code
                 }

@@ -194,22 +194,25 @@ test("the checkout keeps preview commands separate from the original shelf and d
         language: "sh",
         source: "python3 -B scripts/verify_compose_consumer.py",
     });
-    assert.deepEqual(shelf.snippets[1], starterCommand);
-    assert.deepEqual(shelf.snippets[2], carouselHostCommand);
-    assert.deepEqual(shelf.snippets[3], {
+    assert.deepEqual(shelf.snippets[1], carouselHostCommand);
+    assert.deepEqual(shelf.snippets[2], {
         language: "sh",
         source:
             "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\\n" +
             "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     });
-    assert.deepEqual(shelf.snippets[4], scheduleCommand);
+    assert.deepEqual(shelf.snippets[3], scheduleCommand);
     assert.deepEqual(
-        shelf.snippets.slice(5),
+        shelf.snippets.slice(4),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(
         shelf.html,
         /Run the gallery|Repeating groups in a lazy list|adb install .*androidTest/,
+    );
+    assert.doesNotMatch(
+        shelf.html,
+        /launch-the-kotlin-shelf|StarterActivity|:starter:assembleDebug/,
     );
     assert.ok(shelf.html.includes(`href="${repo}/tree/HEAD/examples/compose#run-the-gallery"`));
     assert.ok(

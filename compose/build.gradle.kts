@@ -1,3 +1,7 @@
+import org.gradle.api.artifacts.Configuration
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
 plugins {
     `maven-publish`
     alias(shared.plugins.android.library)
@@ -84,3 +88,85 @@ if (verificationDirectory.isPresent) {
         }
     }
 }
+
+val checkComposeInputs =
+    tasks.register("checkComposeInputs") {
+        group = "verification"
+        description = "Checks :parchment-compose Kotlin compiler, Compose plugin, and library classpaths."
+        notCompatibleWithConfigurationCache("Inspects resolved compiler and Android variant classpaths.")
+        val kotlinVersion = libs.versions.kotlin.get()
+        val compiler = "org.jetbrains.kotlin:kotlin-compiler-embeddable:$kotlinVersion"
+        val plugin = "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:$kotlinVersion"
+        val requiredCompilers =
+            mapOf(
+                "kotlinBuildToolsApiClasspath" to compiler,
+                "kotlinCompilerClasspath" to compiler,
+                "kotlinCompilerPluginClasspathDebug" to plugin,
+                "kotlinCompilerPluginClasspathRelease" to plugin,
+            )
+        val excluded =
+            listOf(
+                "androidx.compose.foundation:",
+                "androidx.recyclerview:",
+                "androidx.paging:",
+                "androidx.test",
+                "androidx.compose.ui:ui-test",
+                "junit:",
+                "org.robolectric:",
+            )
+        val libraryScopes =
+            listOf(
+                "debugCompileClasspath",
+                "releaseCompileClasspath",
+                "debugRuntimeClasspath",
+                "releaseRuntimeClasspath",
+            )
+        val compilerPluginConfigurations =
+            configurations.matching {
+                it.name.startsWith("kotlinCompilerPluginClasspath") &&
+                    it.name != "kotlinCompilerPluginClasspath" &&
+                    it.isCanBeResolved
+            }
+        val requiredConfigurations =
+            (requiredCompilers.keys + libraryScopes).associateWith { scope ->
+                configurations.named(scope)
+            }
+        doLast {
+            val checkedCompilers = LinkedHashMap<String, Pair<Configuration, String>>()
+            for ((scope, expected) in requiredCompilers) {
+                checkedCompilers[scope] = requiredConfigurations.getValue(scope).get() to expected
+            }
+            for (configuration in compilerPluginConfigurations) {
+                checkedCompilers.putIfAbsent(configuration.name, configuration to plugin)
+            }
+            for ((scope, pair) in checkedCompilers) {
+                val (configuration, expected) = pair
+                val graph = configuration.incoming.resolutionResult
+                graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
+                val root = graph.rootComponent.get()
+                val modules =
+                    graph.allComponents
+                        .filterNot { it == root }
+                        .map { it.id }
+                        .filterIsInstance<ModuleComponentIdentifier>()
+                        .map { it.displayName }
+                check(expected in modules) { "Missing $expected in $scope: $modules" }
+            }
+            for (scope in libraryScopes) {
+                val configuration = requiredConfigurations.getValue(scope).get()
+                val graph = configuration.incoming.resolutionResult
+                graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
+                val root = graph.rootComponent.get()
+                val modules =
+                    graph.allComponents
+                        .filterNot { it == root }
+                        .map { it.id }
+                        .filterIsInstance<ModuleComponentIdentifier>()
+                        .map { it.displayName }
+                val unexpected = modules.filter { module -> excluded.any { module.startsWith(it) } }
+                check(unexpected.isEmpty()) { "Unexpected :parchment-compose dependencies in $scope: $unexpected" }
+            }
+        }
+    }
+
+tasks.named("check") { dependsOn(checkComposeInputs) }

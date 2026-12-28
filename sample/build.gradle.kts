@@ -42,6 +42,8 @@ android {
         buildConfig = true
     }
 
+    sourceSets.getByName("main").res.directories.add("src/coastalTokens/res")
+
     if (usbArtwork.get()) {
         sourceSets.getByName("debug") {
             manifest.srcFile("src/usbArtwork/AndroidManifest.xml")

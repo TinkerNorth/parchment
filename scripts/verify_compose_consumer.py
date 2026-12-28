@@ -15,6 +15,7 @@ import tempfile
 import tomllib
 import xml.etree.ElementTree as ET
 
+import check_compose_apk
 from check_companion_payloads import HOST_LAYOUTS, verify_payload
 from check_maven_archives import _open_verified_zip, _pom_text
 
@@ -717,10 +718,40 @@ def consume(project, staged, offline, mode, compiler=None):
     print(f"Verified {mode} {companion} client ({compiler or 'Compose'}) and compile/runtime inputs", flush=True)
 
 
-if __name__ == "__main__":
+def consume_apk(project, staged, offline, mode):
+    suffix = {"metadata": ".module", "pom": ".pom"}.get(mode)
+    if suffix is None or project.name != mode:
+        raise ValueError(f"Invalid reader mode {mode!r} for {project}")
+    if staged.keys() != {CORE, COMPANION}:
+        raise ValueError(f"Unexpected artifacts for {COMPANION}: {list(staged)}")
+    repository = project / "consumer-maven"
+    repository.mkdir(parents=True)
+    for name, archive in staged.items():
+        destination = repository / "mobi/parchment" / name / VERSION
+        destination.mkdir(parents=True)
+        shutil.copy(archive, destination)
+        shutil.copy(archive.with_suffix(suffix), destination)
+
+    fixture = ROOT / "checks/compose/apk"
+    shutil.copytree(fixture / "src", project / "src")
+    shutil.copy(fixture / "build.gradle.kts", project)
+    for name in ("settings.gradle.kts", "gradle.properties"):
+        shutil.copy(ROOT / "checks/consumers" / name, project)
+    catalogs = project / "gradle"
+    catalogs.mkdir()
+    shutil.copy(ROOT / "gradle/libs.versions.toml", catalogs)
+    shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
+
+    gradle(project, offline, "assembleDebug")
+    apk = project / "build/outputs/apk/debug/reader-debug.apk"
+    check_compose_apk.verify_apk(apk)
+    print(f"Verified {mode} {COMPANION} APK consumer and DEX purity", flush=True)
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="parchment-compose-") as directory:
         root = Path(directory)
         artifacts = stage(root / "producer-maven", args.offline)
@@ -730,3 +761,8 @@ if __name__ == "__main__":
             for compiler in ("bundled", "current"):
                 consume(root / compiler / mode, coroutines, args.offline, mode, compiler)
             consume(root / "compose" / mode, compose, args.offline, mode)
+        consume_apk(root / "compose-apk/metadata", compose, args.offline, "metadata")
+
+
+if __name__ == "__main__":
+    main()

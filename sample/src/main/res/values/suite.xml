@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="suite_canvas">#2E3440</color>
-    <color name="suite_surface">#3B4252</color>
-    <color name="suite_raised">#434C5E</color>
-    <color name="suite_text">#ECEFF4</color>
-    <color name="suite_muted">#B8C1D1</color>
-    <color name="suite_accent">#88C0D0</color>
-    <color name="suite_gold">#EBCB8B</color>
-    <color name="suite_on_accent">@color/suite_canvas</color>
-    <color name="suite_outline">#596579</color>
-    <color name="suite_focus">#3888C0D0</color>
-    <dimen name="suite_space_xs">4dp</dimen>
-    <dimen name="suite_space_sm">8dp</dimen>
-    <dimen name="suite_space_md">12dp</dimen>
-    <dimen name="suite_space_lg">16dp</dimen>
-    <dimen name="suite_space_xl">24dp</dimen>
-    <dimen name="suite_radius_card">16dp</dimen>
+    <color name="suite_canvas">@color/coastal_canvas</color>
+    <color name="suite_surface">@color/coastal_surface</color>
+    <color name="suite_raised">@color/coastal_raised</color>
+    <color name="suite_text">@color/coastal_text</color>
+    <color name="suite_muted">@color/coastal_muted</color>
+    <color name="suite_accent">@color/coastal_accent</color>
+    <color name="suite_gold">@color/coastal_gold</color>
+    <color name="suite_on_accent">@color/coastal_on_accent</color>
+    <color name="suite_outline">@color/coastal_outline</color>
+    <color name="suite_focus">@color/coastal_focus</color>
+    <dimen name="suite_space_xs">@dimen/coastal_space_xs</dimen>
+    <dimen name="suite_space_sm">@dimen/coastal_space_sm</dimen>
+    <dimen name="suite_space_md">@dimen/coastal_space_md</dimen>
+    <dimen name="suite_space_lg">@dimen/coastal_space_lg</dimen>
+    <dimen name="suite_space_xl">@dimen/coastal_space_xl</dimen>
+    <dimen name="suite_radius_card">@dimen/coastal_radius_card</dimen>
 
     <style name="SuiteMonoFace"><item name="android:fontFamily">monospace</item></style>
     <style name="SuiteBodyFace"><item name="android:fontFamily">sans-serif</item></style>

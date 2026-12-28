@@ -235,7 +235,42 @@ function stableComposeChoices(previewRef) {
     return `- **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
 - **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). ${availability} A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.`;
 }
-function previewComposeChoices() {
+function hasStarter(ref) {
+    const starter = "examples/compose/starter/build.gradle.kts";
+    return (
+        execFileSync("git", ["ls-tree", "--full-tree", "--name-only", ref, starter], {
+            encoding: "utf8",
+        }).trim() === starter
+    );
+}
+function previewComposeChoices(ref) {
+    const starterSection = hasStarter(ref)
+        ? `
+
+## Launch the Kotlin shelf
+
+Try one Android adapter in Compose. The [starter](./README.md#launch-the-kotlin-shelf) needs JDK 21, Android SDK platforms 37 and 37.1, and \`adb\` on your path. Connect one device or emulator running API 24 or later. Follow the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app) through \`git checkout --detach\`. From the repository root, run these commands.
+
+\`\`\`sh
+./gradlew -p examples/compose :starter:assembleDebug
+adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
+adb shell am start -W -n mobi.parchment.starter/.StarterActivity
+\`\`\`
+
+On a fresh install, **Print shelf** opens with 40 prints. Swipe sideways to browse. With a keyboard, press Tab until a print has a white outline, then use the left and right arrow keys. If you can’t see the buttons, scroll the panel above the prints.
+
+![The Print shelf screen shows 40 prints. Add print and Hide shelf sit above teal Print 01 and rust Print 02.](${starterScreen})
+
+1. Swipe left across the prints until **Print 01** is out of view. Note the print at the left edge, then choose **Add print**. The count rises to **41 prints** and the same print stays in place. The new **Print 00** is at the start.
+2. Rotate the device. Choose **Hide shelf**, then **Show shelf**. You return to the same print.
+3. Hide the shelf again. Choose **Remove shelf**, then **New shelf**. You start at **Print 01** with the original 40 prints.
+
+In [StarterActivity](./starter/src/main/java/mobi/parchment/starter/StarterActivity.kt), \`getItemId\` returns the print number even when its position changes. The adapter declares these stable IDs with \`hasStableIds()\`. Keep \`remember\` for the adapter and \`rememberShelfStateStore()\` above the visibility check. Edit the same adapter and call \`notifyDataSetChanged()\`.
+
+The store saves your place by \`shelfId\`. Save the edit separately with \`rememberSaveable\` so the recreated activity can rebuild the same list. Call \`state.forget(PRINT_SHELF_ID)\` when removing the hidden shelf permanently and clear the saved edit separately.
+
+The [starter build](./starter/build.gradle.kts) uses the Compose wrapper from this checkout. The [layout](./starter/src/main/res/layout/starter_screen.xml) lets the controls scroll separately. The [device test](./starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt) checks that **Print 18** keeps 24 px clipped on the left and **Print 19** stays selected. [Run the reading position checks](./README.md#verify-the-reading-position) on a disposable emulator.`
+        : "";
     return `- **Compose interop.** Keep your \`android.widget.Adapter\` and choose one of [eight AndroidView hosts](../../compose/README.md). Start with the shelf below. The same library covers lists, fixed and pattern grids, masonry, justified rows, a masked carousel and paired parallax.
 - **Native Compose.** To try composable children, [run the internal comparison gallery](./README.md#run-the-gallery) from the development test APK. Choose a layout and switch between Views and Compose to [compare the same prints](./README.md#compare-the-same-prints). Each switch returns to the first print. In a narrow window, find **5 prints** below **Views** and **Compose**. In a short window, scroll the controls to reach the layout picker or hint without moving the prints.
 - **Coroutines with Views.** [Collect \`viewportStates\` or wait for a scroll](../../coroutines/README.md) without adding Compose. Cancelling \`awaitSmoothScrollToPosition\` stops the wait. An accepted scroll can continue.
@@ -261,31 +296,7 @@ Expect six Android library builds. Each row runs once with Gradle module metadat
 
 With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../coroutines/README.md#compile-a-plain-android-consumer) resolves Kotlin standard library 2.2.10. The other two configurations resolve 2.4.21. Only the [Compose builds](../../compose/README.md#verify-the-private-android-consumer) require Compose UI.
 
-The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.
-
-## Launch the Kotlin shelf
-
-Try one Android adapter in Compose. The [starter](./README.md#launch-the-kotlin-shelf) needs JDK 21, Android SDK platforms 37 and 37.1, and \`adb\` on your path. Connect one device or emulator running API 24 or later. Follow the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app) through \`git checkout --detach\`. From the repository root, run these commands.
-
-\`\`\`sh
-./gradlew -p examples/compose :starter:assembleDebug
-adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
-adb shell am start -W -n mobi.parchment.starter/.StarterActivity
-\`\`\`
-
-On a fresh install, **Print shelf** opens with 40 prints. Swipe sideways to browse. With a keyboard, press Tab until a print has a white outline, then use the left and right arrow keys. If you can’t see the buttons, scroll the panel above the prints.
-
-![The Print shelf screen shows 40 prints. Add print and Hide shelf sit above teal Print 01 and rust Print 02.](${starterScreen})
-
-1. Swipe left across the prints until **Print 01** is out of view. Note the print at the left edge, then choose **Add print**. The count rises to **41 prints** and the same print stays in place. The new **Print 00** is at the start.
-2. Rotate the device. Choose **Hide shelf**, then **Show shelf**. You return to the same print.
-3. Hide the shelf again. Choose **Remove shelf**, then **New shelf**. You start at **Print 01** with the original 40 prints.
-
-In [StarterActivity](./starter/src/main/java/mobi/parchment/starter/StarterActivity.kt), \`getItemId\` returns the print number even when its position changes. The adapter declares these stable IDs with \`hasStableIds()\`. Keep \`remember\` for the adapter and \`rememberShelfStateStore()\` above the visibility check. Edit the same adapter and call \`notifyDataSetChanged()\`.
-
-The store saves your place by \`shelfId\`. Save the edit separately with \`rememberSaveable\` so the recreated activity can rebuild the same list. Call \`state.forget(PRINT_SHELF_ID)\` when removing the hidden shelf permanently and clear the saved edit separately.
-
-The [starter build](./starter/build.gradle.kts) uses the Compose wrapper from this checkout. The [layout](./starter/src/main/res/layout/starter_screen.xml) lets the controls scroll separately. The [device test](./starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt) checks that **Print 18** keeps 24 px clipped on the left and **Print 19** stays selected. [Run the reading position checks](./README.md#verify-the-reading-position) on a disposable emulator.
+The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.${starterSection}
 
 ## Use an Android carousel in Compose
 
@@ -418,7 +429,7 @@ For this optional check, close the receipt file and save a second digest outside
 
 If you trace the display, check that the trace captures the sampler markers before recording. Review every launch and gap. Matching endpoints can hide sleep and wake. Missing coverage rules out a comparison. Keep slow frames.`;
 }
-function composeChoices(next) {
+function composeChoices(next, ref) {
     const path = next ? "/next/guides" : "/guides";
     const setup = next
         ? "[Stage the core locally](/next/guides/start/#test-a-feature-from-your-own-app)"
@@ -426,7 +437,7 @@ function composeChoices(next) {
     return `## Choose between Views and Compose
 
 - **Kotlin with Views.** Call Parchment’s Java API directly from Kotlin. ${setup} to [build a grid](${path}/grid/#kotlin). To keep an existing RecyclerView adapter, [use the optional bridge](${path}/bridge/).
-${next ? previewComposeChoices() : stableComposeChoices(nextRef)}
+${next ? previewComposeChoices(ref) : stableComposeChoices(nextRef)}
 
 ## Embed a shelf with AndroidView`;
 }
@@ -536,7 +547,7 @@ $&`,
         "compose",
         next ? "Use Kotlin and Compose" : "A Parchment shelf in Compose",
         "Integrations",
-        composeChoices(next) + "\n\n" + shelf,
+        composeChoices(next, ref) + "\n\n" + shelf,
         composeFile,
     );
     full("testing", "Integrations", "docs/TESTING.md");

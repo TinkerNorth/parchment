@@ -34,13 +34,13 @@ case "${1:-}" in
       :paging-check:testDebugUnitTest --rerun \
       :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
       :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
-      :starter:checkStarterInputs :starter:lintDebug :starter:lintRelease :starter:assembleDebug
+      :parchment-compose:checkComposeInputs :showcase:lintDebug :showcase:lintRelease :showcase:assembleDebug :showcase:assembleRelease
     python3 -B scripts/jvm_reports.py
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
     PATH="$analyzer_path" python3 -B checks/mosaic-trial/check_apk.py \
       checks/mosaic-trial/build/outputs/apk/release/*.apk
-    PATH="$analyzer_path" python3 -B scripts/check_starter_apk.py \
-      examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
+    PATH="$analyzer_path" python3 -B scripts/check_showcase_apk.py \
+      examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf
@@ -52,7 +52,7 @@ case "${1:-}" in
     python3 -B scripts/check_aar_extras.py --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint
     python3 -B scripts/check_footprint_budgets.py --check
     python3 -B scripts/verify_compose_native_consumer.py
-    python3 -B scripts/verify_compose_consumer.py
+    PATH="$analyzer_path" python3 -B scripts/verify_compose_consumer.py
     ;;
   instrumented)
     scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest
@@ -70,9 +70,6 @@ case "${1:-}" in
           :connectedDebugAndroidTest \
           -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
           -Pandroid.testInstrumentationRunnerArguments.shardIndex=0
-        scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
-          :starter:connectedDebugAndroidTest :starter:assembleDebug
-        PATH="$analyzer_path" python3 -B scripts/check_starter_launch.py
         ;;
       1)
         scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest \
@@ -91,7 +88,8 @@ case "${1:-}" in
           -Pandroid.testInstrumentationRunnerArguments.numShards=2 \
           -Pandroid.testInstrumentationRunnerArguments.shardIndex=1
         scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
-          :showcase:connectedDebugAndroidTest
+          :showcase:connectedDebugAndroidTest :showcase:assembleDebug
+        PATH="$analyzer_path" python3 -B scripts/check_showcase_launch.py
         ;;
     esac
     ;;

@@ -13,5 +13,13 @@
             android:name="mobi.parchment.compose.ShelfConsumerActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
+            android:name="mobi.parchment.compose.ShelfFocusPanelActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <activity
+            android:name="mobi.parchment.compose.StatefulShelfLifecycleActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
     </application>
 </manifest>
