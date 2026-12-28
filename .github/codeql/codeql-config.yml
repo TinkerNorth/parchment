@@ -1,0 +1,16 @@
+name: "Parchment CodeQL Configuration"
+
+# One Java rule is excluded by exact id from the java-kotlin analysis:
+#
+# - java/field-masks-super-field: the Kotlin Compose Compiler plugin synthesizes
+#   `public static final int $stable` on every compiled class in a Compose hierarchy
+#   (e.g., ParchmentHostController and its typed subclasses, ParchmentGridCells).
+#   Because `$stable` exists on no source line, CodeQL attributes every alert to line 1
+#   (9 false positives previously dismissed in compose/ and compose-native/).
+#
+# scripts/codeql_config_test.py holds this list strictly to this single rule id and
+# forbids excluding queries by tag, severity, precision, or kind.
+query-filters:
+  - exclude:
+      id:
+        - java/field-masks-super-field
