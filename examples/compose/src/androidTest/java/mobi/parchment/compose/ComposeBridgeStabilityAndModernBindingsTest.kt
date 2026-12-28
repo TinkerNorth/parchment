@@ -159,12 +159,9 @@ class ComposeBridgeStabilityAndModernBindingsTest {
         onMainScreen { screen ->
             val rows = CollectionRows(6_000L)
             val controller = ParchmentListController(ShelfStateStore())
-            val mounted = mutableStateOf(true)
             val host = ComposeView(screen)
             host.setContent {
-                if (mounted.value) {
-                    ParchmentList(1L, rows, controller, Modifier.fillMaxSize())
-                }
+                ParchmentList(1L, rows, controller, Modifier.fillMaxSize())
             }
             screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
             awaitCondition {
@@ -177,7 +174,9 @@ class ComposeBridgeStabilityAndModernBindingsTest {
                 // Position 0 is already at rest so AdapterAnimator immediately posts Outcome.COMPLETED.
                 val scroll = scope.async { controller.smoothScrollToPosition(0) }
                 // Detach on the same main turn before DeliverCompletion drains from the looper.
+                screen.setContentView(View(screen))
                 host.disposeComposition()
+                assertFalse(controller.isAttached)
                 val outcome = withTimeout(8_000L) { scroll.await() }
                 assertEquals(Outcome.COMPLETED, outcome)
                 assertFalse(controller.isAttached)
