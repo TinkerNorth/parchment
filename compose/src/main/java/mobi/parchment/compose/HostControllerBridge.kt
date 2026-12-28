@@ -3,26 +3,34 @@
 
 package mobi.parchment.compose
 
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.AdapterView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.view.OneShotPreDrawListener
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.OnViewportChangedListener
+import mobi.parchment.widget.adapterview.PrependAnchorPolicy
 import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
-internal class HostControllerBridge :
-    OnViewportChangedListener,
+@Suppress("TooManyFunctions")
+internal class HostControllerBridge(
+    private val owner: ParchmentHostController,
+) : OnViewportChangedListener,
+    View.OnLayoutChangeListener,
+    View.OnAttachStateChangeListener,
     AdapterView.OnItemClickListener,
     AdapterView.OnItemLongClickListener,
     AbstractAdapterView.OnCheckedItemsChangedListener {
@@ -50,33 +58,55 @@ internal class HostControllerBridge :
 
     private var callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None
     private var callbacksAppliedView: AbstractAdapterView<*, *>? = null
-    private var appliedMultiSelect: Boolean = false
+    private var appliedCallbackMultiSelect: Boolean = false
     private var activeScrollReceipt: ControllerScrollReceipt? = null
+    private var pendingPreDrawSync: OneShotPreDrawListener? = null
 
-    var prefetchConfig: ParchmentPrefetchConfig? = null
+    var prefetchConfig: ParchmentPrefetchConfig? by mutableStateOf(null)
         private set
 
-    fun attach(view: AbstractAdapterView<*, *>) {
+    fun attach(
+        view: AbstractAdapterView<*, *>,
+        initialCallbacks: ParchmentItemCallbacks = callbacks,
+    ) {
         val current = attachedView
         check(current == null || current === view) {
             "ParchmentHostController is already attached to another host view."
         }
         if (current === view) return
-        attachedView = view
-        callbacksAppliedView = null
-        isAttached = true
-        syncViewport(view.viewportState)
-        view.addOnViewportChangedListener(this)
-        view.setOnCheckedItemsChangedListener(this)
-        appliedMultiSelect = view.isMultiSelectEnabled
-        updateCallbacks(callbacks)
-        syncCheckedState(view)
-        applyPrefetch(view, prefetchConfig)
+        var completed = false
+        try {
+            attachedView = view
+            callbacksAppliedView = null
+            appliedCallbackMultiSelect = view.isMultiSelectEnabled
+            isAttached = true
+            syncViewport(view.viewportState)
+            view.addOnViewportChangedListener(this)
+            view.addOnLayoutChangeListener(this)
+            view.addOnAttachStateChangeListener(this)
+            view.setOnCheckedItemsChangedListener(this)
+            updateCallbacks(initialCallbacks)
+            syncCheckedState(view)
+            applyPrefetch(view, prefetchConfig)
+            owner.applySettings(view)
+            owner.syncViewState(view)
+            if (view.isLayoutRequested || !view.isLaidOut) {
+                schedulePostLayoutSync(view)
+            }
+            completed = true
+        } finally {
+            if (!completed) {
+                detach(view)
+            }
+        }
     }
 
     fun detach(view: AbstractAdapterView<*, *>) {
         if (attachedView !== view) return
+        clearPendingPreDrawSync()
         view.removeOnViewportChangedListener(this)
+        view.removeOnLayoutChangeListener(this)
+        view.removeOnAttachStateChangeListener(this)
         if (view.onItemClickListener === this) {
             view.onItemClickListener = null
         }
@@ -86,15 +116,20 @@ internal class HostControllerBridge :
         view.setOnCheckedItemsChangedListener(null)
         view.isMultiSelectEnabled = false
         applyPrefetch(view, null)
-        activeScrollReceipt?.complete(Outcome.INTERRUPTED)
+        resetHostSettings(view)
+        val pendingReceipt = activeScrollReceipt
         activeScrollReceipt = null
+        if (pendingReceipt != null) {
+            Handler(Looper.getMainLooper()).post(pendingReceipt)
+        }
         attachedView = null
         callbacksAppliedView = null
-        appliedMultiSelect = false
+        appliedCallbackMultiSelect = false
         isAttached = false
         syncViewport(ViewportState.EMPTY)
         checkedItemIds = emptyList()
         isCheckedItemRestoreRequired = false
+        owner.clearViewState()
     }
 
     fun updatePrefetchConfig(next: ParchmentPrefetchConfig?) {
@@ -116,6 +151,7 @@ internal class HostControllerBridge :
                 receipt.result.await()
             } finally {
                 if (activeScrollReceipt === receipt) activeScrollReceipt = null
+                receipt.result.cancel()
             }
         }
 
@@ -126,8 +162,24 @@ internal class HostControllerBridge :
             return
         }
         if (callbacksAppliedView === view && callbacks == next) return
+        val multiSelectChanged =
+            callbacksAppliedView !== view || next.multiSelectEnabled != appliedCallbackMultiSelect
+        if (multiSelectChanged && view.isMultiSelectEnabled != next.multiSelectEnabled) {
+            view.isMultiSelectEnabled = next.multiSelectEnabled
+        }
+        appliedCallbackMultiSelect = next.multiSelectEnabled
         callbacks = next
         callbacksAppliedView = view
+        syncClickListeners(view, next)
+        if (multiSelectChanged) {
+            syncCheckedState(view)
+        }
+    }
+
+    private fun syncClickListeners(
+        view: AbstractAdapterView<*, *>,
+        next: ParchmentItemCallbacks,
+    ) {
         val wantClick = next.onItemClick != null
         if (wantClick && view.onItemClickListener !== this) {
             view.onItemClickListener = this
@@ -140,28 +192,74 @@ internal class HostControllerBridge :
         } else if (!wantLongClick && view.onItemLongClickListener === this) {
             view.setOnItemLongClickListener(null)
         }
-        if (next.multiSelectEnabled != appliedMultiSelect) {
-            view.isMultiSelectEnabled = next.multiSelectEnabled
-            appliedMultiSelect = next.multiSelectEnabled
-            syncCheckedState(view)
-        }
     }
 
     fun syncCheckedState(
         view: AbstractAdapterView<*, *>,
         ids: LongArray = view.checkedItemIds,
     ) {
-        appliedMultiSelect = view.isMultiSelectEnabled
         isCheckedItemRestoreRequired = view.isCheckedItemRestoreRequired
         checkedItemIds = if (ids.isEmpty()) emptyList() else ids.toList()
+    }
+
+    fun schedulePostLayoutSync(view: AbstractAdapterView<*, *>) {
+        if (attachedView !== view || pendingPreDrawSync != null) return
+        pendingPreDrawSync =
+            OneShotPreDrawListener.add(view) {
+                pendingPreDrawSync = null
+                val current = attachedView
+                if (current === view) {
+                    owner.syncViewState(current)
+                }
+            }
+    }
+
+    private fun clearPendingPreDrawSync() {
+        pendingPreDrawSync?.removeListener()
+        pendingPreDrawSync = null
     }
 
     override fun onViewportChanged(
         host: View,
         state: ViewportState,
     ) {
-        if (attachedView === host) {
+        val current = attachedView
+        if (current === host) {
             syncViewport(state)
+            owner.syncViewState(current)
+        }
+    }
+
+    override fun onLayoutChange(
+        v: View,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        oldLeft: Int,
+        oldTop: Int,
+        oldRight: Int,
+        oldBottom: Int,
+    ) {
+        val current = attachedView
+        if (current === v) {
+            owner.syncViewState(current)
+        }
+    }
+
+    override fun onViewAttachedToWindow(v: View) {
+        val current = attachedView
+        if (current === v) {
+            owner.syncViewState(current)
+            schedulePostLayoutSync(current)
+        }
+    }
+
+    override fun onViewDetachedFromWindow(v: View) {
+        val current = attachedView
+        if (current === v) {
+            clearPendingPreDrawSync()
+            owner.syncViewState(current)
         }
     }
 
@@ -193,7 +291,9 @@ internal class HostControllerBridge :
     }
 }
 
-internal class ControllerScrollReceipt : ScrollCompletion {
+internal class ControllerScrollReceipt :
+    ScrollCompletion,
+    Runnable {
     val result: CompletableDeferred<Outcome> = CompletableDeferred()
 
     fun complete(outcome: Outcome) {
@@ -203,6 +303,10 @@ internal class ControllerScrollReceipt : ScrollCompletion {
 
     override fun onFinished(outcome: Outcome) {
         complete(outcome)
+    }
+
+    override fun run() {
+        complete(Outcome.INTERRUPTED)
     }
 }
 
@@ -214,15 +318,22 @@ private fun HostControllerBridge.syncViewport(next: ViewportState) {
     scrollState = next.scrollState
 }
 
+internal fun resetHostSettings(view: AbstractAdapterView<*, *>) {
+    view.setItemMotionPolicy(null)
+    view.setHapticDetentConfig(null)
+    view.setPrependAnchorPolicy(PrependAnchorPolicy.DEFAULT)
+    view.setFoldHingeBounds(null)
+}
+
 private fun applyPrefetch(
     view: AbstractAdapterView<*, *>,
     config: ParchmentPrefetchConfig?,
 ) {
-    if (config != null && config.itemPrefetchCount > 0) {
-        view.workingRangeSpec = config.workingRangeSpec
-        view.setItemPrefetchCount(config.itemPrefetchCount)
-    } else {
+    if (config == null || config == ParchmentPrefetchConfig.Disabled) {
         view.setItemPrefetchCount(0)
         view.workingRangeSpec = WorkingRangeSpec.DEFAULT
+    } else {
+        view.workingRangeSpec = config.workingRangeSpec
+        view.setItemPrefetchCount(config.itemPrefetchCount)
     }
 }

@@ -276,6 +276,18 @@ class NestedScrollHardeningTest {
             spyRoot.disallowCalls.isEmpty(),
         )
         nestedHost.requestDisallowInterceptTouchEvent(false)
+
+        // Start nested scroll directly without a touch target so ACTION_CANCEL does not stop childView,
+        // exercising the explicit fallback cleanup on detach.
+        assertTrue(list.startNestedScroll(View.SCROLL_AXIS_VERTICAL))
+        nestedHost.onNestedPreScroll(list, 0, 12, IntArray(2))
+        assertTrue(list.hasNestedScrollingParent())
+        spyRoot.disallowCalls.clear()
+        val nestedParent = nestedHost.parent as ViewGroup
+        nestedParent.removeView(nestedHost)
+        assertFalse("Detach fallback must clear nested scrolling parent", list.hasNestedScrollingParent())
+        assertEquals(View.SCROLL_AXIS_NONE, nestedHost.nestedScrollAxes)
+        assertTrue("Detach fallback must release disallowIntercept", false in spyRoot.disallowCalls)
     }
 
     private suspend fun positionNearEnd(

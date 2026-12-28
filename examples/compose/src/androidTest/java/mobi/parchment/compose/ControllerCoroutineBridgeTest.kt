@@ -108,9 +108,11 @@ class ControllerCoroutineBridgeTest {
             val snapshots = mutableListOf<ViewportState>()
             val observer = scope.launch { snapshotFlow { controller.viewport }.collect(snapshots::add) }
             try {
-                // Start motion on host1, then dispose host1 and mount fresh host2 simulating rotation.
+                // Start motion on host1, then tear down host1 and mount fresh host2 simulating rotation.
                 val stale = scope.async { controller.smoothScrollToPosition(60) }
+                screen.setContentView(View(screen))
                 host1.disposeComposition()
+                assertFalse(controller.isAttached)
                 val staleOutcome = withTimeout(8_000) { stale.await() }
                 assertEquals(Outcome.INTERRUPTED, staleOutcome)
                 assertFalse(controller.isAttached)
