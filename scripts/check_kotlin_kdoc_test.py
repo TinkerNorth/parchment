@@ -439,6 +439,50 @@ public data class Holder(public val currentProp: Int)
         self.assertEqual(0, proc.returncode, proc.stderr or proc.stdout)
         self.assertIn("0 violations", proc.stdout)
 
+    def test_missing_default_source_root_fails_unless_overridden(self) -> None:
+        script = REPO_ROOT / "scripts/check_kotlin_kdoc.py"
+        # Populate only 2 of the 3 default roots: compose-native/src/main is missing.
+        for rel in ("coroutines/src/main/Sample.kt", "compose/src/main/Sample.kt"):
+            target = self.root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("/** Doc. */\npublic class Sample\n", encoding="utf-8")
+
+        missing_proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script),
+                "--repo",
+                str(self.root),
+                "--strict",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(0, missing_proc.returncode)
+        self.assertIn("compose-native/src/main", missing_proc.stderr)
+
+        # Explicit --source-root overrides bypass the missing third default root.
+        override_proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script),
+                "--repo",
+                str(self.root),
+                "--source-root",
+                str(self.root / "coroutines/src/main"),
+                "--strict",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(0, override_proc.returncode, override_proc.stderr or override_proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

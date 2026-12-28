@@ -5,7 +5,11 @@ package probe.r8
 
 import android.graphics.Rect
 import android.os.Bundle
+import android.os.Parcel
+import android.os.Parcelable
 import android.util.Log
+import android.util.SparseArray
+import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -18,6 +22,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.unit.dp
+import androidx.recyclerview.widget.RecyclerView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +33,7 @@ import mobi.parchment.adpf.AdpfWorkloadHintSink
 import mobi.parchment.compose.CarouselStyle
 import mobi.parchment.compose.ParallaxLayers
 import mobi.parchment.compose.ParchmentCarousel
+import mobi.parchment.compose.ParchmentComposeRow
 import mobi.parchment.compose.ParchmentGrid
 import mobi.parchment.compose.ParchmentJustifiedGrid
 import mobi.parchment.compose.ParchmentList
@@ -92,10 +98,13 @@ import mobi.parchment.widget.adapterview.PrependAnchorPolicy
 import mobi.parchment.widget.adapterview.R8GeometrySpiProbe
 import mobi.parchment.widget.adapterview.RecyclerParallaxView
 import mobi.parchment.widget.adapterview.SectionAdapter
+import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
+import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager
 import mobi.parchment.widget.adapterview.gridpatternview.R8PatternSpiProbe
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridview.GridView
@@ -119,6 +128,7 @@ class R8SmokeActivity : ComponentActivity() {
         val standalone = ListView<SmokeAdapter>(this)
         standalone.adapter = adapter
         val librarySummary = verifyLibraryStageApis(standalone, adapter)
+        val xmlAndParcelSummary = verifyXmlInflationParcelAndBridges(adapter)
         val mode = intent.getIntExtra("mode", 0)
         val host = ComposeView(this)
         host.setContent { SmokeHosts(mode, adapter) }
@@ -130,8 +140,89 @@ class R8SmokeActivity : ComponentActivity() {
                 TAG,
                 "R8_SMOKE_OK R8_COMPOSE_NATIVE_OK spi=$spi pattern=$pattern adpf=$adpfAvailable " +
                     "pooled=${pooled.childCount} parallax=${recyclerParallax.childCount} " +
-                    "viewport=${state.itemCount} outcome=$outcome stage=$librarySummary",
+                    "viewport=${state.itemCount} outcome=$outcome stage=$librarySummary " +
+                    "xml=$xmlAndParcelSummary",
             )
+        }
+    }
+
+    private fun verifyXmlInflationParcelAndBridges(adapter: SmokeAdapter): Int {
+        var score = 0
+        val inflated = LayoutInflater.from(this).inflate(R.layout.r8_smoke_views, null, false)
+        val xmlList = inflated.findViewById<ListView<SmokeAdapter>>(R.id.r8_list_view)
+        val xmlPattern = inflated.findViewById<GridPatternView<SmokeAdapter>>(R.id.r8_grid_pattern_view)
+        val xmlCarousel = inflated.findViewById<MaskedCarouselView<SmokeAdapter>>(R.id.r8_masked_carousel_view)
+        val xmlIndicator = inflated.findViewById<CarouselIndicatorView>(R.id.r8_carousel_indicator_view)
+        val xmlScrubber = inflated.findViewById<SectionScrubber>(R.id.r8_section_scrubber)
+
+        xmlList.adapter = adapter
+        xmlPattern.addGridPatternGroupDefinition(
+            listOf(GridPatternItemDefinition(0, 0, 1, 1)),
+        )
+        xmlPattern.adapter = adapter
+        xmlCarousel.adapter = adapter
+        xmlIndicator.attachTo(xmlCarousel)
+        xmlIndicator.setPageState(adapter.count, 0, 0f)
+        score += xmlIndicator.pageCount
+        xmlIndicator.detach()
+
+        // Exercise Parcelable CREATOR save/restore round-trips across ListView, SectionScrubber,
+        // and PatternLayoutManager.
+        xmlList.isMultiSelectEnabled = true
+        xmlList.setItemChecked(0, true)
+        val savedHierarchy = SparseArray<Parcelable>()
+        inflated.saveHierarchyState(savedHierarchy)
+        val restoredHierarchy = SparseArray<Parcelable>(savedHierarchy.size())
+        for (i in 0 until savedHierarchy.size()) {
+            val id = savedHierarchy.keyAt(i)
+            val savedState = savedHierarchy.valueAt(i)
+            restoredHierarchy.put(id, roundTripParcelable(savedState))
+        }
+        inflated.restoreHierarchyState(restoredHierarchy)
+        if (xmlList.isItemChecked(0)) {
+            score += 1
+        }
+        if (xmlScrubber.id == R.id.r8_section_scrubber) {
+            score += 1
+        }
+
+        val patternLm =
+            PatternLayoutManager(
+                RecyclerView.VERTICAL,
+                4,
+                1f,
+                listOf(GridPatternGroupDefinition(true, listOf(GridPatternItemDefinition(0, 0, 1, 1)))),
+            )
+        val recycler = RecyclerView(this)
+        recycler.layoutManager = patternLm
+        patternLm.scrollToPositionWithOffset(2, 0)
+        val restoredLmState = roundTripParcelable(checkNotNull(patternLm.onSaveInstanceState()))
+        patternLm.onRestoreInstanceState(restoredLmState)
+        if (recycler.layoutManager === patternLm) {
+            score += 1
+        }
+
+        val composeRow = ParchmentComposeRow(this)
+        composeRow.bindContent(1L) { Box(modifier = Modifier) }
+        composeRow.onRowUnbound()
+        composeRow.onRowReleased()
+        if (!composeRow.hasComposition) {
+            score += 1
+        }
+        return score
+    }
+
+    @Suppress("DEPRECATION")
+    private fun roundTripParcelable(state: Parcelable): Parcelable {
+        val parcel = Parcel.obtain()
+        try {
+            parcel.writeParcelable(state, 0)
+            parcel.setDataPosition(0)
+            return checkNotNull(parcel.readParcelable(javaClass.classLoader)) {
+                "Parcelable round-trip returned null for ${state.javaClass.name}"
+            }
+        } finally {
+            parcel.recycle()
         }
     }
 
