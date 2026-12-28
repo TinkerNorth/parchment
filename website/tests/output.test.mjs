@@ -1851,3 +1851,75 @@ test("Next-only 3.2.0 APIs, 5-preset MaskedCarouselView, and companion guides st
         );
     }
 });
+
+test("Next Motion Labs isolate bundles strictly to /next/demos/ and keep stable /demos/ and / untouched", () => {
+    const nextOnlyLabIds = [
+        "lab-spatial-3d",
+        "lab-m3-carousel",
+        "lab-modern-interactions",
+        "lab-pinch-zoom",
+        "lab-drag-lasso",
+        "lab-foldable-hinge",
+        "lab-prepend-anchor",
+        "lab-collapsing-chrome",
+        "lab-million-rows",
+        "lab-depth-parallax",
+        "twin-showcase-apps",
+    ];
+
+    for (const route of ["", "next/", "demos/"]) {
+        const html = pages.get(route).html;
+        assert.ok(
+            !html.includes("NextMotionLabs"),
+            `/${route} must not reference NextMotionLabs bundle`,
+        );
+        assert.ok(!html.includes("demos-next"), `/${route} must not reference demos-next bundle`);
+    }
+
+    const stableDemos = pages.get("demos/");
+    const nextDemos = pages.get("next/demos/");
+    assert.ok(
+        nextDemos.html.includes("NextMotionLabs"),
+        "/next/demos/ must load its isolated NextMotionLabs bundle",
+    );
+    for (const id of nextOnlyLabIds) {
+        assert.ok(nextDemos.ids.has(id), `/next/demos/ missing Next-only lab section #${id}`);
+        assert.ok(!stableDemos.ids.has(id), `Stable /demos/ must not include Next-only #${id}`);
+        assert.ok(
+            !stableDemos.html.includes(`#${id}`),
+            `Stable /demos/ must not link to Next-only #${id}`,
+        );
+    }
+
+    const stableHome = pages.get("");
+    const nextHome = pages.get("next/");
+    const extractLabBar = (html, label) => {
+        const match = html.match(/<div class="show-lab-bar"[\s\S]*?<\/section>/);
+        assert.ok(match, `Missing .show-lab-bar on ${label}`);
+        return match[0];
+    };
+    const stableBar = extractLabBar(stableHome.html, "/");
+    const nextBar = extractLabBar(nextHome.html, "/next/");
+
+    for (const anchor of [
+        "lab-spatial-3d",
+        "lab-m3-carousel",
+        "lab-modern-interactions",
+        "twin-showcase-apps",
+    ]) {
+        const expectedHref = `${site.pathname}next/demos/#${anchor}`;
+        assert.ok(nextHome.links.has(expectedHref), `/next/ missing link ${expectedHref}`);
+        assert.ok(
+            nextBar.includes(`href="${expectedHref}"`),
+            `/next/ .show-lab-bar missing #${anchor}`,
+        );
+        assert.ok(
+            !stableBar.includes(`#${anchor}`),
+            `Stable / .show-lab-bar must stay untouched without #${anchor}`,
+        );
+    }
+    assert.ok(
+        !stableBar.includes("show-lab-pills"),
+        "Stable / .show-lab-bar must keep its 3.1.0 layout without preview pills",
+    );
+});

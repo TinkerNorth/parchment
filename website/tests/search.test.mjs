@@ -860,3 +860,73 @@ test("interactive motion lab comparisons and spring evaluation are discoverable 
         );
     }
 });
+
+test("Next-only Motion Lab queries resolve to next/demos/#... without polluting stable or hijacking existing results", () => {
+    const nextLabQueries = [
+        ["swipe card deck", "next/demos/#lab-spatial-3d"],
+        ["coverflow 3d lab", "next/demos/#lab-spatial-3d"],
+        ["material 3 carousel", "next/demos/#lab-m3-carousel"],
+        ["carousel indicators", "next/demos/#lab-m3-carousel"],
+        ["pinch to zoom lab", "next/demos/#lab-pinch-zoom"],
+        ["drag lasso lab", "next/demos/#lab-drag-lasso"],
+        ["foldable hinge lab", "next/demos/#lab-foldable-hinge"],
+        ["prepend anchor lab", "next/demos/#lab-prepend-anchor"],
+        ["collapsing chrome lab", "next/demos/#lab-collapsing-chrome"],
+        ["million rows", "next/demos/#lab-million-rows"],
+        ["depth parallax", "next/demos/#lab-depth-parallax"],
+        ["twin showcase", "next/demos/#twin-showcase-apps"],
+    ];
+
+    const nextOnlyDemoFragments = new Set(nextLabQueries.map(([, p]) => p.slice("next/".length)));
+
+    for (const [query, expectedPath] of nextLabQueries) {
+        assert.equal(first(query, "next"), expectedPath, `${query} (next)`);
+        const nextGroups = results(query, "next");
+        assert.equal(nextGroups[0]?.version, "next", `${query} leads with next group on next`);
+
+        // Stable track never exposes Next-only lab fragments under stable demos/.
+        const stableGroups = results(query, "stable");
+        const stableOnlyPaths = stableGroups
+            .filter((g) => g.version === "stable")
+            .flatMap((g) => g.items.map((item) => item.path));
+        for (const path of stableOnlyPaths) {
+            assert.ok(
+                !nextOnlyDemoFragments.has(path),
+                `Stable search for "${query}" must not include Next-only lab fragment ${path}`,
+            );
+        }
+        assert.ok(
+            allPaths(query, "stable").includes(expectedPath),
+            `Stable search for "${query}" can still discover ${expectedPath} in the Next group`,
+        );
+    }
+
+    // Existing guides, demos, and APIs must keep top rank on both tracks.
+    for (const [version, prefix] of [
+        ["stable", ""],
+        ["next", "next/"],
+    ]) {
+        assert.equal(first("carousel", version), prefix + "#demo-carousel");
+        assert.equal(first("parallax", version), prefix + "#demo-depth");
+        assert.equal(
+            first("Compose Showcase", version),
+            "next/guides/compose/#run-the-compose-showcase",
+        );
+        assert.equal(
+            first("coverflow 3d", version),
+            "next/guides/spatial-3d-motion-and-card-transforms/",
+        );
+        assert.equal(first("card deck", version), "next/guides/interactive-card-decks/");
+        assert.equal(
+            first("foldable hinge", version),
+            "next/guides/foldable-hinges-and-multi-pane-grids/",
+        );
+        assert.equal(first("prepend anchor", version), "next/guides/zero-jump-prepend-anchoring/");
+        assert.equal(
+            first("collapsing chrome", version),
+            "next/guides/collapsing-headers-and-chrome/",
+        );
+        assert.equal(first("pinch to zoom", version), "next/guides/pinch-to-zoom-grid-columns/");
+        assert.equal(first("drag lasso", version), "next/guides/check-multiple-rows/");
+    }
+});

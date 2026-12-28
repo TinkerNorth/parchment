@@ -172,9 +172,40 @@ const number = (n) => String(n).padStart(2, "0");
             <a href={to(labPrefix + "demos/")}>
                 Open interactive motion lab <Icon name="arrow" />
             </a>
+            {next && (
+                <div class="show-lab-pills" role="group" aria-label="Preview motion labs">
+                    <a href={to("next/demos/#lab-spatial-3d")}>Spatial 3D &amp; Card Deck</a>
+                    <a href={to("next/demos/#lab-m3-carousel")}>Material 3 Carousel</a>
+                    <a href={to("next/demos/#lab-modern-interactions")}>Modern Interactions</a>
+                    <a href={to("next/demos/#twin-showcase-apps")}>Twin Showcase Apps</a>
+                </div>
+            )}
         </div>
     </div>
 </section>
+<style>
+    .show-lab-pills {
+        flex: 1 0 100%;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+    .show-lab-pills a {
+        padding: 5px 11px;
+        border: 1px solid #598582;
+        border-radius: 999px;
+        background: #163e43;
+        color: #d9f0df;
+        font-size: 13px;
+        min-height: 36px;
+    }
+    .show-lab-pills a:hover {
+        background: #215359;
+        border-color: #91d4bd;
+        color: #fff;
+        text-decoration: none;
+    }
+</style>
 <script>
     import "../scripts/showcase.js";
 </script>

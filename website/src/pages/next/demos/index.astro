@@ -2,10 +2,13 @@
 import { pages } from "../../../lib/content.mjs";
 import Shell from "../../../components/Shell.astro";
 import MotionLab from "../../../components/MotionLab.astro";
+import NextMotionLabs from "../../../components/NextMotionLabs.astro";
 
 const page = pages.find((entry) => entry.path === "next/demos/");
 ---
 
 <Shell page={page}>
-    <MotionLab page={page} />
+    <MotionLab page={page}>
+        <NextMotionLabs slot="next-labs" />
+    </MotionLab>
 </Shell>

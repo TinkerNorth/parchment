@@ -15,6 +15,7 @@ import "../styles/demos.css";
 
 const { page } = Astro.props;
 const { next, prefix } = page;
+const visibleSections = LAB_SECTIONS.filter((section) => next || !section.previewOnly);
 const initial = parallaxOffsets(35);
 const layerStyle = (pixels) => ({ transform: `translate3d(${-pixels}px, 0, 0)` });
 const gifMb = (id) => (statSync("public/gifs/" + id + ".gif").size / 1000000).toFixed(1);
@@ -119,7 +120,7 @@ grid.setFlingFriction(ViewConfiguration.getScrollFriction() * 1.4f);
 grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
 ---
 
-<div class="wrap motion-lab" data-overlays="off">
+<div class="wrap motion-lab" data-overlays="off" data-reduced-motion={next ? "off" : undefined}>
     <section class="lab-hero" aria-labelledby="lab-heading">
         <div class="eyebrow">{eyebrowLabel(next)} / Motion lab</div>
         <h1 id="lab-heading">Interactive motion lab</h1>
@@ -133,22 +134,47 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             samples or download the Android 15 recordings.
         </p>
         <div class="lab-toolbar">
-            <button
-                type="button"
-                id="overlay-toggle"
-                class="overlay-toggle"
-                aria-pressed="false"
-                hidden
-            >
-                <Icon name="eye" /> Show gesture &amp; metric overlays
-            </button>
+            {next ? (
+                <div class="lab-toolbar-toggles">
+                    <button
+                        type="button"
+                        id="overlay-toggle"
+                        class="overlay-toggle"
+                        aria-pressed="false"
+                        hidden
+                    >
+                        <Icon name="eye" /> Show gesture &amp; metric overlays
+                    </button>
+                    <button
+                        type="button"
+                        id="reduced-motion-toggle"
+                        class="overlay-toggle"
+                        aria-pressed="false"
+                        hidden
+                    >
+                        <Icon name="slide" /> Simulate reduced motion
+                    </button>
+                </div>
+            ) : (
+                <button
+                    type="button"
+                    id="overlay-toggle"
+                    class="overlay-toggle"
+                    aria-pressed="false"
+                    hidden
+                >
+                    <Icon name="eye" /> Show gesture &amp; metric overlays
+                </button>
+            )}
             <a class="inline" href={to(prefix + "#motion")}>
                 <Icon name="play" /> Back to curated Android recordings
             </a>
         </div>
         <nav class="lab-toc" aria-label="Interactive demonstrations">
-            {LAB_SECTIONS.map((section) => (
-                <a href={"#" + section.id}>{section.shortLabel}</a>
+            {visibleSections.map((section) => (
+                <a href={"#" + section.id} data-preview={section.previewOnly ? "true" : undefined}>
+                    {section.shortLabel}
+                </a>
             ))}
         </nav>
     </section>
@@ -1253,6 +1279,8 @@ grid.setEdgeEffectFactory(new CustomEdgeFactory());`;
             </details>
         </div>
     </section>
+
+    <slot name="next-labs" />
 </div>
 <script>
     import "../scripts/demos.js";
