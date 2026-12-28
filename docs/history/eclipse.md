@@ -1,7 +1,7 @@
 # Eclipse setup for Parchment 1.x
 
 Emir Hasanbegovic published this tutorial in the original project wiki in April 2014.
-For Parchment 2.x, use the [current build instructions](../../README.md#building-from-source).
+For current Parchment releases (2.x/3.x), use the [current build instructions](../../README.md#building-from-source).
 
 Check out the following tutorial for getting the sample app running on Eclipse:
 
