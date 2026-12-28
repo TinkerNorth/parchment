@@ -207,6 +207,7 @@ internal class PagerLayoutController(
             hasMeasuredGeometry = false
             lastItemCount = 0
             lastScrollOffset = null
+            circularInitialized = false
             prefetcher.cancelAll()
             animator.prepareFrame(emptyList(), AnimationFrameContext(0L, IntOffset.Zero, disableAnims) { false })
             publishEmptyPagerInfo(state, config, viewportSize, padding)
@@ -253,7 +254,7 @@ internal class PagerLayoutController(
         state.scrollEngine.updateBounds(((totalSlots - 1L) * stride.toLong()).coerceAtLeast(0L))
         val restore =
             PagerRestoreRequest(count, stride.toLong(), effectiveCircular, circularInitialized, geometryChanged)
-        circularInitialized = restorePagerScrollOffset(state, currentProvider, restore)
+        circularInitialized = effectiveCircular && restorePagerScrollOffset(state, currentProvider, restore)
         return PagerViewportSpec(viewportSize.width, viewportSize.height, viewportMain, pageMain, pageCross, stride)
     }
 

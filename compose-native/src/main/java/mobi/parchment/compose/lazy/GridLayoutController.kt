@@ -187,6 +187,13 @@ internal class GridLayoutController(
         measuredViewportExtent = if (breadth > 0) viewportSize.height else 0
 
         if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
+            lastScrollOffset = null
+            prefetcher.cancelAll()
+            val frame =
+                AnimationFrameContext(0L, IntOffset.Zero, flags.animationsDisabled) { k ->
+                    provider.positionForStableId(k) >= 0
+                }
+            animator.prepareFrame(emptyList(), frame)
             state.scrollEngine.updateBounds(0L)
             state.applyMeasureResult(emptyGridInfo(flags.reverseLayout, padding, viewportSize), 0, 0, null)
             return layout(viewportSize.width, viewportSize.height) {}

@@ -595,9 +595,11 @@ private class LinearCarouselEngine(
         val bounded = scroll.coerceIn(0L, maxScroll)
         val rawStart = slot * step.toLong() - bounded
         val rawEnd = rawStart + fullWidth.toLong()
-        val start = rawStart.coerceIn(0L, width.toLong()).toInt()
-        val end = rawEnd.coerceIn(0L, width.toLong()).toInt()
-        return packSlotBounds(start, end)
+        return when {
+            rawEnd <= 0L -> packSlotBounds(0, 0)
+            rawStart >= width.toLong() -> packSlotBounds(width, width)
+            else -> packSlotBounds(rawStart.toInt(), rawEnd.toInt())
+        }
     }
 }
 
