@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/spatial_status"
+        style="@style/SuiteCaption"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingTop="@dimen/suite_space_sm"
+        android:paddingEnd="@dimen/suite_space_lg"
+        android:paddingBottom="@dimen/suite_space_xs"
+        android:textColor="@color/suite_gold" />
+
+    <HorizontalScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingTop="@dimen/suite_space_xs"
+        android:paddingEnd="@dimen/suite_space_lg"
+        android:paddingBottom="@dimen/suite_space_xs"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/spatial_mode_cover_flow"
+                style="@style/SpatialChip"
+                android:text="@string/spatial_mode_cover_flow" />
+
+            <Button
+                android:id="@+id/spatial_mode_cylinder"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_mode_cylinder" />
+
+            <Button
+                android:id="@+id/spatial_mode_cube"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_mode_cube" />
+
+            <Button
+                android:id="@+id/spatial_mode_book"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_mode_book" />
+
+            <Button
+                android:id="@+id/spatial_mode_accordion"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_mode_accordion" />
+
+            <Button
+                android:id="@+id/spatial_mode_helix"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_mode_helix" />
+
+            <Button
+                android:id="@+id/spatial_mode_deck"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_mode_deck" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <HorizontalScrollView
+        android:id="@+id/spatial_deck_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:paddingStart="@dimen/suite_space_lg"
+        android:paddingTop="@dimen/suite_space_xs"
+        android:paddingEnd="@dimen/suite_space_lg"
+        android:paddingBottom="@dimen/suite_space_xs"
+        android:scrollbars="none"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/spatial_deck_nope"
+                style="@style/SpatialChip"
+                android:text="@string/spatial_deck_nope" />
+
+            <Button
+                android:id="@+id/spatial_deck_like"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_deck_like" />
+
+            <Button
+                android:id="@+id/spatial_deck_super"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_deck_super" />
+
+            <Button
+                android:id="@+id/spatial_deck_undo"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs" />
+
+            <Button
+                android:id="@+id/spatial_deck_reset"
+                style="@style/SpatialChip"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:text="@string/spatial_deck_reset" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <FrameLayout
+        android:id="@+id/spatial_stage"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <FrameLayout
+            android:id="@+id/spatial_swipe_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:focusable="false"
+            android:importantForAccessibility="noHideDescendants"
+            android:padding="@dimen/suite_space_xl">
+
+            <TextView
+                android:id="@+id/spatial_badge_like"
+                style="@style/SpatialSwipeBadge"
+                android:layout_gravity="top|start"
+                android:alpha="0"
+                android:rotation="-12"
+                android:text="@string/spatial_badge_like"
+                android:textColor="@color/spatial_badge_like_ink" />
+
+            <TextView
+                android:id="@+id/spatial_badge_nope"
+                style="@style/SpatialSwipeBadge"
+                android:layout_gravity="top|end"
+                android:alpha="0"
+                android:rotation="12"
+                android:text="@string/spatial_badge_nope"
+                android:textColor="@color/spatial_badge_nope_ink" />
+
+            <TextView
+                android:id="@+id/spatial_badge_super"
+                style="@style/SpatialSwipeBadge"
+                android:layout_gravity="bottom|center_horizontal"
+                android:alpha="0"
+                android:text="@string/spatial_badge_super"
+                android:textColor="@color/spatial_badge_super_ink" />
+        </FrameLayout>
+
+        <LinearLayout
+            android:id="@+id/spatial_deck_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="@dimen/suite_space_xl"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/spatial_deck_empty_message"
+                style="@style/SuiteHeading"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center" />
+
+            <Button
+                android:id="@+id/spatial_deck_empty_reset"
+                style="@style/SuitePrimaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/suite_space_md"
+                android:text="@string/spatial_deck_empty_reset" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

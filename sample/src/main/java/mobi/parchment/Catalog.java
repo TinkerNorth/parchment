@@ -80,6 +80,13 @@ final class Catalog {
                 topic,
                 Preset.coastalShelves,
                 "SnapAlignment nested focus d-pad dpad keyboard TV shared pool keyline");
+        add(
+                topic,
+                R.string.editorial_issue_title,
+                R.string.editorial_issue_description,
+                R.drawable.atlas_light,
+                new Intent(mContext, EditorialIssueActivity.class),
+                "editorial issue chapters collapsing chrome pinch zoom fold hinge survey");
     }
 
     private void parallax() {
@@ -132,6 +139,14 @@ final class Catalog {
                         R.string.motion_handoff,
                         R.string.motion_stop,
                         R.string.motion_top));
+        add(
+                Topic.MOTION,
+                R.string.spatial_gallery_title,
+                R.string.spatial_gallery_description,
+                R.drawable.atlas_stacks,
+                new Intent(mContext, SpatialGalleryActivity.class),
+                "3d spatial cover flow cylindrical wheel cube book flip accordion fold helix card"
+                        + " deck swipe undo");
     }
 
     private void input() {
@@ -202,6 +217,13 @@ final class Catalog {
                         R.string.survey_jump_action,
                         R.string.survey_start_action,
                         R.string.survey_swap_action));
+        add(
+                Topic.DATA,
+                R.string.coastal_cinema_title,
+                R.string.coastal_cinema_description,
+                R.drawable.atlas_pool,
+                new Intent(mContext, CoastalCinemaActivity.class),
+                "coastal cinema playback focus video feed autoplay active clip working range");
     }
 
     private String withActions(final String terms, final int... labels) {

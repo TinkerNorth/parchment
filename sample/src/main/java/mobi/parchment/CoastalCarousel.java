@@ -4,6 +4,8 @@
 package mobi.parchment;
 
 import android.content.res.Configuration;
+import android.content.res.Resources;
+import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -11,8 +13,12 @@ import android.widget.CheckBox;
 import android.widget.CompoundButton;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import mobi.parchment.playground.PlaygroundXml;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.CarouselAutoPlayController;
+import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 
 final class CoastalCarousel extends CoastAdapter
@@ -20,30 +26,60 @@ final class CoastalCarousel extends CoastAdapter
                 CompoundButton.OnCheckedChangeListener,
                 View.OnAttachStateChangeListener,
                 View.OnLayoutChangeListener {
+    private static final float PARALLAX_DEFAULT_FACTOR = 0.5f;
+    private static final float PARALLAX_REVEAL_FACTOR = 1.0f;
+    private static final float PERCENT_SCALE = 100f;
+
     private final MaskedCarouselView<?> mGallery;
+    private final CarouselIndicatorView mIndicator;
     private final TextView mSelector;
     private final TextView mStatus;
     private final CheckBox mAgslToggle;
     private final TextView mMaskStatus;
+    private final CarouselAutoPlayController mAutoPlay = new CarouselAutoPlayController();
+    private final AutoPlayProgressBridge mAutoPlayBridge;
+    private final MaskTelemetryListener mMaskTelemetry;
     private final Runnable mDeferredStatusRefresh = new RefreshMaskStatusRunnable(this);
     private boolean mRefreshPosted;
-    private TextView mXml;
+    private boolean mAutoPlayEnabled;
+    private boolean mParallaxEnabled;
+    private int mMaskCallbackCount;
+    private int mLastMaskPercent = -1;
+    private int mLastFocalPercent = -1;
+    @Nullable private TextView mXml;
 
     CoastalCarousel(
             final MaskedCarouselView<?> gallery,
+            final CarouselIndicatorView indicator,
             final TextView selector,
             final TextView status,
             final LinearLayout controls,
             final CheckBox agslToggle,
             final TextView maskStatus,
-            final boolean multi,
-            final boolean agslEnabled) {
+            final MaskedCarouselView.Preset initialPreset,
+            final boolean agslEnabled,
+            final boolean vertical,
+            final boolean circular,
+            final boolean autoPlay,
+            final CarouselIndicatorView.Style indicatorStyle,
+            final boolean tapToFocus,
+            final boolean parallax) {
         super(gallery.getResources(), R.layout.coastal_carousel_print);
         mGallery = gallery;
+        mIndicator = indicator;
         mSelector = selector;
         mStatus = status;
         mAgslToggle = agslToggle;
         mMaskStatus = maskStatus;
+        mAutoPlayBridge = new AutoPlayProgressBridge(indicator);
+        mMaskTelemetry = new MaskTelemetryListener(this);
+
+        final Resources resources = gallery.getResources();
+        mIndicator.setActiveColor(resolveColor(resources, R.color.suite_accent));
+        mIndicator.setInactiveColor(resolveColor(resources, R.color.suite_outline));
+        mIndicator.setStyle(indicatorStyle);
+        mIndicator.attachTo(mGallery);
+
         mStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         mSelector.setVisibility(View.VISIBLE);
         mSelector.setOnClickListener(this);
@@ -55,7 +91,13 @@ final class CoastalCarousel extends CoastAdapter
         if (mGallery.isAttachedToWindow()) {
             mGallery.addOnLayoutChangeListener(this);
         }
-        choose(multi);
+
+        setPreset(initialPreset);
+        setVertical(vertical);
+        setCircularScroll(circular);
+        setTapToFocusEnabled(tapToFocus);
+        setParallaxEnabled(parallax);
+        setAutoPlayEnabled(autoPlay);
     }
 
     private void layoutControlsForOrientation(final LinearLayout controls) {
@@ -77,6 +119,10 @@ final class CoastalCarousel extends CoastAdapter
         mMaskStatus.setLayoutParams(statusParams);
     }
 
+    MaskedCarouselView.Preset preset() {
+        return mGallery.getPreset();
+    }
+
     boolean multiBrowse() {
         return mGallery.getPreset() == MaskedCarouselView.Preset.MULTI_BROWSE;
     }
@@ -85,12 +131,114 @@ final class CoastalCarousel extends CoastAdapter
         return mGallery.isHardwareShaderMaskingEnabled();
     }
 
-    private void choose(final boolean multi) {
-        mGallery.setPreset(
-                multi ? MaskedCarouselView.Preset.MULTI_BROWSE : MaskedCarouselView.Preset.HERO);
+    boolean isVertical() {
+        return mGallery.isVertical();
+    }
+
+    boolean isCircularScroll() {
+        return mGallery.isCircularScroll();
+    }
+
+    boolean isAutoPlayEnabled() {
+        return mAutoPlayEnabled;
+    }
+
+    CarouselIndicatorView.Style indicatorStyle() {
+        return mIndicator.getStyle();
+    }
+
+    boolean isTapToFocusEnabled() {
+        return mGallery.isTapToFocusEnabled();
+    }
+
+    boolean isParallaxEnabled() {
+        return mParallaxEnabled;
+    }
+
+    CarouselIndicatorView indicator() {
+        return mIndicator;
+    }
+
+    CarouselAutoPlayController autoPlayController() {
+        return mAutoPlay;
+    }
+
+    int maskCallbackCount() {
+        return mMaskCallbackCount;
+    }
+
+    void setPreset(final MaskedCarouselView.Preset preset) {
+        mGallery.setPreset(preset);
+        final boolean multi = preset == MaskedCarouselView.Preset.MULTI_BROWSE;
         mSelector.setText(multi ? R.string.carousel_use_hero : R.string.carousel_use_multi);
-        if (mXml != null) bindXml(mXml);
+        if (mXml != null) {
+            bindXml(mXml);
+        }
         refreshMaskStatus();
+    }
+
+    void setVertical(final boolean vertical) {
+        mGallery.setVertical(vertical);
+    }
+
+    void setCircularScroll(final boolean circular) {
+        mGallery.setCircularScroll(circular);
+        mIndicator.setCircular(circular);
+    }
+
+    void setAutoPlayEnabled(final boolean enabled) {
+        mAutoPlayEnabled = enabled;
+        if (enabled) {
+            mAutoPlay.setOnAutoPlayProgressListener(mAutoPlayBridge);
+            mAutoPlay.attach(mGallery);
+        } else {
+            mAutoPlay.setOnAutoPlayProgressListener(null);
+            mAutoPlay.detach();
+            mIndicator.setSegmentProgress(0f);
+        }
+    }
+
+    CarouselIndicatorView.Style cycleIndicatorStyle() {
+        final CarouselIndicatorView.Style[] styles = CarouselIndicatorView.Style.values();
+        final int nextIndex = (mIndicator.getStyle().ordinal() + 1) % styles.length;
+        final CarouselIndicatorView.Style next = styles[nextIndex];
+        setIndicatorStyle(next);
+        final Resources resources = mGallery.getResources();
+        mStatus.setText(
+                resources.getString(
+                        R.string.carousel_indicator_style_status,
+                        resources.getString(indicatorStyleLabel(next))));
+        return next;
+    }
+
+    void setIndicatorStyle(final CarouselIndicatorView.Style style) {
+        mIndicator.setStyle(style);
+    }
+
+    void setTapToFocusEnabled(final boolean enabled) {
+        mGallery.setTapToFocusEnabled(enabled);
+    }
+
+    void setParallaxEnabled(final boolean enabled) {
+        mParallaxEnabled = enabled;
+        mLastMaskPercent = -1;
+        mLastFocalPercent = -1;
+        mGallery.setItemMaskParallaxFactor(
+                enabled ? PARALLAX_REVEAL_FACTOR : PARALLAX_DEFAULT_FACTOR);
+        mGallery.setFocalSnapEnabled(enabled);
+        mGallery.setOnCarouselItemMaskListener(enabled ? mMaskTelemetry : null);
+    }
+
+    void close() {
+        mAutoPlayEnabled = false;
+        mAutoPlay.setOnAutoPlayProgressListener(null);
+        mAutoPlay.detach();
+        mIndicator.detach();
+        mGallery.setOnCarouselItemMaskListener(null);
+        mGallery.removeOnAttachStateChangeListener(this);
+        mGallery.removeOnLayoutChangeListener(this);
+        mGallery.removeCallbacks(mDeferredStatusRefresh);
+        mRefreshPosted = false;
     }
 
     private String computeMaskStatus() {
@@ -120,7 +268,7 @@ final class CoastalCarousel extends CoastAdapter
 
     void bindXml(final TextView xml) {
         mXml = xml;
-        xml.setText(PlaygroundXml.carousel(xml.getResources(), multiBrowse()));
+        xml.setText(PlaygroundXml.carousel(xml.getResources(), preset()));
     }
 
     @Override
@@ -136,10 +284,15 @@ final class CoastalCarousel extends CoastAdapter
     @Override
     public void onClick(final View action) {
         if (action == mSelector) {
-            choose(!multiBrowse());
+            setPreset(
+                    multiBrowse()
+                            ? MaskedCarouselView.Preset.HERO
+                            : MaskedCarouselView.Preset.MULTI_BROWSE);
         } else {
             final int position = mGallery.getPositionForView(action);
-            if (position >= 0) mStatus.setText(noteAt(position));
+            if (position >= 0) {
+                mStatus.setText(noteAt(position));
+            }
         }
     }
 
@@ -197,6 +350,44 @@ final class CoastalCarousel extends CoastAdapter
         }
     }
 
+    private void onMaskChanged(
+            final int position, final float maskFraction, final float focalFraction) {
+        mMaskCallbackCount++;
+        if (!mParallaxEnabled || position != mGallery.getCurrentFocalPosition()) {
+            return;
+        }
+        final int maskPct = Math.round(maskFraction * PERCENT_SCALE);
+        final int focalPct = Math.round(focalFraction * PERCENT_SCALE);
+        if (maskPct == mLastMaskPercent && focalPct == mLastFocalPercent) {
+            return;
+        }
+        mLastMaskPercent = maskPct;
+        mLastFocalPercent = focalPct;
+        mStatus.setText(
+                mGallery.getResources()
+                        .getString(R.string.carousel_parallax_status, maskPct, focalPct));
+    }
+
+    private static int indicatorStyleLabel(final CarouselIndicatorView.Style style) {
+        switch (style) {
+            case EXPANDING_PILL:
+                return R.string.carousel_indicator_pill;
+            case SCROLLING_DOTS:
+                return R.string.carousel_indicator_dots;
+            case SEGMENTED_BAR:
+                return R.string.carousel_indicator_segmented;
+            case WORM:
+            default:
+                return R.string.carousel_indicator_worm;
+        }
+    }
+
+    private static int resolveColor(final Resources resources, final int colorResId) {
+        final TypedValue value = new TypedValue();
+        resources.getValue(colorResId, value, true);
+        return value.data;
+    }
+
     private static final class RefreshMaskStatusRunnable implements Runnable {
         private final CoastalCarousel mOwner;
 
@@ -207,6 +398,41 @@ final class CoastalCarousel extends CoastAdapter
         @Override
         public void run() {
             mOwner.refreshMaskStatus();
+        }
+    }
+
+    private static final class AutoPlayProgressBridge
+            implements CarouselAutoPlayController.OnAutoPlayProgressListener {
+        private final CarouselIndicatorView mIndicator;
+
+        private AutoPlayProgressBridge(final CarouselIndicatorView indicator) {
+            mIndicator = indicator;
+        }
+
+        @Override
+        public void onAutoPlayProgress(final int currentPosition, final float progressFraction) {
+            mIndicator.setSegmentProgress(progressFraction);
+        }
+    }
+
+    private static final class MaskTelemetryListener
+            implements MaskedCarouselView.OnCarouselItemMaskListener {
+        private final CoastalCarousel mOwner;
+
+        private MaskTelemetryListener(final CoastalCarousel owner) {
+            mOwner = owner;
+        }
+
+        @Override
+        public void onCarouselItemMaskChanged(
+                @NonNull final MaskedCarouselView<?> carousel,
+                @NonNull final View itemView,
+                final int position,
+                final float maskFraction,
+                final float focalFraction,
+                final int exposedExtentPx,
+                final int fullExtentPx) {
+            mOwner.onMaskChanged(position, maskFraction, focalFraction);
         }
     }
 }

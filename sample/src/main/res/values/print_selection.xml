@@ -8,4 +8,25 @@
     <string name="print_selection_count">Selected %1$d of %2$d</string>
     <string name="print_selection_guide_title">Selecting prints</string>
     <string name="print_selection_guide">Tap a print to check or uncheck it. Hold another to add every print from the last one checked.\n\nUse the arrow keys to move between prints.\n\nCtrl + Space toggles a print.\nShift + arrow selects a range.\nCtrl + Shift + arrow adds a range.\nCtrl + A selects all prints.\nEscape clears your selection.</string>
+    <string name="print_selection_zoom_in">Zoom in</string>
+    <string name="print_selection_zoom_out">Zoom out</string>
+    <string name="print_selection_lasso">Drag-select lasso</string>
+    <string name="print_selection_hinge">Book fold hinge</string>
+    <plurals name="print_selection_subtitle_columns">
+        <item quantity="one">%1$d column</item>
+        <item quantity="other">%1$d columns</item>
+    </plurals>
+    <plurals name="print_selection_subtitle_lasso">
+        <item quantity="one">Lasso active · %1$d column</item>
+        <item quantity="other">Lasso active · %1$d columns</item>
+    </plurals>
+    <plurals name="print_selection_subtitle_hinge">
+        <item quantity="one">Book hinge · %1$d column</item>
+        <item quantity="other">Book hinge · %1$d columns</item>
+    </plurals>
+    <plurals name="print_selection_subtitle_lasso_hinge">
+        <item quantity="one">Lasso · Book hinge · %1$d column</item>
+        <item quantity="other">Lasso · Book hinge · %1$d columns</item>
+    </plurals>
+    <dimen name="print_selection_hinge_width">24dp</dimen>
 </resources>

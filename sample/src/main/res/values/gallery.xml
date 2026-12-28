@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <item name="open_custom" type="id" />
+    <item name="open_spatial" type="id" />
+    <item name="open_editorial" type="id" />
+    <item name="open_cinema" type="id" />
     <string name="gallery_search">Search examples</string>
     <string name="gallery_search_hint">Try snap, RTL or RecyclerView</string>
     <string name="gallery_empty">No examples found. Try a shorter search.</string>
     <string name="gallery_browse">Explore by feature</string>
+    <string name="gallery_flagships">Flagship showcases</string>
     <string name="gallery_carousel">Carousel</string>
     <string name="gallery_mosaic">Mosaics</string>
     <string name="topic_layouts">Layouts</string>

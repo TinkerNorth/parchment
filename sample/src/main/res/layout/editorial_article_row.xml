@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/suite_panel"
+    android:gravity="center_vertical"
+    android:minHeight="72dp"
+    android:orientation="horizontal"
+    android:padding="@dimen/suite_space_sm">
+
+    <mobi.parchment.CoastImage
+        android:id="@+id/editorial_article_art"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:background="@drawable/menu_thumbnail_background"
+        android:contentDescription="@null"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/suite_space_md"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/editorial_article_title"
+            style="@style/SuiteBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2" />
+
+        <TextView
+            android:id="@+id/editorial_article_meta"
+            style="@style/SuiteCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xs"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="@color/suite_accent" />
+    </LinearLayout>
+</LinearLayout>

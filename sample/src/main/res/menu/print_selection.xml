@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/print_selection_zoom_in"
+        android:showAsAction="ifRoom"
+        android:title="@string/print_selection_zoom_in" />
+    <item
+        android:id="@+id/print_selection_zoom_out"
+        android:showAsAction="ifRoom"
+        android:title="@string/print_selection_zoom_out" />
+    <item
+        android:id="@+id/print_selection_lasso"
+        android:checkable="true"
+        android:checked="false"
+        android:showAsAction="never"
+        android:title="@string/print_selection_lasso" />
+    <item
+        android:id="@+id/print_selection_hinge"
+        android:checkable="true"
+        android:checked="false"
+        android:showAsAction="never"
+        android:title="@string/print_selection_hinge" />
+</menu>

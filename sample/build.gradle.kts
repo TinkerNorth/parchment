@@ -62,6 +62,7 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         versionCode = 1
         versionName = providers.gradleProperty("VERSION_NAME").get()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
@@ -101,6 +102,18 @@ parchmentLayoutCompiler {
     layout("recycling_card", "RecyclingCardFactory")
     layout("archive_print_row", "ArchivePrintRowFactory")
     layout("print_selection_tile", "PrintSelectionTileFactory")
+    layout("dispatch_report", "DispatchReportFactory")
+    layout("coastal_carousel_print", "CoastalCarouselPrintFactory")
+    layout("coastal_shelf_print", "CoastalShelfPrintFactory")
+    layout("list_item_horizontal_picture", "ListItemHorizontalPictureFactory")
+    layout("list_item_vertical_picture", "ListItemVerticalPictureFactory")
+    layout("list_item_gridview_picture", "ListItemGridViewPictureFactory")
+    layout("list_item_gridpatternview_picture", "ListItemGridPatternViewPictureFactory")
+    layout("spatial_gallery_card", "SpatialGalleryCardFactory")
+    layout("editorial_chapter_header", "EditorialChapterHeaderFactory")
+    layout("editorial_article_row", "EditorialArticleRowFactory")
+    layout("editorial_survey_row", "EditorialSurveyRowFactory")
+    layout("cinema_clip_row", "CinemaClipRowFactory")
 }
 
 extensions.configure<ApplicationAndroidComponentsExtension> {
@@ -153,6 +166,12 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.assertj.core)
     testImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.rules)
+    androidTestImplementation(libs.androidx.espresso.core)
+    androidTestImplementation(libs.assertj.core)
 }
 
 tasks.withType<JavaCompile>().configureEach {

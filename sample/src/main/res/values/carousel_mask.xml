@@ -5,4 +5,27 @@
     <string name="carousel_mask_status_agsl">AGSL SDF · %1$ddp</string>
     <string name="carousel_mask_status_fallback_disabled">Outline fallback · %1$ddp</string>
     <string name="carousel_mask_status_fallback_unsupported">Outline (API 33+ HW) · %1$ddp</string>
+
+    <string name="carousel_menu_preset">Carousel preset</string>
+    <string name="carousel_menu_vertical">Vertical orientation</string>
+    <string name="carousel_menu_circular">Circular loop</string>
+    <string name="carousel_menu_autoplay">Auto-play slides</string>
+    <string name="carousel_menu_indicator_style">Indicator style</string>
+    <string name="carousel_menu_tap_focus">Tap preview to focus</string>
+    <string name="carousel_menu_parallax">Mask parallax &amp; focal snap</string>
+
+    <string name="carousel_preset_dialog_title">Choose carousel preset</string>
+    <string name="carousel_preset_hero">Hero</string>
+    <string name="carousel_preset_multi_browse">Multi-browse</string>
+    <string name="carousel_preset_centered_hero">Centered hero</string>
+    <string name="carousel_preset_uncontained">Uncontained</string>
+    <string name="carousel_preset_full_screen">Full screen</string>
+
+    <string name="carousel_indicator_style_status">Indicator · %1$s</string>
+    <string name="carousel_indicator_worm">Worm</string>
+    <string name="carousel_indicator_pill">Expanding pill</string>
+    <string name="carousel_indicator_dots">Scrolling dots</string>
+    <string name="carousel_indicator_segmented">Segmented bar</string>
+
+    <string name="carousel_parallax_status">Mask %1$d%% · Focal %2$d%%</string>
 </resources>

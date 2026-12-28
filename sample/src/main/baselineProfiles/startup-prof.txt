@@ -1,0 +1,55 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# R8 Startup Profile for :sample (mobi.parchment.sample).
+# Exact class and method descriptors (no wildcards) kept in primary DEX for fast cold launch.
+
+Lmobi/parchment/MenuActivity;
+HSPLmobi/parchment/MenuActivity;-><init>()V
+HSPLmobi/parchment/MenuActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/MenuCard;
+Lmobi/parchment/SpotlightRow;
+HSPLmobi/parchment/SpotlightRow;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+Lmobi/parchment/CoastImage;
+HSPLmobi/parchment/CoastImage;-><init>(Landroid/content/Context;Landroid/util/AttributeSet;)V
+Lmobi/parchment/ArtworkSource;
+Lmobi/parchment/Topic;
+Lmobi/parchment/Catalog;
+Lmobi/parchment/CatalogActivity;
+HSPLmobi/parchment/CatalogActivity;-><init>()V
+HSPLmobi/parchment/CatalogActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/DemoActivity;
+HSPLmobi/parchment/DemoActivity;-><init>()V
+HSPLmobi/parchment/DemoActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/CoastAdapter;
+Lmobi/parchment/CoastalCarousel;
+Lmobi/parchment/CoastalShelves;
+Lmobi/parchment/SpatialGalleryActivity;
+HSPLmobi/parchment/SpatialGalleryActivity;-><init>()V
+HSPLmobi/parchment/SpatialGalleryActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/SpatialCardAdapter;
+Lmobi/parchment/EditorialIssueActivity;
+HSPLmobi/parchment/EditorialIssueActivity;-><init>()V
+HSPLmobi/parchment/EditorialIssueActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/CoastalCinemaActivity;
+HSPLmobi/parchment/CoastalCinemaActivity;-><init>()V
+HSPLmobi/parchment/CoastalCinemaActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/ParallaxGalleryActivity;
+HSPLmobi/parchment/ParallaxGalleryActivity;-><init>()V
+HSPLmobi/parchment/ParallaxGalleryActivity;->onCreate(Landroid/os/Bundle;)V
+Lmobi/parchment/playground/Preset;
+Lmobi/parchment/generated/SpatialGalleryCardFactory;
+Lmobi/parchment/generated/CoastalCarouselPrintFactory;
+Lmobi/parchment/generated/CoastalShelfPrintFactory;
+Lmobi/parchment/generated/ListItemHorizontalPictureFactory;
+Lmobi/parchment/generated/ListItemVerticalPictureFactory;
+Lmobi/parchment/generated/ListItemGridViewPictureFactory;
+Lmobi/parchment/generated/ListItemGridPatternViewPictureFactory;
+Lmobi/parchment/generated/RecyclingCardFactory;
+Lmobi/parchment/generated/ArchivePrintRowFactory;
+Lmobi/parchment/generated/PrintSelectionTileFactory;
+Lmobi/parchment/generated/DispatchReportFactory;
+Lmobi/parchment/generated/EditorialChapterHeaderFactory;
+Lmobi/parchment/generated/EditorialArticleRowFactory;
+Lmobi/parchment/generated/EditorialSurveyRowFactory;
+Lmobi/parchment/generated/CinemaClipRowFactory;
