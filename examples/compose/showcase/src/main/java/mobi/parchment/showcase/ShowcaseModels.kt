@@ -117,6 +117,7 @@ internal data class ViewRowSpec(
     val label: String,
     val aspectRatio: Float = 1f,
     val tint: Long = COLOR_SURFACE,
+    val selected: Boolean = false,
 )
 
 internal enum class SpatialGalleryMode(

@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,9 +18,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -27,6 +38,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 private const val CHIP_PAD_H_DP: Int = 10
 private const val CHIP_PAD_V_DP: Int = 6
@@ -34,6 +46,13 @@ private const val TITLE_SP: Int = 15
 private const val BODY_SP: Int = 13
 private const val CAPTION_SP: Int = 12
 private const val PANEL_PAD_DP: Int = 16
+private const val CHIP_HALF_DIVISOR: Int = 2
+private const val FOLD_CHIP_KEY: String = "showcase:fold_toggle"
+
+private data class ChipSpan(
+    val leftPx: Int,
+    val widthPx: Int,
+)
 
 internal val ShowcaseTitleStyle: TextStyle =
     TextStyle(color = Color(COLOR_INK), fontSize = TITLE_SP.sp, fontWeight = FontWeight.SemiBold)
@@ -43,6 +62,34 @@ internal val ShowcaseBodyStyle: TextStyle =
 
 internal val ShowcaseMutedStyle: TextStyle =
     TextStyle(color = Color(COLOR_MUTED), fontSize = CAPTION_SP.sp)
+
+private fun <K> Modifier.recordChipSpan(
+    key: K,
+    spans: MutableMap<K, ChipSpan>,
+): Modifier =
+    onGloballyPositioned { coords ->
+        val next = ChipSpan(coords.positionInParent().x.roundToInt(), coords.size.width)
+        if (spans[key] != next) {
+            spans[key] = next
+        }
+    }
+
+@Composable
+private fun AutoScrollChipEffect(
+    activeSpan: ChipSpan?,
+    viewportWidthPx: Int,
+    scrollState: ScrollState,
+) {
+    LaunchedEffect(activeSpan, viewportWidthPx, scrollState.maxValue) {
+        if (activeSpan != null && viewportWidthPx > 0 && scrollState.maxValue > 0) {
+            val chipCenter = activeSpan.leftPx + activeSpan.widthPx / CHIP_HALF_DIVISOR
+            val target = (chipCenter - viewportWidthPx / CHIP_HALF_DIVISOR).coerceIn(0, scrollState.maxValue)
+            if (target != scrollState.value) {
+                scrollState.animateScrollTo(target)
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ShowcaseChip(
@@ -68,6 +115,8 @@ internal fun ShowcaseChip(
         BasicText(
             text = label,
             style = TextStyle(color = textColor, fontSize = CAPTION_SP.sp, fontWeight = FontWeight.Medium),
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }
@@ -77,20 +126,29 @@ internal fun ShowcaseScreenBar(
     active: ShowcaseScreen,
     onSelect: (ShowcaseScreen) -> Unit,
 ) {
+    val scrollState = rememberScrollState()
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    val chipSpans = remember { mutableStateMapOf<ShowcaseScreen, ChipSpan>() }
+
+    AutoScrollChipEffect(chipSpans[active], viewportWidth, scrollState)
+
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .onSizeChanged { viewportWidth = it.width }
+                .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
     ) {
         for (screen in ShowcaseScreen.entries) {
-            ShowcaseChip(
-                label = screen.label,
-                selected = screen == active,
-                tag = "screen:${screen.code}",
-                onClick = { onSelect(screen) },
-            )
+            Box(modifier = Modifier.recordChipSpan(screen, chipSpans)) {
+                ShowcaseChip(
+                    label = screen.label,
+                    selected = screen == active,
+                    tag = "screen:${screen.code}",
+                    onClick = { onSelect(screen) },
+                )
+            }
         }
     }
 }
@@ -102,27 +160,47 @@ internal fun ShowcaseEngineBar(
     onSelect: (ShowcaseEngine) -> Unit,
     onCycleFold: () -> Unit,
 ) {
+    val scrollState = rememberScrollState()
+    var viewportWidth by remember { mutableIntStateOf(0) }
+    val chipSpans = remember { mutableStateMapOf<String, ChipSpan>() }
+    var focusKey by remember { mutableStateOf("engine:${active.code}") }
+
+    LaunchedEffect(active) { focusKey = "engine:${active.code}" }
+    AutoScrollChipEffect(chipSpans[focusKey], viewportWidth, scrollState)
+
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .onSizeChanged { viewportWidth = it.width }
+                .horizontalScroll(scrollState),
         horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_XS_DP.dp),
     ) {
         for (engine in ShowcaseEngine.entries) {
+            val key = "engine:${engine.code}"
+            Box(modifier = Modifier.recordChipSpan(key, chipSpans)) {
+                ShowcaseChip(
+                    label = engine.label,
+                    selected = engine == active,
+                    tag = key,
+                    onClick = {
+                        focusKey = key
+                        onSelect(engine)
+                    },
+                )
+            }
+        }
+        Box(modifier = Modifier.recordChipSpan(FOLD_CHIP_KEY, chipSpans)) {
             ShowcaseChip(
-                label = engine.label,
-                selected = engine == active,
-                tag = "engine:${engine.code}",
-                onClick = { onSelect(engine) },
+                label = foldPosture.label,
+                selected = foldPosture != ShowcaseFoldPosture.FLAT,
+                tag = FOLD_CHIP_KEY,
+                onClick = {
+                    focusKey = FOLD_CHIP_KEY
+                    onCycleFold()
+                },
             )
         }
-        ShowcaseChip(
-            label = foldPosture.label,
-            selected = foldPosture != ShowcaseFoldPosture.FLAT,
-            tag = "showcase:fold_toggle",
-            onClick = onCycleFold,
-        )
     }
 }
 

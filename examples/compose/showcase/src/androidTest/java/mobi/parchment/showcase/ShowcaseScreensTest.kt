@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.app.Instrumentation
 import android.app.UiAutomation
 import android.content.Intent
 import android.graphics.Rect
@@ -19,10 +20,13 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
 class ShowcaseScreensTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val ui = ShowcaseUiDriver(instrumentation)
+    private val gestures = ShowcaseGestureDriver(ui, instrumentation)
 
     @Test
     fun g1SocialMoveDeleteReactAndEngineSwitch() {
@@ -383,7 +387,210 @@ class ShowcaseScreensTest {
         }
     }
 
+    @Test
+    fun g6SpatialCenteringInteractivePinAndViewDeckEmptyReset() {
+        launchShowcase(screen = "g6", engine = "native").use {
+            awaitStatus("g6:status", "g6:native mode=coverflow circular=false top=0 dismissed=0")
+            gestures.awaitSpatialCard01Centered("CoverFlow 3D")
+            awaitStatus("spatial_card_star_6001", "★ Pin")
+            clickTag("spatial_card_star_6001")
+            awaitStatus("g6:status", "action=pin:6001")
+            awaitStatus("spatial_card_star_6001", "★ Pinned")
+
+            clickTag("spatial_mode_wheel")
+            awaitStatus("g6:status", "g6:native mode=wheel circular=true")
+            gestures.awaitSpatialCard01Centered("Cylindrical Wheel")
+
+            clickTag("engine:view")
+            awaitStatus("g6:status", "g6:view mode=wheel")
+            clickTag("spatial_mode_deck")
+            awaitStatus("g6:status", "g6:view mode=deck circular=false top=0 dismissed=0")
+            for (expected in 1..SPATIAL_DECK_CARD_COUNT) {
+                clickTag("spatial_deck_dismiss_right")
+                awaitStatus("g6:status", "g6:view mode=deck circular=false top=$expected dismissed=$expected")
+                ui.waitForIdle()
+            }
+            assertNotNull(awaitNode("spatial_deck_empty_reset"))
+            clickTag("spatial_deck_empty_reset")
+            awaitStatus("g6:status", "g6:view mode=deck circular=false top=0 dismissed=0 action=reset")
+        }
+    }
+
+    @Test
+    fun g3IssueCollapsedAccordionJumpFeatureAndViewHostJump750K() {
+        launchShowcase(screen = "g3", engine = "native").use {
+            awaitStatus("g3:status", "g3:native mode=issue rows=10")
+            awaitStatus("g3:status", "exp=3")
+            gestures.ensureTagVisible("g3:chapter_1")
+            clickTag("g3:chapter_1")
+            awaitStatus("g3:status", "exp=2")
+            clickTag("g3:jump_feature")
+            awaitStatusMatching("g3:status", "g3:native exp=3 and jump=hit:3006") { value ->
+                value.contains("g3:native mode=issue") && value.contains("exp=3") && value.contains("jump=hit:3006")
+            }
+
+            clickTag("engine:view")
+            awaitStatus("g3:status", "g3:view mode=issue")
+            clickTag("g3:jump_750k")
+            awaitStatusMatching("g3:status", "g3:view mode=1M first=750000 with vis>0") { value ->
+                val visCount =
+                    VIS_COUNT_PATTERN
+                        .find(value)
+                        ?.groupValues
+                        ?.get(1)
+                        ?.toIntOrNull() ?: 0
+                value.contains("g3:view mode=1M") && value.contains("first=750000") && visCount > 0
+            }
+        }
+    }
+
+    @Test
+    fun g1SocialViewHostPrependAndNewPostsPill() {
+        launchShowcase(screen = "g1", engine = "view").use {
+            awaitStatus("g1:status", "g1:view shelves=6 top=101")
+            clickTag("g1:prepend_50")
+            awaitStatusMatching("g1:status", "g1:view shelves=56 and new=50") { value ->
+                value.contains("g1:view shelves=56") && value.contains("new=50")
+            }
+            assertNotNull(awaitNode("g1:jump_new"))
+            clickTag("g1:jump_new")
+            awaitStatusMatching("g1:status", "g1:view shelves=56 and new=0") { value ->
+                value.contains("g1:view shelves=56") && value.contains("new=0")
+            }
+        }
+    }
+
+    @Test
+    fun g2PhotosViewHostCarouselIndicatorAutoPlayAndG5MediaViewMetrics() {
+        launchShowcase(screen = "g2", engine = "view").use {
+            awaitStatus("g2:status", "g2:view mode=grid count=18")
+            clickTag("g2:mode_carousel")
+            awaitStatusMatching("g2:status", "g2:view mode=carousel autoplay=false") { value ->
+                value.contains("g2:view mode=carousel") && value.contains("autoplay=false")
+            }
+            val idleIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
+            assertTrue(
+                "Expected View carousel page indicator semantics, got '$idleIndicator'",
+                idleIndicator.startsWith("Page "),
+            )
+            clickTag("g2:carousel_autoplay")
+            awaitStatusMatching("g2:status", "g2:view mode=carousel autoplay=true") { value ->
+                value.contains("g2:view mode=carousel") && value.contains("autoplay=true")
+            }
+            val activeIndicator = awaitNodeDescription("g2:carousel_indicator", "of 18")
+            assertTrue(
+                "Expected View autoplay indicator semantics, got '$activeIndicator'",
+                activeIndicator.startsWith("Page "),
+            )
+            clickTag("g2:carousel_autoplay")
+            awaitStatus("g2:status", "autoplay=false")
+            clickTag("g2:lasso_demo")
+            awaitStatus("g2:status", "selCount=3")
+        }
+        launchShowcase(screen = "g5", engine = "view").use {
+            val status =
+                awaitStatusMatching("g5:status", "g5:view with positive focus and imp") { value ->
+                    val focus =
+                        FOCUS_KEY_PATTERN
+                            .find(value)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toLongOrNull() ?: 0L
+                    val imp =
+                        IMPRESSION_COUNT_PATTERN
+                            .find(value)
+                            ?.groupValues
+                            ?.get(1)
+                            ?.toIntOrNull() ?: 0
+                    value.contains("g5:view") && focus > 0L && imp > 0
+                }
+            assertTrue("Expected positive View media focus and impressions in '$status'", status.contains("g5:view"))
+        }
+    }
+
+    @Test
+    fun g4TravelTouchScrollSyncAndTabletopFold() {
+        launchShowcase(screen = "g4", engine = "native").use {
+            awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro owner=init")
+            awaitStatus("showcase:fold_toggle", "Fold: Flat")
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Book")
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Tabletop")
+            awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro")
+
+            clickTag("showcase:fold_toggle")
+            awaitStatus("showcase:fold_toggle", "Fold: Flat")
+            awaitStatus("g4:status", "g4:native note=0 ch=0 phase=intro owner=init")
+
+            gestures.swipeTravelStageUpward()
+            awaitStatusMatching("g4:status", "g4:native scroll sync updated") { value ->
+                value.contains("g4:native") && (value.contains("owner=scroll") || !value.contains("note=0"))
+            }
+        }
+    }
+
     private fun launchShowcase(
+        screen: String,
+        engine: String,
+        loadState: String = "ready",
+    ): ActivityScenario<ShowcaseActivity> = ui.launchShowcase(screen, engine, loadState)
+
+    private fun clickTag(tag: String) = ui.clickTag(tag)
+
+    private fun awaitNode(tag: String): AccessibilityNodeInfo = ui.awaitNode(tag)
+
+    private fun awaitNodeDescription(
+        tag: String,
+        expectedSubstring: String,
+    ): String = ui.awaitNodeDescription(tag, expectedSubstring)
+
+    private fun awaitStatus(
+        tag: String,
+        expectedSubstring: String,
+    ): String = ui.awaitStatus(tag, expectedSubstring)
+
+    private fun awaitStatusMatching(
+        tag: String,
+        description: String,
+        predicate: (String) -> Boolean,
+    ): String = ui.awaitStatusMatching(tag, description, predicate)
+
+    private fun verifyTouchSwipeAdvancesFeed(
+        label: String,
+        pattern: Regex,
+    ) = gestures.verifyTouchSwipeAdvancesFeed(label, pattern)
+
+    private companion object {
+        const val SPATIAL_DECK_CARD_COUNT: Int = 10
+        val ARCHIVE_ROW_PATTERN = Regex("Archive Row #(\\d+)")
+        val SOCIAL_SHELF_PATTERN = Regex("(?:Shelf \\d+|New #\\d+-\\d+) \\(id=(\\d+)")
+        val VIS_COUNT_PATTERN = Regex("vis=(\\d+)")
+        val FOCUS_KEY_PATTERN = Regex("focus=(\\d+)")
+        val IMPRESSION_COUNT_PATTERN = Regex("imp=(\\d+)")
+    }
+}
+
+private const val POLL_TIMEOUT_MS: Long = 5_000L
+private const val POLL_INTERVAL_MS: Long = 50L
+private const val SWIPE_STEPS: Int = 10
+private const val SWIPE_STEP_SLEEP_MS: Long = 14L
+private const val SWIPE_START_FRACTION: Float = 0.80f
+private const val SWIPE_END_FRACTION: Float = 0.20f
+private const val REVEAL_SWIPE_START_FRACTION: Float = 0.78f
+private const val REVEAL_SWIPE_END_FRACTION: Float = 0.35f
+private const val MAX_REVEAL_SWIPES: Int = 3
+private const val MIN_SWIPE_SPAN_PX: Float = 60f
+private const val SWIPE_BOTTOM_INSET_PX: Int = 48
+private const val MIN_ADVANCE_SHIFT_PX: Int = 30
+private const val CENTER_TOLERANCE_DIVISOR: Int = 10
+private const val MIN_CENTER_TOLERANCE_PX: Int = 24
+private val TRAVEL_STAGE_CARD_PATTERN: Regex = Regex("Chapter \\d+ \\[.+]")
+
+private class ShowcaseUiDriver(
+    private val instrumentation: Instrumentation,
+) {
+    fun launchShowcase(
         screen: String,
         engine: String,
         loadState: String = "ready",
@@ -397,7 +604,11 @@ class ShowcaseScreensTest {
         return ActivityScenario.launch(intent)
     }
 
-    private fun clickTag(tag: String) {
+    fun waitForIdle() {
+        instrumentation.waitForIdleSync()
+    }
+
+    fun clickTag(tag: String) {
         val node = awaitNode(tag)
         val target = if (node.isClickable) node else node.parent ?: node
         val clicked = target.performAction(AccessibilityNodeInfo.ACTION_CLICK)
@@ -405,7 +616,7 @@ class ShowcaseScreensTest {
         instrumentation.waitForIdleSync()
     }
 
-    private fun freshRoot(): AccessibilityNodeInfo? {
+    fun freshRoot(): AccessibilityNodeInfo? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             instrumentation.uiAutomation.clearCache()
         }
@@ -414,24 +625,24 @@ class ShowcaseScreensTest {
         return root
     }
 
-    private fun awaitNode(tag: String): AccessibilityNodeInfo {
-        val deadline = SystemClock.uptimeMillis() + 5_000L
+    fun awaitNode(tag: String): AccessibilityNodeInfo {
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
             val root = freshRoot()
             if (root != null) {
                 val found = findNode(root) { it.viewIdResourceName == tag }
                 if (found != null) return found
             }
-            SystemClock.sleep(50L)
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
         throw AssertionError("Timed out waiting for semantics tag '$tag'")
     }
 
-    private fun awaitNodeDescription(
+    fun awaitNodeDescription(
         tag: String,
         expectedSubstring: String,
     ): String {
-        val deadline = SystemClock.uptimeMillis() + 5_000L
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
         var lastSeen = "<none>"
         while (SystemClock.uptimeMillis() < deadline) {
             val root = freshRoot()
@@ -441,24 +652,24 @@ class ShowcaseScreensTest {
                 lastSeen = description
                 if (description.contains(expectedSubstring)) return description
             }
-            SystemClock.sleep(50L)
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
         throw AssertionError(
             "Timed out waiting for '$tag' description containing '$expectedSubstring'; last='$lastSeen'",
         )
     }
 
-    private fun awaitStatus(
+    fun awaitStatus(
         tag: String,
         expectedSubstring: String,
     ): String = awaitStatusMatching(tag, expectedSubstring) { it.contains(expectedSubstring) }
 
-    private fun awaitStatusMatching(
+    fun awaitStatusMatching(
         tag: String,
         description: String,
         predicate: (String) -> Boolean,
     ): String {
-        val deadline = SystemClock.uptimeMillis() + 5_000L
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
         var lastSeen = "<none>"
         while (SystemClock.uptimeMillis() < deadline) {
             val value = readStatusValue(tag)
@@ -466,9 +677,25 @@ class ShowcaseScreensTest {
                 lastSeen = value
                 if (predicate(value)) return value
             }
-            SystemClock.sleep(50L)
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
         throw AssertionError("Timed out waiting for '$tag' matching '$description'; last='$lastSeen'")
+    }
+
+    fun findNode(
+        root: AccessibilityNodeInfo,
+        predicate: (AccessibilityNodeInfo) -> Boolean,
+    ): AccessibilityNodeInfo? {
+        var found: AccessibilityNodeInfo? = if (predicate(root)) root else null
+        var index = 0
+        while (found == null && index < root.childCount) {
+            val child = root.getChild(index)
+            if (child != null) {
+                found = findNode(child, predicate)
+            }
+            index++
+        }
+        return found
     }
 
     private fun readStatusValue(tag: String): String? {
@@ -481,21 +708,68 @@ class ShowcaseScreensTest {
             else -> null
         }
     }
+}
 
-    private fun verifyTouchSwipeAdvancesFeed(
+private class ShowcaseGestureDriver(
+    private val ui: ShowcaseUiDriver,
+    private val instrumentation: Instrumentation,
+) {
+    fun awaitSpatialCard01Centered(modeLabel: String) {
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
+        var lastReport = "<missing stage or CARD 01 nodes>"
+        while (SystemClock.uptimeMillis() < deadline) {
+            val root = ui.freshRoot()
+            if (root != null) {
+                val (centered, report) = evaluateCard01Centering(root)
+                lastReport = report
+                if (centered) return
+            }
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+        throw AssertionError("$modeLabel CARD 01 was not horizontally centered inside spatial_stage; $lastReport")
+    }
+
+    fun ensureTagVisible(tag: String) {
+        val visibleNow = ui.freshRoot()?.let { findVisibleTagNode(it, tag) } != null
+        val root = if (visibleNow) null else ui.freshRoot()
+        val bounds = if (root != null) Rect().also(root::getBoundsInScreen) else Rect()
+        if (!visibleNow && !bounds.isEmpty) {
+            val x = bounds.centerX().toFloat()
+            val startY = bounds.top + bounds.height() * REVEAL_SWIPE_START_FRACTION
+            val endY = bounds.top + bounds.height() * REVEAL_SWIPE_END_FRACTION
+            var attempt = 0
+            while (attempt < MAX_REVEAL_SWIPES && ui.freshRoot()?.let { findVisibleTagNode(it, tag) } == null) {
+                injectVerticalTouchSwipe(x, startY, endY)
+                attempt++
+            }
+        }
+    }
+
+    fun swipeTravelStageUpward() {
+        ui.waitForIdle()
+        val rects = awaitTextPatternBounds("G4(native)", TRAVEL_STAGE_CARD_PATTERN)
+        val swipeRegion = computeSwipeRegion(rects)
+        val swipeX = swipeRegion.centerX().toFloat()
+        val startY = swipeRegion.top + swipeRegion.height() * SWIPE_START_FRACTION
+        val endY = swipeRegion.top + swipeRegion.height() * SWIPE_END_FRACTION
+        assertTrue("G4(native) travel stage swipe span too short: $swipeRegion", startY - endY >= MIN_SWIPE_SPAN_PX)
+        injectVerticalTouchSwipe(swipeX, startY, endY)
+    }
+
+    fun verifyTouchSwipeAdvancesFeed(
         label: String,
         pattern: Regex,
     ) {
-        instrumentation.waitForIdleSync()
+        ui.waitForIdle()
         val before = awaitMatchingItemBounds(label, pattern)
         val swipeRegion = computeSwipeRegion(before.values)
         val swipeX = swipeRegion.centerX().toFloat()
-        val startY = swipeRegion.top + swipeRegion.height() * 0.80f
-        val endY = swipeRegion.top + swipeRegion.height() * 0.20f
-        assertTrue("$label swipe span too short: $swipeRegion", startY - endY >= 60f)
+        val startY = swipeRegion.top + swipeRegion.height() * SWIPE_START_FRACTION
+        val endY = swipeRegion.top + swipeRegion.height() * SWIPE_END_FRACTION
+        assertTrue("$label swipe span too short: $swipeRegion", startY - endY >= MIN_SWIPE_SPAN_PX)
 
         injectVerticalTouchSwipe(swipeX, startY, endY)
-        val deadline = SystemClock.uptimeMillis() + 5_000L
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
         var lastAfter: Map<Long, Rect> = before
         var advanced = false
         while (!advanced && SystemClock.uptimeMillis() < deadline) {
@@ -504,7 +778,7 @@ class ShowcaseScreensTest {
                 lastAfter = current
                 advanced = hasAdvancedForward(before, current)
             }
-            if (!advanced) SystemClock.sleep(50L)
+            if (!advanced) SystemClock.sleep(POLL_INTERVAL_MS)
         }
         assertTrue(
             "$label vertical touch swipe did not advance visible items: before=${before.keys}, after=${lastAfter.keys}",
@@ -512,15 +786,47 @@ class ShowcaseScreensTest {
         )
     }
 
+    private fun evaluateCard01Centering(root: AccessibilityNodeInfo): Pair<Boolean, String> {
+        val stage = ui.findNode(root) { it.viewIdResourceName == "spatial_stage" }
+        val badge = ui.findNode(root) { it.isVisibleToUser && it.text?.toString() == "CARD 01" }
+        val star = ui.findNode(root) { it.isVisibleToUser && it.viewIdResourceName == "spatial_card_star_6001" }
+        return if (stage == null || badge == null || star == null) {
+            false to "stage=${stage != null} badge=${badge != null} star=${star != null}"
+        } else {
+            val stageRect = Rect().also(stage::getBoundsInScreen)
+            val badgeRect = Rect().also(badge::getBoundsInScreen)
+            val starRect = Rect().also(star::getBoundsInScreen)
+            val valid =
+                !stageRect.isEmpty && !badgeRect.isEmpty && !starRect.isEmpty && badgeRect.left < starRect.right
+            if (!valid) {
+                false to "stage=$stageRect badge=$badgeRect star=$starRect"
+            } else {
+                val cardCenterX = (badgeRect.left + starRect.right) / 2
+                val stageCenterX = stageRect.centerX()
+                val deltaPx = abs(cardCenterX - stageCenterX)
+                val tolerancePx = maxOf(stageRect.width() / CENTER_TOLERANCE_DIVISOR, MIN_CENTER_TOLERANCE_PX)
+                val report =
+                    "stage=$stageRect badge=$badgeRect star=$starRect " +
+                        "cardCenterX=$cardCenterX stageCenterX=$stageCenterX delta=$deltaPx tol=$tolerancePx"
+                (deltaPx <= tolerancePx) to report
+            }
+        }
+    }
+
+    private fun findVisibleTagNode(
+        root: AccessibilityNodeInfo,
+        tag: String,
+    ): AccessibilityNodeInfo? = ui.findNode(root) { it.isVisibleToUser && it.viewIdResourceName == tag }
+
     private fun awaitMatchingItemBounds(
         label: String,
         pattern: Regex,
     ): Map<Long, Rect> {
-        val deadline = SystemClock.uptimeMillis() + 5_000L
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
         while (SystemClock.uptimeMillis() < deadline) {
             val found = collectMatchingItemBounds(pattern)
             if (found.size >= 2) return found
-            SystemClock.sleep(50L)
+            SystemClock.sleep(POLL_INTERVAL_MS)
         }
         val fallback = collectMatchingItemBounds(pattern)
         assertTrue(
@@ -530,11 +836,36 @@ class ShowcaseScreensTest {
         return fallback
     }
 
+    private fun awaitTextPatternBounds(
+        label: String,
+        pattern: Regex,
+    ): List<Rect> {
+        val deadline = SystemClock.uptimeMillis() + POLL_TIMEOUT_MS
+        var latest: List<Rect> = emptyList()
+        while (SystemClock.uptimeMillis() < deadline) {
+            latest = collectTextPatternBounds(pattern)
+            if (latest.size >= 2) return latest
+            SystemClock.sleep(POLL_INTERVAL_MS)
+        }
+        assertTrue(
+            "$label expected visible cards matching ${pattern.pattern}, got ${latest.size}",
+            latest.isNotEmpty(),
+        )
+        return latest
+    }
+
     private fun collectMatchingItemBounds(pattern: Regex): Map<Long, Rect> {
-        val root = freshRoot() ?: return emptyMap()
+        val root = ui.freshRoot() ?: return emptyMap()
         val matches = LinkedHashMap<Long, Rect>()
         collectMatchingNodes(root, pattern, matches)
         return matches
+    }
+
+    private fun collectTextPatternBounds(pattern: Regex): List<Rect> {
+        val root = ui.freshRoot() ?: return emptyList()
+        val rects = ArrayList<Rect>()
+        collectMatchingRects(root, pattern, rects)
+        return rects
     }
 
     private fun collectMatchingNodes(
@@ -547,13 +878,29 @@ class ShowcaseScreensTest {
             val match = if (text != null) pattern.find(text) else null
             val id = match?.groupValues?.get(1)?.toLongOrNull()
             if (id != null && id !in out) {
-                val rect = Rect()
-                node.getBoundsInScreen(rect)
+                val rect = Rect().also(node::getBoundsInScreen)
                 if (!rect.isEmpty) out[id] = rect
             }
         }
         for (index in 0 until node.childCount) {
             node.getChild(index)?.let { collectMatchingNodes(it, pattern, out) }
+        }
+    }
+
+    private fun collectMatchingRects(
+        node: AccessibilityNodeInfo,
+        pattern: Regex,
+        out: MutableList<Rect>,
+    ) {
+        if (node.isVisibleToUser) {
+            val text = node.text?.toString()
+            if (text != null && pattern.containsMatchIn(text)) {
+                val rect = Rect().also(node::getBoundsInScreen)
+                if (!rect.isEmpty) out += rect
+            }
+        }
+        for (index in 0 until node.childCount) {
+            node.getChild(index)?.let { collectMatchingRects(it, pattern, out) }
         }
     }
 
@@ -563,9 +910,9 @@ class ShowcaseScreensTest {
             union.union(rect)
         }
         val rootBounds = Rect()
-        freshRoot()?.getBoundsInScreen(rootBounds)
+        ui.freshRoot()?.getBoundsInScreen(rootBounds)
         if (!rootBounds.isEmpty) {
-            union.bottom = maxOf(union.bottom, rootBounds.bottom - 48)
+            union.bottom = maxOf(union.bottom, rootBounds.bottom - SWIPE_BOTTOM_INSET_PX)
         }
         return union
     }
@@ -578,7 +925,7 @@ class ShowcaseScreensTest {
         val existingShiftedUp =
             before.any { (id, beforeRect) ->
                 val afterRect = after[id]
-                afterRect != null && afterRect.top <= beforeRect.top - 30
+                afterRect != null && afterRect.top <= beforeRect.top - MIN_ADVANCE_SHIFT_PX
             }
         return newItemRevealed || existingShiftedUp
     }
@@ -591,14 +938,13 @@ class ShowcaseScreensTest {
         val uiAutomation = instrumentation.uiAutomation
         val downTime = SystemClock.uptimeMillis()
         injectTouchEvent(uiAutomation, downTime, downTime, MotionEvent.ACTION_DOWN, x to startY)
-        val steps = 10
-        for (step in 1..steps) {
-            SystemClock.sleep(14L)
-            val frac = step.toFloat() / steps.toFloat()
+        for (step in 1..SWIPE_STEPS) {
+            SystemClock.sleep(SWIPE_STEP_SLEEP_MS)
+            val frac = step.toFloat() / SWIPE_STEPS.toFloat()
             val y = startY + (endY - startY) * frac
             injectTouchEvent(uiAutomation, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x to y)
         }
-        SystemClock.sleep(14L)
+        SystemClock.sleep(SWIPE_STEP_SLEEP_MS)
         injectTouchEvent(uiAutomation, downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x to endY)
         instrumentation.waitForIdleSync()
     }
@@ -618,26 +964,5 @@ class ShowcaseScreensTest {
         } finally {
             event.recycle()
         }
-    }
-
-    private fun findNode(
-        root: AccessibilityNodeInfo,
-        predicate: (AccessibilityNodeInfo) -> Boolean,
-    ): AccessibilityNodeInfo? {
-        var found: AccessibilityNodeInfo? = if (predicate(root)) root else null
-        var index = 0
-        while (found == null && index < root.childCount) {
-            val child = root.getChild(index)
-            if (child != null) {
-                found = findNode(child, predicate)
-            }
-            index++
-        }
-        return found
-    }
-
-    private companion object {
-        val ARCHIVE_ROW_PATTERN = Regex("Archive Row #(\\d+)")
-        val SOCIAL_SHELF_PATTERN = Regex("(?:Shelf \\d+|New #\\d+-\\d+) \\(id=(\\d+)")
     }
 }

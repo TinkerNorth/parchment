@@ -43,7 +43,8 @@ internal class PatternLayoutController(
     private var extraFocusEdge: Long? = null
     private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
-    private var layoutConfigVersion: Int by mutableIntStateOf(0)
+    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+        private set
 
     val currentProvider: PatternItemProvider
         get() = providerState.value
@@ -91,7 +92,6 @@ internal class PatternLayoutController(
         val changed = prevConfig != null && (!prevConfig.matchesLayout(nextConfig) || prevInspection != inspection)
         if (changed) {
             layoutConfigVersion++
-            state.scrollEngine.host?.forceRemeasure()
         }
     }
 

@@ -72,6 +72,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import android.graphics.Color as AndroidColor
 
@@ -599,10 +600,10 @@ private fun captureViaPixelCopy(
     activity: ShelfConsumerActivity,
     host: ComposeView,
 ): Bitmap {
-    var resultCode = PixelCopy.ERROR_UNKNOWN
+    val resultCode = AtomicInteger(PixelCopy.ERROR_UNKNOWN)
     var bitmap: Bitmap? = null
     var attempt = 0
-    while (attempt < 3 && resultCode != PixelCopy.SUCCESS) {
+    while (attempt < 3 && resultCode.get() != PixelCopy.SUCCESS) {
         bitmap?.recycle()
         var width = 1
         var height = 1
@@ -621,7 +622,7 @@ private fun captureViaPixelCopy(
                 rect,
                 candidate,
                 { code ->
-                    resultCode = code
+                    resultCode.set(code)
                     latch.countDown()
                 },
                 Handler(Looper.getMainLooper()),
@@ -629,12 +630,13 @@ private fun captureViaPixelCopy(
         }
         assertTrue("PixelCopy timed out", latch.await(5, TimeUnit.SECONDS))
         bitmap = candidate
-        if (resultCode != PixelCopy.SUCCESS) {
+        if (resultCode.get() != PixelCopy.SUCCESS) {
             awaitFrames(2)
         }
         attempt++
     }
-    assertEquals("PixelCopy failed with code $resultCode", PixelCopy.SUCCESS, resultCode)
+    val finalCode = resultCode.get()
+    assertEquals("PixelCopy failed with code $finalCode", PixelCopy.SUCCESS, finalCode)
     return checkNotNull(bitmap)
 }
 

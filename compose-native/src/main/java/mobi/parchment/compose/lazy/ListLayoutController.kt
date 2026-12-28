@@ -49,7 +49,8 @@ internal class ListLayoutController(
     private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var extraFocusIndex: Int = -1
     private var measuredViewportExtent: Int by mutableIntStateOf(0)
-    private var layoutConfigVersion: Int by mutableIntStateOf(0)
+    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+        private set
 
     internal val currentExtentSurface: ListExtentSurface?
         get() = extentCache.current
@@ -116,7 +117,6 @@ internal class ListLayoutController(
                 (!prevConfig.matchesLayout(nextConfig) || prevClip != clip || prevInspection != inspection)
         if (changed) {
             layoutConfigVersion++
-            state.scrollEngine.host?.forceRemeasure()
         }
     }
 

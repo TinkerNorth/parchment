@@ -44,7 +44,8 @@ internal class PagerLayoutController(
     private var config: PagerLayoutConfig =
         PagerLayoutConfig(Orientation.Horizontal, false, 0, PaddingValues(0.dp), false)
     private var hasSynced: Boolean = false
-    private var layoutConfigVersion: Int by mutableIntStateOf(0)
+    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+        private set
     private var animationsDisabled: Boolean = false
     private var circularInitialized: Boolean = false
     private var hasMeasuredGeometry: Boolean = false
@@ -110,7 +111,6 @@ internal class PagerLayoutController(
         animationsDisabled = disableAnimations
         if (previouslySynced && !prevConfig.matchesLayout(next)) {
             layoutConfigVersion++
-            state.scrollEngine.host?.forceRemeasure()
         }
     }
 

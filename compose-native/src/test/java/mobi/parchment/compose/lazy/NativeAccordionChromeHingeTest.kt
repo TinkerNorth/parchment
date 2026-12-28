@@ -455,11 +455,12 @@ public class NativeAccordionChromeHingeTest {
 
             assertBookGridTilesAvoidHinge(state.layoutInfo.visibleItemsInfo, hinge, direction)
 
-            val beforeRemeasure = remeasureCount[0]
+            val beforeVersion = controller.layoutConfigVersion
             val flatConfig =
                 GridLayoutConfig(4, 0, 10, 8, fullSpanLookup, padding).withHingeBounds(ParchmentHingeBounds.None)
             controller.sync(flatConfig, flags)
-            assertEquals(beforeRemeasure + 1, remeasureCount[0])
+            assertEquals(beforeVersion + 1, controller.layoutConfigVersion)
+            assertEquals(0, remeasureCount[0])
             with(controller) { measureScope.measure(Constraints.fixed(1000, 600)) }.placeChildren()
             val flatVisible = state.layoutInfo.visibleItemsInfo
             val flatCardWidths = flatVisible.filter { it.index > 0 }.map { it.size.width }
