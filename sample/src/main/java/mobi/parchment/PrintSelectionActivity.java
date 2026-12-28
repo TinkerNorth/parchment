@@ -3,38 +3,99 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.graphics.Rect;
 import android.os.Bundle;
+import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
+import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
+import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
+import mobi.parchment.widget.adapterview.DragRangeSelectController;
+import mobi.parchment.widget.adapterview.FoldHingeBounds;
+import mobi.parchment.widget.adapterview.GridPinchZoomController;
+import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 
 public final class PrintSelectionActivity extends Activity
         implements View.OnClickListener, AbstractAdapterView.OnCheckedItemsChangedListener {
     private static final String HELP_OPEN = "helpOpen";
+    private static final String STATE_ZOOM_COLUMNS = "zoomColumns";
+    private static final String STATE_LASSO_ENABLED = "lassoEnabled";
+    private static final String STATE_HINGE_ENABLED = "hingeEnabled";
+    private static final int[] ZOOM_COLUMNS = {1, 2, 3, 4};
+    private static final int ITEM_CACHE_SIZE = 6;
+    private static final int WARM_TILE_COUNT = 8;
+
+    private final HingeLayoutListener mHingeLayoutListener = new HingeLayoutListener(this);
+    private final ColumnTierListener mColumnTierListener = new ColumnTierListener(this);
+    private final RangeSelectListener mRangeSelectListener = new RangeSelectListener(this);
+
+    private GridView<CoastAdapter> mPrints;
     private Dialog mHelp;
+    private GridPinchZoomController mPinchZoom;
+    private DragRangeSelectController mDragRangeSelect;
+    private AsyncPoolWarmer mAsyncWarmer;
+    private AdpfWorkloadHintSink mAdpfSink;
+    private int mZoomColumns;
+    private boolean mLassoEnabled;
+    private boolean mHingeEnabled;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_print_selection);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
-        final GridView<CoastAdapter> prints = findViewById(R.id.parchment_view);
-        prints.setAdapter(
+        final ActionBar bar = getActionBar();
+        if (bar != null) {
+            bar.setDisplayHomeAsUpEnabled(true);
+        }
+        mPrints = findViewById(R.id.parchment_view);
+        mPrints.setAdapter(
                 new CoastAdapter(
                         getResources(),
                         R.layout.print_selection_tile,
                         PrintSelectionTileFactory.INSTANCE));
-        prints.setMultiSelectEnabled(true);
-        prints.setOnCheckedItemsChangedListener(this);
-        prints.setOnItemLongClickListener(new AddRange(prints));
+        mPrints.setMultiSelectEnabled(true);
+        mPrints.setOnCheckedItemsChangedListener(this);
+        mPrints.setOnItemLongClickListener(new AddRange(mPrints));
+        mPrints.setHapticDetentConfig(HapticDetentConfig.defaults());
+        mPrints.setItemViewCacheSize(ITEM_CACHE_SIZE);
+        mPrints.setItemPrefetchEnabled(true);
+        mPrints.setTouchPredictionEnabled(true);
+        mAdpfSink = AdpfWorkloadHintSink.create();
+        mPrints.setWorkloadHintSink(mAdpfSink);
+        mAsyncWarmer = new AsyncPoolWarmer(this);
+        mAsyncWarmer.warm(mPrints, PrintSelectionTileFactory.INSTANCE, 0, WARM_TILE_COUNT);
+
+        mPinchZoom = GridPinchZoomController.attach(mPrints, ZOOM_COLUMNS, mColumnTierListener);
+        mPinchZoom.installAccessibilityActions();
+        mPrints.addOnLayoutChangeListener(mHingeLayoutListener);
+
+        if (state != null) {
+            mZoomColumns = state.getInt(STATE_ZOOM_COLUMNS, 0);
+            if (mZoomColumns > 0) {
+                mPinchZoom.setColumnCount(mZoomColumns);
+            }
+            mLassoEnabled = state.getBoolean(STATE_LASSO_ENABLED, false);
+            mHingeEnabled = state.getBoolean(STATE_HINGE_ENABLED, false);
+        }
+        if (mLassoEnabled) {
+            setLassoEnabled(true);
+        }
+        if (mHingeEnabled) {
+            applyHingeBounds();
+        }
+        updateSubtitle();
+
         findViewById(R.id.print_selection_clear).setOnClickListener(this);
         findViewById(R.id.print_selection_help).setOnClickListener(this);
         mHelp =
@@ -43,37 +104,103 @@ public final class PrintSelectionActivity extends Activity
                         .setMessage(R.string.print_selection_guide)
                         .setPositiveButton(R.string.demo_close, null)
                         .create();
-        if (state != null && state.getBoolean(HELP_OPEN)) mHelp.show();
-        onCheckedItemsChanged(prints);
+        if (state != null && state.getBoolean(HELP_OPEN)) {
+            mHelp.show();
+        }
+        onCheckedItemsChanged(mPrints);
     }
 
     @Override
-    protected void onRestoreInstanceState(final Bundle state) {
+    protected void onRestoreInstanceState(@NonNull final Bundle state) {
         super.onRestoreInstanceState(state);
-        onCheckedItemsChanged(findViewById(R.id.parchment_view));
+        onCheckedItemsChanged(mPrints);
     }
 
     @Override
-    protected void onSaveInstanceState(final Bundle state) {
+    protected void onSaveInstanceState(@NonNull final Bundle state) {
         super.onSaveInstanceState(state);
-        state.putBoolean(HELP_OPEN, mHelp.isShowing());
+        state.putBoolean(HELP_OPEN, mHelp != null && mHelp.isShowing());
+        state.putInt(STATE_ZOOM_COLUMNS, mZoomColumns);
+        state.putBoolean(STATE_LASSO_ENABLED, mLassoEnabled);
+        state.putBoolean(STATE_HINGE_ENABLED, mHingeEnabled);
     }
 
     @Override
     protected void onDestroy() {
-        mHelp.dismiss();
+        if (mPrints != null) {
+            mPrints.removeOnLayoutChangeListener(mHingeLayoutListener);
+        }
+        if (mDragRangeSelect != null) {
+            mDragRangeSelect.close();
+            mDragRangeSelect = null;
+        }
+        if (mPinchZoom != null) {
+            mPinchZoom.close();
+            mPinchZoom = null;
+        }
+        if (mAsyncWarmer != null) {
+            mAsyncWarmer.close();
+            mAsyncWarmer = null;
+        }
+        if (mPrints != null) {
+            mPrints.setWorkloadHintSink(null);
+        }
+        if (mAdpfSink != null) {
+            mAdpfSink.close();
+            mAdpfSink = null;
+        }
+        if (mHelp != null) {
+            mHelp.dismiss();
+        }
         super.onDestroy();
     }
 
     @Override
+    public boolean onCreateOptionsMenu(final Menu menu) {
+        getMenuInflater().inflate(R.menu.print_selection, menu);
+        syncMenuChecks(menu);
+        return true;
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(final Menu menu) {
+        syncMenuChecks(menu);
+        return super.onPrepareOptionsMenu(menu);
+    }
+
+    @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
+        final int id = item.getItemId();
+        if (id == R.id.print_selection_zoom_in) {
+            syncPinchZoomToResolvedLanesIfUnset();
+            mPinchZoom.zoomIn();
+            return true;
+        }
+        if (id == R.id.print_selection_zoom_out) {
+            syncPinchZoomToResolvedLanesIfUnset();
+            mPinchZoom.zoomOut();
+            return true;
+        }
+        if (id == R.id.print_selection_lasso) {
+            setLassoEnabled(!mLassoEnabled);
+            item.setChecked(mLassoEnabled);
+            return true;
+        }
+        if (id == R.id.print_selection_hinge) {
+            setHingeEnabled(!mHingeEnabled);
+            item.setChecked(mHingeEnabled);
+            return true;
+        }
         return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     @Override
     public void onClick(final View control) {
-        if (control.getId() == R.id.print_selection_help) mHelp.show();
-        else this.<GridView<?>>findViewById(R.id.parchment_view).clearChoices();
+        if (control.getId() == R.id.print_selection_help) {
+            mHelp.show();
+        } else {
+            mPrints.clearChoices();
+        }
     }
 
     @Override
@@ -82,6 +209,194 @@ public final class PrintSelectionActivity extends Activity
         final TextView status = findViewById(R.id.print_selection_status);
         status.setText(getString(R.string.print_selection_count, count, prints.getCount()));
         findViewById(R.id.print_selection_clear).setEnabled(count > 0);
+    }
+
+    GridPinchZoomController pinchZoomController() {
+        return mPinchZoom;
+    }
+
+    DragRangeSelectController dragRangeSelectController() {
+        return mDragRangeSelect;
+    }
+
+    boolean isLassoEnabled() {
+        return mLassoEnabled;
+    }
+
+    boolean isHingeEnabled() {
+        return mHingeEnabled;
+    }
+
+    AdpfWorkloadHintSink adpfSink() {
+        return mAdpfSink;
+    }
+
+    private void syncMenuChecks(final Menu menu) {
+        final MenuItem lasso = menu.findItem(R.id.print_selection_lasso);
+        if (lasso != null) {
+            lasso.setChecked(mLassoEnabled);
+        }
+        final MenuItem hinge = menu.findItem(R.id.print_selection_hinge);
+        if (hinge != null) {
+            hinge.setChecked(mHingeEnabled);
+        }
+    }
+
+    private void syncPinchZoomToResolvedLanesIfUnset() {
+        if (mZoomColumns > 0 || mPinchZoom == null || mPrints == null) {
+            return;
+        }
+        final int resolved = mPrints.getResolvedLaneCount();
+        final int clamped =
+                Math.max(
+                        ZOOM_COLUMNS[0], Math.min(ZOOM_COLUMNS[ZOOM_COLUMNS.length - 1], resolved));
+        mPinchZoom.setColumnCount(clamped);
+    }
+
+    private void setLassoEnabled(final boolean enabled) {
+        mLassoEnabled = enabled;
+        if (enabled) {
+            if (mDragRangeSelect == null && mPrints != null) {
+                mDragRangeSelect =
+                        DragRangeSelectController.attach(
+                                mPrints, mPrints.getCheckedItems(), mRangeSelectListener);
+            }
+        } else if (mDragRangeSelect != null) {
+            mDragRangeSelect.close();
+            mDragRangeSelect = null;
+        }
+        updateSubtitle();
+    }
+
+    private void setHingeEnabled(final boolean enabled) {
+        mHingeEnabled = enabled;
+        if (enabled) {
+            applyHingeBounds();
+        } else if (mPrints != null) {
+            mPrints.setFoldHingeBounds(FoldHingeBounds.NONE);
+        }
+        updateSubtitle();
+    }
+
+    private void applyHingeBounds() {
+        if (!mHingeEnabled || mPrints == null) {
+            return;
+        }
+        final int width =
+                mPrints.getWidth() > 0
+                        ? mPrints.getWidth()
+                        : getResources().getDisplayMetrics().widthPixels;
+        final int height =
+                mPrints.getHeight() > 0
+                        ? mPrints.getHeight()
+                        : getResources().getDisplayMetrics().heightPixels;
+        if (width <= 2 || height <= 0) {
+            return;
+        }
+        final int hingeWidth =
+                Math.min(
+                        width / 4,
+                        getResources().getDimensionPixelSize(R.dimen.print_selection_hinge_width));
+        final int left = Math.max(1, (width - hingeWidth) / 2);
+        final int right = Math.min(width - 1, left + Math.max(1, hingeWidth));
+        final FoldHingeBounds hinge =
+                new FoldHingeBounds(new Rect(left, 0, right, height), true, true);
+        mPrints.setFoldHingeBounds(hinge);
+    }
+
+    private void onColumnTierChanged(final int columnCount) {
+        mZoomColumns = columnCount;
+        if (mHingeEnabled) {
+            applyHingeBounds();
+        }
+        updateSubtitle();
+    }
+
+    private void updateSubtitle() {
+        final ActionBar bar = getActionBar();
+        if (bar == null) {
+            return;
+        }
+        if (mZoomColumns == 0 && !mLassoEnabled && !mHingeEnabled) {
+            bar.setSubtitle(null);
+            return;
+        }
+        final int columns =
+                mZoomColumns > 0
+                        ? mZoomColumns
+                        : (mPrints != null ? Math.max(1, mPrints.getResolvedLaneCount()) : 1);
+        final int subtitleRes;
+        if (mLassoEnabled && mHingeEnabled) {
+            subtitleRes = R.plurals.print_selection_subtitle_lasso_hinge;
+        } else if (mLassoEnabled) {
+            subtitleRes = R.plurals.print_selection_subtitle_lasso;
+        } else if (mHingeEnabled) {
+            subtitleRes = R.plurals.print_selection_subtitle_hinge;
+        } else {
+            subtitleRes = R.plurals.print_selection_subtitle_columns;
+        }
+        bar.setSubtitle(getResources().getQuantityString(subtitleRes, columns, columns));
+    }
+
+    private static final class ColumnTierListener
+            implements GridPinchZoomController.OnColumnTierChangedListener {
+        private final PrintSelectionActivity mActivity;
+
+        private ColumnTierListener(final PrintSelectionActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onColumnTierChanged(
+                final int columnCount,
+                final int tierIndex,
+                final long focalStableId,
+                final int focalPosition) {
+            mActivity.onColumnTierChanged(columnCount);
+        }
+    }
+
+    private static final class RangeSelectListener
+            implements DragRangeSelectController.OnRangeSelectListener {
+        private final PrintSelectionActivity mActivity;
+
+        private RangeSelectListener(final PrintSelectionActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onRangeSelectionChanged(
+                final int anchorPosition, final int currentPosition, final int selectedCount) {
+            if (mActivity.mPrints != null) {
+                mActivity.onCheckedItemsChanged(mActivity.mPrints);
+            }
+        }
+    }
+
+    private static final class HingeLayoutListener implements View.OnLayoutChangeListener {
+        private final PrintSelectionActivity mActivity;
+
+        private HingeLayoutListener(final PrintSelectionActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onLayoutChange(
+                final View view,
+                final int left,
+                final int top,
+                final int right,
+                final int bottom,
+                final int oldLeft,
+                final int oldTop,
+                final int oldRight,
+                final int oldBottom) {
+            if (mActivity.mHingeEnabled
+                    && ((right - left) != (oldRight - oldLeft)
+                            || (bottom - top) != (oldBottom - oldTop))) {
+                mActivity.applyHingeBounds();
+            }
+        }
     }
 
     private static final class AddRange implements AdapterView.OnItemLongClickListener {
@@ -104,10 +419,14 @@ public final class PrintSelectionActivity extends Activity
 
         private int lastCheckOr(final int fallback) {
             final long[] ids = mPrints.getCheckedItemIds();
-            if (ids.length == 0) return fallback;
+            if (ids.length == 0) {
+                return fallback;
+            }
             final long last = ids[ids.length - 1];
             for (int position = 0; position < mPrints.getCount(); position++) {
-                if (mPrints.getItemIdAtPosition(position) == last) return position;
+                if (mPrints.getItemIdAtPosition(position) == last) {
+                    return position;
+                }
             }
             return fallback;
         }

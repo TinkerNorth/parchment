@@ -15,6 +15,12 @@ import android.widget.TextView;
 import androidx.annotation.Nullable;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.request.target.Target;
+import mobi.parchment.generated.CoastalCarouselPrintFactory;
+import mobi.parchment.generated.CoastalShelfPrintFactory;
+import mobi.parchment.generated.ListItemGridPatternViewPictureFactory;
+import mobi.parchment.generated.ListItemGridViewPictureFactory;
+import mobi.parchment.generated.ListItemHorizontalPictureFactory;
+import mobi.parchment.generated.ListItemVerticalPictureFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.ItemAspectRatios;
 import mobi.parchment.widget.adapterview.MediaTarget;
@@ -27,7 +33,7 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     private final Plate[] mPlates = new Plate[itemCount()];
 
     CoastAdapter(final Resources resources, final int layout) {
-        this(resources, layout, null);
+        this(resources, layout, factoryForLayout(layout));
     }
 
     CoastAdapter(
@@ -59,6 +65,34 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
                 resources.getString(R.string.demo_pool),
                 depths[0],
                 depths[depths.length - 1]);
+    }
+
+    @Nullable
+    static TypedViewFactory factoryForLayout(final int layout) {
+        if (layout == R.layout.list_item_horizontal_picture) {
+            return ListItemHorizontalPictureFactory.INSTANCE;
+        }
+        if (layout == R.layout.list_item_vertical_picture) {
+            return ListItemVerticalPictureFactory.INSTANCE;
+        }
+        if (layout == R.layout.list_item_gridview_picture) {
+            return ListItemGridViewPictureFactory.INSTANCE;
+        }
+        if (layout == R.layout.list_item_gridpatternview_picture) {
+            return ListItemGridPatternViewPictureFactory.INSTANCE;
+        }
+        if (layout == R.layout.coastal_carousel_print) {
+            return CoastalCarouselPrintFactory.INSTANCE;
+        }
+        if (layout == R.layout.coastal_shelf_print) {
+            return CoastalShelfPrintFactory.INSTANCE;
+        }
+        return null;
+    }
+
+    @Nullable
+    TypedViewFactory viewFactory() {
+        return mViewFactory;
     }
 
     private void addScene(
@@ -110,6 +144,9 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     @Override
     public View getView(final int position, final View convertView, final ViewGroup parent) {
         final View card = convertView == null ? newCard(parent) : convertView;
+        if (!card.getClipToOutline()) {
+            card.setClipToOutline(true);
+        }
         final Plate plate = mPlates[position];
         final CoastImage image = card.findViewById(R.id.demo_artwork);
         image.show(plate.mArtwork, plate.mCrop);

@@ -86,6 +86,21 @@
         <activity
             android:name="mobi.parchment.DemoActivity"
             android:exported="false" />
+
+        <activity
+            android:name="mobi.parchment.SpatialGalleryActivity"
+            android:exported="false"
+            android:label="@string/spatial_gallery_title" />
+
+        <activity
+            android:name="mobi.parchment.EditorialIssueActivity"
+            android:exported="false"
+            android:label="@string/editorial_issue_title" />
+
+        <activity
+            android:name="mobi.parchment.CoastalCinemaActivity"
+            android:exported="false"
+            android:label="@string/coastal_cinema_title" />
     </application>
 
 </manifest>

@@ -8,4 +8,37 @@
         android:id="@+id/demo_winter_opening"
         android:showAsAction="never"
         android:title="@string/demo_winter_opening" />
+    <item
+        android:id="@+id/demo_carousel_preset"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_preset" />
+    <item
+        android:id="@+id/demo_carousel_vertical"
+        android:checkable="true"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_vertical" />
+    <item
+        android:id="@+id/demo_carousel_circular"
+        android:checkable="true"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_circular" />
+    <item
+        android:id="@+id/demo_carousel_autoplay"
+        android:checkable="true"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_autoplay" />
+    <item
+        android:id="@+id/demo_carousel_indicator_style"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_indicator_style" />
+    <item
+        android:id="@+id/demo_carousel_tap_focus"
+        android:checkable="true"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_tap_focus" />
+    <item
+        android:id="@+id/demo_carousel_parallax"
+        android:checkable="true"
+        android:showAsAction="never"
+        android:title="@string/carousel_menu_parallax" />
 </menu>

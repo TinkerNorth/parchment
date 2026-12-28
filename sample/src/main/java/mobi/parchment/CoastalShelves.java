@@ -3,7 +3,7 @@
 
 package mobi.parchment;
 
-import android.content.res.Resources;
+import android.content.Context;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -11,7 +11,11 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
+import mobi.parchment.generated.CoastalShelfPrintFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
+import mobi.parchment.widget.adapterview.HapticDetentConfig;
+import mobi.parchment.widget.adapterview.MagneticSnapPolicy;
 import mobi.parchment.widget.adapterview.SharedRowPool;
 import mobi.parchment.widget.adapterview.SharedRowPoolProvider;
 import mobi.parchment.widget.adapterview.ShelfStateStore;
@@ -20,26 +24,59 @@ import mobi.parchment.widget.adapterview.listview.ListView;
 
 final class CoastalShelves extends BaseAdapter {
     private static final SnapAlignment FOCUS_LINE = new SnapAlignment(.5, .5);
+    private static final int POOL_CAPACITY = 8;
+    private static final int WARM_CARD_COUNT = 6;
+    private static final int SHELF_CACHE_SIZE = 4;
+    private static final int MAGNETIC_CAPTURE_RADIUS_DP = 48;
+    private static final int MAGNETIC_ESCAPE_VELOCITY_DP_PER_SEC = 2200;
+
     private final ShelfStateStore mState = new ShelfStateStore();
     private final Prints[] mShelves;
-    private final SharedRowPool mCards = new SharedRowPool(6);
+    private final SharedRowPool mCards = new SharedRowPool(POOL_CAPACITY);
+    private final AsyncPoolWarmer mWarmer;
+    private final CoastAdapter mPhotos;
+    private final MagneticSnapPolicy mMagneticSnapPolicy;
 
-    CoastalShelves(final Resources resources, final TextView status, final Bundle saved) {
+    CoastalShelves(final Context context, final TextView status, final Bundle saved) {
         mState.restoreState(saved);
-        final CoastAdapter photos = new CoastAdapter(resources, R.layout.coastal_shelf_print);
+        final float density = context.getResources().getDisplayMetrics().density;
+        mMagneticSnapPolicy =
+                new MagneticSnapPolicy(
+                        Math.max(1, Math.round(MAGNETIC_CAPTURE_RADIUS_DP * density)),
+                        Math.max(1f, MAGNETIC_ESCAPE_VELOCITY_DP_PER_SEC * density));
+        mPhotos =
+                new CoastAdapter(
+                        context.getResources(),
+                        R.layout.coastal_shelf_print,
+                        CoastalShelfPrintFactory.INSTANCE);
+        mWarmer = new AsyncPoolWarmer(context);
+        mWarmer.warm(mCards, CoastalShelfPrintFactory.INSTANCE, 0, WARM_CARD_COUNT);
         mShelves =
                 new Prints[] {
-                    new Prints(101, 0, photos, status, mCards),
-                            new Prints(203, 1, photos, status, mCards),
-                    new Prints(307, 2, photos, status, mCards),
-                            new Prints(409, 3, photos, status, mCards),
-                    new Prints(503, 4, photos, status, mCards),
-                            new Prints(607, 5, photos, status, mCards)
+                    new Prints(101, 0, mPhotos, status, mCards),
+                    new Prints(203, 1, mPhotos, status, mCards),
+                    new Prints(307, 2, mPhotos, status, mCards),
+                    new Prints(409, 3, mPhotos, status, mCards),
+                    new Prints(503, 4, mPhotos, status, mCards),
+                    new Prints(607, 5, mPhotos, status, mCards)
                 };
     }
 
     void close() {
+        mWarmer.close();
         mCards.close();
+    }
+
+    SharedRowPool sharedPool() {
+        return mCards;
+    }
+
+    CoastAdapter photosAdapter() {
+        return mPhotos;
+    }
+
+    MagneticSnapPolicy magneticSnapPolicy() {
+        return mMagneticSnapPolicy;
     }
 
     Bundle saveState() {
@@ -77,7 +114,13 @@ final class CoastalShelves extends BaseAdapter {
         final TextView title = row.findViewById(R.id.coastal_shelf_title);
         title.setText(prints.getItem(0));
         final ListView<Prints> shelf = row.findViewById(R.id.coastal_shelf);
-        if (recycled == null) shelf.setFocusAlignment(FOCUS_LINE);
+        if (recycled == null) {
+            shelf.setFocusAlignment(FOCUS_LINE);
+            shelf.setMagneticSnapPolicy(mMagneticSnapPolicy);
+            shelf.setHapticDetentConfig(HapticDetentConfig.defaults());
+            shelf.setItemViewCacheSize(SHELF_CACHE_SIZE);
+            shelf.setItemPrefetchEnabled(true);
+        }
         shelf.setOnItemClickListener(prints);
         mState.bind(prints.mId, shelf, prints);
         return row;

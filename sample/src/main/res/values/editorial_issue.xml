@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editorial_issue_title">Editorial issue &amp; 1M survey</string>
+    <string name="editorial_issue_description">Expandable chapters, collapsing hero, and 1,000,000-row jumping.</string>
+
+    <string name="editorial_hero_kicker">COASTAL QUARTERLY · ISSUE XIV</string>
+    <string name="editorial_hero_title">North Sea Field Dispatch</string>
+
+    <string name="editorial_add_preface">Add preface</string>
+    <string name="editorial_remove_preface">Remove preface</string>
+    <string name="editorial_collapse_all">Collapse all</string>
+    <string name="editorial_expand_all">Expand all</string>
+    <string name="editorial_jump_feature">Jump feature</string>
+    <string name="editorial_million_mode">1M survey</string>
+    <string name="editorial_issue_mode">Issue mode</string>
+    <string name="editorial_jump_750k">Jump 750K</string>
+    <string name="editorial_floating_top">Top</string>
+    <string name="editorial_floating_top_action">Return to the top of the issue</string>
+    <string name="editorial_scrubber_label">Chapter navigator</string>
+
+    <string name="editorial_status_issue">Issue · Chapters %1$d · Rows %2$d</string>
+    <string name="editorial_status_issue_offset">Issue · Chapters %1$d · Rows %2$d · %3$,d px</string>
+    <string name="editorial_status_survey">Survey %1$,d / %2$,d · %3$,d px</string>
+    <string name="editorial_status_article_selected">Opened %1$s · %2$s</string>
+
+    <string name="editorial_chapter_state_expanded">▾ %1$d</string>
+    <string name="editorial_chapter_state_collapsed">▸ %1$d</string>
+    <plurals name="editorial_chapter_a11y_expanded">
+        <item quantity="one">%1$s, %2$d article, expanded. Tap to collapse.</item>
+        <item quantity="other">%1$s, %2$d articles, expanded. Tap to collapse.</item>
+    </plurals>
+    <plurals name="editorial_chapter_a11y_collapsed">
+        <item quantity="one">%1$s, %2$d article, collapsed. Tap to expand.</item>
+        <item quantity="other">%1$s, %2$d articles, collapsed. Tap to expand.</item>
+    </plurals>
+    <string name="editorial_article_a11y">%1$s. %2$s</string>
+
+    <string name="editorial_survey_index">#%1$,d</string>
+    <string name="editorial_survey_title">%1$s · Sector %2$s</string>
+    <string name="editorial_survey_meta">Tide %1$d cm · Sounding %2$d m</string>
+    <string name="editorial_survey_a11y">Survey row %1$,d, %2$s, tide %3$d cm</string>
+
+    <string name="editorial_chapter_preface_title">Editor’s Preface</string>
+    <string name="editorial_chapter_tides_title">Tides &amp; Soundings</string>
+    <string name="editorial_chapter_headlands_title">Headlands &amp; Stacks</string>
+    <string name="editorial_chapter_lighthouses_title">Lighthouses &amp; Beacons</string>
+    <string name="editorial_chapter_harbours_title">Harbours &amp; Wharves</string>
+
+    <string-array name="editorial_chapter_preface_articles">
+        <item>Autumn coastal dispatch</item>
+        <item>Mapping the winter reach</item>
+        <item>Field notes methodology</item>
+    </string-array>
+    <string-array name="editorial_chapter_preface_meta">
+        <item>Editorial · 3 min read</item>
+        <item>Cartography · 4 min read</item>
+        <item>Archive note · 2 min read</item>
+    </string-array>
+
+    <string-array name="editorial_chapter_tides_articles">
+        <item>Spring tide ledger</item>
+        <item>Kelp channel drift</item>
+        <item>Barometric drop at dawn</item>
+        <item>Tidal bore timing log</item>
+        <item>Estuary salinity profile</item>
+    </string-array>
+    <string-array name="editorial_chapter_tides_meta">
+        <item>Signal Point · 06:15 UTC</item>
+        <item>Tide Pool · 08:40 UTC</item>
+        <item>Fog Arch · 11:05 UTC</item>
+        <item>Red Wharf · 14:20 UTC</item>
+        <item>Needle Sound · 17:50 UTC</item>
+    </string-array>
+
+    <string-array name="editorial_chapter_headlands_articles">
+        <item>Signal Point basalt cliff</item>
+        <item>Stone vault beneath Fog Arch</item>
+        <item>Spruce Reach windbreak</item>
+        <item>Outer sea stacks spray</item>
+        <item>Lichen line above high water</item>
+    </string-array>
+    <string-array name="editorial_chapter_headlands_meta">
+        <item>Elevation 42 m · Plate 01</item>
+        <item>Arch span 18 m · Plate 02</item>
+        <item>Canopy line · Plate 03</item>
+        <item>Outer reef · Plate 05</item>
+        <item>North bluff · Plate 04</item>
+    </string-array>
+
+    <string-array name="editorial_chapter_lighthouses_articles">
+        <item>Fresnel lantern glass</item>
+        <item>Keeper’s winter watch</item>
+        <item>Bell buoy maintenance</item>
+        <item>Foghorn acoustic range</item>
+        <item>Solar beacon conversion</item>
+    </string-array>
+    <string-array name="editorial_chapter_lighthouses_meta">
+        <item>Feature · 1st-order optic</item>
+        <item>Watch log · 6 min read</item>
+        <item>Channel marker · 4 min read</item>
+        <item>4.8 nm carry · 5 min read</item>
+        <item>Telemetry · 3 min read</item>
+    </string-array>
+
+    <string-array name="editorial_chapter_harbours_articles">
+        <item>Red Wharf timber pilings</item>
+        <item>Moored skiff inventory</item>
+        <item>Lobster pot tally</item>
+        <item>Needle Sound landing stage</item>
+        <item>Breakwater stone survey</item>
+    </string-array>
+    <string-array name="editorial_chapter_harbours_meta">
+        <item>Berth A · 12 vessels</item>
+        <item>Slipway · Morning catch</item>
+        <item>Outer traps · 48 hauled</item>
+        <item>Low-water quay · 3.4 m</item>
+        <item>East jetty · Repointed</item>
+    </string-array>
+
+    <string-array name="editorial_survey_milestones">
+        <item>Start</item>
+        <item>250K</item>
+        <item>500K</item>
+        <item>750K</item>
+        <item>1M</item>
+    </string-array>
+
+    <dimen name="editorial_hero_height">84dp</dimen>
+    <dimen name="editorial_chrome_hide_threshold">48dp</dimen>
+    <dimen name="editorial_chrome_show_threshold">24dp</dimen>
+    <dimen name="editorial_floating_hide_offset">72dp</dimen>
+    <dimen name="editorial_survey_min_height">56dp</dimen>
+    <dimen name="editorial_survey_type_size">14sp</dimen>
+</resources>

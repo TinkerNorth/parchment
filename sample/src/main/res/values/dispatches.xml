@@ -11,6 +11,12 @@
     <string name="dispatches_older_action">Load older reports</string>
     <string name="dispatches_receive_action">Receive a new report</string>
     <string name="dispatches_latest_action">Jump to the latest report</string>
+    <string name="dispatches_anchor_pin_top">Pin top on prepend</string>
+    <string name="dispatches_anchor_maintain">Hold anchor on prepend</string>
+    <plurals name="dispatches_prepended_subtitle">
+        <item quantity="one">Prepended +%1$d above</item>
+        <item quantity="other">Prepended +%1$d above</item>
+    </plurals>
     <dimen name="dispatches_follow_distance">24dp</dimen>
     <string-array name="dispatches_reports">
         <item>First light on the keeper’s cottage.</item>

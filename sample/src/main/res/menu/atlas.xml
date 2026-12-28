@@ -10,4 +10,16 @@
         android:checked="false"
         android:showAsAction="never"
         android:title="@string/atlas_hardware_plane" />
+    <item
+        android:id="@+id/atlas_depth_backdrop"
+        android:checkable="true"
+        android:checked="false"
+        android:showAsAction="never"
+        android:title="@string/atlas_depth_backdrop" />
+    <item
+        android:id="@+id/atlas_crop_parallax"
+        android:checkable="true"
+        android:checked="false"
+        android:showAsAction="never"
+        android:title="@string/atlas_crop_parallax" />
 </menu>

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="spatial_badge_like_ink">#A3BE8C</color>
+    <color name="spatial_badge_nope_ink">#E06C75</color>
+    <color name="spatial_badge_super_ink">#88C0D0</color>
+
+    <string name="spatial_gallery_title">Spatial 3D gallery</string>
+    <string name="spatial_gallery_description">Explore twelve coastal folio plates across Cover Flow 3D, Cylindrical Wheel, Card Cube, Book Flip, Accordion, Helix, and Card Deck.</string>
+
+    <string name="spatial_mode_cover_flow">Cover Flow 3D</string>
+    <string name="spatial_mode_cylinder">Cylinder</string>
+    <string name="spatial_mode_cube">Card Cube</string>
+    <string name="spatial_mode_book">Book Flip</string>
+    <string name="spatial_mode_accordion">Accordion</string>
+    <string name="spatial_mode_helix">Helix</string>
+    <string name="spatial_mode_deck">Card Deck</string>
+
+    <string name="spatial_deck_nope">Nope</string>
+    <string name="spatial_deck_like">Like</string>
+    <string name="spatial_deck_super">Super</string>
+    <string name="spatial_deck_undo">Undo (%1$d)</string>
+    <string name="spatial_deck_reset">Reset</string>
+    <plurals name="spatial_deck_empty_message">
+        <item quantity="one">All %1$d coastal plate reviewed</item>
+        <item quantity="other">All %1$d coastal plates reviewed</item>
+    </plurals>
+    <string name="spatial_deck_empty_reset">Reset deck</string>
+
+    <string name="spatial_badge_like">LIKE</string>
+    <string name="spatial_badge_nope">NOPE</string>
+    <string name="spatial_badge_super">SUPER LIKE</string>
+
+    <string name="spatial_pin">★ Pin</string>
+    <string name="spatial_pinned">★ Pinned</string>
+    <string name="spatial_pin_action">Pin %1$s</string>
+    <string name="spatial_unpin_action">Unpin %1$s</string>
+
+    <string name="spatial_card_badge">PLATE %1$02d</string>
+    <string name="spatial_card_description">%1$s. %2$s. %3$s</string>
+    <plurals name="spatial_status_mode">
+        <item quantity="one">%1$s · %2$d plate · %3$d pinned</item>
+        <item quantity="other">%1$s · %2$d plates · %3$d pinned</item>
+    </plurals>
+    <plurals name="spatial_status_deck">
+        <item quantity="one">%1$s · %2$d left · %3$d dismissed · %4$d pinned</item>
+        <item quantity="other">%1$s · %2$d left · %3$d dismissed · %4$d pinned</item>
+    </plurals>
+    <string name="spatial_status_action">%1$s · %2$s</string>
+
+    <string name="spatial_action_dismiss_left">Noped %1$s</string>
+    <string name="spatial_action_dismiss_right">Liked %1$s</string>
+    <string name="spatial_action_dismiss_up">Super-liked %1$s</string>
+    <string name="spatial_action_dismiss_down">Shelved %1$s</string>
+    <string name="spatial_action_undo">Restored %1$s</string>
+    <string name="spatial_action_focus">Focused %1$s</string>
+    <string name="spatial_action_reset">Deck reset</string>
+    <string name="spatial_action_pinned">Pinned %1$s</string>
+    <string name="spatial_action_unpinned">Unpinned %1$s</string>
+
+    <string-array name="spatial_card_titles">
+        <item>Signal Point Beacon</item>
+        <item>Fog Arch Vault</item>
+        <item>Spruce Reach Headland</item>
+        <item>Red Wharf Shed</item>
+        <item>Needle Sound Stacks</item>
+        <item>Sunlit Tide Pool</item>
+        <item>Lantern Cliff Study</item>
+        <item>Blue Channel Mist</item>
+        <item>Timberline Surf</item>
+        <item>Moored Wharf Skiff</item>
+        <item>Sea Spire Spray</item>
+        <item>Kelp Canopy Floor</item>
+    </string-array>
+
+    <string-array name="spatial_card_subtitles">
+        <item>White lighthouse glass above breaking Atlantic rollers.</item>
+        <item>Sea mist drifting cleanly through a carved granite arch.</item>
+        <item>Wind-bent spruce roots anchoring the basalt headland.</item>
+        <item>Cedar timber wharf waiting on the incoming flood tide.</item>
+        <item>Gulls wheeling past a line of weathered basalt stacks.</item>
+        <item>Clear tidewater revealing amber kelp and rock fissures.</item>
+        <item>Keeper’s cottage framed against the upper cliff face.</item>
+        <item>Cold swell curling beneath the eastern stone vault.</item>
+        <item>Whitewater foaming below dark coastal spruce trunks.</item>
+        <item>Stacked lobster traps beside a quiet red-roofed skiff.</item>
+        <item>Salt spray lifting off the outer landing posts.</item>
+        <item>Sea stars sheltering in deep emerald pool currents.</item>
+    </string-array>
+
+    <style name="SpatialChip" parent="SuiteSecondaryButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">@dimen/suite_space_md</item>
+        <item name="android:paddingEnd">@dimen/suite_space_md</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <style name="SpatialSwipeBadge" parent="SuiteHeading">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:background">@drawable/suite_panel</item>
+        <item name="android:paddingStart">@dimen/suite_space_md</item>
+        <item name="android:paddingEnd">@dimen/suite_space_md</item>
+        <item name="android:paddingTop">@dimen/suite_space_xs</item>
+        <item name="android:paddingBottom">@dimen/suite_space_xs</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+</resources>

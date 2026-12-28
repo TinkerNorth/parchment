@@ -17,12 +17,19 @@ import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.RecyclerView;
 import java.util.Arrays;
+import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
+import mobi.parchment.widget.adapterview.BlurEffects;
+import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 import mobi.parchment.widget.adapterview.ParallaxView;
 import mobi.parchment.widget.adapterview.RecyclerParallaxView;
+import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
@@ -32,8 +39,14 @@ public final class ParallaxGalleryActivity extends Activity {
     private static final String CUSTOM = "customPair";
     private static final String REDUCED = "reduced";
     private static final String HARDWARE_PLANE = "hardwarePlane";
+    private static final String DEPTH_BACKDROP = "depthBackdrop";
+    private static final String CROP_PARALLAX = "cropParallax";
+    private static final float DEPTH_BLUR_RADIUS_DP = 10f;
+    private static final float CROP_MAX_TRAVEL_DP = 24f;
     private boolean mReduced;
     private boolean mHardwarePlane;
+    private boolean mDepthBackdropEnabled;
+    private boolean mCropParallaxEnabled;
     private AtlasWalk mWalk;
     private AtlasPair mCustom;
     private AlertDialog mChooser;
@@ -46,10 +59,22 @@ public final class ParallaxGalleryActivity extends Activity {
     private boolean mPlaneStatusPending;
     private ActivePlaneProbe mActivePlaneProbe;
     private int mPlanePreDrawDispatchCount;
+    private DepthBackdropDrawable mDepthBackdrop;
+    private CropParallaxPolicy mCropParallaxPolicy;
+    private AdpfWorkloadHintSink mAdpfSink;
+    private AbstractAdapterView<?, ?> mAdpfHost;
+    private AbstractAdapterView<?, ?> mCropHost;
+    private View mBlurredBackground;
+    private AbstractAdapterView<?, ?> mBackdropParchmentScroller;
+    private RecyclerView mBackdropRecyclerScroller;
+    private long mBackdropScrollOffsetPx;
     private final View.OnAttachStateChangeListener mPlaneStatusAttach = new PlaneStatusAttach(this);
     private final ViewTreeObserver.OnPreDrawListener mPlaneStatusPreDraw =
             new PlaneStatusPreDraw(this);
     private final Runnable mPlaneStatusRunnable = new PlaneStatusRunnable(this);
+    private final OnScrollListener mBackdropParchmentScroll = new BackdropParchmentScroll(this);
+    private final RecyclerView.OnScrollListener mBackdropRecyclerScroll =
+            new BackdropRecyclerScroll(this);
 
     static Intent intentFor(final Context context, final AtlasWalk walk) {
         return new Intent(context, ParallaxGalleryActivity.class).putExtra(WALK, walk.name());
@@ -65,6 +90,9 @@ public final class ParallaxGalleryActivity extends Activity {
         setContentView(R.layout.activity_atlas);
         mReduced = savedState != null && savedState.getBoolean(REDUCED);
         mHardwarePlane = savedState != null && savedState.getBoolean(HARDWARE_PLANE);
+        mDepthBackdropEnabled = savedState != null && savedState.getBoolean(DEPTH_BACKDROP);
+        mCropParallaxEnabled = savedState != null && savedState.getBoolean(CROP_PARALLAX);
+        mAdpfSink = AdpfWorkloadHintSink.create();
         mPlaneStatus = findViewById(R.id.atlas_plane_status);
         getActionBar().setDisplayHomeAsUpEnabled(true);
         final Bundle custom = getIntent().getBundleExtra(CUSTOM);
@@ -109,6 +137,10 @@ public final class ParallaxGalleryActivity extends Activity {
         if (reduce != null) motionLabel(reduce);
         final MenuItem hardware = menu.findItem(R.id.atlas_hardware_plane);
         if (hardware != null) hardware.setChecked(mHardwarePlane);
+        final MenuItem backdrop = menu.findItem(R.id.atlas_depth_backdrop);
+        if (backdrop != null) backdrop.setChecked(mDepthBackdropEnabled);
+        final MenuItem crop = menu.findItem(R.id.atlas_crop_parallax);
+        if (crop != null) crop.setChecked(mCropParallaxEnabled);
     }
 
     private void motionLabel(final MenuItem item) {
@@ -155,6 +187,15 @@ public final class ParallaxGalleryActivity extends Activity {
         if (id == R.id.atlas_reduce_motion) {
             mReduced = !mReduced;
             motionLabel(item);
+            if (mDepthBackdrop != null) {
+                mDepthBackdrop.setReducedMotion(mReduced);
+            }
+            if (mCropParallaxPolicy != null) {
+                mCropParallaxPolicy.setReducedMotion(mReduced);
+                if (mCropHost != null) {
+                    mCropHost.refreshItemMotion();
+                }
+            }
             final View pair = currentPair();
             if (pair != null) {
                 applyMotion(pair);
@@ -174,6 +215,18 @@ public final class ParallaxGalleryActivity extends Activity {
             syncPlaneStatusObservation(pair);
             return true;
         }
+        if (id == R.id.atlas_depth_backdrop) {
+            mDepthBackdropEnabled = !mDepthBackdropEnabled;
+            item.setChecked(mDepthBackdropEnabled);
+            syncDepthBackdropAndBlur(currentPair());
+            return true;
+        }
+        if (id == R.id.atlas_crop_parallax) {
+            mCropParallaxEnabled = !mCropParallaxEnabled;
+            item.setChecked(mCropParallaxEnabled);
+            syncCropParallax(currentPair());
+            return true;
+        }
         return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
@@ -182,12 +235,21 @@ public final class ParallaxGalleryActivity extends Activity {
         super.onSaveInstanceState(savedState);
         savedState.putBoolean(REDUCED, mReduced);
         savedState.putBoolean(HARDWARE_PLANE, mHardwarePlane);
+        savedState.putBoolean(DEPTH_BACKDROP, mDepthBackdropEnabled);
+        savedState.putBoolean(CROP_PARALLAX, mCropParallaxEnabled);
         if (mWalk != null) savedState.putString(WALK, mWalk.name());
         savedState.putBoolean(CHOOSING_WALK, mChooser != null && mChooser.isShowing());
     }
 
     @Override
     protected void onDestroy() {
+        clearDepthBackdropAndBlur();
+        clearCropParallax();
+        detachAdpfHost();
+        if (mAdpfSink != null) {
+            mAdpfSink.close();
+            mAdpfSink = null;
+        }
         unregisterPlaneStatusListener();
         cancelPendingPlaneStatus();
         if (mChooser != null) mChooser.dismiss();
@@ -246,6 +308,9 @@ public final class ParallaxGalleryActivity extends Activity {
                         : R.string.atlas_isolated);
         unregisterPlaneStatusListener();
         cancelPendingPlaneStatus();
+        clearDepthBackdropAndBlur();
+        clearCropParallax();
+        detachAdpfHost();
         final FrameLayout stage = findViewById(R.id.atlas_stage);
         final View previous = stage.getChildAt(0);
         if (previous != null) applyHardwarePlane(previous, false);
@@ -253,7 +318,170 @@ public final class ParallaxGalleryActivity extends Activity {
         applyMotion(pair);
         applyHardwarePlane(pair, mHardwarePlane);
         stage.addView(pair);
+        attachAdpfHost(pair);
+        syncDepthBackdropAndBlur(pair);
+        syncCropParallax(pair);
         syncPlaneStatusObservation(pair);
+    }
+
+    private void attachAdpfHost(final View pair) {
+        detachAdpfHost();
+        if (mAdpfSink == null) {
+            return;
+        }
+        final AbstractAdapterView<?, ?> host = resolveActiveAdapterPlane(pair);
+        if (host == null) {
+            return;
+        }
+        mAdpfHost = host;
+        host.setWorkloadHintSink(mAdpfSink);
+        host.setGpuWorkloadHintsEnabled(true);
+    }
+
+    private void detachAdpfHost() {
+        if (mAdpfHost != null) {
+            mAdpfHost.setWorkloadHintSink(null);
+            mAdpfHost.setGpuWorkloadHintsEnabled(false);
+            mAdpfHost = null;
+        }
+    }
+
+    private void syncDepthBackdropAndBlur(final View pair) {
+        clearDepthBackdropAndBlur();
+        if (!mDepthBackdropEnabled || pair == null) {
+            return;
+        }
+        final FrameLayout stage = findViewById(R.id.atlas_stage);
+        if (stage == null) {
+            return;
+        }
+        if (mDepthBackdrop == null) {
+            mDepthBackdrop = new DepthBackdropDrawable(this);
+        }
+        mBackdropScrollOffsetPx = 0L;
+        mDepthBackdrop.setVertical(isVerticalPair(pair));
+        mDepthBackdrop.setReducedMotion(mReduced);
+        mDepthBackdrop.setScrollOffset(0L);
+        stage.setBackground(mDepthBackdrop);
+
+        final View foreground = pair.findViewById(R.id.atlas_foreground);
+        if (foreground instanceof AbstractAdapterView<?, ?>) {
+            mBackdropParchmentScroller = (AbstractAdapterView<?, ?>) foreground;
+            mBackdropParchmentScroller.addOnScrollListener(mBackdropParchmentScroll);
+        } else if (foreground instanceof RecyclerView) {
+            mBackdropRecyclerScroller = (RecyclerView) foreground;
+            mBackdropRecyclerScroller.addOnScrollListener(mBackdropRecyclerScroll);
+        }
+
+        final View background = pair.findViewById(R.id.atlas_background);
+        if (background != null) {
+            final float blurRadiusPx =
+                    DEPTH_BLUR_RADIUS_DP * getResources().getDisplayMetrics().density;
+            BlurEffects.apply(background, blurRadiusPx);
+            mBlurredBackground = background;
+        }
+    }
+
+    private void clearDepthBackdropAndBlur() {
+        if (mBlurredBackground != null) {
+            BlurEffects.clear(mBlurredBackground);
+            mBlurredBackground = null;
+        }
+        if (mBackdropParchmentScroller != null) {
+            mBackdropParchmentScroller.removeOnScrollListener(mBackdropParchmentScroll);
+            mBackdropParchmentScroller = null;
+        }
+        if (mBackdropRecyclerScroller != null) {
+            mBackdropRecyclerScroller.removeOnScrollListener(mBackdropRecyclerScroll);
+            mBackdropRecyclerScroller = null;
+        }
+        mBackdropScrollOffsetPx = 0L;
+        final FrameLayout stage = findViewById(R.id.atlas_stage);
+        if (stage != null && mDepthBackdrop != null && stage.getBackground() == mDepthBackdrop) {
+            stage.setBackgroundResource(R.color.suite_canvas);
+        }
+    }
+
+    private void syncCropParallax(final View pair) {
+        clearCropParallax();
+        if (!mCropParallaxEnabled || pair == null) {
+            return;
+        }
+        final AbstractAdapterView<?, ?> host = resolveBackgroundAdapterPlane(pair);
+        if (host == null) {
+            return;
+        }
+        if (mCropParallaxPolicy == null) {
+            final float maxTravelPx =
+                    CROP_MAX_TRAVEL_DP * getResources().getDisplayMetrics().density;
+            mCropParallaxPolicy = new CropParallaxPolicy(maxTravelPx);
+        }
+        mCropParallaxPolicy.setReducedMotion(mReduced);
+        mCropHost = host;
+        host.setItemMotionPolicy(mCropParallaxPolicy);
+    }
+
+    private void clearCropParallax() {
+        if (mCropHost != null) {
+            mCropHost.setItemMotionPolicy(null);
+            mCropHost = null;
+        }
+    }
+
+    private boolean isVerticalPair(final View pair) {
+        if (mWalk != null) {
+            return mWalk != AtlasWalk.PASSAGE;
+        }
+        if (mCustom != null) {
+            return mCustom.mFront.getOrientation() == OrientationOption.vertical;
+        }
+        final View foreground = pair.findViewById(R.id.atlas_foreground);
+        return foreground != null
+                && (foreground.canScrollVertically(1) || foreground.canScrollVertically(-1));
+    }
+
+    private static AbstractAdapterView<?, ?> resolveActiveAdapterPlane(final View pair) {
+        if (pair == null) {
+            return null;
+        }
+        final View foreground = pair.findViewById(R.id.atlas_foreground);
+        if (foreground instanceof AbstractAdapterView<?, ?>) {
+            return (AbstractAdapterView<?, ?>) foreground;
+        }
+        return resolveBackgroundAdapterPlane(pair);
+    }
+
+    private static AbstractAdapterView<?, ?> resolveBackgroundAdapterPlane(final View pair) {
+        if (pair == null) {
+            return null;
+        }
+        final View background = pair.findViewById(R.id.atlas_background);
+        if (background instanceof AbstractAdapterView<?, ?>) {
+            return (AbstractAdapterView<?, ?>) background;
+        }
+        return null;
+    }
+
+    private void onBackdropParchmentScrolled(
+            final AbstractAdapterView<?, ?> view, final int displacement) {
+        if (mDepthBackdrop == null) {
+            return;
+        }
+        final long exact = view.getScrollOffsetPixels();
+        if (exact != AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
+            mBackdropScrollOffsetPx = exact;
+        } else {
+            mBackdropScrollOffsetPx -= displacement;
+        }
+        mDepthBackdrop.setScrollOffset(mBackdropScrollOffsetPx);
+    }
+
+    private void onBackdropRecyclerScrolled(final int dx, final int dy) {
+        if (mDepthBackdrop == null) {
+            return;
+        }
+        mBackdropScrollOffsetPx += mDepthBackdrop.isVertical() ? dy : dx;
+        mDepthBackdrop.setScrollOffset(mBackdropScrollOffsetPx);
     }
 
     private void syncPlaneStatusObservation(final View pair) {
@@ -418,6 +646,30 @@ public final class ParallaxGalleryActivity extends Activity {
         return mPlaneStatusPending;
     }
 
+    DepthBackdropDrawable depthBackdropForTest() {
+        return mDepthBackdrop;
+    }
+
+    CropParallaxPolicy cropParallaxPolicyForTest() {
+        return mCropParallaxPolicy;
+    }
+
+    boolean isDepthBackdropEnabledForTest() {
+        return mDepthBackdropEnabled;
+    }
+
+    boolean isCropParallaxEnabledForTest() {
+        return mCropParallaxEnabled;
+    }
+
+    boolean isAdpfTornDownForTest() {
+        return mAdpfSink == null && mAdpfHost == null;
+    }
+
+    View blurredBackgroundForTest() {
+        return mBlurredBackground;
+    }
+
     private static void addPrintPattern(final GridPatternView<?> pattern) {
         pattern.addGridPatternGroupDefinition(
                 Arrays.asList(
@@ -499,6 +751,37 @@ public final class ParallaxGalleryActivity extends Activity {
         @Override
         public void run() {
             mActivity.runPendingPlaneStatus();
+        }
+    }
+
+    private static final class BackdropParchmentScroll implements OnScrollListener {
+        private final ParallaxGalleryActivity mActivity;
+
+        private BackdropParchmentScroll(final ParallaxGalleryActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            mActivity.onBackdropParchmentScrolled(view, displacement);
+        }
+
+        @Override
+        public void onScrollStateChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {}
+    }
+
+    private static final class BackdropRecyclerScroll extends RecyclerView.OnScrollListener {
+        private final ParallaxGalleryActivity mActivity;
+
+        private BackdropRecyclerScroll(final ParallaxGalleryActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onScrolled(
+                @NonNull final RecyclerView recyclerView, final int dx, final int dy) {
+            mActivity.onBackdropRecyclerScrolled(dx, dy);
         }
     }
 }

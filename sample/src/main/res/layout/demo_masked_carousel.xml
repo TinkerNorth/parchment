@@ -1,13 +1,27 @@
 <?xml version="1.0" encoding="utf-8"?>
-<mobi.parchment.widget.adapterview.MaskedCarouselView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:parchment="http://schemas.android.com/apk/res-auto"
-    android:id="@id/parchment_view"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="@dimen/suite_space_lg"
-    android:descendantFocusability="afterDescendants"
-    parchment:parchment_carouselPreset="hero"
-    parchment:parchment_preferredCardWidth="@dimen/carousel_preferred_width"
-    parchment:parchment_cardCornerRadius="@dimen/carousel_card_corner_radius"
-    parchment:parchment_cellSpacing="?attr/playground_cellSpacing" />
+    android:orientation="vertical">
+
+    <mobi.parchment.widget.adapterview.MaskedCarouselView
+        android:id="@id/parchment_view"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:descendantFocusability="afterDescendants"
+        android:padding="@dimen/suite_space_lg"
+        parchment:parchment_cardCornerRadius="@dimen/carousel_card_corner_radius"
+        parchment:parchment_carouselPreset="hero"
+        parchment:parchment_cellSpacing="?attr/playground_cellSpacing"
+        parchment:parchment_preferredCardWidth="@dimen/carousel_preferred_width" />
+
+    <mobi.parchment.widget.adapterview.CarouselIndicatorView
+        android:id="@+id/carousel_indicator"
+        android:layout_width="match_parent"
+        android:layout_height="16dp"
+        android:layout_marginStart="@dimen/suite_space_lg"
+        android:layout_marginEnd="@dimen/suite_space_lg"
+        android:layout_marginBottom="@dimen/suite_space_xs" />
+</LinearLayout>

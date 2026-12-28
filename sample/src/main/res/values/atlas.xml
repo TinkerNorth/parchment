@@ -69,6 +69,8 @@
     <string name="atlas_hardware_plane">Hardware background plane</string>
     <string name="atlas_hardware_plane_active">Hardware plane · DPU active</string>
     <string name="atlas_hardware_plane_fallback">Hardware plane · Canvas fallback</string>
+    <string name="atlas_depth_backdrop">Depth backdrop &amp; blur</string>
+    <string name="atlas_crop_parallax">Focal crop parallax</string>
     <string name="atlas_strip">Continuous strip</string>
     <string name="atlas_isolated">One scene</string>
     <string name="atlas_passage">Headland passage</string>

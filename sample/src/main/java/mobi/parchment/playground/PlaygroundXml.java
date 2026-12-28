@@ -72,9 +72,16 @@ public final class PlaygroundXml {
     }
 
     public static String carousel(final Resources resources, final boolean multi) {
+        return carousel(
+                resources,
+                multi ? MaskedCarouselView.Preset.MULTI_BROWSE : MaskedCarouselView.Preset.HERO);
+    }
+
+    public static String carousel(
+            final Resources resources, final MaskedCarouselView.Preset preset) {
         final StringBuilder xml = new StringBuilder();
         appendOpeningTag(xml, MaskedCarouselView.class.getName());
-        parchment(xml, "carouselPreset", multi ? "multiBrowse" : "hero");
+        parchment(xml, "carouselPreset", carouselPresetValue(preset));
         parchment(xml, "preferredCardWidth", dp(resources, R.dimen.carousel_preferred_width));
         parchment(
                 xml,
@@ -87,6 +94,22 @@ public final class PlaygroundXml {
                                 .getDimensionResourceId()));
         parchment(xml, "cardCornerRadius", dp(resources, R.dimen.carousel_card_corner_radius));
         return xml.append(CLOSING_TAG).toString();
+    }
+
+    private static String carouselPresetValue(final MaskedCarouselView.Preset preset) {
+        switch (preset) {
+            case MULTI_BROWSE:
+                return "multiBrowse";
+            case CENTERED_HERO:
+                return "centeredHero";
+            case UNCONTAINED:
+                return "uncontained";
+            case FULL_SCREEN:
+                return "fullScreen";
+            case HERO:
+            default:
+                return "hero";
+        }
     }
 
     private static String photoGrid(final Preset preset, final Resources resources) {

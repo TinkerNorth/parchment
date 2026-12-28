@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for :sample (mobi.parchment.sample).
+# Pre-compiles launcher home, catalog, flagship View showcases, carousel/shelves,
+# compiled layout factories, and hot Parchment rendering/scroll paths.
+
+# Launcher entry point, navigation chrome, and image loading
+Lmobi/parchment/MenuActivity;
+HSPLmobi/parchment/MenuActivity;-><init>()V
+HSPLmobi/parchment/MenuActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLmobi/parchment/MenuActivity;->**(**)**
+Lmobi/parchment/MenuCard;
+HSPLmobi/parchment/MenuCard;->**(**)**
+Lmobi/parchment/SpotlightRow;
+HSPLmobi/parchment/SpotlightRow;->**(**)**
+Lmobi/parchment/CoastImage;
+HSPLmobi/parchment/CoastImage;->**(**)**
+Lmobi/parchment/ArtworkSource;
+Lmobi/parchment/Topic;
+Lmobi/parchment/Catalog;
+HSPLmobi/parchment/Catalog;->**(**)**
+Lmobi/parchment/CatalogActivity;
+HSPLmobi/parchment/CatalogActivity;->**(**)**
+
+# Flagship View showcases (Spatial 3D Gallery, Editorial Issue, Coastal Cinema)
+Lmobi/parchment/SpatialGalleryActivity;
+HSPLmobi/parchment/SpatialGalleryActivity;->**(**)**
+Lmobi/parchment/SpatialCardAdapter;
+HSPLmobi/parchment/SpatialCardAdapter;->**(**)**
+Lmobi/parchment/SpatialHostViews$BaseSpatialHostView;
+HSPLmobi/parchment/SpatialHostViews$BaseSpatialHostView;->**(**)**
+Lmobi/parchment/SpatialHostViews$ShelfHostView;
+Lmobi/parchment/SpatialHostViews$CircularWheelHostView;
+Lmobi/parchment/SpatialHostViews$PagerHostView;
+Lmobi/parchment/SpatialHostViews$AccordionHostView;
+Lmobi/parchment/SpatialHostViews$DeckHostView;
+Lmobi/parchment/EditorialIssueActivity;
+HSPLmobi/parchment/EditorialIssueActivity;->**(**)**
+Lmobi/parchment/CoastalCinemaActivity;
+HSPLmobi/parchment/CoastalCinemaActivity;->**(**)**
+
+# Demo host, carousel, shelves, parallax, and interactive showcases
+Lmobi/parchment/DemoActivity;
+HSPLmobi/parchment/DemoActivity;->**(**)**
+Lmobi/parchment/CoastAdapter;
+HSPLmobi/parchment/CoastAdapter;->**(**)**
+Lmobi/parchment/CoastalCarousel;
+HSPLmobi/parchment/CoastalCarousel;->**(**)**
+Lmobi/parchment/CoastalShelves;
+HSPLmobi/parchment/CoastalShelves;->**(**)**
+Lmobi/parchment/ParallaxGalleryActivity;
+HSPLmobi/parchment/ParallaxGalleryActivity;->**(**)**
+Lmobi/parchment/RecyclingActivity;
+HSPLmobi/parchment/RecyclingActivity;->**(**)**
+Lmobi/parchment/MotionActivity;
+HSPLmobi/parchment/MotionActivity;->**(**)**
+Lmobi/parchment/ArchivePrintsActivity;
+HSPLmobi/parchment/ArchivePrintsActivity;->**(**)**
+Lmobi/parchment/DispatchesActivity;
+HSPLmobi/parchment/DispatchesActivity;->**(**)**
+Lmobi/parchment/PrintSelectionActivity;
+HSPLmobi/parchment/PrintSelectionActivity;->**(**)**
+Lmobi/parchment/SurveyIndexActivity;
+HSPLmobi/parchment/SurveyIndexActivity;->**(**)**
+Lmobi/parchment/playground/Preset;
+Lmobi/parchment/playground/PlaygroundXml;
+HSPLmobi/parchment/playground/PlaygroundXml;->**(**)**
+
+# Compiled zero-reflection layout factories
+Lmobi/parchment/generated/SpatialGalleryCardFactory;
+HSPLmobi/parchment/generated/SpatialGalleryCardFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/CoastalCarouselPrintFactory;
+HSPLmobi/parchment/generated/CoastalCarouselPrintFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/CoastalShelfPrintFactory;
+HSPLmobi/parchment/generated/CoastalShelfPrintFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/ListItemHorizontalPictureFactory;
+HSPLmobi/parchment/generated/ListItemHorizontalPictureFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/ListItemVerticalPictureFactory;
+HSPLmobi/parchment/generated/ListItemVerticalPictureFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/ListItemGridViewPictureFactory;
+HSPLmobi/parchment/generated/ListItemGridViewPictureFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/ListItemGridPatternViewPictureFactory;
+HSPLmobi/parchment/generated/ListItemGridPatternViewPictureFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/RecyclingCardFactory;
+HSPLmobi/parchment/generated/RecyclingCardFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/ArchivePrintRowFactory;
+HSPLmobi/parchment/generated/ArchivePrintRowFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/PrintSelectionTileFactory;
+HSPLmobi/parchment/generated/PrintSelectionTileFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/DispatchReportFactory;
+HSPLmobi/parchment/generated/DispatchReportFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/EditorialChapterHeaderFactory;
+HSPLmobi/parchment/generated/EditorialChapterHeaderFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/EditorialArticleRowFactory;
+HSPLmobi/parchment/generated/EditorialArticleRowFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/EditorialSurveyRowFactory;
+HSPLmobi/parchment/generated/EditorialSurveyRowFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;
+Lmobi/parchment/generated/CinemaClipRowFactory;
+HSPLmobi/parchment/generated/CinemaClipRowFactory;->createView(Landroid/content/Context;Landroid/view/ViewGroup;I)Landroid/view/View;

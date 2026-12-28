@@ -6,8 +6,10 @@ package mobi.parchment;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.TextView;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
 
@@ -36,6 +38,8 @@ public final class MenuActivity extends Activity {
 
         MenuCard.heading(findViewById(R.id.menu_browse));
         final ViewGroup items = findViewById(R.id.menu_items);
+        final ViewGroup flagships = findViewById(R.id.menu_flagships);
+        items.removeView(flagships);
         for (final Topic topic : Topic.values()) {
             MenuCard.add(
                     items,
@@ -51,6 +55,55 @@ public final class MenuActivity extends Activity {
                         R.drawable.menu_customize,
                         PlaygroundActivity.intentFor(this))
                 .setId(R.id.open_custom);
+
+        MenuCard.heading(flagships.findViewById(R.id.menu_flagships_heading));
+        addFlagship(
+                flagships,
+                R.id.open_spatial,
+                R.string.spatial_gallery_title,
+                R.string.spatial_gallery_description,
+                R.drawable.atlas_stacks,
+                new Intent(this, SpatialGalleryActivity.class));
+        addFlagship(
+                flagships,
+                R.id.open_editorial,
+                R.string.editorial_issue_title,
+                R.string.editorial_issue_description,
+                R.drawable.atlas_light,
+                new Intent(this, EditorialIssueActivity.class));
+        addFlagship(
+                flagships,
+                R.id.open_cinema,
+                R.string.coastal_cinema_title,
+                R.string.coastal_cinema_description,
+                R.drawable.atlas_pool,
+                new Intent(this, CoastalCinemaActivity.class));
+        items.addView(flagships);
+    }
+
+    private void addFlagship(
+            final ViewGroup container,
+            final int id,
+            final int title,
+            final int detail,
+            final int artwork,
+            final Intent intent) {
+        final View row =
+                LayoutInflater.from(container.getContext())
+                        .inflate(R.layout.flagship_card, container, false);
+        row.setId(id);
+        final CoastImage thumbnail = row.findViewById(R.id.flagship_thumbnail);
+        thumbnail.showCentered(artwork);
+        thumbnail.setClipToOutline(true);
+        final TextView titleView = row.findViewById(R.id.flagship_title);
+        final TextView detailView = row.findViewById(R.id.flagship_detail);
+        titleView.setText(title);
+        detailView.setText(detail);
+        row.setContentDescription(
+                getString(
+                        R.string.menu_card_description, titleView.getText(), detailView.getText()));
+        row.setOnClickListener(new MenuCard(intent));
+        container.addView(row);
     }
 
     private void feature(

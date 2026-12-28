@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/suite_card"
+    android:gravity="center_vertical"
+    android:importantForAccessibility="yes"
+    android:minHeight="112dp"
+    android:orientation="horizontal"
+    android:padding="@dimen/suite_space_md">
+
+    <mobi.parchment.CoastImage
+        android:id="@+id/cinema_row_art"
+        android:layout_width="96dp"
+        android:layout_height="88dp"
+        android:layout_marginEnd="@dimen/suite_space_md"
+        android:importantForAccessibility="no" />
+
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/cinema_row_title"
+            style="@style/SuiteBody"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/cinema_row_meta"
+            style="@style/SuiteCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xs"
+            android:ellipsize="end"
+            android:maxLines="2" />
+
+        <TextView
+            android:id="@+id/cinema_row_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/suite_space_xs"
+            android:background="@drawable/suite_panel"
+            android:fontFamily="monospace"
+            android:gravity="center"
+            android:paddingStart="@dimen/suite_space_sm"
+            android:paddingTop="@dimen/suite_space_xs"
+            android:paddingEnd="@dimen/suite_space_sm"
+            android:paddingBottom="@dimen/suite_space_xs"
+            android:textColor="@color/suite_accent"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>
