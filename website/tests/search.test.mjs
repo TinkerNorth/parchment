@@ -51,11 +51,24 @@ test("Kotlin and Jetpack Compose setup prefer the active guide and keep companio
         for (const query of [
             "coroutines",
             "Kotlin Flow",
+            "viewport flow",
             "viewportStates",
             "awaitSmoothScrollToPosition",
+            "parchment-coroutines",
         ]) {
-            assert.equal(first(query, version), "next/guides/compose/", query);
+            assert.equal(first(query, version), "next/guides/coroutines/", query);
         }
+        for (const query of [
+            "Compose Native",
+            "Parchment Native Compose",
+            "parchment-compose-native",
+            "LazyParchmentList",
+            "LazyParchmentCardDeck",
+            "rememberParchmentState",
+        ]) {
+            assert.equal(first(query, version), "next/guides/compose-native/", query);
+        }
+        assert.equal(first("parchment-bom", version), "next/guides/compose/");
         assert.equal(first("cover flow", version), prefix + "#demo-carousel");
     }
 });
@@ -140,24 +153,77 @@ test("pending selection searches reach Next while exact methods stay on the acti
     );
 });
 
-test("starter searches reach the Next shelf without changing general results", () => {
-    const starter = "next/guides/compose/#launch-the-kotlin-shelf";
+test("showcase searches reach the Next Compose Showcase without changing general results", () => {
+    const showcase = "next/guides/compose/#run-the-compose-showcase";
     const queries = [
+        "Compose Showcase",
+        "Parchment Showcase",
+        "Kotlin showcase",
         "Kotlin starter",
         "Compose starter",
-        "Print shelf",
-        "StarterActivity",
-        "StarterActivityTest",
-        "Add print",
+        "ShowcaseActivity",
+        "ShowcaseScreensTest",
+        "ShowcaseEditorialParityTest",
+        "Custom Studio",
+        "engine switcher",
     ];
     for (const version of ["stable", "next"]) {
         const prefix = version === "next" ? "next/" : "";
         for (const query of queries) {
-            assert.equal(first(query, version), starter, `${query} (${version})`);
+            assert.equal(first(query, version), showcase, `${query} (${version})`);
         }
         assert.equal(first("shelf", version), prefix + "demos/#lab-nested-shelves");
         for (const query of ["Compose", "Kotlin", "ParchmentShelf", "AndroidView"]) {
             assert.equal(first(query, version), prefix + "guides/compose/", query);
+        }
+    }
+});
+
+test("Next-only 3D spatial, interaction, foldable, and playback guides are discoverable from either track", () => {
+    const cases = [
+        [
+            "next/guides/spatial-3d-motion-and-card-transforms/",
+            [
+                "3d spatial",
+                "coverflow 3d",
+                "cylindrical wheel",
+                "card cube",
+                "book flip",
+                "accordion fold",
+                "helix depth",
+            ],
+        ],
+        ["next/guides/interactive-card-decks/", ["card deck", "swipe deck"]],
+        ["next/guides/crop-parallax-and-depth-backdrops/", ["crop parallax", "depth backdrops"]],
+        [
+            "next/guides/foldable-hinges-and-multi-pane-grids/",
+            ["foldable hinge", "book posture", "tabletop posture"],
+        ],
+        [
+            "next/guides/collapsible-accordion-sections/",
+            ["collapsible accordion", "accordion sections"],
+        ],
+        [
+            "next/guides/collapsing-headers-and-chrome/",
+            ["collapsing chrome", "collapsing header", "floating chrome"],
+        ],
+        ["next/guides/haptic-detents/", ["haptic detents", "tactile detents"]],
+        [
+            "next/guides/pinch-to-zoom-grid-columns/",
+            ["pinch to zoom", "pinch-to-zoom", "pinch zoom"],
+        ],
+        ["next/guides/zero-jump-prepend-anchoring/", ["prepend anchor", "zero-jump prepend"]],
+        [
+            "next/guides/active-playback-focus/",
+            ["active playback focus", "playback focus", "video autoplay"],
+        ],
+        ["next/guides/check-multiple-rows/", ["drag lasso", "2d lasso", "lasso selection"]],
+    ];
+    for (const version of ["stable", "next"]) {
+        for (const [expectedPath, queries] of cases) {
+            for (const query of queries) {
+                assert.equal(first(query, version), expectedPath, `${query} (${version})`);
+            }
         }
     }
 });
@@ -195,7 +261,12 @@ test("mosaic performance searches reach the Next workload from either track", ()
             first("settled", version),
             prefix + "guides/current-target-and-settled-items/",
         );
-        assert.equal(first("ready", version), prefix + "guides/update-data/");
+        assert.equal(
+            first("ready", version),
+            version === "stable"
+                ? "guides/update-data/"
+                : "next/guides/spatial-3d-motion-and-card-transforms/",
+        );
     }
 });
 

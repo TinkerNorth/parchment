@@ -247,6 +247,8 @@ dependencyResolutionManagement {
 }
 include(":compose")"""
     if preview:
+        extra += '\ninclude(":compose-native", ":coroutines")'
+    if preview:
         stable_core = stable.declaration("core")
         if "\ndependencies {" not in stable_core:
             raise ValueError("Expected dependencies block in stable/start.md")
@@ -684,6 +686,48 @@ def verify_release_outputs(root, preview):
         if entry not in names:
             raise ValueError(f"Missing compiled Compose class {entry} in {aar}")
 
+    if preview:
+        native_aar = root / "compose-native/build/outputs/aar/compose-native-release.aar"
+        if not native_aar.is_file():
+            raise ValueError(
+                f"Expected release AAR {native_aar} from :compose-native:assembleRelease"
+            )
+        with zipfile.ZipFile(native_aar) as bundle:
+            native_classes_bytes = bundle.read("classes.jar")
+        with zipfile.ZipFile(io.BytesIO(native_classes_bytes)) as classes:
+            native_names = set(classes.namelist())
+        for entry in (
+            "com/example/coast/lazy/NativePatternSampleKt.class",
+            "mobi/parchment/compose/lazy/LazyParchmentPatternKt.class",
+        ):
+            if entry not in native_names:
+                raise ValueError(f"Missing compiled Compose Native class {entry} in {native_aar}")
+
+        coroutines_aar = root / "coroutines/build/outputs/aar/coroutines-release.aar"
+        if not coroutines_aar.is_file():
+            raise ValueError(
+                f"Expected release AAR {coroutines_aar} from :coroutines:assembleRelease"
+            )
+        with zipfile.ZipFile(coroutines_aar) as bundle:
+            coroutines_classes_bytes = bundle.read("classes.jar")
+        with zipfile.ZipFile(io.BytesIO(coroutines_classes_bytes)) as classes:
+            coroutines_names = set(classes.namelist())
+        for entry in (
+            "com/example/coast/coroutines/CoroutinesGuideViewportKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideLifecycleKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideScrollKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideAdapterKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideCheckedKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideWorkingRangeKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideUpcomingMediaKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideSavedStateKt.class",
+            "mobi/parchment/coroutines/ViewportFlowKt.class",
+        ):
+            if entry not in coroutines_names:
+                raise ValueError(
+                    f"Missing compiled Coroutines class {entry} in {coroutines_aar}"
+                )
+
 
 def gradle_command(root, *, preview=False, offline=False, os_name=None, repo_root=ROOT):
     platform_name = os.name if os_name is None else os_name
@@ -704,6 +748,8 @@ def gradle_command(root, *, preview=False, offline=False, os_name=None, repo_roo
         ":bridge:compileDebugAndroidTestJavaWithJavac",
         ":compose:assembleRelease",
     ]
+    if preview:
+        command.extend([":compose-native:assembleRelease", ":coroutines:assembleRelease"])
     if offline:
         command.append("--offline")
     return command

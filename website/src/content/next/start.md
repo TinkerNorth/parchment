@@ -2,7 +2,7 @@
 
 This version previews Parchment changes in source. For a published dependency, [add Parchment {{stable}} to an app](/guides/start/) or [keep an existing RecyclerView](/guides/bridge/).
 
-Building a Compose screen? To try the starter, stop after `git checkout --detach` below. [Launch the Kotlin shelf](/next/guides/compose/#launch-the-kotlin-shelf) or [compare Views, AndroidView and native Compose examples](/next/guides/compose/).
+Building a Compose screen? Stop after `git checkout --detach` below to [run the Compose Showcase](/next/guides/compose/#run-the-compose-showcase), explore [Parchment Native Compose](/next/guides/compose-native/), or [compare Views, AndroidView and native Compose examples](/next/guides/compose/).
 
 ## Run the matching app
 
@@ -50,4 +50,4 @@ dependencies {
 
 For a RecyclerView adapter, use `{{bridge}}:{{localVersion}}` instead. The bridge includes the matching core dependency. Both versions here are local labels. Remove the temporary repository and switch to a published coordinate before shipping your app.
 
-Optional source-preview modules are also available in the same checkout: stage `:adpf` alongside `:library` to test unreleased changes to the `parchment-adpf` API 36+ ADPF workload hint companion, or include `layout-compiler` via `includeBuild("layout-compiler")` to test unreleased changes to the `mobi.parchment.layout-compiler` build-time XML codegen plugin (published releases of both are also available on Maven Central).
+Optional source-preview modules are also available in the same checkout: stage `:bom` alongside `:library` to test the `parchment-bom` alignment platform, stage `:adpf` to test unreleased changes to the `parchment-adpf` API 36+ ADPF workload hint companion, or include `layout-compiler` via `includeBuild("layout-compiler")` to test unreleased changes to the `mobi.parchment.layout-compiler` build-time XML codegen plugin (published releases of `parchment-adpf` and `mobi.parchment.layout-compiler` are also available on Maven Central).

@@ -16,18 +16,33 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 60;
+const nextBlocksWithoutViewport = 85;
 const scheduleCommand = {
     language: "sh",
     source: "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl",
 };
-const starterCommand = {
+const showcaseCommand = {
     language: "sh",
     source: [
-        "./gradlew -p examples/compose :starter:assembleDebug",
-        "adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
-        "adb shell am start -W -n mobi.parchment.starter/.StarterActivity",
+        "./gradlew -p examples/compose :showcase:assembleDebug",
+        "adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
+        "adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity",
     ].join("\n"),
+};
+const composeNativeAssembleCommand = {
+    language: "sh",
+    source: "./gradlew -p examples/compose :parchment-compose-native:assembleRelease",
+};
+const verifyComposeNativeCommand = {
+    language: "sh",
+    source: "python3 -B scripts/verify_compose_native_consumer.py --offline",
+};
+const composeNativeMetricsCommand = {
+    language: "sh",
+    source:
+        "./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \\\n" +
+        "  -PparchmentComposeMetrics=true --rerun-tasks\n" +
+        "python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics",
 };
 const carouselHostCommand = {
     language: "sh",
@@ -166,25 +181,77 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
-    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 10);
+    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 13);
     assert.deepEqual(next.mosaic_schedule, {
         path: "next/guides/compose/",
         kind: "command",
         ...scheduleCommand,
     });
     assert.ok(!Object.hasOwn(stable, "mosaic_schedule"));
-    assert.deepEqual(next.compose_starter, {
+    assert.deepEqual(next.compose_showcase, {
         path: "next/guides/compose/",
         kind: "command",
-        ...starterCommand,
+        ...showcaseCommand,
     });
-    assert.ok(!Object.hasOwn(stable, "compose_starter"));
+    assert.ok(!Object.hasOwn(stable, "compose_showcase"));
+    assert.ok(!Object.hasOwn(next, "compose_starter"));
     assert.deepEqual(next.carousel_host, {
         path: "next/guides/compose/",
         kind: "command",
         ...carouselHostCommand,
     });
     assert.ok(!Object.hasOwn(stable, "carousel_host"));
+    assert.deepEqual(next.compose_native_assemble, {
+        path: "next/guides/compose-native/",
+        kind: "command",
+        ...composeNativeAssembleCommand,
+    });
+    assert.deepEqual(next.verify_compose_native, {
+        path: "next/guides/compose-native/",
+        kind: "command",
+        ...verifyComposeNativeCommand,
+    });
+    assert.deepEqual(next.compose_native_metrics, {
+        path: "next/guides/compose-native/",
+        kind: "command",
+        ...composeNativeMetricsCommand,
+    });
+    assert.equal(next.compose_native_pattern.kind, "fragment");
+    assert.equal(next.compose_native_pattern.language, "kotlin");
+    for (const id of [
+        "carousel_autoplay",
+        "spatial_motion",
+        "card_deck",
+        "crop_parallax",
+        "fold_hinge",
+        "accordion",
+        "collapsing_chrome",
+        "haptic_detents",
+        "drag_range_select",
+        "pinch_zoom",
+        "prepend_anchor",
+        "playback_focus",
+    ]) {
+        assert.equal(next[id].kind, "fragment", id);
+        assert.equal(next[id].language, "java", id);
+        assert.ok(!Object.hasOwn(stable, id), id);
+    }
+    for (const id of [
+        "coroutines_viewport",
+        "coroutines_lifecycle",
+        "coroutines_scroll",
+        "coroutines_adapter",
+        "coroutines_checked",
+        "coroutines_working_range",
+        "coroutines_upcoming_media",
+        "coroutines_saved_state",
+        "coroutines_unregister_saved_state",
+    ]) {
+        assert.equal(next[id].kind, "fragment", id);
+        assert.equal(next[id].language, "kotlin", id);
+        assert.equal(next[id].path, "next/guides/coroutines/", id);
+        assert.ok(!Object.hasOwn(stable, id), id);
+    }
 });
 
 test("the checkout keeps preview commands separate from the original shelf and device test", () => {
@@ -194,16 +261,17 @@ test("the checkout keeps preview commands separate from the original shelf and d
         language: "sh",
         source: "python3 -B scripts/verify_compose_consumer.py",
     });
-    assert.deepEqual(shelf.snippets[1], carouselHostCommand);
-    assert.deepEqual(shelf.snippets[2], {
+    assert.deepEqual(shelf.snippets[1], showcaseCommand);
+    assert.deepEqual(shelf.snippets[2], carouselHostCommand);
+    assert.deepEqual(shelf.snippets[3], {
         language: "sh",
         source:
             "adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \\\n" +
             "  mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner",
     });
-    assert.deepEqual(shelf.snippets[3], scheduleCommand);
+    assert.deepEqual(shelf.snippets[4], scheduleCommand);
     assert.deepEqual(
-        shelf.snippets.slice(4),
+        shelf.snippets.slice(5),
         guides.find((page) => page.path === "guides/compose/").snippets,
     );
     assert.doesNotMatch(
@@ -267,12 +335,20 @@ test("Next opens the hosts, native gallery, coroutine recipes and Paging test at
     for (const [path, label] of [
         ["compose", "eight AndroidView hosts"],
         ["examples/compose#run-the-gallery", "run the internal comparison gallery"],
-        ["coroutines", "Collect <code>viewportStates</code> or wait for a scroll"],
         ["checks/paging", "optional Paging test"],
     ]) {
         const link = `href="${repo}/tree/${nextRef}/${path}"`;
         assert.ok(preview.includes(`<a ${link}>${label}</a>`), link);
         assert.ok(!published.includes(link), link);
+    }
+    for (const [path, label] of [
+        ["/next/guides/compose-native/", "Parchment Native Compose"],
+        ["/next/guides/coroutines/", "Collect <code>viewportStates</code> or wait for a scroll"],
+        ["/next/guides/coroutines/", "Coroutines guide"],
+    ]) {
+        const link = `href="${path}"`;
+        assert.ok(preview.includes(`<a ${link}>${label}</a>`), `${path} -> ${label}`);
+        assert.ok(!published.includes(link), path);
     }
     assert.ok(!preview.includes(`href="${repo}"`));
     assert.match(preview, /awaitSmoothScrollToPosition/);
@@ -317,11 +393,18 @@ test("Next lists the six isolated builds against the pinned Kotlin and Android t
         /verify_compose_consumer|Kotlin setup|six Android library builds/,
     );
     assert.doesNotMatch(preview, /0\.0\.0-compose-test/);
-    for (const [path, heading] of [
-        ["compose", "verify-the-private-android-consumer"],
-        ["coroutines", "compile-a-plain-android-consumer"],
-    ]) {
-        assert.ok(preview.includes(`href="${repo}/tree/${nextRef}/${path}#${heading}"`));
+    assert.ok(
+        preview.includes(
+            `href="${repo}/tree/${nextRef}/compose#verify-the-private-android-consumer"`,
+        ),
+    );
+    assert.ok(preview.includes('href="/next/guides/coroutines/#compile-a-plain-android-consumer"'));
+    assert.ok(
+        preview.includes(
+            'href="/next/guides/compose-native/#verification-and-compose-stability-metrics"',
+        ),
+    );
+    for (const path of ["compose", "compose-native", "coroutines"]) {
         assert.throws(
             () =>
                 guideLink(`../../${path}/README.md#missing`, "examples/compose/README.md", nextRef),
@@ -330,60 +413,100 @@ test("Next lists the six isolated builds against the pinned Kotlin and Android t
     }
 });
 
-test("Next launches the pinned Kotlin starter before the gallery exercises", () => {
-    const anchor = "launch-the-kotlin-shelf";
+test("Next launches the pinned Compose Showcase before the gallery exercises", () => {
+    const anchor = "run-the-compose-showcase";
     const start = guides.find((page) => page.path === "next/guides/start/").html;
     assert.ok(start.includes(`href="/next/guides/compose/#${anchor}"`));
     const preview = guides.find((page) => page.path === "next/guides/compose/").html;
     const [section, following] = preview
-        .split(`<h2 id="${anchor}">Launch the Kotlin shelf</h2>`)[1]
+        .split(`<h2 id="${anchor}">Run the Compose Showcase</h2>`)[1]
         .split("<h2");
     assert.match(following, /^ id="use-an-android-carousel-in-compose"/);
-    const starter = `${repo}/blob/${nextRef}/examples/compose/starter`;
+    const showcase = `${repo}/blob/${nextRef}/examples/compose/showcase`;
     for (const link of [
         "/next/guides/start/#run-the-matching-app",
-        `${repo}/tree/${nextRef}/examples/compose#${anchor}`,
-        `${repo}/tree/${nextRef}/examples/compose#verify-the-reading-position`,
-        `${starter}/build.gradle.kts`,
-        `${starter}/src/main/java/mobi/parchment/starter/StarterActivity.kt`,
-        `${starter}/src/main/res/layout/starter_screen.xml`,
-        `${starter}/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt`,
+        `${repo}/tree/${nextRef}/examples/compose#run-the-showcase`,
+        `${repo}/tree/${nextRef}/examples/compose/showcase`,
+        `${showcase}/build.gradle.kts`,
+        `${showcase}/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt`,
+        `${showcase}/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt`,
+        `${showcase}/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt`,
+        `${repo}/tree/${nextRef}/compose`,
+        "/next/guides/compose-native/",
     ]) {
         assert.ok(section.includes(`href="${link}"`), link);
     }
     const readme = execFileSync("git", ["show", `${nextRef}:examples/compose/README.md`], {
         encoding: "utf8",
     });
-    const launch = readme
-        .split(/^## /m)
-        .find((part) => part.startsWith("Launch the Kotlin shelf\n"));
-    assert.ok(launch?.includes("```sh\n" + starterCommand.source + "\n```"));
-    assert.ok(section.includes(`<code>${starterCommand.source}</code>`));
-    assertGalleryScreen(
-        section,
-        "screens/compose-starter.png",
-        "ce72871ac42c0043eddf30d753e3c16e372289b487a28a93faa99575b7d34e03",
-    );
+    const launch = readme.split(/^## /m).find((part) => part.startsWith("Run the showcase\n"));
+    assert.ok(launch?.includes("```sh\n" + showcaseCommand.source + "\n```"));
+    assert.ok(section.includes(`<code>${showcaseCommand.source}</code>`));
     const text = section.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
     assert.match(text, /JDK 21.*Android SDK platforms 37 and 37\.1.*adb.*API 24/);
     assert.match(
         text,
-        /On a fresh install, Print shelf.*40 prints.*white outline.*scroll the panel.*Print 01.*Add print.*41 prints.*Print 00.*Rotate/,
+        /Nord Coastal.*G1–G6.*Custom Studio.*CoverFlow.*Card Deck.*3-engine switcher/,
     );
     assert.match(
         text,
-        /Hide shelf.*Show shelf.*Remove shelf.*New shelf.*Print 01.*Print 18.*24 px.*Print 19/,
-    );
-    assert.match(
-        text,
-        /getItemId.*hasStableIds.*notifyDataSetChanged.*rememberSaveable.*state\.forget/,
+        /:parchment-compose-native.*:showcase:assembleRelease.*check_compose_metrics\.py.*:showcase:connectedDebugAndroidTest/,
     );
     for (const path of ["guides/start/", "guides/compose/"]) {
         const published = guides.find((page) => page.path === path).html;
         assert.doesNotMatch(
             published,
-            /launch-the-kotlin-shelf|StarterActivity|:starter:assembleDebug|compose-starter/,
+            /run-the-compose-showcase|ShowcaseActivity|:showcase:assembleDebug|launch-the-kotlin-shelf|StarterActivity|:starter:assembleDebug|compose-starter/,
         );
+    }
+});
+
+test("Next publishes dedicated Parchment Native Compose and Coroutines guides", () => {
+    assert.equal(
+        guides.find((page) => page.path === "guides/compose-native/"),
+        undefined,
+    );
+    assert.equal(
+        guides.find((page) => page.path === "guides/coroutines/"),
+        undefined,
+    );
+
+    const composeNative = guides.find((page) => page.path === "next/guides/compose-native/");
+    assert.ok(composeNative, "Missing /next/guides/compose-native/");
+    assert.equal(composeNative.title, "Parchment Native Compose");
+    assert.equal(composeNative.snippets.length, 4);
+    assert.ok(composeNative.html.includes('id="verification-and-compose-stability-metrics"'));
+    const nativeText = composeNative.html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    for (const token of [
+        "LazyParchmentList",
+        "LazyParchmentPattern",
+        "LazyParchmentCardDeck",
+        "ParchmentParallaxStage",
+        "rememberParchmentState",
+        "verify_compose_native_consumer.py",
+        "check_compose_metrics.py",
+    ]) {
+        assert.ok(nativeText.includes(token), `compose-native missing ${token}`);
+    }
+
+    const coroutinesGuide = guides.find((page) => page.path === "next/guides/coroutines/");
+    assert.ok(coroutinesGuide, "Missing /next/guides/coroutines/");
+    assert.equal(coroutinesGuide.title, "Coroutines for native collections");
+    assert.equal(coroutinesGuide.snippets.length, 9);
+    assert.ok(coroutinesGuide.html.includes('id="compile-a-plain-android-consumer"'));
+    const coroutinesText = coroutinesGuide.html.replace(/<[^>]*>/g, "").replace(/\s+/g, " ");
+    for (const token of [
+        "viewportStates",
+        "awaitSmoothScrollToPosition",
+        "awaitSmoothScrollToItemId",
+        "submitListAndAwait",
+        "checkedItemIds",
+        "workingRangeEvents",
+        "workingRangeSnapshots",
+        "observeUpcomingMedia",
+        "ShelfStateStore",
+    ]) {
+        assert.ok(coroutinesText.includes(token), `coroutines missing ${token}`);
     }
 });
 

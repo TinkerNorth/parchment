@@ -47,7 +47,7 @@ from reference import (
     verify_xml,
     xml_attributes,
 )
-from reference_catalog import ADPF, CATALOG, Entry, XML_CONTRACTS
+from reference_catalog import ADPF, CATALOG, Entry, NEXT_XML_CONTRACTS, XML_CONTRACTS
 
 
 class _BytesResponse:
@@ -338,6 +338,27 @@ public class mobi.parchment.Empty extends java.lang.Object
         with self.assertRaisesRegex(ValueError, "Undocumented styleable consumer UnknownView"):
             attach_xml_attributes({"ListView": {"name": "ListView"}}, bad_attrs)
 
+        carousel_entries_stable = {"MaskedCarouselView": {"name": "MaskedCarouselView"}}
+        carousel_entries_next = {"MaskedCarouselView": {"name": "MaskedCarouselView"}}
+        carousel_attr = {
+            "parchment_carouselPreset": {
+                "owner": "MaskedCarouselView",
+                "format": "enum",
+                "values": {"hero": "0", "multiBrowse": "1"},
+                "styleables": ["MaskedCarouselView"],
+            }
+        }
+        attach_xml_attributes(carousel_entries_stable, carousel_attr, revision=STABLE)
+        attach_xml_attributes(carousel_entries_next, carousel_attr, revision=NEXT)
+        self.assertEqual(
+            carousel_entries_stable["MaskedCarouselView"]["attributes"]["parchment_carouselPreset"]["description"],
+            XML_CONTRACTS["carouselPreset"],
+        )
+        self.assertEqual(
+            carousel_entries_next["MaskedCarouselView"]["attributes"]["parchment_carouselPreset"]["description"],
+            NEXT_XML_CONTRACTS["carouselPreset"],
+        )
+
     def test_a_source_or_release_mismatch_fails_closed(self):
         with patch("reference.pinned_file", return_value=b"original"):
             with self.assertRaisesRegex(ValueError, "Source differs"):
@@ -360,6 +381,19 @@ public class mobi.parchment.Empty extends java.lang.Object
             for wrong_module in ("library", "recyclerview"):
                 with self.assertRaisesRegex(ValueError, "Unexpected module"):
                     inspect_aar(aar, wrong_module, {}, {})
+
+    def test_inspect_aar_skips_preview_only_classes_on_stable(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            jar_buf = io.BytesIO()
+            with ZipFile(jar_buf, "w") as jar:
+                jar.writestr("mobi/parchment/widget/adapterview/CheckedItems.class", b"")
+                jar.writestr("mobi/parchment/widget/adapterview/ScrollAnimator.class", b"")
+            aar = root / "library-3.1.0.aar"
+            with ZipFile(aar, "w") as archive:
+                archive.writestr("classes.jar", jar_buf.getvalue())
+            with self.assertRaisesRegex(ValueError, "Missing Parchment classes"):
+                inspect_aar(aar, "library", {}, {}, include_preview=False)
 
 
 class ReferenceWorkflowTest(unittest.TestCase):
@@ -801,6 +835,14 @@ class PublishedDataTest(unittest.TestCase):
                     version = STABLE if channel == "stable" else NEXT
                     self.assertIn(f"/blob/{version}/", entry["source"])
                     self.assertTrue(entry["source"].endswith("/src/main/java/" + path + ".java"))
+                    prefix = "Parchment Next preview. " if channel == "next" else ""
+                    first_sentence = entry["blurb"].split(". ", 1)[0]
+                    if not first_sentence.endswith((".", "!", "?")):
+                        first_sentence += "."
+                    meta = prefix + first_sentence
+                    self.assertGreaterEqual(len(meta), 30, (channel, entry["name"], meta))
+                    self.assertLessEqual(len(meta), 160, (channel, entry["name"], meta))
+                    self.assertNotIn("…", entry["blurb"], (channel, entry["name"]))
 
     def test_both_versions_document_exactly_the_supported_async_subclass_hooks(self):
         expected = {
@@ -863,6 +905,8 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertEqual(types[view]["supertypes"], ["AbstractAdapterView"])
                 self.assertEqual(types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
                 self.assertEqual(types["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
+                if channel == "next":
+                    self.assertEqual(types["SpatialMotionPolicy"]["supertypes"], ["ItemMotionPolicy"])
 
     def test_attributes_and_shared_attributes_match_the_channel(self):
         all_xml_names = {"parchment_" + key for key in XML_CONTRACTS}
@@ -887,6 +931,24 @@ class PublishedDataTest(unittest.TestCase):
             corner = types["MaskedCarouselView"]["attributes"]["parchment_cardCornerRadius"]
             self.assertEqual(corner["owner"], "MaskedCarouselView")
             self.assertEqual(corner["format"], "dimension")
+            preset = types["MaskedCarouselView"]["attributes"]["parchment_carouselPreset"]
+            self.assertEqual(preset["owner"], "MaskedCarouselView")
+            self.assertEqual(preset["format"], "enum")
+            if channel == "stable":
+                self.assertEqual(preset["values"], {"hero": "0", "multiBrowse": "1"})
+                self.assertEqual(preset["description"], XML_CONTRACTS["carouselPreset"])
+            else:
+                self.assertEqual(
+                    preset["values"],
+                    {
+                        "hero": "0",
+                        "multiBrowse": "1",
+                        "centeredHero": "2",
+                        "uncontained": "3",
+                        "fullScreen": "4",
+                    },
+                )
+                self.assertEqual(preset["description"], NEXT_XML_CONTRACTS["carouselPreset"])
             self.assertEqual(
                 types["MasonryGridView"]["sharedAttributes"],
                 {
@@ -1047,10 +1109,176 @@ class PublishedDataTest(unittest.TestCase):
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
         self.assertEqual(len(self.api["stable"]), 84)
         self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 457)
-        self.assertEqual(len(self.api["next"]), 84)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 457)
-        self.assertEqual(set(candidate) - set(stable), set())
+        self.assertEqual(len(self.api["next"]), 130)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 862)
+        expected_next_only_types = {
+            "ItemMotionPolicy",
+            "ItemMotionPose",
+            "SpatialMotionPolicy",
+            "MotionTransform3D",
+            "CardTransformPresets",
+            "ImageCropParallax",
+            "DepthBackdropLayer",
+            "DepthBackdropRenderer",
+            "CardDeckTouchController",
+            "CardDeckTouchController.SwipeDirection",
+            "CardDeckTouchController.DismissedCard",
+            "CardDeckTouchController.OnSwipeProgressListener",
+            "CardDeckTouchController.OnCardDismissedListener",
+            "CardDeckTouchController.OnCardUndoListener",
+            "CardDeckTouchController.OnCardFocusListener",
+            "MaskedCarouselView.OnCarouselItemMaskListener",
+            "CarouselMaskAware",
+            "CarouselIndicatorView",
+            "CarouselIndicatorView.Style",
+            "CarouselAutoPlayController",
+            "CarouselAutoPlayController.LoopMode",
+            "CarouselAutoPlayController.OnAutoPlayProgressListener",
+            "MagneticSnapPolicy",
+            "ScrollAnimator",
+            "GridPinchZoomController",
+            "GridPinchZoomController.OnColumnTierChangedListener",
+            "GridPinchZoomController.OnPinchProgressListener",
+            "DragRangeSelectController",
+            "DragRangeSelectController.OnRangeSelectListener",
+            "CheckedItems",
+            "SectionAdapter.CollapseMode",
+            "CollapsingChromeTracker",
+            "CollapsingChromeTracker.OnChromeStateChangedListener",
+            "FoldHingeBounds",
+            "HingeSpanPolicy",
+            "HapticDetentType",
+            "HapticDetentConfig",
+            "HapticDetentConfig.Builder",
+            "HapticDetentController",
+            "PrependAnchorPolicy",
+            "OnPrependAnchorListener",
+            "PlaybackFocusConfig",
+            "PlaybackFocusConfig.Builder",
+            "OnActivePlaybackItemListener",
+            "PlaybackEligibilityPredicate",
+            "ActivePlaybackFocusController",
+        }
+        self.assertEqual(len(expected_next_only_types), 46)
+        self.assertEqual(set(candidate) - set(stable), expected_next_only_types)
         self.assertEqual(set(stable) - set(candidate), set())
+
+        next_only_members = (
+            ("AbstractAdapterView", "public void setItemMotionPolicy(ItemMotionPolicy)"),
+            ("AbstractAdapterView", "public ItemMotionPolicy getItemMotionPolicy()"),
+            ("AbstractAdapterView", "public void refreshItemMotion()"),
+            ("AbstractAdapterView", "public void setMagneticSnapPolicy(MagneticSnapPolicy)"),
+            ("AbstractAdapterView", "public MagneticSnapPolicy getMagneticSnapPolicy()"),
+            ("AbstractAdapterView", "public final void setMaxFlingItems(int)"),
+            ("AbstractAdapterView", "public final int getMaxFlingItems()"),
+            ("AbstractAdapterView", "public final void setTapToSnapEnabled(boolean)"),
+            ("AbstractAdapterView", "public final boolean isTapToSnapEnabled()"),
+            ("AbstractAdapterView", "public void setMaxSnapDurationMillis(int)"),
+            ("AbstractAdapterView", "public int getMaxSnapDurationMillis()"),
+            ("AbstractAdapterView", "public float getFlingFriction()"),
+            ("AbstractAdapterView", "public final CheckedItems getCheckedItems()"),
+            ("AbstractAdapterView", "public final void setFoldHingeBounds(FoldHingeBounds)"),
+            ("AbstractAdapterView", "public final FoldHingeBounds getFoldHingeBounds()"),
+            ("AbstractAdapterView", "public final void setHapticDetentConfig(HapticDetentConfig)"),
+            ("AbstractAdapterView", "public final HapticDetentConfig getHapticDetentConfig()"),
+            ("AbstractAdapterView", "public final void setPrependAnchorPolicy(PrependAnchorPolicy)"),
+            ("AbstractAdapterView", "public final PrependAnchorPolicy getPrependAnchorPolicy()"),
+            ("AbstractAdapterView", "public final void setOnPrependAnchorListener(OnPrependAnchorListener)"),
+            (
+                "AbstractAdapterView",
+                "public ActivePlaybackFocusController observePlaybackFocus(PlaybackFocusConfig, OnActivePlaybackItemListener)",
+            ),
+            (
+                "AbstractAdapterView",
+                "public ActivePlaybackFocusController observePlaybackFocus(PlaybackFocusConfig, PlaybackEligibilityPredicate, OnActivePlaybackItemListener)",
+            ),
+            ("AbstractAdapterView", "public void setGpuWorkloadHintsEnabled(boolean)"),
+            ("AbstractAdapterView", "public boolean isGpuWorkloadHintsEnabled()"),
+            ("AbstractAdapterView", "public void notifyGpuWorkloadIncrease(long)"),
+            ("MaskedCarouselView", "public boolean isVertical()"),
+            ("MaskedCarouselView", "public void setVertical(boolean)"),
+            ("MaskedCarouselView", "public boolean isCircularScroll()"),
+            ("MaskedCarouselView", "public void setCircularScroll(boolean)"),
+            ("MaskedCarouselView", "public float getItemMaskParallaxFactor()"),
+            ("MaskedCarouselView", "public void setItemMaskParallaxFactor(float)"),
+            ("MaskedCarouselView", "public boolean isTapToFocusEnabled()"),
+            ("MaskedCarouselView", "public void setTapToFocusEnabled(boolean)"),
+            ("MaskedCarouselView", "public long focalOffsetForPosition(int)"),
+            ("MaskedCarouselView", "public int getCurrentFocalPosition()"),
+            ("MaskedCarouselView", "public MaskedCarouselView.OnCarouselItemMaskListener getOnCarouselItemMaskListener()"),
+            ("MaskedCarouselView", "public void setOnCarouselItemMaskListener(MaskedCarouselView.OnCarouselItemMaskListener)"),
+            ("MaskedCarouselView", "public boolean isFocalSnapEnabled()"),
+            ("MaskedCarouselView", "public void setFocalSnapEnabled(boolean)"),
+            ("MaskedCarouselView.Preset", "public static final MaskedCarouselView.Preset CENTERED_HERO"),
+            ("MaskedCarouselView.Preset", "public static final MaskedCarouselView.Preset UNCONTAINED"),
+            ("MaskedCarouselView.Preset", "public static final MaskedCarouselView.Preset FULL_SCREEN"),
+            ("SectionAdapter", "public void setSectionExpanded(int, boolean)"),
+            ("SectionAdapter", "public boolean isSectionExpanded(int)"),
+            ("SectionAdapter", "public void setSectionCollapseMode(int, SectionAdapter.CollapseMode)"),
+            ("SectionAdapter", "public SectionAdapter.CollapseMode getSectionCollapseMode(int)"),
+            ("SectionAdapter", "public Bundle saveExpandedState()"),
+            ("SectionAdapter", "public void restoreExpandedState(Bundle)"),
+            ("SectionScrubber", "public void setHapticDetentConfig(HapticDetentConfig)"),
+            ("SectionScrubber", "public HapticDetentConfig getHapticDetentConfig()"),
+            ("SectionScrubber", "public void setHapticHost(AbstractAdapterView<?, ?>)"),
+            ("ShelfStateStore", "public static final int DEFAULT_MAX_SAVED_ENTRIES"),
+            ("ShelfStateStore", "public ShelfStateStore(int)"),
+            ("ShelfStateStore", "public int getMaxSavedEntries()"),
+            ("SnapAlignment", "public static final SnapAlignment START"),
+            ("SnapAlignment", "public static final SnapAlignment CENTER"),
+            ("SnapAlignment", "public static final SnapAlignment END"),
+            ("SnapAlignment", "public static SnapAlignment keyline(double, int)"),
+            ("SnapAlignment", "public static SnapAlignment forHinge(FoldHingeBounds, int, int)"),
+            ("SnapAlignment", "public double getViewportFraction()"),
+            ("SnapAlignment", "public double getCellFraction()"),
+            ("SnapAlignment", "public int getOffsetPx()"),
+            ("WorkloadHintSink", "public default void notifyGpuWorkloadIncrease(boolean, long)"),
+            ("AdpfWorkloadHintSink", "public void notifyGpuWorkloadIncrease(boolean, long)"),
+            ("AdpfWorkloadHintSink", "public int getGpuDispatchedHintCount()"),
+            ("AdpfWorkloadHintSink", "public int getGpuAcceptedHintCount()"),
+            ("PatternLayoutManager", "public boolean supportsPredictiveItemAnimations()"),
+        )
+        for owner, member in next_only_members:
+            self.assertNotIn(member, stable[owner]["members"], ("stable", owner, member))
+            self.assertIn(member, candidate[owner]["members"], ("next", owner, member))
+            self.assertTrue(candidate[owner]["methodDescriptions"][member].strip(), ("next", owner, member))
+
+        self.assertEqual(
+            candidate["ScrollAnimator"]["members"],
+            [
+                "public static final float MIN_FLING_FRICTION",
+                "public static final float MAX_FLING_FRICTION",
+                "public static final int MIN_SETTLE_DURATION_MS",
+                "public static final int MAX_SETTLE_DURATION_MS",
+                "public static final int DEFAULT_MAX_SNAP_DURATION_MS",
+            ],
+        )
+        self.assertEqual(
+            candidate["MaskedCarouselView.Preset"]["members"],
+            [
+                "public static final MaskedCarouselView.Preset HERO",
+                "public static final MaskedCarouselView.Preset MULTI_BROWSE",
+                "public static final MaskedCarouselView.Preset CENTERED_HERO",
+                "public static final MaskedCarouselView.Preset UNCONTAINED",
+                "public static final MaskedCarouselView.Preset FULL_SCREEN",
+            ],
+        )
+        self.assertEqual(
+            stable["MaskedCarouselView.Preset"]["members"],
+            [
+                "public static final MaskedCarouselView.Preset HERO",
+                "public static final MaskedCarouselView.Preset MULTI_BROWSE",
+            ],
+        )
+        self.assertIn("IllegalArgumentException", candidate["ShelfStateStore"]["methodDescriptions"]["public ShelfStateStore(int)"])
+        self.assertIn("IllegalArgumentException", candidate["MagneticSnapPolicy"]["methodDescriptions"]["public MagneticSnapPolicy(int, float)"])
+        self.assertIn("IllegalArgumentException", candidate["WorkloadHintSink"]["methodDescriptions"]["public default void notifyGpuWorkloadIncrease(boolean, long)"])
+        self.assertIn("IllegalArgumentException", candidate["AdpfWorkloadHintSink"]["methodDescriptions"]["public void notifyGpuWorkloadIncrease(boolean, long)"])
+        self.assertIn("NullPointerException", candidate["AbstractAdapterView"]["methodDescriptions"]["public final void setPrependAnchorPolicy(PrependAnchorPolicy)"])
+        self.assertIn("NullPointerException", candidate["CardDeckTouchController"]["methodDescriptions"]["public void attach(AbstractAdapterView<?, ?>)"])
+        self.assertIn("NullPointerException", candidate["CollapsingChromeTracker"]["methodDescriptions"][
+            "public static CollapsingChromeTracker attach(AbstractAdapterView<?, ?>, float, float, float, CollapsingChromeTracker.OnChromeStateChangedListener)"
+        ])
 
         promoted_3_1_0_types = {
             "TypedViewFactory",
@@ -1118,6 +1346,8 @@ class PublishedDataTest(unittest.TestCase):
                 self.assertTrue(promoted_3_1_0_types <= set(types))
                 self.assertEqual(types["StagedAdapter"]["supertypes"], ["TypedViewFactory"])
                 self.assertEqual(types["AdpfWorkloadHintSink"]["supertypes"], ["WorkloadHintSink"])
+                if channel == "next":
+                    self.assertEqual(types["SpatialMotionPolicy"]["supertypes"], ["ItemMotionPolicy"])
                 for owner, member in promoted_3_1_0_members:
                     self.assertIn(member, types[owner]["members"], (channel, owner, member))
                     self.assertTrue(types[owner]["methodDescriptions"][member].strip(), (channel, owner, member))
