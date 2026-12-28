@@ -1245,14 +1245,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.source_roots:
         roots = tuple(args.source_roots)
     else:
-        roots = tuple(
-            p
-            for p in (
-                args.repo / "coroutines/src/main",
-                args.repo / "compose/src/main",
-                args.repo / "compose-native/src/main",
-            )
-            if p.exists()
+        roots = (
+            args.repo / "coroutines/src/main",
+            args.repo / "compose/src/main",
+            args.repo / "compose-native/src/main",
         )
 
     try:

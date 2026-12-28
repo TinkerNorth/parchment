@@ -67,6 +67,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
 
     private static final String ADPF_SINK_FQCN = "mobi.parchment.adpf.AdpfWorkloadHintSink";
     private static final String ADPF_SINK_SIMPLE = "AdpfWorkloadHintSink";
+    private static final String DELEGATE_FIELD_SUFFIX = "$delegate";
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
@@ -99,6 +100,40 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         return false;
     }
 
+    private static boolean isReceiverPreservingScopeCall(final UElement element) {
+        if (!(element instanceof UCallExpression)) {
+            return false;
+        }
+        final String name = ParchmentLintSupport.callName((UCallExpression) element);
+        return "also".equals(name) || "apply".equals(name);
+    }
+
+    private static UElement unwrapReceiverPreservingScopeParent(
+            final UElement current, final UElement parent) {
+        if (parent instanceof UQualifiedReferenceExpression) {
+            final UQualifiedReferenceExpression qualified = (UQualifiedReferenceExpression) parent;
+            if (qualified.getReceiver() == current
+                    && isReceiverPreservingScopeCall(qualified.getSelector())) {
+                return qualified;
+            }
+        }
+        if (parent instanceof UCallExpression
+                && ((UCallExpression) parent).getReceiver() == current
+                && isReceiverPreservingScopeCall(parent)) {
+            return parent;
+        }
+        return null;
+    }
+
+    private static String normalizeDelegateName(final String rawName) {
+        if (rawName != null
+                && rawName.endsWith(DELEGATE_FIELD_SUFFIX)
+                && rawName.length() > DELEGATE_FIELD_SUFFIX.length()) {
+            return rawName.substring(0, rawName.length() - DELEGATE_FIELD_SUFFIX.length());
+        }
+        return rawName;
+    }
+
     private static UElement outermostCreateExpression(final UCallExpression call) {
         UElement current = call;
         while (current != null) {
@@ -109,7 +144,12 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                     && ((UQualifiedReferenceExpression) parent).getSelector() == current) {
                 current = parent;
             } else {
-                break;
+                final UElement scopeParent = unwrapReceiverPreservingScopeParent(current, parent);
+                if (scopeParent != null) {
+                    current = scopeParent;
+                } else {
+                    break;
+                }
             }
         }
         return current;
@@ -210,6 +250,11 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                 current = parent;
                 continue;
             }
+            final UElement scopeParent = unwrapReceiverPreservingScopeParent(current, parent);
+            if (scopeParent != null) {
+                current = scopeParent;
+                continue;
+            }
             if (parent instanceof UReturnExpression) {
                 final UReturnExpression ret = (UReturnExpression) parent;
                 final UElement jumpTarget = ret.getJumpTarget();
@@ -252,16 +297,26 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             }
             if (parent instanceof UField) {
                 final UField field = (UField) parent;
-                final String name = field.getName();
-                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(field);
+                final String name = normalizeDelegateName(field.getName());
+                PsiElement psi = field.getSourcePsi();
+                if (psi == null) {
+                    psi = field.getJavaPsi();
+                }
+                final String key =
+                        name != null ? ParchmentLintSupport.psiElementKey(psi, name) : null;
                 final UClass ownerClass = UastUtils.getParentOfType(field, UClass.class, true);
                 final String ownerFqn = ownerClass != null ? ownerClass.getQualifiedName() : null;
                 return name != null ? SinkTarget.field(name, key, ownerFqn) : SinkTarget.NONE;
             }
             if (parent instanceof ULocalVariable) {
                 final ULocalVariable local = (ULocalVariable) parent;
-                final String name = local.getName();
-                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(local);
+                final String name = normalizeDelegateName(local.getName());
+                PsiElement psi = local.getSourcePsi();
+                if (psi == null) {
+                    psi = local.getJavaPsi();
+                }
+                final String key =
+                        name != null ? ParchmentLintSupport.psiElementKey(psi, name) : null;
                 return name != null && key != null ? SinkTarget.local(name, key) : SinkTarget.NONE;
             }
             if (parent instanceof UBinaryExpression) {

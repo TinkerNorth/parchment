@@ -33,6 +33,14 @@ FORBIDDEN_CONSUMER_ARTIFACTS: tuple[str, ...] = (
     "parchment-adpf",
     "parchment-layout-compiler",
 )
+REQUESTED_ADPF_CONSUMER_ARTIFACTS: tuple[str, ...] = (
+    "parchment",
+    "parchment-adpf",
+)
+FORBIDDEN_ADPF_CONSUMER_ARTIFACTS: tuple[str, ...] = (
+    "parchment-recyclerview",
+    "parchment-layout-compiler",
+)
 
 _CONSUMER_SETTINGS = """\
 pluginManagement {
@@ -77,25 +85,51 @@ val bomCheck = configurations.create("bomCheck") {
     }
 }
 
+val bomAdpfCheck = configurations.create("bomAdpfCheck") {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+    attributes {
+        attribute(
+            org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
+            objects.named(org.gradle.api.attributes.Usage::class.java, org.gradle.api.attributes.Usage.JAVA_RUNTIME),
+        )
+        attribute(
+            org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
+            objects.named(org.gradle.api.attributes.Category::class.java, org.gradle.api.attributes.Category.LIBRARY),
+        )
+        attribute(
+            org.gradle.api.attributes.Attribute.of("com.android.build.api.attributes.BuildTypeAttr", String::class.java),
+            "release",
+        )
+    }
+}
+
 dependencies {
     add("bomCheck", platform("mobi.parchment:parchment-bom:$bomVersion"))
     add("bomCheck", "mobi.parchment:parchment")
     add("bomCheck", "mobi.parchment:parchment-recyclerview")
+
+    add("bomAdpfCheck", platform("mobi.parchment:parchment-bom:$bomVersion"))
+    add("bomAdpfCheck", "mobi.parchment:parchment-adpf")
 }
 
 tasks.register("printResolvedBomCoordinates") {
     doLast {
-        val result = bomCheck.incoming.resolutionResult
-        val unresolved = result.allDependencies.filterIsInstance<org.gradle.api.artifacts.result.UnresolvedDependencyResult>()
-        if (unresolved.isNotEmpty()) {
-            throw GradleException("Unresolved dependencies: " + unresolved.joinToString { it.failure.message ?: it.requested.displayName })
-        }
-        for (component in result.allComponents) {
-            val id = component.id
-            if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
-                println("RESOLVED\\t${id.group}\\t${id.module}\\t${id.version}")
+        fun dump(prefix: String, cfg: org.gradle.api.artifacts.Configuration) {
+            val result = cfg.incoming.resolutionResult
+            val unresolved = result.allDependencies.filterIsInstance<org.gradle.api.artifacts.result.UnresolvedDependencyResult>()
+            if (unresolved.isNotEmpty()) {
+                throw GradleException("Unresolved dependencies in ${cfg.name}: " + unresolved.joinToString { it.failure.message ?: it.requested.displayName })
+            }
+            for (component in result.allComponents) {
+                val id = component.id
+                if (id is org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                    println("$prefix\\t${id.group}\\t${id.module}\\t${id.version}")
+                }
             }
         }
+        dump("RESOLVED", bomCheck)
+        dump("RESOLVED_ADPF", bomAdpfCheck)
     }
 }
 """
@@ -213,16 +247,19 @@ def verify_resolved_coordinates(
     expected_artifacts: Sequence[str],
     forbidden_artifacts: Sequence[str],
     expected_version: str,
+    *,
+    prefix: str = "RESOLVED",
 ) -> dict[str, str]:
     """Verify resolved Parchment coordinates match BOM alignment without pulling unrequested modules."""
     resolved: dict[str, str] = {}
+    tag = f"{prefix}\t"
     for raw in lines:
         line = raw.strip()
-        if not line.startswith("RESOLVED\t"):
+        if not line.startswith(tag):
             continue
         parts = line.split("\t")
         if len(parts) != 4:
-            raise ValueError(f"Malformed RESOLVED line: {line!r}")
+            raise ValueError(f"Malformed {prefix} line: {line!r}")
         _, group, module, version = parts
         if group != GROUP:
             continue
@@ -296,6 +333,7 @@ def stage_bom_artifacts(repo_dir: Path, version: str, offline: bool) -> None:
         ":library:publishToMavenLocal",
         ":recyclerview:publishToMavenLocal",
         ":adpf:publishToMavenLocal",
+        ":layout-compiler:publishToMavenLocal",
     )
 
 
@@ -317,12 +355,22 @@ def run_consumer_resolution(
             f"-PbomVersion={version}",
             "printResolvedBomCoordinates",
         )
-        return verify_resolved_coordinates(
-            stdout.splitlines(),
+        lines = stdout.splitlines()
+        core_resolved = verify_resolved_coordinates(
+            lines,
             expected_artifacts=REQUESTED_CONSUMER_ARTIFACTS,
             forbidden_artifacts=FORBIDDEN_CONSUMER_ARTIFACTS,
             expected_version=version,
+            prefix="RESOLVED",
         )
+        adpf_resolved = verify_resolved_coordinates(
+            lines,
+            expected_artifacts=REQUESTED_ADPF_CONSUMER_ARTIFACTS,
+            forbidden_artifacts=FORBIDDEN_ADPF_CONSUMER_ARTIFACTS,
+            expected_version=version,
+            prefix="RESOLVED_ADPF",
+        )
+        return {**core_resolved, **adpf_resolved}
 
 
 def verify_bom_end_to_end(version: str, repo_dir: Path | None, offline: bool) -> None:
