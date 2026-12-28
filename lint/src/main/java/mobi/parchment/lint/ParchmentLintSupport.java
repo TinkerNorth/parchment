@@ -81,7 +81,8 @@ final class ParchmentLintSupport {
                                     "LazyParchmentMasonryGrid",
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
-                                    "LazyParchmentPager")));
+                                    "LazyParchmentPager",
+                                    "LazyParchmentCardDeck")));
 
     static final Set<String> ALL_COMPOSE_HOSTS =
             Collections.unmodifiableSet(
@@ -104,6 +105,7 @@ final class ParchmentLintSupport {
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
                                     "LazyParchmentPager",
+                                    "LazyParchmentCardDeck",
                                     "ParchmentParallaxStage")));
 
     static final Set<String> SINGLE_OWNER_CONTROLLER_TYPES =
@@ -120,6 +122,7 @@ final class ParchmentLintSupport {
                                     "mobi.parchment.compose.ParchmentCarouselController",
                                     "mobi.parchment.compose.ParchmentParallaxController",
                                     "mobi.parchment.compose.lazy.ParchmentState",
+                                    "mobi.parchment.compose.lazy.ParchmentCardDeckState",
                                     "ParchmentHostController",
                                     "ParchmentListController",
                                     "ParchmentShelfController",
@@ -129,7 +132,8 @@ final class ParchmentLintSupport {
                                     "ParchmentJustifiedGridController",
                                     "ParchmentCarouselController",
                                     "ParchmentParallaxController",
-                                    "ParchmentState")));
+                                    "ParchmentState",
+                                    "ParchmentCardDeckState")));
 
     static final Set<String> ID_PARAMETER_NAMES =
             Collections.unmodifiableSet(
@@ -203,7 +207,11 @@ final class ParchmentLintSupport {
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
                                     "LazyParchmentPager",
+                                    "LazyParchmentCardDeck",
                                     "ParchmentParallaxStage",
+                                    "ParchmentMorphContainer",
+                                    "ParchmentDepthBackdrop",
+                                    "ParchmentDragHost",
                                     "setContent",
                                     "Column",
                                     "Row",

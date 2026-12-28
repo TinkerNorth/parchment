@@ -400,11 +400,11 @@ if (root) {
                     : surface.rounded
                       ? "Rounded 16px"
                       : "Square 2px";
-                const shadeLabel = surface.unclipped
-                    ? "Unclipped bug (SRC_OVER)"
-                    : surface.scrim
-                      ? "SRC_ATOP clipped"
-                      : "Shading off";
+                const shadeLabel = !surface.scrim
+                    ? "Shading off"
+                    : surface.unclipped
+                      ? "Unclipped bug (SRC_OVER)"
+                      : "SRC_ATOP clipped";
                 if (metricShading) {
                     metricShading.textContent = `Shading: ${shadeLabel} · ${shapeLabel}`;
                 }
@@ -475,6 +475,8 @@ if (root) {
                     if (isActive) activePose = pose;
                     card.dataset.active = String(isActive);
                     card.dataset.deckDepth = "";
+                    card.removeAttribute("tabindex");
+                    card.removeAttribute("aria-label");
 
                     const stamp = stampById.get(id);
                     if (stamp) {
@@ -526,11 +528,11 @@ if (root) {
                         : `Focus: ${activePrint.title} · rotY ${Math.round(activePose.ry)}° · scale ${activePose.sx.toFixed(2)}`;
                 }
                 if (overlayEl) {
-                    const shadeTag = surface.unclipped
-                        ? "unclipped bug"
-                        : surface.scrim
-                          ? "SRC_ATOP clipped"
-                          : "shading off";
+                    const shadeTag = !surface.scrim
+                        ? "shading off"
+                        : surface.unclipped
+                          ? "unclipped bug"
+                          : "SRC_ATOP clipped";
                     overlayEl.textContent = `${meta.label} · ${reduced ? "Reduced motion" : `perspective ${meta.perspectivePx}px`} · ${shadeTag}`;
                 }
             }
@@ -559,6 +561,8 @@ if (root) {
                         card.style.zIndex = "0";
                         card.dataset.active = "false";
                         card.dataset.deckDepth = "-1";
+                        card.removeAttribute("tabindex");
+                        card.removeAttribute("aria-label");
                         if (stamp) {
                             stamp.style.opacity = "0";
                             stamp.textContent = "";
@@ -584,12 +588,23 @@ if (root) {
                         card.style.opacity = "0";
                         card.style.pointerEvents = "none";
                         card.style.zIndex = "0";
+                        card.removeAttribute("tabindex");
+                        card.removeAttribute("aria-label");
                         if (stamp) {
                             stamp.style.opacity = "0";
                             stamp.textContent = "";
                             stamp.dataset.stamp = "";
                         }
                         continue;
+                    }
+
+                    if (depth >= 1) {
+                        const printTitle = deckState.cards[depth]?.title || PRINTS[i]?.title || id;
+                        card.tabIndex = 0;
+                        card.setAttribute("aria-label", `Bring ${printTitle} to front`);
+                    } else {
+                        card.removeAttribute("tabindex");
+                        card.removeAttribute("aria-label");
                     }
 
                     card.style.visibility = "visible";
@@ -853,6 +868,25 @@ if (root) {
                 });
             }
 
+            function promotePeekCard(cardId, { restoreFocus = false } = {}) {
+                const focused = deckState.cards.find((c) => c.id === cardId);
+                if (!focused) return;
+                deckState = bringCardToFront(deckState, cardId);
+                deckSpringX.value = 0;
+                deckSpringX.target = 0;
+                deckSpringX.velocity = 0;
+                deckSpringY.value = 0;
+                deckSpringY.target = 0;
+                deckSpringY.velocity = 0;
+                renderDeck();
+                if (restoreFocus) {
+                    stage.focus({ preventScroll: true });
+                }
+                const msg = `Focused ${focused.title} to top of deck`;
+                if (statusEl) statusEl.textContent = msg;
+                announce(msg);
+            }
+
             // Pointer interactions on stage (3D drag + Deck 2D swipe + peeking card tap-to-focus)
             let spatialPtr = null;
             let deckPtr = null;
@@ -866,6 +900,9 @@ if (root) {
                     const hitCard = event.target.closest("[data-spatial-card]");
                     const hitDepth = hitCard ? Number(hitCard.dataset.deckDepth) : -1;
                     if (hitCard && hitDepth >= 1) {
+                        try {
+                            stage.setPointerCapture(event.pointerId);
+                        } catch {}
                         deckPtr = {
                             id: event.pointerId,
                             mode: "peek",
@@ -940,6 +977,11 @@ if (root) {
             });
 
             function endStagePointer(event, cancelled = false) {
+                if (stage.hasPointerCapture?.(event.pointerId)) {
+                    try {
+                        stage.releasePointerCapture(event.pointerId);
+                    } catch {}
+                }
                 if (deckPtr?.id === event.pointerId) {
                     const ptr = deckPtr;
                     deckPtr = null;
@@ -949,16 +991,7 @@ if (root) {
                             event.clientY - ptr.startY,
                         );
                         if (!cancelled && dist < 10) {
-                            const focused = deckState.cards.find((c) => c.id === ptr.cardId);
-                            deckState = bringCardToFront(deckState, ptr.cardId);
-                            deckSpringX.value = 0;
-                            deckSpringY.value = 0;
-                            renderDeck();
-                            if (focused) {
-                                const msg = `Focused ${focused.title} to top of deck`;
-                                if (statusEl) statusEl.textContent = msg;
-                                announce(msg);
-                            }
+                            promotePeekCard(ptr.cardId);
                         }
                         return;
                     }
@@ -1015,21 +1048,22 @@ if (root) {
             stage.addEventListener("pointerup", (event) => endStagePointer(event, false));
             stage.addEventListener("pointercancel", (event) => endStagePointer(event, true));
 
-            // Also support keyboard click on peeking cards in deck mode
+            // Support keyboard activation (Enter / Space) on peeking cards in deck mode
             for (const card of cards) {
+                card.addEventListener("keydown", (event) => {
+                    if (preset !== "deck") return;
+                    if (event.target !== card) return;
+                    if (event.key !== "Enter" && event.key !== " ") return;
+                    if (Number(card.dataset.deckDepth) < 1) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    promotePeekCard(card.dataset.cardId, { restoreFocus: true });
+                });
                 card.addEventListener("click", (event) => {
                     if (preset !== "deck") return;
                     if (event.target.closest("[data-spatial-pin]")) return;
                     if (Number(card.dataset.deckDepth) >= 1 && event.detail === 0) {
-                        const id = card.dataset.cardId;
-                        const focused = deckState.cards.find((c) => c.id === id);
-                        deckState = bringCardToFront(deckState, id);
-                        renderDeck();
-                        if (focused) {
-                            const msg = `Focused ${focused.title} to top of deck`;
-                            if (statusEl) statusEl.textContent = msg;
-                            announce(msg);
-                        }
+                        promotePeekCard(card.dataset.cardId, { restoreFocus: true });
                     }
                 });
             }
@@ -1607,13 +1641,31 @@ if (root) {
                 { start: false },
             );
 
+            function canRunAutoPlay() {
+                return (
+                    autoPlayEnabled &&
+                    !reducedMotionCtrl.isReduced() &&
+                    !document.hidden &&
+                    !focusInside &&
+                    !dragging &&
+                    !autoPlay.stoppedAtEnd
+                );
+            }
+
+            function wakeAutoPlayIfActive() {
+                if (canRunAutoPlay()) {
+                    scheduler.wake("carousel-autoplay");
+                }
+            }
+
             scheduler.register(
                 "carousel-autoplay",
                 (dtSec) => {
-                    if (!autoPlayEnabled || reducedMotionCtrl.isReduced() || document.hidden) {
+                    if (!canRunAutoPlay()) {
                         renderCarousel();
                         return false;
                     }
+                    const prevProgress = autoPlay.progressFraction;
                     const step = stepAutoPlay(autoPlay, dtSec * 1000, {
                         paused: focusInside,
                         reducedMotion: reducedMotionCtrl.isReduced(),
@@ -1631,8 +1683,13 @@ if (root) {
                         }
                         scheduler.wake("carousel-spring");
                     }
-                    drawIndicator();
-                    return autoPlayEnabled && !reducedMotionCtrl.isReduced() && !document.hidden;
+                    if (
+                        step.advanceTo !== null ||
+                        (indicatorStyle === "segmented" && step.progressFraction !== prevProgress)
+                    ) {
+                        drawIndicator();
+                    }
+                    return canRunAutoPlay();
                 },
                 { start: false },
             );
@@ -1682,9 +1739,8 @@ if (root) {
                         autoPlay.elapsedMs = 0;
                         autoPlay.progressFraction = 0;
                         autoPlay.resumeRemainingMs = 0;
-                        if (autoPlayEnabled && !reducedMotionCtrl.isReduced() && !document.hidden) {
-                            scheduler.wake("carousel-autoplay");
-                        }
+                        autoPlay.stoppedAtEnd = false;
+                        wakeAutoPlayIfActive();
                         renderCarousel();
                     } else if (key === "tapFocus") {
                         tapFocus = !tapFocus;
@@ -1693,7 +1749,28 @@ if (root) {
                     } else if (key === "hundredItems") {
                         hundredItems = !hundredItems;
                         pressed = hundredItems;
+                        let switchedToDots = false;
+                        if (
+                            hundredItems &&
+                            (indicatorStyle === "pill" || indicatorStyle === "worm")
+                        ) {
+                            indicatorStyle = "dots";
+                            switchedToDots = true;
+                            for (const b of indicatorBtns) {
+                                b.setAttribute(
+                                    "aria-pressed",
+                                    String(b.dataset.indicatorStyle === indicatorStyle),
+                                );
+                            }
+                        }
                         rebuildGeometry({ keepIndex: 0 });
+                        btn.setAttribute("aria-pressed", String(pressed));
+                        if (statusEl) {
+                            statusEl.textContent = switchedToDots
+                                ? "100 items enabled — switched indicator to Scrolling Dots (O(1) 7-dot window) for legibility."
+                                : `${btn.textContent.trim()}: ${pressed ? "enabled" : "disabled"}.`;
+                        }
+                        return;
                     }
                     btn.setAttribute("aria-pressed", String(pressed));
                     if (statusEl) {
@@ -1713,7 +1790,12 @@ if (root) {
                     }
                     renderCarousel();
                     if (statusEl) {
-                        statusEl.textContent = `Indicator style: ${INDICATOR_STYLE_META[indicatorStyle].label}.`;
+                        const label = INDICATOR_STYLE_META[indicatorStyle].label;
+                        const hint =
+                            hundredItems && (indicatorStyle === "pill" || indicatorStyle === "worm")
+                                ? " (Tip: Scrolling Dots keeps 100 items legible with an O(1) 7-dot window.)"
+                                : "";
+                        statusEl.textContent = `Indicator style: ${label}.${hint}`;
                     }
                 });
             }
@@ -1760,6 +1842,9 @@ if (root) {
                 const pos = vertical ? event.clientY : event.clientX;
                 const hitCard = event.target.closest("[data-carousel-card]");
                 dragging = true;
+                autoPlay.elapsedMs = 0;
+                autoPlay.progressFraction = 0;
+                autoPlay.resumeRemainingMs = autoPlay.resumeDelayMs;
                 drag = {
                     id: event.pointerId,
                     startPos: pos,
@@ -1821,9 +1906,7 @@ if (root) {
                         if (statusEl) {
                             statusEl.textContent = `Tap-to-focus: centered ${item.title}.`;
                         }
-                        if (autoPlayEnabled && !reducedMotionCtrl.isReduced() && !document.hidden) {
-                            scheduler.wake("carousel-autoplay");
-                        }
+                        wakeAutoPlayIfActive();
                         return;
                     }
                 }
@@ -1845,9 +1928,7 @@ if (root) {
                     autoPlay.resumeRemainingMs = autoPlay.resumeDelayMs;
                     scheduler.wake("carousel-spring");
                 }
-                if (autoPlayEnabled && !reducedMotionCtrl.isReduced() && !document.hidden) {
-                    scheduler.wake("carousel-autoplay");
-                }
+                wakeAutoPlayIfActive();
                 renderCarousel();
             }
 
@@ -1861,17 +1942,13 @@ if (root) {
             stage.addEventListener("focusout", (event) => {
                 if (!stage.contains(event.relatedTarget)) {
                     focusInside = false;
-                    if (autoPlayEnabled && !reducedMotionCtrl.isReduced() && !document.hidden) {
-                        scheduler.wake("carousel-autoplay");
-                    }
+                    wakeAutoPlayIfActive();
                     renderCarousel();
                 }
             });
 
             document.addEventListener("visibilitychange", () => {
-                if (!document.hidden && autoPlayEnabled && !reducedMotionCtrl.isReduced()) {
-                    scheduler.wake("carousel-autoplay");
-                }
+                wakeAutoPlayIfActive();
                 renderCarousel();
             });
 
@@ -1905,8 +1982,8 @@ if (root) {
                 if (reduced) {
                     scrollSpring.value = scrollSpring.target;
                     scrollSpring.velocity = 0;
-                } else if (autoPlayEnabled && !document.hidden) {
-                    scheduler.wake("carousel-autoplay");
+                } else {
+                    wakeAutoPlayIfActive();
                 }
                 renderCarousel();
             });
@@ -2210,6 +2287,7 @@ if (root) {
             let lassoState = createLassoState([1, 2]);
             let keyboardAnchor = 1;
             let suppressNextClick = false;
+            let suppressClickTimer = null;
             let activeDrag = null;
 
             function renderLasso() {
@@ -2267,6 +2345,7 @@ if (root) {
                     lastClientY: event.clientY,
                 };
                 keyboardAnchor = idx;
+                clearTimeout(suppressClickTimer);
                 suppressNextClick = true;
                 grid.setPointerCapture(event.pointerId);
                 lassoState = startLasso(lassoState, idx);
@@ -2295,6 +2374,10 @@ if (root) {
             function finishLassoPointer(event) {
                 if (activeDrag?.id !== event.pointerId) return;
                 activeDrag = null;
+                clearTimeout(suppressClickTimer);
+                suppressClickTimer = setTimeout(() => {
+                    suppressNextClick = false;
+                }, 0);
                 lassoState = endLasso(lassoState);
                 renderLasso();
                 if (statusEl) {
@@ -2307,10 +2390,13 @@ if (root) {
 
             tiles.forEach((tile, idx) => {
                 tile.addEventListener("click", (event) => {
-                    if (suppressNextClick) {
+                    if (suppressNextClick && event.detail !== 0) {
                         suppressNextClick = false;
+                        clearTimeout(suppressClickTimer);
                         return;
                     }
+                    suppressNextClick = false;
+                    clearTimeout(suppressClickTimer);
                     if (event.shiftKey) {
                         lassoState = endLasso(
                             updateLasso(startLasso(lassoState, keyboardAnchor), idx),
@@ -2510,7 +2596,10 @@ if (root) {
                     span = btn.dataset.hingeSpan;
                     renderHinge();
                     if (statusEl) {
-                        statusEl.textContent = `Hinge span policy set to ${btn.textContent.trim()}.`;
+                        statusEl.textContent =
+                            posture === "flat"
+                                ? `Flat posture renders a unified grid; ${btn.textContent.trim()} applies in Book or Tabletop posture.`
+                                : `Hinge span policy set to ${btn.textContent.trim()}.`;
                     }
                 });
             }
@@ -2793,7 +2882,17 @@ if (root) {
                 }
 
                 if (fab) {
-                    fab.dataset.hidden = String(!chromeState.chromeVisible);
+                    const hidden = !chromeState.chromeVisible;
+                    fab.dataset.hidden = String(hidden);
+                    fab.tabIndex = hidden ? -1 : 0;
+                    if (hidden) {
+                        fab.setAttribute("aria-hidden", "true");
+                        if (document.activeElement === fab) {
+                            viewport.focus({ preventScroll: true });
+                        }
+                    } else {
+                        fab.removeAttribute("aria-hidden");
+                    }
                 }
 
                 const secIdx = activeGroupIndex();
