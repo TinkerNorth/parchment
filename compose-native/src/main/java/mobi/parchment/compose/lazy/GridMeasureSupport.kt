@@ -301,7 +301,7 @@ private fun applyGridPrependAnchor(
         val event = target.event
         if (event != null) {
             state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-            context.prependOptions.onPrepend?.invoke(event)
+            dispatchPrependEvent(context.prependOptions.onPrepend, event)
         }
         GridOffsetRestoreOutcome(
             silentShift = state.scrollEngine.offset - before,

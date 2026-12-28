@@ -32,10 +32,12 @@ public fun Modifier.parchmentWorkloadHints(
     }
 }
 
-private data class WorkloadHintsElement(
-    val state: ParchmentState,
-    val sink: WorkloadHintSink,
-    val flingVelocityThresholdPxPerSec: Float,
+private const val HASH_MULTIPLIER = 31
+
+private class WorkloadHintsElement(
+    private val state: ParchmentState,
+    private val sink: WorkloadHintSink,
+    private val flingVelocityThresholdPxPerSec: Float,
 ) : ModifierNodeElement<WorkloadHintsNode>() {
     override fun create(): WorkloadHintsNode = WorkloadHintsNode(state, sink, flingVelocityThresholdPxPerSec)
 
@@ -46,6 +48,20 @@ private data class WorkloadHintsElement(
     override fun InspectorInfo.inspectableProperties() {
         name = "parchmentWorkloadHints"
         properties["flingVelocityThresholdPxPerSec"] = flingVelocityThresholdPxPerSec
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is WorkloadHintsElement &&
+            state == other.state &&
+            sink == other.sink &&
+            flingVelocityThresholdPxPerSec == other.flingVelocityThresholdPxPerSec
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = HASH_MULTIPLIER * result + sink.hashCode()
+        return HASH_MULTIPLIER * result + flingVelocityThresholdPxPerSec.hashCode()
     }
 }
 

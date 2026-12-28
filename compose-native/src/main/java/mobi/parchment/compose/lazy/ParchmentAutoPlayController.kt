@@ -3,11 +3,14 @@
 
 package mobi.parchment.compose.lazy
 
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -20,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -89,8 +93,10 @@ public class ParchmentAutoPlayController(
     private var userPaused: Boolean by mutableStateOf(false)
     private var dragPaused: Boolean by mutableStateOf(false)
     private var reducedMotionPaused: Boolean by mutableStateOf(false)
+    private val touchExplorationState = mutableStateOf(false)
     private var lifecycleActive: Boolean by mutableStateOf(true)
     private var stoppedAtEnd: Boolean by mutableStateOf(false)
+    private val programmaticDepthState = mutableIntStateOf(0)
     internal var advanceEpoch: Int by mutableIntStateOf(0)
         private set
 
@@ -115,21 +121,25 @@ public class ParchmentAutoPlayController(
         get() = loopModeState
 
     private val isBlockedByEnvironment: Boolean
-        get() = !enabledState || reducedMotionPaused || !lifecycleActive
+        get() = !enabledState || reducedMotionPaused || touchExplorationPaused || !lifecycleActive
 
     private val isBlockedByInteraction: Boolean
         get() = userPaused || dragPaused || stoppedAtEnd
 
     /**
      * `true` whenever auto-play is paused by explicit [pause], [enabled] being `false`, active
-     * user drag or resume cooldown, background lifecycle state, reduced motion
-     * (`MotionDurationScale == 0f`), or reaching the end under [ParchmentAutoPlayLoopMode.STOP].
+     * user scroll/drag or resume cooldown, TalkBack touch exploration, background lifecycle state,
+     * reduced motion (`MotionDurationScale == 0f`), or reaching the end under
+     * [ParchmentAutoPlayLoopMode.STOP].
      */
     public val isPaused: Boolean
         get() = isBlockedByEnvironment || isBlockedByInteraction
 
     internal val isDragPaused: Boolean
         get() = dragPaused
+
+    internal val isAdvancingProgrammatically: Boolean
+        get() = programmaticDepthState.intValue > 0
 
     /** Pauses automatic advancement until [resume] or [togglePaused] is called. */
     public fun pause() {
@@ -155,13 +165,11 @@ public class ParchmentAutoPlayController(
 
     /** Immediately resets interval [progress] and advances to the next page per [loopMode]. */
     public fun advanceNow() {
-        val count = state.currentItemCount()
-        if (count <= 1) {
+        val step = resolveNextAutoPlayStep(state, loopModeState, direction)
+        if (step == null) {
             progressState.floatValue = 0f
             return
         }
-        val current = resolveActiveAutoPlayIndex(state)
-        val step = computeNextAutoPlayStep(current, count, loopModeState, direction)
         direction = step.nextDirection
         advanceEpoch++
         if (step.reachedStop) {
@@ -171,7 +179,15 @@ public class ParchmentAutoPlayController(
             stoppedAtEnd = false
             progressState.floatValue = 0f
             advanceJob?.cancel()
-            advanceJob = boundScope?.launch { state.animateScrollToItem(step.nextIndex) }
+            advanceJob =
+                boundScope?.launch {
+                    programmaticDepthState.intValue++
+                    try {
+                        state.animateScrollToItem(step.nextIndex)
+                    } finally {
+                        programmaticDepthState.intValue = (programmaticDepthState.intValue - 1).coerceAtLeast(0)
+                    }
+                }
         }
     }
 
@@ -205,6 +221,16 @@ public class ParchmentAutoPlayController(
             advanceJob = null
         }
     }
+
+    internal var touchExplorationPaused: Boolean
+        get() = touchExplorationState.value
+        set(paused) {
+            touchExplorationState.value = paused
+            if (paused) {
+                advanceJob?.cancel()
+                advanceJob = null
+            }
+        }
 
     internal fun setLifecycleActive(active: Boolean) {
         lifecycleActive = active
@@ -244,13 +270,11 @@ public class ParchmentAutoPlayController(
     }
 
     internal suspend fun advanceSingleStep(): Boolean {
-        val count = state.currentItemCount()
-        if (count <= 1) {
+        val step = resolveNextAutoPlayStep(state, loopModeState, direction)
+        if (step == null) {
             progressState.floatValue = 0f
             return false
         }
-        val current = resolveActiveAutoPlayIndex(state)
-        val step = computeNextAutoPlayStep(current, count, loopModeState, direction)
         direction = step.nextDirection
         return if (step.reachedStop) {
             stoppedAtEnd = true
@@ -258,9 +282,40 @@ public class ParchmentAutoPlayController(
             false
         } else {
             progressState.floatValue = 0f
-            state.animateScrollToItem(step.nextIndex)
+            programmaticDepthState.intValue++
+            try {
+                state.animateScrollToItem(step.nextIndex)
+            } finally {
+                programmaticDepthState.intValue = (programmaticDepthState.intValue - 1).coerceAtLeast(0)
+            }
             true
         }
+    }
+}
+
+private fun resolveNextAutoPlayStep(
+    state: ParchmentState,
+    loopMode: ParchmentAutoPlayLoopMode,
+    direction: Int,
+): AutoPlayStepResult? {
+    val rawCount = state.currentItemCount()
+    val reachableCount = resolveAutoPlayReachableCount(state, rawCount)
+    if (reachableCount <= 1) return null
+    val current = resolveActiveAutoPlayIndex(state).coerceIn(0, reachableCount - 1)
+    val step = computeNextAutoPlayStep(current, reachableCount, loopMode, direction)
+    val resolver = state.targetResolver
+    val max = state.scrollEngine.maximum
+    val clampedForward =
+        !step.reachedStop &&
+            step.nextIndex > current &&
+            resolver != null &&
+            max > 0L &&
+            state.scrollOffsetPixels >= max &&
+            resolver.scrollOffsetForItem(step.nextIndex, 0)?.coerceIn(0L, max) == state.scrollOffsetPixels
+    return if (clampedForward) {
+        computeNextAutoPlayStep(current, current + 1, loopMode, direction)
+    } else {
+        step
     }
 }
 
@@ -303,7 +358,9 @@ public fun rememberParchmentAutoPlayController(
                 resumeDelayMillis = resumeDelayMillis,
             )
         }
-    controller.syncConfig(intervalMillis, enabled, loopMode, resumeDelayMillis, reducedMotion)
+    SideEffect {
+        controller.syncConfig(intervalMillis, enabled, loopMode, resumeDelayMillis, reducedMotion)
+    }
     AutoPlayEffects(state, controller, coroutineScope, isInspection)
     return controller
 }
@@ -316,6 +373,7 @@ private fun AutoPlayEffects(
     isInspection: Boolean,
 ) {
     val isDragged by state.interactionSource.collectIsDraggedAsState()
+    val userScrolling = isDragged || (state.isScrollInProgress && !controller.isAdvancingProgrammatically)
 
     DisposableEffect(controller, coroutineScope) {
         controller.bindScope(coroutineScope)
@@ -324,7 +382,8 @@ private fun AutoPlayEffects(
 
     if (!isInspection) {
         val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner, controller) {
+        val context = LocalContext.current
+        DisposableEffect(lifecycleOwner, context, controller) {
             val lifecycle = lifecycleOwner.lifecycle
             controller.setLifecycleActive(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
             val observer =
@@ -332,12 +391,27 @@ private fun AutoPlayEffects(
                     controller.setLifecycleActive(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
                 }
             lifecycle.addObserver(observer)
-            onDispose { lifecycle.removeObserver(observer) }
+            val am = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+            controller.touchExplorationPaused = am?.isTouchExplorationEnabled == true
+            val a11yListener =
+                am?.let { manager ->
+                    AccessibilityManager
+                        .TouchExplorationStateChangeListener { enabled ->
+                            controller.touchExplorationPaused = enabled
+                        }.also(manager::addTouchExplorationStateChangeListener)
+                }
+            onDispose {
+                lifecycle.removeObserver(observer)
+                if (am != null && a11yListener != null) {
+                    am.removeTouchExplorationStateChangeListener(a11yListener)
+                }
+                controller.touchExplorationPaused = false
+            }
         }
     }
 
-    LaunchedEffect(controller, isDragged) {
-        if (isDragged) {
+    LaunchedEffect(controller, userScrolling) {
+        if (userScrolling) {
             controller.setDragPaused(true)
         } else if (controller.isDragPaused) {
             val waitMs = controller.resumeDelayMillis
@@ -387,6 +461,24 @@ internal fun computeNextAutoPlayStep(
             } else {
                 AutoPlayStepResult(bounded + 1, nextDirection = 1, reachedStop = false)
             }
+    }
+}
+
+internal fun resolveAutoPlayReachableCount(
+    state: ParchmentState,
+    itemCount: Int,
+): Int {
+    if (itemCount <= 1) return itemCount
+    val surface = (state.targetResolver as? CarouselLayoutController)?.currentSurface
+    return if (surface != null && surface.step > 0 && !surface.isCircular) {
+        val max = surface.maxScroll
+        if (max <= 0L) {
+            1
+        } else {
+            minOf(itemCount.toLong(), (max - 1L) / surface.step.toLong() + 2L).toInt()
+        }
+    } else {
+        itemCount
     }
 }
 

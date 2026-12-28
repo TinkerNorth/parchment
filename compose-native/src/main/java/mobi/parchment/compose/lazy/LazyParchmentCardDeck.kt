@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.key
@@ -254,8 +255,7 @@ public fun LazyParchmentCardDeck(
     LaunchedEffect(state.topIndex, state.dismissedCount) { settleHandle.cancel() }
 
     val provider = providerState.value
-    state.syncItemCount(provider.itemCount)
-    val top = state.topIndex
+    val top = state.topIndex.coerceAtMost(provider.itemCount)
     val visibleCount = computeDeckVisibleCount(top, provider.itemCount, visibleDepth)
     val offsetStepPx = with(density) { offsetStep.toPx() }
     val visualConfig =
@@ -285,6 +285,9 @@ public fun LazyParchmentCardDeck(
         with(DeckLayoutMath) {
             measureDeck(measurables, constraints, visualConfig, deckBounds)
         }
+    }
+    SideEffect {
+        state.syncItemCount(provider.itemCount)
     }
 }
 
@@ -346,7 +349,15 @@ private fun Modifier.deckCardGesture(
     when {
         slot.depth == 0 && runtime.allowedDirections.isEmpty() -> this
         slot.depth == 0 ->
-            pointerInput(slot.cardIndex, slot.cardKey, runtime.allowedDirections, config.dismissThresholdFraction) {
+            pointerInput(
+                slot.cardIndex,
+                slot.cardKey,
+                state,
+                runtime.allowedDirections,
+                config.dismissThresholdFraction,
+                runtime.reducedMotion,
+                runtime.densityDpi,
+            ) {
                 awaitEachGesture {
                     with(DeckGestureSupport) {
                         trackTopCardDrag(slot, state, config, runtime)
@@ -354,7 +365,7 @@ private fun Modifier.deckCardGesture(
                 }
             }
         slot.depth < config.visibleDepth ->
-            pointerInput(slot.cardIndex) {
+            pointerInput(slot.cardIndex, state) {
                 awaitEachGesture {
                     with(DeckGestureSupport) {
                         trackBackgroundCardTap(slot.cardIndex, state)
