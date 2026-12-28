@@ -20,9 +20,10 @@ from check_showcase_apk import ACTIVITY, LAUNCHER, MAIN, PACKAGE, verify_apk  # 
 APK = Path("examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk")
 INTENT = ("-a", MAIN, "-c", LAUNCHER, "-p", PACKAGE)
 COMPONENTS = {f"{PACKAGE}/{ACTIVITY}", f"{PACKAGE}/.ShowcaseActivity"}
-STATUS_RESOURCE_ID = "g1:status"
-STATUS_MARKER = "g1:native"
-SCREEN_RESOURCE_ID = "screen:g1"
+HEADER_RESOURCE_ID = "home:header"
+HEADER_MARKER = "Parchment"
+HERO_RESOURCE_ID = "home:hero_atlas"
+HERO_MARKER = "Tidal atlas"
 
 
 def adb(*args):
@@ -67,17 +68,17 @@ def showcase_visible(dump):
     if not end:
         return False
     root = ElementTree.fromstring(xml + end)
-    has_status = False
-    has_screen = False
+    has_header = False
+    has_hero = False
     for node in root.iter("node"):
         if node.get("package") != PACKAGE or not _has_visible_bounds(node):
             continue
         resource_id = node.get("resource-id")
-        if resource_id == STATUS_RESOURCE_ID and STATUS_MARKER in _node_text(node):
-            has_status = True
-        elif resource_id == SCREEN_RESOURCE_ID:
-            has_screen = True
-    return has_status and has_screen
+        if resource_id == HEADER_RESOURCE_ID and HEADER_MARKER in _node_text(node):
+            has_header = True
+        elif resource_id == HERO_RESOURCE_ID and HERO_MARKER in _node_text(node):
+            has_hero = True
+    return has_header and has_hero
 
 
 def check_launcher():
@@ -96,11 +97,15 @@ def check_launcher():
         verify_start(launch)
         for _ in range(5):
             if showcase_visible(device("exec-out", "uiautomator", "dump", "/dev/tty")):
-                print(f"Verified a cold launcher start of {ACTIVITY} with {STATUS_MARKER} visible.")
+                print(
+                    f"Verified a cold launcher start of {ACTIVITY} with "
+                    f"{HEADER_MARKER} and {HERO_MARKER} visible."
+                )
                 return
             time.sleep(1)
         raise ValueError(
-            f"The launcher never showed {STATUS_RESOURCE_ID} ({STATUS_MARKER}) and {SCREEN_RESOURCE_ID} together"
+            f"The launcher never showed {HEADER_RESOURCE_ID} ({HEADER_MARKER}) "
+            f"and {HERO_RESOURCE_ID} ({HERO_MARKER}) together"
         )
     finally:
         if "Success" not in device("uninstall", PACKAGE).splitlines():

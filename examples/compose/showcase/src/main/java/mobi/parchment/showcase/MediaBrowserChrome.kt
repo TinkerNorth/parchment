@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.showcase
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.ParchmentListController
+import mobi.parchment.compose.ParchmentPrefetchConfig
+import mobi.parchment.compose.lazy.ParchmentPlaybackFocusState
+
+private const val POSTER_MIN_HEIGHT_DP: Int = 140
+private const val POSTER_SCRIM_TOP_PAD_DP: Int = 36
+private const val CLIP_THUMB_WIDTH_DP: Int = 96
+private const val CLIP_THUMB_HEIGHT_DP: Int = 76
+private const val CLIP_ROW_MIN_HEIGHT_DP: Int = 92
+private const val SELECTED_BORDER_DP: Int = 2
+private const val VIEW_PREFETCH_COUNT: Int = 2
+private const val CLIP_MAX_TITLE_LINES: Int = 2
+
+internal enum class MediaToolbarAction {
+    NEXT_PAGE,
+    TOGGLE_OFFLINE,
+    SEEK_EARLY,
+    SEEK_LATE,
+    FLUSH_SEEK,
+    REPLACE_SOURCE,
+    SIMULATE_ERROR,
+}
+
+internal enum class MediaRowBadgeKind {
+    PLAYING,
+    NEXT,
+    STILL,
+}
+
+@Immutable
+internal data class MediaFocusSnapshot(
+    val activeKey: Long,
+    val upcomingKey: Long,
+    val isScrollingFast: Boolean,
+)
+
+@Immutable
+internal data class MediaPosterSnapshot(
+    val clip: MediaClip?,
+    val isFocused: Boolean,
+    val isScrollingFast: Boolean,
+)
+
+internal fun configureViewMediaPrefetch(controller: ParchmentListController) {
+    controller.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = VIEW_PREFETCH_COUNT)
+}
+
+internal fun resolveFoundationFocusSnapshot(
+    clips: MediaClipList,
+    listState: LazyListState,
+): MediaFocusSnapshot {
+    val visible = listState.layoutInfo.visibleItemsInfo
+    return if (visible.isEmpty()) {
+        MediaFocusSnapshot(0L, 0L, false)
+    } else {
+        val centerIndex = visible[visible.size / 2].index
+        val focusId = clips.items.getOrNull(centerIndex)?.id ?: 0L
+        val nextId = clips.items.getOrNull(centerIndex + 1)?.id ?: 0L
+        MediaFocusSnapshot(focusId, nextId, false)
+    }
+}
+
+@Composable
+internal fun MediaControlsSection(
+    offlineCache: Boolean,
+    onAction: (MediaToolbarAction) -> Unit,
+) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
+        BasicText(text = "SHORELINE MEDIA CONTROLS", style = typography.eyebrow)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        ) {
+            CoastalChip("Next Page", tag = "g5:next_page") { onAction(MediaToolbarAction.NEXT_PAGE) }
+            CoastalChip("Offline", selected = offlineCache, tag = "g5:offline") {
+                onAction(MediaToolbarAction.TOGGLE_OFFLINE)
+            }
+            CoastalChip("Seek 15s", tag = "g5:seek_15") { onAction(MediaToolbarAction.SEEK_EARLY) }
+            CoastalChip("Seek 30s", tag = "g5:seek_30") { onAction(MediaToolbarAction.SEEK_LATE) }
+            CoastalChip("Flush Seek", tag = "g5:flush_seek") { onAction(MediaToolbarAction.FLUSH_SEEK) }
+            CoastalChip("Replace Src", tag = "g5:replace_src") { onAction(MediaToolbarAction.REPLACE_SOURCE) }
+            CoastalChip("Error", tag = "g5:error") { onAction(MediaToolbarAction.SIMULATE_ERROR) }
+        }
+    }
+}
+
+@Composable
+internal fun MediaPosterViewer(
+    posterProvider: () -> MediaPosterSnapshot,
+    coalescer: ShowcaseSeekCoalescer,
+    seekVersionProvider: () -> Int,
+    modifier: Modifier = Modifier,
+) {
+    val tokens = LocalCoastalTokens.current
+    val shapes = LocalCoastalShapes.current
+    val snapshot by remember(posterProvider) { derivedStateOf { posterProvider() } }
+    val clip = snapshot.clip
+
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm)
+                .heightIn(min = POSTER_MIN_HEIGHT_DP.dp)
+                .clip(shapes.card)
+                .background(tokens.colors.surfaces.surface)
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card),
+    ) {
+        if (clip != null) {
+            CoastalArtworkCanvas(
+                resId = clip.artworkRes,
+                framing = clip.framing,
+                modifier = Modifier.matchParentSize(),
+            )
+        }
+        MediaChromeParts.LivePosterBadge(
+            isFocused = snapshot.isFocused,
+            isScrollingFast = snapshot.isScrollingFast,
+            modifier = Modifier.align(Alignment.TopEnd).padding(tokens.spacing.sm),
+        )
+        MediaChromeParts.PosterOverlay(
+            clip = clip,
+            coalescer = coalescer,
+            seekVersionProvider = seekVersionProvider,
+            modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+internal fun MediaClipRow(
+    clip: MediaClip,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    badgeContent: @Composable () -> Unit,
+) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
+    val borderColor = if (selected) tokens.colors.ink.accent else tokens.colors.surfaces.outline
+    val borderWidth = if (selected) SELECTED_BORDER_DP.dp else SHOWCASE_BORDER_DP.dp
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = CLIP_ROW_MIN_HEIGHT_DP.dp)
+                .clip(shapes.card)
+                .background(tokens.colors.surfaces.surface)
+                .border(borderWidth, borderColor, shapes.card)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(tokens.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .width(CLIP_THUMB_WIDTH_DP.dp)
+                    .height(CLIP_THUMB_HEIGHT_DP.dp)
+                    .clip(shapes.thumbnail)
+                    .background(tokens.colors.surfaces.raised),
+        ) {
+            CoastalArtworkCanvas(
+                resId = clip.artworkRes,
+                framing = clip.framing,
+                modifier = Modifier.matchParentSize().then(modifier),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+        ) {
+            BasicText(
+                text = clip.title,
+                style = typography.cardTitle,
+                maxLines = CLIP_MAX_TITLE_LINES,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = "${clip.durationMs}ms · ${clip.subtitle}",
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        badgeContent()
+    }
+}
+
+@Composable
+internal fun MediaNativeFocusBadge(
+    clipId: Long,
+    focusState: ParchmentPlaybackFocusState,
+) {
+    val kind by
+        remember(focusState, clipId) {
+            derivedStateOf {
+                when (clipId) {
+                    focusState.activePlaybackKey -> MediaRowBadgeKind.PLAYING
+                    focusState.upcomingPlaybackKey -> MediaRowBadgeKind.NEXT
+                    else -> MediaRowBadgeKind.STILL
+                }
+            }
+        }
+    MediaChromeParts.RowStatusBadge(kind = kind)
+}
+
+@Composable
+internal fun MediaSnapshotFocusBadge(
+    clipId: Long,
+    focusProvider: () -> MediaFocusSnapshot,
+) {
+    val kind by
+        remember(focusProvider, clipId) {
+            derivedStateOf {
+                val snapshot = focusProvider()
+                when (clipId) {
+                    snapshot.activeKey -> MediaRowBadgeKind.PLAYING
+                    snapshot.upcomingKey -> MediaRowBadgeKind.NEXT
+                    else -> MediaRowBadgeKind.STILL
+                }
+            }
+        }
+    MediaChromeParts.RowStatusBadge(kind = kind)
+}
+
+@Immutable
+private object MediaChromeParts {
+    @Composable
+    fun LivePosterBadge(
+        isFocused: Boolean,
+        isScrollingFast: Boolean,
+        modifier: Modifier = Modifier,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        when {
+            isScrollingFast ->
+                CoastalBadgePill(
+                    label = "FAST SCROLL",
+                    modifier = modifier,
+                    background = tokens.colors.semantic.errorSurface,
+                    textColor = tokens.colors.semantic.errorInk,
+                    borderColor = tokens.colors.semantic.errorInk,
+                )
+            isFocused ->
+                CoastalBadgePill(
+                    label = "PLAYING",
+                    modifier = modifier,
+                    background = tokens.colors.ink.accent,
+                    textColor = tokens.colors.ink.onAccent,
+                    borderColor = tokens.colors.ink.accent,
+                )
+            else ->
+                CoastalBadgePill(
+                    label = "PAUSED",
+                    modifier = modifier,
+                    background = tokens.colors.surfaces.raised,
+                    textColor = tokens.colors.ink.muted,
+                    borderColor = tokens.colors.surfaces.outline,
+                )
+        }
+    }
+
+    @Composable
+    fun PosterOverlay(
+        clip: MediaClip?,
+        coalescer: ShowcaseSeekCoalescer,
+        seekVersionProvider: () -> Int,
+        modifier: Modifier = Modifier,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        val seekVersion by remember(seekVersionProvider) { derivedStateOf { seekVersionProvider() } }
+        val pendingText = coalescer.pendingPositionMs?.let { "${it}ms" } ?: "none"
+        val title = clip?.title ?: "No clip"
+        val subtitle = clip?.subtitle ?: "Coastal shoreline feed"
+
+        Column(
+            modifier =
+                modifier
+                    .background(tokens.colors.semantic.scrimBrush)
+                    .padding(
+                        start = tokens.spacing.md,
+                        top = POSTER_SCRIM_TOP_PAD_DP.dp,
+                        end = tokens.spacing.md,
+                        bottom = tokens.spacing.md,
+                    ),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+        ) {
+            BasicText(
+                text = "$title · gen=${coalescer.sourceGeneration}",
+                style = typography.cardTitle.copy(color = Color.White),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text = subtitle,
+                style = typography.caption,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            BasicText(
+                text =
+                    "TC ${coalescer.appliedPositionMs}ms · pending=$pendingText · " +
+                        "applied=${coalescer.appliedCount} · drop=${coalescer.droppedCount} · v$seekVersion",
+                style = typography.monoBadge.copy(color = tokens.colors.ink.gold),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+
+    @Composable
+    fun RowStatusBadge(kind: MediaRowBadgeKind) {
+        val tokens = LocalCoastalTokens.current
+        when (kind) {
+            MediaRowBadgeKind.PLAYING ->
+                CoastalBadgePill(
+                    label = "PLAYING",
+                    background = tokens.colors.ink.accent,
+                    textColor = tokens.colors.ink.onAccent,
+                    borderColor = tokens.colors.ink.accent,
+                )
+            MediaRowBadgeKind.NEXT ->
+                CoastalBadgePill(
+                    label = "NEXT",
+                    background = tokens.colors.surfaces.raised,
+                    textColor = tokens.colors.ink.gold,
+                    borderColor = tokens.colors.ink.gold,
+                )
+            MediaRowBadgeKind.STILL ->
+                CoastalBadgePill(
+                    label = "STILL",
+                    background = tokens.colors.surfaces.canvas,
+                    textColor = tokens.colors.ink.muted,
+                    borderColor = tokens.colors.surfaces.outline,
+                )
+        }
+    }
+}

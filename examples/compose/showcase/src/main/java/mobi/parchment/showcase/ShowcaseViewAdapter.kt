@@ -4,25 +4,37 @@
 package mobi.parchment.showcase
 
 import android.content.Context
-import android.graphics.drawable.GradientDrawable
+import android.graphics.Typeface
 import android.graphics.drawable.InsetDrawable
+import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.runtime.Stable
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 
+private const val VIEW_TYPE_ROW: Int = 0
+private const val VIEW_TYPE_FULL_BLEED: Int = 1
+private const val VIEW_TYPE_COUNT: Int = 2
 private const val VIEW_PADDING_DP: Int = 10
-private const val VIEW_CORNER_DP: Int = 8
-private const val VIEW_TEXT_SP: Float = 13f
-private const val VIEW_DEFAULT_HEIGHT_DP: Int = 68
+private const val VIEW_THUMBNAIL_DP: Int = 48
+private const val VIEW_THUMBNAIL_CORNER_DP: Int = 10
+private const val VIEW_TITLE_SP: Float = 15f
+private const val VIEW_SUBTITLE_SP: Float = 13f
+private const val VIEW_DEFAULT_HEIGHT_DP: Int = 72
 private const val VIEW_DEFAULT_INSET_DP: Int = 3
 private const val VIEW_SELECTED_BORDER_DP: Int = 2
+private const val VIEW_TITLE_MAX_LINES: Int = 2
 
+@Stable
 internal class ShowcaseViewAdapter(
-    private val rows: List<ViewRowSpec>,
+    private val rows: ViewRowSpecList,
+    private val artworkCache: CoastalArtworkCache? = null,
     private val fixedWidthPx: Int = 0,
     private val fixedHeightPx: Int = 0,
     private val horizontalInsetDp: Int = VIEW_DEFAULT_INSET_DP,
@@ -37,6 +49,15 @@ internal class ShowcaseViewAdapter(
     override fun getItemId(position: Int): Long = rows[position].id
 
     override fun hasStableIds(): Boolean = true
+
+    override fun getViewTypeCount(): Int = VIEW_TYPE_COUNT
+
+    override fun getItemViewType(position: Int): Int =
+        if (rows[position].fullBleedArtwork && rows[position].artworkRes != 0) {
+            VIEW_TYPE_FULL_BLEED
+        } else {
+            VIEW_TYPE_ROW
+        }
 
     override fun getItemAspectRatio(position: Int): Float = rows[position].aspectRatio
 
@@ -62,49 +83,185 @@ internal class ShowcaseViewAdapter(
     ): View {
         val spec = rows[position]
         val context = parent.context
-        val label = (convertView as? TextView) ?: createRowView(context)
-        label.text = spec.label
-        label.contentDescription = spec.label
-        applyRowSurface(context, label, spec)
-        val height = if (fixedHeightPx > 0) fixedHeightPx else dpToPx(context, VIEW_DEFAULT_HEIGHT_DP)
+        val cache = artworkCache ?: resolveSharedArtworkCache(context)
         val width = if (fixedWidthPx > 0) fixedWidthPx else ViewGroup.LayoutParams.MATCH_PARENT
-        label.layoutParams = ViewGroup.LayoutParams(width, height)
-        return label
-    }
-
-    private fun applyRowSurface(
-        context: Context,
-        label: TextView,
-        spec: ViewRowSpec,
-    ) {
-        val fillColor = if (spec.selected && spec.tint == COLOR_SURFACE) COLOR_ACCENT_SOFT else spec.tint
-        val borderDp = if (spec.selected) VIEW_SELECTED_BORDER_DP else SHOWCASE_BORDER_DP
-        val borderColor = if (spec.selected) COLOR_ACCENT else COLOR_BORDER
-        val background = GradientDrawable()
-        background.cornerRadius = dpToPx(context, VIEW_CORNER_DP).toFloat()
-        background.setColor(fillColor.toInt())
-        background.setStroke(dpToPx(context, borderDp), borderColor.toInt())
-        val insetH = if (horizontalInsetDp > 0) dpToPx(context, horizontalInsetDp) else 0
-        val insetV = if (verticalInsetDp > 0) dpToPx(context, verticalInsetDp) else 0
-        label.background =
-            if (insetH > 0 || insetV > 0) {
-                InsetDrawable(background, insetH, insetV, insetH, insetV)
-            } else {
-                background
-            }
-        val innerPad = dpToPx(context, VIEW_PADDING_DP)
-        label.setPadding(innerPad + insetH, innerPad + insetV, innerPad + insetH, innerPad + insetV)
-    }
-
-    private fun createRowView(context: Context): TextView =
-        TextView(context).apply {
-            setTextColor(COLOR_INK.toInt())
-            textSize = VIEW_TEXT_SP
-            gravity = Gravity.CENTER_VERTICAL
+        val height = if (fixedHeightPx > 0) fixedHeightPx else coastalDpToPx(context, VIEW_DEFAULT_HEIGHT_DP)
+        return if (getItemViewType(position) == VIEW_TYPE_FULL_BLEED) {
+            bindFullBleedCard(convertView, parent, cache, spec, ViewGroup.LayoutParams(width, height))
+        } else {
+            val holder =
+                (convertView?.tag as? CoastalRowViewHolder)
+                    ?: CoastalRowViewHolder.create(context, cache)
+            holder.bind(spec, horizontalInsetDp, verticalInsetDp, width, height)
+            holder.root
         }
+    }
 }
 
-private fun dpToPx(
-    context: Context,
-    dp: Int,
-): Int = (dp * context.resources.displayMetrics.density).toInt().coerceAtLeast(1)
+private fun bindFullBleedCard(
+    convertView: View?,
+    parent: ViewGroup,
+    cache: CoastalArtworkCache,
+    spec: ViewRowSpec,
+    targetParams: ViewGroup.LayoutParams,
+): View {
+    val context = parent.context
+    val container =
+        (convertView as? FrameLayout)
+            ?: FrameLayout(context).apply {
+                val card = createCoastalPlateCardView(context, cache)
+                addView(
+                    card,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    ),
+                )
+            }
+    val card = container.getChildAt(0) as? CoastalPlateCardView
+    card?.bind(spec)
+    val inset = coastalDpToPx(context, VIEW_DEFAULT_INSET_DP)
+    container.setPadding(inset, inset, inset, inset)
+    container.contentDescription = card?.contentDescription ?: spec.label
+    val existing = container.layoutParams
+    if (existing == null || existing.width != targetParams.width || existing.height != targetParams.height) {
+        container.layoutParams = targetParams
+    }
+    return container
+}
+
+@Stable
+private class CoastalRowViewHolder(
+    val root: LinearLayout,
+    private val thumbnail: CoastalPlateImageView,
+    private val titleView: TextView,
+    private val subtitleView: TextView,
+) {
+    fun bind(
+        spec: ViewRowSpec,
+        horizontalInsetDp: Int,
+        verticalInsetDp: Int,
+        widthPx: Int,
+        heightPx: Int,
+    ) {
+        val context = root.context
+        if (spec.artworkRes != 0) {
+            thumbnail.visibility = View.VISIBLE
+            thumbnail.bindArtwork(spec.artworkRes, spec.framing)
+        } else {
+            thumbnail.visibility = View.GONE
+        }
+        titleView.text = spec.label
+        if (spec.subtitle.isNotEmpty()) {
+            subtitleView.visibility = View.VISIBLE
+            subtitleView.text = spec.subtitle
+        } else {
+            subtitleView.visibility = View.GONE
+        }
+        root.contentDescription =
+            if (spec.subtitle.isNotEmpty()) "${spec.label}. ${spec.subtitle}" else spec.label
+        applySurface(context, spec, horizontalInsetDp, verticalInsetDp)
+        val existing = root.layoutParams
+        if (existing == null || existing.width != widthPx || existing.height != heightPx) {
+            root.layoutParams = ViewGroup.LayoutParams(widthPx, heightPx)
+        }
+    }
+
+    private fun applySurface(
+        context: Context,
+        spec: ViewRowSpec,
+        horizontalInsetDp: Int,
+        verticalInsetDp: Int,
+    ) {
+        val fillColor = if (spec.selected && spec.tint == COASTAL_SURFACE_HEX) COASTAL_RAISED_HEX else spec.tint
+        val borderDp = if (spec.selected) VIEW_SELECTED_BORDER_DP else SHOWCASE_BORDER_DP
+        val borderColor = if (spec.selected) COASTAL_ACCENT_HEX else COASTAL_OUTLINE_HEX
+        val card =
+            createCoastalRoundedBackground(
+                context = context,
+                fillColor = fillColor.toInt(),
+                strokeColor = borderColor.toInt(),
+                cornerDp = SHOWCASE_CORNER_DP,
+                strokeDp = borderDp,
+            )
+        val insetH = if (horizontalInsetDp > 0) coastalDpToPx(context, horizontalInsetDp) else 0
+        val insetV = if (verticalInsetDp > 0) coastalDpToPx(context, verticalInsetDp) else 0
+        root.background =
+            if (insetH > 0 || insetV > 0) {
+                InsetDrawable(card, insetH, insetV, insetH, insetV)
+            } else {
+                card
+            }
+        val innerPad = coastalDpToPx(context, VIEW_PADDING_DP)
+        root.setPadding(innerPad + insetH, innerPad + insetV, innerPad + insetH, innerPad + insetV)
+    }
+
+    companion object {
+        fun create(
+            context: Context,
+            cache: CoastalArtworkCache,
+        ): CoastalRowViewHolder {
+            val root =
+                LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+            val thumbSize = coastalDpToPx(context, VIEW_THUMBNAIL_DP)
+            val thumbnail =
+                CoastalPlateImageView(context, cache).apply {
+                    applyCoastalRoundedOutline(this, VIEW_THUMBNAIL_CORNER_DP)
+                }
+            val thumbParams =
+                LinearLayout.LayoutParams(thumbSize, thumbSize).apply {
+                    marginEnd = coastalDpToPx(context, SHOWCASE_GAP_SM_DP)
+                }
+            val titleView = createRowTitleView(context)
+            val subtitleView = createRowSubtitleView(context)
+            val textColumn = createTextColumn(context, titleView, subtitleView)
+            root.addView(thumbnail, thumbParams)
+            root.addView(textColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val holder = CoastalRowViewHolder(root, thumbnail, titleView, subtitleView)
+            root.tag = holder
+            return holder
+        }
+
+        private fun createRowTitleView(context: Context): TextView =
+            TextView(context).apply {
+                setTextColor(COASTAL_TEXT_HEX.toInt())
+                textSize = VIEW_TITLE_SP
+                setTypeface(null, Typeface.BOLD)
+                maxLines = VIEW_TITLE_MAX_LINES
+                ellipsize = TextUtils.TruncateAt.END
+            }
+
+        private fun createRowSubtitleView(context: Context): TextView =
+            TextView(context).apply {
+                setTextColor(COASTAL_MUTED_HEX.toInt())
+                textSize = VIEW_SUBTITLE_SP
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+            }
+
+        private fun createTextColumn(
+            context: Context,
+            titleView: TextView,
+            subtitleView: TextView,
+        ): LinearLayout =
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                val wrap =
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    )
+                addView(titleView, wrap)
+                addView(
+                    subtitleView,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ),
+                )
+            }
+    }
+}

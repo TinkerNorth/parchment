@@ -3,15 +3,18 @@
 
 package mobi.parchment.showcase
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -21,6 +24,9 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
@@ -48,16 +53,18 @@ import mobi.parchment.compose.lazy.ParchmentBackReturnState
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentIndicatorColors
-import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMorphContainer
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.ParchmentMorphScope
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
 import mobi.parchment.compose.lazy.ParchmentPattern
 import mobi.parchment.compose.lazy.ParchmentPinchZoomState
+import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentSelectionState
 import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
 import mobi.parchment.compose.lazy.parchmentDragRangeSelect
+import mobi.parchment.compose.lazy.parchmentFrameRate
 import mobi.parchment.compose.lazy.parchmentHapticDetents
 import mobi.parchment.compose.lazy.parchmentPinchToZoom
 import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
@@ -78,26 +85,17 @@ private const val PHOTO_INITIAL_COLUMNS: Int = 2
 private const val PHOTO_THREE_COLUMNS: Int = 3
 private const val PHOTO_MAX_COLUMNS: Int = 4
 private const val PHOTO_CAROUSEL_ID_OFFSET: Long = 3L
-private const val PHOTO_JUSTIFIED_ROW_DP: Int = 116
-private const val PHOTO_GRID_CARD_HEIGHT_DP: Int = 112
+private const val PHOTO_JUSTIFIED_ROW_DP: Int = 132
+private const val PHOTO_GRID_CARD_HEIGHT_DP: Int = 136
 private const val PHOTO_VIEW_ID_BASE: Long = 220L
+private const val PHOTO_PREFETCH_LOOKAHEAD: Int = 4
+private const val PHOTO_PREWARM_EXTENT_DP: Int = 180
 private const val BACK_SCRUB_MID: Float = 0.5f
 private const val LASSO_DEMO_COUNT: Int = 3
+private const val PHOTO_CONTENT_TYPE: String = "coastal_photo"
 
 private val photoColumnTiers: IntArray =
     intArrayOf(PHOTO_MIN_COLUMNS, PHOTO_INITIAL_COLUMNS, PHOTO_THREE_COLUMNS, PHOTO_MAX_COLUMNS)
-
-private val photoCarouselOptions: ParchmentCarouselOptions =
-    ParchmentCarouselOptions(
-        itemMaskParallaxFactor = PHOTO_CAROUSEL_PARALLAX,
-        tapToFocus = true,
-    )
-
-private val photoIndicatorColors: ParchmentIndicatorColors =
-    ParchmentIndicatorColors(
-        activeColor = Color(COLOR_ACCENT),
-        inactiveColor = Color(COLOR_BORDER),
-    )
 
 @Stable
 private data class PhotoInteractionState(
@@ -108,7 +106,7 @@ private data class PhotoInteractionState(
 @Stable
 private data class PhotoStageInput(
     val mode: ParchmentMorphMode,
-    val photos: List<PhotoEntry>,
+    val photos: PhotoAlbumList,
     val selectedId: Long?,
     val carousel: PhotoCarouselConfig,
     val interactions: PhotoInteractionState,
@@ -116,38 +114,62 @@ private data class PhotoStageInput(
 
 @Stable
 private class PhotoLibraryUiState(
-    initialPhotos: List<PhotoEntry>,
+    initialPhotos: PhotoAlbumList,
 ) {
-    var photos: List<PhotoEntry> by mutableStateOf(initialPhotos)
+    var photos: PhotoAlbumList by mutableStateOf(initialPhotos)
     var mode: ParchmentMorphMode by mutableStateOf(ParchmentMorphMode.GRID)
     var carousel: PhotoCarouselConfig by mutableStateOf(PhotoCarouselConfig())
-    var selectedId: Long? by mutableStateOf(initialPhotos.firstOrNull()?.id)
+    var selectedId: Long? by mutableStateOf(initialPhotos.items.firstOrNull()?.id)
     var detailOpen: Boolean by mutableStateOf(false)
     var prependCount: Int by mutableIntStateOf(0)
+
+    fun formatStatus(
+        engine: ShowcaseEngine,
+        backState: ParchmentBackReturnState,
+        zoomState: ParchmentPinchZoomState,
+        selectionState: ParchmentSelectionState,
+    ): String {
+        val selected = photos.items.firstOrNull { it.id == selectedId }
+        val carouselSuffix =
+            if (mode == ParchmentMorphMode.CAROUSEL) {
+                " preset=${carousel.preset.code} autoplay=${carousel.autoPlayEnabled} " +
+                    "vertical=${carousel.vertical} circular=${carousel.circular}"
+            } else {
+                ""
+            }
+        return "g2:${engine.code} mode=${mode.name.lowercase()} count=${photos.size} " +
+            "sel=${selected?.id ?: 0L} detail=${if (detailOpen) "open" else "closed"} " +
+            "back=${backState.isCommitted}$carouselSuffix cols=${zoomState.columnCount} " +
+            "selCount=${selectionState.selectedKeys.size}"
+    }
 
     fun prependNewPhoto() {
         prependCount++
         val ordinal = prependCount
+        val plate = coastalPlateForIndex(ordinal)
         val added =
             PhotoEntry(
                 id = PHOTO_PREPEND_ID_BASE + ordinal,
-                title = "New #$ordinal",
-                aspectRatio = aspectRatioForIndex(ordinal),
-                tint = tintForIndex(ordinal),
+                title = "New #$ordinal · ${plate.title}",
+                aspectRatio = CoastalDatasetStyle.aspectRatioForIndex(ordinal),
+                tint = CoastalDatasetStyle.tintForIndex(ordinal),
+                note = plate.note,
+                artworkRes = plate.artworkRes,
+                framing = plate.framing,
             )
-        photos = listOf(added) + photos
+        photos = PhotoAlbumList(listOf(added) + photos.items)
     }
 
     fun dropSelected(selectionState: ParchmentSelectionState) {
         val id = selectedId ?: return
-        photos = photos.filterNot { it.id == id }
+        photos = PhotoAlbumList(photos.items.filterNot { it.id == id })
         selectionState.setSelected(id, false)
-        selectedId = photos.firstOrNull()?.id
+        selectedId = photos.items.firstOrNull()?.id
         detailOpen = false
     }
 
     fun openDetail(backState: ParchmentBackReturnState) {
-        if (photos.any { it.id == selectedId }) {
+        if (photos.items.any { it.id == selectedId }) {
             backState.reset()
             detailOpen = true
         }
@@ -168,11 +190,39 @@ private class PhotoLibraryUiState(
     }
 }
 
+@Stable
+private class PhotoDetailBackInterceptor(
+    private val uiState: PhotoLibraryUiState,
+    private val backState: ParchmentBackReturnState,
+) : ShowcaseBackInterceptor {
+    override val isActive: Boolean
+        get() = uiState.detailOpen
+
+    override fun onBackStarted() {
+        backState.start()
+    }
+
+    override fun onBackProgressed(progress: Float) {
+        backState.updateProgress(progress)
+    }
+
+    override fun onBackCancelled() {
+        backState.cancel()
+    }
+
+    override fun onBackPressed(): Boolean {
+        if (!uiState.detailOpen) return false
+        backState.commit()
+        uiState.detailOpen = false
+        return true
+    }
+}
+
 @Composable
 internal fun PhotoLibraryScreen(
-    engine: ShowcaseEngine,
-    loadState: FeedLoadState,
-    onLoadStateChange: (FeedLoadState) -> Unit,
+    chrome: ShowcaseStageChromeState,
+    callbacks: ShowcaseStageChromeCallbacks,
+    backRegistry: ShowcasePredictiveBackRegistry,
 ) {
     val uiState = remember { PhotoLibraryUiState(buildPhotoAlbum()) }
     val backState = rememberParchmentBackReturnState()
@@ -182,44 +232,42 @@ internal fun PhotoLibraryScreen(
             initialColumns = PHOTO_INITIAL_COLUMNS,
         )
     val selectionState = rememberParchmentSelectionState()
-    val interactions = PhotoInteractionState(zoomState, selectionState)
-    val selected = uiState.photos.firstOrNull { it.id == uiState.selectedId }
-    val carouselSuffix =
-        if (uiState.mode == ParchmentMorphMode.CAROUSEL) {
-            " preset=${uiState.carousel.preset.code} autoplay=${uiState.carousel.autoPlayEnabled}"
-        } else {
-            ""
-        }
-    val status =
-        "g2:${engine.code} mode=${uiState.mode.name.lowercase()} count=${uiState.photos.size} " +
-            "sel=${selected?.id ?: 0L} detail=${if (uiState.detailOpen) "open" else "closed"} " +
-            "back=${backState.isCommitted}$carouselSuffix cols=${zoomState.columnCount} " +
-            "selCount=${selectionState.selectedKeys.size}"
-    val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel, interactions)
-    val toolbarState = PhotoToolbarState(uiState.mode, uiState.carousel, selectionState.selectedKeys.isNotEmpty())
+    val interactions = remember(zoomState, selectionState) { PhotoInteractionState(zoomState, selectionState) }
+    val backInterceptor = remember(uiState, backState) { PhotoDetailBackInterceptor(uiState, backState) }
 
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp)) {
-        ShowcaseStatusBar(status = status, tag = "g2:status")
-        PhotoToolbar(
-            state = toolbarState,
-            onModeChange = { uiState.mode = it },
-            onCarouselChange = { uiState.carousel = it },
-            onAction = { action -> applyPhotoAction(uiState, backState, interactions, action) },
-        )
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            PhotoStageHost(engine, loadState, stage, { uiState.selectedId = it }) {
+    DisposableEffect(backRegistry, backInterceptor) {
+        backRegistry.register(backInterceptor)
+        onDispose { backRegistry.unregister(backInterceptor) }
+    }
+
+    ShowcaseStageScaffold(
+        chrome = chrome,
+        callbacks = callbacks,
+        statusTag = "g2:status",
+        statusProvider = { uiState.formatStatus(chrome.engine, backState, zoomState, selectionState) },
+        controlsContent = {
+            PhotoControlsSection(
+                state = PhotoControlsState(uiState.mode, uiState.carousel, selectionState.selectedKeys.isNotEmpty()),
+                onCarouselChange = { uiState.carousel = it },
+                onAction = { action -> applyPhotoAction(uiState, backState, interactions, action) },
+            )
+        },
+    ) {
+        PhotoStageSurface(
+            chrome = chrome,
+            uiState = uiState,
+            backState = backState,
+            interactions = interactions,
+            onRestoreReady = {
                 uiState.photos = buildPhotoAlbum()
-                uiState.selectedId = uiState.photos.firstOrNull()?.id
+                uiState.selectedId =
+                    uiState.photos.items
+                        .firstOrNull()
+                        ?.id
                 selectionState.clear()
-                onLoadStateChange(FeedLoadState.READY)
-            }
-            if (uiState.detailOpen && selected != null) {
-                PhotoDetailOverlay(selected, backState) {
-                    backState.commit()
-                    uiState.detailOpen = false
-                }
-            }
-        }
+                callbacks.onSelectLoadState(FeedLoadState.READY)
+            },
+        )
     }
 }
 
@@ -242,15 +290,51 @@ private fun applyPhotoAction(
 }
 
 private fun applyLassoDemo(
-    photos: List<PhotoEntry>,
+    photos: PhotoAlbumList,
     selectionState: ParchmentSelectionState,
 ) {
     if (selectionState.selectedKeys.size >= LASSO_DEMO_COUNT) {
         selectionState.clear()
-    } else if (photos.isNotEmpty()) {
+    } else if (!photos.isEmpty()) {
         val orderedKeys = LongArray(photos.size) { photos[it].id }
         val endIndex = (LASSO_DEMO_COUNT - 1).coerceAtMost(orderedKeys.lastIndex)
         selectionState.selectRange(orderedKeys, orderedKeys[0], orderedKeys[endIndex])
+    }
+}
+
+@Composable
+private fun PhotoStageSurface(
+    chrome: ShowcaseStageChromeState,
+    uiState: PhotoLibraryUiState,
+    backState: ParchmentBackReturnState,
+    interactions: PhotoInteractionState,
+    onRestoreReady: () -> Unit,
+) {
+    val stage = PhotoStageInput(uiState.mode, uiState.photos, uiState.selectedId, uiState.carousel, interactions)
+    val selected = uiState.photos.items.firstOrNull { it.id == uiState.selectedId }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            PhotoModeSelectorBar(
+                activeMode = uiState.mode,
+                onModeChange = { uiState.mode = it },
+            )
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                PhotoStageHost(
+                    engine = chrome.engine,
+                    loadState = chrome.loadState,
+                    stage = stage,
+                    onSelect = { uiState.selectedId = it },
+                    onRestore = onRestoreReady,
+                )
+            }
+        }
+        if (uiState.detailOpen && selected != null) {
+            PhotoDetailOverlay(selected, backState) {
+                backState.commit()
+                uiState.detailOpen = false
+            }
+        }
     }
 }
 
@@ -264,10 +348,10 @@ private fun PhotoStageHost(
 ) {
     when {
         loadState == FeedLoadState.ERROR -> {
-            ShowcaseErrorPanel(message = "Local album index unavailable.", onRetry = onRestore)
+            CoastalErrorState(message = "Local coastal album index unavailable.", onRetry = onRestore)
         }
         loadState == FeedLoadState.EMPTY || stage.photos.isEmpty() -> {
-            ShowcaseEmptyPanel(message = "Photo album is empty.", onRestore = onRestore)
+            CoastalEmptyState(message = "Coastal photo album is empty.", onRestore = onRestore)
         }
         engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
             PhotoNativeStage(stage, onSelect)
@@ -286,18 +370,19 @@ private fun PhotoNativeStage(
     stage: PhotoStageInput,
     onSelect: (Long) -> Unit,
 ) {
+    val tokens = LocalCoastalTokens.current
     val state = rememberParchmentState()
     val pattern = remember { buildPhotoPattern() }
     val photos = stage.photos
     val selectionState = stage.interactions.selectionState
-    val orderedKeys = remember(photos) { photos.map { it.id } }
+    val orderedKeys = remember(photos) { photos.items.map { it.id } }
     val ratios = remember(photos) { ItemAspectRatios { pos -> photos[pos].aspectRatio } }
-    val gap = SHOWCASE_GAP_SM_DP.dp
     val hingeBounds = LocalParchmentHingeBounds.current
     val isBookHinge = hingeBounds.isVerticalHinge && hingeBounds.isSeparating && !hingeBounds.isEmpty
-    val lassoHapticMod =
+    val stageMod =
         Modifier
             .fillMaxSize()
+            .parchmentFrameRate(state)
             .parchmentHapticDetents(state)
             .parchmentDragRangeSelect(
                 state = state,
@@ -305,152 +390,30 @@ private fun PhotoNativeStage(
                 orderedKeys = { orderedKeys },
             )
 
+    PhotoNativeParts.PrefetchEffect(state = state, photos = photos)
+
     ParchmentMorphContainer(mode = stage.mode, state = state, modifier = Modifier.fillMaxSize()) { activeMode ->
         when (activeMode) {
             ParchmentMorphMode.MASONRY ->
-                PhotoNativeMasonry(state, stage, ratios, lassoHapticMod, onSelect)
+                PhotoNativeParts.run { Masonry(state, stage, ratios, stageMod, onSelect) }
             ParchmentMorphMode.JUSTIFIED ->
                 LazyParchmentJustifiedGrid(
-                    PHOTO_JUSTIFIED_ROW_DP.dp,
-                    ratios,
-                    lassoHapticMod,
-                    state,
-                    spacing = gap,
+                    targetRowHeight = PHOTO_JUSTIFIED_ROW_DP.dp,
+                    aspectRatios = ratios,
+                    modifier = stageMod,
+                    state = state,
+                    contentPadding = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm),
+                    spacing = tokens.spacing.sm,
                 ) {
-                    items(count = photos.size, key = { photos[it].id }) { idx ->
+                    items(count = photos.size, key = { photos[it].id }, contentType = { PHOTO_CONTENT_TYPE }) { idx ->
                         val photo = photos[idx]
                         val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
-                        val cardMod = Modifier.animateItem().animateMorphBounds()
-                        PhotoCard(photo, selected, cardMod, onSelect)
+                        PhotoCard(photo, selected, Modifier.animateItem().animateMorphBounds(), onSelect)
                     }
                 }
-            ParchmentMorphMode.CAROUSEL -> PhotoNativeCarousel(state, stage, onSelect)
-            else -> PhotoNativeGrid(state, stage, pattern, isBookHinge, lassoHapticMod, onSelect)
+            ParchmentMorphMode.CAROUSEL -> PhotoNativeParts.Carousel(state, stage, onSelect)
+            else -> PhotoNativeParts.run { PatternOrBookGrid(state, stage, pattern, isBookHinge, stageMod, onSelect) }
         }
-    }
-}
-
-@Composable
-private fun ParchmentMorphScope.PhotoNativeGrid(
-    state: ParchmentState,
-    stage: PhotoStageInput,
-    pattern: ParchmentPattern,
-    isBookHinge: Boolean,
-    modifier: Modifier,
-    onSelect: (Long) -> Unit,
-) {
-    val photos = stage.photos
-    val selectionState = stage.interactions.selectionState
-    val gap = SHOWCASE_GAP_SM_DP.dp
-    if (isBookHinge) {
-        val zoomState = stage.interactions.zoomState
-        val bookColumns = zoomState.columnCount.coerceAtLeast(PHOTO_INITIAL_COLUMNS)
-        LazyParchmentGrid(
-            columns = ParchmentGridCells.Fixed(bookColumns),
-            modifier = modifier.parchmentPinchToZoom(state, zoomState),
-            state = state,
-            verticalSpacing = gap,
-            horizontalSpacing = gap,
-        ) {
-            items(count = photos.size, key = { photos[it].id }) { idx ->
-                val photo = photos[idx]
-                val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
-                val cardMod =
-                    Modifier
-                        .height(PHOTO_GRID_CARD_HEIGHT_DP.dp)
-                        .animateItem()
-                        .animateMorphBounds()
-                PhotoCard(photo, selected, cardMod, onSelect)
-            }
-        }
-    } else {
-        LazyParchmentPattern(pattern, modifier, state, spacing = gap) {
-            items(count = photos.size, key = { photos[it].id }) { idx ->
-                val photo = photos[idx]
-                val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
-                val cardMod = Modifier.animateItem().animateMorphBounds()
-                PhotoCard(photo, selected, cardMod, onSelect)
-            }
-        }
-    }
-}
-
-@Composable
-private fun ParchmentMorphScope.PhotoNativeMasonry(
-    state: ParchmentState,
-    stage: PhotoStageInput,
-    ratios: ItemAspectRatios,
-    modifier: Modifier,
-    onSelect: (Long) -> Unit,
-) {
-    val photos = stage.photos
-    val selectionState = stage.interactions.selectionState
-    val gap = SHOWCASE_GAP_SM_DP.dp
-    LazyParchmentMasonryGrid(
-        ParchmentGridCells.Fixed(stage.interactions.zoomState.columnCount),
-        ratios,
-        modifier.parchmentPinchToZoom(state, stage.interactions.zoomState),
-        state,
-        horizontalSpacing = gap,
-        verticalSpacing = gap,
-    ) {
-        items(count = photos.size, key = { photos[it].id }) { idx ->
-            val photo = photos[idx]
-            val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
-            val cardMod = Modifier.animateItem().animateMorphBounds()
-            PhotoCard(photo, selected, cardMod, onSelect)
-        }
-    }
-}
-
-@Composable
-private fun PhotoNativeCarousel(
-    state: ParchmentState,
-    stage: PhotoStageInput,
-    onSelect: (Long) -> Unit,
-) {
-    val photos = stage.photos
-    val selectionState = stage.interactions.selectionState
-    val autoPlay = rememberParchmentAutoPlayController(state, enabled = stage.carousel.autoPlayEnabled)
-    val indicatorStyle =
-        if (stage.carousel.autoPlayEnabled) {
-            ParchmentIndicatorStyle.SEGMENTED_BAR
-        } else {
-            ParchmentIndicatorStyle.SCROLLING_DOTS
-        }
-
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        LazyParchmentCarousel(
-            modifier = Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp),
-            preset = stage.carousel.preset.preset,
-            preferredCardWidth = PHOTO_CAROUSEL_CARD_DP.dp,
-            state = state,
-            spacing = SHOWCASE_GAP_SM_DP.dp,
-            cornerRadius = PHOTO_CORNER_DP.dp,
-            focalSnap = true,
-            options = photoCarouselOptions,
-        ) {
-            items(count = photos.size, key = { photos[it].id }) { idx ->
-                val photo = photos[idx]
-                val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
-                PhotoCard(photo, selected, Modifier.fillMaxSize(), onSelect, captionOverlay = true)
-            }
-        }
-        ParchmentPageIndicator(
-            state = state,
-            style = indicatorStyle,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = SHOWCASE_GAP_XS_DP.dp)
-                    .semantics { testTag = "g2:carousel_indicator" },
-            autoPlayProgress = { autoPlay.progress },
-            colors = photoIndicatorColors,
-        )
     }
 }
 
@@ -466,16 +429,12 @@ private fun PhotoViewStage(
     val carouselController = rememberParchmentCarouselController(store)
     val callbacks = remember(onSelect) { ParchmentItemCallbacks(onItemClick = { _, id -> onSelect(id) }) }
     val justifiedPx = with(LocalDensity.current) { PHOTO_JUSTIFIED_ROW_DP.dp.roundToPx() }
+    val artworkCache = LocalCoastalArtworkCache.current
     val layout = remember { buildPhotoViewLayout() }
     val selection = stage.interactions.selectionState
     val adapter =
-        remember(stage.photos, stage.selectedId, selection.selectedKeys) {
-            ShowcaseViewAdapter(
-                stage.photos.map { photo ->
-                    val isSelected = photo.id == stage.selectedId || selection.isSelected(photo.id)
-                    ViewRowSpec(photo.id, photo.title, photo.aspectRatio, photo.tint, selected = isSelected)
-                },
-            )
+        remember(stage.photos, stage.selectedId, selection.selectedKeys, artworkCache) {
+            PhotoNativeParts.buildViewAdapter(stage.photos, stage.selectedId, selection, artworkCache)
         }
     val fill = Modifier.fillMaxSize()
     val columns = stage.interactions.zoomState.columnCount
@@ -503,48 +462,281 @@ private fun PhotoFoundationStage(
     stage: PhotoStageInput,
     onSelect: (Long) -> Unit,
 ) {
+    val tokens = LocalCoastalTokens.current
     val photos = stage.photos
     val selectedId = stage.selectedId
     val selectionState = stage.interactions.selectionState
     val columns = stage.interactions.zoomState.columnCount
+    val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
+
     when (stage.mode) {
-        ParchmentMorphMode.MASONRY -> {
+        ParchmentMorphMode.MASONRY ->
             LazyVerticalStaggeredGrid(
                 columns = StaggeredGridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-                verticalItemSpacing = SHOWCASE_GAP_SM_DP.dp,
+                contentPadding = pad,
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                verticalItemSpacing = tokens.spacing.sm,
             ) {
-                items(items = photos, key = { it.id }) { photo ->
+                items(items = photos.items, key = { it.id }, contentType = { PHOTO_CONTENT_TYPE }) { photo ->
                     val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
                     PhotoCard(photo, selected, Modifier.aspectRatio(photo.aspectRatio), onSelect)
                 }
             }
-        }
-        ParchmentMorphMode.CAROUSEL -> {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp),
-                horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-            ) {
-                items(items = photos, key = { it.id }) { photo ->
-                    val cardMod = Modifier.width(PHOTO_CAROUSEL_CARD_DP.dp).height(PHOTO_CAROUSEL_HEIGHT_DP.dp)
-                    val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
-                    PhotoCard(photo, selected, cardMod, onSelect)
-                }
-            }
-        }
-        else -> {
+        ParchmentMorphMode.CAROUSEL -> PhotoFoundationCarousel(stage, pad, onSelect)
+        else ->
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
-                verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+                contentPadding = pad,
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
             ) {
-                items(items = photos, key = { it.id }) { photo ->
+                items(items = photos.items, key = { it.id }, contentType = { PHOTO_CONTENT_TYPE }) { photo ->
                     val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
                     PhotoCard(photo, selected, Modifier.height(PHOTO_GRID_CARD_HEIGHT_DP.dp), onSelect)
                 }
             }
+    }
+}
+
+@Composable
+private fun PhotoFoundationCarousel(
+    stage: PhotoStageInput,
+    contentPadding: PaddingValues,
+    onSelect: (Long) -> Unit,
+) {
+    val tokens = LocalCoastalTokens.current
+    val photos = stage.photos
+    val selectedId = stage.selectedId
+    val selectionState = stage.interactions.selectionState
+
+    if (stage.carousel.vertical) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        ) {
+            items(items = photos.items, key = { it.id }, contentType = { PHOTO_CONTENT_TYPE }) { photo ->
+                val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
+                PhotoCard(photo, selected, Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp), onSelect)
+            }
+        }
+    } else {
+        LazyRow(
+            modifier = Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp),
+            contentPadding = contentPadding,
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        ) {
+            items(items = photos.items, key = { it.id }, contentType = { PHOTO_CONTENT_TYPE }) { photo ->
+                val cardMod = Modifier.width(PHOTO_CAROUSEL_CARD_DP.dp).height(PHOTO_CAROUSEL_HEIGHT_DP.dp)
+                val selected = photo.id == selectedId || selectionState.isSelected(photo.id)
+                PhotoCard(photo, selected, cardMod, onSelect)
+            }
         }
     }
+}
+
+@Immutable
+private object PhotoNativeParts {
+    @Composable
+    fun PrefetchEffect(
+        state: ParchmentState,
+        photos: PhotoAlbumList,
+    ) {
+        val artworkCache = LocalCoastalArtworkCache.current
+        val density = LocalDensity.current
+
+        LaunchedEffect(state, photos, artworkCache, density) {
+            val extentPx = with(density) { PHOTO_PREWARM_EXTENT_DP.dp.roundToPx() }
+            val observer =
+                ParchmentWorkingRangeObserver { entered, _, _ ->
+                    if (artworkCache != null) {
+                        prewarmEnteredPhotos(artworkCache, photos, entered, extentPx)
+                    }
+                }
+            state.prefetchConfig = ParchmentPrefetchConfig(PHOTO_PREFETCH_LOOKAHEAD, observer)
+        }
+    }
+
+    fun buildViewAdapter(
+        photos: PhotoAlbumList,
+        selectedId: Long?,
+        selection: ParchmentSelectionState,
+        artworkCache: CoastalArtworkCache?,
+    ): ShowcaseViewAdapter {
+        val specs =
+            ViewRowSpecList(
+                photos.items.map { photo ->
+                    val isSelected = photo.id == selectedId || selection.isSelected(photo.id)
+                    ViewRowSpec(
+                        id = photo.id,
+                        label = photo.title,
+                        aspectRatio = photo.aspectRatio,
+                        tint = photo.tint,
+                        selected = isSelected,
+                        subtitle = photo.note,
+                        artworkRes = photo.artworkRes,
+                        framing = photo.framing,
+                        fullBleedArtwork = true,
+                    )
+                },
+            )
+        return ShowcaseViewAdapter(rows = specs, artworkCache = artworkCache)
+    }
+
+    private fun prewarmEnteredPhotos(
+        cache: CoastalArtworkCache,
+        photos: PhotoAlbumList,
+        entered: IntArray,
+        extentPx: Int,
+    ) {
+        for (index in entered) {
+            if (index in photos.items.indices) {
+                val photo = photos[index]
+                cache.prewarm(photo.artworkRes, photo.framing, extentPx, extentPx)
+            }
+        }
+    }
+
+    @Composable
+    fun ParchmentMorphScope.PatternOrBookGrid(
+        state: ParchmentState,
+        stage: PhotoStageInput,
+        pattern: ParchmentPattern,
+        isBookHinge: Boolean,
+        modifier: Modifier,
+        onSelect: (Long) -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val photos = stage.photos
+        val selectionState = stage.interactions.selectionState
+        val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
+
+        if (isBookHinge) {
+            val zoomState = stage.interactions.zoomState
+            val bookColumns = zoomState.columnCount.coerceAtLeast(PHOTO_INITIAL_COLUMNS)
+            LazyParchmentGrid(
+                columns = ParchmentGridCells.Fixed(bookColumns),
+                modifier = modifier.parchmentPinchToZoom(state, zoomState),
+                state = state,
+                contentPadding = pad,
+                verticalSpacing = tokens.spacing.sm,
+                horizontalSpacing = tokens.spacing.sm,
+            ) {
+                items(count = photos.size, key = { photos[it].id }, contentType = { PHOTO_CONTENT_TYPE }) { idx ->
+                    val photo = photos[idx]
+                    val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
+                    val cardMod = Modifier.height(PHOTO_GRID_CARD_HEIGHT_DP.dp).animateItem().animateMorphBounds()
+                    PhotoCard(photo, selected, cardMod, onSelect)
+                }
+            }
+        } else {
+            LazyParchmentPattern(pattern, modifier, state, contentPadding = pad, spacing = tokens.spacing.sm) {
+                items(count = photos.size, key = { photos[it].id }, contentType = { PHOTO_CONTENT_TYPE }) { idx ->
+                    val photo = photos[idx]
+                    val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
+                    PhotoCard(photo, selected, Modifier.animateItem().animateMorphBounds(), onSelect)
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun ParchmentMorphScope.Masonry(
+        state: ParchmentState,
+        stage: PhotoStageInput,
+        ratios: ItemAspectRatios,
+        modifier: Modifier,
+        onSelect: (Long) -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val photos = stage.photos
+        val selectionState = stage.interactions.selectionState
+        val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
+
+        LazyParchmentMasonryGrid(
+            columns = ParchmentGridCells.Fixed(stage.interactions.zoomState.columnCount),
+            aspectRatios = ratios,
+            modifier = modifier.parchmentPinchToZoom(state, stage.interactions.zoomState),
+            state = state,
+            contentPadding = pad,
+            horizontalSpacing = tokens.spacing.sm,
+            verticalSpacing = tokens.spacing.sm,
+        ) {
+            items(count = photos.size, key = { photos[it].id }, contentType = { PHOTO_CONTENT_TYPE }) { idx ->
+                val photo = photos[idx]
+                val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
+                PhotoCard(photo, selected, Modifier.animateItem().animateMorphBounds(), onSelect)
+            }
+        }
+    }
+
+    @Composable
+    fun Carousel(
+        state: ParchmentState,
+        stage: PhotoStageInput,
+        onSelect: (Long) -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val photos = stage.photos
+        val selectionState = stage.interactions.selectionState
+        val autoPlay = rememberParchmentAutoPlayController(state, enabled = stage.carousel.autoPlayEnabled)
+        val options = rememberCarouselOptions(stage.carousel)
+        val indicatorColors =
+            remember(tokens.colors.ink.accent, tokens.colors.surfaces.outline) {
+                ParchmentIndicatorColors(tokens.colors.ink.accent, tokens.colors.surfaces.outline)
+            }
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = tokens.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val carouselMod =
+                if (stage.carousel.vertical) {
+                    Modifier.weight(1f).fillMaxWidth().parchmentFrameRate(state)
+                } else {
+                    Modifier.fillMaxWidth().height(PHOTO_CAROUSEL_HEIGHT_DP.dp).parchmentFrameRate(state)
+                }
+            LazyParchmentCarousel(
+                modifier = carouselMod,
+                preset = stage.carousel.preset.preset,
+                preferredCardWidth = PHOTO_CAROUSEL_CARD_DP.dp,
+                state = state,
+                spacing = tokens.spacing.sm,
+                cornerRadius = PHOTO_CORNER_DP.dp,
+                focalSnap = true,
+                options = options,
+            ) {
+                items(count = photos.size, key = { photos[it].id }, contentType = { PHOTO_CONTENT_TYPE }) { idx ->
+                    val photo = photos[idx]
+                    val selected = photo.id == stage.selectedId || selectionState.isSelected(photo.id)
+                    PhotoCard(photo, selected, Modifier.fillMaxSize(), onSelect, captionOverlay = true)
+                }
+            }
+            ParchmentPageIndicator(
+                state = state,
+                style = stage.carousel.indicatorStyle,
+                circular = stage.carousel.circular,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = tokens.spacing.xs)
+                        .semantics { testTag = "g2:carousel_indicator" },
+                autoPlayProgress = { autoPlay.progress },
+                colors = indicatorColors,
+            )
+        }
+    }
+
+    @Composable
+    private fun rememberCarouselOptions(config: PhotoCarouselConfig): ParchmentCarouselOptions =
+        remember(config.vertical, config.circular) {
+            ParchmentCarouselOptions(
+                orientation = if (config.vertical) Orientation.Vertical else Orientation.Horizontal,
+                circular = config.circular,
+                itemMaskParallaxFactor = PHOTO_CAROUSEL_PARALLAX,
+                tapToFocus = true,
+            )
+        }
 }

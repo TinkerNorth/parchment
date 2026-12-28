@@ -1,18 +1,15 @@
 <resources>
-    <style name="ShowcaseTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/showcase_paper</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">@color/showcase_paper</item>
-        <item name="android:colorAccent">@color/showcase_teal</item>
+    <style name="ShowcaseTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/coastal_canvas</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/coastal_canvas</item>
+        <item name="android:navigationBarColor">@color/coastal_canvas</item>
+        <item name="android:colorAccent">@color/coastal_accent</item>
     </style>
 
     <item name="showcase_compose_root" type="id" />
 
     <string name="showcase_title">Parchment Showcase</string>
+    <string name="showcase_archive_index">#%1$d</string>
     <string name="showcase_archive_row">Archive Row #%1$d / %2$d</string>
-
-    <color name="showcase_paper">#FCF9F4</color>
-    <color name="showcase_teal">#235D62</color>
-    <color name="showcase_rust">#A54531</color>
-    <color name="showcase_indigo">#453F76</color>
 </resources>

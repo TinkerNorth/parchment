@@ -4,13 +4,18 @@
 """Negative controls for the showcase APK purity check and cold-launch verification."""
 
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
-import check_showcase_apk
-import check_showcase_launch as launch
-from check_showcase_apk import (
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+import check_showcase_apk  # noqa: E402
+import check_showcase_launch as launch  # noqa: E402
+from check_showcase_apk import (  # noqa: E402
     ACTIVITY,
     FORBIDDEN_PREFIXES,
     LAZY_STATE,
@@ -49,13 +54,15 @@ FULL_COMPONENT = f"{PACKAGE}/{ACTIVITY}"
 SERIAL = "emulator-5554"
 START = f"Status: ok\nLaunchState: COLD\nActivity: {COMPONENT}\nComplete"
 WINDOW = f"""<hierarchy>
-  <node package="{PACKAGE}" resource-id="screen:g1" bounds="[8,10][220,84]" text="G1 Social"/>
-  <node package="{PACKAGE}" resource-id="g1:status" bounds="[8,160][1072,220]" text="g1:native shelves=6 top=101"/>
+  <node package="{PACKAGE}" resource-id="home:header" bounds="[20,24][720,116]" text="Parchment Coastal Compose Showcase"/>
+  <node package="{PACKAGE}" resource-id="home:hero_atlas" bounds="[20,148][1060,560]" text="PARALLAX GALLERY Tidal atlas"/>
 </hierarchy>UI hierarchy dumped to /dev/tty"""
 WINDOW_NESTED_TEXT = f"""<hierarchy>
-  <node package="{PACKAGE}" resource-id="screen:g1" bounds="[8,10][220,84]" text=""/>
-  <node package="{PACKAGE}" resource-id="g1:status" bounds="[8,160][1072,220]" text="">
-    <node package="{PACKAGE}" resource-id="" bounds="[16,168][1000,210]" text="g1:native shelves=6"/>
+  <node package="{PACKAGE}" resource-id="home:header" bounds="[20,24][720,116]" text="">
+    <node package="{PACKAGE}" resource-id="" bounds="[108,30][500,82]" text="Parchment"/>
+  </node>
+  <node package="{PACKAGE}" resource-id="home:hero_atlas" bounds="[20,148][1060,560]" text="">
+    <node package="{PACKAGE}" resource-id="" bounds="[44,440][700,530]" text="Tidal atlas"/>
   </node>
 </hierarchy>UI hierarchy dumped to /dev/tty"""
 
@@ -172,15 +179,17 @@ class ShowcaseChecks(unittest.TestCase):
                 launch.launcher_component(resolution)
                 launch.verify_start(result)
 
-    def test_requires_visible_g1_status_and_screen_tab_in_showcase(self):
+    def test_requires_visible_coastal_home_header_and_hero_atlas(self):
         for value, change in (
-            ("g1:native", "g1:view"),
-            ("g1:native shelves=6 top=101", ""),
-            ('resource-id="g1:status"', 'resource-id="g2:status"'),
-            ('resource-id="screen:g1"', 'resource-id="screen:g2"'),
-            ("[1072,220]", "[8,220]"),
-            ("[220,84]", "[220,10]"),
-            ("[8,160][1072,220]", "missing"),
+            ("Parchment", "Other"),
+            ("Parchment Coastal Compose Showcase", ""),
+            ("Tidal atlas", "Other gallery"),
+            ("PARALLAX GALLERY Tidal atlas", ""),
+            ('resource-id="home:header"', 'resource-id="g1:status"'),
+            ('resource-id="home:hero_atlas"', 'resource-id="home:spotlight_gallery"'),
+            ("[720,116]", "[20,116]"),
+            ("[1060,560]", "[1060,148]"),
+            ("[20,148][1060,560]", "missing"),
             ('package="' + PACKAGE, 'package="other'),
             ("</hierarchy>", ""),
         ):
@@ -216,7 +225,7 @@ class ShowcaseChecks(unittest.TestCase):
     @patch.object(launch, "verify_apk")
     @patch.object(launch.time, "sleep")
     def test_waits_for_both_nodes_and_cleans_up_after_timeout(self, sleep, verify):
-        for windows in (["", WINDOW], [WINDOW.replace("g1:native", "g1:view")] * 5):
+        for windows in (["", WINDOW], [WINDOW.replace("Tidal atlas", "Loading")] * 5):
             with self.subTest(attempts=len(windows)):
                 responses = [SERIAL, "1", "Success", COMPONENT, START, *windows, "Success"]
                 with patch.object(launch, "adb", side_effect=responses) as adb, patch("builtins.print"):

@@ -4,8 +4,11 @@
 package mobi.parchment.showcase
 
 import android.view.ViewGroup
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.Stable
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 
+@Immutable
 internal class MillionRowExtentProvider(
     private val rowHeightPx: Int,
 ) : ItemExtentProvider {
@@ -22,6 +25,7 @@ internal class MillionRowExtentProvider(
     ): Long = exclusiveEnd.toLong() * rowHeightPx.toLong()
 }
 
+@Stable
 internal class ShowcaseSeekCoalescer {
     var sourceGeneration: Int = 1
         private set

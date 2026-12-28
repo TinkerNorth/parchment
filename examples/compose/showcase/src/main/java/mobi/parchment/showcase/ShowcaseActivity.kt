@@ -4,29 +4,30 @@
 package mobi.parchment.showcase
 
 import android.os.Bundle
+import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
@@ -45,35 +46,75 @@ private const val DEFAULT_FOLD_WIDTH_DP: Int = 360
 private const val DEFAULT_FOLD_HEIGHT_DP: Int = 640
 private const val HALF: Float = 0.5f
 
-internal enum class ShowcaseFoldPosture(
-    val code: String,
-    val label: String,
+@Stable
+internal class ShowcaseBackCoordinator(
+    val registry: ShowcasePredictiveBackRegistry = ShowcasePredictiveBackRegistry(),
 ) {
-    FLAT("flat", "Fold: Flat"),
-    BOOK("book", "Fold: Book"),
-    TABLETOP("tabletop", "Fold: Tabletop"),
-    ;
+    var isControlsOpen: Boolean by mutableStateOf(false)
+    var isOnHome: Boolean by mutableStateOf(true)
+    var dismissControls: () -> Unit = {}
+    var navigateHome: () -> Unit = {}
 
-    fun next(): ShowcaseFoldPosture =
-        when (this) {
-            FLAT -> BOOK
-            BOOK -> TABLETOP
-            TABLETOP -> FLAT
+    fun shouldIntercept(): Boolean = registry.hasActiveInterceptor() || isControlsOpen || !isOnHome
+}
+
+@Stable
+internal class ShowcaseBackBridge(
+    val coordinator: ShowcaseBackCoordinator,
+    val callback: OnBackPressedCallback,
+)
+
+@Stable
+private class ShowcaseBackPressedCallback(
+    private val coordinator: ShowcaseBackCoordinator,
+) : OnBackPressedCallback(false) {
+    override fun handleOnBackStarted(backEvent: BackEventCompat) {
+        val handled = coordinator.registry.dispatchStarted()
+        if (!handled) {
+            super.handleOnBackStarted(backEvent)
         }
+    }
 
-    companion object {
-        fun fromCode(raw: String?): ShowcaseFoldPosture = entries.firstOrNull { it.code == raw } ?: FLAT
+    override fun handleOnBackProgressed(backEvent: BackEventCompat) {
+        val handled = coordinator.registry.dispatchProgressed(backEvent.progress)
+        if (!handled) {
+            super.handleOnBackProgressed(backEvent)
+        }
+    }
+
+    override fun handleOnBackCancelled() {
+        val handled = coordinator.registry.dispatchCancelled()
+        if (!handled) {
+            super.handleOnBackCancelled()
+        }
+    }
+
+    override fun handleOnBackPressed() {
+        when {
+            coordinator.registry.dispatchPressed() -> Unit
+            coordinator.isControlsOpen -> coordinator.dismissControls()
+            !coordinator.isOnHome -> coordinator.navigateHome()
+            else -> isEnabled = false
+        }
     }
 }
 
 /**
- * Interactive offline showcase hosting Parchment's six adoption cases (`G1`–`G6`) with a live
- * engine switcher comparing `:parchment-compose-native`, `:parchment-compose`, and Compose
- * Foundation baselines.
+ * Interactive offline Coastal Editorial showcase hosting Parchment's Home gallery and seven
+ * adoption stages (`G1`–`G7`) with a live engine switcher comparing `:parchment-compose-native`,
+ * `:parchment-compose`, and Compose Foundation baselines.
  */
+@Stable
 class ShowcaseActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val artworkCache = CoastalArtworkCache(applicationContext)
+        artworkCache.prewarmHomePlates(resources.displayMetrics.density)
+        val backCoordinator = ShowcaseBackCoordinator()
+        val backCallback = ShowcaseBackPressedCallback(backCoordinator)
+        onBackPressedDispatcher.addCallback(this, backCallback)
+        val backBridge = ShowcaseBackBridge(backCoordinator, backCallback)
+
         val initialScreen = ShowcaseScreen.fromCode(intent?.getStringExtra(EXTRA_SCREEN))
         val initialEngine = ShowcaseEngine.fromCode(intent?.getStringExtra(EXTRA_ENGINE))
         val initialLoadState = FeedLoadState.fromCode(intent?.getStringExtra(EXTRA_LOAD_STATE))
@@ -85,6 +126,8 @@ class ShowcaseActivity : ComponentActivity() {
                         initialScreen = initialScreen,
                         initialEngine = initialEngine,
                         initialLoadState = initialLoadState,
+                        artworkCache = artworkCache,
+                        backBridge = backBridge,
                     )
                 }
             }
@@ -100,81 +143,144 @@ class ShowcaseActivity : ComponentActivity() {
 
 @Composable
 internal fun ShowcaseAppRoot(
-    initialScreen: ShowcaseScreen = ShowcaseScreen.G1_SOCIAL,
+    initialScreen: ShowcaseScreen = ShowcaseScreen.HOME,
     initialEngine: ShowcaseEngine = ShowcaseEngine.PARCHMENT_NATIVE,
     initialLoadState: FeedLoadState = FeedLoadState.READY,
     initialFoldPosture: ShowcaseFoldPosture = ShowcaseFoldPosture.FLAT,
+    initialControlsOpen: Boolean = false,
+    artworkCache: CoastalArtworkCache? = null,
+    backBridge: ShowcaseBackBridge? = null,
 ) {
     var screenCode by rememberSaveable { mutableStateOf(initialScreen.code) }
     var engineCode by rememberSaveable { mutableStateOf(initialEngine.code) }
     var loadCode by rememberSaveable { mutableStateOf(initialLoadState.code) }
     var foldCode by rememberSaveable { mutableStateOf(initialFoldPosture.code) }
-    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    var controlsOpen by rememberSaveable { mutableStateOf(initialControlsOpen) }
 
     val activeScreen = ShowcaseScreen.fromCode(screenCode)
     val activeEngine = ShowcaseEngine.fromCode(engineCode)
     val activeLoad = FeedLoadState.fromCode(loadCode)
     val activeFold = ShowcaseFoldPosture.fromCode(foldCode)
-    val simulatedHinge = rememberSimulatedHinge(activeFold, contentSize)
-    val coastalTokens = rememberCoastalTokens()
+    val fallbackBackRegistry = remember { ShowcasePredictiveBackRegistry() }
+    val backRegistry = backBridge?.coordinator?.registry ?: fallbackBackRegistry
+    val navigateHome: () -> Unit = {
+        controlsOpen = false
+        screenCode = ShowcaseScreen.HOME.code
+        loadCode = FeedLoadState.READY.code
+    }
+    ShowcaseBackSyncEffect(
+        backBridge = backBridge,
+        controlsOpen = controlsOpen,
+        isOnHome = activeScreen == ShowcaseScreen.HOME,
+        onDismissControls = { controlsOpen = false },
+        onNavigateHome = navigateHome,
+    )
+    val chrome = ShowcaseStageChromeState(activeScreen, activeEngine, activeLoad, activeFold, controlsOpen)
+    val callbacks =
+        ShowcaseStageChromeCallbacks(
+            onBackToHome = navigateHome,
+            onSelectEngine = { engine -> engineCode = engine.code },
+            onCycleFold = { foldCode = activeFold.next().code },
+            onSelectLoadState = { nextLoad -> loadCode = nextLoad.code },
+            onToggleControls = { open -> controlsOpen = open },
+        )
+    ShowcaseRootSurface(
+        chrome = chrome,
+        callbacks = callbacks,
+        artworkCache = artworkCache,
+        backRegistry = backRegistry,
+        onOpenScreen = { next ->
+            controlsOpen = false
+            loadCode = FeedLoadState.READY.code
+            screenCode = next.code
+        },
+        onCycleEngine = { engineCode = activeEngine.next().code },
+    )
+}
 
-    Column(
+@Composable
+private fun ShowcaseRootSurface(
+    chrome: ShowcaseStageChromeState,
+    callbacks: ShowcaseStageChromeCallbacks,
+    artworkCache: CoastalArtworkCache?,
+    backRegistry: ShowcasePredictiveBackRegistry,
+    onOpenScreen: (ShowcaseScreen) -> Unit,
+    onCycleEngine: () -> Unit,
+) {
+    var contentSize by remember { mutableStateOf(IntSize.Zero) }
+    val simulatedHinge = rememberSimulatedHinge(chrome.foldPosture, contentSize)
+    val coastalTokens = rememberCoastalTokens()
+    val coastalTypography = rememberCoastalTypography(coastalTokens)
+    val coastalShapes = rememberCoastalShapes(coastalTokens)
+    val homeTopics = remember { buildHomeTopics() }
+
+    Box(
         modifier =
             Modifier
                 .fillMaxSize()
                 .semantics { testTagsAsResourceId = true }
-                .background(Color(COLOR_BG))
+                .background(coastalTokens.colors.surfaces.canvas)
                 .safeDrawingPadding()
-                .padding(SHOWCASE_GAP_SM_DP.dp),
-        verticalArrangement = Arrangement.spacedBy(SHOWCASE_GAP_SM_DP.dp),
+                .clipToBounds()
+                .onSizeChanged { contentSize = it },
     ) {
-        ShowcaseScreenBar(active = activeScreen) { screen ->
-            screenCode = screen.code
-            loadCode = FeedLoadState.READY.code
-        }
-        ShowcaseEngineBar(
-            active = activeEngine,
-            foldPosture = activeFold,
-            onSelect = { engine -> engineCode = engine.code },
-            onCycleFold = { foldCode = activeFold.next().code },
-        )
-        Box(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .clipToBounds()
-                    .onSizeChanged { contentSize = it },
+        CompositionLocalProvider(
+            LocalCoastalTokens provides coastalTokens,
+            LocalCoastalTypography provides coastalTypography,
+            LocalCoastalShapes provides coastalShapes,
+            LocalCoastalArtworkCache provides artworkCache,
+            LocalParchmentHingeBounds provides simulatedHinge,
         ) {
-            CompositionLocalProvider(
-                LocalParchmentHingeBounds provides simulatedHinge,
-                LocalCoastalTokens provides coastalTokens,
-            ) {
-                ShowcaseActiveContent(activeScreen, activeEngine, activeLoad) { nextLoad ->
-                    loadCode = nextLoad.code
-                }
+            if (chrome.screen == ShowcaseScreen.HOME) {
+                CoastalHomeScreen(chrome.engine, homeTopics, onOpenScreen, onCycleEngine)
+            } else {
+                ShowcaseActiveStage(chrome, callbacks, backRegistry)
             }
-            if (activeFold != ShowcaseFoldPosture.FLAT && !simulatedHinge.isEmpty) {
-                SimulatedHingeOverlay(simulatedHinge, Modifier.matchParentSize())
-            }
+        }
+        if (chrome.foldPosture != ShowcaseFoldPosture.FLAT && !simulatedHinge.isEmpty) {
+            SimulatedHingeOverlay(simulatedHinge, Modifier.matchParentSize())
         }
     }
 }
 
 @Composable
-private fun ShowcaseActiveContent(
-    screen: ShowcaseScreen,
-    engine: ShowcaseEngine,
-    loadState: FeedLoadState,
-    onLoadStateChange: (FeedLoadState) -> Unit,
+private fun ShowcaseBackSyncEffect(
+    backBridge: ShowcaseBackBridge?,
+    controlsOpen: Boolean,
+    isOnHome: Boolean,
+    onDismissControls: () -> Unit,
+    onNavigateHome: () -> Unit,
 ) {
-    when (screen) {
-        ShowcaseScreen.G1_SOCIAL -> SocialDiscoveryScreen(engine, loadState, onLoadStateChange)
-        ShowcaseScreen.G2_PHOTOS -> PhotoLibraryScreen(engine, loadState, onLoadStateChange)
-        ShowcaseScreen.G3_PUBLICATION -> PublicationIssueScreen(engine, loadState, onLoadStateChange)
-        ShowcaseScreen.G4_TRAVEL -> TravelStoryScreen(engine, loadState, onLoadStateChange)
-        ShowcaseScreen.G5_MEDIA -> MediaBrowserScreen(engine, loadState, onLoadStateChange)
-        ShowcaseScreen.SPATIAL_GALLERY -> SpatialGalleryScreen(engine, loadState, onLoadStateChange)
+    if (backBridge == null) return
+    SideEffect {
+        backBridge.coordinator.isControlsOpen = controlsOpen
+        backBridge.coordinator.isOnHome = isOnHome
+        backBridge.coordinator.dismissControls = onDismissControls
+        backBridge.coordinator.navigateHome = onNavigateHome
+        backBridge.callback.isEnabled = backBridge.coordinator.shouldIntercept()
+    }
+    LaunchedEffect(backBridge) {
+        snapshotFlow { backBridge.coordinator.shouldIntercept() }.collect { enabled ->
+            backBridge.callback.isEnabled = enabled
+        }
+    }
+}
+
+@Composable
+private fun ShowcaseActiveStage(
+    chrome: ShowcaseStageChromeState,
+    callbacks: ShowcaseStageChromeCallbacks,
+    backRegistry: ShowcasePredictiveBackRegistry,
+) {
+    when (chrome.screen) {
+        ShowcaseScreen.HOME -> Unit
+        ShowcaseScreen.G1_SOCIAL -> SocialDiscoveryScreen(chrome, callbacks)
+        ShowcaseScreen.G2_PHOTOS -> PhotoLibraryScreen(chrome, callbacks, backRegistry)
+        ShowcaseScreen.G3_PUBLICATION -> PublicationIssueScreen(chrome, callbacks)
+        ShowcaseScreen.G4_TRAVEL -> TravelStoryScreen(chrome, callbacks)
+        ShowcaseScreen.G5_MEDIA -> MediaBrowserScreen(chrome, callbacks)
+        ShowcaseScreen.SPATIAL_GALLERY -> SpatialGalleryScreen(chrome, callbacks)
+        ShowcaseScreen.CUSTOM_STUDIO -> CustomStudioScreen(chrome, callbacks)
     }
 }
 
@@ -237,8 +343,9 @@ private fun SimulatedHingeOverlay(
     hinge: ParchmentHingeBounds,
     modifier: Modifier = Modifier,
 ) {
-    val bandColor = Color(COLOR_ACCENT).copy(alpha = HINGE_BAND_ALPHA)
-    val creaseColor = Color(COLOR_ACCENT).copy(alpha = HINGE_CREASE_ALPHA)
+    val accent = LocalCoastalTokens.current.colors.ink.accent
+    val bandColor = accent.copy(alpha = HINGE_BAND_ALPHA)
+    val creaseColor = accent.copy(alpha = HINGE_CREASE_ALPHA)
     Spacer(
         modifier =
             modifier.drawBehind {
