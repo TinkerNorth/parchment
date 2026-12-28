@@ -32,12 +32,20 @@ public interface GridSpanSizeLookup {
      * HingeSpanPolicy#LEFT_PANE_ONLY} or {@link HingeSpanPolicy#RIGHT_PANE_ONLY} to clamp an item's
      * span to the corresponding pane and prevent it from straddling the hinge.
      *
-     * @param position adapter item position
-     * @param laneCount total number of available lanes
+     * @param position adapter item position (must be {@code >= 0})
+     * @param laneCount total number of available lanes (must be {@code >= 1})
      * @return non-null hinge span alignment policy for {@code position}
+     * @throws IllegalArgumentException if {@code position < 0} or {@code laneCount < 1}
      */
     @NonNull
     default HingeSpanPolicy getHingeSpanPolicy(final int position, final int laneCount) {
+        if (position < 0 || laneCount < 1) {
+            throw new IllegalArgumentException(
+                    "Invalid grid hinge policy query: position="
+                            + position
+                            + ", laneCount="
+                            + laneCount);
+        }
         return HingeSpanPolicy.SPAN_ACROSS;
     }
 }

@@ -177,7 +177,7 @@ public final class DragRangeSelectController implements AutoCloseable {
         final int previousAnchor = mAnchorPosition;
         final Adapter adapter = mHost.getAdapter();
         boolean anchorLive = false;
-        if (adapter != null && count > 0) {
+        if (adapter != null) {
             if (mAnchorStableId != AdapterView.INVALID_ROW_ID && adapter.hasStableIds()) {
                 if (mAnchorPosition >= 0
                         && mAnchorPosition < count

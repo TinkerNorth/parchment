@@ -57,6 +57,8 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private final boolean mIsVerticalScroll;
     private final Animation mAnimation = new Animation();
     private final ScrollAnimator mScrollAnimator;
+    private static final int MAX_CONSECUTIVE_SNAPS = 2;
+
     private final ViewGroup mViewGroup;
     private final AnimationFrameScheduler mFrameScheduler;
     private final LayoutManagerBridge mLayoutManagerBridge;
@@ -80,6 +82,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private boolean mKeepItemAlignment;
     private MagneticSnapPolicy mMagneticSnapPolicy;
     private Handler mCompletionHandler;
+    private int mConsecutiveSnaps;
 
     private boolean mComputedOffsetReady;
 
@@ -415,23 +418,37 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final boolean needsAnAnimationOfItsOwn = isLeavingRest || isChangingHands;
         if (needsAnAnimationOfItsOwn) mAnimation.newAnimation(state.isAGesture());
 
+        final int completedDisplacement = mPreviousDisplacement;
         mState = state;
         mItemTarget = LayoutManager.INVALID_POSITION;
         mAnimation.setSeekTarget(getSeekTargetOf(state));
         mPreviousDisplacement = 0;
+        if (state == State.snapingTo) {
+            mConsecutiveSnaps++;
+        } else if (state != State.notMoving) {
+            mConsecutiveSnaps = 0;
+        }
         if (state != State.scrolling) mPendingScrollDisplacement = 0;
 
         // This snaps to the position when the animation is finished.
-        if (state != State.notMoving
-                || mLayoutManagerBridge == null
-                || mKeepItemAlignment
-                || previousState == State.snapingTo) return;
+        if (state != State.notMoving || mLayoutManagerBridge == null || mKeepItemAlignment) {
+            if (state == State.notMoving) mConsecutiveSnaps = 0;
+            return;
+        }
+        if (previousState == State.snapingTo
+                && (completedDisplacement == 0 || mConsecutiveSnaps >= MAX_CONSECUTIVE_SNAPS)) {
+            mConsecutiveSnaps = 0;
+            return;
+        }
 
         final long command = mItemCommand;
         final int scrollDistance;
         final int target;
         if (mMagneticSnapPolicy != null) {
-            if (previousState != State.scrolling) return;
+            if (previousState != State.scrolling) {
+                mConsecutiveSnaps = 0;
+                return;
+            }
             final int candidate = mLayoutManagerBridge.getMagneticSnapAdjustment(mViewGroup, 0, 0f);
             scrollDistance = mMagneticSnapPolicy.shouldCapture(candidate, 0f) ? candidate : 0;
             target =
@@ -445,7 +462,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             scrollDistance = mLayoutManagerBridge.snapTo(mViewGroup);
             target = mLayoutManagerBridge.projectedScrollItem(mViewGroup, 0);
         }
-        if (scrollDistance == 0 || !isCurrentItemCommand(command)) return;
+        if (scrollDistance == 0 || !isCurrentItemCommand(command)) {
+            mConsecutiveSnaps = 0;
+            return;
+        }
 
         moveToState(State.snapingTo);
         snapIfCurrent(command, target, scrollDistance);

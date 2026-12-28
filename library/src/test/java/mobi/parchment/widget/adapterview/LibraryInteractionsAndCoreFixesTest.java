@@ -1163,8 +1163,7 @@ public final class LibraryInteractionsAndCoreFixesTest {
                         ViewConfiguration.get(mActivity),
                         new ScrollListenerDispatcher());
 
-        // Drag and release -> enters snapingTo once, then finishing snap transitions cleanly to
-        // notMoving without recursively re-snapping!
+        // 1. Zero-progress snap terminates immediately without re-snapping.
         animator.accumulateDrag(0f, 40f);
         animator.onUp();
         assertThat(animator.getState()).isEqualTo(AdapterAnimator.State.snapingTo);
@@ -1173,6 +1172,32 @@ public final class LibraryInteractionsAndCoreFixesTest {
         animator.onFrameLaidOut();
         assertThat(animator.getState()).isEqualTo(AdapterAnimator.State.notMoving);
         assertThat(snapCalls.get()).isEqualTo(1);
+
+        // 2. Non-zero-progress snap permits one corrective re-snap (e.g. mid-snap resize)
+        // and then stops cleanly even if snapTo keeps returning non-zero.
+        snapCalls.set(0);
+        animator.accumulateDrag(0f, 40f);
+        animator.onUp();
+        assertThat(animator.getState()).isEqualTo(AdapterAnimator.State.snapingTo);
+        assertThat(snapCalls.get()).isEqualTo(1);
+        final long end1 =
+                animator.scrollAnimator().nowNanos()
+                        + animator.scrollAnimator()
+                                .remainingDurationNanos(animator.scrollAnimator().nowNanos())
+                        + 1_000_000_000L;
+        animator.computeScrollOffset(end1);
+        animator.onFrameLaidOut();
+        assertThat(animator.getState()).isEqualTo(AdapterAnimator.State.snapingTo);
+        assertThat(snapCalls.get()).isEqualTo(2);
+        final long end2 =
+                animator.scrollAnimator().nowNanos()
+                        + animator.scrollAnimator()
+                                .remainingDurationNanos(animator.scrollAnimator().nowNanos())
+                        + 1_000_000_000L;
+        animator.computeScrollOffset(end2);
+        animator.onFrameLaidOut();
+        assertThat(animator.getState()).isEqualTo(AdapterAnimator.State.notMoving);
+        assertThat(snapCalls.get()).isEqualTo(2);
 
         // Overflowing fling + adjustment saturates to Integer.MAX_VALUE rather than wrapping
         // negative.
