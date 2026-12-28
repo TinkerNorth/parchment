@@ -21,7 +21,7 @@ deck.attach(listView);`;
 
 const spatialComposeCode = `val state = rememberParchmentState()
 
-LazyParchmentShelf(state = state, itemSpacing = 12.dp) {
+LazyParchmentShelf(state = state, spacing = 12.dp) {
     itemsIndexed(prints, key = { _, p -> p.id }) { index, print ->
         PrintCard(
             print = print,
@@ -40,19 +40,22 @@ LazyParchmentCardDeck(
     state = deckState,
     onCardDismissed = { index, key, dir -> handleSwipe(index, dir) },
 ) {
-    items(prints, key = { it.id }) { print -> PrintCard(print) }
+    items(count = prints.size, key = { prints[it].id }) { index ->
+        val print = prints[index]
+        PrintCard(print)
+    }
 }`;
 
-const carouselViewsCode = `<mobi.parchment.widget.adapterview.carousel.MaskedCarouselView
+const carouselViewsCode = `<mobi.parchment.widget.adapterview.MaskedCarouselView
     android:id="@+id/carousel"
     android:layout_width="match_parent"
     android:layout_height="240dp"
     parchment:parchment_carouselPreset="hero"
-    parchment:parchment_cardCornerRadius="16dp"
-    parchment:parchment_itemMaskParallaxFactor="0.5"
-    parchment:parchment_isCircularScroll="true" />
+    parchment:parchment_cardCornerRadius="16dp" />
 
-// Bind page indicator + lifecycle-safe auto-play in Java
+// Configure mask parallax, circular scroll, indicator & auto-play in Java
+carousel.setItemMaskParallaxFactor(0.5f);
+carousel.setCircularScroll(true);
 indicator.attachTo(carousel);
 indicator.setStyle(CarouselIndicatorView.Style.EXPANDING_PILL);
 final CarouselAutoPlayController autoPlay = new CarouselAutoPlayController();
@@ -61,24 +64,25 @@ autoPlay.attach(carousel);`;
 const carouselComposeCode = `val state = rememberParchmentState()
 val autoPlay = rememberParchmentAutoPlayController(
     state = state,
-    itemCount = prints.size,
     intervalMillis = 4_000L,
 )
 
 LazyParchmentCarousel(
     state = state,
     preset = MaskedCarouselView.Preset.HERO,
-    itemMaskParallaxFactor = 0.5f,
-    circular = true,
-    tapToFocus = true,
+    options = ParchmentCarouselOptions(
+        circular = true,
+        itemMaskParallaxFactor = 0.5f,
+        tapToFocus = true,
+    ),
 ) {
     items(prints, key = { it.id }) { print -> CarouselPrintCard(print) }
 }
 
 ParchmentPageIndicator(
     state = state,
-    pageCount = prints.size,
     style = ParchmentIndicatorStyle.EXPANDING_PILL,
+    circular = true,
     autoPlayProgress = { autoPlay.progress },
 )`;
 
@@ -86,7 +90,7 @@ const pinchViewsCode = `final int[] tiers = { 1, 2, 3, 4 };
 final GridPinchZoomController zoom = GridPinchZoomController.attach(
     gridView,
     tiers,
-    (columns, tierIndex) -> updateColumnReadout(columns)
+    (columns, tierIndex, focalStableId, focalPosition) -> updateColumnReadout(columns)
 );
 // Step programmatically or via accessibility actions:
 zoom.zoomIn();
@@ -99,7 +103,7 @@ val zoomState = rememberParchmentPinchZoomState(
 )
 
 LazyParchmentGrid(
-    columns = zoomState.columnCount,
+    columns = ParchmentGridCells.Fixed(zoomState.columnCount),
     state = state,
     modifier = Modifier.parchmentPinchToZoom(
         state = state,
@@ -123,12 +127,12 @@ val selection = rememberParchmentSelectionState(maxSavedKeys = 512)
 val orderedKeys = remember(prints) { prints.map { it.id } }
 
 LazyParchmentGrid(
-    columns = 4,
+    columns = ParchmentGridCells.Fixed(4),
     state = state,
     modifier = Modifier.parchmentDragRangeSelect(
         state = state,
         selectionState = selection,
-        orderedKeys = orderedKeys,
+        orderedKeys = { orderedKeys },
     ),
 ) {
     items(prints, key = { it.id }) { print ->
@@ -148,20 +152,23 @@ gridView.setFoldHingeBounds(hinge);
 
 const hingeComposeCode = `val hinge = remember(foldingFeature) {
     ParchmentHingeBounds(
-        hingeRect = localHingeRect,
-        isVertical = true,
+        leftPx = localHingeRect.left,
+        topPx = localHingeRect.top,
+        rightPx = localHingeRect.right,
+        bottomPx = localHingeRect.bottom,
+        isVerticalHinge = true,
         isSeparating = true,
     )
 }
 
 CompositionLocalProvider(LocalParchmentHingeBounds provides hinge) {
-    LazyParchmentGrid(columns = 4, state = state) {
+    LazyParchmentGrid(columns = ParchmentGridCells.Fixed(4), state = state) {
         items(prints, key = { it.id }) { print -> PrintCard(print) }
     }
 }`;
 
 const prependViewsCode = `listView.setPrependAnchorPolicy(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
-listView.setOnPrependAnchorListener((prependedCount, firstNewIndex, anchorId) -> {
+listView.setOnPrependAnchorListener((prependedCount, firstNewPosition) -> {
     showNewDispatchesPill(prependedCount);
 });
 // Insert new items at index 0 while preserving the visible viewport anchor:
@@ -219,8 +226,10 @@ listView.scrollToPosition(749_999);`;
 const millionComposeCode = `val state = rememberParchmentState()
 val extentProvider = remember(rowHeightPx) {
     object : ItemExtentProvider {
-        override fun getItemExtent(pos: Int, parent: ViewGroup, v: Boolean) = rowHeightPx
-        override fun getItemExtentPrefix(end: Int, parent: ViewGroup, v: Boolean) =
+        override fun getItemExtent(pos: Int, viewport: ViewGroup?, vertical: Boolean) =
+            rowHeightPx
+
+        override fun getItemExtentPrefix(end: Int, viewport: ViewGroup?, vertical: Boolean) =
             end.toLong() * rowHeightPx
     }
 }
@@ -230,22 +239,34 @@ LazyParchmentList(state = state, extentProvider = extentProvider) {
 }`;
 
 const depthViewsCode = `final ImageCropParallax cropParallax = new ImageCropParallax(0.55f, maxTravelPx);
-listView.setItemMotionPolicy((view, pose) -> {
-    final ImageView photo = view.findViewById(R.id.card_photo);
-    cropParallax.applyToImageView(photo, pose, viewportSpanPx);
+listView.setItemMotionPolicy(new ItemMotionPolicy() {
+    @Override
+    public void apply(final View view, final ItemMotionPose pose) {
+        final ImageView photo = view.findViewById(R.id.card_photo);
+        cropParallax.applyToImageView(photo, pose, overscanPx);
+    }
+
+    @Override
+    public void reset(final View view) {
+        ImageCropParallax.resetImageView(view.findViewById(R.id.card_photo));
+    }
 });
 // Backdrop planes follow ParallaxView speed curves and freeze under reduced motion.`;
 
 const depthComposeCode = `val state = rememberParchmentState()
 val depthLayers = remember {
-    ParchmentDepthLayerList(
+    ParchmentDepthLayerList.of(
         ParchmentDepthLayer(speed = 0.25f),
         ParchmentDepthLayer(speed = 0.55f),
     )
 }
 
 Box {
-    ParchmentDepthBackdrop(state = state, layers = depthLayers) { layerIdx ->
+    ParchmentDepthBackdrop(
+        state = state,
+        layers = depthLayers,
+        orientation = Orientation.Horizontal,
+    ) { layerIdx ->
         CoastalBackdropPlane(layerIdx)
     }
     LazyParchmentShelf(state = state) {
@@ -1290,8 +1311,9 @@ const modernJumpLinks = [
             <span class="lab-badge model">64-bit SumTree</span>
         </div>
         <p class="lab-summary">
-            Jump directly across 1,000,000 virtual rows without measuring intermediate items. Patch
-            row <code>#500,000</code> by <code>+40 px</code> to add a single sparse delta entry and
+            Jump directly across 1,000,000 virtual rows (0-based indices <code>#0</code>–
+            <code>#999,999</code>) without measuring intermediate items. Patch row{" "}
+            <code>#499,999</code> by <code>+40 px</code> to add a single sparse delta entry and
             verify that every downstream 64-bit pixel offset updates in <code>O(log K)</code>.
         </p>
         <div class="lab-controls next-controls" data-lab-interactive hidden>
@@ -1305,7 +1327,7 @@ const modernJumpLinks = [
                     data-million-jump="249999"
                     aria-pressed="false"
                 >
-                    #250,000
+                    #249,999
                 </button>
                 <button
                     type="button"
@@ -1313,7 +1335,7 @@ const modernJumpLinks = [
                     data-million-jump="749999"
                     aria-pressed="false"
                 >
-                    #750,000
+                    #749,999
                 </button>
                 <button
                     type="button"
@@ -1321,7 +1343,7 @@ const modernJumpLinks = [
                     data-million-jump="999999"
                     aria-pressed="false"
                 >
-                    #1,000,000
+                    #999,999
                 </button>
             </div>
             <div class="million-input-group">
@@ -1338,7 +1360,7 @@ const modernJumpLinks = [
                     Jump
                 </button>
                 <button type="button" class="lab-btn" data-million-patch>
-                    Patch #500,000 (+40 px)
+                    Patch #499,999 (+40 px)
                 </button>
             </div>
         </div>

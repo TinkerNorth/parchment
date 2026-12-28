@@ -1,5 +1,7 @@
 ---
 import { to } from "../lib/paths.mjs";
+
+const { prefix = "" } = Astro.props;
 ---
 
 <section hidden class="lab">
@@ -32,6 +34,6 @@ import { to } from "../lib/paths.mjs";
     <small>
         Browser illustration · 120dp minimum · 12dp gaps · 16dp padding on each side ·{" "}
         <span id="col-width">120.0 dp per column</span> ·{" "}
-        <a href={to("next/demos/#lab-adaptive")}>Open full anchor &amp; overlay lab</a>
+        <a href={to(prefix + "demos/#lab-adaptive")}>Open full anchor &amp; overlay lab</a>
     </small>
 </section>

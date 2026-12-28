@@ -49,6 +49,13 @@ OPTIONAL_COMPANION_MODULES: tuple[tuple[str, str, str, bool], ...] = (
     ("compose-native", "parchment-compose-native", ".aar", False),
 )
 
+PROFILE_REQUIRED_MODULES: frozenset[str] = frozenset(
+    {"library", "recyclerview", "compose", "compose-native"}
+)
+LINT_REQUIRED_MODULES: frozenset[str] = frozenset(
+    {"library", "recyclerview", "adpf", "compose", "compose-native"}
+)
+
 LAYOUT_COMPILER_MARKER_PATH = (
     "mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin"
 )
@@ -631,17 +638,17 @@ def _plan_gate_commands(
             return _missing_or_skip(
                 gate, explicit=explicit, reason="Script not installed: check_aar_extras.py"
             )
-        aars = [m.archive for m in staged if m.extension == ".aar"]
+        aars = [m for m in staged if m.extension == ".aar"]
         if not aars:
             return _missing_or_skip(
                 gate, explicit=explicit, reason="No staged AARs found for AAR extras verification"
             )
         commands = []
-        for aar in aars:
-            cmd = [py, "-B", str(script), "--aar", str(aar)]
-            if config.require_profile:
+        for item in aars:
+            cmd = [py, "-B", str(script), "--aar", str(item.archive)]
+            if config.require_profile and item.module in PROFILE_REQUIRED_MODULES:
                 cmd.append("--require-profile")
-            if config.require_lint:
+            if config.require_lint and item.module in LINT_REQUIRED_MODULES:
                 cmd.append("--require-lint")
             commands.append(tuple(cmd))
         return tuple(commands)
