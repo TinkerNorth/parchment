@@ -228,6 +228,20 @@ private class PhotoLibraryUiState(
         detailOpen = false
     }
 
+    fun resetAlbum(selectionState: ParchmentSelectionState) {
+        photos = buildPhotoAlbum()
+        selectedId = photos.items.firstOrNull()?.id
+        selectionState.clear()
+    }
+
+    fun controlsState(lassoActive: Boolean): PhotoControlsState =
+        PhotoControlsState(
+            mode = mode,
+            carousel = carousel,
+            lassoActive = lassoActive,
+            detailOpen = detailOpen,
+        )
+
     fun openDetail(backState: ParchmentBackReturnState) {
         if (photos.items.any { it.id == selectedId }) {
             backState.reset()
@@ -303,34 +317,23 @@ internal fun PhotoLibraryScreen(
     }
 
     val selected = uiState.photos.items.firstOrNull { it.id == uiState.selectedId }
+    val statusProvider: () -> String = { uiState.formatStatus(chrome.engine, backState, zoomState, selectionState) }
     Box(modifier = Modifier.fillMaxSize()) {
         ShowcaseStageScaffold(
             chrome = chrome,
             callbacks = callbacks,
             statusTag = "g2:status",
-            statusProvider = { uiState.formatStatus(chrome.engine, backState, zoomState, selectionState) },
+            statusProvider = statusProvider,
             controlsContent = {
-                val controls =
-                    PhotoControlsState(
-                        uiState.mode,
-                        uiState.carousel,
-                        selectionState.selectedKeys.isNotEmpty(),
-                        uiState.detailOpen,
-                    )
                 PhotoControlsSection(
-                    state = controls,
+                    state = uiState.controlsState(selectionState.selectedKeys.isNotEmpty()),
                     onCarouselChange = { uiState.carousel = it },
                     onAction = { action -> applyPhotoAction(uiState, backState, interactions, action) },
                 )
             },
         ) {
             PhotoStageSurface(chrome, uiState, interactions) {
-                uiState.photos = buildPhotoAlbum()
-                uiState.selectedId =
-                    uiState.photos.items
-                        .firstOrNull()
-                        ?.id
-                selectionState.clear()
+                uiState.resetAlbum(selectionState)
                 callbacks.onSelectLoadState(FeedLoadState.READY)
             }
         }
@@ -338,6 +341,8 @@ internal fun PhotoLibraryScreen(
             PhotoDetailOverlay(
                 photo = selected,
                 backState = backState,
+                showStatus = chrome.controlsOpen,
+                statusProvider = statusProvider,
                 onBackCancel = { uiState.finishBack(backState, commit = false) },
                 onBackCommit = { uiState.finishBack(backState, commit = true) },
                 onClose = { uiState.finishBack(backState, commit = true) },

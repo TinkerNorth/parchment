@@ -316,6 +316,8 @@ internal fun PhotoCard(
 internal fun PhotoDetailOverlay(
     photo: PhotoEntry,
     backState: ParchmentBackReturnState,
+    showStatus: Boolean,
+    statusProvider: () -> String,
     onBackCancel: () -> Unit,
     onBackCommit: () -> Unit,
     onClose: () -> Unit,
@@ -355,6 +357,8 @@ internal fun PhotoDetailOverlay(
             }
             PhotoChromeParts.DetailAtlasSheet(
                 photo = photo,
+                showStatus = showStatus,
+                statusProvider = statusProvider,
                 onBackCancel = onBackCancel,
                 onBackCommit = onBackCommit,
                 modifier =
@@ -680,6 +684,8 @@ private object PhotoChromeParts {
     @Composable
     fun DetailAtlasSheet(
         photo: PhotoEntry,
+        showStatus: Boolean,
+        statusProvider: () -> String,
         onBackCancel: () -> Unit,
         onBackCommit: () -> Unit,
         modifier: Modifier = Modifier,
@@ -713,6 +719,9 @@ private object PhotoChromeParts {
                 text = "Swipe back edge to scrub predictive return transition.",
                 style = typography.caption.copy(color = tokens.colors.atlas.legend),
             )
+            if (showStatus) {
+                CoastalTelemetryStatusLeaf(statusTag = "g2:status", statusProvider = statusProvider)
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
