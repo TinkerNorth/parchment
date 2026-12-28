@@ -70,8 +70,7 @@ public class CarouselIndicatorView extends View {
     private final StringBuilder mA11yBuilder = new StringBuilder(24);
     private final int[] mPageStateScratch = new int[2];
     private final float[] mOffsetScratch = new float[1];
-    private final HostScrollListener mScrollListener = new HostScrollListener(this);
-    private final HostLayoutListener mLayoutListener = new HostLayoutListener(this);
+    private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
 
     private Style mStyle = Style.WORM;
     @ColorInt private int mActiveColor = DEFAULT_ACTIVE_COLOR;
@@ -90,7 +89,7 @@ public class CarouselIndicatorView extends View {
     private int mLastA11yCount = -1;
 
     @Nullable private AbstractAdapterView<?, ?> mAttachedHost;
-    private boolean mHostListenersRegistered;
+    boolean mHostListenersRegistered;
 
     private int mLastDrawnDotCount;
     private float mLastDrawnMinDotScale = 1f;
@@ -143,11 +142,21 @@ public class CarouselIndicatorView extends View {
                     context.obtainStyledAttributes(
                             attrs, R.styleable.CarouselIndicatorView, defStyleAttr, 0);
             try {
-                mStyle =
-                        styleFromXml(
-                                values.getInt(
-                                        R.styleable.CarouselIndicatorView_parchment_indicatorStyle,
-                                        0));
+                switch (values.getInt(
+                        R.styleable.CarouselIndicatorView_parchment_indicatorStyle, 0)) {
+                    case 1:
+                        mStyle = Style.EXPANDING_PILL;
+                        break;
+                    case 2:
+                        mStyle = Style.SCROLLING_DOTS;
+                        break;
+                    case 3:
+                        mStyle = Style.SEGMENTED_BAR;
+                        break;
+                    default:
+                        mStyle = Style.WORM;
+                        break;
+                }
                 mActiveColor =
                         values.getColor(
                                 R.styleable.CarouselIndicatorView_parchment_indicatorActiveColor,
@@ -199,19 +208,6 @@ public class CarouselIndicatorView extends View {
         mScratchPaint.setStyle(Paint.Style.FILL);
         if (getImportantForAccessibility() == IMPORTANT_FOR_ACCESSIBILITY_AUTO) {
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
-        }
-    }
-
-    private static Style styleFromXml(final int value) {
-        switch (value) {
-            case 1:
-                return Style.EXPANDING_PILL;
-            case 2:
-                return Style.SCROLLING_DOTS;
-            case 3:
-                return Style.SEGMENTED_BAR;
-            default:
-                return Style.WORM;
         }
     }
 
@@ -541,19 +537,19 @@ public class CarouselIndicatorView extends View {
     public void attachTo(@NonNull final AbstractAdapterView<?, ?> host) {
         Objects.requireNonNull(host, "host");
         if (mAttachedHost == host) {
-            registerHostListeners();
+            setHostListenersRegistered(true);
             syncFromHost();
             return;
         }
         detach();
         mAttachedHost = host;
-        registerHostListeners();
+        setHostListenersRegistered(true);
         syncFromHost();
     }
 
     /** Detaches from the currently observed host collection and removes all listeners. */
     public void detach() {
-        unregisterHostListeners();
+        setHostListenersRegistered(false);
         mAttachedHost = null;
     }
 
@@ -561,39 +557,30 @@ public class CarouselIndicatorView extends View {
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         if (mAttachedHost != null) {
-            registerHostListeners();
+            setHostListenersRegistered(true);
             syncFromHost();
         }
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        unregisterHostListeners();
+        setHostListenersRegistered(false);
         super.onDetachedFromWindow();
     }
 
-    private void registerHostListeners() {
+    private void setHostListenersRegistered(final boolean register) {
         final AbstractAdapterView<?, ?> host = mAttachedHost;
-        if (host == null || mHostListenersRegistered) {
+        if (host == null || mHostListenersRegistered == register) {
             return;
         }
-        host.addOnScrollListener(mScrollListener);
-        host.addOnLayoutChangeListener(mLayoutListener);
-        mHostListenersRegistered = true;
-    }
-
-    private void unregisterHostListeners() {
-        final AbstractAdapterView<?, ?> host = mAttachedHost;
-        if (host == null || !mHostListenersRegistered) {
-            return;
+        if (register) {
+            host.addOnScrollListener(mHostCallbacks);
+            host.addOnLayoutChangeListener(mHostCallbacks);
+        } else {
+            host.removeOnScrollListener(mHostCallbacks);
+            host.removeOnLayoutChangeListener(mHostCallbacks);
         }
-        host.removeOnScrollListener(mScrollListener);
-        host.removeOnLayoutChangeListener(mLayoutListener);
-        mHostListenersRegistered = false;
-    }
-
-    boolean isHostListenersRegisteredForTest() {
-        return mHostListenersRegistered;
+        mHostListenersRegistered = register;
     }
 
     void syncFromHost() {
@@ -1032,10 +1019,11 @@ public class CarouselIndicatorView extends View {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private static final class HostScrollListener implements OnScrollListener {
+    private static final class HostCallbacks
+            implements OnScrollListener, View.OnLayoutChangeListener {
         private final CarouselIndicatorView mIndicator;
 
-        private HostScrollListener(final CarouselIndicatorView indicator) {
+        HostCallbacks(final CarouselIndicatorView indicator) {
             mIndicator = indicator;
         }
 
@@ -1054,14 +1042,6 @@ public class CarouselIndicatorView extends View {
         public void onScrollStateChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {
             mIndicator.syncFromHost();
-        }
-    }
-
-    private static final class HostLayoutListener implements View.OnLayoutChangeListener {
-        private final CarouselIndicatorView mIndicator;
-
-        private HostLayoutListener(final CarouselIndicatorView indicator) {
-            mIndicator = indicator;
         }
 
         @Override

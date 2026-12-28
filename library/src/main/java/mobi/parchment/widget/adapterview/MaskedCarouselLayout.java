@@ -132,7 +132,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (mVertical != vertical) {
             mVertical = vertical;
             getScrollDirectionManager().setVerticalScroll(vertical);
-            requestReflow();
+            mReflow = true;
+            mHost.requestLayout();
         }
     }
 
@@ -148,7 +149,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     void setCircularScroll(final boolean circular) {
         if (mCircularScroll != circular) {
             mCircularScroll = circular;
-            requestReflow();
+            mReflow = true;
+            mHost.requestLayout();
         }
     }
 
@@ -252,10 +254,16 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             do {
                 mNeedsWindowMaskResync = false;
                 final boolean hostHwEligible = isHostHardwareEligible();
+                final boolean shaderAllowed = mHardwareShaderMaskingEnabled && !mAgslUnavailable;
                 for (int i = 0; i < mHost.getChildCount(); i++) {
                     final View child = mHost.getChildAt(i);
                     if (child instanceof CarouselWindow) {
-                        syncWindowMask((CarouselWindow) child, hostHwEligible);
+                        ((CarouselWindow) child)
+                                .configureMask(
+                                        mCornerRadiusPx,
+                                        shaderAllowed,
+                                        hostHwEligible,
+                                        mAgslUnavailableCallback);
                     }
                 }
             } while (mNeedsWindowMaskResync);
@@ -268,26 +276,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return !mHost.hasSoftwareLayerInHierarchy() && mHost.isHardwareAccelerated();
     }
 
-    private void prepareWindowMask(final CarouselWindow window, final boolean hostHwEligible) {
-        window.updateMaskConfig(
-                mCornerRadiusPx,
-                mHardwareShaderMaskingEnabled && !mAgslUnavailable,
-                hostHwEligible,
-                mAgslUnavailableCallback);
-    }
-
-    private void syncWindowMask(final CarouselWindow window, final boolean hostHwEligible) {
-        window.configureMask(
-                mCornerRadiusPx,
-                mHardwareShaderMaskingEnabled && !mAgslUnavailable,
-                hostHwEligible,
-                mAgslUnavailableCallback);
-    }
-
     void setPreset(final MaskedCarouselView.Preset preset) {
         if (mPreset != preset) {
             mPreset = preset;
-            requestReflow();
+            mReflow = true;
+            mHost.requestLayout();
         }
     }
 
@@ -295,13 +288,9 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (width <= 0) throw new IllegalArgumentException("Preferred card width must be positive");
         if (mPreferred != width) {
             mPreferred = width;
-            requestReflow();
+            mReflow = true;
+            mHost.requestLayout();
         }
-    }
-
-    private void requestReflow() {
-        mReflow = true;
-        mHost.requestLayout();
     }
 
     long focalOffsetForPosition(final int position) {
@@ -516,12 +505,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return mGeometry;
     }
 
-    private boolean hostRtl() {
-        return mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-    }
-
     private boolean isHorizontalRtl() {
-        return !mVertical && hostRtl();
+        return !mVertical && mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     }
 
     @Override
@@ -633,20 +618,6 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     protected void invalidatePixelIndex() {
-        captureStepBeforeCountChange();
-        super.invalidatePixelIndex();
-    }
-
-    @Override
-    protected boolean invalidateItemGeometry(
-            final int first, final int end, final boolean structural) {
-        if (structural) {
-            captureStepBeforeCountChange();
-        }
-        return structural;
-    }
-
-    private void captureStepBeforeCountChange() {
         if (!mCells.isEmpty()
                 && mPlacedGeometry != null
                 && mOldStep == 0
@@ -654,6 +625,21 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                 && mCount != getAdapterCount()) {
             mOldStep = mPlacedGeometry.step();
         }
+        super.invalidatePixelIndex();
+    }
+
+    @Override
+    protected boolean invalidateItemGeometry(
+            final int first, final int end, final boolean structural) {
+        if (structural
+                && !mCells.isEmpty()
+                && mPlacedGeometry != null
+                && mOldStep == 0
+                && mPlacedGeometry.step() > 0
+                && mCount != getAdapterCount()) {
+            mOldStep = mPlacedGeometry.step();
+        }
+        return structural;
     }
 
     @Override
@@ -799,7 +785,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         final int generation = bindingGeneration();
         final CarouselGeometry g = geometry();
         final boolean isRtl = isHorizontalRtl();
-        final boolean viewRtl = hostRtl();
+        final boolean viewRtl = mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
         final int main = mainExtent();
         final int cross = crossExtent();
         final long relative = anchorOffset - (long) getStartSizePadding();
@@ -890,7 +876,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                 window.mVirtualSlot = slot;
                 window.configureCarouselState(
                         mVertical, isRtl, mItemMaskParallaxFactor, interceptTap);
-                prepareWindowMask(window, hostHwEligible);
+                window.updateMaskConfig(
+                        mCornerRadiusPx,
+                        mHardwareShaderMaskingEnabled && !mAgslUnavailable,
+                        hostHwEligible,
+                        mAgslUnavailableCallback);
             }
             if (mVertical) {
                 final int left = mHost.getPaddingLeft();
@@ -1033,28 +1023,22 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return g.focalPosition(targetScroll);
     }
 
+    private double computeScrollBarRange(final CarouselGeometry g, final int main) {
+        if (g.isCircularActive()) {
+            final long cycle = g.cycleLength();
+            return cycle <= 0L ? 0.0 : (double) cycle + (double) main;
+        }
+        return (double) g.maxScroll() + (double) main;
+    }
+
     @Override
     public float getScrollBarRange() {
         final int main = mainExtent();
         if (getAdapterCount() <= 0 || main <= 0) {
             return 0f;
         }
-        final CarouselGeometry g = geometry();
-        final double range;
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            if (cycle <= 0L) {
-                return 0f;
-            }
-            range = (double) cycle + (double) main;
-        } else {
-            range = (double) g.maxScroll() + (double) main;
-        }
-        return (float) Math.min((double) Integer.MAX_VALUE, range);
-    }
-
-    private static double scrollBarScale(final double range) {
-        return range > Integer.MAX_VALUE ? (double) Integer.MAX_VALUE / range : 1.0;
+        return (float)
+                Math.min((double) Integer.MAX_VALUE, computeScrollBarRange(geometry(), main));
     }
 
     @Override
@@ -1064,22 +1048,23 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             return 0f;
         }
         final CarouselGeometry g = geometry();
+        final double range = computeScrollBarRange(g, main);
+        if (range <= 0.0) {
+            return 0f;
+        }
         final boolean isRtl = isHorizontalRtl();
+        final long logical;
         if (g.isCircularActive()) {
             final long cycle = g.cycleLength();
-            if (cycle <= 0L) {
-                return 0f;
-            }
-            final double range = (double) cycle + (double) main;
             final long mod = CarouselGeometry.floorModLong(mScroll, cycle);
-            final long logical = isRtl ? cycle - mod : mod;
-            return (float) ((double) logical * scrollBarScale(range));
+            logical = isRtl ? cycle - mod : mod;
+        } else {
+            final long maxScroll = g.maxScroll();
+            final long clamped = g.clamp(mScroll);
+            logical = isRtl ? maxScroll - clamped : clamped;
         }
-        final long maxScroll = g.maxScroll();
-        final double range = (double) maxScroll + (double) main;
-        final long clamped = g.clamp(mScroll);
-        final long logical = isRtl ? maxScroll - clamped : clamped;
-        return (float) ((double) logical * scrollBarScale(range));
+        final double scale = range > Integer.MAX_VALUE ? (double) Integer.MAX_VALUE / range : 1.0;
+        return (float) ((double) logical * scale);
     }
 
     @Override
@@ -1088,18 +1073,12 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (getAdapterCount() <= 0 || main <= 0) {
             return 0f;
         }
-        final CarouselGeometry g = geometry();
-        final double range;
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            if (cycle <= 0L) {
-                return 0f;
-            }
-            range = (double) cycle + (double) main;
-        } else {
-            range = (double) g.maxScroll() + (double) main;
+        final double range = computeScrollBarRange(geometry(), main);
+        if (range <= 0.0) {
+            return 0f;
         }
-        return (float) ((double) main * scrollBarScale(range));
+        final double scale = range > Integer.MAX_VALUE ? (double) Integer.MAX_VALUE / range : 1.0;
+        return (float) ((double) main * scale);
     }
 
     @Override
@@ -1298,7 +1277,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     private static final class AgslUnavailableCallback implements Runnable {
         private final MaskedCarouselLayout mLayout;
 
-        private AgslUnavailableCallback(final MaskedCarouselLayout layout) {
+        AgslUnavailableCallback(final MaskedCarouselLayout layout) {
             mLayout = layout;
         }
 

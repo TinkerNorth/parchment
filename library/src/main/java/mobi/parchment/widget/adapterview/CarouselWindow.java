@@ -658,6 +658,8 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     private static final class RoundedOutlineProvider extends ViewOutlineProvider {
         private float mRadiusPx;
 
+        RoundedOutlineProvider() {}
+
         void setRadius(final float radiusPx) {
             mRadiusPx = radiusPx;
         }

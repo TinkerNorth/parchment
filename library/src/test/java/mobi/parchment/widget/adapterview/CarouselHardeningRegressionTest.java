@@ -316,26 +316,26 @@ public final class CarouselHardeningRegressionTest {
         controller.attach(carousel);
 
         assertTrue(controller.isRunning());
-        assertTrue(controller.isTouchExplorationListenerRegisteredForTest());
-        assertTrue(controller.isReducedMotionObserverRegisteredForTest());
+        assertTrue(controller.mTouchExplorationRegistered);
+        assertNotNull(controller.mObservedContentResolver);
 
         mRoot.removeView(carousel);
         assertFalse(controller.isRunning());
-        assertFalse(controller.isTouchExplorationListenerRegisteredForTest());
-        assertFalse(controller.isReducedMotionObserverRegisteredForTest());
+        assertFalse(controller.mTouchExplorationRegistered);
+        assertEquals(null, controller.mObservedContentResolver);
 
         mRoot.addView(carousel, new FrameLayout.LayoutParams(300, 100));
         final Object attachInfo = ReflectionHelpers.getField(carousel, "mAttachInfo");
         if (attachInfo != null) {
             ReflectionHelpers.setField(attachInfo, "mWindowVisibility", View.VISIBLE);
         }
-        assertTrue(controller.isTouchExplorationListenerRegisteredForTest());
-        assertTrue(controller.isReducedMotionObserverRegisteredForTest());
+        assertTrue(controller.mTouchExplorationRegistered);
+        assertNotNull(controller.mObservedContentResolver);
         assertTrue(controller.isRunning());
 
         controller.detach();
-        assertFalse(controller.isTouchExplorationListenerRegisteredForTest());
-        assertFalse(controller.isReducedMotionObserverRegisteredForTest());
+        assertFalse(controller.mTouchExplorationRegistered);
+        assertEquals(null, controller.mObservedContentResolver);
     }
 
     @Test
@@ -567,15 +567,15 @@ public final class CarouselHardeningRegressionTest {
                 countingIndicator.mInvalidationCount > invalidationsBefore);
 
         // 3. Window detach unregisters host listeners and re-attach re-registers + syncs.
-        assertTrue(countingIndicator.isHostListenersRegisteredForTest());
+        assertTrue(countingIndicator.mHostListenersRegistered);
         mRoot.removeView(countingIndicator);
-        assertFalse(countingIndicator.isHostListenersRegisteredForTest());
+        assertFalse(countingIndicator.mHostListenersRegistered);
         final int step = (int) carousel.focalOffsetForPosition(1);
         carousel.scrollByPixels(step);
         assertEquals(0, countingIndicator.getCurrentPage());
 
         mRoot.addView(countingIndicator, new FrameLayout.LayoutParams(200, 20));
-        assertTrue(countingIndicator.isHostListenersRegisteredForTest());
+        assertTrue(countingIndicator.mHostListenersRegistered);
         assertEquals(1, countingIndicator.getCurrentPage());
         countingIndicator.detach();
 
