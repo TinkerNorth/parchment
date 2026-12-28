@@ -1922,4 +1922,45 @@ test("Next Motion Labs isolate bundles strictly to /next/demos/ and keep stable 
         !stableBar.includes("show-lab-pills"),
         "Stable / .show-lab-bar must keep its 3.1.0 layout without preview pills",
     );
+
+    assert.ok(
+        nextDemos.html.includes('data-reduced-motion="false"'),
+        "/next/demos/ SSR HTML must standardize data-reduced-motion to false",
+    );
+    assert.ok(
+        !nextDemos.html.includes('data-reduced-motion="off"'),
+        "/next/demos/ SSR HTML must not emit legacy data-reduced-motion=off",
+    );
+});
+
+test("Resize lab links stay strictly within their own track and every dist/screens/ asset is referenced", () => {
+    const stableAdaptive = pages.get("guides/adaptive/");
+    const nextAdaptive = pages.get("next/guides/adaptive/");
+    assert.ok(stableAdaptive, "Missing /guides/adaptive/");
+    assert.ok(nextAdaptive, "Missing /next/guides/adaptive/");
+
+    assert.ok(
+        stableAdaptive.links.has(`${site.pathname}demos/#lab-adaptive`),
+        "Stable /guides/adaptive/ Resize lab must link to /demos/#lab-adaptive",
+    );
+    assert.ok(
+        !stableAdaptive.html.includes("next/demos/#lab-adaptive"),
+        "Stable /guides/adaptive/ must not leak a link to /next/demos/#lab-adaptive",
+    );
+    assert.ok(
+        nextAdaptive.links.has(`${site.pathname}next/demos/#lab-adaptive`),
+        "Next /next/guides/adaptive/ Resize lab must link to /next/demos/#lab-adaptive",
+    );
+
+    const screenFiles = [...files].filter((name) => name.startsWith("screens/")).sort();
+    assert.ok(screenFiles.length > 0, "Expected built screenshot assets under dist/screens/");
+    const referencedScreens = new Set();
+    for (const page of pages.values()) {
+        for (const ref of page.references) {
+            const match = ref.match(/(?:^|\/)(screens\/[^?#]+)/);
+            if (match) referencedScreens.add(match[1]);
+        }
+    }
+    const orphaned = screenFiles.filter((file) => !referencedScreens.has(file));
+    assert.deepEqual(orphaned, [], `Orphaned screenshot assets in dist/screens/: ${orphaned}`);
 });

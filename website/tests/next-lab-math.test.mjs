@@ -93,6 +93,8 @@ describe("spatial-math.mjs — presets & evaluateSpatialPose", () => {
                 itemExtentPx: 240,
                 reducedMotion: true,
             });
+            const expectedZOrder =
+                preset === "deck" ? Math.max(0, 4 - Math.abs(160 / 240)) : 1 - 160 / 640;
             assert.deepEqual(pose, {
                 tx: 0,
                 ty: 0,
@@ -104,12 +106,28 @@ describe("spatial-math.mjs — presets & evaluateSpatialPose", () => {
                 originX: 0.5,
                 originY: 0.5,
                 alpha: 1,
-                zOrder: 1 - 160 / 640,
+                zOrder: expectedZOrder,
                 dimAlpha: 0,
                 specular: 0,
                 visible: true,
             });
         }
+
+        // Deck reduced-motion zOrder matches CardTransformPresets.java: max(0, visibleDepth - |signedDepth|)
+        const deckCenter = evaluateSpatialPose("deck", {
+            centerDistPx: 0,
+            viewportExtentPx: 640,
+            itemExtentPx: 240,
+            reducedMotion: true,
+        });
+        assert.equal(deckCenter.zOrder, 4);
+        const deckFar = evaluateSpatialPose("deck", {
+            centerDistPx: 1200,
+            viewportExtentPx: 640,
+            itemExtentPx: 240,
+            reducedMotion: true,
+        });
+        assert.equal(deckFar.zOrder, 0);
     });
 
     test("coverflow matches CardTransformPresets.coverFlow3D() exactly", () => {

@@ -194,6 +194,8 @@ export const workingTreeDocs = [
     "docs/TESTING.md",
     "recyclerview/README.md",
     "examples/compose/README.md",
+    "compose-native/README.md",
+    "coroutines/README.md",
 ];
 
 export function extractComposeShelf(readme) {

@@ -2545,10 +2545,40 @@ test("Next Spatial 3D stage switches all 6 presets, centers Cylinder frame 0, to
     await expect(stage).toHaveAttribute("data-unclipped", "true");
     await expect(metricShading).toContainText("Unclipped bug");
     await expect(page.locator(".spatial-card-unclipped-ghost").first()).toBeVisible();
-    await page.locator('[data-spatial-toggle="unclipped"]').click();
+    // Unclipped ghost opacity is tied to --card-dim so centered focal card (dim=0) is never darkened
+    const unclippedOpacities = await page.evaluate(() => ({
+        focal: Number(
+            getComputedStyle(
+                document.querySelector(
+                    '[data-spatial-card][data-card-index="0"] .spatial-card-unclipped-ghost',
+                ),
+            ).opacity,
+        ),
+        offCenter: Number(
+            getComputedStyle(
+                document.querySelector(
+                    '[data-spatial-card][data-card-index="1"] .spatial-card-unclipped-ghost',
+                ),
+            ).opacity,
+        ),
+    }));
+    expect(unclippedOpacities.focal).toBe(0);
+    expect(unclippedOpacities.offCenter).toBeGreaterThan(0);
+    // Turning off SRC_ATOP shading hides the unclipped ghost too and reports Shading off
     await page.locator('[data-spatial-toggle="scrim"]').click();
     await expect(stage).toHaveAttribute("data-scrim", "false");
     await expect(metricShading).toContainText("Shading off");
+    const ghostHidden = await page.evaluate(
+        () =>
+            getComputedStyle(
+                document.querySelector(
+                    '[data-spatial-card][data-card-index="1"] .spatial-card-unclipped-ghost',
+                ),
+            ).display,
+    );
+    expect(ghostHidden).toBe("none");
+    await page.locator('[data-spatial-toggle="unclipped"]').click();
+    await expect(stage).toHaveAttribute("data-unclipped", "false");
 
     // Clicking #reduced-motion-toggle flattens 3D transforms immediately
     await page.locator('[data-spatial-preset="coverflow"]').click();
@@ -3087,3 +3117,180 @@ for (const colorScheme of ["light", "dark"]) {
         }
     });
 }
+
+test("Next Motion Labs regressions: hidden chrome FAB focus, lasso Enter after drag, deck peeking keyboard/capture, autoplay idle rAF, 100-item indicator, flat hinge, 1M labels, and SSR reduced-motion", async ({
+    page,
+    browser,
+    baseURL,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/next/demos/");
+
+    // 1. Standardized data-reduced-motion="false" on SSR and hydrated DOM
+    await expect(page.locator(".motion-lab")).toHaveAttribute("data-reduced-motion", "false");
+    const noJs = await browser.newPage({ javaScriptEnabled: false, baseURL });
+    try {
+        await noJs.goto("/next/demos/");
+        await expect(noJs.locator(".motion-lab")).toHaveAttribute("data-reduced-motion", "false");
+    } finally {
+        await noJs.close();
+    }
+
+    // 2. Peeking Card Deck cards: keyboard Enter promotes card & off-stage pointerup doesn't dangle
+    await page.locator('[data-spatial-preset="deck"]').click();
+    const peekCard = page.locator('[data-spatial-card][data-deck-depth="1"]');
+    const peekId = await peekCard.getAttribute("data-card-id");
+    await expect(peekCard).toHaveAttribute("tabindex", "0");
+    await expect(peekCard).toHaveAttribute("aria-label", /^Bring .+ to front$/);
+    await peekCard.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator(`[data-spatial-card][data-card-id="${peekId}"]`)).toHaveAttribute(
+        "data-deck-depth",
+        "0",
+    );
+    // Top card must NOT retain peeking tabindex or aria-label
+    await expect(page.locator(`[data-spatial-card][data-card-id="${peekId}"]`)).not.toHaveAttribute(
+        "tabindex",
+        "0",
+    );
+    await expect(page.locator(`[data-spatial-card][data-card-id="${peekId}"]`)).not.toHaveAttribute(
+        "aria-label",
+        /Bring/,
+    );
+
+    // Off-stage drag release from peeking card must not leave dangling deckPtr
+    const nextPeek = page.locator('[data-spatial-card][data-deck-depth="1"]');
+    const peekPt = await page.evaluate(() => {
+        const topRect = document
+            .querySelector('[data-spatial-card][data-deck-depth="0"]')
+            .getBoundingClientRect();
+        const peekRect = document
+            .querySelector('[data-spatial-card][data-deck-depth="1"]')
+            .getBoundingClientRect();
+        return {
+            x: peekRect.left + peekRect.width * 0.5,
+            y: Math.min(peekRect.bottom - 4, topRect.bottom + 8),
+        };
+    });
+    const topBeforeOffStage = await page
+        .locator('[data-spatial-card][data-deck-depth="0"]')
+        .getAttribute("data-card-id");
+    await page.mouse.move(peekPt.x, peekPt.y);
+    await page.mouse.down();
+    await page.mouse.move(10, 10, { steps: 4 });
+    await page.mouse.up();
+    // Moving > 10px cancels peek promotion and cleans up capture cleanly
+    await expect(page.locator('[data-spatial-card][data-deck-depth="0"]')).toHaveAttribute(
+        "data-card-id",
+        topBeforeOffStage,
+    );
+    await expect(nextPeek).toHaveAttribute("tabindex", "0");
+
+    // 3. 100-item Carousel auto-switches from Expanding Pill to Scrolling Dots
+    await page.locator('[data-indicator-style="pill"]').click();
+    await expect(page.locator('[data-indicator-style="pill"]')).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await page.locator('[data-carousel-toggle="hundredItems"]').click();
+    await expect(page.locator('[data-indicator-style="dots"]')).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(page.locator('[data-carousel-metric="mask"]')).toContainText(
+        "Scrolling Dots (7 drawn / 100)",
+    );
+    await page.locator('[data-carousel-toggle="hundredItems"]').click();
+
+    // 4. Paused Carousel Auto-Play stops rAF spin (0 idle frames when focused)
+    const carouselStage = page.locator("[data-carousel-stage]");
+    await page.locator('[data-carousel-toggle="autoplay"]').click();
+    await expect(page.locator('[data-carousel-metric="autoplay"]')).toHaveText(
+        "Auto-play: Playing",
+    );
+    await carouselStage.focus();
+    await expect(page.locator('[data-carousel-metric="autoplay"]')).toHaveText(
+        "Auto-play: Paused (Focused)",
+    );
+    const idleRafCalls = await page.evaluate(async () => {
+        await new Promise((r) => setTimeout(r, 120));
+        const orig = window.requestAnimationFrame;
+        let count = 0;
+        window.requestAnimationFrame = (cb) => {
+            count += 1;
+            return orig.call(window, cb);
+        };
+        await new Promise((r) => setTimeout(r, 250));
+        window.requestAnimationFrame = orig;
+        return count;
+    });
+    expect(idleRafCalls).toBe(0);
+    await page.locator('[data-carousel-toggle="autoplay"]').click();
+
+    // 5. Drag Lasso: pointer drag across tiles must NOT swallow subsequent keyboard Enter
+    const tile0 = page.locator('[data-lasso-tile="0"]');
+    const tile3 = page.locator('[data-lasso-tile="3"]');
+    const tile8 = page.locator('[data-lasso-tile="8"]');
+    await tile0.scrollIntoViewIfNeeded();
+    const b0 = await tile0.boundingBox();
+    const b3 = await tile3.boundingBox();
+    await page.mouse.move(b0.x + b0.width / 2, b0.y + b0.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(b3.x + b3.width / 2, b3.y + b3.height / 2, { steps: 5 });
+    await page.mouse.up();
+    await expect(tile8).toHaveAttribute("aria-pressed", "false");
+    await tile8.focus();
+    await page.keyboard.press("Enter");
+    await expect(tile8).toHaveAttribute("aria-pressed", "true");
+
+    // 6. Foldable Hinge Flat posture never dims panes even when span is left/right
+    await page.locator('[data-hinge-posture="flat"]').click();
+    for (const span of ["left", "right"]) {
+        await page.locator(`[data-hinge-span="${span}"]`).click();
+        const flatStyles = await page.evaluate(() => {
+            const p = document.querySelector('[data-hinge-pane="primary"]');
+            const s = document.querySelector('[data-hinge-pane="secondary"]');
+            return {
+                primaryOpacity: Number(getComputedStyle(p).opacity),
+                secondaryOpacity: Number(getComputedStyle(s).opacity),
+                primaryDisplay: getComputedStyle(p).display,
+                secondaryDisplay: getComputedStyle(s).display,
+            };
+        });
+        expect(flatStyles.primaryOpacity, `flat span=${span} primary opacity`).toBe(1);
+        expect(flatStyles.secondaryOpacity, `flat span=${span} secondary opacity`).toBe(1);
+        expect(flatStyles.primaryDisplay).toBe("contents");
+        expect(flatStyles.secondaryDisplay).toBe("contents");
+    }
+
+    // 7. Hidden .chrome-fab is removed from tab order & AT tree (WCAG 2.4.7) and restored when visible
+    const chromeViewport = page.locator("[data-chrome-viewport]");
+    const chromeFab = page.locator("[data-chrome-fab]");
+    await expect(chromeFab).toHaveAttribute("tabindex", "0");
+    await expect(chromeFab).not.toHaveAttribute("aria-hidden", "true");
+    await chromeFab.focus();
+    await chromeViewport.evaluate((el) => {
+        el.scrollTop = 240;
+        el.dispatchEvent(new Event("scroll"));
+    });
+    await expect(chromeFab).toHaveAttribute("data-hidden", "true");
+    await expect(chromeFab).toHaveAttribute("tabindex", "-1");
+    await expect(chromeFab).toHaveAttribute("aria-hidden", "true");
+    await expect(chromeFab).not.toBeFocused();
+    await chromeViewport.evaluate((el) => {
+        el.scrollTop = 120;
+        el.dispatchEvent(new Event("scroll"));
+    });
+    await expect(chromeFab).toHaveAttribute("data-hidden", "false");
+    await expect(chromeFab).toHaveAttribute("tabindex", "0");
+    await expect(chromeFab).not.toHaveAttribute("aria-hidden", "true");
+
+    // 8. 1,000,000-Row Jump preset buttons and patch button match 0-based announced indices
+    await expect(page.locator('[data-million-jump="0"]')).toHaveText("Row #0");
+    await expect(page.locator('[data-million-jump="249999"]')).toHaveText("#249,999");
+    await expect(page.locator('[data-million-jump="749999"]')).toHaveText("#749,999");
+    await expect(page.locator('[data-million-jump="999999"]')).toHaveText("#999,999");
+    await expect(page.locator("[data-million-patch]")).toHaveText("Patch #499,999 (+40 px)");
+    await page.locator('[data-million-jump="249999"]').click();
+    await expect(page.locator("[data-million-status]")).toContainText("row #249,999");
+});
