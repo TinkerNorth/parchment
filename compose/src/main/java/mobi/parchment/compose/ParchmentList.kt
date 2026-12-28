@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.content.Context
 import android.view.View
 import android.widget.Adapter
+import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
@@ -83,6 +84,7 @@ public class ParchmentListController(
      *
      * @param distancePx nonnegative threshold in pixels
      */
+    @MainThread
     public fun setFollowTailThreshold(distancePx: Int) {
         require(distancePx >= 0) { "The follow distance must be nonnegative." }
         followTailThresholdPx = distancePx
@@ -90,6 +92,7 @@ public class ParchmentListController(
     }
 
     /** Disables tail-follow on the attached list. */
+    @MainThread
     public fun clearFollowTailThreshold() {
         followTailThresholdPx = NO_FOLLOW_TAIL
         attachedList?.clearFollowTailThreshold()
@@ -100,6 +103,7 @@ public class ParchmentListController(
      *
      * @param alignment snap alignment rule, or `null` to disable snapping
      */
+    @MainThread
     public fun setSnapAlignment(alignment: SnapAlignment?) {
         snapAlignment = alignment
         attachedList?.setSnapAlignment(alignment)
@@ -112,6 +116,10 @@ public class ParchmentListController(
      *
      * Cancellation before main-thread dispatch skips the request. After submission, cancellation
      * stops only this wait.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment optional snap alignment overriding the configured rule for this scroll
+     * @return terminal scroll [Outcome], or `null` when detached or rejected
      */
     public suspend fun smoothScrollToItemId(
         itemId: Long,
