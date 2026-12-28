@@ -117,6 +117,15 @@ A native collection can keep a set of checked stable model IDs alongside keyboar
 
 Call `setItemChecked(position, checked)` to update a row, `clearChoices()` to clear the set, and `getCheckedItemIds()` for a snapshot. A listener registered through `setOnCheckedItemsChangedListener` receives membership changes. Reorders keep the checked model IDs, removal drops the missing ID, and a view with an Android view ID restores the checked set during recreation. Plain arrow navigation moves focus while preserving existing checks. Within a focused text editor, Android handles text-selection shortcuts.
 
+For 2D drag-to-range-select lasso gestures over grids and lists, inspect the collection’s `CheckedItems` store via `view.getCheckedItems()` (exposing `isChecked(position)`, `setChecked(position, checked)`, `getCheckedCount()`, `getCheckedIds()`, and `clearChoices()`) and attach a `DragRangeSelectController`:
+
+```java
+final DragRangeSelectController lasso =
+        DragRangeSelectController.attach(grid, grid.getCheckedItems(), rangeListener);
+```
+
+Long-pressing an item (or calling `startSelection(anchorPosition)` followed by `updateSelection(currentPosition)` and `endSelection()`) captures a pre-lasso snapshot, applies the inverted anchor state across every enabled item in `[min(anchor, current)..max(anchor, current)]`, restores items outside the active range to their pre-lasso states, and proximity-ramps edge auto-scrolling when the pointer approaches either viewport boundary. Query `isActive()`, `getAnchorPosition()`, and `getCurrentPosition()` during a gesture, and call `lasso.close()` when the screen ends.
+
 If the adapter starts null or empty during recreation, Parchment waits for the first nonempty snapshot and matches each saved check by stable ID, including when rows arrive through `notifyItemRangeInserted`, `AsyncListAdapter.submitList`, `notifyDataSetChanged`, or a replacement stable-ID adapter. That first nonempty snapshot defines which saved IDs still exist, and a later page cannot revive a missing check; for paged data, keep selections that span unloaded pages in your own model. When an initial load finishes with an empty result, call `clearChoices()` to cancel pending restoration; calling `setMultiSelectEnabled(false)` also cancels pending restoration, clears checks, and resets collection accessibility state. Replacing an already-restored adapter reconciles by stable ID or clears checks when the replacement is empty or null, while installing an adapter without stable IDs throws `IllegalArgumentException` without changing the current adapter or selection. When Parchment scans an unindexed adapter by stable ID during restoration or a full refresh that relocates a checked row, repeating a checked stable ID throws `IllegalArgumentException` without corrupting pending restoration or the current selection; submitting duplicate stable IDs to `AsyncListAdapter` throws `IllegalArgumentException` on the main thread without replacing the published snapshot.
 
 ### Saving large selections
@@ -139,7 +148,9 @@ The native list, regular grid, pattern grid, masonry grid, justified grid and ma
 
 **Background pool warming.** Use `AsyncPoolWarmer` (an `AutoCloseable` helper) to pre-inflate `TypedViewFactory` row views on a background thread and deposit them into a host collection's local scrap pool (`warmer.warm(collection, viewType, count)`) or a `SharedRowPool` (`warmer.warm(sharedPool, factory, viewType, count)`). Warmed views are verified against the host's adapter swap generation before admission so stale inflations after an adapter replacement are released safely instead of polluting the new pool. Close the warmer when its owning screen or lifecycle ends to cancel pending inflations.
 
-**Compiled view factories (build-time XML codegen).** To eliminate `LayoutInflater` XML parsing and reflection overhead on hot `S1` creation and `AsyncPoolWarmer` paths with zero added runtime dependencies, apply the optional pure-Java 17 `mobi.parchment.layout-compiler` Gradle plugin — either from Maven Central via `id("mobi.parchment.layout-compiler")` with `mavenCentral()` in `pluginManagement.repositories` (published as `mobi.parchment:parchment-layout-compiler` and Gradle plugin marker `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`; see the [layout-compiler README](../layout-compiler/README.md)) or from a source checkout via `includeBuild("layout-compiler")` — and register target layouts in `parchmentLayoutCompiler` (`packageName.set(...)` and `layout("layout_name", "FactoryClassName")`). An AGP 9 `@CacheableTask` wired through `variant.sources.java.addGeneratedSourceDirectory` parses each layout XML using XXE-hardened SAX and emits an API 21+ `TypedViewFactory` Java class (`public static final ... INSTANCE`, public no-arg constructor, and `parent == null` safety) covering 15 built-in containers and widgets plus custom subclasses, runtime `?attr/...` theme attribute resolution, static `<include>` and `<merge>` inlining, configuration-qualified `res/layout-<qualifiers>/` override detection, and AOSP fractional-density rounding parity (`android:textSize`, `android:lineSpacingExtra`, and `style`/`textAppearance`/`@null` precedence). Strict compilation is enabled by default so unsupported XML constructs or qualified overrides fail fast at build time; opt into `fallbackToLayoutInflater` to emit a `LayoutInflater` fallback behind the same `TypedViewFactory` contract when a layout uses unsupported features or qualified overrides. The sample app compiles three layouts — `RecyclingCardFactory` (with a live toggle in **Row recycling**), `ArchivePrintRowFactory` (**Archive prints**), and `PrintSelectionTileFactory` (**Print selection**).
+**Compiled view factories (build-time XML codegen).** To eliminate `LayoutInflater` XML parsing and reflection overhead on hot `S1` creation and `AsyncPoolWarmer` paths with zero added runtime dependencies, apply the optional pure-Java 17 `mobi.parchment.layout-compiler` Gradle plugin — either from Maven Central via `id("mobi.parchment.layout-compiler")` with `mavenCentral()` in `pluginManagement.repositories` (published as `mobi.parchment:parchment-layout-compiler` and Gradle plugin marker `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`; see the [layout-compiler README](../layout-compiler/README.md)) or from a source checkout via `includeBuild("layout-compiler")` — and register target layouts in `parchmentLayoutCompiler` (`packageName.set(...)` and `layout("layout_name", "FactoryClassName")`). An AGP 9 `@CacheableTask` wired through `variant.sources.java.addGeneratedSourceDirectory` parses each layout XML using XXE-hardened SAX and emits an API 21+ `TypedViewFactory` Java class (`public static final ... INSTANCE`, public no-arg constructor, and `parent == null` safety) covering 15 built-in containers and widgets plus custom subclasses, runtime `?attr/...` theme attribute resolution, static `<include>` and `<merge>` inlining, configuration-qualified `res/layout-<qualifiers>/` override detection, and AOSP fractional-density rounding parity (`android:textSize`, `android:lineSpacingExtra`, and `style`/`textAppearance`/`@null` precedence). Strict compilation is enabled by default so unsupported XML constructs or qualified overrides fail fast at build time; opt into `fallbackToLayoutInflater` to emit a `LayoutInflater` fallback behind the same `TypedViewFactory` contract when a layout uses unsupported features or qualified overrides. The sample app compiles 15 layouts — including `RecyclingCardFactory` (with a live toggle in **Row recycling**), `ArchivePrintRowFactory` (**Archive prints**), `PrintSelectionTileFactory` (**Print selection**), `DispatchReportFactory` (**Coastal dispatches**), `CoastalCarouselPrintFactory` (**Coastal carousel**), `CoastalShelfPrintFactory` (**Coastal shelves**), `SpatialGalleryCardFactory` (**Spatial 3D gallery**), `EditorialChapterHeaderFactory` / `EditorialArticleRowFactory` / `EditorialSurveyRowFactory` (**Editorial issue & 1M survey**), and `CinemaClipRowFactory` (**Shoreline cinema**).
+
+**Bundled ART baseline profiles and embedded Android Lint checks.** The core `:library` artifact ships a pre-packaged ART baseline profile (`baseline-prof.txt`) covering hot layout, scroll physics, caching, prefetch, and row-recycling paths so Android pre-compiles critical collection code on install and update with zero configuration. It also embeds 7 Android Lint checks via `ParchmentIssueRegistry` (`lintPublish`), automatically flagging unremembered Compose adapters or states, constant shelf IDs, mutated `GridPatternItemDefinition` inputs, unclosed `AdpfWorkloadHintSink` instances, duplicate host controllers, and missing stable keys during `./gradlew lint`.
 
 **Concentric working ranges.** Configure predictive range radii with `setWorkingRangeSpec(WorkingRangeSpec)` (and inspect the active configuration with `getWorkingRangeSpec()`; defaults: `2.5` leading `PRELOAD` screens, `1.0` leading `DISPLAY` screen, `0.4` `TRAILING` screens, `displayListWarmupEnabled = false`, and `maxConcurrentPreparations = 6`) and subscribe with `observeWorkingRange(OnWorkingRangeListener)` across `ListView`, `GridView`, `GridPatternView`, `MasonryGridView`, `JustifiedGridView`, and `MaskedCarouselView`. Listeners receive immutable `WorkingRangeSnapshot` updates (including visible, display, preload, trailing, and fling landing-zone ranges) plus `onItemEnteredRange` / `onItemExitedRange` callbacks per `WorkingRangeTier` only when bounds actually change. Under `MODERATE` thermal pressure, speculative ranges clamp automatically and `S4` display-list warmup disables; under `SEVERE` pressure, speculative ranges clear and pending prepared jobs cancel until the device cools. Close the returned `WorkingRangeSubscription` when stopping observation.
 
@@ -484,7 +495,35 @@ if (savedInstanceState != null) {
 }
 ```
 
-Call `shelves.forget(albumId)` when the album is permanently removed. Scrolling it offscreen and temporarily hiding it are normal reuse operations. The **Coastal shelves** sample lets you open a photo's field note, move to another location and return to the first shelf.
+Call `shelves.forget(albumId)` when the album is permanently removed. Scrolling it offscreen and temporarily hiding it are normal reuse operations. `ShelfStateStore` bounds retained shelf history in least-recently-used order to `ShelfStateStore.DEFAULT_MAX_SAVED_ENTRIES` (`1024`) by default so long-running feeds cannot exceed Android’s Binder saved-instance-state budget; construct `new ShelfStateStore(maxSavedEntries)` for a custom positive cap and inspect it with `getMaxSavedEntries()`. The **Coastal shelves** sample lets you open a photo's field note, move to another location and return to the first shelf.
+
+### Collapsible accordion sections
+
+Keyed sections installed in a `SectionAdapter` can expand and collapse in place while emitting exact incremental range deltas (`notifyItemRangeRemoved` and `notifyItemRangeInserted`). Install each collapsible chapter with a unique nonnegative key via `insertSection(index, adapter, sectionKey)`, choose whether collapsing hides the entire section (`SectionAdapter.CollapseMode.HIDE_ALL`, the default) or preserves local row `0` as a tappable header (`SectionAdapter.CollapseMode.KEEP_FIRST_ROW_HEADER`), and toggle state with `setSectionExpanded(sectionKey, expanded)`.
+
+```java
+sections.insertSection(0, chapterAdapter, CHAPTER_KEY);
+sections.setSectionCollapseMode(CHAPTER_KEY, SectionAdapter.CollapseMode.KEEP_FIRST_ROW_HEADER);
+
+// Toggle on header tap and persist collapsed keys across recreation.
+sections.setSectionExpanded(CHAPTER_KEY, !sections.isSectionExpanded(CHAPTER_KEY));
+outState.putBundle("expanded", sections.saveExpandedState());
+```
+
+Query `isSectionExpanded(sectionKey)` and `getSectionCollapseMode(sectionKey)` at any time. Sections start expanded (`true`). Call `restoreExpandedState(savedBundle)` after installing the keyed sections to reapply collapsed states across Activity recreation. Switching collapse mode while a section is already collapsed also dispatches an exact range update so item animations and scroll anchoring stay aligned. In **Editorial issue & 1M survey**, tap any chapter header or **Collapse all** / **Expand all** to fold chapters without losing your place.
+
+### Collapsing headers and chrome
+
+Attach a `CollapsingChromeTracker` to any native Parchment collection to drive a collapsing hero banner and hysteretic floating bars from exact 64-bit scroll offsets without per-frame heap allocations. Supply the positive `collapseRangePx` over which `collapseProgress` transitions from `0f` to `1f`, plus nonnegative `hideThresholdPx` and `showThresholdPx` distances governing when `chromeVisible` hides on downward scrolls past offset zero and reappears on upward movement or upon returning to the top.
+
+```java
+final CollapsingChromeTracker chrome =
+        CollapsingChromeTracker.attach(
+                listView, heroHeightPx, hideThresholdPx, showThresholdPx, chromeListener);
+chrome.setSnapHeaderToNearestEdge(true);
+```
+
+`OnChromeStateChangedListener.onChromeStateChanged(collapseProgress, chromeVisible)` fires only when either value changes. Enable `setSnapHeaderToNearestEdge(true)` (read via `isSnapHeaderToNearestEdge()`) to snap a partially collapsed header to `0f` or `1f` when an active drag or fling settles to `ScrollState.idle`. Read `getCollapseProgress()` and `isChromeVisible()` on demand, call `reset()` when switching datasets, and call `chrome.close()` when the screen is destroyed to unregister the scroll listener. **Editorial issue & 1M survey** pairs this tracker with a collapsing cover banner and a floating **Top** action bar.
 
 ### Masonry photo grids
 
@@ -545,7 +584,7 @@ For example, 320 px of content can fit a 2:1 landscape and two square photos in 
 
 ### Masked photo carousels
 
-`MaskedCarouselView` lays out a finite horizontal strip of adapter cards. The hero preset leaves a centered preview of the next card beside one large card. As you drag, the preview opens to show more of the same measured content. Near the end, the preview moves to the leading side so the last card can open fully. A single card fills the available width.
+`MaskedCarouselView` lays out a masked strip of adapter cards in horizontal or vertical orientation across five Material 3 presets. The `HERO` preset leaves a preview of the next card beside one dominant hero card; as you drag, the preview opens to reveal more of the same measured content, and near a finite end the preview shifts to the leading side so the last card opens fully. A single card fills the available viewport extent.
 
 ```xml
 <mobi.parchment.widget.adapterview.MaskedCarouselView
@@ -559,11 +598,92 @@ For example, 320 px of content can fit a 2:1 landscape and two square photos in 
     p:parchment_cellSpacing="8dp" />
 ```
 
-Multi-browse fits as many large cards as the preferred width allows inside the padding. Narrow windows fall back to a single large card. The default preset is `hero` and the preferred width defaults to 180dp. Use `setPreset(MaskedCarouselView.Preset.MULTI_BROWSE)` or `setPreset(MaskedCarouselView.Preset.HERO)` to change modes on the same host. `setPreferredCardWidth(widthPx)` accepts positive pixels.
+Choose a preset in XML with `parchment_carouselPreset` (`hero`, `multiBrowse`, `centeredHero`, `uncontained`, or `fullScreen`) or in Java with `setPreset(MaskedCarouselView.Preset)` and `getPreset()`:
 
-Supply ordinary adapter views. The carousel measures each card at its large size and clips its visible portion at the center. Text keeps its line layout during a drag. Place a button near the horizontal center if it should be reachable in the preview. Touch, keyboard focus and accessibility bounds follow the exposed region. In RTL, the initial preview appears on the left. Stable adapter IDs preserve the focused card through a resize or an insertion before it.
+- `HERO` (default): one large focal card paired with cropped preview cards.
+- `MULTI_BROWSE`: fits multiple large cards near `parchment_preferredCardWidth` (`180dp` by default; `setPreferredCardWidth(pixels)` in code) alongside previews, falling back to a single large card in narrow windows.
+- `CENTERED_HERO`: frames one centered hero card symmetrically between leading and trailing previews.
+- `UNCONTAINED`: uniform preferred-extent cards flowing cleanly off the viewport edge without progressive keyline shrinking.
+- `FULL_SCREEN`: one 100% viewport main-axis card at a time with optional `parchment_cellSpacing`.
+
+Call `setVertical(true)` (`isVertical()`) to scroll vertically instead of horizontally, and `setCircularScroll(true)` (`isCircularScroll()`) to opt into infinite wraparound scrolling across any preset. Adjust how inner card content shifts inside cropped windows with `setItemMaskParallaxFactor(factor)` (`0f` pins content to the leading edge, `0.5f` centers the crop by default, and `1f` creates a viewport-anchored parallax reveal; read via `getItemMaskParallaxFactor()`). Enable `setTapToFocusEnabled(true)` (`isTapToFocusEnabled()`) so tapping a cropped non-focal preview card smoothly scrolls it into its focal slot instead of immediately delivering an item click, and enable `setFocalSnapEnabled(true)` (`isFocalSnapEnabled()`) to snap drag releases and flings onto reachable focal offsets. Query `focalOffsetForPosition(position)` and `getCurrentFocalPosition()` to coordinate external UI with the active focal slot.
+
+Supply ordinary adapter views. The carousel measures each card at its full size and clips its visible region inside an internal mask window so text keeps its line layout during drags. Touch, keyboard focus and accessibility bounds follow the exposed region. In horizontal RTL, the initial preview appears on the left, and stable adapter IDs preserve the focused card through resizes or leading insertions. To animate labels or badges as a card expands and contracts, register `setOnCarouselItemMaskListener(OnCarouselItemMaskListener)` (receiving `carousel`, unwrapped `itemView`, `position`, `maskFraction`, `focalFraction`, `exposedExtentPx`, and `fullExtentPx`) or implement `CarouselMaskAware.onCarouselMaskChanged(maskFraction, focalFraction, exposedExtentPx, fullExtentPx)` directly on the card view.
+
+**Page indicators and lifecycle-aware auto-play.** Pair `CarouselIndicatorView` with any `MaskedCarouselView` (or other `AbstractAdapterView`) via `indicator.attachTo(carousel)` and `indicator.detach()` to render allocation-free progress across four styles: `CarouselIndicatorView.Style.WORM` (default), `EXPANDING_PILL`, `SCROLLING_DOTS` (bounded `5..9`-dot sliding window via `setMaxVisibleDots`, scaling to 100,000+ items and circular wrapping in `O(1)` draw calls), and `SEGMENTED_BAR` (filled per slide via `setSegmentProgress`). Customize colors and geometry with `setActiveColor`, `setInactiveColor`, `setDotDiameterPx`, `setDotSpacingPx`, `setPillWidthMultiplier`, and `setCircular`. Add `CarouselAutoPlayController` to advance slides automatically across `CarouselAutoPlayController.LoopMode.WRAP` (default), `PING_PONG`, or `STOP` (`setIntervalMillis`, `setResumeDelayMillis`, `setPaused`, `advanceNow()`). Auto-play automatically pauses when detached, hidden, touched (`setPauseOnTouch`), under system reduced motion (`setPauseOnReducedMotion`), or under TalkBack touch exploration (`setPauseOnTalkBack`), and reports normalized dwell progress (`0f..1f`) via `setOnAutoPlayProgressListener` to drive `SEGMENTED_BAR`.
+
+```java
+indicator.setStyle(CarouselIndicatorView.Style.SEGMENTED_BAR);
+indicator.attachTo(carousel);
+
+final CarouselAutoPlayController autoPlay = new CarouselAutoPlayController();
+autoPlay.setLoopMode(CarouselAutoPlayController.LoopMode.WRAP);
+autoPlay.setOnAutoPlayProgressListener(progressBridge);
+autoPlay.attach(carousel);
+```
 
 **Hardware shader card masking and downsampled blur.** Configure rounded card corners in XML with `parchment_cardCornerRadius` or in Java with `setCardCornerRadius()`. On Android 13 (API 33) and later with hardware acceleration, `MaskedCarouselView` can apply an AGSL `RuntimeShader` analytic rounded-rectangle SDF mask controlled by `setHardwareShaderMaskingEnabled()` and inspectable via `isHardwareShaderMaskingActive()`, falling back cleanly on earlier Android releases and software canvases. Separately, for decorative backdrop blur on Android 12 (API 31) and later, Parchment provides the `RenderEffect`-backed `BlurEffects` / `DownsampledBlur` `0.25×` downsampled blur helper (safe no-op on API 21–30).
+
+### Spatial 3D motion and card transforms
+
+Install an opt-in `ItemMotionPolicy` or `SpatialMotionPolicy` on any native collection with `setItemMotionPolicy(policy)` (query via `getItemMotionPolicy()`, re-evaluate on demand with `refreshItemMotion()`). When unset (`null`), the layout and draw paths carry zero overhead; replacing or clearing a policy automatically restores every attached child through `ItemMotionPolicy.reset(view)` (using `ItemMotionPolicy.resetTransformProperties(view)`).
+
+A standard `ItemMotionPolicy` transforms each child from an immutable `ItemMotionPose` supplying adapter position, signed pixel distance from viewport center, normalized progress in `[-1, 1]`, visible fraction, viewport extent, scroll velocity, orientation, and `isReducedMotion()`. For true 3D perspectives, implement `SpatialMotionPolicy.evaluate(ItemMotionPose, MotionTransform3D)` to populate a host-reused `MotionTransform3D` with zero per-frame allocations — controlling 2D translation, scale, X/Y/Z rotation, pivot fractions, opacity, logical `zOrder` (driving automatic back-to-front painting and front-to-back hit-testing), density-squared `cameraDistanceMultiplier`, depth-dimming `dimAlpha`, focal `specularIntensity`, and `visible` back-face culling.
+
+`CardTransformPresets` ships ready-to-use policies covering curved arcs (`arcTable`), legacy 2D cover flow (`coverFlow`) and stacked cards (`stackedCards`), plus seven orientation-aware true 3D `SpatialMotionPolicy` presets:
+
+- `coverFlow3D()`: inward trigonometric foreshortening, overlap pull, Z-ordering, depth dimming, and focal sheen.
+- `cylindricalWheel()`: convex circular drum auto-scaled to viewport extent with automatic back-face culling past 90 degrees.
+- `cardCube()`: edge-pivoted 90-degree 3D cube transitions with hinge pivots on shared inner edges.
+- `bookFlip()`: spine-hinged page flips (RTL- and orientation-aware) with back-face culling past 90 degrees.
+- `accordionFold()`: alternating V-fold creases hinged on opposing edges with inward compression.
+- `helixDepthWheel()`: sinusoidal cross-axis helical arc with radial tilt and focal magnification.
+- `cardDeckStack()`: anchor-collapsed stacked deck with progressive scale, step peeks, fan tilt, and leading-card peel.
+
+```java
+gallery.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
+```
+
+Every built-in preset cuts cleanly to neutral identity transforms when system reduced motion is enabled and restores all modified properties before recycling or detaching a view. Explore all seven 3D presets live in **Spatial 3D gallery**.
+
+### Interactive card decks
+
+Attach a `CardDeckTouchController` to an `AbstractAdapterView` (such as a `ListView` styled with `CardTransformPresets.cardDeckStack()`) to enable 2D drag-to-peel card gestures with rotational torque, live scaling of the underlying card, critically damped snap-back on cancel, Apple Wallet tap-background-card-to-focus, and an `O(1)` bounded undo stack (`DEFAULT_UNDO_CAPACITY = 64`, or a custom capacity passed to `new CardDeckTouchController(undoCapacity)`).
+
+```java
+deckList.setItemMotionPolicy(CardTransformPresets.cardDeckStack());
+
+final CardDeckTouchController deck = new CardDeckTouchController();
+deck.setAllowedDirections(true, true, true, false);
+deck.setOnCardDismissedListener(dismissListener);
+deck.setOnCardUndoListener(undoListener);
+deck.attach(deckList);
+```
+
+Tune dismissal feel with `setDismissThresholdFraction` (default `0.38f`), `setMaxTiltDegrees` (default `16f`), `setUnderlyingScaleStep` (default `0.06f`), `setDismissVelocityThresholdPxPerSecond`, `setAllowedDirections(left, right, up, down)`, and `setTapBackgroundToFocusEnabled` (default `true`). Observe live normalized 2D drag progress (`[-1f, 1f]`) with `setOnSwipeProgressListener`, dismissals with `setOnCardDismissedListener`, restores with `setOnCardUndoListener`, and background-card focus changes with `setOnCardFocusListener`. Drive the deck programmatically with `dismiss(SwipeDirection)` (`LEFT`, `RIGHT`, `UP`, `DOWN`), `undoLastDismiss()` (returning a `DismissedCard` record), `bringToFront(position)`, `canUndo()`, `getDismissedCount()`, and `clearUndoHistory()`. The controller exposes directional dismiss and undo accessibility actions (`populateAccessibilityNodeInfo`, `getDismissActionId`, `getUndoActionId`), cuts directly to dismissal under reduced motion, and cleans up all touch and animation state on `detach()`. Try **Spatial 3D gallery** in **Card Deck** mode to swipe, pin, focus background cards, and undo.
+
+### Crop parallax and depth backdrops
+
+`ImageCropParallax` translates an inner image view inside a clipped card frame by `(speed - 1) * centerDistancePx`, clamped strictly to both `maxTravelPx` and the image’s available `overscanPx` margin so blank borders never appear. Inside an `ItemMotionPolicy`, call `applyToImageView(imageView, pose, overscanPx)` on every frame and `ImageCropParallax.resetImageView(imageView)` in `reset(View)`. Under reduced motion, `computeTranslationPx` returns `0f`.
+
+```java
+final ImageCropParallax crop = new ImageCropParallax(0.8f, maxTravelPx);
+crop.applyToImageView(photoView, pose, overscanPx);
+```
+
+For multi-plane scenic backgrounds without allocating extra child views, construct a `DepthBackdropRenderer` from an ordered list of immutable `DepthBackdropLayer(speed, patternSpanPx, primaryColor, accentColor)` specs and call `renderer.draw(canvas, width, height, scrollOffsetPx, vertical, reducedMotion)` from a host or backdrop `Drawable`. Each layer wraps deterministically across 64-bit scroll offsets (`computeLayerPhasePx`), can project scene extents through `ParallaxProjection` (`computeProjectedOffsetPx`), performs zero per-frame allocations, and freezes cleanly at offset zero under reduced motion. Combine it with `BlurEffects` on Android 12+ for soft depth layering, as demonstrated by the **Depth backdrop & blur** and **Focal crop parallax** toggles in **Tidal atlas**.
+
+### Foldable hinges and multi-pane grids
+
+Describe a foldable display crease in host-view pixel coordinates with an immutable `FoldHingeBounds(hingeRectInHostPx, isVerticalHinge, isSeparating)` (or `FoldHingeBounds.NONE` when flat) and install it with `view.setFoldHingeBounds(bounds)` (`getFoldHingeBounds()`). Because `FoldHingeBounds` uses plain Android `Rect` coordinates, core Parchment stays free of AndroidX WindowManager dependencies while apps map Jetpack `FoldingFeature` bounds into host pixels on layout changes.
+
+```java
+final FoldHingeBounds hinge = new FoldHingeBounds(hingeRectInHostPx, true, true);
+gridView.setFoldHingeBounds(hinge);
+gridView.setSnapAlignment(SnapAlignment.forHinge(hinge, gridView.getWidth(), gridView.getHeight()));
+```
+
+On a vertical `GridView` with at least two lanes and a separating vertical hinge, Parchment splits columns proportionally across the left and right panes (`computeLeftLaneCount(hostWidthPx, totalLanes)`) with at least one lane per pane so tiles never straddle the hinge gap. Inspect pane dimensions directly with `leftPaneWidth`, `rightPaneStart`, `rightPaneWidth`, `topPaneHeight`, `bottomPaneStart`, and `bottomPaneHeight`, and use `HingeSpanPolicy` (`SPAN_ACROSS`, `LEFT_PANE_ONLY`, `RIGHT_PANE_ONLY`) to model multi-lane banner alignment policies across panes. `SnapAlignment.forHinge(hinge, hostWidthPx, hostHeightPx)` computes a reading line centered in the upper pane for horizontal tabletop folds or the wider pane (preferring left on equal splits) for vertical book folds, falling back to `SnapAlignment.CENTER` when no hinge is active. Try **Book fold hinge** in **Print selection**.
 
 ### Tile visibility and dwell
 
@@ -575,6 +695,52 @@ The main-thread listener receives `onTileEntered(tile)` after a bound item has c
 
 Stable identities follow their tiles across adapter edits. A new adapter starts a new set of visits. Positional adapters start a new visit after a data change. A circular gallery can draw the same identity twice. Its greatest visible fraction counts once. The **Masonry prints** sample shows how many unique coastal prints have remained at least half visible for 600 ms and how many still meet that threshold. Entering and exiting tiles update the current count. The lifetime count survives activity recreation.
 
+### Pinch-to-zoom grid columns
+
+Attach a `GridPinchZoomController` to a `GridView` or `MasonryGridView` with two or more distinct positive column tiers to morph smoothly between column densities with two-finger pinch gestures while keeping the item under the user’s fingers anchored in place.
+
+```java
+final GridPinchZoomController pinchZoom =
+        GridPinchZoomController.attach(gridView, new int[] {1, 2, 3, 4}, tierListener);
+pinchZoom.installAccessibilityActions();
+```
+
+Spreading fingers zooms in toward fewer, larger columns; pinching together zooms out toward more, smaller columns. On gesture begin, the controller captures the focal item beneath the pinch focus (resolving it by stable ID when available) and calls `scrollToPositionWithOffset` across each tier transition so the pinched item stays locked at its viewport offset. Control tiers programmatically with `zoomIn()`, `zoomOut()`, and `setColumnCount(columns)`, inspect state with `getCurrentColumnCount()`, `getCurrentTierIndex()`, `getZoomProgress()`, and `isPinching()`, and observe continuous gesture progress with `setOnPinchProgressListener`. Calling `installAccessibilityActions()` exposes **Zoom in** and **Zoom out** actions (`getZoomInActionId()`, `getZoomOutActionId()`) while chaining any existing `AccessibilityDelegate`. Under reduced motion, temporary scale transforms are skipped cleanly. Call `pinchZoom.close()` when the screen is destroyed to restore neutral scale and detach listeners. Try pinching or using **Zoom in** / **Zoom out** in **Print selection**.
+
+### Zero-jump prepend anchoring
+
+Configure `setPrependAnchorPolicy(PrependAnchorPolicy)` on a native collection (read via `getPrependAnchorPolicy()`) to control viewport stability when older messages or newly arrived items are inserted ahead of the visible rows:
+
+- `PrependAnchorPolicy.DEFAULT`: keeps Parchment’s standard data-update anchoring behavior.
+- `PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR`: always freezes the anchored visible item’s exact pixel edge in place when items prepend ahead of it, even when the viewport sat at position `0` with zero scroll offset.
+- `PrependAnchorPolicy.PIN_TOP_IF_AT_TOP`: stays pinned at index `0` to reveal newly prepended items when the user is already at the very top, while holding the anchored item’s exact pixel edge frozen whenever the user has scrolled down.
+
+```java
+feedList.setPrependAnchorPolicy(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
+feedList.setOnPrependAnchorListener(prependBannerListener);
+```
+
+Register `setOnPrependAnchorListener(OnPrependAnchorListener)` to receive `onItemsPrepended(prependedCount, firstNewItemPosition)` whenever prepended rows are anchored above the visible viewport without shifting content — letting you surface a “New items above” pill without interrupting reading. Switch between **Hold anchor on prepend** and **Pin top on prepend** in **Coastal dispatches**.
+
+### Active playback focus
+
+Observe deterministic single-winner autoplay focus on any native collection with `observePlaybackFocus(config, eligibility, listener)` (or the two-argument overload when every row is eligible). Using `TileClipping` viewport geometry with zero per-frame allocations, `ActivePlaybackFocusController` picks at most one eligible visible item closest to `targetFocusFraction`, applies hysteresis to prevent flip-flopping between equidistant items, suppresses decoder churn during fast flings above `maxScrollVelocityPxPerSec`, enforces a `dwellMillis` settle timer before switching winners, and reports the next eligible pre-buffer candidate ahead in the scroll direction.
+
+```java
+final PlaybackFocusConfig config =
+        new PlaybackFocusConfig.Builder()
+                .minVisibleFraction(0.6f)
+                .targetFocusFraction(0.5f)
+                .maxScrollVelocityPxPerSec(1500f)
+                .dwellMillis(150L)
+                .hysteresisFraction(0.15f)
+                .build();
+final ActivePlaybackFocusController playback =
+        listView.observePlaybackFocus(config, videoEligibility, playbackListener);
+```
+
+`PlaybackFocusConfig.defaults()` uses `minVisibleFraction = 0.6f`, `targetFocusFraction = 0.5f`, `maxScrollVelocityPxPerSec = 1500f`, `dwellMillis = 150L`, and `hysteresisFraction = 0.15f`. Supply a `PlaybackEligibilityPredicate` (`isEligibleForPlayback(position, stableId)`) to filter video rows in mixed photo/video feeds. `OnActivePlaybackItemListener.onActivePlaybackItemChanged(activePosition, activeStableId, nextCandidatePosition, nextCandidateStableId, scrollingTooFast)` fires whenever the winner, lookahead candidate, or fast-scroll suppression changes. Query `getActivePosition()`, `getActiveStableId()`, `getNextCandidatePosition()`, `getNextCandidateStableId()`, and `isScrollingTooFast()` on demand, call `evaluateNow()` after external eligibility changes, and call `playback.close()` on teardown; playback also pauses automatically whenever the host detaches or becomes hidden. Explore this flow in **Shoreline cinema** (`CoastalCinemaActivity`).
+
 ### Exploring the sample app
 
 The three illustrated shortcuts open **Tidal atlas**, **Coastal carousel** and **Chapter mosaics**. Use the search button to find an example by name, action or API term. Clear the search to see every entry, grouped by topic.
@@ -583,17 +749,22 @@ The three illustrated shortcuts open **Tidal atlas**, **Coastal carousel** and *
 | --- | --- |
 | **Layouts → Configure a grid** | Resize the preview or rotate the device. Turn off adaptive sizing to compare two, three or four lanes. Use **Show all settings** to change the scroll axis. |
 | **Layouts → Design a mosaic** | Pick **Pinwheel**. Four prints surround an opening and the last group contains only two prints. |
-| **Sections & shelves → Coastal shelves** | Use a D-pad to move across a shelf. Leave the shelf and return to its previous print. |
+| **Sections & shelves → Coastal shelves** | Use a D-pad to move across a shelf. Leave the shelf and return to its previous print; each shelf combines `ShelfStateStore`, centered focus alignment, `MagneticSnapPolicy`, `HapticDetentConfig`, `SharedRowPool`, and `AsyncPoolWarmer`. |
 | **Sections & shelves → Pinned gallery titles** | With an accessibility service, use the next and previous chapter actions. Activate a title to read its notes. |
+| **Sections & shelves → Editorial issue & 1M survey** | Tap chapter headers or **Collapse all** / **Expand all** to fold `SectionAdapter` chapters, watch the `CollapsingChromeTracker` hero and floating **Top** bar respond, scrub with haptic ticks, or switch to **1M survey** and **Jump 750K** (`EditorialIssueActivity`). |
 | **Parallax → Shoreline field log** | Open a note from the RecyclerView foreground. The background uses its own print order. |
 | **Scrolling & paging → Motion and edges** | Compare the same swipe with **Short flings** on and off. Choose **Handoff**, go to the last print, then swipe up to reveal the outer page. Toggle **Touch prediction (240 Hz)** or **ADPF workload hints (API 36+)** to inspect live drag prediction and burst telemetry. |
+| **Scrolling & paging → Spatial 3D gallery** | Switch across all seven 3D `SpatialMotionPolicy` presets (**Cover Flow 3D**, **Cylinder**, **Card Cube**, **Book Flip**, **Accordion**, **Helix**, and **Card Deck**); in **Card Deck**, drag to peel cards, pin plates, tap background cards to focus, and tap **Undo** (`SpatialGalleryActivity`). |
 | **Scrolling & paging → Paging** | Use **Go to print**. Compare **Reveal now** with **Go** and watch the current, target and settled positions change. |
-| **Touch & focus → Print selection** | Tap one print and hold another to add the range. With a keyboard, try Shift + arrow, Ctrl + Space and Escape. |
+| **Touch & focus → Print selection** | Tap one print and hold another to add a range, pinch or choose **Zoom in** / **Zoom out** across 1–4 columns (`GridPinchZoomController`), enable **Drag-select lasso** (`DragRangeSelectController`), or toggle **Book fold hinge** (`FoldHingeBounds`). With a keyboard, try Shift + arrow, Ctrl + Space and Escape. |
 | **Touch & focus → Archive prints** | Turn on **Animate edits**. Swipe left to reveal Archive, undo the removal, then hold a grip to reorder. |
-| **Data & recycling → Coastal dispatches** | **Receive** follows new reports within 24dp of the end. Scroll back and choose **Older**, then **Receive** again. The report you were reading stays in place. **Latest** returns to the end. |
+| **Data & recycling → Coastal dispatches** | **Receive** follows new reports within 24dp of the end. Scroll back and choose **Older**, then **Receive** again to watch the reading position hold steady; use the overflow menu to switch between **Hold anchor on prepend** and **Pin top on prepend** and watch the prepended-count subtitle. **Latest** returns to the end. |
 | **Data & recycling → Row recycling** | Swipe back and forth with caching on and off. Watch the view and bind numbers. Enable prefetch and swipe slowly. **Prepared** counts worker results actually used. Toggle **Fling layer cache (API 29+)** and fling quickly to watch live cached layers drop back to zero on rest or touch while the session peak is retained until toggled off. Toggle **Compiled view factory (XML codegen)** to switch between `LayoutInflater` and the generated `RecyclingCardFactory` with a clean counter reset. **Replace adapter** releases the old views. |
 | **Data & recycling → Survey index** | Mark a reading. Jump to 90,001, swap stations and return to the start. Each station has its own 50,000 readings, including independent marks for the same local number. |
+| **Data & recycling → Shoreline cinema** | Scroll a mixed reel and photo feed to watch `ActivePlaybackFocusController` pick one active video reel and next pre-buffer candidate, test fast-scroll suppression, viewability impressions, Glide media prefetch, seek coalescing, and simulated error/empty recovery (`CoastalCinemaActivity`). |
 | **Code guides** | Find the Compose consumer, Paging bridge test, fragment tab guide, Espresso actions and build instructions. Repository links open only when requested. |
+
+For a Jetpack Compose editorial twin sharing the same Nord Coastal palette, artwork, 3D presets, carousel arrangements, accordions, 1M-row jumps, and simulated fold postures with a live engine switcher, see [Parchment Showcase](../examples/compose/README.md#run-the-showcase).
 
 Each code guide includes offline notes and a selectable repository path. **Read on GitHub** opens the commit or release tag used for the build. Publish that revision to the repository before sharing the APK. When building from a source archive, pass `-PparchmentSourceRevision=<full commit ID or X.Y.Z tag>` to include links. Without a revision the guides stay local. Use `-PparchmentSourceRevision=` for local-only builds from a checkout.
 
@@ -605,13 +776,19 @@ The examples use local data. **Collection load states** simulates retry and refr
 
 **Justified prints** groups the same artwork into full-width rows. Resize the gallery to see the prints change rows.
 
-**Coastal carousel** opens a hero strip of coastal photographs. Tap the information button in a preview to read that print’s field note. **Use multi-browse** fits several prints across a wider screen. Toggle **AGSL SDF mask** to compare the `20dp` rounded card corner radius (`AGSL SDF · 20dp` on API 33+ hardware canvases vs `Outline fallback · 20dp`). **View XML** shows the current preset.
+**Coastal carousel** opens a masked strip of coastal photographs paired with `CarouselIndicatorView` and `CarouselAutoPlayController`. Tap the information button in a preview to read that print’s field note, or open the overflow menu to switch among all five presets (**Hero**, **Multi-browse**, **Centered hero**, **Uncontained**, and **Full screen**), toggle **Vertical orientation**, **Circular loop**, **Auto-play slides**, **Tap preview to focus**, and **Mask parallax & focal snap**, and cycle all four **Indicator style** modes (**Worm**, **Expanding pill**, **Scrolling dots**, and **Segmented bar**). Toggle **AGSL SDF mask** to compare the `20dp` rounded card corner radius (`AGSL SDF · 20dp` on API 33+ hardware canvases vs `Outline fallback · 20dp`). **View XML** shows the current preset.
+
+**Spatial 3D gallery** (`SpatialGalleryActivity`) presents twelve coastal folio plates across all seven 3D `SpatialMotionPolicy` presets (**Cover Flow 3D**, **Cylinder**, **Card Cube**, **Book Flip**, **Accordion**, **Helix**, and **Card Deck**) backed by `SharedRowPool`, `AsyncPoolWarmer`, `MagneticSnapPolicy`, and `HapticDetentConfig`. In **Card Deck**, `CardDeckTouchController` lets you peel cards in 2D with live **LIKE** / **NOPE** / **SUPER LIKE** overlays, pin plates, tap background cards to bring them forward, and undo dismissals.
+
+**Editorial issue** (`EditorialIssueActivity`, listed as **Editorial issue & 1M survey**) pairs collapsible `SectionAdapter` chapters (`KEEP_FIRST_ROW_HEADER`), `CollapsingChromeTracker` (collapsing cover banner and hysteretic floating **Top** bar), and a host-paired haptic `SectionScrubber`, and toggles into a 1,000,000-row survey mode with instant **Jump 750K** navigation.
+
+**Coastal cinema** (`CoastalCinemaActivity`, listed as **Shoreline cinema**) exercises `ActivePlaybackFocusController` over a mixed video-reel and still-photo feed alongside `observeTileExposure` impressions, `observeUpcomingMedia` Glide preloads, debounced seek coalescing, and simulated stream error/empty recovery.
 
 **Gallery sections** opens with one full-width print, continues with three photos in a two-column grid and then switches to a mosaic. All three sections scroll together.
 
 **Chapter mosaics** shows Autumn and Winter. Choose **Add Autumn print** to append a fifth print to Autumn. Winter’s opening print, Spruce Reach, moves one adapter position and keeps the featured tile. **Remove Autumn print** restores the original boundary.
 
-**Tidal atlas** opens five illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. Shoreline field log pairs an actionable RecyclerView route with a separately ordered print catalog. Choose **Reduce motion** to hold each print still until the next scene takes over. **Use system motion** returns control to Android. Open the overflow menu and toggle **Hardware background plane** to opt into API 34+ HWC offloading across both `ParallaxView` and `RecyclerParallaxView` walks and watch the live readout switch between **Hardware plane · DPU active** and **Hardware plane · Canvas fallback**.
+**Tidal atlas** opens five illustrated paired layouts. **Choose a walk** changes the example. In Headland passage and Collector’s notes, the print travels three pixels for every four pixels of foreground travel, including when you reverse direction. Headland pairs the centers of unequal-width captions and prints. Collector’s notes pairs the start of each pattern band with its print and aligns the bottoms at the end. Contact sheets cuts between patterned scenes. Tide pool descent pans through one oversized print. Shoreline field log pairs an actionable RecyclerView route with a separately ordered print catalog. Choose **Reduce motion** to hold each print still until the next scene takes over. **Use system motion** returns control to Android. Open the overflow menu to toggle **Hardware background plane** (API 34+ HWC offloading across both `ParallaxView` and `RecyclerParallaxView` walks, showing **Hardware plane · DPU active** vs **Hardware plane · Canvas fallback**), **Depth backdrop & blur** (`DepthBackdropRenderer` + `BlurEffects`), and **Focal crop parallax** (`ImageCropParallax`).
 
 **Custom setup** starts an independent foreground configuration. Choose its layout, axis and scrolling behavior. Grid and pattern controls appear for the layouts that use them. Settings with prerequisites explain when they apply. **Preview collection** opens the player with the chosen rules. **Pair with a background** keeps that foreground and lets you choose a background layout, presentation, and placement policies. The two planes share the foreground’s scroll axis. The five atlas scenes require a fixed number of foreground items per row or column. Turn off adaptive grid sizing before pairing. A background grid can have its own member count, and a patterned background can have its own pattern and aspect ratio. Returning to the setup preserves your choices.
 
@@ -651,13 +828,13 @@ The scroll distance uses the platform's axis-specific factor, or the theme's pre
 
 Native collections use Android’s `EdgeEffect` when a touch drag or fling reaches a finite edge. Use `android:overScrollMode` or `setOverScrollMode` to select `always`, `ifContentScrolls`, or `never`. A circular collection has no boundary. A nested parent receives remaining drag distance before the child shows feedback, and an accepting fling connection can consume the rest of a fling.
 
-Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical `Gravity` edge, or pass null to restore the platform effect. Android controls the built-in glow or stretch and respects system animation settings. A positive, finite `setFlingFriction` value configures subsequent user flings. Higher friction shortens their travel. The default comes from the platform scroller. Programmatic seeks and release snap timing use their existing curves.
+Use `setEdgeEffectFactory` to supply an `EdgeEffect` for each requested physical `Gravity` edge, or pass null to restore the platform effect. Android controls the built-in glow or stretch and respects system animation settings. A positive, finite `setFlingFriction(float)` value (clamped to `[ScrollAnimator.MIN_FLING_FRICTION, ScrollAnimator.MAX_FLING_FRICTION]` and readable via `getFlingFriction()`) configures subsequent user flings. Higher friction shortens their travel. The default comes from the platform scroller. Programmatic seeks and release snap timing use their existing curves.
 
 **Platform overscroll and spring physics.** Parchment drives flings, snaps, and seeks with a zero-allocation nanosecond double-precision physics engine (matching AOSP cubic-spline flings and settling reading-line snapped `ListView`/`GridView` flings via velocity-matched C¹ constant deceleration with a built-in critically-damped harmonic spring fallback and zero external dependencies) and delegates finite edge feedback to `android.widget.EdgeEffect` (elastic stretch on Android 12 / API 31 and later; classic glow on API 21–30). Core Parchment intentionally does not bundle AndroidX `SpringForce` / `SpringAnimation` or rubber-band content past finite bounds into empty gutters: doing so would add an external runtime dependency, conflict with Android 12+ stretch conventions, and interfere with nested scrolling and scroll-capture bounds. Applications that want custom edge rendering or spring-driven edge behavior can install their own `EdgeEffect` subclass via `setEdgeEffectFactory(CollectionEdgeEffectFactory)` and tune fling deceleration with `setFlingFriction(float)`.
 
 **Unbuffered high-rate touch and visual drag prediction.** Native collections default to synchronous per-`ACTION_MOVE` drag layout (`isTouchPredictionEnabled() == false`). Call `setTouchPredictionEnabled(true)` to opt into unbuffered high-rate touch ingestion (`requestUnbufferedDispatch`), single-layout-per-VSYNC drag coalescing (flushing pending displacement on pointer lift, cancel, multi-pointer transitions, `requestDisallowInterceptTouchEvent(true)`, or disable so no drag pixels are dropped), and velocity-gated ephemeral canvas drag prediction (inspectable via `getVisualDragPredictionOffsetPx()`). Prediction ramps smoothly between `150 dp/s` and `450 dp/s`, caps its horizon to `min(12 ms, 1.25 × frame interval)`, decays stationary holds within one follow-up VSYNC, brakes decelerating drags (`< 2 dp` snaps cleanly to `0f`), zeroes immediately on direction reversals, clamps strictly to remaining finite content and pager headroom across `ListView`, `GridView`, `GridPatternView`, `MasonryGridView`, and `JustifiedGridView` (including RTL and `reverseLayout`), materializes entering-edge guard cells, section decorations, and continuous pinned sticky-heading offsets without mutating child view translations or skewing visible-position queries (clipping dividers along the scroll-axis padding gutter while preserving breadth overhang, and detaching guard cells cleanly into `BoundViewCache` on release), and delegates stylus strokes on Android 14+ to the platform `MotionPredictor`. Coalescing yields to synchronous layout for `ParallaxView` hosts (keeping foreground and background phase-locked), nested scrolling parents, `requestDisallowInterceptTouchEvent(true)`, and multi-pointer touches; visual drag prediction additionally zeroes on `MaskedCarouselView`, active `EdgeEffect`, severe thermal throttling, adapter updates, visibility changes, `stopScroll()`, and detach.
 
-**ADPF workload hints (API 36+ optional companion).** Core `parchment` (and `parchment-recyclerview`) stay 100% pure Java with zero native `.so` files and expose an opt-in `WorkloadHintSink` SPI on `AbstractAdapterView` (`setWorkloadHintSink(WorkloadHintSink)` / `getWorkloadHintSink()`, disabled by default with a `null` sink). While `WorkloadHintSink` and `AdpfWorkloadHintSink` expose both `cpu` and `gpu` parameters, Parchment dispatches CPU-only hints (`cpu = true, gpu = false`) subject to a `250 ms` cooldown on post-idle `TOUCH_DOWN` (`>= 100 ms` dwell), fast `FLING_START` (`>= 600 dp/s`), and `PROGRAMMATIC_JUMP`, gated on an attached, visible, shown, enabled, non-empty, non-passive host with `getWindowVisibility() == View.VISIBLE` and suppressed automatically while `ThermalGovernor` reports `SEVERE` thermal load. Apps that want native Android 16 (API 36)+ ADPF boost hints can opt into the published `mobi.parchment:parchment-adpf` companion artifact (see the [ADPF companion README](../adpf/README.md)) and attach `AdpfWorkloadHintSink.create()`, detaching (`setWorkloadHintSink(null)`) and calling `close()` when the screen is destroyed. Its tiny pure-C11 JNI bridge resolves `APerformanceHint_notifyWorkloadIncrease` dynamically via `dlsym` on API 36+, ships 16 KB-aligned 64-bit ELF binaries with zero `libc++_shared.so`, and degrades cleanly to a safe no-op (`isActive() == false`) on earlier Android releases or devices without ADPF HAL support.
+**ADPF workload hints (API 36+ optional companion).** Core `parchment` (and `parchment-recyclerview`) stay 100% pure Java with zero native `.so` files and expose an opt-in `WorkloadHintSink` SPI on `AbstractAdapterView` (`setWorkloadHintSink(WorkloadHintSink)` / `getWorkloadHintSink()`, disabled by default with a `null` sink). By default, Parchment dispatches CPU-only hints (`cpu = true, gpu = false`) subject to a `250 ms` cooldown on post-idle `TOUCH_DOWN` (`>= 100 ms` dwell), fast `FLING_START` (`>= 600 dp/s`), and `PROGRAMMATIC_JUMP`, gated on an attached, visible, shown, enabled, non-empty, non-passive host with `getWindowVisibility() == View.VISIBLE` and suppressed automatically while `ThermalGovernor` reports `SEVERE` thermal load. For GPU-heavy visuals (such as AGSL rounded card masking, multi-plane parallax, or 3D spatial transforms), opt into GPU burst hinting with `setGpuWorkloadHintsEnabled(true)` (inspectable via `isGpuWorkloadHintsEnabled()`, `false` by default) and trigger explicit GPU-only burst hints with `notifyGpuWorkloadIncrease(durationNanos)` (dispatched to `WorkloadHintSink.notifyGpuWorkloadIncrease(boolean gpu, long durationNanos)` under the same eligibility, cooldown, and `SEVERE` thermal guards). Apps that want native Android 16 (API 36)+ ADPF boost hints can opt into the published `mobi.parchment:parchment-adpf` companion artifact (see the [ADPF companion README](../adpf/README.md)) and attach `AdpfWorkloadHintSink.create()`, detaching (`setWorkloadHintSink(null)`) and calling `close()` when the screen is destroyed. Its tiny pure-C11 JNI bridge resolves `APerformanceHint_notifyWorkloadIncrease` dynamically via `dlsym` on API 36+, ships 16 KB-aligned 64-bit ELF binaries with zero `libc++_shared.so`, and degrades cleanly to a safe no-op (`isActive() == false`) on earlier Android releases or devices without ADPF HAL support.
 
 ## Scrolling programmatically
 
@@ -859,6 +1036,8 @@ For AndroidX, call the pattern manager’s `scrollToPositionWithOffset` in the l
 Keys must be unique across all entries. List populated chapters in increasing order of first position. A first position of `-1` marks an empty chapter. During a drag the thumb keeps the chapter order under the finger and resolves each stable key against the latest snapshot. If the active opening moves, the listener receives its new position. A removed or empty chapter receives no further requests. An empty snapshot disables the control when the active gesture ends. Disabling or detaching the scrubber cancels the drag immediately.
 
 Snapshot storage scales with chapter count. A first-visible update uses a binary search and key lookup uses a hash map.
+
+To emit tactile `SCRUB_TICK` detents when scrubbing crosses chapter boundaries, install a scrubber-local configuration with `scrubber.setHapticDetentConfig(HapticDetentConfig)` (read via `getHapticDetentConfig()`) or pair the scrubber with the collection via `scrubber.setHapticHost(gallery)` so it inherits the collection’s configured [haptic detents](#haptic-detents) automatically.
 
 Directional keys and accessibility forward/back actions advance one chapter at a time. Accessibility services can read the active label and use Android’s range action to reach either endpoint. Android restores the active key when the view ID and the updated chapter snapshot are available. In the sample’s **Chapter mosaics** gallery, scrub between Autumn and Winter, add an Autumn print and revisit Winter.
 
@@ -1222,7 +1401,7 @@ The following attributes apply to `ListView`, `GridView` and `GridPatternView`.
 For `MasonryGridView`, use `parchment_numberOfViewsPerCell` for the fixed column
 count and `parchment_cellSpacing` for the gaps. [Masonry photo grids](#masonry-photo-grids)
 For `JustifiedGridView`, `parchment_targetRowHeight` sets the preferred height and `parchment_cellSpacing` sets the horizontal and vertical gaps. [Justified photo rows](#justified-photo-rows)
-For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero` or `multiBrowse`, `parchment_preferredCardWidth` sizes the multi-browse arrangement, `parchment_cardCornerRadius` sets the card corner radius and `parchment_cellSpacing` sets the resting gap. [Masked photo carousels](#masked-photo-carousels)
+For `MaskedCarouselView`, `parchment_carouselPreset` selects `hero`, `multiBrowse`, `centeredHero`, `uncontained`, or `fullScreen`, `parchment_preferredCardWidth` sizes the multi-browse and uncontained arrangements, `parchment_cardCornerRadius` sets the card corner radius and `parchment_cellSpacing` sets the resting gap. [Masked photo carousels](#masked-photo-carousels)
 
 | Attribute | Type | Description |
 |-----------|------|-------------|
@@ -1382,7 +1561,7 @@ past the first quarter of the padded viewport.
 gallery.setSnapAlignment(new SnapAlignment(0.25, 0.5, 6));
 ```
 
-Import `mobi.parchment.widget.adapterview.SnapAlignment`. The first fraction
+Import `mobi.parchment.widget.adapterview.SnapAlignment`. Common alignments are available as `SnapAlignment.START`, `SnapAlignment.CENTER`, `SnapAlignment.END`, `SnapAlignment.keyline(viewportFraction, offsetPx)` (centering a cell on a viewport keyline), and `SnapAlignment.forHinge(hinge, hostWidthPx, hostHeightPx)` (centering inside the active pane around a [foldable hinge](#foldable-hinges-and-multi-pane-grids)). The first fraction
 selects a point in the viewport and the second selects a point in the cell.
 Both accept values from 0 through 1. The optional signed offset is in pixels.
 By default, a positive offset moves the cell toward the bottom or right in
@@ -1432,6 +1611,31 @@ stands.
     parchment:parchment_snapPosition="start"
     parchment:parchment_scrollWithinContent="true" />
 ```
+
+**Magnetic capture, fling caps, tap-to-snap, and settle bounds.** Fine-tune snap feel on any native collection in Java:
+
+- **Magnetic snap capture:** Call `setMagneticSnapPolicy(new MagneticSnapPolicy(captureRadiusPx, escapeVelocityPxPerSec))` (`getMagneticSnapPolicy()`, `null` by default) to softly pull a projected landing onto a nearby snap candidate when it falls within `captureRadiusPx` (inclusive) at or below `escapeVelocityPxPerSec` without reversing fling direction; faster flings escape cleanly into free scrolling.
+- **Snap fling travel cap:** Call `setMaxFlingItems(maxItems)` (`getMaxFlingItems()`, `0` for unbounded) to cap a single snap fling to at most `maxItems` cells from the snap-nearest cell without switching to ViewPager mode.
+- **Tap-to-snap:** Call `setTapToSnapEnabled(true)` (`isTapToSnapEnabled()`, `false` by default) to smoothly align a tapped off-alignment visible item onto the configured reading line.
+- **Maximum settle duration:** Call `setMaxSnapDurationMillis(durationMillis)` (`getMaxSnapDurationMillis()`) to bound snap-settling animations within `[ScrollAnimator.MIN_SETTLE_DURATION_MS, ScrollAnimator.MAX_SETTLE_DURATION_MS]` (`50..1000 ms`, default `500 ms`).
+
+### Haptic detents
+
+Enable opt-in, velocity-aware tactile feedback on any native collection with `setHapticDetentConfig(HapticDetentConfig)` (read via `getHapticDetentConfig()`; `null` or `HapticDetentConfig.disabled()` turns haptics off). Detents are cooldown-throttled (`DEFAULT_MIN_INTERVAL_MS = 28L`) and tick detents are automatically suppressed above `DEFAULT_MAX_VELOCITY_PX_PER_SEC` (`4500f` px/s) so fast flings never buzz continuously.
+
+```java
+final HapticDetentConfig haptics =
+        new HapticDetentConfig.Builder()
+                .setMinIntervalMs(28L)
+                .setMaxVelocityPxPerSec(4500f)
+                .setSnapTickEnabled(true)
+                .setScrubTickEnabled(true)
+                .setGestureDetentsEnabled(true)
+                .build();
+listView.setHapticDetentConfig(haptics);
+```
+
+`HapticDetentConfig.defaults()` enables all three categories (`SNAP_TICK`, `SCRUB_TICK`, and gesture detents: `DRAG_START`, `SWIPE_THRESHOLD`, `CONFIRM`, `REJECT`). Installing a config on a collection automatically drives snap crossings, drag-and-swipe gestures, `DragRangeSelectController` lasso ticks, and any `SectionScrubber` paired via `setHapticHost(collection)`. For custom widgets, instantiate `HapticDetentController(config)` directly and invoke `trigger(view, HapticDetentType, velocityPxPerSec)` (or `trigger(view, type)` and `reset()`); the controller maps each semantic `HapticDetentType` onto the richest platform `HapticFeedbackConstants` available from API 21 through API 34+ (`SEGMENT_TICK`, `SEGMENT_FREQUENT_TICK`, `GESTURE_THRESHOLD_ACTIVATE`, `GESTURE_START`, `CONFIRM`, `REJECT`, and legacy fallbacks).
 
 ## Paging
 

@@ -19,14 +19,25 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 | A row of cards that snaps, pages or loops | [Horizontal list](#a-horizontal-list) · [Snap to a card](https://parchment.tinkernorth.com/samples/center-snap/) |
 | Different tile sizes in a repeating group | [Repeating mosaic](#a-repeating-mosaic) · [Kotlin, Java and XML](https://parchment.tinkernorth.com/guides/grid/) |
 | Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
-| Adaptive columns, masonry, justified rows or a masked carousel | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
-| Use an Android adapter from Compose | [Compose hosts](compose/README.md) · [Run the gallery](examples/compose/README.md#run-the-gallery) |
-| Collect viewport changes or load more rows | [Coroutine recipes](coroutines/README.md) · [Paging test](checks/paging/README.md) |
+| Adaptive columns, masonry, justified rows or 5-preset masked carousels | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
+| 3D spatial transforms, swipeable card decks, and modern gestures | [Spatial motion and interactions](#spatial-motion-carousels-and-modern-interactions) · [Layout engine](docs/ARCHITECTURE.md#the-draw-pass) |
+| Native Compose lazy layouts, View hosts, coroutines, and BOM | [Native Compose](compose-native/README.md) · [Compose View hosts](compose/README.md) · [Coroutines](coroutines/README.md) · [BOM](bom/build.gradle.kts) |
+| Collect viewport changes, working ranges, or load more rows | [Coroutine recipes](coroutines/README.md) · [Paging test](checks/paging/README.md) |
 
-**Source examples.** Build the internal Compose and coroutines modules from
-this checkout. Neither module is published. The Paging example runs as an
-opt-in test. See the [Jetpack roadmap](docs/JETPACK_ROADMAP.md) for
-the next steps and what each integration must demonstrate.
+**Source-staged Jetpack modules.** Build [`parchment-compose-native`](compose-native/README.md),
+[`parchment-compose`](compose/README.md), [`parchment-coroutines`](coroutines/README.md),
+and [`parchment-bom`](bom/build.gradle.kts) from this checkout. The Paging
+example runs as an opt-in test. See the [Jetpack roadmap](docs/JETPACK_ROADMAP.md)
+for module boundaries and release readiness criteria.
+
+**Quality, profiles, and twin showcases.** Library AARs bundle ART baseline
+profiles and ship 7 embedded Android Lint checks (`lintPublish`) catching
+unremembered adapters/state, constant shelf IDs, mutated pattern definitions,
+unclosed ADPF sinks, duplicate host controllers, and missing stable keys.
+Explore everything offline in twin Nord Coastal editorial showcase apps:
+`:sample` (pure Java Views/XML) and the Jetpack Compose
+[Showcase app](examples/compose/README.md#run-the-showcase)
+(`examples/compose/showcase`).
 
 The documentation opens on the published 3.1.0 release — including
 [adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/),
@@ -150,9 +161,15 @@ Open **Tidal atlas** in the sample app and use **Choose a walk** to explore the 
 
 ![Four gallery walks showing coastal prints behind field notes, a patterned contact sheet, and a tall underwater scene](docs/images/tidal-atlas.webp)
 
-## Sample app
+## Spatial motion, carousels, and modern interactions
 
-The sample gallery demonstrates adaptive grids, masonry and justified photo galleries, masked carousels, and all five **Tidal atlas** walks including **Shoreline field log**. Browse the [sample gallery](https://parchment.tinkernorth.com/samples/) online, or follow the [source build instructions](https://parchment.tinkernorth.com/next/guides/start/) to test unreleased changes locally.
+- **3D spatial transforms and swipeable card decks:** Install a zero-allocation `SpatialMotionPolicy` with any of the 7 built-in 3D presets in `CardTransformPresets` (`coverFlow3D`, `cylindricalWheel`, `cardCube`, `bookFlip`, `accordionFold`, `helixDepthWheel`, `cardDeckStack`) for unified Z-order painting/hit-testing, back-face culling, and rounded-outline `PorterDuff.Mode.SRC_ATOP` depth dimming and specular sheen, and pair with `CardDeckTouchController` for 2D drag-to-peel swipes, bounded `O(1)` undo, and tap-background-card-to-focus. [Draw pass architecture](docs/ARCHITECTURE.md#the-draw-pass)
+- **Material 3 5-preset masked carousels:** `MaskedCarouselView` supports `HERO`, `MULTI_BROWSE`, `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN` in horizontal or vertical orientation with optional circular wraparound, `CarouselMaskAware` progress callbacks, allocation-free `CarouselIndicatorView` (`WORM`, `EXPANDING_PILL`, `SCROLLING_DOTS`, `SEGMENTED_BAR`), and lifecycle- and TalkBack-aware `CarouselAutoPlayController`. [Carousel architecture](docs/ARCHITECTURE.md#cells)
+- **Modern interactions:** Combine pinch-to-zoom column morphing (`GridPinchZoomController`), 2D drag lasso range selection (`DragRangeSelectController`), foldable book-pane and reading-line hinge support (`FoldHingeBounds`, `SnapAlignment.forHinge`), prepend viewport anchoring (`PrependAnchorPolicy`), collapsing hero/chrome tracking (`CollapsingChromeTracker`), single-winner autoplay focus (`ActivePlaybackFocusController`), and velocity-gated tactile detents (`HapticDetentConfig`). [Touch and snapping architecture](docs/ARCHITECTURE.md#touch)
+
+## Sample apps
+
+Two aligned Nord Coastal editorial showcase apps exercise every layout, motion preset, and interaction offline—`:sample` in pure Java Views/XML and the Jetpack Compose [Showcase app](examples/compose/README.md#run-the-showcase) in `examples/compose/showcase` (alongside the multi-layout [comparison gallery](examples/compose/README.md#run-the-gallery)). Browse the [sample gallery](https://parchment.tinkernorth.com/samples/) online, or follow the [source build instructions](https://parchment.tinkernorth.com/next/guides/start/) to test unreleased changes locally.
 
 Start with **Tidal atlas** for paired scrolling, **Carousel** for expanding previews or **Mosaics** for an editable chapter grid. Search for terms like `scrubber`, `RTL` or `prefetch`, or [browse by feature](docs/USAGE.md#exploring-the-sample-app).
 

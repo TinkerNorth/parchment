@@ -87,10 +87,13 @@ focused control on a reading line. Signed pixel placement still measures from
 the padded top or left, and positive scroll deltas reveal content down or right.
 
 The module supports finite data and nonnegative spacing. It uses AndroidX focus search,
-reports logical row and column spans for accessibility, and accepts standard
-RecyclerView adapters, including ListAdapter and ConcatAdapter. `PatternLayoutManager`
-does not provide circular scrolling or predictive item pre-layout. RecyclerView can
-still animate ordinary item changes. For an endlessly wrapping strip, use a
+reports logical row and column spans for accessibility, accepts standard
+RecyclerView adapters including `ListAdapter` and `ConcatAdapter`, and enables
+predictive item pre-layout (`supportsPredictiveItemAnimations()`) on repeating
+patterns when no section layout lookup, pending jump, or saved-state restore is
+active so `RecyclerView.ItemAnimator` can animate entering, moving, and
+pushed-offscreen tiles cleanly. `PatternLayoutManager` does not provide circular
+scrolling; for an endlessly wrapping strip, use a
 [native Parchment collection](../docs/USAGE.md#xml-attributes) and set `parchment_isCircularScroll="true"`.
 
 ## Page remote data with placeholders

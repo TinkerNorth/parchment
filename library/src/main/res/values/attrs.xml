@@ -64,6 +64,9 @@
         <attr name="parchment_carouselPreset" format="enum">
             <enum name="hero" value="0" />
             <enum name="multiBrowse" value="1" />
+            <enum name="centeredHero" value="2" />
+            <enum name="uncontained" value="3" />
+            <enum name="fullScreen" value="4" />
         </attr>
         <attr name="parchment_preferredCardWidth" format="dimension" />
         <attr name="parchment_cardCornerRadius" format="dimension" />

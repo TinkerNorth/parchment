@@ -67,6 +67,7 @@ const docs = [
     "adpf/README.md",
     "layout-compiler/README.md",
     "benchmark/README.md",
+    "compose-native/README.md",
     ...jetpackGuides,
     "website/README.md",
     "website/scripts/reference.md",

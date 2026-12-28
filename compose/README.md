@@ -11,6 +11,9 @@ The build writes `compose/build/outputs/aar/parchment-compose-release.aar`.
 The example uses a Gradle project dependency for the library and its transitive
 dependencies. There is no published coordinate for this project.
 
+For pure Jetpack Compose `LazyLayout` collections without `AndroidView` or
+Android `Adapter` wrappers, see [Parchment Native Compose](../compose-native/README.md).
+
 ## Vertical lists and horizontal shelves
 
 [Run the showcase](../examples/compose/README.md#run-the-showcase) or the
@@ -35,11 +38,16 @@ selection and reading position when a new adapter replaces it. The
 [vertical list tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/VerticalListTest.kt)
 exercise modifier changes, adapter replacement, switching lists and disposal.
 
+Controller-managed overloads of `ParchmentList` and `ParchmentShelf` also accept
+a typed controller, `callbacks: ParchmentItemCallbacks`, and opt-in same-axis
+nested scrolling via `nestedScroll: ParchmentNestedScroll`.
+
 ## Masonry grids
 
 `ParchmentMasonryGrid` places each photo in the shortest column. Pass a positive
-column count. An adapter implementing `MasonryItemAspectRatios` supplies each
-photo’s width divided by its height before binding. Other items default to squares.
+column count. An adapter implementing `ItemAspectRatios` (or
+`MasonryItemAspectRatios`) supplies each photo’s width divided by its height
+before binding. Other items default to squares.
 
 ```kotlin
 @Composable
@@ -56,9 +64,12 @@ check unequal photos, a clipped leading edge, accessibility columns and disposal
 ## Justified photo rows
 
 `ParchmentJustifiedGrid` fills each complete row and limits the height of a
-partial last row. Pass a positive target height in pixels. The adapter can
-implement `ItemAspectRatios` to supply the width divided by the height of each
-photo. Changing the target reflows the existing View.
+partial last row. Pass a positive target height in pixels (`targetRowHeightPx: Int`)
+or use the density-aware `Dp` overload (`targetRowHeight: Dp` from
+[ParchmentDensity.kt](src/main/java/mobi/parchment/compose/ParchmentDensity.kt),
+available for both `ShelfStateStore` and `ParchmentJustifiedGridController`).
+The adapter can implement `ItemAspectRatios` to supply the width divided by the
+height of each photo. Changing the target reflows the existing View.
 
 ```kotlin
 @Composable
@@ -74,30 +85,55 @@ check both directions, reflow of a partial row, a clipped leading edge and remov
 
 ## Masked carousels
 
-`ParchmentCarousel` takes a `CarouselStyle`. Use the hero preset for one
-dominant card or multi-browse to fit several large cards. The preferred
-card width is a positive pixel value used for multi-browse. A single card
-fills the strip in either mode.
+`ParchmentCarousel` takes a `CarouselStyle` supporting all five Material 3
+`MaskedCarouselView.Preset` arrangements:
+
+- `HERO`: one dominant card alongside cropped preview cards.
+- `MULTI_BROWSE`: multiple large cards sized near `preferredCardWidthPx` with previews.
+- `CENTERED_HERO`: one centered hero card framed symmetrically by leading and trailing previews.
+- `UNCONTAINED`: uniform preferred-extent cards flowing smoothly off the viewport edge.
+- `FULL_SCREEN`: a single full-viewport card along the main axis.
+
+A single card fills the strip across presets. `CarouselStyle` also configures:
+
+- `cornerRadiusPx: Float = 0f` (zero disables rounding).
+- `hardwareShaderMasking: Boolean = true` (set `false` for the View’s outline or software path).
+- `isVertical: Boolean = false` (set `true` for vertical carousels).
+- `isCircular: Boolean = false` (set `true` for infinite circular wrapping).
+- `itemMaskParallaxFactor: Float = 0.5f` (content alignment in `[0f, 1f]` inside clipped windows).
+- `tapToFocus: Boolean = false` (set `true` so tapping a cropped preview card smoothly scrolls it into focus).
+
+Use `rememberCarouselStyle(preset, preferredCardWidth, cornerRadius = 0.dp, hardwareShaderMasking = true)`
+or `Density.carouselStyle(...)` from [ParchmentDensity.kt](src/main/java/mobi/parchment/compose/ParchmentDensity.kt)
+to convert `Dp` dimensions via `LocalDensity` (and `.copy(...)` for vertical,
+circular, parallax, or tap-to-focus options).
 
 ```kotlin
 @Composable
 fun Covers(id: Long, covers: Adapter, widthPx: Int, modifier: Modifier = Modifier) {
     val state = rememberShelfStateStore()
-    val style = CarouselStyle(MaskedCarouselView.Preset.MULTI_BROWSE, widthPx, cornerRadiusPx = 12f)
+    val style = CarouselStyle(
+        preset = MaskedCarouselView.Preset.MULTI_BROWSE,
+        preferredCardWidthPx = widthPx,
+        cornerRadiusPx = 12f,
+        isCircular = false,
+        itemMaskParallaxFactor = 0.5f,
+        tapToFocus = true,
+    )
     ParchmentCarousel(id, covers, style, state, modifier)
 }
 ```
 
-Set `hardwareShaderMasking = false` for the View’s outline or software path.
-The default allows the View to use shader masking when supported. A zero
-corner radius disables rounding. The [device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt)
+The [device tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt)
 exercise visible card and preview bounds, preset changes, masking options and release.
 
 ## Fixed grids
 
 Use `ParchmentGrid` for a vertical grid with a positive column count. Change the
 count in composition to reflow the visible items. Keep the adapter and grid ID
-stable across size changes. The grid accepts the same store as a list.
+stable across size changes. The grid accepts the same store as a list, or a
+`ParchmentGridController` when you need adaptive `setMinLaneSize(minimumSizePx)`,
+variable `GridSpanSizeLookup`, or snapping.
 
 ```kotlin
 @Composable
@@ -131,45 +167,6 @@ Keep the same layout instance until the policy changes. For example, pass
 derived policy once per change. The [pattern tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/PatternGridTest.kt)
 check tile bounds, heading changes, repeated groups and adapter replacement.
 
-## Shelf state
-
-Call `rememberShelfStateStore()` once above the shelves that share a screen.
-Pass the store and a unique stable ID to each shelf. The store saves its history
-through Compose saved state. Keep the same shelf IDs across activity recreation.
-The [consumer tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt)
-exercise selection and pixel offsets across shelf changes, removal and recreation.
-
-In a `LazyColumn`, use the same stable shelf ID for the item key and
-`ParchmentShelf`. Scrolling a shelf out of view keeps its history. Call
-`store.forget(shelfId)` when a shelf is permanently removed or its history
-should expire. The store has no automatic eviction limit.
-The [lazy shelf test](../examples/compose/src/androidTest/java/mobi/parchment/compose/LazyShelfTest.kt)
-checks D-pad focus after view reuse and the saved size when the screen
-keeps history for just one shelf.
-
-The [gesture test](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedShelfTest.kt)
-starts each swipe over a shelf in a padded `LazyColumn`. Horizontal drags
-and flings move the shelf. Vertical gestures move the column. Switching
-between LTR and RTL preserves the shelf’s pixel offset and physical card
-order. Enable `android:supportsRtl="true"` on the application so the
-embedded view can follow layout direction changes.
-
-Avoid relying on a vertical `ParchmentList` to exhaust its scroll range before
-a surrounding `LazyColumn` moves. The column can take the gesture while the
-list still has room. The [same-axis experiment](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
-forwards drag distances through a test-only Android parent. It separately
-opts into [AndroidXNestedFling](../recyclerview/README.md) for a fling that
-reaches the edge after release. The wrapper installs neither bridge.
-
-The [AndroidView wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt)
-takes a shelf ID, an Android adapter, the shared store and an optional Modifier.
-Keep the adapter stable while its contents belong to the same shelf. The wrapper
-detaches it when Compose resets or releases the view.
-
-The library requires API 24. It exposes core Parchment, Compose runtime and UI types.
-The RecyclerView pooling tests live in the example.
-The Java core keeps its own API level and runtime dependency graph.
-
 ## Paired lists
 
 `ParchmentParallax` places a decorative vertical list behind a second vertical
@@ -196,6 +193,158 @@ The [paired tests](../examples/compose/src/androidTest/java/mobi/parchment/compo
 exercise a handoff while idle, a background-only replacement, foreground offset,
 decorative accessibility, reduced-motion fallback and release of both adapters.
 
+## Controllers, item callbacks, and prefetch
+
+Every host composable has a controller-managed overload accepting a typed
+subclass of `ParchmentHostController` (`@Stable`) and optional
+`callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None`.
+
+### `ParchmentHostController` and all eight host controllers
+
+`ParchmentHostController(val state: ShelfStateStore)` enforces strict
+single-owner attachment: attaching one controller to two live hosts
+simultaneously throws `IllegalStateException`, while imperative calls safely
+no-op while detached. It exposes snapshot-backed state (`isAttached`,
+`viewport: ViewportState`, `firstVisiblePosition`, `lastVisiblePosition`,
+`firstVisibleEdgePx`, `scrollOffsetPx`, `itemCount`, `scrollState`,
+`checkedItemIds`, `isCheckedItemRestoreRequired`, and `prefetchConfig`) plus
+imperative and suspending operations (`scrollToPosition`,
+`scrollToPositionWithOffset`, `scrollByPixels`, `stopScroll`, `selectPosition`,
+`isItemChecked`, `setItemChecked`, `restoreCheckedItemIds`, `clearChoices`, and
+`suspend fun smoothScrollToPosition(position): ScrollCompletion.Outcome?`).
+
+Each host pairs with a typed subclass and two `rememberParchment*Controller`
+factories (one allocating its own saveable `ShelfStateStore`, one binding a
+shared `state: ShelfStateStore`):
+
+| Host composable | Controller (`remember*`) | Host-specific APIs |
+| --- | --- | --- |
+| `ParchmentList` | `ParchmentListController` (`rememberParchmentListController`) | `setFollowTailThreshold(distancePx)`, `clearFollowTailThreshold()`, `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
+| `ParchmentShelf` | `ParchmentShelfController` (`rememberParchmentShelfController`) | Inherits full `ParchmentHostController` viewport, scroll, selection, and prefetch surface |
+| `ParchmentGrid` | `ParchmentGridController` (`rememberParchmentGridController`) | `resolvedLaneCount`, `setMinLaneSize(minimumSizePx)`, `clearMinLaneSize()`, `setSpanSizeLookup(lookup)`, `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
+| `ParchmentPatternGrid` | `ParchmentPatternGridController` (`rememberParchmentPatternGridController`) | `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
+| `ParchmentMasonryGrid` | `ParchmentMasonryGridController` (`rememberParchmentMasonryGridController`) | `laneCount` |
+| `ParchmentJustifiedGrid` | `ParchmentJustifiedGridController` (`rememberParchmentJustifiedGridController`) | `targetRowHeightPx` |
+| `ParchmentCarousel` | `ParchmentCarouselController` (`rememberParchmentCarouselController`) | `isHardwareShaderMaskingActive` |
+| `ParchmentParallax` | `ParchmentParallaxController` (`rememberParchmentParallaxController`) | Routes scroll, selection, and item callbacks strictly to the foreground plane; exposes `isHardwareBackgroundPlaneActive` |
+
+```kotlin
+@Composable
+fun ControlledList(listId: Long, prints: Adapter, modifier: Modifier = Modifier) {
+    val controller = rememberParchmentListController()
+    val callbacks = remember {
+        ParchmentItemCallbacks(
+            onItemClick = { position, itemId -> /* handle tap */ },
+            onItemLongClick = { position, itemId -> true },
+            multiSelectEnabled = true,
+            onCheckedItemsChanged = { checkedIds -> /* sync selection */ },
+        )
+    }
+    ParchmentList(
+        listId = listId,
+        adapter = prints,
+        controller = controller,
+        modifier = modifier,
+        callbacks = callbacks,
+        nestedScroll = ParchmentNestedScroll.DRAG_AND_FLING,
+    )
+}
+```
+
+### `ParchmentItemCallbacks` and `ParchmentPrefetchConfig`
+
+- **`ParchmentItemCallbacks` (`@Immutable`):** Supplies `onItemClick: ((position: Int, itemId: Long) -> Unit)? = null`,
+  `onItemLongClick: ((position: Int, itemId: Long) -> Boolean)? = null`,
+  `multiSelectEnabled: Boolean = false`, and
+  `onCheckedItemsChanged: ((checkedIds: LongArray) -> Unit)? = null` (default
+  `ParchmentItemCallbacks.None`). Tested in
+  [HostCallbacksTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/HostCallbacksTest.kt)
+  and [AllHostControllersTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/AllHostControllersTest.kt).
+- **`ParchmentPrefetchConfig` (`@Immutable`):** Assign to `controller.prefetchConfig`
+  to opt into speculative item prefetch (`itemPrefetchCount` in `0..2`, default
+  `0`) and concentric working ranges (`workingRangeSpec = WorkingRangeSpec.DEFAULT`).
+  Defaults to `null` (or `ParchmentPrefetchConfig.Disabled`) so hosts perform
+  zero speculative work unless explicitly enabled. Resetting to `null` or
+  `Disabled` cancels active preparations immediately. See
+  [ComposePrefetchOptInTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/ComposePrefetchOptInTest.kt).
+
+## Pooled Compose rows, density helpers, and `@Preview` safety
+
+- **`ParchmentComposeRow`:** A `FrameLayout` adapter row implementing
+  `RowLifecycle` and AndroidX pooling-container semantics (`isPoolingContainer = true`,
+  `ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool`) so
+  Compose content can live inside recycled Android `Adapter` rows without
+  repeated `ComposeView.setContent` calls. Supply an attached `ComposeViewContext`
+  via `setComposeViewContext(context)` for detached measurement and prefetch,
+  call `bindContent(itemKey) { ... }` to isolate `remember` state per `itemKey`,
+  and check `hasComposition`; `onRowUnbound()` and `onRowReleased()` clear and
+  dispose pooled compositions cleanly. See
+  [ParchmentComposeRowTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/ParchmentComposeRowTest.kt).
+- **`ParchmentDensity` helpers:** Use `rememberCarouselStyle(...)` or
+  `Density.carouselStyle(...)` to build pixel-backed `CarouselStyle` values from
+  `Dp` dimensions, and use the `targetRowHeight: Dp` overloads of
+  `ParchmentJustifiedGrid` to avoid manual pixel conversion.
+- **`@Preview` (`LocalInspectionMode`) safety:** Every host composable checks
+  `LocalInspectionMode.current` and renders a lightweight sizing placeholder
+  ([ParchmentPreview.kt](src/main/java/mobi/parchment/compose/ParchmentPreview.kt))
+  during IDE preview rendering instead of inflating native Android views or
+  binding adapters. Tested in
+  [DensityAndPreviewTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/DensityAndPreviewTest.kt).
+
+## Shelf state and same-axis nested scrolling
+
+Call `rememberShelfStateStore()` once above the shelves that share a screen.
+Pass the store and a unique stable ID to each shelf. The store saves its history
+through Compose saved state. Keep the same shelf IDs across activity recreation.
+The [consumer tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/StatefulShelfTest.kt)
+exercise selection and pixel offsets across shelf changes, removal and recreation.
+
+In a `LazyColumn`, use the same stable shelf ID for the item key and
+`ParchmentShelf`. Scrolling a shelf out of view keeps its history.
+`ShelfStateStore` is LRU-bounded (`ShelfStateStore.DEFAULT_MAX_SAVED_ENTRIES = 1024`
+by default, or configurable via `ShelfStateStore(maxSavedEntries)` for any
+`maxSavedEntries >= 1`) so long feeds stay well within Android’s Binder
+transaction budget. Call `store.forget(shelfId)` when a shelf is permanently
+removed and you want to discard its history early. The
+[bounded state tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/BoundedSavedStateAndEvictionTest.kt)
+and [lazy shelf test](../examples/compose/src/androidTest/java/mobi/parchment/compose/LazyShelfTest.kt)
+verify LRU eviction, D-pad focus after view reuse, and saved-state bounds.
+
+The [gesture test](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedShelfTest.kt)
+starts each swipe over a shelf in a padded `LazyColumn`. Horizontal drags
+and flings move the shelf. Vertical gestures move the column. Switching
+between LTR and RTL preserves the shelf’s pixel offset and physical card
+order. Enable `android:supportsRtl="true"` on the application so the
+embedded view can follow layout direction changes.
+
+When nesting a vertical `ParchmentList` inside a vertical Compose scrollable (or
+a horizontal `ParchmentShelf` inside a horizontal Compose scrollable), use the
+controller overload and opt into `ParchmentNestedScroll`:
+
+- `ParchmentNestedScroll.NONE` (default): installs no nested-scroll wrapper;
+  state-only overloads also use direct hosting without a bridge.
+- `ParchmentNestedScroll.DRAG`: wraps the host in an internal
+  `NestedScrollingChild` / `NestedScrollingParent` bridge sharing same-axis
+  touch drag deltas with an ancestor Compose scrollable.
+- `ParchmentNestedScroll.DRAG_AND_FLING`: shares both touch drag deltas and
+  post-release settling fling frames along the same axis without requiring
+  `parchment-recyclerview`.
+
+The [nested scroll option tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedScrollOptionTest.kt)
+and [same-axis tests](../examples/compose/src/androidTest/java/mobi/parchment/compose/NestedVerticalListTest.kt)
+verify drag and fling handoff along the same axis.
+
+The [AndroidView wrapper](src/main/java/mobi/parchment/compose/ParchmentShelf.kt)
+takes a shelf ID, an Android adapter, the shared store (or controller) and an
+optional Modifier. Keep the adapter stable while its contents belong to the same
+shelf. The wrapper detaches it when Compose resets or releases the view.
+
+The library requires API 24, bundles an ART baseline profile
+([baseline-prof.txt](src/main/baseline-prof.txt)) and embedded Android Lint
+checks (`lint.jar`), and exposes core Parchment, Compose runtime and UI types.
+The RecyclerView pooling tests live in the example. The Java core keeps its own
+API level and runtime dependency graph.
+
 ## Verify the private Android consumer
 
 Use Python 3.11 or later. From the repository root, run
@@ -218,11 +367,11 @@ The verifier matches the staged Compose AAR to the local release output,
 compares every Kotlin release source with the checkout and checks the core
 and companion AAR bytes on both classpaths. It looks for
 all eight host classes, the saver, `CarouselStyle`, `ParallaxLayers`, Kotlin
-metadata and the five XML layouts. Masonry, justified rows and the carousel
-create their views in code. The layouts must match the source files byte
-for byte. Classes, resource symbols and manifest entries must match the
-reviewed release contents. An extra gallery class fails this check even
-when it shares a package with the library.
+metadata, `proguard.txt`, `baseline-prof.txt`, `lint.jar`, and the five XML
+layouts. Masonry, justified rows and the carousel create their views in code.
+The layouts must match the source files byte for byte. Classes, resource
+symbols and manifest entries must match the reviewed release contents. An extra
+gallery class fails this check even when it shares a package with the library.
 
 The staged library declares a minimum compile SDK of 37.1 in its AAR
 metadata. Its manifest sets the minimum device API to 24.
@@ -236,11 +385,12 @@ Gradle reports the same AndroidX Core 1.16.0 file for the regular and ad hoc
 variants. Both occurrences count.
 
 Each reader rejects local file or project dependencies. The full Compose
-Foundation artifact belongs to the native layout example. RecyclerView is
-used in its device tests and Paging in a separate test project. The readers
-check that all three stay out of the library’s compile and runtime inputs.
+Foundation artifact belongs to [Parchment Native Compose](../compose-native/README.md)
+and the native layout example. RecyclerView is used in its device tests and
+Paging in a separate test project. The readers check that all three stay out of
+the library’s compile and runtime inputs.
 
-The JDK's `javap` verifies that both readers call the shelf, list, fixed
+The bytecode inspector verifies that both readers call the shelf, list, fixed
 grid, pattern grid, masonry grid, justified grid, carousel, parallax pair
 and state saver.
 
