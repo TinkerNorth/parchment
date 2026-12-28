@@ -79,6 +79,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private boolean mPositionChanged;
     private boolean mKeepItemAlignment;
     private MagneticSnapPolicy mMagneticSnapPolicy;
+    private Handler mCompletionHandler;
 
     private boolean mComputedOffsetReady;
 
@@ -218,7 +219,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
                     mLayoutManagerBridge.getMagneticSnapAdjustment(
                             mViewGroup, finalOffset, launchVelocity);
             if (!isCurrentItemCommand(command)) return;
-            final int candidateTarget = finalOffset + candidateAdjustment;
+            final int candidateTarget = saturatingAdd(finalOffset, candidateAdjustment);
             final int target =
                     mMagneticSnapPolicy.evaluateTarget(
                             finalOffset, candidateTarget, launchVelocity);
@@ -246,7 +247,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
             final int adjustment =
                     mLayoutManagerBridge.getFocalFlingSnapAdjustment(finalOffset, launchVelocity);
             if (!isCurrentItemCommand(command)) return;
-            final int target = finalOffset + adjustment;
+            final int target = saturatingAdd(finalOffset, adjustment);
             final int position = mLayoutManagerBridge.projectedFocalScrollItem(target);
             if (!isCurrentItemCommand(command)) return;
             mItemTarget = position;
@@ -255,7 +256,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
         final int adjustment = mLayoutManagerBridge.getFlingSnapAdjustment(mViewGroup, finalOffset);
         if (!isCurrentItemCommand(command)) return;
-        final int target = finalOffset + adjustment;
+        final int target = saturatingAdd(finalOffset, adjustment);
         if (mLayoutManagerBridge.snapsToItem()) {
             final int position = mLayoutManagerBridge.projectedScrollItem(mViewGroup, target);
             if (!isCurrentItemCommand(command)) return;
@@ -361,6 +362,27 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
     }
 
+    final void cancelTouchWithoutSnap() {
+        clearCaughtMomentum();
+        mTouchSlopExceeded = false;
+        if (getState() != State.notMoving || !mScrollAnimator.isFinished()) {
+            final boolean previousKeep = mKeepItemAlignment;
+            mKeepItemAlignment = true;
+            try {
+                setState(State.notMoving);
+            } finally {
+                mKeepItemAlignment = previousKeep;
+            }
+        }
+    }
+
+    private static int saturatingAdd(final int a, final int b) {
+        final long sum = (long) a + (long) b;
+        if (sum > Integer.MAX_VALUE) return Integer.MAX_VALUE;
+        if (sum < Integer.MIN_VALUE) return Integer.MIN_VALUE;
+        return (int) sum;
+    }
+
     final int itemTarget(final int current) {
         if (mState == State.notMoving
                 || (mState == State.scrolling && mLayoutManagerBridge.snapsToItem()))
@@ -400,7 +422,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         if (state != State.scrolling) mPendingScrollDisplacement = 0;
 
         // This snaps to the position when the animation is finished.
-        if (state != State.notMoving || mLayoutManagerBridge == null || mKeepItemAlignment) return;
+        if (state != State.notMoving
+                || mLayoutManagerBridge == null
+                || mKeepItemAlignment
+                || previousState == State.snapingTo) return;
 
         final long command = mItemCommand;
         final int scrollDistance;
@@ -732,7 +757,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         final ScrollCompletion observer = mCompletion;
         if (observer == null) return;
         mCompletion = null;
-        new Handler(Looper.getMainLooper()).post(new DeliverCompletion(observer, outcome));
+        if (mCompletionHandler == null) {
+            mCompletionHandler = new Handler(Looper.getMainLooper());
+        }
+        mCompletionHandler.post(new DeliverCompletion(observer, outcome));
     }
 
     private static final class DeliverCompletion implements Runnable {
@@ -753,10 +781,10 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private static final class StableSeek {
         private final AbstractAdapterView<?, ?> mHost;
         private final Adapter mAdapter;
-        private final LayoutManager<?> mLayout;
+        final LayoutManager<?> mLayout;
         private final long mId;
         private int mGeneration;
-        private int mPosition = LayoutManager.INVALID_POSITION;
+        int mPosition = LayoutManager.INVALID_POSITION;
 
         StableSeek(final AbstractAdapterView<?, ?> host, final long id) {
             mHost = host;

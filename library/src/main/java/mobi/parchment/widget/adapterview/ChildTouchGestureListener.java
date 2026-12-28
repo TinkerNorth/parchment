@@ -34,6 +34,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private boolean mIsChildConsumingTouch;
     private boolean mIsSingleTapUp;
     private boolean mDispatchingSingleTapUp;
+    private boolean mSuppressSnapOnCancel;
 
     /**
      * Creates a child-touch gesture listener.
@@ -431,12 +432,20 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         mOnClickListener.onClick(view);
     }
 
+    final void setSuppressSnapOnCancel(final boolean suppress) {
+        mSuppressSnapOnCancel = suppress;
+    }
+
     /** Cancels an active touch gesture and stops any nested fling. */
     public void onCancel() {
         flushPendingCoalescedDragIfNeeded();
         if (mNestedDrag != null) mNestedDrag.stopFling();
         stopTouch();
-        super.onUp();
+        if (mSuppressSnapOnCancel) {
+            cancelTouchWithoutSnap();
+        } else {
+            super.onUp();
+        }
     }
 
     @Override

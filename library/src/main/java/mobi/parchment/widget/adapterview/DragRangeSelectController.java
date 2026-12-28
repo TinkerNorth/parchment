@@ -7,6 +7,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
+import android.widget.Adapter;
 import android.widget.AdapterView;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
@@ -44,7 +45,7 @@ public final class DragRangeSelectController implements AutoCloseable {
         void onRangeSelectionChanged(int anchorPosition, int currentPosition, int selectedCount);
     }
 
-    private final AbstractAdapterView<?, ?> mHost;
+    final AbstractAdapterView<?, ?> mHost;
     private final CheckedItems mCheckedItems;
     private final ItemGestureBounds mBounds;
     private final int mSlop;
@@ -59,7 +60,9 @@ public final class DragRangeSelectController implements AutoCloseable {
     private boolean mOwnsTouch;
     private boolean mClosed;
     private int mAnchorPosition = AdapterView.INVALID_POSITION;
+    private long mAnchorStableId = AdapterView.INVALID_ROW_ID;
     private int mCurrentPosition = AdapterView.INVALID_POSITION;
+    private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
 
     private float mLastX;
     private float mLastY;
@@ -67,7 +70,7 @@ public final class DragRangeSelectController implements AutoCloseable {
     private float mEdgeProximity;
     private float mAutoScrollRemainder;
     private long mLastAutoScrollNanos;
-    private boolean mAutoScrollScheduled;
+    boolean mAutoScrollScheduled;
 
     private DragRangeSelectController(
             @NonNull final AbstractAdapterView<?, ?> host,
@@ -84,6 +87,10 @@ public final class DragRangeSelectController implements AutoCloseable {
                 Math.max(MIN_AUTO_SCROLL_SPEED_PX_PER_SEC, AUTO_SCROLL_SPEED_DP_PER_SEC * density);
         mAutoScrollRunnable = new AutoScrollRunnable(this);
         mAttachListener = new HostAttachListener(this);
+        final DragRangeSelectController previous = host.getDragRangeSelectController();
+        if (previous != null) {
+            previous.close();
+        }
         host.setDragRangeSelectController(this);
         host.addOnAttachStateChangeListener(mAttachListener);
     }
@@ -123,13 +130,20 @@ public final class DragRangeSelectController implements AutoCloseable {
             return;
         }
         final int count = mHost.getCount();
-        if (anchorPosition < 0 || anchorPosition >= count) {
+        if (anchorPosition < 0
+                || anchorPosition >= count
+                || !mHost.isItemEnabled(null, anchorPosition)) {
             return;
         }
         stopAutoScroll();
         mPreLassoSnapshot = mCheckedItems.captureLassoSnapshot();
         mTargetCheckedState = !mCheckedItems.isChecked(anchorPosition);
         mAnchorPosition = anchorPosition;
+        final Adapter adapter = mHost.getAdapter();
+        mAnchorStableId =
+                adapter != null && adapter.hasStableIds()
+                        ? adapter.getItemId(anchorPosition)
+                        : AdapterView.INVALID_ROW_ID;
         mCurrentPosition = anchorPosition;
         mActive = true;
         final int selectedCount =
@@ -146,7 +160,7 @@ public final class DragRangeSelectController implements AutoCloseable {
      *
      * <p>Every enabled item in {@code [min(anchor, current) .. max(anchor, current)]} receives the
      * target checked state captured at {@link #startSelection(int)}, while all items outside that
-     * range are restored to their pre-lasso snapshot state.
+     * range are restored to their live pre-lasso snapshot state.
      *
      * @param currentPosition adapter position currently under the pointer in {@code [0,
      *     host.getCount())}
@@ -157,9 +171,38 @@ public final class DragRangeSelectController implements AutoCloseable {
             return;
         }
         final int count = mHost.getCount();
-        if (currentPosition < 0
-                || currentPosition >= count
-                || currentPosition == mCurrentPosition) {
+        if (currentPosition < 0 || currentPosition >= count) {
+            return;
+        }
+        final int previousAnchor = mAnchorPosition;
+        final Adapter adapter = mHost.getAdapter();
+        boolean anchorLive = false;
+        if (adapter != null && count > 0) {
+            if (mAnchorStableId != AdapterView.INVALID_ROW_ID && adapter.hasStableIds()) {
+                if (mAnchorPosition >= 0
+                        && mAnchorPosition < count
+                        && adapter.getItemId(mAnchorPosition) == mAnchorStableId) {
+                    anchorLive = true;
+                } else {
+                    final int hint = Math.max(0, Math.min(count - 1, mAnchorPosition));
+                    final int found =
+                            mHost.sceneLayout()
+                                    .getAdapterViewManager()
+                                    .findStableIdPrimitive(mAnchorStableId, hint);
+                    if (found >= 0 && found < count) {
+                        mAnchorPosition = found;
+                        anchorLive = true;
+                    }
+                }
+            } else {
+                anchorLive = mAnchorPosition >= 0 && mAnchorPosition < count;
+            }
+        }
+        if (!anchorLive) {
+            cancelSelection();
+            return;
+        }
+        if (currentPosition == mCurrentPosition && mAnchorPosition == previousAnchor) {
             return;
         }
         mCurrentPosition = currentPosition;
@@ -172,9 +215,27 @@ public final class DragRangeSelectController implements AutoCloseable {
         }
     }
 
-    /** Ends the active lasso selection, stops edge auto-scrolling, and releases touch ownership. */
+    /**
+     * Commits and ends the active lasso selection, stops edge auto-scrolling, and releases touch
+     * ownership.
+     */
     @MainThread
     public void endSelection() {
+        finishSelection(false);
+    }
+
+    /**
+     * Cancels the active lasso selection, restores the pre-lasso checked state filtered against
+     * live adapter items, stops edge auto-scrolling, and releases touch ownership.
+     */
+    @MainThread
+    public void cancelSelection() {
+        finishSelection(true);
+    }
+
+    private void finishSelection(final boolean restoreSnapshot) {
+        final CheckedItems.LassoSnapshot snapshot =
+                restoreSnapshot && mActive ? mPreLassoSnapshot : null;
         stopAutoScroll();
         if (mOwnsTouch) {
             final ViewParent parent = mHost.getParent();
@@ -185,8 +246,13 @@ public final class DragRangeSelectController implements AutoCloseable {
         }
         mActive = false;
         mAnchorPosition = AdapterView.INVALID_POSITION;
+        mAnchorStableId = AdapterView.INVALID_ROW_ID;
         mCurrentPosition = AdapterView.INVALID_POSITION;
+        mActivePointerId = MotionEvent.INVALID_POINTER_ID;
         mPreLassoSnapshot = null;
+        if (snapshot != null) {
+            mCheckedItems.restoreLassoSnapshot(snapshot);
+        }
     }
 
     /**
@@ -225,7 +291,7 @@ public final class DragRangeSelectController implements AutoCloseable {
         if (mClosed) {
             return;
         }
-        endSelection();
+        cancelSelection();
         mClosed = true;
         mListener = null;
         mHost.removeOnAttachStateChangeListener(mAttachListener);
@@ -236,7 +302,7 @@ public final class DragRangeSelectController implements AutoCloseable {
 
     void cancelActiveSelection() {
         if (mActive) {
-            endSelection();
+            cancelSelection();
         }
     }
 
@@ -261,24 +327,42 @@ public final class DragRangeSelectController implements AutoCloseable {
             return false;
         }
         final int action = event.getActionMasked();
-        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
-            mLastX = event.getX();
-            mLastY = event.getY();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mActivePointerId = event.getPointerId(0);
+            mLastX = event.getX(0);
+            mLastY = event.getY(0);
         }
         if (!mActive) {
+            if (action == MotionEvent.ACTION_MOVE) {
+                updateTrackedPointerCoords(event);
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+            }
             return false;
         }
-        if (action == MotionEvent.ACTION_UP
-                || action == MotionEvent.ACTION_CANCEL
-                || action == MotionEvent.ACTION_POINTER_DOWN
-                || !mHost.isEnabled()) {
+        if (action == MotionEvent.ACTION_CANCEL || !mHost.isEnabled()) {
+            cancelSelection();
+            return true;
+        }
+        if (action == MotionEvent.ACTION_UP) {
             endSelection();
             return true;
         }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_UP) {
+            final int liftedId = event.getPointerId(event.getActionIndex());
+            if (liftedId == mActivePointerId) {
+                endSelection();
+            }
+            return true;
+        }
         if (action == MotionEvent.ACTION_MOVE) {
+            updateTrackedPointerCoords(event);
             if (!mOwnsTouch) {
                 mOwnsTouch = true;
-                mHost.cancelCollectionTouch(event);
+                mHost.cancelCollectionTouchWithoutSnap(event);
                 final ViewParent parent = mHost.getParent();
                 if (parent != null) {
                     parent.requestDisallowInterceptTouchEvent(true);
@@ -289,6 +373,22 @@ public final class DragRangeSelectController implements AutoCloseable {
             return true;
         }
         return true;
+    }
+
+    private void updateTrackedPointerCoords(@NonNull final MotionEvent event) {
+        if (event.getPointerCount() <= 0) {
+            return;
+        }
+        int pointerIndex =
+                mActivePointerId != MotionEvent.INVALID_POINTER_ID
+                        ? event.findPointerIndex(mActivePointerId)
+                        : 0;
+        if (pointerIndex < 0) {
+            pointerIndex = 0;
+            mActivePointerId = event.getPointerId(0);
+        }
+        mLastX = event.getX(pointerIndex);
+        mLastY = event.getY(pointerIndex);
     }
 
     private void updateHitSelection(final float x, final float y) {
@@ -402,7 +502,7 @@ public final class DragRangeSelectController implements AutoCloseable {
     private static final class AutoScrollRunnable implements Runnable {
         private final DragRangeSelectController mController;
 
-        private AutoScrollRunnable(@NonNull final DragRangeSelectController controller) {
+        AutoScrollRunnable(@NonNull final DragRangeSelectController controller) {
             mController = controller;
         }
 
@@ -419,7 +519,7 @@ public final class DragRangeSelectController implements AutoCloseable {
     private static final class HostAttachListener implements View.OnAttachStateChangeListener {
         private final DragRangeSelectController mController;
 
-        private HostAttachListener(@NonNull final DragRangeSelectController controller) {
+        HostAttachListener(@NonNull final DragRangeSelectController controller) {
             mController = controller;
         }
 
