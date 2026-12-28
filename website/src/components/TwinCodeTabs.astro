@@ -1,0 +1,81 @@
+---
+const {
+    id,
+    summary,
+    viewsFile,
+    viewsCode,
+    composeFile,
+    composeCode,
+    viewsLabel = "Views / XML",
+    composeLabel = "Jetpack Compose",
+} = Astro.props;
+
+const viewsTabId = `twin-tab-${id}-views`;
+const composeTabId = `twin-tab-${id}-compose`;
+const viewsPanelId = `twin-panel-${id}-views`;
+const composePanelId = `twin-panel-${id}-compose`;
+---
+
+<details class="lab-snippet twin-snippet">
+    <summary>{summary}</summary>
+    <div class="twin-code-tabs" data-twin-tabs={id} data-hydrated="false">
+        <div
+            class="twin-tab-bar"
+            data-twin-tablist
+            role="tablist"
+            aria-label={`${summary} tabs`}
+            hidden
+        >
+            <button
+                type="button"
+                class="twin-tab"
+                role="tab"
+                id={viewsTabId}
+                data-twin-tab="views"
+                aria-controls={viewsPanelId}
+                aria-selected="true"
+                tabindex="0"
+            >
+                {viewsLabel}
+            </button>
+            <button
+                type="button"
+                class="twin-tab"
+                role="tab"
+                id={composeTabId}
+                data-twin-tab="compose"
+                aria-controls={composePanelId}
+                aria-selected="false"
+                tabindex="-1"
+            >
+                {composeLabel}
+            </button>
+        </div>
+        <div class="twin-panel" id={viewsPanelId} data-twin-panel="views">
+            <div class="block">
+                <div>
+                    <span>
+                        {viewsLabel} · {viewsFile}
+                    </span>
+                    <button type="button" class="copy" hidden>
+                        Copy
+                    </button>
+                </div>
+                <pre tabindex="0"><code>{viewsCode}</code></pre>
+            </div>
+        </div>
+        <div class="twin-panel" id={composePanelId} data-twin-panel="compose">
+            <div class="block">
+                <div>
+                    <span>
+                        {composeLabel} · {composeFile}
+                    </span>
+                    <button type="button" class="copy" hidden>
+                        Copy
+                    </button>
+                </div>
+                <pre tabindex="0"><code>{composeCode}</code></pre>
+            </div>
+        </div>
+    </div>
+</details>

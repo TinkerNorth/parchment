@@ -454,6 +454,74 @@ test("Next Compose compatibility table scrolls by keyboard and copies the verifi
     await expectCommandCopy(page, "python3 -B scripts/verify_compose_consumer.py");
 });
 
+test("Next Compose motion labs run spatial 3D, card deck pin, M3 carousel canvas, and TwinCodeTabs cleanly at 390px", async ({
+    page,
+}) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/demos/");
+    await page.evaluate(() => document.fonts.ready);
+
+    // Spatial 3D: coverflow -> cylinder -> deck + ★ Pin
+    const spatialStage = page.locator("[data-spatial-stage]");
+    await expect(spatialStage).toHaveAttribute("data-hydrated", "true");
+    await expect(spatialStage).toHaveAttribute("data-preset", "coverflow");
+    await page.locator('[data-spatial-preset="cylinder"]').click();
+    await expect(spatialStage).toHaveAttribute("data-preset", "cylinder");
+    await page.locator('[data-spatial-preset="deck"]').click();
+    await expect(spatialStage).toHaveAttribute("data-preset", "deck");
+    const pinBtn = page.locator('[data-spatial-pin="light"]');
+    await pinBtn.click();
+    await expect(pinBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-spatial-metric="pins"]')).toHaveText("Pinned: 1");
+    await expect(page.locator('[data-spatial-metric="pose"]')).toContainText("6 left");
+
+    // Material 3 Carousel: centeredHero + canvas indicator
+    const carouselStage = page.locator("[data-carousel-stage]");
+    await expect(carouselStage).toHaveAttribute("data-hydrated", "true");
+    await page.locator('[data-carousel-preset="centeredHero"]').click();
+    await expect(carouselStage).toHaveAttribute("data-preset", "centeredHero");
+    await page.locator('[data-indicator-style="dots"]').click();
+    const canvas = page.locator("[data-carousel-indicator]");
+    await expect(canvas).toHaveAttribute("aria-label", /Scrolling Dots/);
+    const canvasDrawn = await canvas.evaluate((el) => {
+        const ctx = el.getContext("2d");
+        const data = ctx.getImageData(0, 0, el.width, el.height).data;
+        let count = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 0) count++;
+        return { width: el.width, height: el.height, count };
+    });
+    expect(canvasDrawn.width).toBeGreaterThan(0);
+    expect(canvasDrawn.height).toBeGreaterThan(0);
+    expect(canvasDrawn.count).toBeGreaterThan(20);
+
+    // Synced TwinCodeTabs switching
+    const firstDetails = page.locator("#lab-spatial-3d details.twin-snippet");
+    const secondDetails = page.locator("#lab-m3-carousel details.twin-snippet");
+    await firstDetails.locator("summary").click();
+    await firstDetails.locator('[data-twin-tab="compose"]').click();
+    await expect(firstDetails.locator('[data-twin-tab="compose"]')).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(firstDetails.locator('[data-twin-panel="compose"]')).toBeVisible();
+    await expect(secondDetails.locator('[data-twin-tab="compose"]')).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        "390px horizontal overflow on /next/demos/",
+    ).toBeLessThan(2);
+    expect(errors, "Zero console/page errors on /next/demos/").toEqual([]);
+});
+
 test("copy puts only the Gradle block on the clipboard and announces success", async ({
     page,
     context,

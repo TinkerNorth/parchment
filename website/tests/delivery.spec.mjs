@@ -220,6 +220,36 @@ test.describe("cold phone visits", () => {
         expect(bytes, `/guides/start/ cold bytes (${bytes})`).toBeGreaterThan(0);
         expect(bytes, `/guides/start/ cold bytes (${bytes})`).toBeLessThanOrEqual(100_000);
     });
+
+    test("/next/demos/ stays clean on cold phone visit with zero eager video, GIF, or TTF", async ({
+        page,
+    }) => {
+        const tracker = trackResponses(page);
+        await page.goto("/next/demos/");
+        await expect(page.locator("h1")).toHaveText("Interactive motion lab");
+        await expect(page.locator("[data-spatial-stage]")).toHaveAttribute("data-hydrated", "true");
+        await expect(page.locator("#lab-m3-carousel")).toBeAttached();
+        await expect(page.locator("#lab-modern-interactions")).toBeAttached();
+        await expect(page.locator("#twin-showcase-apps")).toBeAttached();
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForLoadState("networkidle");
+        const { entries, paths, bytes } = await tracker.finish();
+
+        expectHealthyResponses(entries, "/next/demos/");
+        expect(
+            paths.filter((url) => /\.(ttf|mp4|gif)$|\/motion\//.test(url)),
+            "/next/demos/ disallowed eager assets",
+        ).toEqual([]);
+        expect(
+            paths.filter((url) =>
+                /^\/assets\/(inter-regular|inter-semibold|roboto-mono-semibold)-[0-9a-f]{12}\.woff2$/.test(
+                    url,
+                ),
+            ),
+        ).toHaveLength(3);
+        expect(bytes, `/next/demos/ cold bytes (${bytes})`).toBeGreaterThan(0);
+        expect(bytes, `/next/demos/ cold bytes (${bytes})`).toBeLessThanOrEqual(650_000);
+    });
 });
 
 test("desktop 1536x1080 cold homepage fetches zero MP4 when player is less than half visible", async ({
@@ -550,6 +580,63 @@ test.describe("throttled hydration layout stability", () => {
             ).toBeLessThanOrEqual(0.01);
         }
     });
+
+    for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 },
+    ]) {
+        const label = `/next/demos/ at ${viewport.width}x${viewport.height}`;
+        test(`${label} keeps CLS <= 0.01 under delayed script hydration`, async ({
+            browser,
+            baseURL,
+        }) => {
+            const { before, after, metrics } = await measureDelayedHydration(browser, baseURL, {
+                route: "/next/demos/",
+                viewport,
+                readyCheck: async (p) => {
+                    await expect(p.locator("#overlay-toggle")).toBeVisible();
+                    await expect(p.locator("#reduced-motion-toggle")).toBeVisible();
+                    await expect(p.locator("[data-spatial-stage]")).toHaveAttribute(
+                        "data-hydrated",
+                        "true",
+                    );
+                },
+                capture: () => {
+                    const box = (sel) => {
+                        const r = document.querySelector(sel).getBoundingClientRect();
+                        return { top: r.top, left: r.left, width: r.width, height: r.height };
+                    };
+                    return {
+                        header: box("header"),
+                        toolbar: box(".lab-toolbar"),
+                        toc: box(".lab-toc"),
+                        firstCard: box("#compare-snap-paging"),
+                    };
+                },
+            });
+            expect(
+                Math.abs(after.header.height - before.header.height),
+                `${label} header height`,
+            ).toBeLessThan(1);
+            expect(
+                Math.abs(after.toolbar.height - before.toolbar.height),
+                `${label} .lab-toolbar height`,
+            ).toBeLessThan(1);
+            expect(Math.abs(after.toc.top - before.toc.top), `${label} .lab-toc top`).toBeLessThan(
+                1,
+            );
+            expect(
+                Math.abs(after.firstCard.top - before.firstCard.top),
+                `${label} #compare-snap-paging top`,
+            ).toBeLessThan(1);
+            if (metrics.clsSupported) {
+                expect(
+                    metrics.cls,
+                    `${label} CLS=${metrics.cls} shifts=${JSON.stringify(metrics.shifts)}`,
+                ).toBeLessThanOrEqual(0.01);
+            }
+        });
+    }
 
     for (const viewport of [
         { width: 1440, height: 900 },
