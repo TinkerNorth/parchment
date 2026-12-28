@@ -139,40 +139,54 @@ internal fun publishPagerInfo(
     val axis = PagerAxisFlags(config.orientation == Orientation.Vertical, isRtl, config.reverseLayout)
     val viewportSize = IntSize(frame.viewport.width, frame.viewport.height)
     val items = ArrayList<ParchmentItemInfo>(measured.size)
-    var first: MeasuredPage? = null
-    var anchorPage: MeasuredPage? = null
-    var bestAnchorDistance = Int.MAX_VALUE
+    var firstVisible: MeasuredPage? = null
+    var firstFallback: MeasuredPage? = null
+    var bestVisible: MeasuredPage? = null
+    var bestVisibleDist = Int.MAX_VALUE
+    var bestFallback: MeasuredPage? = null
+    var bestFallbackDist = Int.MAX_VALUE
     for (page in measured) {
         if (page.isFocusExtra) continue
-        if (first == null) first = page
-        val distanceFromPadding = abs(page.mainStart - frame.padding.beforePx)
-        if (distanceFromPadding < bestAnchorDistance) {
-            bestAnchorDistance = distanceFromPadding
-            anchorPage = page
-        }
         val pageSize = IntSize(page.placeable.width, page.placeable.height)
         val offset = resolvePagerPageOffset(page.mainStart, page.crossStart, pageSize, viewportSize, axis)
         items.add(ParchmentItemInfo(page.dataIndex, page.key, offset, pageSize))
+        if (firstFallback == null) firstFallback = page
+        val inViewport = page.mainStart + frame.viewport.pageMain > 0 && page.mainStart < frame.viewport.mainExtent
+        val dist = abs(page.mainStart - frame.padding.beforePx)
+        if (inViewport) {
+            if (firstVisible == null) firstVisible = page
+            if (dist < bestVisibleDist) {
+                bestVisibleDist = dist
+                bestVisible = page
+            }
+        }
+        if (dist < bestFallbackDist) {
+            bestFallbackDist = dist
+            bestFallback = page
+        }
     }
-    val firstIndex = first?.dataIndex ?: 0
-    val firstOffset = if (first != null) (frame.padding.beforePx - first.mainStart).coerceAtLeast(0) else 0
+    val first = firstVisible ?: firstFallback
+    val anchorPage = bestVisible ?: bestFallback
+    val firstIndex: Int
+    val firstOffset: Int
+    if (first != null) {
+        firstIndex = first.dataIndex
+        firstOffset = (frame.padding.beforePx - first.mainStart).coerceAtLeast(0)
+    } else {
+        firstIndex = 0
+        firstOffset = 0
+    }
+    val pad = frame.padding
     val nextAnchor =
-        anchorPage?.let { ParchmentAnchor(it.key, it.dataIndex, it.mainStart - frame.padding.beforePx) }
+        if (anchorPage != null) {
+            ParchmentAnchor(anchorPage.key, anchorPage.dataIndex, anchorPage.mainStart - pad.beforePx)
+        } else {
+            null
+        }
+    val axisCfg = ParchmentAxisConfig(config.orientation, config.reverseLayout, pad.beforePx, pad.afterPx)
+    val endOffset = frame.currentOffset + frame.viewport.mainExtent.toLong()
     val info =
-        ParchmentLayoutInfo(
-            visibleItemsInfo = items,
-            viewportStartOffset = frame.currentOffset,
-            viewportEndOffset = frame.currentOffset + frame.viewport.mainExtent.toLong(),
-            totalItemsCount = frame.provider.itemCount,
-            viewportSize = viewportSize,
-            axisConfig =
-                ParchmentAxisConfig(
-                    orientation = config.orientation,
-                    reverseLayout = config.reverseLayout,
-                    beforeContentPadding = frame.padding.beforePx,
-                    afterContentPadding = frame.padding.afterPx,
-                ),
-        )
+        ParchmentLayoutInfo(items, frame.currentOffset, endOffset, frame.provider.itemCount, viewportSize, axisCfg)
     state.applyMeasureResult(info, firstIndex, firstOffset, nextAnchor)
 }
 
@@ -224,8 +238,10 @@ internal fun resolvePagerAxisExtent(
     maxExtent: Int,
     previewFallback: Int,
     isInspection: Boolean,
+    minExtent: Int = 0,
 ): Int {
-    val unboundedFallback = if (isInspection) previewFallback else max(min(maxExtent, previewFallback), 1)
+    val desired = max(previewFallback, minExtent)
+    val unboundedFallback = if (isInspection) max(desired, 1) else max(min(maxExtent, desired), 1)
     return if (bounded) maxExtent else unboundedFallback
 }
 

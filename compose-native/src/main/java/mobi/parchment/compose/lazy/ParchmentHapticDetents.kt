@@ -217,14 +217,29 @@ internal fun resolveHapticBoundaryIndex(
     return bestIndex
 }
 
-private data class HapticScrollSample(
+private class HapticScrollSample(
     val boundaryIndex: Int,
     val scrollOffsetPixels: Long,
-)
+    val isScrolling: Boolean,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is HapticScrollSample &&
+            boundaryIndex == other.boundaryIndex &&
+            scrollOffsetPixels == other.scrollOffsetPixels &&
+            isScrolling == other.isScrolling
+    }
 
-private data class ParchmentHapticDetentsElement(
-    val state: ParchmentState,
-    val config: ParchmentHapticDetentConfig,
+    override fun hashCode(): Int {
+        var result = boundaryIndex
+        result = HASH_MULTIPLIER * result + scrollOffsetPixels.hashCode()
+        return HASH_MULTIPLIER * result + isScrolling.hashCode()
+    }
+}
+
+private class ParchmentHapticDetentsElement(
+    private val state: ParchmentState,
+    private val config: ParchmentHapticDetentConfig,
 ) : ModifierNodeElement<ParchmentHapticDetentsNode>() {
     override fun create(): ParchmentHapticDetentsNode = ParchmentHapticDetentsNode(state, config)
 
@@ -238,6 +253,13 @@ private data class ParchmentHapticDetentsElement(
         properties["minIntervalMillis"] = config.minIntervalMillis
         properties["maxVelocityPxPerSec"] = config.maxVelocityPxPerSec
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentHapticDetentsElement && state == other.state && config == other.config
+    }
+
+    override fun hashCode(): Int = HASH_MULTIPLIER * state.hashCode() + config.hashCode()
 }
 
 private class ParchmentHapticDetentsNode(
@@ -290,10 +312,12 @@ private class ParchmentHapticDetentsNode(
                     HapticScrollSample(
                         boundaryIndex = resolveHapticBoundaryIndex(observedState, info),
                         scrollOffsetPixels = observedState.scrollOffsetPixels,
+                        isScrolling = observedState.isScrollInProgress,
                     )
                 }.collect { sample ->
                     val nowNanos = SystemClock.elapsedRealtimeNanos()
-                    if (lastBoundary >= 0 && sample.boundaryIndex != lastBoundary && sample.boundaryIndex >= 0) {
+                    val crossed = lastBoundary >= 0 && sample.boundaryIndex != lastBoundary && sample.boundaryIndex >= 0
+                    if (sample.isScrolling && crossed) {
                         val deltaOffset = sample.scrollOffsetPixels - lastOffset
                         val velocity = computeBoundaryVelocityPxPerSec(deltaOffset, nowNanos - lastNanos)
                         activeController.dispatch(currentValueOf(LocalView), HapticDetentType.SNAP_TICK, velocity)
