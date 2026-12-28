@@ -313,9 +313,9 @@ internal class ParchmentItemGestureNode(
             return
         }
         val tracked = findTrackedChange(pointerEvent, trackedPointerId)
-        if (isPendingInterrupted(pointerEvent, tracked)) {
+        if (tracked == null || isPendingInterrupted(pointerEvent, tracked)) {
             onCancelPointerInput()
-        } else if (tracked != null) {
+        } else {
             val delta = tracked.position - tracked.previousPosition
             totalDx += delta.x
             totalDy += delta.y
@@ -412,11 +412,8 @@ private fun isGestureModeDisabled(
 
 private fun isPendingInterrupted(
     pointerEvent: PointerEvent,
-    tracked: PointerInputChange?,
-): Boolean {
-    val active = tracked != null && tracked.pressed && !tracked.isConsumed
-    return !active || pointerEvent.changes.size > 1
-}
+    tracked: PointerInputChange,
+): Boolean = !tracked.pressed || tracked.isConsumed || pointerEvent.changes.size > 1
 
 private fun findTrackedChange(
     pointerEvent: PointerEvent,

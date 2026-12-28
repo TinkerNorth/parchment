@@ -75,6 +75,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
@@ -313,10 +314,13 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
             }
             assertTrue("LazyParchmentPager draw must subscribe to snapshot state", drawReads.isNotEmpty())
 
-            var drawInvalidations = 0
+            val drawInvalidations = AtomicInteger(0)
             val handle =
                 Snapshot.registerApplyObserver { changed, _ ->
-                    if (changed.any { it in drawReads }) drawInvalidations++
+                    if (changed.any { it in drawReads }) {
+                        val next = drawInvalidations.incrementAndGet()
+                        check(next > 0)
+                    }
                 }
             try {
                 pageKeys.removeAt(0)
@@ -325,14 +329,15 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
                 Snapshot.observe(readObserver = { drawReads += it }) {
                     host.view.draw(drawCanvas)
                 }
-                drawInvalidations = 0
+                drawInvalidations.set(0)
                 repeat(6) {
                     host.stepFrames(1)
                     host.view.draw(drawCanvas)
                 }
+                val observedInvalidations = drawInvalidations.get()
                 assertTrue(
-                    "Pager disappearing fade-out must invalidate draw across frames, got $drawInvalidations",
-                    drawInvalidations >= 3,
+                    "Pager disappearing fade-out must invalidate draw across frames, got $observedInvalidations",
+                    observedInvalidations >= 3,
                 )
             } finally {
                 handle.dispose()
