@@ -162,11 +162,11 @@ def gradle(project: Path, offline: bool, *tasks: str) -> None:
 
 
 def stage_all(repository: Path, offline: bool) -> dict[str, Path]:
+    flags = (f"-Dmaven.repo.local={repository}", f"-PVERSION_NAME={VERSION}")
     gradle(
         ROOT,
         offline,
-        f"-Dmaven.repo.local={repository}",
-        f"-PVERSION_NAME={VERSION}",
+        *flags,
         ":library:publishToMavenLocal",
         ":recyclerview:publishToMavenLocal",
         ":adpf:publishToMavenLocal",
@@ -174,10 +174,10 @@ def stage_all(repository: Path, offline: bool) -> dict[str, Path]:
     gradle(
         ROOT / "examples/compose",
         offline,
-        f"-PcomposeVerificationDirectory={repository}",
-        ":parchment-compose:publishVerificationPublicationToScratchRepository",
-        ":parchment-compose-native:publishVerificationPublicationToScratchRepository",
-        ":parchment-coroutines:publishVerificationPublicationToScratchRepository",
+        *flags,
+        ":parchment-compose:publishToMavenLocal",
+        ":parchment-compose-native:publishToMavenLocal",
+        ":parchment-coroutines:publishToMavenLocal",
     )
     base = repository / "mobi/parchment"
     staged = {name: base / name / VERSION / f"{name}-{VERSION}.aar" for name in ARTIFACTS}

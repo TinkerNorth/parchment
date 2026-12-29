@@ -42,7 +42,7 @@ from parchment_verify import manifest as _MANIFEST  # noqa: E402
 USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
 PUBLICATIONS = tuple(
     (spec.module, spec.publication_coordinates())
-    for spec in _MANIFEST.PUBLISHED_ARTIFACTS
+    for spec in _MANIFEST.ALL_ARTIFACTS
 )
 RETRYABLE_TRANSPORT_ERRORS = (
     URLError,
@@ -229,7 +229,7 @@ def pending_tasks(bundle, version, fetch):
                         raise ValueError(f"Maven Central {name} differs from the verified bundle")
                     present.append(name)
             if not present:
-                pending.append(f":{project}:publishAndReleaseToMavenCentral")
+                pending.append(_MANIFEST.all_artifact_for_module(project).publish_central_task)
             elif missing:
                 raise ValueError(
                     f"Maven Central has partial publication for :{project}: "
@@ -238,12 +238,30 @@ def pending_tasks(bundle, version, fetch):
     return pending
 
 
+def publication_groups(tasks: list[str]) -> dict[str, list[str]]:
+    """Return only trusted manifest tasks for each independent Gradle invocation."""
+    build_keys = {".": "root", "examples/compose": "compose"}
+    groups = {key: [] for key in build_keys.values()}
+    projects = {spec.publish_central_task: spec.build_dir for spec in _MANIFEST.ALL_ARTIFACTS}
+    for task in tasks:
+        if task not in projects:
+            raise ValueError(f"Unknown publication task: {task!r}")
+        groups[build_keys[projects[task]]].append(task)
+    return groups
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("version")
+    parser.add_argument("--github-output", action="store_true")
     args = parser.parse_args()
     try:
-        print(" ".join(pending_tasks(args.bundle, args.version, fetch_file)))
+        tasks = pending_tasks(args.bundle, args.version, fetch_file)
+        if args.github_output:
+            for build, selected in publication_groups(tasks).items():
+                print(f"{build}_tasks={' '.join(selected)}")
+        else:
+            print(" ".join(tasks))
     except ValueError as error:
         parser.exit(1, f"{error}\n")

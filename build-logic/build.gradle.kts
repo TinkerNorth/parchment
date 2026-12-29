@@ -22,6 +22,7 @@ kotlin {
 dependencies {
     implementation(libs.android.gradle.plugin)
     implementation(libs.compose.compiler.gradle.plugin)
+    implementation(libs.dokka.gradle.plugin)
     implementation(libs.kotlin.gradle.plugin)
     implementation(libs.ktlint.gradle.plugin)
     implementation(libs.maven.publish.gradle.plugin)

@@ -3,7 +3,6 @@
 
 package mobi.parchment.buildlogic
 
-import com.android.build.api.dsl.LibraryExtension
 import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.MavenPublishBaseExtension
@@ -15,38 +14,30 @@ import org.gradle.api.attributes.Category
 import org.gradle.api.attributes.DocsType
 import org.gradle.api.attributes.Usage
 import org.gradle.api.component.AdhocComponentWithVariants
-import org.gradle.api.publish.PublishingExtension
-import org.gradle.api.publish.maven.MavenPublication
-import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskProvider
+import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.bundling.Jar
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.javadoc.Javadoc
 import org.gradle.external.javadoc.StandardJavadocDocletOptions
+import org.jetbrains.dokka.gradle.DokkaExtension
+import org.jetbrains.dokka.gradle.engine.plugins.DokkaHtmlPluginParameters
+import java.util.Properties
 
-private const val VERIFICATION_VERSION = "0.0.0-compose-test"
-
-/**
- * Shared Maven publication convention plugin for Parchment Android libraries.
- *
- * - In the root `parchment` build (`:library`, `:recyclerview`, `:adpf`), wires Vanniktech
- *   Maven Central publishing alongside the reproducible offline JDK Javadoc JAR and
- *   `releaseJavadocElements` variant (`DocsType.JAVADOC`).
- * - In the standalone `examples/compose` build (`:parchment-compose`, `:parchment-compose-native`,
- *   `:parchment-coroutines`), configures `singleVariant("release") { withSourcesJar() }` and the
- *   isolated `-PcomposeVerificationDirectory=...` scratch Maven repository publication used by the
- *   offline consumer verifiers.
- */
+/** One release variant for Maven Local and Central, including offline Java or Kotlin reference. */
 public class ParchmentMavenPublishPlugin : Plugin<Project> {
     override fun apply(target: Project) {
-        if (target.rootProject.name == "parchment") {
-            configureVanniktechAndJavadoc(target)
-        } else {
-            configureScratchVerificationPublishing(target)
+        val kotlin = target.pluginManager.hasPlugin("parchment.kotlin-android")
+        if (kotlin) {
+            loadPublicationProperties(target)
+            target.tasks.withType(AbstractArchiveTask::class.java).configureEach { archive ->
+                archive.isPreserveFileTimestamps = false
+                archive.isReproducibleFileOrder = true
+                archive.dirPermissions { it.unix("0755") }
+                archive.filePermissions { it.unix("0644") }
+            }
         }
-    }
-
-    private fun configureVanniktechAndJavadoc(target: Project) {
         target.pluginManager.apply("com.vanniktech.maven.publish")
 
         target.extensions.configure(MavenPublishBaseExtension::class.java) { publishing ->
@@ -63,10 +54,59 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
             }
         }
 
-        registerReproducibleAndroidJavadoc(target)
+        val apiJar = if (kotlin) registerKotlinDocs(target) else registerReproducibleAndroidJavadoc(target)
+        publishDocumentation(target, apiJar)
     }
 
-    private fun registerReproducibleAndroidJavadoc(target: Project) {
+    // The standalone examples/compose build does not inherit the root gradle.properties.
+    // Feed the shared POM metadata to Vanniktech before applying it, preserving -P overrides.
+    private fun loadPublicationProperties(target: Project) {
+        val rootProperties = target.rootProject.layout.projectDirectory.file("../../gradle.properties")
+        val properties = Properties()
+        target.providers.fileContents(rootProperties).asText.get().reader().use(properties::load)
+        val extra = target.extensions.extraProperties
+        for (key in properties.stringPropertyNames()) {
+            if (key == "GROUP" || key == "VERSION_NAME" || key.startsWith("POM_")) {
+                if (!extra.has(key)) extra.set(key, properties.getProperty(key))
+            }
+        }
+        extra.set("POM_ARTIFACT_ID", target.name)
+    }
+
+    private fun registerKotlinDocs(target: Project): TaskProvider<Jar> {
+        target.pluginManager.apply("org.jetbrains.dokka")
+        val dokka = target.extensions.getByType(DokkaExtension::class.java)
+        dokka.moduleVersion.set(target.property("VERSION_NAME").toString())
+        dokka.pluginsConfiguration.withType(DokkaHtmlPluginParameters::class.java).configureEach { html ->
+            // The default includes the year of generation, which can change between release jobs.
+            html.footerMessage.set("© 2014 Emir Hasanbegovic and Parchment contributors.")
+        }
+        val html = dokka.dokkaPublications.named("html")
+        html.configure { publication ->
+            publication.offlineMode.set(true)
+            publication.failOnWarning.set(true)
+            // Only document declarations in this module. Dokka emits broken fragment links
+            // for inherited Android View overloads when the SDK reference is unavailable.
+            publication.suppressInheritedMembers.set(true)
+        }
+        return target.tasks.register("releaseJavadocJar", Jar::class.java) { jar ->
+            jar.archiveClassifier.set("javadoc")
+            jar.dependsOn("dokkaGeneratePublicationHtml")
+            jar.from(html.flatMap { it.outputDirectory })
+            // Dokka's loader supplies #main at runtime. Keep the standalone navigation
+            // document's skip links usable before JavaScript runs, too.
+            val skipTarget = "index.html#main"
+            jar.inputs.property("navigationSkipTarget", skipTarget)
+            jar.filteringCharset = "UTF-8"
+            jar.filesMatching("navigation.html") { details ->
+                details.filter { line: String ->
+                    line.replace("class=\"toc--skip-link\" href=\"\"", "class=\"toc--skip-link\" href=\"$skipTarget\"")
+                }
+            }
+        }
+    }
+
+    private fun registerReproducibleAndroidJavadoc(target: Project): TaskProvider<Jar> {
         // The Android doclet links inherited methods to the subclass, where no declaration exists.
         // The standard JDK doclet links to the declaring type. Include the companion's core
         // dependency in its offline reference so cross-module links resolve within the archive.
@@ -174,6 +214,10 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
                 }
             }
 
+        return apiJar
+    }
+
+    private fun publishDocumentation(target: Project, apiJar: TaskProvider<Jar>) {
         val apiElements =
             target.configurations.consumable("releaseJavadocElements") { config ->
                 config.attributes { attrs ->
@@ -200,41 +244,6 @@ public class ParchmentMavenPublishPlugin : Plugin<Project> {
         target.components.withType(AdhocComponentWithVariants::class.java).configureEach { component ->
             if (component.name == "release") {
                 component.addVariantsFromConfiguration(apiElements.get()) {}
-            }
-        }
-    }
-
-    private fun configureScratchVerificationPublishing(target: Project) {
-        target.pluginManager.apply("maven-publish")
-
-        target.extensions.configure(LibraryExtension::class.java) { android ->
-            android.publishing {
-                singleVariant("release") {
-                    withSourcesJar()
-                }
-            }
-        }
-
-        val verificationDirectory = target.providers.gradleProperty("composeVerificationDirectory")
-        if (verificationDirectory.isPresent) {
-            target.extensions.configure(PublishingExtension::class.java) { publishing ->
-                publishing.repositories.maven { repo ->
-                    repo.name = "scratch"
-                    repo.url = target.file(verificationDirectory.get()).toURI()
-                }
-            }
-            target.tasks.withType(PublishToMavenLocal::class.java).configureEach { task ->
-                task.enabled = false
-            }
-            target.afterEvaluate {
-                target.extensions.configure(PublishingExtension::class.java) { publishing ->
-                    publishing.publications.create("verification", MavenPublication::class.java) { pub ->
-                        pub.groupId = "mobi.parchment"
-                        pub.artifactId = target.name
-                        pub.version = VERIFICATION_VERSION
-                        pub.from(target.components.getByName("release"))
-                    }
-                }
             }
         }
     }

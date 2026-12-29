@@ -249,7 +249,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "check_version_consistency",
-                "check_kotlin_kdoc --strict",
+                "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
                 "benchmark_scripts_tests",
                 "jvm_reports",
@@ -300,7 +300,7 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "check_version_consistency",
-                "check_kotlin_kdoc --strict",
+                "check_kotlin_kdoc --strict --require-tags",
                 "check_compatibility_matrix",
                 "benchmark_scripts_tests",
                 "jvm_reports",
@@ -318,7 +318,7 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(
                     [
                         "check_version_consistency",
-                        "check_kotlin_kdoc --strict",
+                        "check_kotlin_kdoc --strict --require-tags",
                         "check_compatibility_matrix",
                         "benchmark_scripts_tests",
                         "jvm_reports",
@@ -351,7 +351,7 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(
                     [
                         "check_version_consistency",
-                        "check_kotlin_kdoc --strict",
+                        "check_kotlin_kdoc --strict --require-tags",
                         "check_compatibility_matrix",
                         "benchmark_scripts_tests",
                     ],

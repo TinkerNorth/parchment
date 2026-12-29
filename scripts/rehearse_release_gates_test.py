@@ -40,10 +40,17 @@ def _create_staged_repo(root: Path, version: str = "4.0.0-rc1") -> Path:
         ("parchment-recyclerview", ".aar"),
         ("parchment-adpf", ".aar"),
         ("parchment-layout-compiler", ".jar"),
+        ("parchment-compose", ".aar"),
+        ("parchment-compose-native", ".aar"),
+        ("parchment-coroutines", ".aar"),
+        ("parchment-bom", ".pom"),
     ):
         folder = repo / "mobi/parchment" / artifact / version
         folder.mkdir(parents=True, exist_ok=True)
-        for suffix in (ext, ".pom", "-sources.jar", "-javadoc.jar"):
+        suffixes = (".pom", ".module")
+        if ext != ".pom":
+            suffixes += (ext, "-sources.jar", "-javadoc.jar")
+        for suffix in suffixes:
             (folder / f"{artifact}-{version}{suffix}").write_bytes(b"staged")
     marker_dir = (
         repo
@@ -98,10 +105,6 @@ class RehearseReleaseGatesTest(unittest.TestCase):
     def test_all_gates_pass_and_emit_deterministic_json_and_markdown(self) -> None:
         call_log = self.root / "calls.log"
         self._install_passing_gates(log_file=call_log)
-        bom_dir = self.repo / "mobi/parchment/parchment-bom" / self.version
-        bom_dir.mkdir(parents=True)
-        (bom_dir / f"parchment-bom-{self.version}.pom").write_text("<project/>", encoding="utf-8")
-        (bom_dir / f"parchment-bom-{self.version}.module").write_text("{}", encoding="utf-8")
         bundle_dir = self.root / "release-bundle"
         bundle_dir.mkdir()
         abi_dir = self.root / "abi-baselines"
@@ -131,6 +134,10 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         )
         report = rehearse_release_gates(config)
         self.assertTrue(report.passed)
+        self.assertCountEqual(report.staged_modules, (
+            "library", "recyclerview", "adpf", "layout-compiler",
+            "compose", "compose-native", "coroutines", "bom",
+        ))
         self.assertEqual([r.gate for r in report.results], list(ALL_GATES))
         self.assertTrue(all(r.status == "PASS" and r.exit_code == 0 for r in report.results))
         self.assertTrue(all(r.duration_ms >= 0 for r in report.results))
@@ -165,8 +172,11 @@ class RehearseReleaseGatesTest(unittest.TestCase):
 
         # Verify real CLI flags were passed to underlying verifiers.
         recorded = call_log.read_text(encoding="utf-8")
+        self.assertEqual(recorded.count("check_maven_archives.py "), 7)
+        self.assertNotIn("check_maven_archives.py ['bom'", recorded)
         self.assertIn("check_maven_archives.py ['layout-compiler'", recorded)
         self.assertIn("check_bom_artifact.py ['--bom-dir'", recorded)
+        self.assertIn(f"check_release_inventory.py ['{bundle_dir}', '--version', '{self.version}']", recorded)
         self.assertIn("'--marker-pom'", recorded)
         self.assertIn("check_16kb_alignment.py ['--require-native'", recorded)
         self.assertIn("'--require-uncompressed'", recorded)
@@ -174,16 +184,18 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertIn("'--require-profile', '--require-lint'", recorded)
         self.assertIn("check_public_abi.py ['--check', '--archive'", recorded)
         self.assertIn("check_footprint_budgets.py ['--check', '--repo'", recorded)
+        self.assertIn(f"'--staged-repo', '{self.repo}', '--version', '{self.version}'", recorded)
         self.assertIn("check_compose_metrics.py [", recorded)
-        self.assertIn("check_kotlin_kdoc.py ['--strict', '--repo'", recorded)
+        self.assertIn("check_kotlin_kdoc.py ['--strict', '--require-tags', '--repo'", recorded)
         self.assertIn("check_compatibility_matrix.py ['--repo'", recorded)
 
-    def test_auto_discovery_skips_uninstalled_and_optional_gates_cleanly(self) -> None:
+    def test_auto_discovery_skips_only_optional_gates(self) -> None:
         _write_fake_gate(
             self.scripts_dir,
             "check_maven_archives.py",
             "print('maven ok')\n",
         )
+        _write_fake_gate(self.scripts_dir, "check_bom_artifact.py", "print('bom ok')\n")
         config = RehearsalConfig(
             repo=self.repo,
             version=self.version,
@@ -194,8 +206,8 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertTrue(report.passed)
         by_gate = {r.gate: r for r in report.results}
         self.assertEqual(by_gate["maven-archives"].status, "PASS")
+        self.assertEqual(by_gate["bom-artifact"].status, "PASS")
         for skipped_gate in (
-            "bom-artifact",
             "release-artifacts",
             "alignment-16kb",
             "public-abi",
@@ -207,6 +219,16 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         ):
             self.assertEqual(by_gate[skipped_gate].status, "SKIPPED")
             self.assertIsNone(by_gate[skipped_gate].exit_code)
+
+    def test_auto_discovery_requires_both_publication_verifiers(self) -> None:
+        _write_fake_gate(self.scripts_dir, "check_kotlin_kdoc.py", "print('kdoc ok')\n")
+        report = rehearse_release_gates(RehearsalConfig(
+            repo=self.repo, version=self.version, scripts_dir=self.scripts_dir,
+        ))
+        self.assertFalse(report.passed)
+        self.assertEqual({r.gate for r in report.results if r.status == "FAIL"}, {
+            "maven-archives", "bom-artifact",
+        })
 
     def test_explicitly_requested_missing_gate_or_missing_input_fails(self) -> None:
         _write_fake_gate(self.scripts_dir, "check_maven_archives.py", "print('ok')\n")
@@ -472,14 +494,9 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertIn("check_release_artifacts.py ['--repo'", logged)
         self.assertNotIn("check_release_inventory.py", logged)
 
-    def test_auto_discovers_repo_abi_and_budgets_and_optional_companions(self) -> None:
+    def test_auto_discovers_repo_abi_and_budgets_and_companions(self) -> None:
         call_log = self.root / "auto.log"
         self._install_passing_gates(log_file=call_log)
-        # Stage optional parchment-compose companion in the Maven repo.
-        comp_dir = self.repo / "mobi/parchment/parchment-compose" / self.version
-        comp_dir.mkdir(parents=True)
-        (comp_dir / f"parchment-compose-{self.version}.aar").write_bytes(b"compose-aar")
-
         # Populate default project checks/abi and checks/budgets/footprint.json.
         (self.project_root / "checks/abi").mkdir(parents=True)
         (self.project_root / "checks/abi/compose.api").write_text("// compose\n", encoding="utf-8")
@@ -498,9 +515,8 @@ class RehearseReleaseGatesTest(unittest.TestCase):
         self.assertTrue(report.passed)
         self.assertIn("compose", report.staged_modules)
         logged = call_log.read_text(encoding="utf-8")
-        # compose is checked by public-abi and aar-extras, NOT passed to core-only check_maven_archives.py.
         self.assertIn(f"parchment-compose-{self.version}.aar", logged)
-        self.assertNotIn("check_maven_archives.py ['compose'", logged)
+        self.assertIn("check_maven_archives.py ['compose'", logged)
         self.assertIn("compose.api", logged)
         self.assertIn("footprint.json", logged)
 
@@ -518,7 +534,7 @@ class RehearseReleaseGatesTest(unittest.TestCase):
             )
         )
         self.assertFalse(report_empty.passed)
-        self.assertIn("No staged core", report_empty.results[0].summary)
+        self.assertIn("Missing or empty staged files", report_empty.results[0].summary)
 
         missing_path = self.root / "missing"
         report_bad_inputs = rehearse_release_gates(
@@ -578,8 +594,45 @@ class RehearseReleaseGatesTest(unittest.TestCase):
             )
         self.assertEqual(ctx.exception.code, 2)
 
-    def test_bom_artifact_skips_when_unstaged_in_auto_mode_and_fails_when_explicit(self) -> None:
+    def test_archive_gate_rejects_incomplete_publications_before_running_verifiers(self) -> None:
         self._install_passing_gates()
+        for name in (
+            f"parchment-compose-native-{self.version}.aar",
+            f"parchment-layout-compiler-{self.version}.jar",
+            f"parchment-{self.version}.pom",
+            f"parchment-coroutines-{self.version}.module",
+            f"parchment-compose-{self.version}-javadoc.jar",
+            f"mobi.parchment.layout-compiler.gradle.plugin-{self.version}.pom",
+        ):
+            with self.subTest(missing=name):
+                path, = self.repo.rglob(name)
+                original = path.read_bytes()
+                path.unlink()
+                report = rehearse_release_gates(RehearsalConfig(
+                    repo=self.repo, version=self.version, scripts_dir=self.scripts_dir,
+                    fail_fast=True,
+                ))
+                path.write_bytes(original)
+                self.assertFalse(report.passed)
+                self.assertEqual(report.results[0].status, "FAIL")
+                self.assertIn(name, report.results[0].summary)
+                self.assertFalse(report.results[0].commands)
+
+    def test_targeted_gates_can_run_independently_on_a_partial_repo(self) -> None:
+        self._install_passing_gates()
+        next(self.repo.rglob("parchment-compose-native-*.aar")).unlink()
+        config = RehearsalConfig(
+            repo=self.repo, version=self.version, scripts_dir=self.scripts_dir,
+            gates=("bom-artifact", "aar-extras"),
+        )
+        self.assertTrue(rehearse_release_gates(config).passed)
+        archive_check = dataclasses.replace(config, gates=("maven-archives",))
+        self.assertFalse(rehearse_release_gates(archive_check).passed)
+
+    def test_bom_artifact_required_in_default_and_explicit_mode(self) -> None:
+        self._install_passing_gates()
+        bom_dir = self.repo / "mobi/parchment/parchment-bom" / self.version
+        bom_dir.rename(bom_dir.with_name("other-version"))
         auto_report = rehearse_release_gates(
             RehearsalConfig(
                 repo=self.repo,
@@ -588,9 +641,10 @@ class RehearseReleaseGatesTest(unittest.TestCase):
                 scripts_dir=self.scripts_dir,
             )
         )
-        self.assertTrue(auto_report.passed)
+        self.assertFalse(auto_report.passed)
         by_gate = {r.gate: r for r in auto_report.results}
-        self.assertEqual(by_gate["bom-artifact"].status, "SKIPPED")
+        self.assertEqual(by_gate["bom-artifact"].status, "FAIL")
+        self.assertNotIn("bom", auto_report.staged_modules)
 
         explicit_report = rehearse_release_gates(
             RehearsalConfig(
@@ -608,11 +662,6 @@ class RehearseReleaseGatesTest(unittest.TestCase):
     def test_aar_extras_applies_per_module_profile_and_lint_expectations(self) -> None:
         call_log = self.root / "aar-extras-flags.log"
         self._install_passing_gates(log_file=call_log)
-        for artifact in ("parchment-compose", "parchment-compose-native", "parchment-coroutines"):
-            folder = self.repo / "mobi/parchment" / artifact / self.version
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / f"{artifact}-{self.version}.aar").write_bytes(b"staged")
-
         report = rehearse_release_gates(
             RehearsalConfig(
                 repo=self.repo,

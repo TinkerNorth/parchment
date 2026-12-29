@@ -1,6 +1,8 @@
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from zipfile import ZipFile
@@ -52,15 +54,29 @@ class ReleaseInventoryTest(unittest.TestCase):
                 (bundle / f"{path.name}.sigstore.json").write_text("{}", encoding="utf-8")
             return digest
 
+        def write_metadata(artifact, ver):
+            metadata = bundle / f"{artifact}-{ver}.module"
+            metadata.write_text(json.dumps({
+                "formatVersion": "1.1",
+                "component": {"group": "mobi.parchment", "module": artifact, "version": ver},
+                "variants": [{"name": "runtimeElements"}],
+            }), encoding="utf-8")
+            record_file(metadata)
+
         for artifact, ver in (
             ("parchment", version),
             ("parchment-recyclerview", bridge_version),
             ("parchment-adpf", adpf_version),
+            ("parchment-compose", version),
+            ("parchment-compose-native", version),
+            ("parchment-coroutines", version),
         ):
             aar = write_zip(f"{artifact}-{ver}.aar", {"classes.jar": b"PK\x05\x06" + b"\x00" * 18})
             pom = bundle / f"{artifact}-{ver}.pom"
             pom.write_text("<project/>", encoding="utf-8")
-            sources = write_zip(f"{artifact}-{ver}-sources.jar", {"mobi/parchment/Demo.java": "public class Demo {}"})
+            write_metadata(artifact, ver)
+            extension = "kt" if artifact.startswith(("parchment-compose", "parchment-coroutines")) else "java"
+            sources = write_zip(f"{artifact}-{ver}-sources.jar", {f"mobi/parchment/Demo.{extension}": "public class Demo {}"})
             javadoc = write_zip(f"{artifact}-{ver}-javadoc.jar", {"index.html": "<title>API</title>"})
             purl = f"pkg:maven/mobi.parchment/{artifact}@{ver}?type=aar"
             all_purls.append(purl)
@@ -80,6 +96,17 @@ class ReleaseInventoryTest(unittest.TestCase):
             for path in (aar, pom, sources, javadoc):
                 record_file(path)
 
+        bom = bundle / f"parchment-bom-{version}.pom"
+        bom.write_text("<project><packaging>pom</packaging></project>", encoding="utf-8")
+        purl = f"pkg:maven/mobi.parchment/parchment-bom@{version}?type=pom"
+        all_purls.append(purl)
+        bom_seed = {"components": [{
+            "type": "library", "group": "mobi.parchment", "name": "parchment-bom", "version": version,
+            "purl": purl, "hashes": [{"alg": "SHA-256", "content": record_file(bom)}],
+        }]}
+        (bundle / "parchment-bom-components.cdx.json").write_text(json.dumps(bom_seed), encoding="utf-8")
+        write_metadata("parchment-bom", version)
+        write_metadata("parchment-layout-compiler", plugin_version)
         plugin_jar = write_zip(
             f"parchment-layout-compiler-{plugin_version}.jar",
             {
@@ -137,6 +164,9 @@ class ReleaseInventoryTest(unittest.TestCase):
         cdx = {"components": [{"purl": p} for p in all_purls]}
         (bundle / "parchment.sbom.spdx.json").write_text(json.dumps(spdx), encoding="utf-8")
         (bundle / "parchment.sbom.cdx.json").write_text(json.dumps(cdx), encoding="utf-8")
+        for path in bundle.glob("*.json"):
+            if not path.name.endswith(".sigstore.json"):
+                record_file(path)
         (bundle / "SHA256SUMS").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
         if signed:
             (bundle / "SHA256SUMS.sigstore.json").write_text("{}", encoding="utf-8")
@@ -171,6 +201,54 @@ class ReleaseInventoryTest(unittest.TestCase):
     def test_accepts_complete_bundle_with_companion_jars_checksums_and_signatures(self):
         bundle = self._build_bundle()
         check_bundle(bundle)
+
+    def test_cli_requires_bundle_to_match_requested_version(self):
+        bundle = self._build_bundle(version="3.2.0")
+        script = Path(__file__).with_name("check_release_inventory.py")
+        command = [sys.executable, "-I", "-B", str(script), str(bundle), "--version"]
+        candidate = subprocess.run([*command, "3.2.0"], capture_output=True, text=True)
+        self.assertEqual(candidate.returncode, 0, candidate.stderr)
+        stale = subprocess.run([*command, "3.2.1"], capture_output=True, text=True)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertIn("3.2.0", stale.stderr)
+        self.assertIn("3.2.1", stale.stderr)
+
+    def test_rebuild_must_match_both_file_sets_and_every_byte(self):
+        from check_release_inventory import compare_rebuilt
+        bundle = self._build_bundle()
+        rebuilt = bundle / "rebuilt"
+        rebuilt.mkdir()
+        for entry in bundle.iterdir():
+            if entry.name.endswith((".jar", ".aar", ".module", ".pom", "-components.cdx.json")):
+                (rebuilt / entry.name).write_bytes(entry.read_bytes())
+        compare_rebuilt(bundle, rebuilt)
+        metadata = rebuilt / "parchment-compose-2.4.0.module"
+        metadata.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "differs.*module"):
+            compare_rebuilt(bundle, rebuilt)
+        metadata.unlink()
+        with self.assertRaisesRegex(ValueError, "missing.*parchment-compose-2.4.0.module"):
+            compare_rebuilt(bundle, rebuilt)
+        (rebuilt / "unexpected.jar").write_bytes(b"extra")
+        with self.assertRaisesRegex(ValueError, "unexpected.jar"):
+            compare_rebuilt(bundle, rebuilt)
+
+    def test_signed_module_metadata_must_describe_its_actual_component(self):
+        bundle = self._build_bundle()
+        metadata = bundle / "parchment-compose-2.4.0.module"
+        metadata.write_bytes((bundle / "parchment-adpf-2.4.0.module").read_bytes())
+        self._update_sha256sums(bundle, metadata)
+        with self.assertRaisesRegex(ValueError, "parchment-compose-2.4.0.module"):
+            check_bundle(bundle)
+
+    def test_kotlin_companion_rejects_java_only_sources(self):
+        bundle = self._build_bundle()
+        sources = bundle / "parchment-compose-native-2.4.0-sources.jar"
+        with ZipFile(sources, "w") as jar:
+            jar.writestr("Fake.java", "class Fake {}")
+        self._update_sha256sums(bundle, sources)
+        with self.assertRaisesRegex(ValueError, "no Kotlin sources"):
+            check_bundle(bundle)
 
     def test_rejects_missing_sources_javadoc_plugin_or_marker_pom(self):
         for missing in (
@@ -222,6 +300,7 @@ class ReleaseInventoryTest(unittest.TestCase):
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
         seed["components"][0]["hashes"][0]["content"] = new_digest
         seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        self._update_sha256sums(bundle_no_desc, seed_path)
         with self.assertRaisesRegex(ValueError, PLUGIN_DESCRIPTOR):
             check_bundle(bundle_no_desc)
 
@@ -235,6 +314,7 @@ class ReleaseInventoryTest(unittest.TestCase):
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
         seed["components"][0]["hashes"][0]["content"] = new_digest
         seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        self._update_sha256sums(bundle_no_classes, seed_path)
         with self.assertRaisesRegex(ValueError, "compiled classes"):
             check_bundle(bundle_no_classes)
 
@@ -245,6 +325,7 @@ class ReleaseInventoryTest(unittest.TestCase):
         wrong_purl = "pkg:maven/mobi.parchment/parchment-layout-compiler@2.4.0?type=jar"
         seed["components"][0]["purl"] = wrong_purl
         seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        self._update_sha256sums(bundle_bad_purl, seed_path)
         for sbom_name in ("parchment.sbom.spdx.json", "parchment.sbom.cdx.json"):
             sbom_path = bundle_bad_purl / sbom_name
             sbom_path.write_text(
@@ -253,6 +334,7 @@ class ReleaseInventoryTest(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
+            self._update_sha256sums(bundle_bad_purl, sbom_path)
         with self.assertRaisesRegex(ValueError, "PURL"):
             check_bundle(bundle_bad_purl)
 
@@ -261,11 +343,16 @@ class ReleaseInventoryTest(unittest.TestCase):
         seed = json.loads(seed_path.read_text(encoding="utf-8"))
         seed["components"][1]["hashes"][0]["content"] = "0" * 64
         seed_path.write_text(json.dumps(seed), encoding="utf-8")
+        self._update_sha256sums(bundle_bad_marker_hash, seed_path)
         with self.assertRaisesRegex(ValueError, "Inventory hash mismatch"):
             check_bundle(bundle_bad_marker_hash)
 
     def test_rejects_missing_companion_or_marker_sigstore_bundle_when_signed(self):
         for missing_sig in (
+            "parchment.sbom.spdx.json.sigstore.json",
+            "parchment.sbom.cdx.json.sigstore.json",
+            "parchment-compose-native-components.cdx.json.sigstore.json",
+            "parchment-bom-components.cdx.json.sigstore.json",
             "parchment-2.4.0-javadoc.jar.sigstore.json",
             "parchment-layout-compiler-2.4.0.jar.sigstore.json",
             f"{MARKER_ARTIFACT}-2.4.0.pom.sigstore.json",
@@ -274,6 +361,18 @@ class ReleaseInventoryTest(unittest.TestCase):
                 bundle = self._build_bundle(signed=True)
                 (bundle / missing_sig).unlink()
                 with self.assertRaisesRegex(ValueError, "sigstore.json"):
+                    check_bundle(bundle)
+
+    def test_rejects_inventory_changes_even_when_the_same_purls_are_present(self):
+        for name in (
+            "parchment.sbom.spdx.json", "parchment.sbom.cdx.json",
+            "parchment-compose-components.cdx.json", "parchment-bom-components.cdx.json",
+        ):
+            with self.subTest(file=name):
+                bundle = self._build_bundle()
+                path = bundle / name
+                path.write_bytes(path.read_bytes() + b"\n")
+                with self.assertRaisesRegex(ValueError, f"checksum mismatch for {name}"):
                     check_bundle(bundle)
 
     def test_rejects_missing_or_empty_sha256sums_sigstore_bundle(self):

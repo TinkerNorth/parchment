@@ -50,25 +50,36 @@ class PublicationRetryTest(unittest.TestCase):
     MODULE_FILES = {
         "parchment": [
             (f"mobi/parchment/parchment/3.0.0/parchment-3.0.0{s}", f"parchment-3.0.0{s}")
-            for s in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+            for s in (".aar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
         ],
         "parchment-recyclerview": [
             (
                 f"mobi/parchment/parchment-recyclerview/3.0.0/parchment-recyclerview-3.0.0{s}",
                 f"parchment-recyclerview-3.0.0{s}",
             )
-            for s in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+            for s in (".aar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
         ],
         "parchment-adpf": [
             (f"mobi/parchment/parchment-adpf/3.0.0/parchment-adpf-3.0.0{s}", f"parchment-adpf-3.0.0{s}")
-            for s in (".aar", ".pom", "-sources.jar", "-javadoc.jar")
+            for s in (".aar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
+        ],
+        **{
+            artifact: [
+                (f"mobi/parchment/{artifact}/3.0.0/{artifact}-3.0.0{s}", f"{artifact}-3.0.0{s}")
+                for s in (".aar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
+            ]
+            for artifact in ("parchment-compose", "parchment-compose-native", "parchment-coroutines")
+        },
+        "parchment-bom": [
+            (f"mobi/parchment/parchment-bom/3.0.0/parchment-bom-3.0.0{s}", f"parchment-bom-3.0.0{s}")
+            for s in (".pom", ".module")
         ],
         "parchment-layout-compiler": [
             (
                 f"mobi/parchment/parchment-layout-compiler/3.0.0/parchment-layout-compiler-3.0.0{s}",
                 f"parchment-layout-compiler-3.0.0{s}",
             )
-            for s in (".jar", ".pom", "-sources.jar", "-javadoc.jar")
+            for s in (".jar", ".pom", ".module", "-sources.jar", "-javadoc.jar")
         ]
         + [
             (
@@ -107,15 +118,47 @@ class PublicationRetryTest(unittest.TestCase):
     def tasks(self):
         return pending_tasks(self.bundle, "3.0.0", self.fetch)
 
+    def test_partial_retry_routes_each_project_to_its_build(self):
+        from pending_publications import publication_groups
+
+        for artifact in self.MODULE_FILES:
+            self.publish(artifact)
+        self.unpublish("parchment-compose-native")
+        self.unpublish("parchment-bom")
+        self.assertEqual(publication_groups(self.tasks()), {
+            "root": [":bom:publishAndReleaseToMavenCentral"],
+            "compose": [":parchment-compose-native:publishAndReleaseToMavenCentral"],
+        })
+        with self.assertRaisesRegex(ValueError, "Unknown publication task"):
+            publication_groups([":unknown:publishAndReleaseToMavenCentral"])
+
     def test_new_tag_publishes_all_modules(self):
         self.assertEqual(self.tasks(), [
             ":library:publishAndReleaseToMavenCentral",
             ":recyclerview:publishAndReleaseToMavenCentral",
             ":adpf:publishAndReleaseToMavenCentral",
             ":layout-compiler:publishAndReleaseToMavenCentral",
+            ":parchment-compose:publishAndReleaseToMavenCentral",
+            ":parchment-compose-native:publishAndReleaseToMavenCentral",
+            ":parchment-coroutines:publishAndReleaseToMavenCentral",
+            ":bom:publishAndReleaseToMavenCentral",
         ])
 
+    def test_retry_requires_matching_gradle_metadata_for_all_artifacts(self):
+        for artifact in self.MODULE_FILES:
+            self.publish(artifact)
+            name = f"{artifact}-3.0.0.module"
+            self.central[self.url_by_name[name]] = b"stale"
+            with self.assertRaisesRegex(ValueError, name):
+                self.tasks()
+            del self.central[self.url_by_name[name]]
+            with self.assertRaisesRegex(ValueError, name):
+                self.tasks()
+            self.publish(artifact)
+
     def test_retry_publishes_only_the_missing_coordinate(self):
+        for artifact in ("parchment-compose", "parchment-compose-native", "parchment-coroutines", "parchment-bom"):
+            self.publish(artifact)
         self.publish("parchment")
         self.assertEqual(self.tasks(), [
             ":recyclerview:publishAndReleaseToMavenCentral",

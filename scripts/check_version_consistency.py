@@ -57,7 +57,7 @@ LAYOUT_COMPILER_ARCHIVES_NAME = re.compile(
 )
 LAYOUT_COMPILER_PLUGIN_ID = re.compile(r'\bid\s*=\s*"([^"]+)"')
 BOM_GRADLE_PROPERTY = re.compile(
-    r'providers\s*\.\s*gradleProperty\s*\(\s*"([^"]+)"\s*\)\s*\.\s*get\s*\(\s*\)'
+    r'\bval\s+(\w+)\s*=\s*providers\s*\.\s*gradleProperty\s*\(\s*"([^"]+)"\s*\)\s*\.\s*get\s*\(\s*\)'
 )
 BOM_CONSTRAINT_API = re.compile(r'\bapi\s*\(\s*"([^"]+)"\s*\)')
 BOM_EXPECTED_ARTIFACTS = BOM_CONSTRAINT_ARTIFACTS
@@ -228,7 +228,7 @@ def check_layout_compiler_build(layout_compiler_build):
 
 def check_bom_build(bom_build):
     uncommented = strip_kotlin_comments(bom_build)
-    read_props = set(BOM_GRADLE_PROPERTY.findall(uncommented))
+    read_props = {prop: name for name, prop in BOM_GRADLE_PROPERTY.findall(uncommented)}
     for prop in ("GROUP", "VERSION_NAME"):
         if prop not in read_props:
             raise ValueError(
@@ -272,11 +272,11 @@ def check_bom_build(bom_build):
         if len(parts) != 3:
             raise ValueError(f"bom/build.gradle.kts has malformed BOM constraint {coord!r}")
         group_expr, artifact_id, version_expr = parts
-        if not group_expr.startswith("$"):
+        if group_expr not in ("$" + read_props["GROUP"], "${" + read_props["GROUP"] + "}"):
             raise ValueError(
                 f"bom/build.gradle.kts constraint {coord!r} must interpolate GROUP rather than hardcoding group"
             )
-        if not version_expr.startswith("$"):
+        if version_expr not in ("$" + read_props["VERSION_NAME"], "${" + read_props["VERSION_NAME"] + "}"):
             raise ValueError(
                 f"bom/build.gradle.kts constraint {coord!r} must interpolate VERSION_NAME rather than hardcoding version"
             )

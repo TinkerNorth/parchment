@@ -11,20 +11,22 @@ android {
     namespace = "mobi.parchment.compose.lazy"
 }
 
-val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
-val verificationVersion = "0.0.0-compose-test"
+// Match :library in the local composite for @RestrictTo(LIBRARY_GROUP) on the shared engine.
+// The Maven publication uses GROUP from gradle.properties, just like :library.
+group = "parchment"
 
-// Match :library's Gradle group so @RestrictTo(LIBRARY_GROUP) on mobi.parchment.engine.*
-// recognizes :parchment-compose-native as a same-group sibling in both the composite build
-// (where :library inherits rootProject.name = "parchment") and published Maven verification
-// (where :library resolves as mobi.parchment:parchment).
-group = if (verificationDirectory.isPresent) "mobi.parchment" else "parchment"
+mavenPublishing {
+    pom {
+        name.set("Parchment Compose Native")
+        description.set("Native Jetpack Compose lazy layouts, motion and gestures for Parchment")
+    }
+}
+
+val versionName = property("VERSION_NAME").toString()
 
 dependencies {
     api(libs.parchment.core) {
-        if (verificationDirectory.isPresent) {
-            version { require(verificationVersion) }
-        }
+        version { require(versionName) }
     }
     api(platform(libs.compose.bom))
     api(libs.compose.runtime)

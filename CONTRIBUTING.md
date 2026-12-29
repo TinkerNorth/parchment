@@ -483,22 +483,27 @@ latest published Maven coordinate while the next
 version is in preparation. Run `python3 scripts/check_version_consistency.py`
 before opening the PR.
 
-Run `scripts/stage-release.sh` to rehearse all four Maven publications locally
-(`:library`, `:recyclerview`, `:adpf`, and `:layout-compiler` plus its Gradle
-plugin marker POM). It checks the source JARs against the Java files, verifies
-Gradle metadata, checks that every compiled public top-level and nested type
-has a Javadoc page, tests navigation, member links, and search results in each
-Javadoc JAR (plus generic-erased bookmarks across the Android library Javadoc
-JARs and published 2.4.0 legacy bookmarks for `:library` and `:recyclerview`),
-and verifies offline clean-consumer resolution through both Gradle module metadata
-and POM-only `ArtifactResolutionQuery`. Release inventory verification
-(`scripts/check_release_inventory.py`) checks the primary `.aar`/`.jar`, `.pom`,
-`-sources.jar`, and `-javadoc.jar` files, the Gradle plugin marker POM
-(`mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`),
-and their checksums across all four published modules. Open `index.html` from an
-extracted `build/release-inputs/*-javadoc.jar` to browse offline. The
-RecyclerView reference includes core types so links between the core and bridge
-artifacts work without a network connection.
+Run `scripts/stage-release.sh -PVERSION_NAME=3.2.0` with JDK 21 to rehearse the
+candidate locally. The script creates a temporary Maven repository, builds the
+root projects and the Kotlin companions under `examples/compose`, then stages
+the verified files in `build/release-inputs/`. It uses no publishing credentials.
+The eight modules are `:library`, `:recyclerview`, `:adpf`, `:layout-compiler`,
+`:parchment-compose`, `:parchment-compose-native`, `:parchment-coroutines` and
+`:bom`. The compiler also supplies the Gradle plugin marker POM.
+
+The rehearsal compares the Java and Kotlin sources with their source JARs,
+checks public Java types and legacy 2.4.0 bookmarks, and validates Javadoc and
+Dokka links, version labels and search targets. Extract a documentation JAR
+and open `index.html` to browse offline. The RecyclerView docs include core
+types. A local HTTP server can serve Dokka search assets if your browser
+restricts local files. Offline consumers resolve the archives independently
+through Gradle module metadata and through Maven POMs. The POM path uses a
+checksum-pinned Compose BOM from the Gradle cache.
+
+The release inventory check covers the AARs, compiler JAR, sources, documentation,
+POMs, Gradle `.module` files, marker POM, dependency inventories, checksums and
+signature bundles. The BOM supplies metadata and seven constraints. Before
+publishing, a fresh build must reproduce the same files and bytes.
 
 Publishing is a separate maintainer action. A bare version tag on the
 approved commit starts the [release workflow](.github/workflows/release.yml).
@@ -507,10 +512,7 @@ run `gh workflow run release.yml --ref "$tag" -f tag="$tag"` from this checkout.
 The workflow verifies both the selected ref and the input. Maven credentials
 and the signing key come from the repository’s release secrets.
 
-After Maven Central serves all four published modules (`mobi.parchment:parchment`,
-`mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, and
-`mobi.parchment:parchment-layout-compiler` with Gradle plugin marker
-`mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`),
+After Maven Central serves the eight modules and compiler plugin marker,
 verify them in a clean Gradle app,
 then record the publication date in `CHANGELOG.md`, update the `README.md`,
 `recyclerview/README.md`, `adpf/README.md`, and `layout-compiler/README.md`
@@ -534,9 +536,11 @@ verify the release tag commit, refresh the sample catalog
   (`3.1.0`) live and default on the documentation site and in `README.md`,
   `recyclerview/README.md`, `adpf/README.md`, and `layout-compiler/README.md`
   until explicit maintainer promotion approval and all
-  four published module coordinates (`mobi.parchment:parchment`,
-  `mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, and
-  `mobi.parchment:parchment-layout-compiler` plus Gradle plugin marker
+  eight module coordinates (`mobi.parchment:parchment`,
+  `mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`,
+  `mobi.parchment:parchment-layout-compiler`, `mobi.parchment:parchment-compose`,
+  `mobi.parchment:parchment-compose-native`, `mobi.parchment:parchment-coroutines`
+  and `mobi.parchment:parchment-bom` plus Gradle plugin marker
   `mobi.parchment.layout-compiler:mobi.parchment.layout-compiler.gradle.plugin`)
   resolve cleanly from Maven Central.
 - **Pre-publish abort and retry.** If a release run fails or is aborted before

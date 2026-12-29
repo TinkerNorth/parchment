@@ -589,6 +589,9 @@ class VersionConsistencyTest(unittest.TestCase):
             '        api("$groupId:parchment-recyclerview:$versionName")\n'
             '        api("$groupId:parchment-adpf:$versionName")\n'
             '        api("$groupId:parchment-layout-compiler:$versionName")\n'
+            '        api("$groupId:parchment-compose:$versionName")\n'
+            '        api("$groupId:parchment-compose-native:$versionName")\n'
+            '        api("$groupId:parchment-coroutines:$versionName")\n'
             '    }\n'
             '}\n'
             'mavenPublishing {\n'
@@ -613,6 +616,16 @@ class VersionConsistencyTest(unittest.TestCase):
                 "missing-constraint",
                 valid_bom.replace('        api("$groupId:parchment-adpf:$versionName")\n', ""),
                 "constraints",
+            ),
+            (
+                "missing-companion-constraint",
+                valid_bom.replace('        api("$groupId:parchment-coroutines:$versionName")\n', ""),
+                "constraints",
+            ),
+            (
+                "wrong-companion-version",
+                valid_bom.replace("parchment-compose:$versionName", "parchment-compose:$otherVersion"),
+                "interpolate VERSION_NAME",
             ),
             (
                 "wrong-bom-artifact",

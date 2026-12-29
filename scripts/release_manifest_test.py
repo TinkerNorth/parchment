@@ -17,6 +17,7 @@ import pending_publications
 import release_manifest
 import verify_consumer_archives
 from release_manifest import (
+    ALL_ARTIFACTS,
     LAYOUT_COMPILER_MARKER,
     MAVEN_GROUP_ID,
     PUBLISHED_ARTIFACTS,
@@ -39,7 +40,7 @@ class ReleaseManifestTest(unittest.TestCase):
     def test_published_artifacts_have_unique_coordinates_and_expected_specs(self):
         self.assertEqual(
             module_names(),
-            ("library", "recyclerview", "adpf", "layout-compiler"),
+            ("library", "recyclerview", "adpf", "layout-compiler", "compose", "compose-native", "coroutines", "bom"),
         )
         self.assertEqual(
             tuple(spec.artifact_id for spec in PUBLISHED_ARTIFACTS),
@@ -65,7 +66,7 @@ class ReleaseManifestTest(unittest.TestCase):
             self.assertEqual(spec.group_id, MAVEN_GROUP_ID)
             self.assertEqual(spec.packaging, "aar")
             self.assertEqual(spec.primary_suffix, ".aar")
-            self.assertEqual(spec.all_suffixes, (".aar", ".pom", "-sources.jar", "-javadoc.jar"))
+            self.assertEqual(spec.all_suffixes, (".aar", ".pom", ".module", "-sources.jar", "-javadoc.jar"))
             self.assertEqual(spec.runtime_classpath, "releaseRuntimeClasspath")
             self.assertEqual(spec.javadoc_variant, "releaseJavadocElements")
             self.assertIsNone(spec.marker)
@@ -80,7 +81,7 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertEqual(plugin.artifact_id, "parchment-layout-compiler")
         self.assertEqual(plugin.packaging, "jar")
         self.assertEqual(plugin.primary_suffix, ".jar")
-        self.assertEqual(plugin.all_suffixes, (".jar", ".pom", "-sources.jar", "-javadoc.jar"))
+        self.assertEqual(plugin.all_suffixes, (".jar", ".pom", ".module", "-sources.jar", "-javadoc.jar"))
         self.assertEqual(plugin.runtime_classpath, "runtimeClasspath")
         self.assertEqual(plugin.javadoc_variant, "javadocElements")
         self.assertEqual(
@@ -261,18 +262,18 @@ class ReleaseManifestTest(unittest.TestCase):
                     spec.primary_suffix,
                     (spec.marker.group_id, spec.marker.artifact_id) if spec.marker else None,
                 )
-                for spec in PUBLISHED_ARTIFACTS
+                for spec in ALL_ARTIFACTS
             ),
         )
 
         self.assertEqual(
             pending_publications.PUBLICATIONS,
-            tuple((spec.module, spec.publication_coordinates()) for spec in PUBLISHED_ARTIFACTS),
+            tuple((spec.module, spec.publication_coordinates()) for spec in ALL_ARTIFACTS),
         )
 
         self.assertEqual(
             verify_consumer_archives.MODULES,
-            tuple((spec.module, spec.artifact_id) for spec in PUBLISHED_ARTIFACTS),
+            tuple((spec.module, spec.artifact_id) for spec in ALL_ARTIFACTS),
         )
 
         stage_release = (SCRIPTS_DIR / "stage-release.sh").read_text(encoding="utf-8")
@@ -292,7 +293,7 @@ class ReleaseManifestTest(unittest.TestCase):
         ).stdout.splitlines()
         self.assertEqual(
             tasks,
-            [spec.publish_local_task for spec in PUBLISHED_ARTIFACTS],
+            [f"{spec.build_dir}\t{spec.publish_local_task}" for spec in ALL_ARTIFACTS],
         )
 
         globs = subprocess.run(
@@ -325,7 +326,8 @@ class ReleaseManifestTest(unittest.TestCase):
             ).stdout.splitlines()
             parsed_rows = tuple(tuple(line.split("\t")) for line in rows)
             self.assertEqual(parsed_rows, stage_rows(repo_dir, "3.0.0"))
-            self.assertEqual(len(parsed_rows), 4)
+            self.assertEqual(len(parsed_rows), 8)
+            self.assertEqual(parsed_rows[-1][5], "-")
             self.assertEqual(parsed_rows[0][-1], "-")
             self.assertTrue(
                 parsed_rows[3][-1].endswith(

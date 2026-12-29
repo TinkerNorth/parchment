@@ -233,6 +233,75 @@ class FootprintBudgetsTest(unittest.TestCase):
         with self.assertRaisesRegex(FileNotFoundError, "library-release.aar"):
             evaluate_module_budget(repo, lib_budget, dex_files=(lib_dex,))
 
+    def test_rehearsal_measures_staged_binaries_and_embedded_lint_without_build_outputs(self):
+        (self.root / "gradle.properties").write_text("VERSION_NAME=3.1.0\n", encoding="utf-8")
+        (self.root / "gradle.lockfile").write_text("empty=runtimeClasspath\n", encoding="utf-8")
+        config = self.root / "budgets.json"
+        cfg = {
+            "archive": "{version}.jar",
+            "lockfile": "gradle.lockfile",
+            "lockfile_configuration": "runtimeClasspath",
+            "max_archive_bytes": 1024,
+            "max_dex_methods": None,
+            "max_runtime_deps": 0,
+            "max_so_bytes_per_abi": 0,
+        }
+        modules = {"library": cfg, "layout-compiler": cfg, "lint": cfg}
+        config.write_text(json.dumps({"schema_version": 1, "modules": modules}), encoding="utf-8")
+
+        # Both local outputs are stale. Only the staged repository contains the candidate bytes.
+        for version in ("3.1.0", "3.2.0"):
+            with ZipFile(self.root / f"{version}.jar", "w") as jar:
+                jar.writestr("stale.class", b"x" * 2048)
+        staged = self.root / "staged"
+        core = _write_aar(staged / "mobi/parchment/parchment/3.2.0/parchment-3.2.0.aar")
+        lint = io.BytesIO()
+        with ZipFile(lint, "w") as jar:
+            jar.writestr("Detector.class", b"lint")
+        with ZipFile(core, "a") as aar:
+            aar.writestr("lint.jar", lint.getvalue())
+        compiler = staged / "mobi/parchment/parchment-layout-compiler/3.2.0/parchment-layout-compiler-3.2.0.jar"
+        compiler.parent.mkdir(parents=True)
+        with ZipFile(compiler, "w") as jar:
+            jar.writestr("Plugin.class", b"plugin")
+        command = [
+            sys.executable, "-I", "-B", check_footprint_budgets.__file__,
+            "--report", "--format", "json", "--repo", str(self.root), "--config", str(config),
+            "--staged-repo", str(staged), "--version", "3.2.0",
+        ]
+        run = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, run.returncode, run.stderr)
+        results = json.loads(run.stdout)["modules"]
+        self.assertEqual(core.stat().st_size, results["library"]["archive_bytes"])
+        self.assertEqual(compiler.stat().st_size, results["layout-compiler"]["archive_bytes"])
+        self.assertEqual(len(lint.getvalue()), results["lint"]["archive_bytes"])
+
+        compiler.unlink()
+        missing = subprocess.run(command, capture_output=True, text=True, timeout=30)
+        self.assertEqual(1, missing.returncode, missing.stderr)
+        self.assertIn(compiler.name, missing.stderr)
+
+        _write_aar(core)
+        no_lint = subprocess.run([*command, "--module", "lint"], capture_output=True, text=True, timeout=30)
+        self.assertEqual(1, no_lint.returncode, no_lint.stderr)
+        self.assertIn("Missing lint.jar", no_lint.stderr)
+
+    def test_build_version_override_and_staged_repo_require_an_unambiguous_version(self):
+        (self.root / "gradle.properties").write_text("VERSION_NAME=3.1.0\n", encoding="utf-8")
+        (self.root / "gradle.lockfile").write_text("empty=runtimeClasspath\n", encoding="utf-8")
+        budget = ModuleBudget(
+            "lint", "lint-{version}.jar", "gradle.lockfile", "runtimeClasspath", 500, None, 0, 0,
+        )
+        for version, size in (("3.1.0", 512), ("3.2.0", 10)):
+            with ZipFile(self.root / f"lint-{version}.jar", "w") as jar:
+                jar.writestr("Detector.class", b"x" * size)
+        self.assertTrue(check_budgets(self.root, [budget])[0].violations)
+        self.assertFalse(check_budgets(self.root, [budget], version="3.2.0")[0].violations)
+        with self.assertRaisesRegex(ValueError, "requires --version"):
+            check_budgets(self.root, [budget], staged_repo=self.root)
+        with self.assertRaisesRegex(ValueError, "Invalid version"):
+            check_budgets(self.root, [budget], staged_repo=self.root, version="../3.2.0")
+
     def test_checked_in_footprint_config_matches_real_repo_lockfiles_and_cli_report_check(self):
         repo_root = Path(__file__).resolve().parents[1]
         budgets = load_budgets(repo_root / "checks/budgets/footprint.json")

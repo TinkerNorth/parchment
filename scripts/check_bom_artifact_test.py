@@ -146,6 +146,20 @@ def _make_module(
 
 
 class BomArtifactGateTest(unittest.TestCase):
+    def test_bom_aligns_all_seven_candidate_artifacts(self) -> None:
+        self.assertCountEqual(
+            DEFAULT_REQUIRED_ARTIFACTS,
+            (
+                "parchment",
+                "parchment-recyclerview",
+                "parchment-adpf",
+                "parchment-layout-compiler",
+                "parchment-compose",
+                "parchment-compose-native",
+                "parchment-coroutines",
+            ),
+        )
+
     def setUp(self) -> None:
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
@@ -218,11 +232,41 @@ class BomArtifactGateTest(unittest.TestCase):
     def test_module_constraint_set_mismatch_against_pom_fails(self) -> None:
         extra_constraints = tuple(
             ("mobi.parchment", a, self.version)
-            for a in (*DEFAULT_REQUIRED_ARTIFACTS, "parchment-compose")
+            for a in (*DEFAULT_REQUIRED_ARTIFACTS, "parchment-unexpected")
         )
         bom_dir = self._stage_bom(module_data=_make_module(self.version, constraints=extra_constraints))
         with self.assertRaisesRegex(ValueError, "parity|mismatch"):
             check_bom_directory(bom_dir, self.version)
+
+    def test_matching_metadata_with_extra_or_missing_constraints_fails(self) -> None:
+        for artifacts in ((*DEFAULT_REQUIRED_ARTIFACTS, "parchment-other"), ("parchment",)):
+            with self.subTest(artifacts=artifacts):
+                constraints = tuple(("mobi.parchment", a, self.version) for a in artifacts)
+                bom_dir = self._stage_bom(
+                    pom_text=_make_pom(constraints=constraints),
+                    module_data=_make_module(constraints=constraints),
+                )
+                with self.assertRaisesRegex(ValueError, "constraint mismatch"):
+                    check_bom_directory(bom_dir, self.version, required_artifacts=("parchment",))
+
+    def test_explicit_requirements_can_only_assert_manifest_members(self) -> None:
+        bom_dir = self._stage_bom()
+        result = check_bom_directory(bom_dir, self.version, required_artifacts=("parchment-compose",))
+        self.assertEqual(len(result.constraints), 7)
+        with self.assertRaisesRegex(ValueError, "outside the release manifest"):
+            check_bom_directory(bom_dir, self.version, required_artifacts=("parchment-other",))
+
+    def test_module_constraints_with_stricter_versions_than_pom_fail(self) -> None:
+        data = _make_module()
+        data["variants"][0]["dependencyConstraints"][0]["version"]["strictly"] = self.version
+        bom_dir = self._stage_bom(module_data=data)
+        with self.assertRaisesRegex(ValueError, "version"):
+            check_bom_directory(bom_dir, self.version)
+
+    def test_non_default_managed_dependency_scope_fails(self) -> None:
+        pom = _make_pom().replace("</dependency>", "<scope>test</scope></dependency>", 1)
+        with self.assertRaisesRegex(ValueError, "scope"):
+            check_bom_directory(self._stage_bom(pom_text=pom), self.version)
 
     def test_direct_non_managed_dependency_in_pom_or_module_fails(self) -> None:
         bom_pom_leak = self._stage_bom(

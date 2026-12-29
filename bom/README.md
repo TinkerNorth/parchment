@@ -41,21 +41,28 @@ Currently constrained in [`bom/build.gradle.kts`](build.gradle.kts):
 | `mobi.parchment:parchment-recyclerview` | Optional AndroidX `RecyclerView` pattern bridge (`:recyclerview`) |
 | `mobi.parchment:parchment-adpf` | Optional Android 16+ ADPF workload hint companion (`:adpf`) |
 | `mobi.parchment:parchment-layout-compiler` | Optional build-time XML-to-`TypedViewFactory` Gradle plugin (`:layout-compiler`) |
+| `mobi.parchment:parchment-compose` | Compose wrappers for Parchment Views |
+| `mobi.parchment:parchment-compose-native` | Native Compose layouts and motion |
+| `mobi.parchment:parchment-coroutines` | Coroutine and Flow APIs for Parchment Views |
 
-Source-staged Kotlin companion modules (`parchment-coroutines`,
-`parchment-compose`, and `parchment-compose-native`) will join the BOM
-constraints once promoted to Maven Central alongside the published Java, NDK,
-and compiler artifacts.
+All seven constraints use the candidate version. The three Kotlin companions
+and the BOM are staged locally. The [stable installation guide](../README.md)
+tracks the four artifacts already on Maven Central.
 
 ## Local staging and verification
 
-Stage the BOM and published library artifacts into a local Maven repository and
-verify both Gradle Module Metadata (`.module`) and pure Maven POM (`.pom`)
-consumer resolution using [`scripts/verify_bom_consumer.py`](../scripts/verify_bom_consumer.py):
+Stage both Gradle builds in one temporary Maven repository and verify the
+candidate with [`scripts/verify_bom_consumer.py`](../scripts/verify_bom_consumer.py):
 
 ```sh
 python3 -B scripts/verify_bom_consumer.py
 ```
+
+The verifier compiles all three Kotlin readers together with the six Android
+libraries, once with Gradle Module Metadata (`.module`) and once with Maven POMs
+(`.pom`). Separate configurations check the platform alone, the RecyclerView
+bridge, ADPF and the compiler JAR. Each requests only the BOM by version.
+To reuse an existing staging repository, pass `--repo-dir <path> --version <version>`.
 
 Pass `--offline` to reuse cached Gradle dependencies, or run
 [`scripts/check_bom_artifact.py`](../scripts/check_bom_artifact.py) against a

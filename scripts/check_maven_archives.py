@@ -60,6 +60,8 @@ _PLUGIN_MARKER = _PLUGIN_SPEC.marker
 BOOKMARKS_MANIFEST = Path(__file__).resolve().parent / "dokka_2_4_0_bookmarks.json"
 MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
 PRODUCT_NAMES = _MANIFEST.product_names()
+AAR_MODULES = frozenset(spec.module for spec in _MANIFEST.ALL_ARTIFACTS if spec.packaging == "aar")
+KOTLIN_MODULES = frozenset(spec.module for spec in _MANIFEST.ALL_ARTIFACTS if spec.source_lang == "kotlin")
 LAYOUT_COMPILER_ARTIFACT_ID = _PLUGIN_SPEC.artifact_id
 LAYOUT_COMPILER_PLUGIN_ID = _PLUGIN_MARKER.plugin_id
 LAYOUT_COMPILER_DESCRIPTOR = _PLUGIN_MARKER.descriptor
@@ -95,6 +97,8 @@ class Page(HTMLParser):
         self.anchors = set()
         self.links = set()
         self.title = ""
+        self.library_version = ""
+        self.in_library_version = False
         self.in_title = False
         self.feed(html)
         self.close()
@@ -105,6 +109,8 @@ class Page(HTMLParser):
             raise ValueError("A base URL can redirect offline links outside the JAR")
         if tag == "title":
             self.in_title = True
+        if tag == "div" and data.get("id") == "library-version":
+            self.in_library_version = True
         if data.get("id"):
             if data["id"] in self.anchors:
                 raise ValueError(f"Duplicate id {data['id']}")
@@ -117,10 +123,14 @@ class Page(HTMLParser):
             self.links.add(data["src"] or "")
 
     def handle_endtag(self, tag):
+        if tag == "div":
+            self.in_library_version = False
         if tag == "title":
             self.in_title = False
 
     def handle_data(self, data):
+        if self.in_library_version:
+            self.library_version += data
         if self.in_title:
             self.title += data
 
@@ -229,9 +239,10 @@ def search_targets(jar):
                 yield entry["p"].replace(".", "/") + "/" + label + ".html"
 
 
-def check_sources(jar, root):
-    sources = {file.relative_to(root).as_posix(): file for file in root.rglob("*.java")}
-    archived = {file for file in jar.namelist() if file.endswith(".java")}
+def check_sources(jar, root, *, source_lang="java"):
+    extension = {"java": ".java", "kotlin": ".kt"}[source_lang]
+    sources = {file.relative_to(root).as_posix(): file for file in root.rglob(f"*{extension}")}
+    archived = {file for file in jar.namelist() if file.endswith((".java", ".kt"))}
     if not sources or archived != sources.keys():
         raise ValueError(f"Source file list mismatch {sorted(archived ^ sources.keys())}")
     public_pages = set()
@@ -239,7 +250,7 @@ def check_sources(jar, root):
         contents = file.read_bytes()
         if jar.read(name) != contents:
             raise ValueError(f"Stale source {name}")
-        if posixpath.basename(name) != "package-info.java" and re.search(rb"^public\s", contents, flags=re.MULTILINE):
+        if source_lang == "java" and posixpath.basename(name) != "package-info.java" and re.search(rb"^public\s", contents, flags=re.MULTILINE):
             public_pages.add(name.removesuffix(".java") + ".html")
     return public_pages
 
@@ -268,7 +279,7 @@ def check_elf32_binary(data, label):
 
 def check_aar_proguard_rules(module, aar_path, repo_root=None):
     """Verify AAR proguard.txt exists, is non-empty, and matches module consumer-rules.pro when available."""
-    if module not in ("library", "recyclerview", "adpf"):
+    if module not in AAR_MODULES:
         return
     with _open_verified_zip(aar_path) as aar:
         if "proguard.txt" not in aar.namelist():
@@ -296,7 +307,7 @@ def check_aar_native_libs(module, aar_path):
     """Enforce pure-Java (library/recyclerview) and ELF64 16 KB / ELF32 / no-stray-so (adpf) invariants."""
     with _open_verified_zip(aar_path) as aar:
         names = aar.namelist()
-        if module in ("library", "recyclerview"):
+        if module in AAR_MODULES and module != "adpf":
             stray_sos = sorted(name for name in names if name.endswith(".so"))
             if stray_sos:
                 raise ValueError(
@@ -418,7 +429,7 @@ def _resolved_local_targets(source, links):
     return targets
 
 
-def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False, standalone=False):
+def _checked_html_pages(jar):
     files = set(jar.namelist())
     pages = {}
     for path in sorted(files):
@@ -427,6 +438,43 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False,
                 pages[path] = Page(jar.read(path).decode("utf-8"))
             except ValueError as error:
                 raise ValueError(f"{path} {error}") from error
+    for path, page in pages.items():
+        for href in sorted(page.links):
+            check_link(files, pages, path, href)
+    for path in sorted(files):
+        if path.endswith(".css"):
+            for href in css_targets(jar.read(path).decode("utf-8")):
+                check_link(files, pages, path, href)
+    return files, pages
+
+
+def check_dokka_docs(jar, artifact_id, version):
+    """Verify a self-contained Dokka HTML tree, including every indexed destination."""
+    files, pages = _checked_html_pages(jar)
+    required = {"index.html", "navigation.html", "scripts/pages.json"}
+    if required - files:
+        raise ValueError(f"Missing Dokka files {sorted(required - files)}")
+    if pages["index.html"].title.strip() != artifact_id:
+        raise ValueError(f"Expected Dokka title {artifact_id}")
+    actual_version = pages["index.html"].library_version.strip()
+    if actual_version != version:
+        raise ValueError(f"Expected Dokka version {version}, found {actual_version!r}")
+    entries = json.loads(jar.read("scripts/pages.json"))
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Empty or malformed Dokka search index")
+    for entry in entries:
+        location = entry.get("location") if isinstance(entry, dict) else None
+        if not isinstance(location, str) or not entry.get("name"):
+            raise ValueError(f"Malformed Dokka search index entry: {entry!r}")
+        target = urlsplit(location)
+        if target.scheme or target.netloc or unquote(target.path) not in pages:
+            raise ValueError(f"Dokka index refers to a missing or external page: {location}")
+        check_link(files, pages, "index.html", location)
+    return len(pages)
+
+
+def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False, standalone=False):
+    files, pages = _checked_html_pages(jar)
     if standalone:
         required = public_pages | {"index.html", "allclasses.html", "overview-tree.html", "index-files/index-1.html"}
         if "deprecated-list.html" in files:
@@ -437,13 +485,6 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False,
         raise ValueError(f"Missing Javadoc pages {sorted(required - pages.keys())}")
     if title not in pages["index.html"].title:
         raise ValueError(f"Expected title containing {title}")
-    for path, page in pages.items():
-        for href in sorted(page.links):
-            check_link(files, pages, path, href)
-    for path in sorted(files):
-        if path.endswith(".css"):
-            for href in css_targets(jar.read(path).decode("utf-8")):
-                check_link(files, pages, path, href)
     search_origin = "index.html" if standalone else "search.html"
     for href in search_targets(jar):
         check_link(files, pages, search_origin, href)
@@ -533,6 +574,13 @@ def archive(prefix, variants, kind):
 
 def check_resolved_archives(module, version, aar_path, sources_jar, javadoc_jar, repo_root=Path(".")):
     product = PRODUCT_NAMES[module]
+    if module in KOTLIN_MODULES:
+        check_aar_native_libs(module, aar_path)
+        check_aar_proguard_rules(module, aar_path, repo_root=repo_root)
+        with _open_verified_zip(sources_jar) as jar:
+            check_sources(jar, repo_root / module / "src/main/java", source_lang="kotlin")
+        with _open_verified_zip(javadoc_jar) as jar:
+            return check_dokka_docs(jar, _MANIFEST.all_artifact_for_module(module).artifact_id, version)
     with _open_verified_zip(sources_jar) as jar:
         public_pages = check_sources(jar, repo_root / module / "src/main/java")
     if module == "layout-compiler":
@@ -585,6 +633,23 @@ def check_publication(module, prefix, marker_pom=None, repo_root=Path(".")):
 
     if marker_pom is not None:
         raise ValueError(f"--marker-pom is only supported for layout-compiler, not {module}")
+    if module in KOTLIN_MODULES:
+        spec = _MANIFEST.all_artifact_for_module(module)
+        pom = ET.parse(f"{prefix}.pom").getroot()
+        coords = tuple(_pom_text(pom, field, prefix.name) for field in ("groupId", "artifactId", "version", "packaging"))
+        if coords != (spec.group_id, spec.artifact_id, version, spec.packaging):
+            raise ValueError(f"Unexpected coordinates in {prefix}.pom: {coords}")
+        _check_central_portal_metadata(pom, prefix.name, require_https_url=True)
+        # Verify both Gradle-published documentation variants before checking their contents.
+        for kind in ("sources", "javadoc"):
+            with archive(prefix, variants, kind):
+                pass
+        count = check_resolved_archives(
+            module, version, Path(f"{prefix}.aar"), Path(f"{prefix}-sources.jar"),
+            Path(f"{prefix}-javadoc.jar"), repo_root,
+        )
+        print(f"Verified {prefix.name} sources and {count} Dokka pages")
+        return
     bridge = module == "recyclerview"
     adpf = module == "adpf"
     aar_path = Path(f"{prefix}.aar")
@@ -613,6 +678,16 @@ def check_publication(module, prefix, marker_pom=None, repo_root=Path(".")):
 def check_built(module, repo_root=Path(".")):
     version = _read_version_name(Path(repo_root))
     product = PRODUCT_NAMES[module]
+    if module in KOTLIN_MODULES:
+        artifact = _MANIFEST.all_artifact_for_module(module).artifact_id
+        build = repo_root / module / "build"
+        count = check_resolved_archives(
+            module, version, build / f"outputs/aar/{artifact}-release.aar",
+            build / "intermediates/source_jar/release/release-sources.jar",
+            build / f"libs/{artifact}-javadoc.jar", repo_root,
+        )
+        print(f"Verified built {module} {version} ({count} Dokka pages)")
+        return
     if module == "layout-compiler":
         jar_path = repo_root / module / f"build/libs/{LAYOUT_COMPILER_ARTIFACT_ID}-{version}.jar"
         sources_path = repo_root / module / f"build/libs/{LAYOUT_COMPILER_ARTIFACT_ID}-{version}-sources.jar"
@@ -654,7 +729,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--built", action="store_true", help="Verify module build outputs directly")
     parser.add_argument("--marker-pom", type=Path, help="Staged Gradle plugin marker POM (layout-compiler)")
-    parser.add_argument("module", choices=list(_MANIFEST.module_names()))
+    parser.add_argument("module", choices=[spec.module for spec in _MANIFEST.ALL_ARTIFACTS if spec.packaging != "pom"])
     parser.add_argument("prefix", nargs="?", type=Path)
     args = parser.parse_args()
     try:

@@ -9,7 +9,7 @@ analyzer_path="${PATH}${sdk:+:$sdk/cmdline-tools/latest/bin}"
 case "${1:-}" in
   build)
     python3 scripts/check_version_consistency.py
-    python3 -B scripts/check_kotlin_kdoc.py --strict
+    python3 -B scripts/check_kotlin_kdoc.py --strict --require-tags
     python3 -B scripts/check_compatibility_matrix.py
     python3 -B -m unittest discover -s scripts -p '*_test.py'
     python3 -B -m unittest discover -s benchmark/scripts -p '*_test.py'

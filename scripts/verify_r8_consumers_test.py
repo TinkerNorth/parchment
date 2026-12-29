@@ -10,6 +10,7 @@ import struct
 import sys
 import tempfile
 import unittest
+from unittest.mock import call, patch
 import zipfile
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
@@ -23,6 +24,8 @@ from verify_r8_consumers import (  # noqa: E402
     REQUIRED_DEX_MARKERS,
     REQUIRED_MAPPING_KEEPS,
     R8DexReport,
+    VERSION,
+    stage_all,
     verify_aar_proguard,
     verify_r8_outputs,
 )
@@ -54,6 +57,26 @@ def _make_dex_with_markers(
 class VerifyR8ConsumersTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+
+    def test_all_six_aars_use_the_same_local_publication_and_version(self) -> None:
+        with (
+            patch("verify_r8_consumers.ROOT", self.root),
+            patch("verify_r8_consumers.gradle") as gradle,
+            patch("verify_r8_consumers.verify_aar_proguard") as verify_rules,
+        ):
+            repo = self.root / "producer-maven"
+            staged = stage_all(repo, True)
+        flags = (f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={VERSION}")
+        self.assertEqual(gradle.call_args_list, [
+            call(self.root, True, *flags, ":library:publishToMavenLocal",
+                 ":recyclerview:publishToMavenLocal", ":adpf:publishToMavenLocal"),
+            call(self.root / "examples/compose", True, *flags, ":parchment-compose:publishToMavenLocal",
+                 ":parchment-compose-native:publishToMavenLocal", ":parchment-coroutines:publishToMavenLocal"),
+        ])
+        self.assertEqual(staged.keys(), ARTIFACTS.keys())
+        for name, module in ARTIFACTS.items():
+            aar = repo / "mobi/parchment" / name / VERSION / f"{name}-{VERSION}.aar"
+            verify_rules.assert_any_call(aar, module)
 
     def _write_valid_outputs(
         self,

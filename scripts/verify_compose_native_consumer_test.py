@@ -5,12 +5,14 @@
 
 from __future__ import annotations
 
+from copy import deepcopy
 import io
 from pathlib import Path
 import sys
 import tempfile
+import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -21,6 +23,7 @@ if _SCRIPTS_DIR not in sys.path:
 from check_companion_payloads import REQUIRED_PUBLIC_CLASSES  # noqa: E402
 from check_companion_payloads_test import _class_bytes_with_methods  # noqa: E402
 from check_maven_archives_test import _class_bytes  # noqa: E402
+from verify_compose_consumer_test import KotlinMetadataFixture  # noqa: E402
 from verify_compose_native_consumer import (  # noqa: E402
     COMPANION,
     CORE,
@@ -29,6 +32,7 @@ from verify_compose_native_consumer import (  # noqa: E402
     consume,
     expected_graph,
     stage,
+    verify_compose_native_metadata,
     verify_inputs,
     verify_payload,
     verify_reader,
@@ -87,6 +91,56 @@ def synthetic_payload() -> dict[str, bytes | str]:
     if consumer_rules.is_file():
         payload["proguard.txt"] = consumer_rules.read_bytes()
     return payload
+
+
+class ComposeNativeMetadataTest(KotlinMetadataFixture):
+    def setUp(self) -> None:
+        versions = tomllib.loads((ROOT / "gradle/libs.versions.toml").read_text(encoding="utf-8"))["versions"]
+        self.version = "3.2.0"
+        self.write_publication(
+            COMPANION, "Parchment Compose Native",
+            [
+                ("mobi.parchment", CORE, self.version),
+                ("androidx.compose.runtime", "runtime", None),
+                ("androidx.compose.ui", "ui", None),
+                ("androidx.compose.foundation", "foundation", None),
+                ("org.jetbrains.kotlin", "kotlin-stdlib", versions["kotlin"]),
+            ],
+            [
+                ("androidx.compose.runtime", "runtime-saveable", None),
+                ("androidx.compose.animation", "animation", None),
+            ],
+            bom=versions["composeBom"], version=self.version,
+        )
+
+    def test_native_publication_uses_requested_version_and_foundation_api(self) -> None:
+        verify_compose_native_metadata(self.library, self.version)
+        with self.assertRaises(ValueError):
+            verify_compose_native_metadata(self.library)
+        for old, new in (
+            ("<name>Parchment Compose Native</name>", ""),
+            ("<artifactId>foundation</artifactId>", "<artifactId>foundation-layout</artifactId>"),
+            ("animation</artifactId><scope>runtime", "animation</artifactId><scope>compile"),
+            ("<version>3.2.0</version><scope>compile", "<version>3.1.0</version><scope>compile"),
+            ("<scope>import</scope>", "<scope>compile</scope>"),
+        ):
+            with self.subTest(field=old), self.assertRaises(ValueError):
+                self.assertIn(old, self.xml)
+                self.pom.write_text(self.xml.replace(old, new, 1), encoding="utf-8")
+                verify_compose_native_metadata(self.library, self.version)
+
+    def test_native_variants_require_their_dependencies_and_file_digests(self) -> None:
+        for index, variant in enumerate(self.variants):
+            with self.subTest(variant=index), self.assertRaises(ValueError):
+                variants = deepcopy(self.variants)
+                if "dependencies" in variant:
+                    variants[index]["dependencies"] = [
+                        dep for dep in variant["dependencies"] if dep["group"] != "androidx.compose.foundation"
+                    ]
+                else:
+                    variants[index]["files"][0]["sha256"] = "0" * 64
+                self.write_module(variants)
+                verify_compose_native_metadata(self.library, self.version)
 
 
 class ComposeNativeInputsTest(unittest.TestCase):
@@ -272,7 +326,8 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
     def test_stage_rejects_mismatched_release_aar_bytes(self) -> None:
         with (
             patch("verify_compose_native_consumer.ROOT", self.root),
-            patch("verify_compose_native_consumer.gradle"),
+            patch("verify_compose_native_consumer.gradle") as gradle,
+            patch("verify_compose_native_consumer.verify_compose_native_metadata") as metadata,
             patch("verify_compose_native_consumer.verify_payload"),
             patch("verify_compose_native_consumer.verify_sources"),
             patch("verify_compose_native_consumer.verify_sibling_zero_foundation"),
@@ -284,6 +339,12 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_bytes(b"same-bytes")
             stage(repo, True)
+            flags = (f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={VERSION}")
+            self.assertEqual(gradle.call_args_list, [
+                call(self.root, True, *flags, ":library:publishToMavenLocal"),
+                call(self.root / "examples/compose", True, *flags, ":parchment-compose-native:publishToMavenLocal"),
+            ])
+            metadata.assert_called_once_with(staged)
             staged.write_bytes(b"stale-bytes")
             with self.assertRaisesRegex(ValueError, "differs"):
                 stage(repo, True)

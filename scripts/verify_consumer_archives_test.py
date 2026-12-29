@@ -47,6 +47,9 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             ("parchment-recyclerview", ".aar"),
             ("parchment-adpf", ".aar"),
             ("parchment-layout-compiler", ".jar"),
+            ("parchment-compose", ".aar"),
+            ("parchment-compose-native", ".aar"),
+            ("parchment-coroutines", ".aar"),
         ):
             manifest[artifact] = {}
             self._stage_file(artifact, primary_suffix, f"{artifact}-primary".encode())
@@ -73,6 +76,10 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             self.assertIn("parchment-recyclerview", script)
             self.assertIn("parchment-adpf", script)
             self.assertIn("parchment-layout-compiler", script)
+            self.assertIn("parchment-compose-native", script)
+            self.assertNotIn("parchment-bom", script)
+        self.assertIn("gradleMetadata()", meta_script)
+        self.assertNotIn("mavenPom()", meta_script)
         self.assertIn("DocsType.SOURCES", meta_script)
         self.assertIn("DocsType.JAVADOC", meta_script)
         self.assertIn("releaseJavadocElements", meta_script)
@@ -87,6 +94,25 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
         self.assertIn('id("mobi.parchment.layout-compiler") version "2.4.0"', plugin_build)
         self.assertIn('layout("sample_row", "SampleRowFactory")', plugin_build)
         self.assertIn("GenerateLayoutFactoriesTask", plugin_build)
+
+    def test_offline_pom_fixture_requires_the_pinned_compose_bom(self):
+        from verify_consumer_archives import copy_imported_bom
+        import hashlib
+
+        cache = self.root / "caches/modules-2/files-2.1/androidx.compose/compose-bom/1.0/hash"
+        cache.mkdir(parents=True)
+        target = self.root / "isolated"
+        data = b"<project/>"
+        digest = hashlib.sha256(data).hexdigest()
+        with self.assertRaisesRegex(ValueError, "compose-bom"):
+            copy_imported_bom(self.root, target, "1.0", digest)
+        pom = cache / "compose-bom-1.0.pom"
+        pom.write_bytes(b"stale")
+        with self.assertRaisesRegex(ValueError, "compose-bom"):
+            copy_imported_bom(self.root, target, "1.0", digest)
+        pom.write_bytes(data)
+        copy_imported_bom(self.root, target, "1.0", digest)
+        self.assertEqual((target / "androidx/compose/compose-bom/1.0" / pom.name).read_bytes(), data)
 
     def test_verify_manifest_accepts_matching_digests_and_invokes_archive_checker(self):
         manifest = self._stage_and_resolve()
@@ -104,7 +130,10 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             self.root,
             archive_checker=fake_checker,
         )
-        self.assertEqual(counts, {"library": 10, "recyclerview": 10, "adpf": 10, "layout-compiler": 10})
+        self.assertEqual(counts, {
+            "library": 10, "recyclerview": 10, "adpf": 10, "layout-compiler": 10,
+            "compose": 10, "compose-native": 10, "coroutines": 10,
+        })
         self.assertEqual(
             checked,
             [
@@ -130,6 +159,10 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
                     "resolved-parchment-layout-compiler-sources.jar",
                     "resolved-parchment-layout-compiler-javadoc.jar",
                 ),
+                *((
+                    module, "2.4.0", f"parchment-{module}-2.4.0.aar", f"resolved-parchment-{module}-sources.jar",
+                    f"resolved-parchment-{module}-javadoc.jar",
+                ) for module in ("compose", "compose-native", "coroutines")),
             ],
         )
 
@@ -518,10 +551,14 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
             return "com/example/generated/SampleRowFactory.class"
 
         with (
+            mock.patch("verify_consumer_archives.check_bom_directory") as check_bom,
+            mock.patch("verify_consumer_archives.prepare_pom_repository"),
+            mock.patch("verify_consumer_archives.verify_kotlin_publications"),
             mock.patch("verify_consumer_archives._run_consumer", return_value={}),
             mock.patch(
                 "verify_consumer_archives.verify_manifest",
-                return_value={"library": 1, "recyclerview": 1, "adpf": 1, "layout-compiler": 1},
+                return_value={"library": 1, "recyclerview": 1, "adpf": 1, "layout-compiler": 1,
+                              "compose": 1, "compose-native": 1, "coroutines": 1},
             ),
             mock.patch(
                 "verify_consumer_archives._run_gradle_plugin_consumer",
@@ -535,6 +572,7 @@ class VerifyConsumerArchivesTest(unittest.TestCase):
         ):
             verify_consumer_resolution(self.repo, self.version, self.root / "gradlew", self.root)
 
+        check_bom.assert_called_once_with(self.repo.resolve() / "mobi/parchment/parchment-bom" / self.version, self.version)
         self.assertEqual(len(compile_calls), 1)
         self.assertEqual(compile_calls[0][0], generated_path)
         self.assertEqual(compile_calls[0][1], expected_core_aar)

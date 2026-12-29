@@ -18,14 +18,18 @@ android {
     }
 }
 
-val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
-val verificationVersion = "0.0.0-compose-test"
+mavenPublishing {
+    pom {
+        name.set("Parchment Coroutines")
+        description.set("Kotlin coroutine and Flow adapters for Parchment Android views")
+    }
+}
+
+val versionName = property("VERSION_NAME").toString()
 
 dependencies {
     api(libs.parchment.core) {
-        if (verificationDirectory.isPresent) {
-            version { require(verificationVersion) }
-        }
+        version { require(versionName) }
     }
     api(libs.coroutines.stdlib)
     api(libs.coroutines.core)

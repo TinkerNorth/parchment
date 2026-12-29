@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 import dataclasses
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -36,18 +37,17 @@ ALL_GATES: tuple[str, ...] = (
     "compatibility-matrix",
 )
 
-CORE_MAVEN_MODULES: tuple[tuple[str, str, str, bool], ...] = (
-    ("library", "parchment", ".aar", False),
-    ("recyclerview", "parchment-recyclerview", ".aar", False),
-    ("adpf", "parchment-adpf", ".aar", False),
-    ("layout-compiler", "parchment-layout-compiler", ".jar", True),
-)
+def _manifest():
+    path = Path(__file__).with_name("release_manifest.py")
+    spec = importlib.util.spec_from_file_location("release_manifest", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
-OPTIONAL_COMPANION_MODULES: tuple[tuple[str, str, str, bool], ...] = (
-    ("compose", "parchment-compose", ".aar", False),
-    ("coroutines", "parchment-coroutines", ".aar", False),
-    ("compose-native", "parchment-compose-native", ".aar", False),
-)
+
+_MANIFEST = _manifest()
 
 PROFILE_REQUIRED_MODULES: frozenset[str] = frozenset(
     {"library", "recyclerview", "compose", "compose-native", "coroutines"}
@@ -56,10 +56,7 @@ LINT_REQUIRED_MODULES: frozenset[str] = frozenset(
     {"library", "recyclerview", "adpf", "compose", "compose-native", "coroutines"}
 )
 
-LAYOUT_COMPILER_MARKER_PATH = (
-    "mobi/parchment/layout-compiler/mobi.parchment.layout-compiler.gradle.plugin"
-)
-LAYOUT_COMPILER_MARKER_ARTIFACT = "mobi.parchment.layout-compiler.gradle.plugin"
+
 
 PENDING_NON_AUTOMATED_GATES: Mapping[str, str] = MappingProxyType(
     {
@@ -123,7 +120,6 @@ class StagedModule:
     extension: str
     prefix: Path
     archive: Path
-    is_core: bool
     marker_pom: Path | None = None
 
 
@@ -231,34 +227,20 @@ def _validate_version(version: str) -> str:
 def discover_staged_modules(repo: Path, version: str) -> tuple[StagedModule, ...]:
     """Discover staged Maven modules matching the Parchment release layout."""
     found: list[StagedModule] = []
-    specs = (
-        *((m, a, e, mk, True) for m, a, e, mk in CORE_MAVEN_MODULES),
-        *((m, a, e, mk, False) for m, a, e, mk in OPTIONAL_COMPANION_MODULES),
-    )
-    for module, artifact_id, ext, has_marker, is_core in specs:
-        prefix = repo / "mobi/parchment" / artifact_id / version / f"{artifact_id}-{version}"
-        archive = prefix.with_name(prefix.name + ext)
-        if not archive.is_file():
-            continue
-        marker_pom: Path | None = None
-        if has_marker:
-            marker_pom = (
-                repo
-                / LAYOUT_COMPILER_MARKER_PATH
-                / version
-                / f"{LAYOUT_COMPILER_MARKER_ARTIFACT}-{version}.pom"
+    for spec in _MANIFEST.ALL_ARTIFACTS:
+        prefix = spec.staged_prefix(repo, version)
+        archive = Path(f"{prefix}{spec.primary_suffix}")
+        if archive.is_file():
+            found.append(
+                StagedModule(
+                    module=spec.module,
+                    artifact_id=spec.artifact_id,
+                    extension=spec.primary_suffix,
+                    prefix=prefix,
+                    archive=archive,
+                    marker_pom=spec.marker.staged_pom_path(repo, version) if spec.marker else None,
+                )
             )
-        found.append(
-            StagedModule(
-                module=module,
-                artifact_id=artifact_id,
-                extension=ext,
-                prefix=prefix,
-                archive=archive,
-                is_core=is_core,
-                marker_pom=marker_pom,
-            )
-        )
     return tuple(found)
 
 
@@ -404,47 +386,36 @@ def _plan_gate_commands(
 ) -> tuple[tuple[str, ...], ...] | GateResult:
     py = sys.executable
 
-    if gate == "maven-archives":
-        script = _resolve_script(
-            gate, ("check_maven_archives.py",), scripts_dir, config.script_overrides
-        )
+    if gate in ("maven-archives", "bom-artifact"):
+        # Plan against the manifest so a missing artifact cannot silently drop out of a run.
+        # The platform has its own verifier and no binary, sources or documentation.
+        platform = gate == "bom-artifact"
+        verifier = "check_bom_artifact.py" if platform else "check_maven_archives.py"
+        script = _resolve_script(gate, (verifier,), scripts_dir, config.script_overrides)
         if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_maven_archives.py"
-            )
-        core_staged = [m for m in staged if m.is_core]
-        if not core_staged:
-            return GateResult(
-                gate=gate,
-                status="FAIL",
-                exit_code=1,
-                duration_ms=0,
-                summary=f"No staged core Parchment modules found for version {config.version} in {config.repo}",
-            )
+            return GateResult(gate, "FAIL", 1, 0, f"Script not installed: {verifier}")
         commands: list[tuple[str, ...]] = []
-        for item in core_staged:
-            cmd = [py, "-B", str(script), item.module, str(item.prefix)]
-            if item.marker_pom is not None:
-                cmd.extend(["--marker-pom", str(item.marker_pom)])
+        missing = []
+        for spec in _MANIFEST.ALL_ARTIFACTS:
+            if (spec.packaging == "pom") != platform:
+                continue
+            prefix = spec.staged_prefix(config.repo, config.version)
+            files = [Path(f"{prefix}{suffix}") for suffix in spec.all_suffixes]
+            cmd = [py, "-B", str(script)]
+            if platform:
+                cmd.extend(["--bom-dir", str(prefix.parent), "--version", config.version])
+            else:
+                cmd.extend([spec.module, str(prefix)])
+            if spec.marker is not None:
+                marker = spec.marker.staged_pom_path(config.repo, config.version)
+                files.append(marker)
+                cmd.extend(["--marker-pom", str(marker)])
+            missing.extend(path.name for path in files if not path.is_file() or not path.stat().st_size)
             commands.append(tuple(cmd))
+        if missing:
+            reason = f"Missing or empty staged files in {config.repo}: {', '.join(missing)}"
+            return GateResult(gate, "FAIL", 1, 0, reason)
         return tuple(commands)
-
-    if gate == "bom-artifact":
-        script = _resolve_script(
-            gate, ("check_bom_artifact.py",), scripts_dir, config.script_overrides
-        )
-        if script is None:
-            return _missing_or_skip(
-                gate, explicit=explicit, reason="Script not installed: check_bom_artifact.py"
-            )
-        bom_dir = config.repo / "mobi/parchment/parchment-bom" / config.version
-        if not bom_dir.is_dir():
-            return _missing_or_skip(
-                gate,
-                explicit=explicit,
-                reason=f"No staged parchment-bom directory found for version {config.version} in {config.repo}",
-            )
-        return ((py, "-B", str(script), "--bom-dir", str(bom_dir), "--version", config.version),)
 
     if gate == "release-artifacts":
         script = _resolve_script(
@@ -474,7 +445,7 @@ def _plan_gate_commands(
                     duration_ms=0,
                     summary=f"Release bundle path does not exist: {config.release_bundle}",
                 )
-            return ((py, "-B", str(script), str(config.release_bundle)),)
+            return ((py, "-B", str(script), str(config.release_bundle), "--version", config.version),)
         cmd = [py, "-B", str(script), "--repo", str(config.repo), "--version", config.version]
         if config.release_bundle is not None:
             if not config.release_bundle.exists():
@@ -555,6 +526,8 @@ def _plan_gate_commands(
                 )
         commands = []
         for item in staged:
+            if item.extension == ".pom":
+                continue
             snapshot = baseline_dir / f"{item.module}.api"
             if not snapshot.is_file():
                 continue
@@ -623,6 +596,10 @@ def _plan_gate_commands(
             str(project_root),
             "--config",
             str(budgets_path),
+            "--staged-repo",
+            str(config.repo),
+            "--version",
+            config.version,
         ]
         if config.allow_missing_d8:
             cmd.append("--allow-missing-d8")
@@ -692,7 +669,7 @@ def _plan_gate_commands(
             return _missing_or_skip(
                 gate, explicit=explicit, reason="Script not installed: check_kotlin_kdoc.py"
             )
-        return ((py, "-B", str(script), "--strict", "--repo", str(project_root)),)
+        return ((py, "-B", str(script), "--strict", "--require-tags", "--repo", str(project_root)),)
 
     if gate == "compatibility-matrix":
         script = _resolve_script(

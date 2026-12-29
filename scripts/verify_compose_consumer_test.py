@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import tomllib
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 from zipfile import ZipFile
 
 from verify_compose_consumer import (
@@ -168,6 +168,12 @@ class StagedArchivesTest(unittest.TestCase):
                 path.parent.mkdir(parents=True)
                 path.write_bytes(name.encode())
         artifacts = stage(repository, True)
+        flags = (f"-Dmaven.repo.local={repository}", f"-PVERSION_NAME={VERSION}")
+        self.assertEqual(mocks["gradle"].call_args_list, [
+            call(root, True, *flags, ":library:publishToMavenLocal"),
+            call(root / "examples/compose", True, *flags,
+                 ":parchment-compose:publishToMavenLocal", ":parchment-coroutines:publishToMavenLocal"),
+        ])
         mocks["verify_compose_metadata"].assert_called_once_with(artifacts["parchment-compose"])
         mocks["verify_coroutines_metadata"].assert_called_once_with(artifacts["parchment-coroutines"])
         for module in ("compose", "coroutines"):
@@ -686,93 +692,97 @@ class ComposeArchiveTest(ArchiveFixture):
                             verify_reader(self.library, mode)
 
 
-class ComposeMetadataTest(unittest.TestCase):
-    def setUp(self):
-        catalog = Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
-        self.versions = tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+def pom_dependency(group, artifact, version, scope):
+    version_tag = "" if version is None else f"<version>{version}</version>"
+    return (
+        f"<dependency><groupId>{group}</groupId><artifactId>{artifact}</artifactId>"
+        f"{version_tag}<scope>{scope}</scope></dependency>"
+    )
+
+
+class KotlinMetadataFixture(unittest.TestCase):
+    def write_publication(self, artifact, name, api, runtime, *, bom=None, version=VERSION):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.library = root / f"parchment-compose-{VERSION}.aar"
-        self.sources = root / f"parchment-compose-{VERSION}-sources.jar"
-        self.library.write_bytes(b"compiled-compose")
-        self.sources.write_bytes(b"compose-sources")
+        self.library = root / f"{artifact}-{version}.aar"
+        self.sources = root / f"{artifact}-{version}-sources.jar"
+        self.javadoc = root / f"{artifact}-{version}-javadoc.jar"
+        self.library.write_bytes(b"compiled")
+        self.sources.write_bytes(b"sources")
+        with ZipFile(self.javadoc, "w") as docs:
+            docs.writestr("index.html", f"<html><title>{artifact}</title></html>")
         self.pom = self.library.with_suffix(".pom")
         self.module = self.library.with_suffix(".module")
-        self.component = {"group": "mobi.parchment", "module": "parchment-compose", "version": VERSION}
-        self.api_deps = [
-            {"group": "mobi.parchment", "module": "parchment", "version": {"requires": VERSION}},
-            {
-                "group": "androidx.compose",
-                "module": "compose-bom",
-                "version": {"requires": self.versions["composeBom"]},
-                "attributes": {"org.gradle.category": "platform"},
-            },
-            {"group": "androidx.compose.runtime", "module": "runtime"},
-            {"group": "androidx.compose.ui", "module": "ui"},
-            {"group": "org.jetbrains.kotlin", "module": "kotlin-stdlib", "version": {"requires": self.versions["kotlin"]}},
-        ]
-        self.saveable_dep = {"group": "androidx.compose.runtime", "module": "runtime-saveable"}
-        self.core_dep = {
-            "group": "androidx.core",
-            "module": "core",
-            "version": {"requires": self.versions["androidxCore"]},
+        self.component = {
+            "group": "mobi.parchment", "module": artifact, "version": version,
+            "attributes": {"org.gradle.status": "release"},
         }
-        self.pooling_dep = {
-            "group": "androidx.customview",
-            "module": "customview-poolingcontainer",
-            "version": {"requires": self.versions["poolingContainer"]},
-        }
-        self.xml = (
-            '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>'
-            '<groupId>mobi.parchment</groupId><artifactId>parchment-compose</artifactId>'
-            f'<version>{VERSION}</version><packaging>aar</packaging>'
+        compile_deps = "".join(pom_dependency(*dep, "compile") for dep in api)
+        runtime_deps = "".join(pom_dependency(*dep, "runtime") for dep in runtime)
+        management = "" if bom is None else (
             '<dependencyManagement><dependencies><dependency>'
             '<groupId>androidx.compose</groupId><artifactId>compose-bom</artifactId>'
-            f'<version>{self.versions["composeBom"]}</version><type>pom</type><scope>import</scope>'
+            f'<version>{bom}</version><type>pom</type><scope>import</scope>'
             '</dependency></dependencies></dependencyManagement>'
-            '<dependencies>'
-            f'<dependency><groupId>mobi.parchment</groupId><artifactId>parchment</artifactId>'
-            f'<version>{VERSION}</version><scope>compile</scope></dependency>'
-            '<dependency><groupId>androidx.compose.runtime</groupId><artifactId>runtime</artifactId>'
-            '<scope>compile</scope></dependency>'
-            '<dependency><groupId>androidx.compose.ui</groupId><artifactId>ui</artifactId>'
-            '<scope>compile</scope></dependency>'
-            f'<dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId>'
-            f'<version>{self.versions["kotlin"]}</version><scope>compile</scope></dependency>'
-            '<dependency><groupId>androidx.compose.runtime</groupId><artifactId>runtime-saveable</artifactId>'
-            '<scope>runtime</scope></dependency>'
-            f'<dependency><groupId>androidx.core</groupId><artifactId>core</artifactId>'
-            f'<version>{self.versions["androidxCore"]}</version><scope>runtime</scope></dependency>'
-            '<dependency><groupId>androidx.customview</groupId><artifactId>customview-poolingcontainer</artifactId>'
-            f'<version>{self.versions["poolingContainer"]}</version><scope>runtime</scope></dependency>'
-            '</dependencies></project>'
+        )
+        self.xml = (
+            '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+            '<!-- do_not_remove: published-with-gradle-metadata -->'
+            '<modelVersion>4.0.0</modelVersion>'
+            f'<groupId>mobi.parchment</groupId><artifactId>{artifact}</artifactId>'
+            f'<version>{version}</version><packaging>aar</packaging>'
+            f'<name>{name}</name><description>{name} for Android</description>'
+            '<url>https://github.com/TinkerNorth/parchment</url><inceptionYear>2014</inceptionYear>'
+            '<licenses><license><name>The Apache Software License, Version 2.0</name>'
+            '<url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>'
+            '<distribution>repo</distribution></license></licenses>'
+            '<developers><developer><id>emir-hasanbegovic</id><name>Emir Hasanbegovic</name>'
+            '<url>https://github.com/emir-hasanbegovic</url></developer></developers>'
+            '<scm><connection>scm:git:git://github.com/TinkerNorth/parchment.git</connection>'
+            '<developerConnection>scm:git:ssh://git@github.com/TinkerNorth/parchment.git</developerConnection>'
+            '<url>https://github.com/TinkerNorth/parchment</url></scm>'
+            f'{management}<dependencies>{compile_deps}{runtime_deps}</dependencies></project>'
         )
         self.pom.write_text(self.xml, encoding="utf-8")
+
+        def entry(group, module, required):
+            result = {"group": group, "module": module}
+            if required is not None:
+                result["version"] = {"requires": required}
+            return result
+
+        api_entries = [entry(*dep) for dep in api]
+        if bom is not None:
+            api_entries.insert(1, {
+                "group": "androidx.compose", "module": "compose-bom", "version": {"requires": bom},
+                "attributes": {"org.gradle.category": "platform"},
+            })
+        runtime_entries = [entry(*dep) for dep in runtime] + api_entries
         self.variants = [
-            self._variant("Api", "java-api", self.library, self.api_deps),
-            self._variant(
-                "Runtime",
-                "java-runtime",
-                self.library,
-                [self.saveable_dep, self.core_dep, self.pooling_dep, *self.api_deps],
-            ),
+            self._variant("Api", "java-api", self.library, api_entries),
+            self._variant("Runtime", "java-runtime", self.library, runtime_entries),
             self._variant("Source", "java-runtime", self.sources),
+            self._variant("Javadoc", "java-runtime", self.javadoc),
         ]
         self.write_module(self.variants)
 
     def _variant(self, kind, usage, artifact, dependencies=()):
         attributes = {"org.gradle.usage": usage, "org.gradle.dependency.bundling": "external"}
-        if kind == "Source":
-            attributes.update({"org.gradle.category": "documentation", "org.gradle.docstype": "sources"})
+        if kind in ("Source", "Javadoc"):
+            attributes.update({
+                "org.gradle.category": "documentation",
+                "org.gradle.docstype": "sources" if kind == "Source" else "javadoc",
+            })
         else:
             attributes.update({"org.gradle.category": "library", "org.gradle.libraryelements": "aar"})
         entry = {
-            "name": f"releaseVariantRelease{kind}Publication",
+            "name": "releaseJavadocElements" if kind == "Javadoc" else f"releaseVariantRelease{kind}Publication",
             "attributes": attributes,
             "files": [{
                 "name": artifact.name,
                 "url": artifact.name,
                 "size": artifact.stat().st_size,
                 "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(),
+                "sha512": hashlib.sha512(artifact.read_bytes()).hexdigest(),
             }],
         }
         if dependencies:
@@ -787,6 +797,27 @@ class ComposeMetadataTest(unittest.TestCase):
         }
         self.module.write_text(json.dumps(data), encoding="utf-8")
 
+
+class ComposeMetadataTest(KotlinMetadataFixture):
+    def setUp(self):
+        catalog = Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
+        self.versions = tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+        self.write_publication(
+            "parchment-compose", "Parchment Compose",
+            [
+                ("mobi.parchment", "parchment", VERSION),
+                ("androidx.compose.runtime", "runtime", None),
+                ("androidx.compose.ui", "ui", None),
+                ("org.jetbrains.kotlin", "kotlin-stdlib", self.versions["kotlin"]),
+            ],
+            [
+                ("androidx.compose.runtime", "runtime-saveable", None),
+                ("androidx.core", "core", self.versions["androidxCore"]),
+                ("androidx.customview", "customview-poolingcontainer", self.versions["poolingContainer"]),
+            ],
+            bom=self.versions["composeBom"],
+        )
+
     def reject_variants(self, variants, pattern=None):
         self.write_module(variants)
         if pattern is None:
@@ -799,8 +830,8 @@ class ComposeMetadataTest(unittest.TestCase):
     def test_valid_compose_metadata_passes(self):
         verify_compose_metadata(self.library)
 
-    def test_missing_pom_module_aar_or_sources_fails(self):
-        for path in (self.pom, self.module, self.library, self.sources):
+    def test_all_publication_files_are_required(self):
+        for path in (self.pom, self.module, self.library, self.sources, self.javadoc):
             with self.subTest(file=path.name):
                 original = path.read_bytes()
                 path.unlink()
@@ -809,6 +840,53 @@ class ComposeMetadataTest(unittest.TestCase):
                         verify_compose_metadata(self.library)
                 finally:
                     path.write_bytes(original)
+
+    def test_central_pom_fields_and_gradle_marker_are_required(self):
+        for old, new in (
+            ("<!-- do_not_remove: published-with-gradle-metadata -->", ""),
+            ("<modelVersion>4.0.0", "<modelVersion>4.0.1"),
+            ("<name>Parchment Compose", "<name>Parchment Coroutines"),
+            ("<description>Parchment Compose for Android</description>", "<description/>"),
+            ("</description>", "<other/></description>"),
+            ("https://github.com/TinkerNorth/parchment", "https://example.org"),
+            ("<inceptionYear>2014</inceptionYear>", ""),
+            ("The Apache Software License, Version 2.0", "wrong license"),
+            ("<distribution>repo</distribution>", ""),
+            ("<id>emir-hasanbegovic</id>", "<id/>"),
+            ("<name>Emir Hasanbegovic</name>", "<name/>"),
+            ("<url>https://github.com/emir-hasanbegovic</url>", ""),
+            ("<developerConnection>", "<url>extra</url><developerConnection>"),
+            ("scm:git:ssh:", "scm:wrong:"),
+            ("</project>", "<profiles/></project>"),
+        ):
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                self.assertIn(old, self.xml)
+                self.pom.write_text(self.xml.replace(old, new, 1), encoding="utf-8")
+                verify_compose_metadata(self.library)
+
+    def test_javadoc_requires_real_html_even_when_the_metadata_digest_matches(self):
+        for content in (b"", b"<html><title>parchment-coroutines</title></html>"):
+            with self.subTest(content=content):
+                with ZipFile(self.javadoc, "w") as docs:
+                    docs.writestr("index.html", content)
+                self.variants[3] = self._variant("Javadoc", "java-runtime", self.javadoc)
+                self.reject_variants(self.variants, "index.html")
+
+    def test_rejects_ambiguous_or_redirected_module_metadata(self):
+        for field in ("available-at", "dependencyConstraints", "capabilities"):
+            with self.subTest(field=field):
+                variants = deepcopy(self.variants)
+                variants[0][field] = [{"group": "elsewhere"}]
+                self.reject_variants(variants)
+        self.write_module(self.variants)
+        with self.assertRaises(ValueError):
+            self.module.write_text(
+                self.module.read_text(encoding="utf-8").replace(
+                    '"formatVersion":', '"formatVersion": "invalid", "formatVersion":', 1,
+                ),
+                encoding="utf-8",
+            )
+            verify_compose_metadata(self.library)
 
     def test_pom_coordinates_packaging_bom_and_dependency_scopes(self):
         saveable = (
@@ -865,7 +943,7 @@ class ComposeMetadataTest(unittest.TestCase):
                     )
                     self.reject_variants(variants, label)
 
-    def test_module_variants_attributes_scopes_and_sha256_digests(self):
+    def test_module_variants_attributes_scopes_and_digests(self):
         # Wrong component identity or formatVersion
         for key in self.component:
             with self.subTest(component_key=key), self.assertRaises(ValueError):
@@ -875,19 +953,21 @@ class ComposeMetadataTest(unittest.TestCase):
             self.write_module(self.variants, version="2.0")
             verify_compose_metadata(self.library)
 
-        # Missing or duplicate variants, wrong attributes, and mismatched file SHA-256
+        # Missing or duplicate variants, wrong attributes, and mismatched file hashes
         for index, entry in enumerate(self.variants):
             with self.subTest(missing_variant=index):
                 self.reject_variants(self.variants[:index] + self.variants[index + 1:])
             with self.subTest(duplicate_variant=index):
                 self.reject_variants([*self.variants, entry])
-            kind = "org.gradle.docstype" if index == 2 else "org.gradle.libraryelements"
+            kind = "org.gradle.docstype" if index >= 2 else "org.gradle.libraryelements"
             for attr in ("org.gradle.category", "org.gradle.usage", "org.gradle.dependency.bundling", kind):
                 with self.subTest(variant=index, attr=attr):
                     variants = deepcopy(self.variants)
                     variants[index]["attributes"][attr] = "wrong"
                     self.reject_variants(variants)
-            for key, value in (("name", "wrong"), ("url", "wrong"), ("size", 0), ("sha256", "0" * 64)):
+            for key, value in (
+                ("name", "wrong"), ("url", "wrong"), ("size", 0), ("sha256", "0" * 64), ("sha512", "0" * 128),
+            ):
                 with self.subTest(variant=index, file_key=key):
                     variants = deepcopy(self.variants)
                     variants[index]["files"][0][key] = value
@@ -896,7 +976,7 @@ class ComposeMetadataTest(unittest.TestCase):
         # runtime-saveable leaking onto java-api compile variant fails
         with self.subTest(scope="saveable on java-api"):
             variants = deepcopy(self.variants)
-            variants[0]["dependencies"].append(self.saveable_dep)
+            variants[0]["dependencies"].append({"group": "androidx.compose.runtime", "module": "runtime-saveable"})
             self.reject_variants(variants)
 
         # Missing platform attribute on compose-bom fails

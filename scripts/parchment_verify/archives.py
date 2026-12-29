@@ -874,6 +874,9 @@ def verify_bom_pom(
     constraints: list[tuple[str, str, str]] = []
     seen_coords: set[tuple[str, str]] = set()
     for dep in managed_deps:
+        fields = [child.tag.removeprefix(POM_NS) for child in dep]
+        if sorted(fields) != ["artifactId", "groupId", "version"]:
+            raise ValueError(f"Unexpected managed constraint fields in {pom_path.name}: {fields}")
         dep_group = pom_child_text(dep, "groupId", f"{pom_path.name} managed dependency", namespace=POM_NS)
         dep_art = pom_child_text(dep, "artifactId", f"{pom_path.name} managed dependency", namespace=POM_NS)
         dep_ver = pom_child_text(dep, "version", f"{pom_path.name} managed dependency", namespace=POM_NS)
@@ -1000,10 +1003,10 @@ def verify_bom_module(
                     raise ValueError(
                         f"Incomplete constraint {entry!r} in variant {name!r} of {module_path.name}"
                     )
-                if c_ver != version:
+                if c_ver_obj != {"requires": version}:
                     raise ValueError(
                         f"Constraint version mismatch in variant {name!r} of {module_path.name}: "
-                        f"{c_group}:{c_mod} requires {c_ver!r}, expected {version!r}"
+                        f"{c_group}:{c_mod} has {c_ver_obj!r}, expected only requires {version!r}"
                     )
                 pair = (str(c_group), str(c_mod))
                 if pair in seen_pairs:

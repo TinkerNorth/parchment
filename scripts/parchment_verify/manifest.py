@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 MAVEN_GROUP_ID = "mobi.parchment"
-DEFAULT_COMPANION_SUFFIXES = (".pom", "-sources.jar", "-javadoc.jar")
+DEFAULT_COMPANION_SUFFIXES = (".pom", ".module", "-sources.jar", "-javadoc.jar")
 NO_MARKER_SENTINEL = "-"
 
 
@@ -94,6 +94,9 @@ class ArtifactSpec:
     companion_suffixes: tuple[str, ...] = DEFAULT_COMPANION_SUFFIXES
     marker: PluginMarkerSpec | None = None
     published: bool = True
+    build_dir: str = "."
+    project_name: str = ""
+    source_lang: str = "java"
 
     def __post_init__(self) -> None:
         _require_token("module", self.module)
@@ -102,15 +105,13 @@ class ArtifactSpec:
         _require_non_empty("product_name", self.product_name)
         if self.packaging not in ("aar", "jar", "pom"):
             raise ValueError(f"Unsupported packaging {self.packaging!r} for {self.artifact_id}")
+        if self.build_dir not in (".", "examples/compose"):
+            raise ValueError(f"Unexpected Gradle build directory: {self.build_dir!r}")
+        if self.project_name:
+            _require_token("project_name", self.project_name)
         if self.packaging != "pom":
             _require_token("runtime_classpath", self.runtime_classpath)
-            if self.published:
-                _require_token("javadoc_variant", self.javadoc_variant)
-        else:
-            if self.runtime_classpath:
-                _require_token("runtime_classpath", self.runtime_classpath)
-            if self.javadoc_variant:
-                _require_token("javadoc_variant", self.javadoc_variant)
+            _require_token("javadoc_variant", self.javadoc_variant)
         expected_suffix = f".{self.packaging}"
         if self.primary_suffix != expected_suffix:
             raise ValueError(
@@ -129,6 +130,18 @@ class ArtifactSpec:
                 f"Plugin marker is only valid for 'jar' packaging, not {self.packaging!r}"
             )
 
+        if self.packaging == "pom":
+            if self.source_lang != "none" or self.runtime_classpath or self.javadoc_variant:
+                raise ValueError("A Maven platform has no source language, classpath or documentation variant")
+            if self.companion_suffixes != (".module",):
+                raise ValueError("A Maven platform needs exactly its POM and Gradle module metadata")
+        elif self.source_lang not in ("java", "kotlin"):
+            raise ValueError(f"Unsupported source language {self.source_lang!r}")
+
+    @property
+    def gradle_path(self) -> str:
+        return f":{self.project_name or self.module}"
+
     @property
     def all_suffixes(self) -> tuple[str, ...]:
         return (self.primary_suffix, *self.companion_suffixes)
@@ -139,14 +152,16 @@ class ArtifactSpec:
 
     @property
     def publish_local_task(self) -> str:
-        return f":{self.module}:publishToMavenLocal"
+        return f"{self.gradle_path}:publishToMavenLocal"
 
     @property
     def publish_central_task(self) -> str:
-        return f":{self.module}:publishAndReleaseToMavenCentral"
+        return f"{self.gradle_path}:publishAndReleaseToMavenCentral"
 
     @property
-    def lockfile_relpath(self) -> str:
+    def lockfile_relpath(self) -> str | None:
+        if self.packaging == "pom":
+            return None
         return f"{self.module}/gradle.lockfile"
 
     @property
@@ -249,6 +264,7 @@ BOM_ARTIFACT = ArtifactSpec(
     product_name="Parchment BOM",
     packaging="pom",
     primary_suffix=".pom",
+    source_lang="none",
     companion_suffixes=(".module",),
     published=False,
 )
@@ -262,7 +278,10 @@ COMPANION_ARTIFACTS: tuple[ArtifactSpec, ...] = (
         packaging="aar",
         primary_suffix=".aar",
         runtime_classpath="releaseRuntimeClasspath",
-        companion_suffixes=(".pom", ".module", "-sources.jar"),
+        build_dir="examples/compose",
+        project_name="parchment-compose",
+        source_lang="kotlin",
+        javadoc_variant="releaseJavadocElements",
         published=False,
     ),
     ArtifactSpec(
@@ -273,7 +292,10 @@ COMPANION_ARTIFACTS: tuple[ArtifactSpec, ...] = (
         packaging="aar",
         primary_suffix=".aar",
         runtime_classpath="releaseRuntimeClasspath",
-        companion_suffixes=(".pom", ".module", "-sources.jar"),
+        build_dir="examples/compose",
+        project_name="parchment-compose-native",
+        source_lang="kotlin",
+        javadoc_variant="releaseJavadocElements",
         published=False,
     ),
     ArtifactSpec(
@@ -284,19 +306,25 @@ COMPANION_ARTIFACTS: tuple[ArtifactSpec, ...] = (
         packaging="aar",
         primary_suffix=".aar",
         runtime_classpath="releaseRuntimeClasspath",
-        companion_suffixes=(".pom", ".module", "-sources.jar"),
+        build_dir="examples/compose",
+        project_name="parchment-coroutines",
+        source_lang="kotlin",
+        javadoc_variant="releaseJavadocElements",
         published=False,
     ),
     BOM_ARTIFACT,
 )
 
 ALL_ARTIFACTS: tuple[ArtifactSpec, ...] = PUBLISHED_ARTIFACTS + COMPANION_ARTIFACTS
-BOM_CONSTRAINT_ARTIFACTS: tuple[str, ...] = tuple(spec.artifact_id for spec in PUBLISHED_ARTIFACTS)
+BOM_CONSTRAINT_ARTIFACTS: tuple[str, ...] = (
+    tuple(spec.artifact_id for spec in ALL_ARTIFACTS if spec.packaging != "pom")
+)
 
 
 def validate_manifest(artifacts: tuple[ArtifactSpec, ...]) -> None:
     if not artifacts:
         raise ValueError("Release manifest must declare at least one ArtifactSpec")
+    tasks: set[tuple[str, str]] = set()
     modules: set[str] = set()
     artifact_ids: set[str] = set()
     products: set[str] = set()
@@ -316,6 +344,10 @@ def validate_manifest(artifacts: tuple[ArtifactSpec, ...]) -> None:
         if coord in coordinates:
             raise ValueError(f"Duplicate Maven coordinate in release manifest: {coord!r}")
         coordinates.add(coord)
+        task = (spec.build_dir, spec.gradle_path)
+        if task in tasks:
+            raise ValueError(f"Duplicate Gradle publication project: {task!r}")
+        tasks.add(task)
         if spec.marker is not None:
             if spec.marker.plugin_id in plugin_ids:
                 raise ValueError(
@@ -374,17 +406,25 @@ def default_plugin_artifact() -> ArtifactSpec:
     return plugins[0]
 
 
+def local_publish_tasks_by_build() -> dict[str, tuple[str, ...]]:
+    """Group local publication tasks in dependency order for the two independent builds."""
+    groups: dict[str, list[str]] = {}
+    for spec in ALL_ARTIFACTS:
+        groups.setdefault(spec.build_dir, []).append(spec.publish_local_task)
+    return {build: tuple(tasks) for build, tasks in groups.items()}
+
+
 def module_names() -> tuple[str, ...]:
-    return tuple(spec.module for spec in PUBLISHED_ARTIFACTS)
+    return tuple(spec.module for spec in ALL_ARTIFACTS)
 
 
 def product_names() -> dict[str, str]:
-    return {spec.module: spec.product_name for spec in PUBLISHED_ARTIFACTS}
+    return {spec.module: spec.product_name for spec in ALL_ARTIFACTS}
 
 
 def packaging_rules_by_suffix() -> dict[str, tuple[str, str, tuple[str | None, str]]]:
     rules: dict[str, tuple[str, str, tuple[str | None, str]]] = {}
-    for spec in PUBLISHED_ARTIFACTS:
+    for spec in ALL_ARTIFACTS:
         rule = (spec.runtime_classpath, spec.purl_type_suffix, (None, spec.packaging))
         existing = rules.get(spec.primary_suffix)
         if existing is not None and existing != rule:
@@ -398,7 +438,7 @@ def packaging_rules_by_suffix() -> dict[str, tuple[str, str, tuple[str | None, s
 def stage_cleanup_globs() -> tuple[str, ...]:
     globs: list[str] = []
     seen: set[str] = set()
-    for spec in PUBLISHED_ARTIFACTS:
+    for spec in ALL_ARTIFACTS:
         for glob in spec.cleanup_globs:
             if glob not in seen:
                 seen.add(glob)
@@ -409,7 +449,7 @@ def stage_cleanup_globs() -> tuple[str, ...]:
 def stage_rows(repo_dir: Path, version: str) -> tuple[tuple[str, ...], ...]:
     _require_token("version", version)
     rows: list[tuple[str, ...]] = []
-    for spec in PUBLISHED_ARTIFACTS:
+    for spec in ALL_ARTIFACTS:
         source_prefix = str(spec.staged_prefix(repo_dir, version))
         marker_pom = (
             str(spec.marker.staged_pom_path(repo_dir, version))
@@ -423,7 +463,7 @@ def stage_rows(repo_dir: Path, version: str) -> tuple[tuple[str, ...], ...]:
                 spec.primary_suffix,
                 ",".join(spec.all_suffixes),
                 source_prefix,
-                spec.lockfile_relpath,
+                spec.lockfile_relpath or NO_MARKER_SENTINEL,
                 spec.components_sbom_filename,
                 marker_pom,
             )
@@ -437,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument(
         "--publish-local-tasks",
         action="store_true",
-        help="Print Gradle :module:publishToMavenLocal tasks, one per line",
+        help="Print each build directory and local publication task as a tab-separated pair",
     )
     mode.add_argument(
         "--cleanup-globs",
@@ -454,8 +494,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     if args.publish_local_tasks:
-        for spec in PUBLISHED_ARTIFACTS:
-            print(spec.publish_local_task)
+        for spec in ALL_ARTIFACTS:
+            print(f"{spec.build_dir}\t{spec.publish_local_task}")
         return 0
     if args.cleanup_globs:
         for glob in stage_cleanup_globs():

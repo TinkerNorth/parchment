@@ -117,6 +117,21 @@ def inventory(pom_path, artifact_path, lock_path, marker_pom_path=None):
     if marker_pom_path is not None:
         packages.append(_marker_component(marker_pom_path, coords, licenses))
 
+    if suffix == ".pom":
+        if packaging != "pom" or pom_path != artifact_path:
+            raise ValueError("Platform metadata and the primary artifact must be the same POM")
+        if lock_path is not None:
+            raise ValueError("A platform does not have a runtime lockfile")
+        if coords[:2] != (_MANIFEST.BOM_ARTIFACT.group_id, _MANIFEST.BOM_ARTIFACT.artifact_id):
+            raise ValueError(f"Unexpected platform coordinates: {coords!r}")
+    else:
+        if lock_path is None:
+            raise ValueError(f"Missing runtime lockfile for {artifact_path.name}")
+        packages.extend(_locked_dependencies(lock_path, runtime_config))
+    return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": packages}
+
+
+def _locked_dependencies(lock_path, runtime_config):
     saw_empty_runtime = False
     runtime_deps = []
     for line in lock_path.read_text(encoding="utf-8").splitlines():
@@ -141,15 +156,14 @@ def inventory(pom_path, artifact_path, lock_path, marker_pom_path=None):
     if not saw_empty_runtime and not runtime_deps:
         raise ValueError(f"{lock_path.name} does not lock {runtime_config}")
 
-    packages.extend(runtime_deps)
-    return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1, "components": packages}
+    return runtime_deps
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pom", type=Path)
     parser.add_argument("artifact", type=Path)
-    parser.add_argument("lockfile", type=Path)
+    parser.add_argument("lockfile", nargs="?", type=Path)
     parser.add_argument("--marker-pom", type=Path)
     args = parser.parse_args()
     try:

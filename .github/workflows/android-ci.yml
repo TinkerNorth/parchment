@@ -103,19 +103,6 @@ jobs:
         if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         run: scripts/android-gates.sh build
 
-      - name: Stage the Maven files for the release rehearsal
-        if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only')
-        run: scripts/stage-release.sh
-
-      - name: Upload the release rehearsal inputs
-        if: github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only')
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: parchment-staged
-          path: build/release-inputs/
-          if-no-files-found: error
-          retention-days: 7
-
       - name: Upload library AAR
         if: github.event_name != 'pull_request' || needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -446,10 +433,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  stage:
+    name: Stage all Maven publications
+    needs: changes
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.candidate.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: "21"
+          distribution: temurin
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+
+      - name: Rehearse the next release in a private Maven repository
+        id: candidate
+        run: |
+          set -euo pipefail
+          version=$(python3 -I -c 'import json; print(json.load(open("website/versions.json"))["next"]["localVersion"].removesuffix("-local"))')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          scripts/stage-release.sh -PVERSION_NAME="$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the release rehearsal inputs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: parchment-staged
+          path: build/release-inputs/
+          if-no-files-found: error
+          retention-days: 7
+
   rehearsal:
     name: Release hardening (dry run)
-    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
-    needs: [changes, build]
+    if: ${{ always() && !cancelled() && github.event_name == 'pull_request' && needs.build.result == 'success' && needs.stage.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.scope != 'docs-only') }}
+    needs: [changes, build, stage]
     permissions:
       contents: read
     uses: ./.github/workflows/_release_harden.yml
@@ -460,7 +487,7 @@ jobs:
 
   inventory:
     name: Verify release inventory
-    needs: rehearsal
+    needs: [stage, rehearsal]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -470,4 +497,6 @@ jobs:
         with:
           name: release-bundle
           path: release
-      - run: python3 -I scripts/check_release_inventory.py release
+      - run: python3 -I scripts/check_release_inventory.py release --version "$CANDIDATE"
+        env:
+          CANDIDATE: ${{ needs.stage.outputs.version }}

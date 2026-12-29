@@ -20,7 +20,7 @@ from parchment_verify.manifest import (
 
 
 class ManifestExtensionsTest(unittest.TestCase):
-    def test_bom_artifact_uses_pom_packaging_and_derives_constraints_from_published(self) -> None:
+    def test_bom_artifact_uses_pom_packaging_and_aligns_every_staged_binary(self) -> None:
         self.assertEqual(BOM_ARTIFACT.module, "bom")
         self.assertEqual(BOM_ARTIFACT.artifact_id, "parchment-bom")
         self.assertEqual(BOM_ARTIFACT.packaging, "pom")
@@ -30,9 +30,38 @@ class ManifestExtensionsTest(unittest.TestCase):
         self.assertFalse(BOM_ARTIFACT.published)
         self.assertEqual(
             BOM_CONSTRAINT_ARTIFACTS,
-            ("parchment", "parchment-recyclerview", "parchment-adpf", "parchment-layout-compiler"),
+            (
+                "parchment", "parchment-recyclerview", "parchment-adpf", "parchment-layout-compiler",
+                "parchment-compose", "parchment-compose-native", "parchment-coroutines",
+            ),
         )
-        self.assertEqual(BOM_CONSTRAINT_ARTIFACTS, tuple(spec.artifact_id for spec in PUBLISHED_ARTIFACTS))
+        self.assertEqual(BOM_CONSTRAINT_ARTIFACTS, tuple(
+            spec.artifact_id for spec in ALL_ARTIFACTS if spec.packaging != "pom"
+        ))
+        self.assertIsNone(BOM_ARTIFACT.lockfile_relpath)
+        self.assertEqual(BOM_ARTIFACT.source_lang, "none")
+
+    def test_build_boundaries_do_not_change_published_status(self) -> None:
+        from parchment_verify.manifest import local_publish_tasks_by_build
+
+        groups = local_publish_tasks_by_build()
+        self.assertEqual(tuple(groups), (".", "examples/compose"))
+        self.assertEqual(groups["."], (
+            ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal",
+            ":adpf:publishToMavenLocal", ":layout-compiler:publishToMavenLocal", ":bom:publishToMavenLocal",
+        ))
+        self.assertEqual(groups["examples/compose"], (
+            ":parchment-compose:publishToMavenLocal", ":parchment-compose-native:publishToMavenLocal",
+            ":parchment-coroutines:publishToMavenLocal",
+        ))
+        self.assertEqual(tuple(spec for spec in ALL_ARTIFACTS if spec.published), PUBLISHED_ARTIFACTS)
+        for spec in ALL_ARTIFACTS:
+            self.assertIn(".module", spec.all_suffixes)
+            if spec.packaging != "pom":
+                self.assertIn("-javadoc.jar", spec.all_suffixes)
+                self.assertEqual(spec.lockfile_relpath, f"{spec.module}/gradle.lockfile")
+                self.assertEqual(spec.source_lang, "java" if spec.published else "kotlin")
+            self.assertEqual(spec.publish_central_task, f"{spec.gradle_path}:publishAndReleaseToMavenCentral")
 
     def test_companion_and_all_artifact_lookups(self) -> None:
         self.assertEqual(
