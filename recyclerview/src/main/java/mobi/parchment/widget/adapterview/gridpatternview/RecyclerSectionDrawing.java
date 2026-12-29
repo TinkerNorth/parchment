@@ -4,17 +4,24 @@
 package mobi.parchment.widget.adapterview.gridpatternview;
 
 import android.graphics.Canvas;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
 import androidx.recyclerview.widget.RecyclerView;
+import mobi.parchment.recyclerview.internal.MainThreadPoster;
 
 /** Projects the manager's committed section ranges into RecyclerView's two paint passes. */
 final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+    private final MainThreadPoster mPoster;
     private SectionDecorations mSections;
     private RecyclerView mHost;
     private View mHeading;
+
+    RecyclerSectionDrawing() {
+        this(MainThreadPoster.mainLooper());
+    }
+
+    RecyclerSectionDrawing(final MainThreadPoster poster) {
+        mPoster = poster;
+    }
 
     void attach(final RecyclerView host) {
         mHost = host;
@@ -28,7 +35,7 @@ final class RecyclerSectionDrawing extends RecyclerView.ItemDecoration {
         clear();
         mHost = null;
         // AndroidX snapshots the list size before any app or section drawing callback.
-        MAIN_HANDLER.post(new RemoveDecoration(host, this));
+        mPoster.post(new RemoveDecoration(host, this));
     }
 
     private static final class RemoveDecoration implements Runnable {

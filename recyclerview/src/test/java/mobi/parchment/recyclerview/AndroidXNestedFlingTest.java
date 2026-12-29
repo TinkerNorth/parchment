@@ -10,15 +10,22 @@ import android.app.Activity;
 import android.content.Context;
 import android.os.Looper;
 import android.util.AttributeSet;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.EdgeEffect;
 import android.widget.FrameLayout;
 import androidx.core.view.ViewCompat;
 import androidx.core.widget.NestedScrollView;
 import java.util.concurrent.TimeUnit;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.ChildTouchGestureListener;
+import mobi.parchment.widget.adapterview.CollectionEdgeEffectFactory;
+import mobi.parchment.widget.adapterview.NestedFlingConnection;
+import mobi.parchment.widget.adapterview.NestedTouchConnection;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -76,6 +83,153 @@ public final class AndroidXNestedFlingTest {
         assertThat(parent.mPre)
                 .isEqualTo(parent.mPreConsumed + parent.mChildConsumed + parent.mRemainder);
         assertThat(parent.mStops).isOne();
+    }
+
+    @Test
+    public void nestedTouchScrollRestoresEdgeEffectStretchWhenParent3ConsumesZeroPixels() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final TouchParent3 parent = new TouchParent3(activity);
+        parent.mConsumeMode = TouchParent3.CONSUME_NONE;
+        final RowsView list = attachTouch(activity, parent);
+        final RecordingEdgeFactory edges = new RecordingEdgeFactory(activity);
+        list.setEdgeEffectFactory(edges);
+
+        final float drag = ViewConfiguration.get(activity).getScaledTouchSlop() + 80f;
+        dispatchTouch(list, MotionEvent.ACTION_DOWN, 0L, 100f, 100f);
+        dispatchTouch(list, MotionEvent.ACTION_MOVE, 16L, 100f, 100f + drag);
+        dispatchTouch(list, MotionEvent.ACTION_UP, 32L, 100f, 100f + drag);
+
+        assertThat(parent.mTouchPostCalls).isPositive();
+        assertThat(parent.mLastTouchType).isEqualTo(ViewCompat.TYPE_TOUCH);
+        assertThat(parent.mTotalUnconsumedY).isNegative();
+        assertThat(edges.mPullCount).isPositive();
+    }
+
+    @Test
+    public void nestedTouchScrollSuppressesEdgeEffectWhenParent3ConsumesAllUnconsumedPixels() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final TouchParent3 parent = new TouchParent3(activity);
+        parent.mConsumeMode = TouchParent3.CONSUME_ALL;
+        final RowsView list = attachTouch(activity, parent);
+        final RecordingEdgeFactory edges = new RecordingEdgeFactory(activity);
+        list.setEdgeEffectFactory(edges);
+
+        final float drag = ViewConfiguration.get(activity).getScaledTouchSlop() + 80f;
+        dispatchTouch(list, MotionEvent.ACTION_DOWN, 0L, 100f, 100f);
+        dispatchTouch(list, MotionEvent.ACTION_MOVE, 16L, 100f, 100f + drag);
+        dispatchTouch(list, MotionEvent.ACTION_UP, 32L, 100f, 100f + drag);
+
+        assertThat(parent.mTouchPostCalls).isPositive();
+        assertThat(parent.mLastTouchType).isEqualTo(ViewCompat.TYPE_TOUCH);
+        assertThat(edges.mPullCount).isZero();
+    }
+
+    @Test
+    public void nestedTouchScrollPassesResidualToEdgeEffectAndTracksOffsetInWindow() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final TouchParent3 parent = new TouchParent3(activity);
+        parent.mConsumeMode = TouchParent3.CONSUME_HALF;
+        parent.mWindowShiftOnScrollY = 12;
+        final RowsView list = attachTouch(activity, parent);
+        final RecordingEdgeFactory edges = new RecordingEdgeFactory(activity);
+        list.setEdgeEffectFactory(edges);
+
+        final NestedTouchConnection bridge = (NestedTouchConnection) list.mConnection;
+        assertThat(bridge).isNotNull();
+        assertThat(list.startNestedScroll(View.SCROLL_AXIS_VERTICAL)).isTrue();
+        final int[] offsetInWindow = new int[2];
+        final int[] consumed = new int[2];
+        assertThat(bridge.dispatchNestedTouchScroll(0, 0, 0, -40, offsetInWindow, consumed))
+                .isTrue();
+        assertThat(consumed[1]).isEqualTo(-20);
+        assertThat(offsetInWindow[1]).isEqualTo(12);
+        list.stopNestedScroll();
+
+        // Real drag with partial parent consumption still pulls EdgeEffect for residual pixels.
+        parent.mWindowShiftOnScrollY = 0;
+        final float drag = ViewConfiguration.get(activity).getScaledTouchSlop() + 80f;
+        dispatchTouch(list, MotionEvent.ACTION_DOWN, 100L, 100f, 100f);
+        dispatchTouch(list, MotionEvent.ACTION_MOVE, 116L, 100f, 100f + drag);
+        dispatchTouch(list, MotionEvent.ACTION_UP, 132L, 100f, 100f + drag);
+        assertThat(edges.mPullCount).isPositive();
+    }
+
+    @Test
+    public void nestedTouchScrollFallsBackToPlatformV1WhenNearestActiveParentIsNotParent3() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final TouchParent3 outerParent3 = new TouchParent3(activity);
+        outerParent3.mConsumeMode = TouchParent3.CONSUME_NONE;
+        final LegacyV1Parent innerV1 = new LegacyV1Parent(activity);
+        final RowsView list = new RowsView(activity);
+        list.setNestedScrollingEnabled(true);
+        activity.setContentView(outerParent3);
+        outerParent3.addView(innerV1, new FrameLayout.LayoutParams(300, 300));
+        innerV1.addView(list, new FrameLayout.LayoutParams(300, 300));
+        list.setAdapter(new Rows());
+        final int size = View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY);
+        outerParent3.measure(size, size);
+        outerParent3.layout(0, 0, 300, 300);
+        shadowOf(Looper.getMainLooper()).idle();
+        AndroidXNestedFling.install(list);
+        final RecordingEdgeFactory edges = new RecordingEdgeFactory(activity);
+        list.setEdgeEffectFactory(edges);
+
+        final float drag = ViewConfiguration.get(activity).getScaledTouchSlop() + 80f;
+        dispatchTouch(list, MotionEvent.ACTION_DOWN, 0L, 100f, 100f);
+        dispatchTouch(list, MotionEvent.ACTION_MOVE, 16L, 100f, 100f + drag);
+        dispatchTouch(list, MotionEvent.ACTION_UP, 32L, 100f, 100f + drag);
+
+        // Inner legacy v1 parent accepted the scroll: bridge must dispatch to it (not skip to outer
+        // Parent3) and honor legacy v1 all-or-nothing consumption semantics.
+        assertThat(innerV1.mScrollCalls).isPositive();
+        assertThat(outerParent3.mTouchPostCalls).isZero();
+        assertThat(edges.mPullCount).isZero();
+    }
+
+    @Test
+    public void nestedTouchScrollReturnsFalseForZeroDeltaOrDisabledNestedScrolling() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final TouchParent3 parent = new TouchParent3(activity);
+        final RowsView list = attachTouch(activity, parent);
+        final NestedTouchConnection bridge = (NestedTouchConnection) list.mConnection;
+        assertThat(bridge).isNotNull();
+
+        assertThat(list.startNestedScroll(View.SCROLL_AXIS_VERTICAL)).isTrue();
+        final int[] offset = new int[] {7, 9};
+        final int[] consumed = new int[2];
+        assertThat(bridge.dispatchNestedTouchScroll(0, 0, 0, 0, offset, consumed)).isFalse();
+        assertThat(offset).containsExactly(0, 0);
+        assertThat(consumed).containsExactly(0, 0);
+
+        list.setNestedScrollingEnabled(false);
+        assertThat(bridge.dispatchNestedTouchScroll(0, 0, 0, -25, offset, consumed)).isFalse();
+        assertThat(parent.mTouchPostCalls).isZero();
+    }
+
+    private static RowsView attachTouch(final Activity activity, final TouchParent3 parent) {
+        final RowsView list = new RowsView(activity);
+        list.setNestedScrollingEnabled(true);
+        activity.setContentView(parent);
+        final FrameLayout content = new FrameLayout(activity);
+        parent.addView(content);
+        content.addView(list, new FrameLayout.LayoutParams(300, 300));
+        list.setAdapter(new Rows());
+        final int size = View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY);
+        parent.measure(size, size);
+        parent.layout(0, 0, 300, 300);
+        shadowOf(Looper.getMainLooper()).idle();
+        AndroidXNestedFling.install(list);
+        return list;
+    }
+
+    private static void dispatchTouch(
+            final View target, final int action, final long time, final float x, final float y) {
+        final MotionEvent event = MotionEvent.obtain(0L, time, action, x, y, 0);
+        try {
+            target.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
     }
 
     private static RowsView attach(final Activity activity, final Parent parent) {
@@ -160,9 +314,16 @@ public final class AndroidXNestedFlingTest {
 
     private static final class RowsView extends ListView<BaseAdapter> {
         private ChildTouchGestureListener mController;
+        private NestedFlingConnection mConnection;
 
         private RowsView(final Context context) {
             super(context);
+        }
+
+        @Override
+        public void setNestedFlingConnection(final NestedFlingConnection connection) {
+            mConnection = connection;
+            super.setNestedFlingConnection(connection);
         }
 
         @Override
@@ -197,6 +358,111 @@ public final class AndroidXNestedFlingTest {
             final View row = new View(parent.getContext());
             row.setLayoutParams(new ViewGroup.LayoutParams(100, 100));
             return row;
+        }
+    }
+
+    private static final class TouchParent3 extends NestedScrollView {
+        static final int CONSUME_NONE = 0;
+        static final int CONSUME_HALF = 1;
+        static final int CONSUME_ALL = 2;
+
+        int mConsumeMode;
+        int mWindowShiftOnScrollY;
+        int mTouchPostCalls;
+        int mLastTouchType = -1;
+        int mTotalUnconsumedY;
+
+        private TouchParent3(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onStartNestedScroll(
+                final View child, final View target, final int axes, final int type) {
+            return (axes & ViewCompat.SCROLL_AXIS_VERTICAL) != 0;
+        }
+
+        @Override
+        public void onNestedPreScroll(
+                final View target,
+                final int dx,
+                final int dy,
+                final int[] consumed,
+                final int type) {
+            // Do not consume in pre-scroll so unconsumed delta reaches post-scroll.
+        }
+
+        @Override
+        public void onNestedScroll(
+                final View target,
+                final int dxConsumed,
+                final int dyConsumed,
+                final int dxUnconsumed,
+                final int dyUnconsumed,
+                final int type,
+                final int[] consumed) {
+            if (type == ViewCompat.TYPE_TOUCH) {
+                mTouchPostCalls++;
+                mLastTouchType = type;
+                mTotalUnconsumedY += dyUnconsumed;
+                if (mWindowShiftOnScrollY != 0) {
+                    offsetTopAndBottom(mWindowShiftOnScrollY);
+                }
+                if (mConsumeMode == CONSUME_ALL) {
+                    consumed[1] += dyUnconsumed;
+                } else if (mConsumeMode == CONSUME_HALF) {
+                    consumed[1] += dyUnconsumed / 2;
+                }
+            }
+        }
+    }
+
+    private static final class LegacyV1Parent extends FrameLayout {
+        int mScrollCalls;
+
+        private LegacyV1Parent(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean onStartNestedScroll(final View child, final View target, final int axes) {
+            return (axes & SCROLL_AXIS_VERTICAL) != 0;
+        }
+
+        @Override
+        public void onNestedScroll(
+                final View target,
+                final int dxConsumed,
+                final int dyConsumed,
+                final int dxUnconsumed,
+                final int dyUnconsumed) {
+            mScrollCalls++;
+        }
+    }
+
+    private static final class RecordingEdgeFactory implements CollectionEdgeEffectFactory {
+        private final Context mContext;
+        int mPullCount;
+
+        private RecordingEdgeFactory(final Context context) {
+            mContext = context;
+        }
+
+        @Override
+        public EdgeEffect createEdgeEffect(final AbstractAdapterView<?, ?> host, final int edge) {
+            return new EdgeEffect(mContext) {
+                @Override
+                public void onPull(final float deltaDistance) {
+                    mPullCount++;
+                    super.onPull(deltaDistance);
+                }
+
+                @Override
+                public void onPull(final float deltaDistance, final float displacement) {
+                    mPullCount++;
+                    super.onPull(deltaDistance, displacement);
+                }
+            };
         }
     }
 }
