@@ -44,6 +44,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -165,6 +166,7 @@ class ComposeBridgeTvFocusTest {
         lateinit var host: ComposeView
         lateinit var shelf: ListView<*>
 
+        harness.exitTouchMode()
         harness.onMain { screen ->
             host = ComposeView(screen)
             host.setContent {
@@ -173,40 +175,38 @@ class ComposeBridgeTvFocusTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(STAGE_WIDTH, 140))
-            harness.awaitCondition { configured.isAttached && readyShelf(host) != null }
+            harness.awaitCondition("configured shelf attached") { configured.isAttached && readyShelf(host) != null }
             shelf = checkNotNull(readyShelf(host))
             assertTrue(configured.focusPosition(0))
-            harness.awaitCondition { configured.focusedPosition == 0 }
+            harness.awaitCondition("configured initial focus 0") { configured.focusedPosition == 0 }
         }
 
-        repeat(5) { harness.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        harness.stepDpad(KeyEvent.KEYCODE_DPAD_RIGHT, 1..5, configured)
         harness.onMain {
-            harness.awaitCondition { configured.focusedPosition == 5 }
-            assertCenteredHorizontally(shelf)
+            assertCenteredHorizontally(harness, shelf)
             active.value = fresh
             reuseKey.intValue = 1
-            harness.awaitCondition { fresh.isAttached && !configured.isAttached }
+            harness.awaitCondition("fresh shelf attached") { fresh.isAttached && !configured.isAttached }
             assertSame(shelf, host.findViewById(R.id.compose_shelf))
             assertTrue(fresh.focusPosition(0))
-            harness.awaitCondition { fresh.focusedPosition == 0 }
+            harness.awaitCondition("fresh initial focus 0") { fresh.focusedPosition == 0 }
         }
 
-        repeat(2) { harness.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        harness.stepDpad(KeyEvent.KEYCODE_DPAD_RIGHT, 1..2, fresh)
         harness.onMain {
-            harness.awaitCondition { fresh.focusedPosition == 2 }
-            awaitFrame()
-            assertEquals(240, checkNotNull(shelf.findFocus()).left)
+            harness.awaitCondition("fresh unaligned card 2 at left=240") {
+                !shelf.isLayoutRequested && shelf.findFocus()?.left == 240
+            }
             active.value = configured
             reuseKey.intValue = 2
-            harness.awaitCondition { configured.isAttached && !fresh.isAttached }
+            harness.awaitCondition("configured shelf reattached") { configured.isAttached && !fresh.isAttached }
             assertTrue(configured.focusPosition(0))
-            harness.awaitCondition { configured.focusedPosition == 0 }
+            harness.awaitCondition("configured reattached focus 0") { configured.focusedPosition == 0 }
         }
 
-        repeat(5) { harness.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        harness.stepDpad(KeyEvent.KEYCODE_DPAD_RIGHT, 1..5, configured)
         harness.onMain { screen ->
-            harness.awaitCondition { configured.focusedPosition == 5 }
-            assertCenteredHorizontally(shelf)
+            assertCenteredHorizontally(harness, shelf)
             screen.setContentView(View(screen))
         }
     }
@@ -225,6 +225,7 @@ class ComposeBridgeTvFocusTest {
         val reuseKey = mutableIntStateOf(0)
         lateinit var host: ComposeView
 
+        harness.exitTouchMode()
         harness.onMain { screen ->
             host = ComposeView(screen)
             host.setContent {
@@ -234,7 +235,7 @@ class ComposeBridgeTvFocusTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(STAGE_WIDTH, STAGE_HEIGHT))
-            harness.awaitCondition {
+            harness.awaitCondition("parallax foreground ready") {
                 val fg = host.findViewById<ListView<*>>(R.id.parchment_compose_foreground)
                 configured.isAttached && fg != null && fg.hasWindowFocus() && fg.isNotEmpty()
             }
@@ -243,20 +244,21 @@ class ComposeBridgeTvFocusTest {
             assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, stage.descendantFocusability)
             assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, fg.descendantFocusability)
             assertTrue(configured.focusPosition(0))
-            harness.awaitCondition { configured.focusedPosition == 0 }
+            harness.awaitCondition("parallax initial focus 0") { configured.focusedPosition == 0 }
         }
 
-        repeat(4) { harness.sendKey(KeyEvent.KEYCODE_DPAD_DOWN) }
+        harness.stepDpad(KeyEvent.KEYCODE_DPAD_DOWN, 1..4, configured)
         harness.onMain { screen ->
-            harness.awaitCondition { configured.focusedPosition == 4 }
-            awaitFrame()
-            awaitFrame()
             val fg = host.findViewById<ListView<*>>(R.id.parchment_compose_foreground)
-            val focusedRow = checkNotNull(fg.findFocus())
-            assertTrue(abs((focusedRow.top + focusedRow.bottom) / 2 - fg.height / 2) <= 4)
+            harness.awaitCondition("parallax row 4 centered") {
+                val focusedRow = fg.findFocus()
+                !fg.isLayoutRequested &&
+                    focusedRow != null &&
+                    abs((focusedRow.top + focusedRow.bottom) / 2 - fg.height / 2) <= 4
+            }
             active.value = fresh
             reuseKey.intValue = 1
-            harness.awaitCondition { fresh.isAttached && !configured.isAttached }
+            harness.awaitCondition("parallax fresh controller attached") { fresh.isAttached && !configured.isAttached }
             assertEquals(AdapterView.INVALID_POSITION, configured.focusedPosition)
             screen.setContentView(View(screen))
         }
@@ -387,9 +389,13 @@ class ComposeBridgeTvFocusTest {
 
             active.value = reset
             reuseKey.intValue = 1
-            harness.awaitCondition { reset.isAttached && !logical.isAttached }
-            awaitFrame()
-            assertTrue(findChildAtPosition(shelf, 0).left < findChildAtPosition(shelf, 1).left)
+            harness.awaitCondition("reset shelf physical order restored") {
+                reset.isAttached &&
+                    !logical.isAttached &&
+                    !shelf.isLayoutRequested &&
+                    shelf.childCount >= 2 &&
+                    findChildAtPosition(shelf, 0).left < findChildAtPosition(shelf, 1).left
+            }
             screen.setContentView(View(screen))
         }
     }
@@ -414,11 +420,20 @@ class ComposeBridgeTvFocusTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(STAGE_WIDTH, 140))
-            harness.awaitCondition { visibleShelf(host, 50_000L) != null }
+            harness.awaitCondition("compose row shelf 0 visible") { visibleShelf(host, 50_000L) != null }
             assertTrue(checkNotNull(visibleShelf(host, 50_000L)).getChildAt(0).requestFocusFromTouch())
         }
 
-        repeat(3) { harness.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT) }
+        harness.exitTouchMode()
+        for (target in 1..3) {
+            harness.sendKey(KeyEvent.KEYCODE_DPAD_RIGHT)
+            harness.onMain {
+                val shelf0 = checkNotNull(visibleShelf(host, 50_000L))
+                harness.awaitCondition("compose row focus $target") {
+                    shelf0.findFocus()?.let(shelf0::getPositionForView) == target
+                }
+            }
+        }
 
         harness.onMain { screen ->
             val shelf0 = checkNotNull(visibleShelf(host, 50_000L))
@@ -545,13 +560,33 @@ private class TvFocusHarness(
         instrumentation.setInTouchMode(false)
         onMain {
             assertTrue(headerRequester.requestFocus())
-            awaitCondition(isHeaderFocused)
+            awaitCondition("compose header focused", isHeaderFocused)
         }
         if (host.isInTouchMode) {
             sendKey(KeyEvent.KEYCODE_DPAD_UP)
             onMain {
                 if (!isHeaderFocused()) assertTrue(headerRequester.requestFocus())
                 awaitCondition { !host.isInTouchMode && isHeaderFocused() }
+            }
+        }
+    }
+
+    fun exitTouchMode() {
+        instrumentation.setInTouchMode(false)
+    }
+
+    fun stepDpad(
+        keyCode: Int,
+        targets: IntRange,
+        controller: ParchmentHostController,
+    ) {
+        instrumentation.setInTouchMode(false)
+        for (target in targets) {
+            sendKey(keyCode)
+            onMain {
+                awaitCondition("stepDpad -> $target (current=${controller.focusedPosition})") {
+                    controller.focusedPosition == target
+                }
             }
         }
     }
@@ -573,9 +608,16 @@ private class TvFocusHarness(
         }
     }
 
-    suspend fun awaitCondition(predicate: () -> Boolean) {
-        withTimeout(TIMEOUT_MS) {
-            while (!predicate()) awaitFrame()
+    suspend fun awaitCondition(
+        description: String = "condition",
+        predicate: () -> Boolean,
+    ) {
+        try {
+            withTimeout(TIMEOUT_MS) {
+                while (!predicate()) awaitFrame()
+            }
+        } catch (error: TimeoutCancellationException) {
+            throw AssertionError("Timed out waiting for $description", error)
         }
     }
 }
@@ -595,12 +637,16 @@ private fun HeaderBox(
     )
 }
 
-private suspend fun assertCenteredHorizontally(shelf: ListView<*>) {
-    awaitFrame()
-    awaitFrame()
-    val focusedCard = checkNotNull(shelf.findFocus())
-    val cardCenter = (focusedCard.left + focusedCard.right) / 2
-    assertTrue("Expected card center $cardCenter near ${shelf.width / 2}", abs(cardCenter - shelf.width / 2) <= 4)
+private suspend fun assertCenteredHorizontally(
+    harness: TvFocusHarness,
+    shelf: ListView<*>,
+) {
+    harness.awaitCondition("card horizontally centered in shelf") {
+        val focusedCard = shelf.findFocus()
+        !shelf.isLayoutRequested &&
+            focusedCard != null &&
+            abs((focusedCard.left + focusedCard.right) / 2 - shelf.width / 2) <= 4
+    }
 }
 
 private fun verifyPlaybackFocusObservation(

@@ -26,7 +26,7 @@ import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
-private const val MAX_PENDING_FOCUS_ATTEMPTS = 4
+private const val MAX_PENDING_FOCUS_ATTEMPTS = 16
 
 @Suppress("TooManyFunctions")
 internal class HostControllerBridge(
@@ -351,6 +351,9 @@ internal class HostControllerBridge(
             }
         } else if (pendingFocusAttempts > 0) {
             pendingFocusAttempts--
+            if (view.isLayoutRequested) {
+                view.postOnAnimation(view::requestLayout)
+            }
             schedulePostLayoutSync(view)
         } else {
             clearPendingFocus()
