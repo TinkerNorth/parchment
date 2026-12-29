@@ -111,28 +111,58 @@ public abstract class FocusKeylineController implements Runnable {
             final View focused,
             final boolean vertical,
             final boolean fromEnd) {
+        // Temporary B1 compatibility delegation until PR B2 updates
+        // AbstractAdapterView.NativeFocusKeyline to pass layout.getPinnedHeading() and
+        // layout.getScrollDirectionManager().reversed() explicitly to the 6-arg overload.
+        View pinnedHeading = null;
+        boolean reversed = fromEnd;
+        if (host instanceof AbstractAdapterView) {
+            final LayoutManager<?> layout = ((AbstractAdapterView<?, ?>) host).sceneLayout();
+            pinnedHeading = layout.getPinnedHeading();
+            reversed = layout.getScrollDirectionManager().reversed();
+        }
+        return distance(host, focused, vertical, fromEnd, pinnedHeading, reversed);
+    }
+
+    /**
+     * Computes the signed scroll offset from {@code focused} to the configured reading line,
+     * optionally excluding {@code pinnedHeading} from the leading or trailing viewport edge.
+     *
+     * @param host collection host view
+     * @param focused currently focused descendant view
+     * @param vertical {@code true} for vertical scrolling, {@code false} for horizontal
+     * @param fromEnd {@code true} when logical reading-line coordinates run from the trailing edge
+     * @param pinnedHeading optional pinned heading child view occupying the leading/trailing edge
+     * @param reversed {@code true} when physical progression runs from the trailing edge
+     * @return signed scroll distance in pixels
+     */
+    protected final int distance(
+            final ViewGroup host,
+            final View focused,
+            final boolean vertical,
+            final boolean fromEnd,
+            final View pinnedHeading,
+            final boolean reversed) {
         if (!computeUntransformedBounds(host, focused, mBounds)) return 0;
         int leading = vertical ? host.getPaddingTop() : host.getPaddingLeft();
         int trailing =
                 vertical
                         ? host.getHeight() - host.getPaddingBottom()
                         : host.getWidth() - host.getPaddingRight();
-        if (host instanceof AbstractAdapterView) {
-            final LayoutManager<?> layout = ((AbstractAdapterView<?, ?>) host).sceneLayout();
-            final View pinned = layout.getPinnedHeading();
-            if (pinned != null
-                    && pinned.getParent() == host
-                    && !isDescendantOrSame(pinned, focused)) {
-                if (layout.getScrollDirectionManager().reversed()) {
-                    final int headingStart = vertical ? pinned.getTop() : pinned.getLeft();
-                    if (headingStart < trailing && headingStart > leading) {
-                        trailing = headingStart;
-                    }
-                } else {
-                    final int headingEnd = vertical ? pinned.getBottom() : pinned.getRight();
-                    if (headingEnd > leading && headingEnd < trailing) {
-                        leading = headingEnd;
-                    }
+        if (pinnedHeading != null
+                && pinnedHeading.getParent() == host
+                && !isDescendantOrSame(pinnedHeading, focused)) {
+            if (reversed) {
+                final int headingStart =
+                        vertical ? pinnedHeading.getTop() : pinnedHeading.getLeft();
+                if (headingStart < trailing && headingStart > leading) {
+                    trailing = headingStart;
+                }
+            } else {
+                final int headingEnd =
+                        vertical ? pinnedHeading.getBottom() : pinnedHeading.getRight();
+                if (headingEnd > leading && headingEnd < trailing) {
+                    leading = headingEnd;
                 }
             }
         }
