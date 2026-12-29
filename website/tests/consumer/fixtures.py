@@ -937,7 +937,6 @@ import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentAutoPlayLoopMode
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
-import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentHapticDetentConfig
 import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
@@ -961,6 +960,7 @@ import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
 import mobi.parchment.compose.lazy.rememberParchmentPlaybackFocusState
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
 import mobi.parchment.compose.lazy.rememberParchmentState
+import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.SnapAlignment
 
 @Composable

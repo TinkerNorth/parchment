@@ -245,18 +245,19 @@ describe("NextMotionLabs.astro TwinCodeTabs snippets vs real :library & :compose
         );
     });
 
-    test("millionComposeCode uses nullable ViewGroup? matching ListExtentSurface null viewport calls", () => {
+    test("millionComposeCode passes extentProvider to LazyParchmentList backed by ListExtentSurface", () => {
+        const providerKt = readRepo(
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt",
+        );
         const extentKt = readRepo(
-            "compose-native/src/main/java/mobi/parchment/widget/adapterview/listview/ListExtentSurface.kt",
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/internal/core/ListExtentSurface.kt",
         );
-        assert.match(extentKt, /getItemExtentPrefix\([^,]+,\s*null,/);
+        assert.match(providerKt, /public fun getItemExtent\(/);
+        assert.match(providerKt, /public fun getItemExtentPrefix\(/);
+        assert.match(extentKt, /getItemExtentPrefix\(/);
         assert.match(
             snippets.millionComposeCode,
-            /override fun getItemExtent\([^)]*ViewGroup\?[^)]*\)/,
-        );
-        assert.match(
-            snippets.millionComposeCode,
-            /override fun getItemExtentPrefix\([^)]*ViewGroup\?[^)]*\)/,
+            /LazyParchmentList\([^)]*extentProvider\s*=\s*extentProvider/,
         );
     });
 

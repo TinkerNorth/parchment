@@ -170,29 +170,51 @@ internal class ViewsPagingPrefetchAndSectionSeparatorTest {
         }
         assertTrue("Real DropPrepend must not trigger OnPrependAnchorListener, saw $prepended", prepended.isEmpty())
 
-        // Direct guard test: DropPrepend where newPlaceholdersBefore - oldPlaceholdersBefore > dropCount
-        // must NOT emit notifyItemRangeInserted(0, delta).
+        // Verify non-placeholder DropPrepend eviction via real Pager(maxSize = 12) as well.
+        val noPlaceholderPager =
+            sequentialPager(
+                totalCount = 24,
+                pageSize = 4,
+                enablePlaceholders = false,
+                maxSize = 12,
+            )
+        host.collect(noPlaceholderPager, placeholdersEnabled = false)
+        host.await("non-placeholder initial load") { host.adapter.count >= 4 && host.adapter.presenter.peek(0) == 0L }
+        prepended.clear()
+        for (expectedLastKey in longArrayOf(7L, 11L, 15L)) {
+            val tailIndex = (host.adapter.count - 1).coerceAtLeast(0)
+            host.list.scrollToPositionWithOffset(tailIndex, 0)
+            host.layoutList()
+            host.await("non-placeholder append to key $expectedLastKey") {
+                (host.adapter.snapshotItems().lastOrNull() ?: -1L) >= expectedLastKey
+            }
+        }
+        host.await("non-placeholder DropPrepend evicted leading page") {
+            (host.adapter.presenter.peek(0) ?: 0L) > 0L
+        }
+        assertTrue(
+            "Non-placeholder DropPrepend must not trigger OnPrependAnchorListener, saw $prepended",
+            prepended.isEmpty(),
+        )
+    }
+
+    @Test
+    fun dropPrependPositiveDeltaNeverEmitsRangeInsertAtZero() {
         val recorder = RecordingObserver()
         val adapter = SyntheticCountAdapter(currentCount = 8)
         val presenter = SyntheticDropPresenter(adapter, recorder)
-        var dropDispatched = false
         val job =
             host.scope.launch {
                 presenter.collectFrom(PagingData.from(List(8) { it.toLong() }))
             }
         host.await("synthetic presenter seeded") { presenter.size == 8 }
         recorder.clear()
-        val dropJob =
-            host.scope.launch {
-                presenter.dispatchSyntheticDropPrepend(
-                    dropCount = 2,
-                    newPlaceholdersBefore = 5,
-                    oldPlaceholdersBefore = 0,
-                )
-                dropDispatched = true
-            }
-        host.await("synthetic DropPrepend dispatched") { dropDispatched }
-        dropJob.cancel()
+        adapter.setCount(11)
+        presenter.presentDropPrependCounts(
+            dropCount = 2,
+            newPlaceholdersBefore = 5,
+            oldPlaceholdersBefore = 0,
+        )
         job.cancel()
         shadowOf(Looper.getMainLooper()).idle()
         assertTrue(
@@ -251,20 +273,5 @@ private class SyntheticDropPresenter(
     override suspend fun presentPagingDataEvent(event: PagingDataEvent<Long>) {
         countAdapter.setCount(size)
         super.presentPagingDataEvent(event)
-    }
-
-    suspend fun dispatchSyntheticDropPrepend(
-        dropCount: Int,
-        newPlaceholdersBefore: Int,
-        oldPlaceholdersBefore: Int,
-    ) {
-        countAdapter.setCount(size)
-        super.presentPagingDataEvent(
-            PagingDataEvent.DropPrepend(
-                dropCount = dropCount,
-                newPlaceholdersBefore = newPlaceholdersBefore,
-                oldPlaceholdersBefore = oldPlaceholdersBefore,
-            ),
-        )
     }
 }
