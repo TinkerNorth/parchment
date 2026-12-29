@@ -150,6 +150,8 @@ internal class PagerViewportSpec(
 internal class PagerFocusRequest(
     val index: Int = -1,
     val forward: Boolean = true,
+    val pinnedIndices: IntArray = EMPTY_PINNED_INDICES,
+    val wrapTracker: CircularFocusWrapTracker? = null,
 )
 
 internal class PagerMeasureFrame(
@@ -159,7 +161,30 @@ internal class PagerMeasureFrame(
     val currentOffset: Long,
     val effectiveCircular: Boolean,
     val focus: PagerFocusRequest = PagerFocusRequest(),
-)
+) {
+    fun resolvePinnedMainStart(
+        pos: Int,
+        period: Long,
+        effectiveWrapped: Long,
+    ): Int {
+        val strideLong = viewport.stride.toLong()
+        val wrapTracker = focus.wrapTracker
+        return if (period > 0L && wrapTracker != null) {
+            val clearDist = (viewport.stride / 2).coerceAtLeast(1).toLong()
+            val preferred = wrapTracker.preferredForwardFor(pos, currentOffset, clearDist)
+            wrapTracker.resolvePinnedMainCoord(
+                period = period,
+                deltaInPeriod = pos.toLong() * strideLong - effectiveWrapped,
+                itemMainExtent = viewport.pageMain,
+                viewportMain = viewport.mainExtent,
+                preferredForward = preferred,
+            )
+        } else {
+            val raw = pos.toLong() * strideLong - currentOffset + padding.beforePx.toLong()
+            raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        }
+    }
+}
 
 internal class MeasuredPageFlags(
     val extraPlaceables: List<Placeable> = emptyList(),

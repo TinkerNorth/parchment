@@ -65,14 +65,25 @@ internal fun LazyLayoutMeasureScope.measurePagerPass(
 
     val measured = ArrayList<MeasuredPage>()
     val seenDataIndices = HashSet<Int>()
+    val clearDist = (frame.viewport.stride / 2).coerceAtLeast(1).toLong()
+    val leadPad = frame.padding.beforePx
     var slot = firstSlot
     while (slot <= lastSlot) {
-        val mainStart = (slot * strideLong - frame.currentOffset).toInt() + frame.padding.beforePx
+        val mainStart = (slot * strideLong - frame.currentOffset).toInt() + leadPad
         val inViewport =
             mainStart + frame.viewport.pageMain > -overscan &&
                 mainStart < frame.viewport.mainExtent + overscan
         val dataIndex = if (frame.effectiveCircular) circularDataIndex(slot, count) else slot.toInt()
-        if (inViewport && seenDataIndices.add(dataIndex)) {
+        val preferredDir =
+            if (!frame.effectiveCircular || !inViewport) {
+                null
+            } else if (frame.focus.index == dataIndex) {
+                frame.focus.forward
+            } else {
+                frame.focus.wrapTracker?.preferredForwardFor(dataIndex, frame.currentOffset, clearDist)
+            }
+        val skipOpposite = preferredDir != null && (if (preferredDir) mainStart < leadPad else mainStart > leadPad)
+        if (inViewport && !skipOpposite && seenDataIndices.add(dataIndex)) {
             measurePageAt(frame, dataIndex, mainStart, childConstraints, isFocusExtra = false)?.let(measured::add)
         }
         slot++
@@ -87,19 +98,33 @@ private fun LazyLayoutMeasureScope.measurePagerFocusExtra(
     seenDataIndices: HashSet<Int>,
     childConstraints: Constraints,
 ) {
+    val count = frame.provider.itemCount
     val focusIndex = frame.focus.index
-    if (focusIndex !in 0 until frame.provider.itemCount || !seenDataIndices.add(focusIndex)) return
-    val firstVisible = measured.firstOrNull()?.dataIndex
-    val lastVisible = measured.lastOrNull()?.dataIndex
-    val isLeading =
-        when {
-            frame.effectiveCircular -> !frame.focus.forward
-            firstVisible != null && focusIndex < firstVisible -> true
-            lastVisible != null && focusIndex > lastVisible -> false
-            else -> !frame.focus.forward
+    if (focusIndex in 0 until count && seenDataIndices.add(focusIndex)) {
+        val firstVisible = measured.firstOrNull()?.dataIndex
+        val lastVisible = measured.lastOrNull()?.dataIndex
+        val isLeading =
+            when {
+                frame.effectiveCircular -> !frame.focus.forward
+                firstVisible != null && focusIndex < firstVisible -> true
+                lastVisible != null && focusIndex > lastVisible -> false
+                else -> !frame.focus.forward
+            }
+        val focusMainStart = resolvePagerFocusMainStart(isLeading, frame.viewport.pageMain, frame.viewport.mainExtent)
+        measurePageAt(frame, focusIndex, focusMainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
+    }
+    val pinned = frame.focus.pinnedIndices
+    val strideLong = frame.viewport.stride.toLong()
+    val period = if (frame.effectiveCircular) count.toLong() * strideLong else 0L
+    val effectiveWrapped =
+        if (period > 0L) wrapCircularPosition(frame.currentOffset - frame.padding.beforePx.toLong(), period) else 0L
+    for (i in pinned.indices) {
+        val pos = pinned[i]
+        if (pos in 0 until count && seenDataIndices.add(pos)) {
+            val mainStart = frame.resolvePinnedMainStart(pos, period, effectiveWrapped)
+            measurePageAt(frame, pos, mainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
         }
-    val focusMainStart = resolvePagerFocusMainStart(isLeading, frame.viewport.pageMain, frame.viewport.mainExtent)
-    measurePageAt(frame, focusIndex, focusMainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
+    }
 }
 
 private fun LazyLayoutMeasureScope.measurePageAt(

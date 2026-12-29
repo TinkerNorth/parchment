@@ -242,7 +242,7 @@ private fun stepLassoAutoScroll(
     return consumed != 0f
 }
 
-private data class ParchmentDragRangeSelectElement(
+private class ParchmentDragRangeSelectElement(
     val state: ParchmentState,
     val selectionState: ParchmentSelectionState,
     val orderedKeys: () -> List<Long>,
@@ -267,6 +267,21 @@ private data class ParchmentDragRangeSelectElement(
         properties["enabled"] = config.enabled
         properties["autoScrollZone"] = config.autoScrollZone
         properties["maxAutoScrollSpeed"] = config.maxAutoScrollSpeed
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentDragRangeSelectElement) return false
+        val statesMatch = state == other.state && selectionState == other.selectionState && config == other.config
+        return statesMatch && orderedKeys == other.orderedKeys && onSelectionChanged == other.onSelectionChanged
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = HASH_MULTIPLIER * result + selectionState.hashCode()
+        result = HASH_MULTIPLIER * result + orderedKeys.hashCode()
+        result = HASH_MULTIPLIER * result + config.hashCode()
+        return HASH_MULTIPLIER * result + (onSelectionChanged?.hashCode() ?: 0)
     }
 }
 

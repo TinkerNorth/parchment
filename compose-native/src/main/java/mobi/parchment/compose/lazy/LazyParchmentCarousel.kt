@@ -13,10 +13,10 @@ import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
-import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -25,16 +25,12 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
@@ -123,10 +119,10 @@ public fun LazyParchmentCarousel(
     val latestContent = rememberUpdatedState(content)
     val infoStore = remember(state) { CarouselItemInfoStore() }
     val providerState =
-        remember(latestContent, maskShape, options, infoStore) {
+        remember(latestContent, maskShape, options, infoStore, state) {
             derivedStateOf {
-                val pattern = PatternItemProvider.collect(latestContent.value)
-                MaskedCarouselItemProvider(pattern, maskShape, options, infoStore)
+                val pattern = PatternItemProvider.collect(content = latestContent.value)
+                MaskedCarouselItemProvider(pattern, maskShape, options, infoStore, state.pinnedItems)
             }
         }
     val controller =
@@ -142,26 +138,12 @@ public fun LazyParchmentCarousel(
             flingBehavior
         }
 
-    DisposableEffect(state, controller) {
-        state.attach(controller, controller)
-        onDispose {
-            controller.dispose()
-            state.detach(controller)
-        }
-    }
-
     val effectiveOverscroll = if (options.circular) null else overscrollEffect
     val scrollOptions =
         ScrollSurfaceOptions(options.orientation, false, effectiveFling, userScrollEnabled, effectiveOverscroll, false)
     val tapModifier =
         if (options.tapToFocus) modifier.carouselTapToFocus(state, controller, coroutineScope) else modifier
-    val surfaceModifier = tapModifier.carouselSurfaceModifier(state, controller, scrollOptions)
-    LazyLayout(
-        itemProvider = { controller.currentProvider },
-        modifier = surfaceModifier,
-        prefetchState = controller.prefetcher.prefetchState,
-        measurePolicy = controller,
-    )
+    ParchmentLazyHost(state, controller, tapModifier, PaddingValues(0.dp), scrollOptions)
 }
 
 /**
@@ -239,27 +221,6 @@ private fun rememberCarouselLayoutConfig(
         )
     }
 }
-
-@Composable
-private fun Modifier.carouselSurfaceModifier(
-    state: ParchmentState,
-    controller: CarouselLayoutController,
-    scrollOptions: ScrollSurfaceOptions,
-): Modifier =
-    this
-        .parchmentScrollSurface(
-            state,
-            state.scrollEngine,
-            state.interactionSource,
-            PaddingValues(0.dp),
-            scrollOptions,
-        ).then(ParchmentBeyondBoundsElement(controller, scrollOptions.orientation, false))
-        .parchmentSemantics(controller)
-        .drawWithContent {
-            check(controller.animator.frameRevision >= 0)
-            drawContent()
-            controller.animator.drawDisappearing(this)
-        }
 
 private class TapFocusJobHolder {
     var job: Job? = null
@@ -470,6 +431,7 @@ internal class MaskedCarouselItemProvider(
     private val maskShape: Shape,
     private val options: ParchmentCarouselOptions = ParchmentCarouselOptions.Default,
     private val infoStore: CarouselItemInfoStore = CarouselItemInfoStore(),
+    private val pinnedItems: LazyLayoutPinnedItemList? = null,
 ) : LazyLayoutItemProvider by delegate,
     ParchmentSnapshot by delegate {
     private val itemAnimationSpecs = HashMap<Int, ParchmentItemAnimationSpec?>()
@@ -481,6 +443,21 @@ internal class MaskedCarouselItemProvider(
 
     @Composable
     override fun Item(
+        index: Int,
+        key: Any,
+    ) {
+        val pinned = pinnedItems
+        if (pinned != null) {
+            LazyLayoutPinnableItem(key, index, pinned) {
+                MaskedCardHost(index, key)
+            }
+        } else {
+            MaskedCardHost(index, key)
+        }
+    }
+
+    @Composable
+    private fun MaskedCardHost(
         index: Int,
         key: Any,
     ) {
@@ -597,8 +574,8 @@ internal class CarouselZIndexForwarder : ParchmentZIndexProvider {
     override fun resolveZIndex(): Float = delegate?.resolveZIndex() ?: 0f
 }
 
-private data class CarouselZIndexForwarderElement(
-    val forwarder: CarouselZIndexForwarder,
+private class CarouselZIndexForwarderElement(
+    private val forwarder: CarouselZIndexForwarder,
 ) : ModifierNodeElement<CarouselZIndexForwarderNode>() {
     override fun create(): CarouselZIndexForwarderNode = CarouselZIndexForwarderNode(forwarder)
 
@@ -609,6 +586,13 @@ private data class CarouselZIndexForwarderElement(
     override fun InspectorInfo.inspectableProperties() {
         name = "carouselZIndexForwarder"
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is CarouselZIndexForwarderElement && forwarder == other.forwarder
+    }
+
+    override fun hashCode(): Int = forwarder.hashCode()
 }
 
 private class CarouselZIndexForwarderNode(
@@ -623,37 +607,25 @@ private class CarouselZIndexForwarderNode(
 }
 
 internal class CarouselLayoutController(
-    private val state: ParchmentState,
+    state: ParchmentState,
     private val providerState: State<MaskedCarouselItemProvider>,
     scope: CoroutineScope,
     graphicsContext: GraphicsContext?,
     private val infoStore: CarouselItemInfoStore = CarouselItemInfoStore(),
-) : LazyLayoutMeasurePolicy,
-    ScrollTargetResolver,
-    ParchmentSemantics,
-    BeyondBoundsNavigator {
-    val prefetcher: ParchmentPrefetcher = ParchmentPrefetcher()
-    val animator: ParchmentItemAnimator = ParchmentItemAnimator(scope, graphicsContext)
-
+) : BaseParchmentLayoutController(state, scope, graphicsContext) {
     private val surfaceCache: CarouselSurfaceCache = CarouselSurfaceCache()
     private var config: CarouselLayoutConfig? = null
     private var circularInitialized: Boolean = false
-    private var extraFocusIndex: Int = -1
-    private var extraFocusForward: Boolean = true
-    private var lastScrollOffset: Long? = null
     private var lastProvider: MaskedCarouselItemProvider? = null
-    private var measuredMainExtent: Int by mutableIntStateOf(0)
-    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
-        private set
 
     val currentProvider: MaskedCarouselItemProvider
         get() = providerState.value
 
+    override val activeItemProvider: LazyLayoutItemProvider
+        get() = currentProvider
+
     val currentSurface: CarouselSurface?
         get() = surfaceCache.current
-
-    override val scrollHostState: ParchmentState
-        get() = state
 
     override val orientation: Orientation
         get() = config?.orientation ?: Orientation.Horizontal
@@ -667,18 +639,6 @@ internal class CarouselLayoutController(
     override val breadthUnits: Int
         get() = 1
 
-    override val viewportExtent: Int
-        get() = measuredMainExtent
-
-    override val itemCount: Int
-        get() = currentProvider.itemCount
-
-    override val scrollOffset: Long
-        get() = state.scrollOffsetPixels
-
-    override val maxScrollOffset: Long
-        get() = state.scrollEngine.maximum
-
     override val isCircular: Boolean
         get() = surfaceCache.current?.isCircular ?: false
 
@@ -689,6 +649,7 @@ internal class CarouselLayoutController(
         val prevConfig = config
         if (prevConfig?.circular != nextConfig.circular) {
             circularInitialized = false
+            wrapTracker.clear()
         }
         config = nextConfig
         if (prevConfig != null && !prevConfig.matchesLayout(nextConfig)) {
@@ -696,9 +657,8 @@ internal class CarouselLayoutController(
         }
     }
 
-    fun dispose() {
-        prefetcher.cancelAll()
-        animator.releaseAll()
+    override fun dispose() {
+        super.dispose()
         infoStore.clear()
     }
 
@@ -721,16 +681,7 @@ internal class CarouselLayoutController(
         }
     }
 
-    override fun indexForKey(key: Any): Int = currentProvider.getIndex(key)
-
-    override fun scrollToIndex(position: Int): Boolean {
-        val attached = state.scrollEngine.host != null && surfaceCache.current != null
-        val inBounds = position in 0 until currentProvider.itemCount && measuredMainExtent > 0
-        val target = if (attached && inBounds) scrollOffsetForItem(position, 0) else null
-        if (target == null) return false
-        state.scrollEngine.jumpTo(target)
-        return true
-    }
+    override fun canScrollToIndex(position: Int): Boolean = super.canScrollToIndex(position) && currentSurface != null
 
     fun nearestFocalDelta(
         projectedDelta: Double,
@@ -743,40 +694,14 @@ internal class CarouselLayoutController(
     override fun <T> searchBeyondBounds(
         forward: Boolean,
         focusedBounds: () -> Rect?,
-        block: () -> T?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
     ): T? {
-        val host = state.scrollEngine.host
         val count = currentProvider.itemCount
         val visible = state.layoutInfo.visibleItemsInfo
-        val rawTarget =
-            when {
-                visible.isEmpty() || count <= 0 -> -1
-                forward -> visible.last().index + 1
-                else -> visible.first().index - 1
-            }
-        val target =
-            if (visible.isNotEmpty() && isCircular && count > 1) {
-                Math.floorMod(rawTarget.toLong(), count.toLong()).toInt()
-            } else {
-                rawTarget
-            }
-        if (host == null || target !in 0 until count) return null
-        extraFocusIndex = target
-        extraFocusForward = forward
-        return try {
-            host.forceRemeasure()
-            val previous = focusedBounds()
-            val result = block()
-            val next = focusedBounds()?.takeUnless { it == previous }
-            if (next != null) {
-                scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
-            }
-            result
-        } finally {
-            extraFocusIndex = -1
-            extraFocusForward = true
-            host.forceRemeasure()
-        }
+        if (visible.isEmpty() || count <= 0) return null
+        val baseIndex = if (forward) visible.last().index else visible.first().index
+        return searchLinearBeyondBounds(forward, maxSteps, baseIndex, isCircular && count > 1, block)
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
@@ -787,7 +712,7 @@ internal class CarouselLayoutController(
         val vertical = currentConfig.orientation == Orientation.Vertical
         val mainExtent = if (vertical) viewportSize.height else viewportSize.width
         val crossExtent = if (vertical) viewportSize.width else viewportSize.height
-        measuredMainExtent = if (crossExtent > 0) mainExtent else 0
+        measuredViewportExtent = if (crossExtent > 0) mainExtent else 0
         val previousSurface = surfaceCache.current
         val geometry = surfaceCache.resolve(mainExtent, currentConfig, provider.itemCount)
         val reusable = geometry === previousSurface
@@ -828,8 +753,10 @@ internal class CarouselLayoutController(
                 viewportSize = viewportSize,
                 flags = CarouselPassFlags(layoutDirection == LayoutDirection.Rtl, pureScroll),
             )
-        pass.measureVisibleCards(this, offset)
-        val focusPlacement = pass.measureFocusTarget(this, extraFocusIndex, extraFocusForward)
+        pass.measureVisibleCards(this, offset, extraFocusIndex, wrapTracker)
+        val pinned = collectPinnedIndices(state, this@CarouselLayoutController)
+        pass.measureFocusTarget(this, extraFocusIndex, extraFocusForward)
+        pass.measurePinnedCards(this, pinned, offset, wrapTracker)
         pass.prepareAnimator(animator, offset, scrollDelta)
         pass.publishAndPrefetch(state, prefetcher, offset)
 
@@ -838,17 +765,9 @@ internal class CarouselLayoutController(
             for ((extra, extraOffset) in pass.extraPlaced) {
                 extra.place(extraOffset)
             }
-            for (focusChild in focusPlacement.placeables) {
-                focusChild.place(focusPlacement.offset)
-            }
         }
     }
 }
-
-private class CarouselFocusPlacement(
-    val placeables: List<Placeable>,
-    val offset: IntOffset,
-)
 
 private class CarouselPassFlags(
     val rtl: Boolean,
@@ -877,20 +796,46 @@ private class CarouselMeasurePass(
     fun measureVisibleCards(
         scope: LazyLayoutMeasureScope,
         offset: Long,
+        extraFocusIndex: Int,
+        wrapTracker: CircularFocusWrapTracker,
     ) {
         if (crossExtent <= 0 || provider.itemCount <= 0) return
         val firstSlot = geometry.firstSlot(offset)
         val endSlot = geometry.endExclusiveSlot(offset)
+        val clearDist = (geometry.step / 2).coerceAtLeast(1).toLong()
         var slot = firstSlot
         while (slot < endSlot) {
             val packed = geometry.slotBounds(slot, offset)
             val start = unpackSlotStart(packed)
             val exposed = unpackSlotEnd(packed) - start
             val dataIndex = Math.floorMod(slot, provider.itemCount.toLong()).toInt()
-            measureCardSlot(scope, dataIndex, start, exposed)
+            val preferredDir =
+                if (geometry.isCircular && exposed > 0) {
+                    wrapTracker.preferredForwardFor(dataIndex, offset, clearDist)
+                } else {
+                    null
+                }
+            val deferForCircularFocus =
+                geometry.isCircular &&
+                    exposed > 0 &&
+                    (extraFocusIndex == dataIndex || isOppositeCircularSlot(preferredDir, start, exposed))
+            if (!deferForCircularFocus) {
+                measureCardSlot(scope, dataIndex, start, exposed)
+            }
             slot++
         }
         infoStore.pruneOutside(activeKeys)
+    }
+
+    private fun isOppositeCircularSlot(
+        preferredForward: Boolean?,
+        start: Int,
+        exposed: Int,
+    ): Boolean {
+        val preferred = preferredForward ?: return false
+        val center = start + exposed / 2
+        val halfViewport = mainExtent / 2
+        return if (preferred) center < halfViewport else center > halfViewport
     }
 
     private fun measureCardSlot(
@@ -939,20 +884,13 @@ private class CarouselMeasurePass(
         scope: LazyLayoutMeasureScope,
         extraFocusIndex: Int,
         extraFocusForward: Boolean,
-    ): CarouselFocusPlacement {
+    ) {
         val eligible =
             extraFocusIndex in 0 until provider.itemCount &&
                 extraFocusIndex !in measuredIndices &&
                 crossExtent > 0
-        if (!eligible) return CarouselFocusPlacement(emptyList(), IntOffset.Zero)
-        val focusConstraints =
-            if (vertical) {
-                Constraints.fixed(crossExtent, fullExtent)
-            } else {
-                Constraints.fixed(fullExtent, crossExtent)
-            }
-        val measurables = scope.compose(extraFocusIndex)
-        val placeables = List(measurables.size) { i -> measurables[i].measure(focusConstraints) }
+        if (!eligible) return
+        measuredIndices.add(extraFocusIndex)
         val firstVisible = infos.firstOrNull()?.index
         val lastVisible = infos.lastOrNull()?.index
         val isLeading =
@@ -962,13 +900,64 @@ private class CarouselMeasurePass(
                 lastVisible != null && extraFocusIndex > lastVisible -> false
                 else -> !extraFocusForward
             }
-        val focusOffset =
+        val mainStart = if (isLeading) -fullExtent else mainExtent
+        placeOffscreenCard(scope, extraFocusIndex, mainStart)
+    }
+
+    fun measurePinnedCards(
+        scope: LazyLayoutMeasureScope,
+        pinnedIndices: IntArray,
+        offset: Long,
+        wrapTracker: CircularFocusWrapTracker,
+    ) {
+        if (pinnedIndices.isEmpty() || crossExtent <= 0) return
+        val clearDist = (geometry.step / 2).coerceAtLeast(1).toLong()
+        val period = geometry.periodLength
+        val wrappedOffset = if (geometry.isCircular && period > 0L) wrapCircularPosition(offset, period) else 0L
+        for (i in pinnedIndices.indices) {
+            val idx = pinnedIndices[i]
+            if (idx !in 0 until provider.itemCount || !measuredIndices.add(idx)) continue
+            val mainStart =
+                if (geometry.isCircular && period > 0L) {
+                    val preferred = wrapTracker.preferredForwardFor(idx, offset, clearDist)
+                    wrapTracker.resolvePinnedMainCoord(
+                        period = period,
+                        deltaInPeriod = idx.toLong() * geometry.step.toLong() - wrappedOffset,
+                        itemMainExtent = fullExtent,
+                        viewportMain = mainExtent,
+                        preferredForward = preferred,
+                    )
+                } else {
+                    val delta = geometry.focalScroll(idx) - offset
+                    val raw = if (delta < 0L) minOf(delta, -fullExtent.toLong()) else maxOf(delta, mainExtent.toLong())
+                    raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+                }
+            placeOffscreenCard(scope, idx, mainStart)
+        }
+    }
+
+    private fun placeOffscreenCard(
+        scope: LazyLayoutMeasureScope,
+        index: Int,
+        mainStart: Int,
+    ) {
+        val focusConstraints =
             if (vertical) {
-                IntOffset(0, if (isLeading) -fullExtent else viewportSize.height)
+                Constraints.fixed(crossExtent, fullExtent)
             } else {
-                IntOffset(resolveOffscreenFocusX(isLeading, fullExtent, viewportSize.width, flags.rtl), 0)
+                Constraints.fixed(fullExtent, crossExtent)
             }
-        return CarouselFocusPlacement(placeables, focusOffset)
+        val measurables = scope.compose(index)
+        val cardOffset =
+            if (vertical) {
+                IntOffset(0, mainStart)
+            } else {
+                val physicalX = if (flags.rtl) viewportSize.width - mainStart - fullExtent else mainStart
+                IntOffset(physicalX, 0)
+            }
+        for (i in measurables.indices) {
+            extraPlaced.add(measurables[i].measure(focusConstraints) to cardOffset)
+        }
     }
 
     fun prepareAnimator(

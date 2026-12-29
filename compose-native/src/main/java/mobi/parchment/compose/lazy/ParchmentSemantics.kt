@@ -3,8 +3,12 @@
 
 package mobi.parchment.compose.lazy
 
+import android.os.SystemClock
+import android.view.View
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequesterModifierNode
+import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -12,11 +16,14 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyInputModifierNode
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
@@ -145,16 +152,19 @@ internal fun handleParchmentNavigationKey(
     key: Key,
     type: KeyEventType,
     @Suppress("UNUSED_PARAMETER") layoutDirection: LayoutDirection = LayoutDirection.Ltr,
-): Boolean {
-    if (type != KeyEventType.KeyDown) return false
-    return when (key) {
-        Key.PageDown -> scrollSurfaceByPage(surface, forward = true)
-        Key.PageUp -> scrollSurfaceByPage(surface, forward = false)
-        Key.MoveHome -> surface.itemCount > 0 && surface.scrollToIndex(0)
-        Key.MoveEnd -> surface.itemCount > 0 && surface.scrollToIndex(surface.itemCount - 1)
+): Boolean = executeNavigationAction(surface, classifyParchmentNavigationKey(key, type))
+
+private fun executeNavigationAction(
+    surface: ParchmentSemantics,
+    action: Int,
+): Boolean =
+    when (action) {
+        NAV_ACTION_PAGE_FORWARD -> scrollSurfaceByPage(surface, forward = true)
+        NAV_ACTION_PAGE_BACKWARD -> scrollSurfaceByPage(surface, forward = false)
+        NAV_ACTION_HOME -> surface.itemCount > 0 && surface.scrollToIndex(0)
+        NAV_ACTION_END -> surface.itemCount > 0 && surface.scrollToIndex(surface.itemCount - 1)
         else -> false
     }
-}
 
 private fun scrollSurfaceByPage(
     surface: ParchmentSemantics,
@@ -264,22 +274,102 @@ private class ParchmentSemanticsNode(
     var explicitCircular: Boolean?,
 ) : Modifier.Node(),
     SemanticsModifierNode,
-    KeyInputModifierNode {
+    KeyInputModifierNode,
+    FocusRequesterModifierNode,
+    CompositionLocalConsumerModifierNode {
+    private var lastNavKeyTimeMs: Long = Long.MIN_VALUE
+    private var pendingFocusView: View? = null
+    private var pendingFocusRunnable: Runnable? = null
+
     var lastOrientation: Orientation = surface.orientation
     var lastReverseLayout: Boolean = surface.reverseLayout
     var lastCircular: Boolean = explicitCircular ?: surface.isCircular
 
+    override fun onDetach() {
+        cancelPendingFocus()
+        surface.scrollHostState.suppressOffscreenPinned = false
+    }
+
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        val action = classifyParchmentNavigationKey(event.key, event.type)
+        val native = event.nativeKeyEvent
+        val eventTimeMs = if (native.eventTime > 0L) native.eventTime else SystemClock.uptimeMillis()
+        val throttled =
+            action != NAV_ACTION_NONE &&
+                shouldThrottleNavigationRepeat(action, native.repeatCount, eventTimeMs, lastNavKeyTimeMs)
+        return when {
+            action == NAV_ACTION_NONE -> false
+            throttled -> true
+            else -> dispatchNavigationKey(action, eventTimeMs)
+        }
+    }
+
+    private fun dispatchNavigationKey(
+        action: Int,
+        eventTimeMs: Long,
+    ): Boolean {
         val resolvedDirection =
             explicitLayoutDirection ?: if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr
-        return handleParchmentNavigationKey(
-            surface = surface,
-            key = event.key,
-            type = event.type,
-            layoutDirection = resolvedDirection,
-        )
+        val state = surface.scrollHostState
+        val previousOffset = surface.scrollOffset
+        state.suppressOffscreenPinned = true
+        val handled = executeNavigationAction(surface, action)
+        if (!handled) {
+            state.suppressOffscreenPinned = false
+            return false
+        }
+        lastNavKeyTimeMs = eventTimeMs
+        val view = if (isAttached) currentValueOf(LocalView) else null
+        if (view != null && view.isSoundEffectsEnabled) {
+            view.playSoundEffect(resolveNavigationSoundEffect(surface, action, resolvedDirection))
+        }
+        if (surface.scrollOffset != previousOffset && view != null) {
+            retainFocusInViewport(view)
+        } else {
+            state.suppressOffscreenPinned = false
+        }
+        return true
+    }
+
+    private fun retainFocusInViewport(view: View) {
+        val state = surface.scrollHostState
+        state.scrollEngine.host?.forceRemeasure()
+        val movedNow = requestFocus()
+        cancelPendingFocus()
+        val callback =
+            Runnable {
+                pendingFocusRunnable = null
+                pendingFocusView = null
+                try {
+                    if (isAttached && !movedNow) {
+                        val refocused = requestFocus()
+                        if (!refocused) {
+                            state.suppressOffscreenPinned = false
+                        }
+                    }
+                } finally {
+                    state.suppressOffscreenPinned = false
+                }
+            }
+        pendingFocusView = view
+        pendingFocusRunnable = callback
+        if (!view.post(callback)) {
+            pendingFocusView = null
+            pendingFocusRunnable = null
+            state.suppressOffscreenPinned = false
+        }
+    }
+
+    private fun cancelPendingFocus() {
+        val view = pendingFocusView
+        val runnable = pendingFocusRunnable
+        if (view != null && runnable != null) {
+            view.removeCallbacks(runnable)
+        }
+        pendingFocusView = null
+        pendingFocusRunnable = null
     }
 
     override fun SemanticsPropertyReceiver.applySemantics() {
@@ -304,7 +394,7 @@ private class ParchmentSemanticsNode(
             horizontalScrollAxisRange = axisRange
         }
         getScrollViewportLength { surface.viewportExtent.toFloat() }
-        indexForKey(surface::indexForKey)
+        indexForKey { key -> surface.indexForKey(key) }
         scrollToIndex { position -> surface.scrollToIndex(position) }
         scrollBy { x, y ->
             val currentDirection =

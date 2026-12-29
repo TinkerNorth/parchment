@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 
+private const val HASH_MULTIPLIER = 31
 private const val HALF_CARD_EXTENT = 0.5f
 private const val MIN_LAYER_CAMERA_DISTANCE = 1f
 private const val CAMERA_DISTANCE_UNIT_PX = 72f
@@ -54,7 +55,7 @@ public fun Modifier.parchmentCardTransform(
     }
 }
 
-internal data class CardTransformElement(
+internal class CardTransformElement(
     val state: ParchmentState,
     val itemIndex: Int,
     val policy: Any,
@@ -80,6 +81,21 @@ internal data class CardTransformElement(
         properties["policy"] = policy
         properties["candidateOverscanPx"] = candidateOverscanPx
         properties["cullOffscreen"] = cullOffscreen
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CardTransformElement) return false
+        val targetMatch = state == other.state && itemIndex == other.itemIndex && policy == other.policy
+        return targetMatch && candidateOverscanPx == other.candidateOverscanPx && cullOffscreen == other.cullOffscreen
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = HASH_MULTIPLIER * result + itemIndex
+        result = HASH_MULTIPLIER * result + policy.hashCode()
+        result = HASH_MULTIPLIER * result + candidateOverscanPx
+        return HASH_MULTIPLIER * result + cullOffscreen.hashCode()
     }
 }
 

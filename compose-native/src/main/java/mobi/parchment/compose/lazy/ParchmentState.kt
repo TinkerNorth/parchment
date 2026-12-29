@@ -9,6 +9,7 @@ import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -29,6 +30,8 @@ internal interface ScrollTargetResolver {
     val itemCount: Int
 
     fun indexForKey(key: Any): Int = -1
+
+    fun onDetached() {}
 
     fun scrollOffsetForItem(
         index: Int,
@@ -76,6 +79,8 @@ public class ParchmentState(
         }
 
     internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
+    internal val pinnedItems: LazyLayoutPinnedItemList = LazyLayoutPinnedItemList()
+    internal var suppressOffscreenPinned: Boolean = false
     internal var anchor: ParchmentAnchor? = null
     internal var totalItemsCount: Int by mutableIntStateOf(0)
     internal var scrollCommandGeneration: Int by mutableIntStateOf(0)
@@ -88,7 +93,7 @@ public class ParchmentState(
             null
         }
 
-    private val scrollableState: ScrollableState = ScrollableState(scrollEngine::consume)
+    private val scrollableState: ScrollableState = ScrollableState { delta -> scrollEngine.consume(delta) }
     private var attachedOwner: Any? = null
 
     /** First currently visible item index in the attached layout. */

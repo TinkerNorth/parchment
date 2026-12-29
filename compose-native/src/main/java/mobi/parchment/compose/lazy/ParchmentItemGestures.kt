@@ -40,6 +40,7 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sign
 
+private const val HASH_MULTIPLIER = 31
 private const val ACTION_MOVE_EARLIER = "Move earlier"
 private const val ACTION_MOVE_LATER = "Move later"
 private const val ACTION_SWIPE_START = "Swipe start"
@@ -144,7 +145,7 @@ internal fun buildGestureAccessibilityActions(
     return actions
 }
 
-internal data class ParchmentItemGestureElement(
+internal class ParchmentItemGestureElement(
     val key: Long,
     val index: Int,
     val gestureState: ParchmentItemGestureState,
@@ -171,6 +172,21 @@ internal data class ParchmentItemGestureElement(
         properties["dragEnabled"] = config.dragEnabled
         properties["swipeStartEnabled"] = config.swipeStartEnabled
         properties["swipeEndEnabled"] = config.swipeEndEnabled
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentItemGestureElement) return false
+        val identityMatch = key == other.key && index == other.index && gestureState == other.gestureState
+        return identityMatch && config == other.config && callbacks == other.callbacks
+    }
+
+    override fun hashCode(): Int {
+        var result = key.hashCode()
+        result = HASH_MULTIPLIER * result + index
+        result = HASH_MULTIPLIER * result + gestureState.hashCode()
+        result = HASH_MULTIPLIER * result + config.hashCode()
+        return HASH_MULTIPLIER * result + callbacks.hashCode()
     }
 }
 

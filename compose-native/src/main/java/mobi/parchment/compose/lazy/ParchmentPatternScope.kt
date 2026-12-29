@@ -4,6 +4,8 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -143,7 +145,7 @@ internal class PatternContentCollector : ParchmentPatternScope {
             PatternSegment(
                 startIndex = start,
                 count = count,
-                keyProvider = snapshot::idAt,
+                keyProvider = { pos -> snapshot.idAt(pos) },
                 contentType = contentType,
                 itemContent = itemContent,
                 backingSnapshot = snapshot,
@@ -151,10 +153,10 @@ internal class PatternContentCollector : ParchmentPatternScope {
         totalCount = start + count
     }
 
-    fun build(): PatternItemProvider {
+    fun build(pinnedItems: LazyLayoutPinnedItemList? = null): PatternItemProvider {
         val copied = segments.toList()
         val snapshot = resolveSnapshot(copied, totalCount)
-        return PatternItemProvider(copied, snapshot)
+        return PatternItemProvider(copied, snapshot, pinnedItems)
     }
 
     private fun resolveSnapshot(
@@ -174,6 +176,7 @@ internal class PatternContentCollector : ParchmentPatternScope {
 internal class PatternItemProvider(
     private val segments: List<PatternSegment>,
     val snapshot: ParchmentSnapshot,
+    private val pinnedItems: LazyLayoutPinnedItemList? = null,
 ) : LazyLayoutItemProvider,
     ParchmentSnapshot by snapshot {
     override val itemCount: Int
@@ -194,14 +197,24 @@ internal class PatternItemProvider(
         key: Any,
     ) {
         val segment = findSegment(segments, index)
-        segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+        val pinned = pinnedItems
+        if (pinned != null) {
+            LazyLayoutPinnableItem(key, index, pinned) {
+                segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+            }
+        } else {
+            segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+        }
     }
 
     companion object {
-        fun collect(content: ParchmentPatternScope.() -> Unit): PatternItemProvider {
+        fun collect(
+            pinnedItems: LazyLayoutPinnedItemList? = null,
+            content: ParchmentPatternScope.() -> Unit,
+        ): PatternItemProvider {
             val collector = PatternContentCollector()
             collector.content()
-            return collector.build()
+            return collector.build(pinnedItems)
         }
     }
 }

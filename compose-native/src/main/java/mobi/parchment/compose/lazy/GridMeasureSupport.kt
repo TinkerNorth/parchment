@@ -110,7 +110,7 @@ internal fun LazyLayoutMeasureScope.measureGridWindow(
     pass: GridMeasurePass,
     clipToPadding: Boolean,
     extraFocusBand: Int,
-) {
+): IntRange {
     var currentOffset = state.scrollEngine.offset
     val padding = pass.padding
     val queryStart =
@@ -140,11 +140,43 @@ internal fun LazyLayoutMeasureScope.measureGridWindow(
         }
         band++
     }
-    val focusMissing =
-        extraFocusBand in 0 until pass.bands.itemCount &&
-            (firstBand < 0 || extraFocusBand !in firstBand..lastBand)
-    if (focusMissing) {
+    val visibleBands = if (firstBand >= 0) firstBand..lastBand else IntRange.EMPTY
+    if (extraFocusBand in 0 until pass.bands.itemCount && extraFocusBand !in visibleBands) {
         measureExtraFocusGridBand(state, pass, extraFocusBand, leading = firstBand >= 0 && extraFocusBand < firstBand)
+    }
+    return visibleBands
+}
+
+internal fun LazyLayoutMeasureScope.measurePinnedGridItems(
+    state: ParchmentState,
+    pass: GridMeasurePass,
+    pinnedIndices: IntArray,
+    visibleBands: IntRange,
+    measuredFocusBand: Int,
+) {
+    val offset = state.scrollEngine.offset
+    for (i in pinnedIndices.indices) {
+        val pos = pinnedIndices[i]
+        val band = pass.spans.band(pos)
+        if (band in visibleBands || band == measuredFocusBand) continue
+        val lane = pass.spans.lane(pos)
+        val width = pass.spanWidth(lane, pass.spans.span(pos))
+        val measured = measureItemSafely(pos, Constraints(width, width, 0, Constraints.Infinity))
+        val primary = measured.primary
+        if (primary != null) {
+            val rawMain = pass.bands.startOf(band) - offset + pass.padding.beforePx.toLong()
+            val mainCoord = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
+            val x =
+                if (layoutDirection == LayoutDirection.Rtl) {
+                    pass.viewportSize.width - rawLeft - width
+                } else {
+                    rawLeft
+                }
+            val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
+            val placement = MeasuredTilePlacement(pass.provider.idAt(pos), primary, IntOffset(x, y), measured.extras)
+            pass.placed.add(placement)
+        }
     }
 }
 
