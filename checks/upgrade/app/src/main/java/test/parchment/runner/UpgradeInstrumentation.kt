@@ -49,7 +49,7 @@ class UpgradeInstrumentation : Instrumentation() {
             val intent = Intent(targetContext, UpgradeActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val screen = startActivitySync(intent) as UpgradeActivity
-            waitForIdleSync()
+            awaitReady(WindowReady(screen), "initial window layout")
             ensureTouchExplorationEnabled(activeAutomation, activeInfo, screen)
             val application =
                 checkNotNull(screen.application) { "UpgradeActivity application unavailable" }
@@ -65,11 +65,11 @@ class UpgradeInstrumentation : Instrumentation() {
                     application.unregisterActivityLifecycleCallbacks(tracker)
                 }
             check(next !== screen) { "Recreated UpgradeActivity must be a distinct instance" }
-            waitForIdleSync()
+            awaitReady(WindowReady(next), "recreated window layout")
             val verify = Verify(next, prepare.anchor)
             runOnMainSync(verify)
             verify.throwFailure()
-            waitForAsyncReady(next)
+            awaitReady(AsyncReady(next), "asynchronous client verification")
             val finishAsync = FinishAsync(next)
             runOnMainSync(finishAsync)
             finishAsync.throwFailure()
@@ -106,17 +106,18 @@ class UpgradeInstrumentation : Instrumentation() {
         }
     }
 
-    private fun waitForAsyncReady(screen: UpgradeActivity) {
+    private fun awaitReady(
+        probe: Readiness,
+        description: String,
+    ) {
         val deadline = SystemClock.uptimeMillis() + READY_TIMEOUT_MS
-        while (SystemClock.uptimeMillis() < deadline) {
-            val ready = AsyncReady(screen)
-            runOnMainSync(ready)
-            ready.throwFailure()
-            if (ready.ready) {
-                return
-            }
+        do {
+            runOnMainSync(probe)
+            probe.throwFailure()
+            if (probe.ready) return
             SystemClock.sleep(POLL_INTERVAL_MS)
-        }
+        } while (SystemClock.uptimeMillis() < deadline)
+        error("Timed out waiting for $description")
     }
 
     private fun ensureTouchExplorationEnabled(
@@ -194,15 +195,32 @@ class UpgradeInstrumentation : Instrumentation() {
         }
     }
 
-    private class AsyncReady(
-        private val mScreen: UpgradeActivity,
-    ) : Probe() {
+    private abstract class Readiness : Probe() {
         var ready = false
             private set
 
-        override fun exercise() {
-            ready = mScreen.isAsyncVerificationReady()
+        final override fun exercise() {
+            ready = isReady()
         }
+
+        abstract fun isReady(): Boolean
+    }
+
+    // An idle queue can precede the first traversal, particularly just after AVD boot.
+    // Never rerun prepare() or verifyRestoration(): those probes mutate the frozen client.
+    private class WindowReady(
+        private val mScreen: UpgradeActivity,
+    ) : Readiness() {
+        override fun isReady(): Boolean {
+            val decor = mScreen.window.decorView
+            return decor.isAttachedToWindow && decor.isLaidOut && decor.width > 0 && decor.height > 0
+        }
+    }
+
+    private class AsyncReady(
+        private val mScreen: UpgradeActivity,
+    ) : Readiness() {
+        override fun isReady(): Boolean = mScreen.isAsyncVerificationReady()
     }
 
     private class FinishAsync(
