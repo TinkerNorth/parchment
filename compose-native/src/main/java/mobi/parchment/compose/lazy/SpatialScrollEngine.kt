@@ -419,33 +419,32 @@ internal abstract class BaseParchmentLayoutController(
     ): T? {
         val count = itemCount
         if (count <= 0) return null
-        var lastProbed = -1
-        val result =
-            runBeyondBoundsFocusSearch(
-                host = state.scrollEngine.host,
-                maxSteps = maxSteps,
-                hasTarget = { step ->
+        return runBeyondBoundsFocusSearch(
+            host = state.scrollEngine.host,
+            maxSteps = maxSteps,
+            hasTarget = { step ->
+                val raw = if (forward) baseIndex + step else baseIndex - step
+                if (circular) step <= count else raw in 0 until count
+            },
+            onStep = { step ->
+                if (step == 0) {
+                    extraFocusIndex = -1
+                    extraFocusForward = true
+                } else {
                     val raw = if (forward) baseIndex + step else baseIndex - step
-                    if (circular) step <= count else raw in 0 until count
-                },
-                onStep = { step ->
-                    if (step == 0) {
-                        extraFocusIndex = -1
-                        extraFocusForward = true
-                    } else {
-                        val raw = if (forward) baseIndex + step else baseIndex - step
-                        val target = if (circular) Math.floorMod(raw, count) else raw
-                        lastProbed = target
-                        extraFocusIndex = target
-                        extraFocusForward = forward
-                    }
-                },
-                block = block,
-            )
-        if (circular && result != null && lastProbed >= 0) {
-            wrapTracker.record(lastProbed, forward, state.scrollEngine.offset)
-        }
-        return result
+                    extraFocusIndex = if (circular) Math.floorMod(raw, count) else raw
+                    extraFocusForward = forward
+                }
+            },
+            block = { hasMore ->
+                val found = block(hasMore)
+                val probed = extraFocusIndex
+                if (circular && found != null && probed >= 0) {
+                    wrapTracker.record(probed, forward, state.scrollEngine.offset)
+                }
+                found
+            },
+        )
     }
 
     protected fun resetEmptyMeasure(

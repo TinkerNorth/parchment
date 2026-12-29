@@ -127,27 +127,24 @@ internal class PatternLayoutController(
         val circular = isCircular
         val rawEdge = if (forward) scrollOffset + measuredViewportExtent else scrollOffset
         val startEdge = if (circular) wrapCircularPosition(rawEdge, circularPeriod) else rawEdge
-        var lastEdge: Long? = null
         val modeFlags = (if (forward) PATTERN_SEARCH_FORWARD else 0) or (if (circular) PATTERN_SEARCH_CIRCULAR else 0)
-        val result =
-            runPatternBeyondBounds(window, startEdge, maxSteps, modeFlags) { edge, hasMore ->
-                if (edge == null) {
-                    extraFocusEdge = null
-                    extraFocusForward = true
-                    host.forceRemeasure()
-                    null
-                } else {
-                    lastEdge = edge
-                    extraFocusEdge = edge
-                    extraFocusForward = forward
-                    host.forceRemeasure()
-                    block(hasMore)
+        return runPatternBeyondBounds(window, startEdge, maxSteps, modeFlags) { edge, hasMore ->
+            if (edge == null) {
+                extraFocusEdge = null
+                extraFocusForward = true
+                host.forceRemeasure()
+                null
+            } else {
+                extraFocusEdge = edge
+                extraFocusForward = forward
+                host.forceRemeasure()
+                val found = block(hasMore)
+                if (circular && found != null) {
+                    wrapTracker.record(WRAP_ANY_INDEX, forward, state.scrollEngine.offset)
                 }
+                found
             }
-        if (circular && result != null && lastEdge != null) {
-            wrapTracker.record(WRAP_ANY_INDEX, forward, state.scrollEngine.offset)
         }
-        return result
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
