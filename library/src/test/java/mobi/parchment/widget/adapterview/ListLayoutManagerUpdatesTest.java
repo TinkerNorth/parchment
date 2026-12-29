@@ -551,11 +551,11 @@ public class ListLayoutManagerUpdatesTest {
             final AdapterViewInitializer<?> initializer =
                     ReflectionHelpers.getField(host, "mAdapterViewInitializer");
             final AdapterViewManager recycler = initializer.getAdapterViewManager();
-            final List<?> viewportEntries =
-                    ReflectionHelpers.getField(recycler, "mViewportEntries");
+            final Object cache = ReflectionHelpers.getField(recycler, "mCache");
+            final List<?> viewportEntries = recycler.viewportEntriesForTest();
             final CountingViewportEntries counting = new CountingViewportEntries();
             counting.addAll(viewportEntries);
-            ReflectionHelpers.setField(recycler, "mViewportEntries", counting);
+            ReflectionHelpers.setField(cache, "mViewportEntries", counting);
             return counting;
         }
 

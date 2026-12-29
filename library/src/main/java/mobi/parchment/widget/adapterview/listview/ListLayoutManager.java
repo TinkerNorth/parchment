@@ -6,7 +6,6 @@ package mobi.parchment.widget.adapterview.listview;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Adapter;
-import android.widget.AdapterView;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
@@ -50,10 +49,51 @@ public class ListLayoutManager extends LayoutManager<View> {
         return mCircular;
     }
 
+    /**
+     * Returns whether this list layout manager uses the standard linear extent index and list
+     * geometry. Subclasses with custom 2D or carousel placement override this to {@code false}.
+     *
+     * @return {@code true} for standard linear list layout managers
+     */
+    protected boolean usesStandardLinearExtentIndex() {
+        return getClass() == ListLayoutManager.class;
+    }
+
+    @Override
+    protected boolean usesDeferredRtlMeasurement() {
+        return getClass() == ListLayoutManager.class
+                && getAdapterViewManager().getClass() == AdapterViewManager.class;
+    }
+
+    @Override
+    protected boolean supportsTabFocusNavigation() {
+        return usesStandardLinearExtentIndex();
+    }
+
+    @Override
+    protected int tailFixedItemExtent() {
+        final Adapter adapter = resolveHostAdapter();
+        if (adapter instanceof FixedItemExtentProvider) {
+            return ((FixedItemExtentProvider) adapter)
+                    .getFixedItemExtent(mViewGroup, isVerticalScroll());
+        }
+        return -1;
+    }
+
+    @Override
+    protected int tailHintedItemExtent(final int position) {
+        final Adapter adapter = resolveHostAdapter();
+        if (adapter instanceof ItemExtentProvider) {
+            return ((ItemExtentProvider) adapter)
+                    .getItemExtent(position, mViewGroup, isVerticalScroll());
+        }
+        return -1;
+    }
+
     @Override
     protected int mediaDimension(final int position, final boolean width) {
         if (width == isVerticalScroll()) return MediaTarget.UNKNOWN_SIZE;
-        final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
+        final Adapter adapter = resolveHostAdapter();
         final int extent;
         if (adapter instanceof FixedItemExtentProvider)
             extent =
@@ -69,7 +109,7 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected boolean usesStandardCellLayout() {
-        return getClass() == ListLayoutManager.class;
+        return usesStandardLinearExtentIndex();
     }
 
     @Override
@@ -87,8 +127,8 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected long sceneHintGeneration() {
-        if (!(mViewGroup instanceof AdapterView)) return 0L;
-        final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
+        final Adapter adapter = resolveHostAdapter();
+        if (adapter == null) return 0L;
         final int fixedHint =
                 adapter instanceof FixedItemExtentProvider
                         ? ((FixedItemExtentProvider) adapter)
@@ -99,7 +139,7 @@ public class ListLayoutManager extends LayoutManager<View> {
                         ? ((ItemExtentProvider) adapter)
                                 .getItemExtentGeneration(mViewGroup, isVerticalScroll())
                         : 0L;
-        final Adapter current = ((AdapterView<?>) mViewGroup).getAdapter();
+        final Adapter current = resolveHostAdapter();
         if (current != adapter) {
             mLastHintAdapter = null;
             mSceneHintToken++;
@@ -120,13 +160,13 @@ public class ListLayoutManager extends LayoutManager<View> {
     protected boolean preparePixelIndex() {
         mReplay = null;
         mItemStep = 0L;
-        final boolean isStandardList = getClass() == ListLayoutManager.class;
-        final boolean hasNonNegativeSpacing = getCellSpacing() >= 0;
-        final boolean isAdapterView = mViewGroup instanceof AdapterView;
-        if (!isStandardList || !hasNonNegativeSpacing || !isAdapterView) {
+        if (!usesStandardLinearExtentIndex() || getCellSpacing() < 0) {
             return false;
         }
-        final Adapter adapter = ((AdapterView<?>) mViewGroup).getAdapter();
+        final Adapter adapter = resolveHostAdapter();
+        if (adapter == null) {
+            return false;
+        }
         if (adapter instanceof FixedItemExtentProvider && prepareFixedIndex(adapter)) {
             return true;
         }
@@ -320,7 +360,7 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected boolean onItemsPrependedGeometry(final int insertedCount) {
-        if (getClass() != ListLayoutManager.class) {
+        if (!usesStandardLinearExtentIndex()) {
             return super.onItemsPrependedGeometry(insertedCount);
         }
         if (insertedCount <= 0) {
@@ -396,7 +436,7 @@ public class ListLayoutManager extends LayoutManager<View> {
 
     @Override
     protected int estimateAverageItemExtent() {
-        if (getClass() == ListLayoutManager.class) {
+        if (usesStandardLinearExtentIndex()) {
             if (mItemStep > 0L) {
                 return (int) Math.min(Integer.MAX_VALUE, mItemStep);
             }
@@ -424,7 +464,7 @@ public class ListLayoutManager extends LayoutManager<View> {
             final long endDeltaPx,
             final int viewportSize,
             final int[] outFirstLast) {
-        if (getClass() == ListLayoutManager.class
+        if (usesStandardLinearExtentIndex()
                 && !isCircularScroll()
                 && !mCells.isEmpty()
                 && endDeltaPx >= startDeltaPx) {

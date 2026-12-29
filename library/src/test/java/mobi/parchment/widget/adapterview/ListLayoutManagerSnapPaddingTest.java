@@ -269,10 +269,8 @@ public class ListLayoutManagerSnapPaddingTest {
         cellHost.set(mListLayoutManager, null);
     }
 
-    private AdapterViewHandler pendingJumpHost() throws Exception {
-        final Field jumpHost = LayoutManager.class.getDeclaredField("mPendingJumpHost");
-        jumpHost.setAccessible(true);
-        return (AdapterViewHandler) jumpHost.get(mListLayoutManager);
+    private AdapterViewHandler pendingJumpHost() {
+        return ((LayoutManager<?>) mListLayoutManager).pendingJumpHostForTest();
     }
 
     private static final class RecordingHost extends LinearLayout implements AdapterViewHandler {

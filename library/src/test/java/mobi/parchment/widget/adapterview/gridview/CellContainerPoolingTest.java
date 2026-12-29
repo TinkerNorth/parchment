@@ -296,8 +296,8 @@ public final class CellContainerPoolingTest {
         final AdapterViewManager recycler =
                 (AdapterViewManager)
                         readField(AdapterViewDataSetObserver.class, manager, "mAdapterViewManager");
-        final Map<?, ?> attached =
-                (Map<?, ?>) readField(AdapterViewManager.class, recycler, "mAttached");
+        final Object cache = readField(AdapterViewManager.class, recycler, "mCache");
+        final Map<?, ?> attached = (Map<?, ?>) readField(cache.getClass(), cache, "mAttached");
         assertThat(attached).isEmpty();
 
         armed[0] = false;

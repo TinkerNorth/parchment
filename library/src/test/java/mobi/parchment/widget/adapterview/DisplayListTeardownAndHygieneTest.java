@@ -636,15 +636,13 @@ public final class DisplayListTeardownAndHygieneTest {
 
         list.setSelection(1);
         ProfileViews.layoutExact(list, 480, 128);
-        final SparseArray<?> spareAfterFirstJump =
-                ReflectionHelpers.getField(recycler, "mUpdateScrapSpare");
+        final SparseArray<?> spareAfterFirstJump = recycler.updateScrapSpareForTest();
         assertThat(spareAfterFirstJump).isNotNull();
         assertThat(spareAfterFirstJump.size()).isZero();
 
         list.setSelection(2);
         ProfileViews.layoutExact(list, 480, 128);
-        final SparseArray<?> spareAfterSecondJump =
-                ReflectionHelpers.getField(recycler, "mUpdateScrapSpare");
+        final SparseArray<?> spareAfterSecondJump = recycler.updateScrapSpareForTest();
         assertThat(spareAfterSecondJump).isSameAs(spareAfterFirstJump);
         assertThat(list.getFirstVisiblePosition()).isEqualTo(2);
         assertThat(list.getPositionForView(list.getChildAt(0))).isEqualTo(2);

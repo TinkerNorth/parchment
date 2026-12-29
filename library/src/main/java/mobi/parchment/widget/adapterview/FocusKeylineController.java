@@ -111,17 +111,7 @@ public abstract class FocusKeylineController implements Runnable {
             final View focused,
             final boolean vertical,
             final boolean fromEnd) {
-        // Temporary B1 compatibility delegation until PR B2 updates
-        // AbstractAdapterView.NativeFocusKeyline to pass layout.getPinnedHeading() and
-        // layout.getScrollDirectionManager().reversed() explicitly to the 6-arg overload.
-        View pinnedHeading = null;
-        boolean reversed = fromEnd;
-        if (host instanceof AbstractAdapterView) {
-            final LayoutManager<?> layout = ((AbstractAdapterView<?, ?>) host).sceneLayout();
-            pinnedHeading = layout.getPinnedHeading();
-            reversed = layout.getScrollDirectionManager().reversed();
-        }
-        return distance(host, focused, vertical, fromEnd, pinnedHeading, reversed);
+        return distance(host, focused, vertical, fromEnd, null, fromEnd);
     }
 
     /**

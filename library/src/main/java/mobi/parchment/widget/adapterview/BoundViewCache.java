@@ -16,7 +16,7 @@ import java.util.List;
  * @param <E> bound-entry type exposing S3-FIFO and admission metadata
  */
 final class BoundViewCache<E extends BoundViewCache.Slot> {
-    static final int INVALID_POSITION = LayoutManager.INVALID_POSITION;
+    static final int INVALID_POSITION = -1;
     static final int MAX_FREQ = 3;
     static final int DEFAULT_GHOST_CAPACITY = 64;
     static final int APPROACHING_WINDOW = 2;
