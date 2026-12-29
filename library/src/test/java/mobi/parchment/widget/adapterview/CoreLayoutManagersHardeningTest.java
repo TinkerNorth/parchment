@@ -537,12 +537,18 @@ public final class CoreLayoutManagersHardeningTest {
         final JustifiedIndex index = new JustifiedIndex(lookup, 500, 100, 0);
         index.ensurePosition(139, ratios.length);
 
-        final Field horizonField = JustifiedIndex.class.getDeclaredField("mRowHorizonEnds");
+        final Field engineField = JustifiedIndex.class.getDeclaredField("mEngine");
+        engineField.setAccessible(true);
+        final Object engine = engineField.get(index);
+        final Field kernelField = engine.getClass().getDeclaredField("mKernel");
+        kernelField.setAccessible(true);
+        final Object kernel = kernelField.get(engine);
+        final Field horizonField = kernel.getClass().getDeclaredField("mRowHorizonEnds");
         horizonField.setAccessible(true);
-        final Field rowCountField = JustifiedIndex.class.getDeclaredField("mRowCount");
+        final Field rowCountField = kernel.getClass().getDeclaredField("mRowCount");
         rowCountField.setAccessible(true);
-        final int rowCount = rowCountField.getInt(index);
-        final int[] horizons = (int[]) horizonField.get(index);
+        final int rowCount = rowCountField.getInt(kernel);
+        final int[] horizons = (int[]) horizonField.get(kernel);
         assertThat(rowCount).isGreaterThan(2);
         for (int i = 1; i < rowCount; i++) {
             assertThat(horizons[i]).isGreaterThanOrEqualTo(horizons[i - 1]);
@@ -554,13 +560,14 @@ public final class CoreLayoutManagersHardeningTest {
         final MutableRatios smallLookup = new MutableRatios(smallRatios);
         final JustifiedIndex prefixIndex = new JustifiedIndex(smallLookup, 100, 50, 0);
         prefixIndex.ensurePosition(1, smallRatios.length);
-        assertThat(rowCountField.getInt(prefixIndex)).isEqualTo(1);
+        final Object prefixKernel = kernelField.get(engineField.get(prefixIndex));
+        assertThat(rowCountField.getInt(prefixKernel)).isEqualTo(1);
 
-        final int[] prefixHorizons = (int[]) horizonField.get(prefixIndex);
+        final int[] prefixHorizons = (int[]) horizonField.get(prefixKernel);
         prefixHorizons[0] = 50; // Simulate a wider earlier horizon reaching position 50.
         prefixIndex.ensurePosition(3, smallRatios.length);
-        final int[] updatedHorizons = (int[]) horizonField.get(prefixIndex);
-        final int committedRows = rowCountField.getInt(prefixIndex);
+        final int[] updatedHorizons = (int[]) horizonField.get(prefixKernel);
+        final int committedRows = rowCountField.getInt(prefixKernel);
         assertThat(committedRows).isGreaterThanOrEqualTo(2);
         assertThat(updatedHorizons[1]).isEqualTo(50);
 

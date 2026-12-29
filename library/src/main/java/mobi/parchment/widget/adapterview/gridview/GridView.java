@@ -9,12 +9,16 @@ import android.util.AttributeSet;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.widget.Adapter;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import java.lang.ref.WeakReference;
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.Orientation;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
@@ -27,6 +31,32 @@ import mobi.parchment.widget.adapterview.SnapPosition;
 public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPTER, Group>
         implements OnLongClickListener, OnClickListener, OnSelectedListener, AdapterViewHandler {
 
+    private static final class ProgrammaticConfig {
+        final WeakReference<Context> mContext;
+        final Orientation mOrientation;
+        final SnapPosition mSnapPosition;
+
+        ProgrammaticConfig(
+                final Context context,
+                final Orientation orientation,
+                final SnapPosition snapPosition) {
+            mContext = new WeakReference<>(context);
+            mOrientation = orientation;
+            mSnapPosition = snapPosition;
+        }
+    }
+
+    private static final ThreadLocal<ProgrammaticConfig> PENDING_CONFIG = new ThreadLocal<>();
+
+    private static Context pushProgrammaticConfig(
+            final Context context, final Orientation orientation, final SnapPosition snapPosition) {
+        Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(orientation, "orientation");
+        Objects.requireNonNull(snapPosition, "snapPosition");
+        PENDING_CONFIG.set(new ProgrammaticConfig(context, orientation, snapPosition));
+        return context;
+    }
+
     /**
      * Creates a grid view.
      *
@@ -34,6 +64,22 @@ public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
      */
     public GridView(Context context) {
         super(context);
+    }
+
+    /**
+     * Creates a grid view programmatically with the supplied scroll orientation and snap rule
+     * without XML inflation.
+     *
+     * @param context view context
+     * @param orientation scroll axis orientation
+     * @param snapPosition default cell snap rule
+     */
+    public GridView(
+            @NonNull final Context context,
+            @NonNull final Orientation orientation,
+            @NonNull final SnapPosition snapPosition) {
+        super(pushProgrammaticConfig(context, orientation, snapPosition));
+        PENDING_CONFIG.remove();
     }
 
     /**
@@ -122,16 +168,28 @@ public class GridView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
     @Override
     protected AdapterViewInitializer<Group> getAdapterViewInitializer(
             Context context, AttributeSet attributeSet) {
+        final ProgrammaticConfig pending = PENDING_CONFIG.get();
+        final ProgrammaticConfig config;
+        if (pending != null) {
+            PENDING_CONFIG.remove();
+            config = attributeSet == null && pending.mContext.get() == context ? pending : null;
+        } else {
+            config = null;
+        }
         final GridAttributes gridAttributes = new GridAttributes(context, attributeSet);
 
         final int numberOfViewsPerCell = gridAttributes.getNumberOfViewsPerCell();
         final boolean isViewPager = gridAttributes.isViewPager();
-        final boolean isVertical = gridAttributes.isVertical();
+        final boolean isVertical =
+                config != null
+                        ? config.mOrientation == Orientation.vertical
+                        : gridAttributes.isVertical();
         final int cellSpacing = (int) gridAttributes.getCellSpacing();
         final boolean isCircularScroll = gridAttributes.isCircularScroll();
         final boolean snapToPosition = gridAttributes.isSnapToPosition();
         final int viewPagerInterval = gridAttributes.getViewPagerInterval();
-        final SnapPosition snapPosition = gridAttributes.getSnapPosition();
+        final SnapPosition snapPosition =
+                config != null ? config.mSnapPosition : gridAttributes.getSnapPosition();
         final boolean scrollWithinContent = gridAttributes.scrollWithinContent();
         final boolean selectOnSnap = gridAttributes.selectOnSnap();
         final boolean selectWhileScrolling = gridAttributes.selectWhileScrolling();

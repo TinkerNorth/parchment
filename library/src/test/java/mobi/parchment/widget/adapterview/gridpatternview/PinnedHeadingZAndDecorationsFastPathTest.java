@@ -20,6 +20,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.os.Build;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -522,29 +523,47 @@ public final class PinnedHeadingZAndDecorationsFastPathTest {
         final SectionDecorations decorations = new SectionDecorations();
         decorations.commit(host, pixels, true, 0L, 0L, Integer.MIN_VALUE, Integer.MAX_VALUE, false);
 
+        // Axis-aligned and translated headings on API 21-25 take the hardware rect DIFFERENCE
+        // fast path without allocating mPinClip.
         final RecordingCanvas firstRecord = new RecordingCanvas(createSurface());
         decorations.draw(firstRecord, heading, true);
-
-        final Path firstPath = decorations.pinClip();
-        assertNotNull(firstPath);
-        assertEquals(1, firstRecord.mClipPathCalls);
+        assertNull(decorations.pinClip());
+        assertEquals(1, firstRecord.mClipRectDifferenceCalls);
+        assertEquals(0, firstRecord.mClipPathCalls);
         assertEquals(0, firstRecord.mClipOutRectIntCalls);
         assertEquals(0, firstRecord.mClipOutRectFCalls);
         assertEquals(0, firstRecord.mClipOutPathCalls);
-        assertSame(firstPath, firstRecord.mLastClipPath);
-        assertEquals(Path.FillType.EVEN_ODD, firstRecord.mLastClipFillType);
         assertEquals(1, callback.mOverlays);
 
         heading.setTranslationY(20f);
         final RecordingCanvas secondRecord = new RecordingCanvas(createSurface());
         decorations.draw(secondRecord, heading, true);
-        assertSame(firstPath, decorations.pinClip());
-        assertEquals(1, secondRecord.mClipPathCalls);
-        assertEquals(0, secondRecord.mClipOutRectIntCalls);
-        assertEquals(0, secondRecord.mClipOutRectFCalls);
-        assertEquals(0, secondRecord.mClipOutPathCalls);
-        assertEquals(Path.FillType.EVEN_ODD, secondRecord.mLastClipFillType);
+        assertNull(decorations.pinClip());
+        assertEquals(1, secondRecord.mClipRectDifferenceCalls);
+        assertEquals(0, secondRecord.mClipPathCalls);
         assertEquals(2, callback.mOverlays);
+
+        // Rotated headings (!rectStaysRect) fall back to EVEN_ODD clipPath and reuse mPinClip.
+        heading.setTranslationY(0f);
+        heading.setPivotX(HOST_SIZE / 2f);
+        heading.setPivotY(HEADING_HEIGHT / 2f);
+        heading.setRotation(30f);
+        final RecordingCanvas rotatedFirst = new RecordingCanvas(createSurface());
+        decorations.draw(rotatedFirst, heading, true);
+        final Path firstPath = decorations.pinClip();
+        assertNotNull(firstPath);
+        assertEquals(1, rotatedFirst.mClipPathCalls);
+        assertSame(firstPath, rotatedFirst.mLastClipPath);
+        assertEquals(Path.FillType.EVEN_ODD, rotatedFirst.mLastClipFillType);
+        assertEquals(3, callback.mOverlays);
+
+        heading.setRotation(45f);
+        final RecordingCanvas rotatedSecond = new RecordingCanvas(createSurface());
+        decorations.draw(rotatedSecond, heading, true);
+        assertSame(firstPath, decorations.pinClip());
+        assertEquals(1, rotatedSecond.mClipPathCalls);
+        assertEquals(Path.FillType.EVEN_ODD, rotatedSecond.mLastClipFillType);
+        assertEquals(4, callback.mOverlays);
     }
 
     @Test
@@ -1025,6 +1044,7 @@ public final class PinnedHeadingZAndDecorationsFastPathTest {
         int mClipOutRectIntCalls;
         int mClipOutRectFCalls;
         int mClipOutPathCalls;
+        int mClipRectDifferenceCalls;
         int mClipPathCalls;
         Path mLastClipPath;
         Path.FillType mLastClipFillType;
@@ -1037,6 +1057,16 @@ public final class PinnedHeadingZAndDecorationsFastPathTest {
 
         @Override
         public boolean clipRect(final int left, final int top, final int right, final int bottom) {
+            return true;
+        }
+
+        @SuppressWarnings("deprecation")
+        @Override
+        public boolean clipRect(final RectF rect, final Region.Op op) {
+            if (op == Region.Op.valueOf("DIFFERENCE")) {
+                mClipRectDifferenceCalls++;
+                mLastClipOutRectF.set(rect);
+            }
             return true;
         }
 

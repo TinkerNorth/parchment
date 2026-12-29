@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.os.Build;
 import android.os.Parcel;
 import android.os.Parcelable;
 
@@ -100,6 +101,14 @@ public final class StableLayoutManagerState extends LayoutManagerState<Object> {
         mDescendantId = parcel.readInt();
     }
 
+    private StableLayoutManagerState(final Parcelable superState, final Parcel parcel) {
+        super(superState, parcel);
+        mAnchor = readTarget(parcel);
+        mSelection = readTarget(parcel);
+        mFocus = readTarget(parcel);
+        mDescendantId = parcel.readInt();
+    }
+
     StableLayoutManagerState withSuperState(final Parcelable superState) {
         return new StableLayoutManagerState(
                 superState,
@@ -161,10 +170,21 @@ public final class StableLayoutManagerState extends LayoutManagerState<Object> {
     public static final Parcelable.Creator<StableLayoutManagerState> CREATOR = new StateCreator();
 
     private static final class StateCreator
-            implements Parcelable.Creator<StableLayoutManagerState> {
+            implements Parcelable.ClassLoaderCreator<StableLayoutManagerState> {
+        @Override
+        public StableLayoutManagerState createFromParcel(
+                final Parcel parcel, final ClassLoader loader) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                final ClassLoader resolved =
+                        loader != null ? loader : StableLayoutManagerState.class.getClassLoader();
+                return new StableLayoutManagerState(readSuperState(parcel, resolved), parcel);
+            }
+            return new StableLayoutManagerState(parcel);
+        }
+
         @Override
         public StableLayoutManagerState createFromParcel(final Parcel parcel) {
-            return new StableLayoutManagerState(parcel);
+            return createFromParcel(parcel, StableLayoutManagerState.class.getClassLoader());
         }
 
         @Override
