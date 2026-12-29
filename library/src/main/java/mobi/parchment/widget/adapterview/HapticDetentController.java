@@ -71,9 +71,10 @@ public final class HapticDetentController {
      * Attempts to emit a haptic detent on {@code host} at the supplied instantaneous velocity.
      *
      * <p>Returns {@code false} without invoking {@link View#performHapticFeedback(int)} when the
-     * host or type is {@code null}, haptics or the detent category are disabled, a tick detent's
-     * speed exceeds {@link HapticDetentConfig#getMaxVelocityPxPerSec()}, or the cooldown interval
-     * since the previous detent has not elapsed.
+     * host or type is {@code null}, the host view has haptic feedback disabled ({@link
+     * View#isHapticFeedbackEnabled()} is {@code false}), haptics or the detent category are
+     * disabled, a tick detent's speed exceeds {@link HapticDetentConfig#getMaxVelocityPxPerSec()},
+     * or the cooldown interval since the previous detent has not elapsed.
      *
      * @param host target view on which to perform haptic feedback
      * @param type semantic detent type to emit
@@ -84,7 +85,10 @@ public final class HapticDetentController {
             @Nullable final View host,
             @Nullable final HapticDetentType type,
             final float velocityPxPerSec) {
-        if (host == null || type == null || !mConfig.isEnabled()) {
+        if (host == null
+                || type == null
+                || !mConfig.isEnabled()
+                || !host.isHapticFeedbackEnabled()) {
             return false;
         }
         if (!isCategoryEnabled(type)) {

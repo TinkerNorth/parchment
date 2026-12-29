@@ -30,7 +30,6 @@ final class ItemGestures implements Runnable {
     private final OnItemGestureListener mListener;
     private final ItemGestureBounds mBounds;
     private final LayoutManager<?> mLayout;
-    private final boolean mVertical;
     private final int mSlop;
     private final float mMaxAutoScrollSpeedPxPerSec;
     private State mState = State.IDLE;
@@ -57,7 +56,6 @@ final class ItemGestures implements Runnable {
         mListener = listener;
         mBounds = new ItemGestureBounds(view);
         mLayout = layout;
-        mVertical = layout.isVerticalScroll();
         mSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
         final float rawDensity = view.getResources().getDisplayMetrics().density;
         final float density = rawDensity > 0f && Float.isFinite(rawDensity) ? rawDensity : 1f;
@@ -121,7 +119,7 @@ final class ItemGestures implements Runnable {
 
     private void classifyMove() {
         final float across = crossDistance();
-        final float along = mVertical ? mY - mStartY : mX - mStartX;
+        final float along = mLayout.isVerticalScroll() ? mY - mStartY : mX - mStartX;
         if (Math.max(Math.abs(across), Math.abs(along)) <= mSlop) return;
         if (Math.abs(across) > Math.abs(along)
                 && mListener.canSwipe(mPosition, swipeDirection(across))) {
@@ -157,16 +155,17 @@ final class ItemGestures implements Runnable {
     }
 
     private void followPointer() {
+        final boolean vertical = mLayout.isVerticalScroll();
         if (mRow != null) {
-            if (mState == State.DRAGGING || mVertical)
-                mRow.setTranslationX(mTranslationX + mX - mStartX - (mVertical ? 0 : mScrolled));
-            if (mState == State.DRAGGING || !mVertical)
-                mRow.setTranslationY(mTranslationY + mY - mStartY - (mVertical ? mScrolled : 0));
+            if (mState == State.DRAGGING || vertical)
+                mRow.setTranslationX(mTranslationX + mX - mStartX - (vertical ? 0 : mScrolled));
+            if (mState == State.DRAGGING || !vertical)
+                mRow.setTranslationY(mTranslationY + mY - mStartY - (vertical ? mScrolled : 0));
         }
         if (mState == State.SWIPING) {
             if (mRow != null) {
                 final float distance = crossDistance();
-                final int breadth = mVertical ? mRow.getWidth() : mRow.getHeight();
+                final int breadth = vertical ? mRow.getWidth() : mRow.getHeight();
                 final boolean crossed = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
                 if (crossed && !mSwipeThresholdCrossed) {
                     mSwipeThresholdCrossed = true;
@@ -178,8 +177,8 @@ final class ItemGestures implements Runnable {
             return;
         }
         if (mState != State.DRAGGING) return;
-        final int length = mVertical ? mView.getHeight() : mView.getWidth();
-        final float coordinate = mVertical ? mY : mX;
+        final int length = vertical ? mView.getHeight() : mView.getWidth();
+        final float coordinate = vertical ? mY : mX;
         final int zone = Math.min(2 * mSlop, length / 4);
         final float proximity = computeAutoScrollProximity(coordinate, length, zone);
         final int direction;
@@ -277,7 +276,8 @@ final class ItemGestures implements Runnable {
         if (applied == 0 || mState != State.DRAGGING) return false;
         if (mRow != null) {
             mScrolled += applied;
-            if (mVertical) mRow.setTranslationY(mTranslationY + mY - mStartY - mScrolled);
+            if (mLayout.isVerticalScroll())
+                mRow.setTranslationY(mTranslationY + mY - mStartY - mScrolled);
             else mRow.setTranslationX(mTranslationX + mX - mStartX - mScrolled);
         }
         updateDropTarget();
@@ -341,7 +341,7 @@ final class ItemGestures implements Runnable {
         }
         final float distance = crossDistance();
         final int direction = swipeDirection(distance);
-        final int breadth = mVertical ? mRow.getWidth() : mRow.getHeight();
+        final int breadth = mLayout.isVerticalScroll() ? mRow.getWidth() : mRow.getHeight();
         final boolean complete = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
         cancel();
         if (complete && eligible(from) && mListener.canSwipe(from, direction)) {
@@ -351,11 +351,11 @@ final class ItemGestures implements Runnable {
     }
 
     private float crossDistance() {
-        return mVertical ? mX - mStartX : mY - mStartY;
+        return mLayout.isVerticalScroll() ? mX - mStartX : mY - mStartY;
     }
 
     private int swipeDirection(final float distance) {
-        if (mVertical) return distance < 0 ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
+        if (mLayout.isVerticalScroll()) return distance < 0 ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
         return distance < 0 ? View.FOCUS_UP : View.FOCUS_DOWN;
     }
 
@@ -413,18 +413,19 @@ final class ItemGestures implements Runnable {
             if (eligible(position + 1))
                 add(info, R.id.parchment_move_later, R.string.parchment_move_later);
         }
+        final boolean vertical = mLayout.isVerticalScroll();
         addSwipe(
                 info,
                 position,
                 -1,
                 R.id.parchment_swipe_start,
-                mVertical ? R.string.parchment_swipe_left : R.string.parchment_swipe_up);
+                vertical ? R.string.parchment_swipe_left : R.string.parchment_swipe_up);
         addSwipe(
                 info,
                 position,
                 1,
                 R.id.parchment_swipe_end,
-                mVertical ? R.string.parchment_swipe_right : R.string.parchment_swipe_down);
+                vertical ? R.string.parchment_swipe_right : R.string.parchment_swipe_down);
     }
 
     private void addSwipe(

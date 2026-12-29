@@ -1255,6 +1255,8 @@ public final class SectionAdapter extends IncrementalAdapter
                 }
                 if (update.mapPosition(0) != 0) {
                     mParent.dispatchUpdate(new HeaderReplacedUpdate(offset));
+                } else if (update.payloadAt(0) != AdapterUpdate.UNCHANGED) {
+                    mParent.notifyItemRangeChanged(offset, 1, update.payloadAt(0));
                 }
                 return;
             }
@@ -1332,6 +1334,11 @@ public final class SectionAdapter extends IncrementalAdapter
         @Override
         public int changedEnd() {
             return mStart + Math.min(mNext, mChild.changedEnd());
+        }
+
+        @Override
+        public int prependedCount() {
+            return mStart == 0 ? mChild.prependedCount() : 0;
         }
 
         @Override

@@ -229,6 +229,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private SceneHost mSceneHost;
     private CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
+    @Nullable private ArrayList<OnCheckedItemsChangedListener> mCheckedListeners;
     private int mClickModifiers;
     private boolean mPassive;
     private boolean mDiscardTouchUntilDown;
@@ -1924,6 +1925,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mLastHapticScrollNanos = 0L;
             return;
         }
+        if (state == ScrollState.idle && displacement == 0) {
+            mLastHapticSnapItem = current;
+            mLastHapticScrollNanos = 0L;
+            return;
+        }
         final long nowNanos = nowFrameTimeNanos();
         if (mLastHapticSnapItem == INVALID_POSITION) {
             mLastHapticSnapItem = current;
@@ -1932,12 +1938,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         if (current != mLastHapticSnapItem) {
             float velocityPxPerSec = 0f;
-            if (displacement != 0
-                    && mLastHapticScrollNanos != 0L
-                    && nowNanos > mLastHapticScrollNanos) {
-                final long dtNanos = nowNanos - mLastHapticScrollNanos;
-                velocityPxPerSec =
-                        (float) (Math.abs((double) displacement) * 1_000_000_000.0 / dtNanos);
+            if (displacement != 0) {
+                final long dtNanos;
+                if (mLastHapticScrollNanos != 0L && nowNanos > mLastHapticScrollNanos) {
+                    dtNanos = nowNanos - mLastHapticScrollNanos;
+                } else {
+                    dtNanos = displayFrameIntervalNanos();
+                }
+                if (dtNanos > 0L) {
+                    velocityPxPerSec =
+                            (float) (Math.abs((double) displacement) * 1_000_000_000.0 / dtNanos);
+                }
             }
             controller.trigger(this, HapticDetentType.SNAP_TICK, velocityPxPerSec);
             mLastHapticSnapItem = current;
@@ -2459,7 +2470,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
-     * Registers a listener notified when checked multi-selection items change.
+     * Registers or replaces the primary listener notified when checked multi-selection items
+     * change, without removing additive listeners added via {@link
+     * #addOnCheckedItemsChangedListener(OnCheckedItemsChangedListener)}.
      *
      * @param listener checked-items observer, or {@code null} to clear
      */
@@ -2467,8 +2480,57 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mCheckedListener = listener;
     }
 
+    /**
+     * Registers an additive listener notified whenever checked multi-selection items change,
+     * without replacing the primary listener registered via {@link
+     * #setOnCheckedItemsChangedListener(OnCheckedItemsChangedListener)}.
+     *
+     * <p>Adding a listener that is already registered is a no-op.
+     *
+     * @param listener non-null checked-items observer to add
+     */
+    public void addOnCheckedItemsChangedListener(
+            @NonNull final OnCheckedItemsChangedListener listener) {
+        Objects.requireNonNull(listener, "listener");
+        if (mCheckedListeners == null) {
+            mCheckedListeners = new ArrayList<>();
+        }
+        if (!mCheckedListeners.contains(listener)) {
+            mCheckedListeners.add(listener);
+        }
+    }
+
+    /**
+     * Unregisters an additive checked-items observer previously registered via {@link
+     * #addOnCheckedItemsChangedListener(OnCheckedItemsChangedListener)}.
+     *
+     * @param listener non-null checked-items observer to remove
+     */
+    public void removeOnCheckedItemsChangedListener(
+            @NonNull final OnCheckedItemsChangedListener listener) {
+        Objects.requireNonNull(listener, "listener");
+        if (mCheckedListeners != null) {
+            mCheckedListeners.remove(listener);
+        }
+    }
+
     final void checkedItemsChanged() {
-        if (mCheckedListener != null) mCheckedListener.onCheckedItemsChanged(this);
+        final OnCheckedItemsChangedListener primary = mCheckedListener;
+        if (primary != null) {
+            primary.onCheckedItemsChanged(this);
+        }
+        final ArrayList<OnCheckedItemsChangedListener> listeners = mCheckedListeners;
+        if (listeners == null || listeners.isEmpty()) {
+            return;
+        }
+        final OnCheckedItemsChangedListener[] snapshot =
+                listeners.toArray(new OnCheckedItemsChangedListener[listeners.size()]);
+        for (int index = 0; index < snapshot.length; index++) {
+            final OnCheckedItemsChangedListener listener = snapshot[index];
+            if (listener != primary && listeners.contains(listener)) {
+                listener.onCheckedItemsChanged(this);
+            }
+        }
     }
 
     /**
@@ -4735,36 +4797,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void prunePreparedJobsOutsideWorkingRange(
             final int landingFirst, final int landingLast) {
-        final int empty = WorkingRangeSnapshot.EMPTY_POSITION;
-        int keepFirst = empty;
-        int keepLast = empty;
-        final int visFirst = mWorkingRangeTracker.visibleFirst();
-        final int visLast = mWorkingRangeTracker.visibleLast();
-        if (visFirst >= 0 && visLast >= visFirst) {
-            keepFirst = visFirst;
-            keepLast = visLast;
-        }
-        final int dispFirst = mWorkingRangeTracker.displayFirst();
-        final int dispLast = mWorkingRangeTracker.displayLast();
-        if (dispFirst >= 0 && dispLast >= dispFirst) {
-            keepFirst = keepFirst == empty ? dispFirst : Math.min(keepFirst, dispFirst);
-            keepLast = keepLast == empty ? dispLast : Math.max(keepLast, dispLast);
-        }
-        final int preFirst = mWorkingRangeTracker.preloadFirst();
-        final int preLast = mWorkingRangeTracker.preloadLast();
-        if (preFirst >= 0 && preLast >= preFirst) {
-            keepFirst = keepFirst == empty ? preFirst : Math.min(keepFirst, preFirst);
-            keepLast = keepLast == empty ? preLast : Math.max(keepLast, preLast);
-        }
-        final int trailFirst = mWorkingRangeTracker.trailingFirst();
-        final int trailLast = mWorkingRangeTracker.trailingLast();
-        if (trailFirst >= 0 && trailLast >= trailFirst) {
-            keepFirst = keepFirst == empty ? trailFirst : Math.min(keepFirst, trailFirst);
-            keepLast = keepLast == empty ? trailLast : Math.max(keepLast, trailLast);
-        }
         mAdapterViewInitializer
                 .getAdapterViewManager()
-                .cancelPreparedJobsOutside(keepFirst, keepLast, landingFirst, landingLast);
+                .cancelPreparedJobsOutside(mWorkingRangeTracker, landingFirst, landingLast);
     }
 
     private int planSettlingCandidates(
@@ -6043,6 +6078,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
+    final void cancelCollectionTouchWithoutSnap(final MotionEvent source) {
+        final ChildTouchGestureListener listener = mAdapterViewInitializer.getChildTouchListener();
+        listener.setSuppressSnapOnCancel(true);
+        try {
+            cancelCollectionTouch(source);
+            listener.cancelTouchWithoutSnap();
+        } finally {
+            listener.setSuppressSnapOnCancel(false);
+        }
+    }
+
     final boolean isDisallowInterceptActive() {
         return mChildDisallowsIntercept;
     }
@@ -7213,6 +7259,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mView.mNestedDrag.stopFling();
             mView.refreshAdapterFocus();
             mView.updateTheEmptyViewVisibility();
+            if (layout.mWindowRetainedPendingHostSync) {
+                layout.mWindowRetainedPendingHostSync = false;
+                mView.syncAfterRetainedWindow();
+            }
         }
 
         @Override
@@ -7223,6 +7273,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void onInvalidated() {
             mView.onAdapterDataSetChanged();
+        }
+    }
+
+    void syncAfterRetainedWindow() {
+        final ScrollState state = currentScrollState();
+        commitScrollItems(state);
+        if (mHapticDetentController != null && !mPassive && mHasScrollLayout) {
+            mLastHapticSnapItem = sceneLayout().currentScrollItem();
+        }
+        if (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0) {
+            refreshWorkingRangeNow(mThermalGovernor.tier());
+        }
+        mScrollListenerDispatcher.dispatchItems(this);
+        if (hasEnabledScrollBar()) {
+            invalidate();
         }
     }
 

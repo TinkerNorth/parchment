@@ -139,7 +139,7 @@ HSPLmobi/parchment/widget/adapterview/DragRangeSelectController;->updateEdgeAuto
 HSPLmobi/parchment/widget/adapterview/DragRangeSelectController;->**(**)**
 Lmobi/parchment/widget/adapterview/CollapsingChromeTracker;
 HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->handleScrolled(Lmobi/parchment/widget/adapterview/AbstractAdapterView;I)V
-HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->computeProgress(J)F
+HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->computeProgress(F)F
 HSPLmobi/parchment/widget/adapterview/CollapsingChromeTracker;->**(**)**
 Lmobi/parchment/widget/adapterview/FoldHingeBounds;
 HSPLmobi/parchment/widget/adapterview/FoldHingeBounds;->computeLeftLaneCount(II)I
