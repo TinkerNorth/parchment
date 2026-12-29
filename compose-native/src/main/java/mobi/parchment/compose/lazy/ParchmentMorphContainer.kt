@@ -3,13 +3,11 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.collection.MutableLongObjectMap
 import androidx.compose.animation.animateBounds
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -23,17 +21,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
-import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
-import mobi.parchment.compose.lazy.internal.core.ParchmentItemDecorator
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 
 private const val MORPH_SETTLE_DELAY_MS = 300L
@@ -67,83 +64,15 @@ internal class MorphTransitionState(
     var currentMode: ParchmentMorphMode by mutableStateOf(initialMode)
     var isTransitioning: Boolean by mutableStateOf(false)
 
-    @JvmField var pendingSubpixelFraction: Double = 0.0
-
     @JvmField var containerHasFocus: Boolean = false
-
-    @JvmField var containerAttached: Boolean = false
-
-    @JvmField var lastFocusedKey: Long? = null
-
-    @JvmField var pendingFocusRestoreKey: Long? = null
-
-    @JvmField var shouldRestoreFocus: Boolean = false
-
-    @JvmField val containerFocusRequester: FocusRequester = FocusRequester()
-    private val itemRequesters: MutableLongObjectMap<FocusRequester> = MutableLongObjectMap()
-
-    fun registerRequester(
-        key: Long,
-        requester: FocusRequester,
-    ) {
-        itemRequesters[key] = requester
-    }
-
-    fun unregisterRequester(
-        key: Long,
-        requester: FocusRequester,
-    ) {
-        if (itemRequesters[key] === requester) {
-            itemRequesters.remove(key)
-        }
-    }
-
-    fun requesterFor(key: Long): FocusRequester? = itemRequesters[key]
-}
-
-@Composable
-internal fun MorphFocusItemSlot(
-    registry: MorphTransitionState,
-    key: Any,
-    content: @Composable () -> Unit,
-) {
-    val longKey = key as? Long ?: return content()
-    val requester = remember(longKey) { FocusRequester() }
-    DisposableEffect(registry, longKey, requester) {
-        registry.registerRequester(longKey, requester)
-        onDispose { registry.unregisterRequester(longKey, requester) }
-    }
-    Box(
-        modifier =
-            Modifier
-                .onFocusChanged { focusState ->
-                    if (focusState.isFocused || focusState.hasFocus) {
-                        registry.lastFocusedKey = longKey
-                    }
-                }.focusRequester(requester)
-                .focusGroup(),
-        propagateMinConstraints = true,
-    ) {
-        content()
-    }
 }
 
 internal class MorphAnchorSnapshot(
     @JvmField val anchor: ParchmentAnchor?,
     @JvmField val subpixelFraction: Double,
+    @JvmField val focusKey: Any?,
+    @JvmField val ordinal: PendingScrollTarget?,
 )
-
-private class MorphItemDecorator(
-    private val transitionState: MorphTransitionState,
-) : ParchmentItemDecorator {
-    @Composable
-    override fun Decorate(
-        key: Any,
-        content: @Composable () -> Unit,
-    ) {
-        MorphFocusItemSlot(transitionState, key, content)
-    }
-}
 
 /**
  * Receiver scope provided inside [ParchmentMorphContainer] for observing live morph state and
@@ -187,27 +116,51 @@ public class ParchmentMorphScope internal constructor(
         }
 }
 
+internal fun captureMorphAnchor(
+    state: ParchmentState,
+    transition: MorphTransitionState,
+): MorphAnchorSnapshot {
+    val memory = state.focusMemory
+    val hadFocus = transition.containerHasFocus || state.hasFocusedDescendant || memory.pendingMorphHandoff != null
+    val leading = state.anchor ?: synthesizeLeadingAnchor(state.layoutInfo, state.scrollEngine.layoutDirection)
+    val focusKey =
+        if (hadFocus) {
+            memory.focusedKey ?: memory.pendingMorphHandoff ?: state.pinnedItems.lastOrNull()?.key ?: leading?.itemId
+        } else {
+            null
+        }
+    val anchor = focusKey?.let { state.focusedAnchor(it) } ?: leading
+    val ordinal =
+        if (anchor == null && (state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset != 0)) {
+            PendingScrollTarget(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
+        } else {
+            null
+        }
+    val fraction = state.scrollEngine.fraction
+    return MorphAnchorSnapshot(anchor, if (fraction.isFinite()) fraction else 0.0, focusKey, ordinal)
+}
+
+private fun ParchmentState.focusedAnchor(key: Any): ParchmentAnchor? {
+    val position = targetResolver?.indexForKey(key) ?: -1
+    return if (position >= 0) ParchmentAnchor(parchmentStableKey(key), position, 0) else null
+}
+
 internal fun preserveMorphAnchorOnModeSwitch(
     state: ParchmentState,
     transitionState: MorphTransitionState,
     nextMode: ParchmentMorphMode,
     reducedMotion: Boolean,
+    snapshot: MorphAnchorSnapshot = captureMorphAnchor(state, transitionState),
 ): MorphAnchorSnapshot {
-    val resolvedAnchor = state.anchor ?: synthesizeLeadingAnchor(state.layoutInfo, state.scrollEngine.layoutDirection)
-    val rawFraction = state.scrollEngine.fraction
-    val safeFraction = if (rawFraction.isFinite()) rawFraction else 0.0
-    if (resolvedAnchor != null) {
-        state.anchor = resolvedAnchor
-    } else if (state.pendingTarget == null) {
-        val preserveOrdinal = state.firstVisibleItemIndex > 0 || state.firstVisibleItemScrollOffset != 0
-        if (preserveOrdinal) {
-            state.pendingTarget = PendingScrollTarget(state.firstVisibleItemIndex, state.firstVisibleItemScrollOffset)
-        }
+    state.focusMemory.cancelMorphHandoff()
+    if (state.pendingTarget == null) {
+        state.anchor = snapshot.anchor
+        state.pendingTarget = snapshot.ordinal
+        state.focusMemory.pendingMorphHandoff = snapshot.focusKey
     }
     transitionState.currentMode = nextMode
-    transitionState.pendingSubpixelFraction = safeFraction
     transitionState.isTransitioning = !reducedMotion
-    return MorphAnchorSnapshot(resolvedAnchor, safeFraction)
+    return snapshot
 }
 
 internal fun restoreMorphSubpixelOffset(
@@ -241,14 +194,15 @@ internal fun synthesizeLeadingAnchor(
 
 /**
  * Wraps cross-layout switches (`LIST`, `GRID`, `MASONRY`, `JUSTIFIED`, `CAROUSEL`) in a shared
- * [LookaheadScope] while preserving [state]'s exact leading item anchor key, signed edge, and
- * sub-pixel scroll offset across live mode transitions.
+ * [LookaheadScope]. A focused item anchors the destination layout so it can regain focus after
+ * placement. Otherwise the leading key, signed edge and sub-pixel scroll offset are preserved.
  *
  * @param mode active [ParchmentMorphMode] determining which layout is currently displayed
  * @param state hoistable [ParchmentState] shared across all layout modes in the container
  * @param modifier layout modifier applied to the morph container
  * @param content composable receiving [ParchmentMorphScope] and the active [ParchmentMorphMode]
  */
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 @Composable
 public fun ParchmentMorphContainer(
     mode: ParchmentMorphMode,
@@ -259,57 +213,28 @@ public fun ParchmentMorphContainer(
     val coroutineScope = rememberCoroutineScope()
     val reduced = LocalInspectionMode.current || coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val transitionState = remember(state) { MorphTransitionState(mode) }
-    MorphContainerEffects(state, mode, reduced, transitionState)
-    val itemDecorator = remember(transitionState) { MorphItemDecorator(transitionState) }
-    Box(
-        modifier =
-            modifier
-                .onFocusChanged { focusState ->
-                    transitionState.containerHasFocus = focusState.isFocused || focusState.hasFocus
-                }.focusRequester(transitionState.containerFocusRequester)
-                .focusGroup(),
-    ) {
-        CompositionLocalProvider(LayoutPlacementCore.LocalItemDecorator provides itemDecorator) {
-            LookaheadScope {
-                val morphScope =
-                    remember(this, reduced, transitionState) {
-                        ParchmentMorphScope(this, reduced, transitionState)
-                    }
-                morphScope.content(mode)
-            }
+    val memory = state.focusMemory
+    val direction = LocalLayoutDirection.current
+    // The old focus targets detach before SideEffect runs. A discarded composition must change nothing.
+    val snapshot = if (transitionState.currentMode != mode) captureMorphAnchor(state, transitionState) else null
+    SideEffect {
+        state.scrollEngine.layoutDirection = direction
+        if (snapshot != null) {
+            preserveMorphAnchorOnModeSwitch(state, transitionState, mode, reduced, snapshot)
+        } else if (reduced) {
+            transitionState.isTransitioning = false
         }
     }
-}
-
-@Composable
-private fun MorphContainerEffects(
-    state: ParchmentState,
-    mode: ParchmentMorphMode,
-    reduced: Boolean,
-    transitionState: MorphTransitionState,
-) {
-    val layoutDirection = LocalLayoutDirection.current
-    DisposableEffect(transitionState) {
-        transitionState.containerAttached = true
-        onDispose {
-            transitionState.containerAttached = false
-            transitionState.containerHasFocus = false
-        }
+    DisposableEffect(memory) {
+        Disposal { memory.cancelMorphHandoff() }
     }
     LaunchedEffect(state, mode, reduced) {
-        val fraction = transitionState.pendingSubpixelFraction
-        val restoreFocus = transitionState.shouldRestoreFocus
-        if (fraction != 0.0 || restoreFocus) {
-            withFrameNanos { }
-            if (fraction != 0.0) {
-                restoreMorphSubpixelOffset(state, fraction)
-                transitionState.pendingSubpixelFraction = 0.0
-            }
-            if (restoreFocus) {
-                transitionState.shouldRestoreFocus = false
-                val targetKey = transitionState.pendingFocusRestoreKey
-                transitionState.pendingFocusRestoreKey = null
-                restoreMorphFocusToKey(state, transitionState, targetKey)
+        if (snapshot != null || memory.pendingMorphHandoff != null) {
+            withFrameNanos {}
+            if (snapshot != null) restoreMorphSubpixelOffset(state, snapshot.subpixelFraction)
+            if (!memory.finishMorphHandoff() && memory.pendingMorphHandoff != null) {
+                withFrameNanos {}
+                if (!memory.finishMorphHandoff()) memory.cancelMorphHandoff()
             }
         }
         if (transitionState.isTransitioning) {
@@ -317,44 +242,22 @@ private fun MorphContainerEffects(
             transitionState.isTransitioning = false
         }
     }
-    SideEffect {
-        state.scrollEngine.layoutDirection = layoutDirection
-        if (transitionState.currentMode != mode) {
-            val hadFocus = transitionState.containerHasFocus || state.hasFocusedDescendant
-            val pinnedKey = state.pinnedItems.lastOrNull()?.key as? Long
-            val snapshot = preserveMorphAnchorOnModeSwitch(state, transitionState, mode, reduced)
-            check(snapshot.subpixelFraction.isFinite())
-            if (hadFocus) {
-                transitionState.pendingFocusRestoreKey =
-                    transitionState.lastFocusedKey ?: pinnedKey ?: snapshot.anchor?.itemId
-                transitionState.shouldRestoreFocus = true
-            }
-        } else if (reduced && transitionState.isTransitioning) {
-            transitionState.isTransitioning = false
+    Box(
+        modifier =
+            modifier
+                .motionEventSpy { memory.cancelMorphHandoff() }
+                .onPreviewKeyEvent {
+                    memory.cancelMorphHandoff()
+                    false
+                }.onFocusChanged { transitionState.containerHasFocus = it.hasFocus }
+                .focusGroup(),
+    ) {
+        LookaheadScope {
+            val morphScope =
+                remember(this, reduced, transitionState) {
+                    ParchmentMorphScope(this, reduced, transitionState)
+                }
+            morphScope.content(mode)
         }
-    }
-}
-
-private suspend fun restoreMorphFocusToKey(
-    state: ParchmentState,
-    transitionState: MorphTransitionState,
-    targetKey: Long?,
-) {
-    if (targetKey != null && transitionState.requesterFor(targetKey)?.requestFocus() == true) {
-        return
-    }
-    if (targetKey != null) {
-        val targetIndex = state.targetResolver?.indexForKey(targetKey) ?: -1
-        if (targetIndex >= 0) {
-            state.scrollToItem(targetIndex)
-            withFrameNanos { }
-            if (transitionState.requesterFor(targetKey)?.requestFocus() == true) {
-                return
-            }
-        }
-    }
-    if (transitionState.containerAttached) {
-        val focused = transitionState.containerFocusRequester.requestFocus()
-        transitionState.containerHasFocus = focused
     }
 }

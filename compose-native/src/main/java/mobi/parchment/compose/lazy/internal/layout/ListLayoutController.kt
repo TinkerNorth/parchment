@@ -43,11 +43,12 @@ internal class ListLayoutController(
     private var animationsDisabled: Boolean = false
     private val extentCache = ListExtentCache()
     private var previousCount: Int = 0
+    private var previousContentViewport: Int = 0
     private var previousMaxScroll: Long = 0L
     private var circularInitialized: Boolean = false
     private var pinToTailOnHeal: Boolean = false
     private var pendingSilentShift: Long = 0L
-    private var pendingPrependAnchorPos: Int = -1
+    private var pendingAnchorPos: Int = -1
     private var lastMeasureCommandGeneration: Int = 0
     private var lastFirstMeasured: Int = -1
 
@@ -74,6 +75,11 @@ internal class ListLayoutController(
 
     override val breadthUnits: Int
         get() = 1
+
+    override fun isHeading(index: Int): Boolean {
+        val headers = currentProvider.stickyEntries
+        return headers.binarySearchBy(index) { it.position } >= 0
+    }
 
     override val isCircular: Boolean
         get() = config?.circular == true && currentProvider.itemCount > 1
@@ -185,24 +191,22 @@ internal class ListLayoutController(
             )
         val viewportMain = if (vertical) viewportSize.height else viewportSize.width
         val viewportCross = if (vertical) viewportSize.width else viewportSize.height
-        val breadth = (viewportCross - padding.crossTotalPx).coerceAtLeast(0)
-        measuredViewportExtent = if (breadth > 0) viewportMain else 0
-
-        if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
+        if (!prepareMeasure(provider, viewportSize, padding, animationsDisabled)) {
             pinToTailOnHeal = false
             lastFirstMeasured = -1
             stickyTracker.clearParent()
             stickyTracker.clearChild()
             if (provider.itemCount == 0) {
+                extentCache.clear()
                 circularInitialized = false
-                wrapTracker.clear()
                 previousCount = 0
+                previousContentViewport = 0
                 previousMaxScroll = 0L
             }
-            resetEmptyMeasure(provider, animationsDisabled, currentConfig.emptyInfo(padding, viewportSize))
             return layout(viewportSize.width, viewportSize.height) {}
         }
 
+        val breadth = viewportCross - padding.crossTotalPx
         val surface = ensureExtentSurface(currentConfig, provider, viewportMain, breadth, padding)
         val childConstraints =
             if (vertical) {
@@ -211,7 +215,22 @@ internal class ListLayoutController(
                 Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = breadth, maxHeight = breadth)
             }
         val pass = ListMeasurePass(currentConfig, provider, surface, childConstraints, viewportSize, padding)
+        pass.animations = animator.frame
         return measureVisibleRows(pass)
+    }
+
+    private fun shouldFollowTail(
+        currentConfig: ListLayoutConfig,
+        count: Int,
+        mode: ExtentReuseMode,
+        contentViewport: Int,
+    ): Boolean {
+        val enabled = !currentConfig.circular && currentConfig.followTailPx > 0 && previousCount > 0
+        if (!enabled || mode == ExtentReuseMode.PREPENDED || state.pendingTarget != null) return false
+        val tailGap = previousMaxScroll - state.scrollEngine.offset
+        val shrank = contentViewport < previousContentViewport
+        val follow = if (shrank) !state.isScrollInProgress else count > previousCount
+        return follow && tailGap <= currentConfig.followTailPx
     }
 
     private fun ensureExtentSurface(
@@ -225,11 +244,9 @@ internal class ListLayoutController(
         val previousAnchor = state.anchor
         val resolved = extentCache.resolve(currentConfig, provider, breadth, previousAnchor)
         val surface = checkNotNull(extentCache.current)
-        val grew = previousCount > 0 && provider.itemCount > previousCount
-        val isTailGrowth = grew && resolved.mode != ExtentReuseMode.PREPENDED
-        val tailGap = previousMaxScroll - previousOffset
-        val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
-        val wasNearTail = canFollow && isTailGrowth && tailGap <= currentConfig.followTailPx.toLong()
+        val contentViewport = viewportMain - padding.beforePx - padding.afterPx
+        val wasNearTail = shouldFollowTail(currentConfig, provider.itemCount, resolved.mode, contentViewport)
+        previousContentViewport = contentViewport
         pinToTailOnHeal = wasNearTail
         val effectiveCircular = currentConfig.circular && provider.itemCount > 1
         val maxScroll =
@@ -246,7 +263,7 @@ internal class ListLayoutController(
             val before = state.scrollEngine.offset
             circularInitialized = restoreCircularListOffset(state, provider, surface, period, preserveOffset)
             pendingSilentShift = if (preserveOffset) 0L else state.scrollEngine.offset - before
-            pendingPrependAnchorPos = -1
+            pendingAnchorPos = -1
         } else {
             circularInitialized = false
             val restoreContext =
@@ -259,7 +276,7 @@ internal class ListLayoutController(
                 )
             restoreListOffset(state, provider, surface, restoreContext)
             pendingSilentShift = restoreContext.silentShift
-            pendingPrependAnchorPos = restoreContext.prependAnchorPosition
+            pendingAnchorPos = restoreContext.anchorPosition
         }
         previousCount = provider.itemCount
         previousMaxScroll = state.scrollEngine.maximum
@@ -272,13 +289,13 @@ internal class ListLayoutController(
         pass.pinToTail = pinToTailOnHeal
         pinToTailOnHeal = false
         pass.silentOffsetShift += pendingSilentShift
-        val scrollingUpAnchor = pendingPrependAnchorPos
+        val restoredAnchorPos = pendingAnchorPos
         pendingSilentShift = 0L
-        pendingPrependAnchorPos = -1
+        pendingAnchorPos = -1
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        pass.configureUpwardHeal(state, scrollingUpAnchor, programmaticJump, initialOffset)
+        pass.configureUpwardHeal(state, restoredAnchorPos, programmaticJump, initialOffset)
 
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
         lastFirstMeasured = pass.firstMeasured
@@ -296,7 +313,7 @@ internal class ListLayoutController(
         val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
         lastScrollOffset = finalOffset
         val shift = pass.scrollShift(layoutDirection, scrollDelta)
-        prepareAnimatorFrame(pass.provider, finalOffset, shift, animationsDisabled, pass.inputs)
+        animator.frame.prepare(animator, shift)
         recordListState(state, pass)
         if (!isInspection && pass.firstMeasured >= 0 && !effectiveCircular) {
             val window =
@@ -325,6 +342,12 @@ private class ListExtentCache {
     private var breadthPx: Int = -1
     private var vertical: Boolean = true
     private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
+
+    fun clear() {
+        current = null
+        providerRef = null
+        boundary = PrependAnchorCore.EMPTY_BOUNDARY
+    }
 
     fun resolve(
         config: ListLayoutConfig,

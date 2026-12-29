@@ -23,7 +23,6 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
 import mobi.parchment.compose.lazy.ParchmentSceneList
@@ -34,12 +33,12 @@ import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.focus.BeyondBoundsNavigator
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsElement
+import mobi.parchment.compose.lazy.internal.focus.parchmentItemFocusAndSemantics
 import mobi.parchment.widget.adapterview.ParallaxOptions
 
 internal class StageLayoutParams(
-    @JvmField val fgEntries: List<ParallaxSceneEntry>,
+    @JvmField val foreground: StageForeground,
     @JvmField val bgEntries: List<ParallaxSceneEntry>,
-    @JvmField val fgGapPx: Int,
     @JvmField val bgGapPx: Int,
     @JvmField val options: ParallaxOptions,
     @JvmField val isInspection: Boolean,
@@ -67,8 +66,7 @@ internal class PreparedParallaxLayer(
 )
 
 internal class MultiLayerStageParams(
-    @JvmField val fgEntries: List<ParallaxSceneEntry>,
-    @JvmField val fgGapPx: Int,
+    @JvmField val foreground: StageForeground,
     @JvmField val layers: List<PreparedParallaxLayer>,
     @JvmField val options: ParallaxOptions,
     @JvmField val isInspection: Boolean,
@@ -79,6 +77,7 @@ internal class StagePlacedChild(
     @JvmField val placeable: Placeable,
     @JvmField val y: Int,
     @JvmField val subpixel: Float,
+    @JvmField val x: Int = 0,
 )
 
 internal class ParallaxStageResolver(
@@ -108,8 +107,8 @@ internal class ParallaxStageResolver(
     override val viewportExtent: Int
         get() = measuredViewportHeight
 
-    override val itemCount: Int
-        get() = foreground?.entries?.size ?: 0
+    override var itemCount: Int by mutableIntStateOf(0)
+        private set
 
     override val scrollOffset: Long
         get() = state.scrollOffsetPixels
@@ -134,7 +133,14 @@ internal class ParallaxStageResolver(
         viewportPx: Int,
     ) {
         foreground = strip
+        itemCount = strip.entries.size
         measuredViewportHeight = viewportPx
+    }
+
+    fun clearViewport(count: Int) {
+        foreground = null
+        itemCount = count
+        measuredViewportHeight = 0
     }
 
     override fun indexForKey(key: Any): Int =
@@ -211,6 +217,7 @@ internal fun Modifier.parchmentParallaxSurface(
     state: ParchmentState,
     resolver: ParallaxStageResolver,
     scrollOptions: ScrollSurfaceOptions,
+    contentPadding: PaddingValues,
 ): Modifier {
     FocusNav.BindResolver(state, resolver)
     val withBeyond = this.then(ParchmentBeyondBoundsElement(resolver, Orientation.Vertical, reverseLayout = false))
@@ -218,9 +225,7 @@ internal fun Modifier.parchmentParallaxSurface(
         withBeyond
             .applyScrollSurface(
                 state = state,
-                engine = state.scrollEngine,
-                interactionSource = state.interactionSource,
-                contentPadding = PaddingValues(0.dp),
+                contentPadding = contentPadding,
                 options = scrollOptions,
             ).applySemantics(resolver)
     }
@@ -284,7 +289,8 @@ internal fun StageSceneBox(
         }
     if (pinnedItems != null) {
         LazyLayoutPinnableItem(sceneId, index, pinnedItems) {
-            Box(modifier = modifier, propagateMinConstraints = true) { content(sceneId) }
+            val foreground = modifier.parchmentItemFocusAndSemantics(sceneId, index)
+            Box(modifier = foreground, propagateMinConstraints = true) { content(sceneId) }
         }
     } else {
         Box(modifier = modifier, propagateMinConstraints = true) { content(sceneId) }

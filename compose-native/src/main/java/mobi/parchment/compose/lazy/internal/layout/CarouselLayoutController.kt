@@ -30,7 +30,6 @@ import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
@@ -38,10 +37,12 @@ import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
 import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import mobi.parchment.engine.CarouselEngine
 
+private val NO_CAROUSEL_PADDING = ResolvedContentPadding(0, 0, 0, 0)
 private const val CAROUSEL_FLAG_RTL = 1
 private const val CAROUSEL_FLAG_PURE_SCROLL = 2
 private const val CAROUSEL_FLAG_INITIAL_BIND = 4
@@ -88,6 +89,10 @@ internal class CarouselEngineCache {
 
     val current: CarouselEngine?
         get() = cached
+
+    fun clear() {
+        cached = null
+    }
 
     fun resolve(
         widthPx: Int,
@@ -339,12 +344,20 @@ internal class CarouselLayoutController(
         val viewportSize = LayoutPlacementCore.resolveViewportSize(this, constraints, currentConfig.isInspection)
         val vertical = currentConfig.orientation == Orientation.Vertical
         val mainExtent = if (vertical) viewportSize.height else viewportSize.width
-        val crossExtent = if (vertical) viewportSize.width else viewportSize.height
-        measuredViewportExtent = if (crossExtent > 0) mainExtent else 0
+        if (!prepareMeasure(provider, viewportSize, NO_CAROUSEL_PADDING, currentConfig.animationsDisabled)) {
+            focusAlignJob?.cancel()
+            focusAlignJob = null
+            lastProvider = null
+            if (provider.itemCount == 0) {
+                engineCache.clear()
+                circularInitialized = false
+            }
+            return layout(viewportSize.width, viewportSize.height) {}
+        }
         val previousEngine = engineCache.current
         val geometry = engineCache.resolve(mainExtent, currentConfig, provider.itemCount)
-        val reusable = geometry === previousEngine
-        state.scrollEngine.updateBounds(if (crossExtent > 0) geometry.maxScroll() else 0L)
+        val reusable = geometry === previousEngine && !anchorMovedOnResume(provider)
+        state.scrollEngine.updateBounds(geometry.maxScroll())
         if (!geometry.isCircular()) {
             circularInitialized = false
             restoreCarouselScrollOffset(state, provider, geometry, reusable)
@@ -386,11 +399,12 @@ internal class CarouselLayoutController(
                 viewportSize = viewportSize,
                 flagMask = flagMask,
             )
+        pass.animations = animator.frame
         pass.measureVisibleCards(this, offset, extraFocusIndex, wrapTracker)
         val pinned = FocusNav.collectPinnedIndices(state, this@CarouselLayoutController)
         pass.measureFocusTarget(this, extraFocusIndex, extraFocusForward)
         pass.measurePinnedCards(this, pinned, offset, wrapTracker)
-        pass.prepareAnimator(animator, offset, scrollDelta)
+        pass.prepareAnimator(animator, scrollDelta)
         pass.publishAndPrefetch(state, prefetcher, offset)
 
         return layout(viewportSize.width, viewportSize.height) {
@@ -433,7 +447,7 @@ private class CarouselMeasurePass(
 
     @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
 
-    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    @JvmField var animations: AnimationFrameContext? = null
     private val measuredIndices: HashSet<Int> = HashSet()
     private val activeKeys: MutableLongSet = MutableLongSet()
 
@@ -517,7 +531,7 @@ private class CarouselMeasurePass(
                 rawSpec
             }
         infos.add(ParchmentItemInfo(index, key, itemOffset, itemSize))
-        inputs.add(VisibleItemAnimationInput(key, itemOffset, itemSize, effectiveSpec))
+        animations?.record(key, itemOffset, itemSize, effectiveSpec)
     }
 
     private fun buildCardConstraints(exposed: Int): Constraints {
@@ -616,7 +630,6 @@ private class CarouselMeasurePass(
 
     fun prepareAnimator(
         animator: ParchmentItemAnimator,
-        offset: Long,
         scrollDelta: Long,
     ) {
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
@@ -626,16 +639,7 @@ private class CarouselMeasurePass(
             } else {
                 IntOffset(if (isRtl) clampedDelta else -clampedDelta, 0)
             }
-        animator.prepareFrame(
-            entries = inputs,
-            frame =
-                AnimationFrameContext(
-                    scrollOffset = offset,
-                    scrollShift = scrollShift,
-                    animationsDisabled = config.animationsDisabled,
-                    isStillInSnapshot = { k -> provider.positionForStableId(k) >= 0 },
-                ),
-        )
+        animator.frame.prepare(animator, scrollShift)
     }
 
     fun publishAndPrefetch(

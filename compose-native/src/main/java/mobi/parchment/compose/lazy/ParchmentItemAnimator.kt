@@ -25,30 +25,63 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import mobi.parchment.widget.adapterview.StableIdLookup
 
 internal class VisibleItemAnimationInput(
     @JvmField val key: Long,
-    val offset: IntOffset,
+    var offset: IntOffset,
     val size: IntSize,
     @JvmField val spec: ParchmentItemAnimationSpec?,
 )
 
-internal class AnimationFrameContext(
-    @JvmField val scrollOffset: Long,
-    val scrollShift: IntOffset,
-    @JvmField val animationsDisabled: Boolean,
-    @JvmField val isStillInSnapshot: (Long) -> Boolean,
-)
+internal class AnimationFrameContext {
+    @JvmField val entries = ArrayList<VisibleItemAnimationInput>()
+
+    @JvmField var snapshot: StableIdLookup? = null
+
+    @JvmField var animationsDisabled = false
+
+    @JvmField var hasVisible = false
+    private var trackAll = false
+    var scrollShift = IntOffset.Zero
+
+    fun reset(
+        provider: StableIdLookup?,
+        disabled: Boolean,
+        active: Boolean,
+    ) {
+        entries.clear()
+        snapshot = provider
+        animationsDisabled = disabled
+        hasVisible = false
+        trackAll = active
+    }
+
+    fun record(
+        key: Long,
+        offset: IntOffset,
+        size: IntSize,
+        spec: ParchmentItemAnimationSpec?,
+    ) {
+        hasVisible = true
+        if (!animationsDisabled && (trackAll || spec?.isEnabled == true)) {
+            entries.add(VisibleItemAnimationInput(key, offset, size, spec))
+        }
+    }
+
+    fun prepare(
+        animator: ParchmentItemAnimator,
+        shift: IntOffset,
+    ) {
+        scrollShift = shift
+        animator.prepareFrame(entries, this)
+    }
+}
 
 internal class ItemAnimationPlacement(
     val offset: IntOffset,
     @JvmField val alpha: Float,
     @JvmField val layer: GraphicsLayer?,
-)
-
-private class PreviousItemSnapshot(
-    val offset: IntOffset,
-    @JvmField val spec: ParchmentItemAnimationSpec?,
 )
 
 private class ActiveItemSlot(
@@ -80,12 +113,13 @@ internal class ParchmentItemAnimator(
     private val scope: CoroutineScope,
     private val graphicsContext: GraphicsContext?,
 ) {
+    @JvmField val frame = AnimationFrameContext()
     private val activeSlots = MutableLongObjectMap<ActiveItemSlot>()
-    private var previousItems = MutableLongObjectMap<PreviousItemSnapshot>()
-    private var scratchPreviousItems = MutableLongObjectMap<PreviousItemSnapshot>()
+    private var previousItems = MutableLongObjectMap<VisibleItemAnimationInput>()
+    private var scratchPreviousItems = MutableLongObjectMap<VisibleItemAnimationInput>()
     private val visibleKeys = MutableLongSet()
     private val disappearing = ArrayList<DisappearingItemSlot>()
-    private var previousInSnapshot: ((Long) -> Boolean)? = null
+    private var previousInSnapshot: StableIdLookup? = null
     private var hadPreviousFrame: Boolean = false
 
     var frameRevision: Int by mutableIntStateOf(0)
@@ -102,15 +136,11 @@ internal class ParchmentItemAnimator(
         frame: AnimationFrameContext,
     ) {
         if (frame.animationsDisabled) {
-            Snapshot.withoutReadObservation {
-                releaseAll()
-                for (index in entries.indices) {
-                    val entry = entries[index]
-                    previousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
-                }
-                previousInSnapshot = frame.isStillInSnapshot
-                hadPreviousFrame = entries.isNotEmpty()
+            if (hasActiveAnimations || previousItems.isNotEmpty()) {
+                Snapshot.withoutReadObservation { releaseAll() }
             }
+            previousInSnapshot = null
+            hadPreviousFrame = false
             return
         }
 
@@ -122,8 +152,8 @@ internal class ParchmentItemAnimator(
             }
         }
         if (!hasActiveAnimations && previousItems.isEmpty() && !hasAnyTrackedSpec) {
-            previousInSnapshot = frame.isStillInSnapshot
-            hadPreviousFrame = hadPreviousFrame || entries.isNotEmpty()
+            previousInSnapshot = frame.snapshot
+            hadPreviousFrame = hadPreviousFrame || frame.hasVisible || entries.isNotEmpty()
             return
         }
 
@@ -156,6 +186,7 @@ internal class ParchmentItemAnimator(
     }
 
     fun releaseAll() {
+        frame.reset(null, disabled = true, active = false)
         activeSlots.forEachValue { slot ->
             slot.placementJob?.cancel()
             slot.fadeInJob?.cancel()
@@ -166,14 +197,10 @@ internal class ParchmentItemAnimator(
         scratchPreviousItems.clear()
         previousInSnapshot = null
         hadPreviousFrame = false
-        if (disappearing.isNotEmpty()) {
-            val copy = disappearing.toList()
-            disappearing.clear()
-            for (index in copy.indices) {
-                val slot = copy[index]
-                slot.job?.cancel()
-                releaseDisappearing(slot)
-            }
+        while (disappearing.isNotEmpty()) {
+            val slot = disappearing.removeAt(disappearing.lastIndex)
+            slot.job?.cancel()
+            releaseDisappearing(slot)
         }
     }
 
@@ -195,7 +222,7 @@ internal class ParchmentItemAnimator(
             visibleKeys += entry.key
             updateVisibleEntry(entry, frame.scrollShift, hadPrevious)
             if (entry.spec?.isEnabled == true) {
-                scratchPreviousItems[entry.key] = PreviousItemSnapshot(entry.offset, entry.spec)
+                scratchPreviousItems[entry.key] = entry
             }
         }
         processRemovedEntries(frame)
@@ -205,8 +232,8 @@ internal class ParchmentItemAnimator(
         val nextPrevious = scratchPreviousItems
         scratchPreviousItems = previousItems
         previousItems = nextPrevious
-        previousInSnapshot = frame.isStillInSnapshot
-        hadPreviousFrame = hadPreviousFrame || entries.isNotEmpty()
+        previousInSnapshot = frame.snapshot
+        hadPreviousFrame = hadPreviousFrame || frame.hasVisible || entries.isNotEmpty()
     }
 
     private fun updateVisibleEntry(
@@ -235,7 +262,10 @@ internal class ParchmentItemAnimator(
         }
 
         val slot = activeSlots.getOrPut(entry.key) { ActiveItemSlot() }
-        if (spec.fadeOutSpec != null && slot.layer == null) {
+        if (spec.fadeOutSpec == null) {
+            slot.layer?.let { graphicsContext?.releaseGraphicsLayer(it) }
+            slot.layer = null
+        } else if (slot.layer == null) {
             slot.layer = graphicsContext?.createGraphicsLayer()
         }
         animateEntryTransition(entry, spec, slot, scrollShift, hadPrevious)
@@ -269,7 +299,9 @@ internal class ParchmentItemAnimator(
                         }
                     }
             }
-        } else if (hadPrevious && spec.fadeInSpec != null && previousInSnapshot?.invoke(entry.key) != true) {
+        } else if (
+            hadPrevious && spec.fadeInSpec != null && (previousInSnapshot?.positionForStableId(entry.key) ?: -1) < 0
+        ) {
             val fadeInSpec = spec.fadeInSpec
             slot.pendingAlpha = 0f
             slot.fadeInJob?.cancel()
@@ -292,7 +324,7 @@ internal class ParchmentItemAnimator(
             slot.fadeInJob?.cancel()
             val fadeOutSpec = previous.spec?.fadeOutSpec
             val layer = slot.layer
-            if (!frame.isStillInSnapshot(key) && fadeOutSpec != null) {
+            if (fadeOutSpec != null && checkNotNull(frame.snapshot).positionForStableId(key) < 0) {
                 val activeDelta = slot.pendingPlacementDelta ?: Snapshot.withoutReadObservation { slot.placement.value }
                 val initialAlpha = slot.pendingAlpha ?: Snapshot.withoutReadObservation { slot.alpha.value }
                 val startOffset = previous.offset + activeDelta + frame.scrollShift

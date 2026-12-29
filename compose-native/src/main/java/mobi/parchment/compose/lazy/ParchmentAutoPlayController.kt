@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
 import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
 
@@ -280,10 +281,10 @@ public class ParchmentAutoPlayController(
     internal suspend fun runAutoPlayLoop() {
         advanceJob?.join()
         while (!isPaused) {
-            val count = state.currentItemCount()
+            val count = state.currentItemCount
             if (count <= 1) {
                 progressState.floatValue = 0f
-                snapshotFlow { state.currentItemCount() }.first { it > 1 }
+                snapshotFlow { state.currentItemCount }.first { it > 1 }
             }
             val completed =
                 tickAutoPlayInterval(
@@ -327,7 +328,7 @@ private fun resolveNextAutoPlayStep(
     loopMode: ParchmentAutoPlayLoopMode,
     direction: Int,
 ): AutoPlayStepResult? {
-    val rawCount = state.currentItemCount()
+    val rawCount = state.currentItemCount
     val reachableCount = resolveAutoPlayReachableCount(state, rawCount)
     if (reachableCount <= 1) return null
     val current = resolveActiveAutoPlayIndex(state).coerceIn(0, reachableCount - 1)
@@ -409,7 +410,7 @@ private fun AutoPlayEffects(
     }
     DisposableEffect(controller, coroutineScope) {
         controller.bindScope(coroutineScope)
-        onDispose { controller.bindScope(null) }
+        Disposal { controller.bindScope(null) }
     }
     if (!isInspection) {
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -435,7 +436,7 @@ private fun AutoPlayEffects(
                 AccessibilityManager.AccessibilityStateChangeListener { _ -> syncA11y() }
             am?.addTouchExplorationStateChangeListener(touchListener)
             am?.addAccessibilityStateChangeListener(stateListener)
-            onDispose {
+            Disposal {
                 lifecycle.removeObserver(observer)
                 am?.removeTouchExplorationStateChangeListener(touchListener)
                 am?.removeAccessibilityStateChangeListener(stateListener)

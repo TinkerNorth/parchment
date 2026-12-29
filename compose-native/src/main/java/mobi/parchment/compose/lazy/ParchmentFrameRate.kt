@@ -3,13 +3,19 @@
 
 package mobi.parchment.compose.lazy
 
+import android.content.res.Configuration
+import android.os.Build
 import androidx.compose.ui.FrameRateCategory
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.preferredFrameRate
 
 /**
@@ -31,7 +37,7 @@ public fun resolveParchmentFrameRateCategory(
  * Opt-in Adaptive Refresh Rate (ARR) frame-rate voting modifier backed by Compose UI's
  * [preferredFrameRate] API. Votes [FrameRateCategory.High] only while [state] is actively
  * scrolling and returns to [FrameRateCategory.Default] at rest without triggering caller
- * recomposition on scroll start or stop.
+ * recomposition on scroll start or stop. Fixed-rate televisions keep the default vote.
  */
 public fun Modifier.parchmentFrameRate(
     state: ParchmentState,
@@ -63,16 +69,29 @@ private class ParchmentFrameRateElement(
     override fun hashCode(): Int = state.hashCode()
 }
 
-private class ParchmentFrameRateNode(
+internal class ParchmentFrameRateNode(
     private var state: ParchmentState,
 ) : DelegatingNode(),
-    ObserverModifierNode {
-    private var hasActiveVote: Boolean = false
-    private var activeCategory: FrameRateCategory = FrameRateCategory.Default
-    private var activeDelegate: Modifier.Node? = null
+    ObserverModifierNode,
+    CompositionLocalConsumerModifierNode {
+    private var configuration: Configuration? = null
+    private var allowHighRate = true
+    private var inactiveDelegate: Modifier.Node? = null
+    var activeCategory: FrameRateCategory = FrameRateCategory.Default
+        private set
+    var activeDelegate: Modifier.Node? = null
+        private set
 
     override fun onAttach() {
         syncObservedFrameRate()
+    }
+
+    override fun onDetach() {
+        activeDelegate?.let { undelegate(it) }
+        activeDelegate = null
+        inactiveDelegate = null
+        activeCategory = FrameRateCategory.Default
+        configuration = null
     }
 
     override fun onObservedReadsChanged() {
@@ -91,24 +110,36 @@ private class ParchmentFrameRateNode(
     private fun syncObservedFrameRate() {
         var resolved = FrameRateCategory.Default
         observeReads {
-            resolved = resolveParchmentFrameRateCategory(state, enabled = true)
+            val config = currentValueOf(LocalConfiguration)
+            if (configuration !== config) {
+                configuration = config
+                val mode = config.uiMode and Configuration.UI_MODE_TYPE_MASK
+                val television = mode == Configuration.UI_MODE_TYPE_TELEVISION
+                allowHighRate = !television || supportsAdaptiveRefresh()
+            }
+            resolved = resolveParchmentFrameRateCategory(state, enabled = allowHighRate)
         }
         applyCategory(resolved)
     }
 
+    private fun supportsAdaptiveRefresh(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return false
+        val display = currentValueOf(LocalView).display
+        return try {
+            display?.hasArrSupport() == true
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
     private fun applyCategory(nextCategory: FrameRateCategory) {
-        if (hasActiveVote && activeCategory == nextCategory) return
+        if (activeDelegate != null && activeCategory == nextCategory) return
         val existing = activeDelegate
-        if (existing != null) {
-            undelegate(existing)
-            activeDelegate = null
-        }
-        val delegateNode = createFrameRateDelegate(nextCategory)
-        if (delegateNode != null) {
-            activeDelegate = delegate(delegateNode)
-        }
+        if (existing != null) undelegate(existing)
+        val next = inactiveDelegate ?: createFrameRateDelegate(nextCategory)
+        inactiveDelegate = existing
+        activeDelegate = next?.let { delegate(it) }
         activeCategory = nextCategory
-        hasActiveVote = true
     }
 
     private fun createFrameRateDelegate(category: FrameRateCategory): Modifier.Node? {

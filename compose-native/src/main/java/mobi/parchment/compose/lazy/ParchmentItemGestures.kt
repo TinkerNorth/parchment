@@ -117,7 +117,7 @@ private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resour
     val onMove = callbacks.onMove
     if (config.dragEnabled && onMove != null) {
         val stateCount = gestureState.state.totalItemsCount
-        val totalCount = if (stateCount > 0) stateCount else gestureState.state.currentItemCount()
+        val totalCount = if (stateCount > 0) stateCount else gestureState.state.currentItemCount
         if (itemIndex > 0) {
             val label = ParchmentA11y.string(resources, R.string.parchment_compose_move_earlier, ACTION_MOVE_EARLIER)
             actions.add(

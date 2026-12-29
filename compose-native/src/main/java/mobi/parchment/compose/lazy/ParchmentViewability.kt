@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.Disposal
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_VIEWABILITY_MIN_FRACTION = 0.5f
@@ -399,7 +400,7 @@ public fun rememberParchmentViewabilityTracker(
                     if (!nextStarted) tracker.flushExits(SystemClock.uptimeMillis(), emit)
                 }
             lifecycle.addObserver(observer)
-            onDispose {
+            Disposal {
                 lifecycle.removeObserver(observer)
                 tracker.flushExits(SystemClock.uptimeMillis(), emit)
             }

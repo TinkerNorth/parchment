@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -358,7 +359,7 @@ private fun rememberScrubberCallbacks(
     val maxIndex = (sections.size - 1).coerceAtLeast(0)
 
     DisposableEffect(jumpJobHolder) {
-        onDispose {
+        Disposal {
             jumpJobHolder.job?.cancel()
             jumpJobHolder.job = null
         }

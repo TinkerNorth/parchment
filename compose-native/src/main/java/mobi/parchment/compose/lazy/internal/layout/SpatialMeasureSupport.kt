@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentItemInfo
@@ -17,7 +18,6 @@ import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
-import mobi.parchment.compose.lazy.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -72,7 +72,7 @@ internal class SpatialMeasureFrame(
 
     @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
 
-    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    @JvmField var animations: AnimationFrameContext? = null
 
     @JvmField var firstPos: Int = -1
 
@@ -120,7 +120,7 @@ internal class SpatialMeasureFrame(
             val size = IntSize(width, height)
             placed.add(MeasuredTilePlacement(key, primary, posOffset, measured.extras))
             infos.add(ParchmentItemInfo(pos, key, posOffset, size))
-            inputs.add(VisibleItemAnimationInput(key, posOffset, size, measured.animationSpec))
+            animations?.record(key, posOffset, size, measured.animationSpec)
         }
     }
 

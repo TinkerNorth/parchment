@@ -18,7 +18,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -31,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.layout.CarouselFocalSnapFlingBehavior
 import mobi.parchment.compose.lazy.internal.layout.CarouselFocusBringIntoViewSpec
@@ -88,21 +88,26 @@ public fun LazyParchmentCarousel(
     val maskShape: Shape = if (cornerRadius > 0.dp) RoundedCornerShape(cornerRadius) else RectangleShape
     val coroutineScope = rememberCoroutineScope()
     val graphicsContext = LocalGraphicsContext.current
-    val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val latestContent = rememberUpdatedState(content)
-    val infoStore = remember(state) { CarouselItemInfoStore() }
-    val providerState =
-        remember(latestContent, maskShape, options, infoStore, state) {
-            derivedStateOf {
-                val pattern = PatternItemProvider.collect(content = latestContent.value)
-                MaskedCarouselItemProvider(pattern, maskShape, options, infoStore, state.pinnedItems)
-            }
-        }
+    val latestMask = rememberUpdatedState(maskShape)
+    val latestOptions = rememberUpdatedState(options)
     val controller =
-        remember(state, providerState, infoStore) {
-            CarouselLayoutController(state, providerState, coroutineScope, graphicsContext, infoStore)
+        remember(state, graphicsContext) {
+            val infoStore = CarouselItemInfoStore()
+            val provider =
+                derivedStateOf {
+                    val pattern = PatternItemProvider.collect(content = latestContent.value)
+                    MaskedCarouselItemProvider(
+                        pattern,
+                        latestMask.value,
+                        latestOptions.value,
+                        infoStore,
+                        state.pinnedItems,
+                    )
+                }
+            CarouselLayoutController(state, provider, coroutineScope, graphicsContext, infoStore)
         }
-    controller.sync(rememberCarouselLayoutConfig(preset, preferredCardWidth, spacing, motionScale, options))
+    controller.sync(carouselLayoutConfig(preset, preferredCardWidth, spacing, controller.reducedMotion, options))
     val densityDpi = density.density * DEFAULT_DENSITY_DPI
     val effectiveFling =
         if (focalSnap) {
@@ -128,11 +133,11 @@ public fun LazyParchmentCarousel(
 }
 
 @Composable
-private fun rememberCarouselLayoutConfig(
+private fun carouselLayoutConfig(
     preset: ParchmentCarouselPreset,
     preferredCardWidth: Dp,
     spacing: Dp,
-    motionScale: Float,
+    reducedMotion: Boolean,
     options: ParchmentCarouselOptions,
 ): CarouselLayoutConfig {
     val density = LocalDensity.current
@@ -144,7 +149,7 @@ private fun rememberCarouselLayoutConfig(
             previewPx = MAX_PREVIEW_DP.dp.roundToPx().coerceAtLeast(1),
             spacingPx = spacing.roundToPx(),
             isInspection = isInspection,
-            animationsDisabled = isInspection || motionScale == 0f,
+            animationsDisabled = isInspection || reducedMotion,
         ).withOptions(options)
     }
 }
@@ -175,7 +180,7 @@ private fun Modifier.carouselTapToFocus(
 ): Modifier {
     val jobHolder = remember(state) { TapFocusJobHolder() }
     DisposableEffect(jobHolder) {
-        onDispose { jobHolder.cancel() }
+        Disposal { jobHolder.cancel() }
     }
     return this.pointerInput(state, controller, jobHolder) {
         awaitEachGesture {

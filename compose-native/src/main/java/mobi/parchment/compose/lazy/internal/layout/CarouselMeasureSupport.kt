@@ -51,6 +51,7 @@ import mobi.parchment.compose.lazy.chainZIndexParentData
 import mobi.parchment.compose.lazy.computeCarouselContentShiftPx
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.extractZIndexProvider
+import mobi.parchment.compose.lazy.internal.focus.parchmentItemFocusAndSemantics
 import mobi.parchment.engine.CarouselEngine
 import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.math.abs
@@ -152,6 +153,7 @@ internal class MaskedCarouselItemProvider(
             modifier =
                 Modifier
                     .then(CarouselZIndexForwarderElement(zIndexForwarder, index, infoStore))
+                    .parchmentItemFocusAndSemantics(key, index)
                     .clip(maskShape)
                     .focusGroup(),
         ) { measurables, bounds ->

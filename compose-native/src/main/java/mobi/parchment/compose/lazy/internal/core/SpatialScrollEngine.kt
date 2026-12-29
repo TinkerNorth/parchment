@@ -31,6 +31,7 @@ internal interface IndexedExtentSource {
     fun estimatedItemExtent(index: Int): Int?
 }
 
+@JvmDefaultWithoutCompatibility
 internal interface CarouselPageSource {
     val carouselStep: Int
     val carouselItemCount: Int
@@ -40,6 +41,7 @@ internal interface CarouselPageSource {
         get() = true
 }
 
+@JvmDefaultWithoutCompatibility
 internal interface ScrollTargetResolver {
     val viewportExtent: Int
     val itemCount: Int
@@ -129,6 +131,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         private set
     var fraction: Double by mutableDoubleStateOf(0.0)
         private set
+    var viewportAvailable: Boolean by mutableStateOf(true)
     var host: Remeasurement? by mutableStateOf(null)
         private set
     var lastScrolledForward: Boolean by mutableStateOf(false)
@@ -164,12 +167,12 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         motionFrameCache?.clear()
     }
 
-    fun canScrollForward(): Boolean = host != null && (offset < maximum || fraction < 0.0)
+    fun canScrollForward(): Boolean = viewportAvailable && host != null && (offset < maximum || fraction < 0.0)
 
-    fun canScrollBackward(): Boolean = host != null && (offset > 0L || fraction > 0.0)
+    fun canScrollBackward(): Boolean = viewportAvailable && host != null && (offset > 0L || fraction > 0.0)
 
     fun consume(delta: Float): Float {
-        val attached = if (delta.isFinite()) host else null
+        val attached = if (viewportAvailable && delta.isFinite()) host else null
         if (attached == null) return 0f
         val minMove = (-offset).toDouble()
         val maxMove = (maximum - offset).toDouble()
@@ -236,7 +239,9 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     }
 
     fun restoreSavedOffset(savedOffset: Long) {
-        offset = savedOffset.coerceAtLeast(0L)
+        val restored = savedOffset.coerceAtLeast(0L)
+        maximum = maxOf(maximum, restored)
+        offset = restored
         fraction = 0.0
         velocityTracker.clear()
     }

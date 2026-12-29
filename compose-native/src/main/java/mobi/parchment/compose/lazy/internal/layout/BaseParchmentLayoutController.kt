@@ -4,33 +4,46 @@
 package mobi.parchment.compose.lazy.internal.layout
 
 import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
-import mobi.parchment.compose.lazy.AnimationFrameContext
+import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentItemAnimator
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
+import mobi.parchment.compose.lazy.ParchmentPatternScope
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.VisibleItemAnimationInput
+import mobi.parchment.compose.lazy.PatternItemProvider
 import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.focus.BeyondBoundsNavigator
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
 import mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsElement
 
 internal abstract class BaseParchmentLayoutController(
@@ -43,6 +56,10 @@ internal abstract class BaseParchmentLayoutController(
     BeyondBoundsNavigator {
     val prefetcher: ParchmentPrefetcher = ParchmentPrefetcher()
     val animator: ParchmentItemAnimator = ParchmentItemAnimator(scope, graphicsContext)
+    private val motionScale = scope.coroutineContext[MotionDurationScale]
+
+    val reducedMotion: Boolean
+        get() = (motionScale?.scaleFactor ?: 1f) == 0f
 
     protected var lastScrollOffset: Long? = null
     protected var extraFocusIndex: Int = -1
@@ -101,20 +118,6 @@ internal abstract class BaseParchmentLayoutController(
         block: () -> T?,
     ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
 
-    protected fun prepareAnimatorFrame(
-        provider: ParchmentSnapshot,
-        offset: Long,
-        shift: IntOffset,
-        animationsDisabled: Boolean,
-        entries: List<VisibleItemAnimationInput>,
-    ) {
-        val frame =
-            AnimationFrameContext(offset, shift, animationsDisabled) { k ->
-                provider.positionForStableId(k) >= 0
-            }
-        animator.prepareFrame(entries = entries, frame = frame)
-    }
-
     protected fun <T> searchLinearBeyondBounds(
         forward: Boolean,
         maxSteps: Int,
@@ -152,16 +155,56 @@ internal abstract class BaseParchmentLayoutController(
         )
     }
 
-    protected fun resetEmptyMeasure(
+    protected fun anchorMovedOnResume(provider: ParchmentSnapshot): Boolean {
+        val saved = state.anchor
+        if (lastScrollOffset != null || saved == null) return false
+        return saved.position >= provider.itemCount || provider.idAt(saved.position) != saved.itemId
+    }
+
+    protected fun prepareMeasure(
         provider: ParchmentSnapshot,
+        viewport: IntSize,
+        padding: ResolvedContentPadding,
         animationsDisabled: Boolean,
-        emptyInfo: ParchmentLayoutInfo,
-    ) {
+    ): Boolean {
+        val vertical = orientation == Orientation.Vertical
+        val main = if (vertical) viewport.height else viewport.width
+        val cross = if (vertical) viewport.width else viewport.height
+        val hasMain = main > padding.beforePx.toLong() + padding.afterPx
+        val hasCross = cross > padding.crossStartPx.toLong() + padding.crossEndPx
+        val count = provider.itemCount
+        measuredViewportExtent = if (hasMain && hasCross && count > 0) main else 0
+        val disabled = animationsDisabled || (count > 0 && measuredViewportExtent == 0)
+        animator.frame.reset(provider, disabled, animator.hasActiveAnimations)
+        if (measuredViewportExtent > 0) {
+            state.prepareForMeasure()
+            return true
+        }
+
         lastScrollOffset = null
         prefetcher.cancelAll()
-        prepareAnimatorFrame(provider, 0L, IntOffset.Zero, animationsDisabled, emptyList())
-        state.scrollEngine.updateBounds(0L)
-        state.applyMeasureResult(emptyInfo, 0, 0, null)
+        if (count == 0) wrapTracker.clear()
+        val offset = if (count == 0) 0L else state.scrollOffsetPixels
+        animator.frame.prepare(animator, IntOffset.Zero)
+        val axis = ParchmentAxisConfig(orientation, reverseLayout, padding.beforePx, padding.afterPx)
+        state.applyEmptyMeasure(ParchmentLayoutInfo(emptyList(), offset, offset, count, viewport, axis))
+        return false
+    }
+}
+
+/** Keep content changes in the derived provider, preserving the controller and its layout caches. */
+@Composable
+internal fun <C : BaseParchmentLayoutController> rememberPatternController(
+    state: ParchmentState,
+    content: ParchmentPatternScope.() -> Unit,
+    create: (ParchmentState, State<PatternItemProvider>, CoroutineScope, GraphicsContext) -> C,
+): C {
+    val scope = rememberCoroutineScope()
+    val graphicsContext = LocalGraphicsContext.current
+    val latestContent = rememberUpdatedState(content)
+    return remember(state, scope, graphicsContext) {
+        val provider = derivedStateOf { PatternItemProvider.collect(state.pinnedItems, latestContent.value) }
+        create(state, provider, scope, graphicsContext)
     }
 }
 
@@ -184,8 +227,6 @@ internal fun ParchmentLazyHost(
             withBeyond
                 .applyScrollSurface(
                     state = state,
-                    engine = state.scrollEngine,
-                    interactionSource = state.interactionSource,
                     contentPadding = contentPadding,
                     options = scrollOptions,
                     bringIntoViewSpec = bringIntoViewSpec,
@@ -202,10 +243,12 @@ internal fun ParchmentLazyHost(
         } else {
             baseModifier.then(extraModifier)
         }
-    LazyLayout(
-        itemProvider = { controller.activeItemProvider },
-        modifier = surfaceModifier,
-        prefetchState = controller.prefetcher.prefetchState,
-        measurePolicy = controller,
-    )
+    CompositionLocalProvider(LocalParchmentSurface provides controller) {
+        LazyLayout(
+            itemProvider = { controller.activeItemProvider },
+            modifier = surfaceModifier,
+            prefetchState = controller.prefetcher.prefetchState,
+            measurePolicy = controller,
+        )
+    }
 }

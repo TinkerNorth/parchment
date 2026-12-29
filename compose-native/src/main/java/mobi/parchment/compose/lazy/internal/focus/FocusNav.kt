@@ -9,9 +9,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.overscroll
 import androidx.compose.runtime.Composable
@@ -29,13 +27,14 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SemanticsCore
-import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import kotlin.math.abs
 
+@JvmDefaultWithoutCompatibility
 internal interface BeyondBoundsNavigator {
     fun <T> searchBeyondBounds(
         forward: Boolean,
@@ -49,31 +48,6 @@ internal interface BeyondBoundsNavigator {
         maxSteps: Int,
         block: (hasMoreContent: Boolean) -> T?,
     ): T? = searchBeyondBounds(forward, focusedBounds) { block(false) }
-}
-
-internal class StickyInsetBringIntoViewSpec(
-    private val delegate: BringIntoViewSpec,
-    private val leadingInsetPx: () -> Float,
-) : BringIntoViewSpec {
-    override fun calculateScrollDistance(
-        offset: Float,
-        size: Float,
-        containerSize: Float,
-    ): Float {
-        if (!FocusNav.isValidBringIntoViewInput(offset, size, containerSize)) return 0f
-        val rawInset = leadingInsetPx()
-        val maxInset = (containerSize - 1f).coerceAtLeast(0f)
-        val inset = if (rawInset.isFinite()) rawInset.coerceIn(0f, maxInset) else 0f
-        return if (inset <= 0f) {
-            delegate.calculateScrollDistance(offset, size, containerSize)
-        } else {
-            delegate.calculateScrollDistance(
-                offset = offset - inset,
-                size = size,
-                containerSize = containerSize - inset,
-            )
-        }
-    }
 }
 
 internal class CircularFocusWrapTracker {
@@ -148,23 +122,47 @@ internal object FocusNav {
             else -> null
         }
 
-    fun isValidBringIntoViewInput(
-        offset: Float,
-        size: Float,
-        containerSize: Float,
-    ): Boolean = offset.isFinite() && size.isFinite() && containerSize.isFinite() && containerSize > 0f
-
     fun collectPinnedIndices(
         state: ParchmentState,
         resolver: ScrollTargetResolver,
     ): IntArray {
         val pinnedItems = state.pinnedItems
-        val size = pinnedItems.size
+        val restoredKey = state.focusMemory.key
         val count = resolver.itemCount
-        if (state.suppressOffscreenPinned || size == 0 || count <= 0) return EMPTY_PINNED_INDICES
+        if (state.suppressOffscreenPinned || count <= 0) return EMPTY_PINNED_INDICES
+        val restoreIndex = if (restoredKey != null) resolver.indexForKey(restoredKey) else -1
+        val restore = restoreIndex in 0 until count
+        return when {
+            restore && (pinnedItems.isEmpty() || pinnedItems.singleOrNull()?.key == restoredKey) ->
+                state.focusMemory.pin(restoreIndex)
+            !restore && pinnedItems.isEmpty() -> EMPTY_PINNED_INDICES
+            else -> combinePins(state, resolver, if (restore) restoreIndex else -1)
+        }
+    }
+
+    private fun containsIntPrefix(
+        array: IntArray,
+        count: Int,
+        value: Int,
+    ): Boolean {
+        for (i in 0 until count) {
+            if (array[i] == value) return true
+        }
+        return false
+    }
+
+    private fun combinePins(
+        state: ParchmentState,
+        resolver: ScrollTargetResolver,
+        restoreIndex: Int,
+    ): IntArray {
+        val count = resolver.itemCount
+        val pinnedItems = state.pinnedItems
+        val size = pinnedItems.size + if (restoreIndex >= 0) 1 else 0
         val out = IntArray(size)
         var outCount = 0
-        for (i in 0 until size) {
+        if (restoreIndex >= 0) out[outCount++] = restoreIndex
+        for (i in pinnedItems.indices) {
             val item = pinnedItems[i]
             val key = item.key
             val resolved = if (key != null) resolver.indexForKey(key) else item.index
@@ -241,7 +239,7 @@ internal object FocusNav {
     ) {
         DisposableEffect(state, resolver) {
             state.attach(resolver, resolver)
-            onDispose {
+            Disposal {
                 resolver.onDetached()
                 state.detach(resolver)
             }
@@ -250,16 +248,14 @@ internal object FocusNav {
 
     @Composable
     fun Modifier.applyScrollSurface(
-        state: ScrollableState,
-        engine: SpatialScrollEngine,
-        interactionSource: MutableInteractionSource,
+        state: ParchmentState,
         contentPadding: PaddingValues,
         options: ScrollSurfaceOptions,
         bringIntoViewSpec: BringIntoViewSpec? = null,
         leadingInsetPx: (() -> Float)? = null,
     ): Modifier {
         val layoutDirection = LocalLayoutDirection.current
-        engine.layoutDirection = layoutDirection
+        state.scrollEngine.layoutDirection = layoutDirection
         val reverseDirection =
             ScrollableDefaults.reverseDirection(
                 layoutDirection = layoutDirection,
@@ -280,15 +276,14 @@ internal object FocusNav {
             } else {
                 clipped
             }
+        val baseSpec = bringIntoViewSpec ?: LocalBringIntoViewSpec.current
         val effectiveBringIntoViewSpec =
-            if (leadingInsetPx != null) {
-                val baseSpec = bringIntoViewSpec ?: LocalBringIntoViewSpec.current
-                remember(baseSpec, leadingInsetPx) { StickyInsetBringIntoViewSpec(baseSpec, leadingInsetPx) }
-            } else {
-                bringIntoViewSpec
+            remember(baseSpec, state, leadingInsetPx) {
+                ViewportInsetBringIntoViewSpec(baseSpec, state, leadingInsetPx)
             }
         return withOverscroll
-            .then(engine)
+            .then(state.scrollEngine)
+            .retargetTvFocusGroup(state)
             .scrollable(
                 state = state,
                 orientation = options.orientation,
@@ -296,20 +291,9 @@ internal object FocusNav {
                 enabled = options.userScrollEnabled,
                 reverseDirection = reverseDirection,
                 flingBehavior = options.flingBehavior,
-                interactionSource = interactionSource,
+                interactionSource = state.interactionSource,
                 bringIntoViewSpec = effectiveBringIntoViewSpec,
             )
-    }
-
-    private fun containsIntPrefix(
-        array: IntArray,
-        count: Int,
-        value: Int,
-    ): Boolean {
-        for (i in 0 until count) {
-            if (array[i] == value) return true
-        }
-        return false
     }
 
     private fun Modifier.clipToContentPadding(
@@ -416,10 +400,11 @@ internal object KeyboardNav {
     internal fun executeNavigationAction(
         surface: ParchmentSemantics,
         action: Int,
+        layoutDirection: LayoutDirection = surface.scrollHostState.scrollEngine.layoutDirection,
     ): Boolean =
         when (action) {
-            NAV_ACTION_PAGE_FORWARD -> scrollSurfaceByPage(surface, forward = true)
-            NAV_ACTION_PAGE_BACKWARD -> scrollSurfaceByPage(surface, forward = false)
+            NAV_ACTION_PAGE_FORWARD -> scrollSurfaceByPage(surface, layoutDirection, forward = true)
+            NAV_ACTION_PAGE_BACKWARD -> scrollSurfaceByPage(surface, layoutDirection, forward = false)
             NAV_ACTION_HOME -> surface.itemCount > 0 && surface.scrollToIndex(0)
             NAV_ACTION_END -> surface.itemCount > 0 && surface.scrollToIndex(surface.itemCount - 1)
             else -> false
@@ -427,13 +412,20 @@ internal object KeyboardNav {
 
     private fun scrollSurfaceByPage(
         surface: ParchmentSemantics,
+        layoutDirection: LayoutDirection,
         forward: Boolean,
     ): Boolean {
         val pageExtent = surface.viewportExtent.toFloat()
         val valid = surface.itemCount > 0 && pageExtent.isFinite() && pageExtent > 0f
         if (!valid) return false
         val raw = if (forward) pageExtent else -pageExtent
-        val signed = if (surface.reverseLayout) -raw else raw
+        val reversed =
+            CircularVirtualSpace.isEffectiveReverseScrolling(
+                surface.orientation,
+                surface.reverseLayout,
+                layoutDirection,
+            )
+        val signed = if (reversed) -raw else raw
         val consumed = surface.scrollHostState.dispatchRawDelta(signed)
         val scrollable =
             surface.maxScrollOffset > 0L &&
