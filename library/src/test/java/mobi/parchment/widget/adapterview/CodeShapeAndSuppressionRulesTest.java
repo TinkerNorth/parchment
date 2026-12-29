@@ -259,15 +259,6 @@ public final class CodeShapeAndSuppressionRulesTest {
         map.put(
                 "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentHapticDetents.kt",
                 2);
-        map.put(
-                "examples/compose/showcase/src/main/java/mobi/parchment/showcase/PhotoLibraryScreen.kt",
-                1);
-        map.put(
-                "examples/compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt",
-                1);
-        map.put(
-                "examples/compose/showcase/src/main/java/mobi/parchment/showcase/SpatialGalleryScreen.kt",
-                2);
         return Collections.unmodifiableMap(map);
     }
 

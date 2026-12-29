@@ -115,7 +115,7 @@ case "${1:-}" in
           -Pandroid.testInstrumentationRunnerArguments.shardIndex=1
         scripts/gradle-with-maven-retry.sh --console=plain --stacktrace -p examples/compose \
           :showcase:connectedDebugAndroidTest :showcase:assembleDebug
-        PATH="$analyzer_path" python3 -B scripts/check_showcase_launch.py
+        PATH="$analyzer_path" python3 -B scripts/check_showcase_launch.py --verify-process-death
         ;;
     esac
     ;;

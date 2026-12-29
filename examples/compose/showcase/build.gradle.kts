@@ -8,6 +8,7 @@ import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
+import java.util.Properties
 import javax.inject.Inject
 
 plugins {
@@ -58,13 +59,42 @@ abstract class SyncCoastalAssetsTask : DefaultTask() {
     }
 }
 
+@CacheableTask
+abstract class SyncCoastalLicensesTask : DefaultTask() {
+    @get:Inject
+    abstract val fs: FileSystemOperations
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val licenses: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun syncLicenses() {
+        fs.sync {
+            into(outputDir.get().asFile)
+            into("licenses") { from(licenses) }
+        }
+    }
+}
+
+val libraryVersion =
+    providers.fileContents(rootProject.layout.projectDirectory.file("../../gradle.properties")).asText.map { text ->
+        val properties = Properties()
+        text.reader().use { properties.load(it) }
+        requireNotNull(properties.getProperty("VERSION_NAME")) { "Missing VERSION_NAME" }
+    }
+
 android {
     namespace = "mobi.parchment.showcase"
+    testOptions.unitTests.isIncludeAndroidResources = true
     defaultConfig {
         applicationId = "mobi.parchment.showcase"
         minSdk = 24
         versionCode = 1
-        versionName = "1.0.0"
+        versionName = libraryVersion.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk =
             libs.versions.targetSdk
@@ -107,8 +137,22 @@ val syncCoastalAssets =
         )
     }
 
+val syncCoastalLicenses =
+    tasks.register<SyncCoastalLicensesTask>("syncCoastalLicenses") {
+        val notices = rootProject.layout.projectDirectory.dir("../../sample/src/main/assets/licenses")
+        licenses.from(
+            notices.file("Inter-OFL.txt"),
+            notices.file("RobotoMono-OFL.txt"),
+            notices.file("Nord-MIT.txt"),
+        )
+    }
+
 androidComponents {
     onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            syncCoastalLicenses,
+            SyncCoastalLicensesTask::outputDir,
+        )
         variant.sources.res?.addGeneratedSourceDirectory(
             syncCoastalAssets,
             SyncCoastalAssetsTask::outputDir,
@@ -133,6 +177,10 @@ dependencies {
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.activity)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.compose.test.junit4)
+    testImplementation(libs.compose.test.manifest)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)
 }

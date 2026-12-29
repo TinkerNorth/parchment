@@ -21,6 +21,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import mobi.parchment.showcase.domain.ShowcaseScreen
+import mobi.parchment.showcase.domain.SpatialGalleryMode
+import mobi.parchment.showcase.ui.kit.LocalShowcaseTvConfig
+import mobi.parchment.showcase.ui.kit.ShowcaseTvConfig
+import mobi.parchment.showcase.ui.shell.ShowcaseAppRoot
+import mobi.parchment.showcase.ui.stages.social.SOCIAL_CARD_WIDTH_DP
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -71,9 +77,9 @@ class ShowcaseTvNavigationTest {
 
             scenario.onActivity { activity ->
                 val composeView = activity.findViewById<ComposeView>(R.id.showcase_compose_root)
-                val cache = resolveSharedArtworkCache(activity.applicationContext)
+                val cache = activity.artworkCache
                 composeView.setContent {
-                    CompositionLocalProvider(LocalShowcaseTvConfig provides ShowcaseTvConfig.Tv) {
+                    CompositionLocalProvider(LocalShowcaseTvConfig provides ShowcaseTvConfig.television(activity)) {
                         ShowcaseAppRoot(initialScreen = ShowcaseScreen.HOME, artworkCache = cache)
                     }
                 }
@@ -134,7 +140,7 @@ class ShowcaseTvNavigationTest {
     @Test
     fun tvControlsAndPhotoDetailOverlayFocusTrapAndBackRestore() {
         launchTvShowcase(screen = "g2", engine = "native").use { scenario ->
-            assertNotNull(ui.awaitNode("tv:nav_rail"))
+            val rail = Rect().also(ui.awaitNode("tv:nav_rail")::getBoundsInScreen)
             assertNotNull(ui.awaitNode("g2:photo_2001"))
             awaitFocusedTag("g2:photo_2001")
 
@@ -143,6 +149,8 @@ class ShowcaseTvNavigationTest {
             awaitFocusedTag("g2:photo_2002")
             injectKey(KeyEvent.KEYCODE_MENU, InputDevice.SOURCE_KEYBOARD)
             assertNotNull(ui.awaitNode("tv:controls_drawer"))
+            val scrim = Rect().also(ui.awaitNode("controls:scrim")::getBoundsInScreen)
+            assertTrue("Controls scrim $scrim must cover the navigation rail $rail", scrim.contains(rail))
             awaitFocusedTag("stage:controls_close")
             scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
             ui.waitForIdle()
@@ -168,6 +176,8 @@ class ShowcaseTvNavigationTest {
             // Open PhotoDetailOverlay on photo 2001, verify TV hint text, focus trap, and exact restoration.
             ui.clickTag("g2:photo_2001")
             assertNotNull(ui.awaitNode("g2:detail_overlay"))
+            val detail = Rect().also(ui.awaitNode("g2:detail_overlay")::getBoundsInScreen)
+            assertTrue("Photo detail $detail must cover the navigation rail $rail", detail.contains(rail))
             ui.awaitStatus("g2:detail_overlay", "Press Back to return to gallery.")
             awaitFocusedTag("g2:detail_close")
             repeat(TRAP_PROBE_STEPS) {
@@ -503,6 +513,8 @@ class ShowcaseTvNavigationTest {
     }
 
     private companion object {
+        const val TV_OVERSCAN_HORIZONTAL_DP = 48
+        const val TV_OVERSCAN_VERTICAL_DP = 27
         const val OVERSCAN_TOLERANCE_PX: Int = 4
         const val TV_1080P_USABLE_HEIGHT_DP: Float = 486f
         const val G1_SHELF_SCROLL_STEPS: Int = 4

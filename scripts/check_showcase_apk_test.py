@@ -7,6 +7,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 from unittest.mock import patch
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
@@ -29,8 +30,23 @@ from check_showcase_apk import (  # noqa: E402
     verify_manifest,
 )
 
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = next(line.split("=", 1)[1] for line in (ROOT / "gradle.properties").read_text().splitlines()
+               if line.startswith("VERSION_NAME="))
+LICENSE_FILES = ("Inter-OFL.txt", "RobotoMono-OFL.txt", "Nord-MIT.txt")
+
+
+def write_fixture(path, *, omit=None, corrupt=None):
+    with ZipFile(path, "w") as apk:
+        for name in LICENSE_FILES:
+            if name != omit:
+                original = (ROOT / "sample/src/main/assets/licenses" / name).read_bytes()
+                apk.writestr("assets/licenses/" + name, b"stale" if name == corrupt else original)
+    return path
+
+
 MANIFEST = f"""
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACKAGE}">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACKAGE}" android:versionName="{VERSION}">
     <uses-sdk android:minSdkVersion="24" />
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
@@ -160,6 +176,16 @@ class ShowcaseChecks(unittest.TestCase):
             with self.subTest(prefix=prefix, extra=name), self.assertRaises(ValueError):
                 verify_classes(REQUIRED_CLASSES | {name})
 
+    def test_rejects_missing_or_stale_license_and_launcher_version(self):
+        with self.assertRaisesRegex(ValueError, "versionName"):
+            verify_manifest(MANIFEST.replace(VERSION, "0.0.0-stale"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "fixture.apk"
+            for name in LICENSE_FILES:
+                for defect in ("omit", "corrupt"):
+                    with self.subTest(file=name, defect=defect), self.assertRaisesRegex(ValueError, name):
+                        check_showcase_apk.verify_licenses(write_fixture(path, **{defect: name}))
+
     def test_find_apkanalyzer_and_verify_apk(self):
         with tempfile.TemporaryDirectory() as directory:
             sdk = Path(directory)
@@ -177,7 +203,9 @@ class ShowcaseChecks(unittest.TestCase):
                 find_apkanalyzer()
 
         dex_output = "\n".join(f"C d 1 1 100 {name}" for name in sorted(REQUIRED_CLASSES))
-        apk = Path("examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        apk = write_fixture(Path(directory.name) / "fixture.apk")
         with patch.object(check_showcase_apk, "find_apkanalyzer", return_value="/sdk/apkanalyzer"), patch.object(
             check_showcase_apk.subprocess, "check_output", side_effect=[MANIFEST, dex_output]
         ) as check_output, patch("builtins.print"):
@@ -200,7 +228,9 @@ class ShowcaseChecks(unittest.TestCase):
             verify_classes(release_classes | {"androidx.recyclerview.widget.RecyclerView"}, release=True)
 
         dex_output = "\n".join(f"C d 1 1 100 {name}" for name in sorted(release_classes))
-        apk = Path("examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk")
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        apk = write_fixture(Path(directory.name) / "fixture.apk")
         with patch.object(check_showcase_apk, "find_apkanalyzer", return_value="/sdk/apkanalyzer"), patch.object(
             check_showcase_apk.subprocess, "check_output", side_effect=[release_manifest, dex_output]
         ) as check_output, patch("builtins.print"):
@@ -279,6 +309,33 @@ class ShowcaseChecks(unittest.TestCase):
                 sleep.assert_called_with(1)
                 adb.assert_called_with("-s", SERIAL, "uninstall", PACKAGE)
                 self.assertEqual(adb.call_count, len(responses))
+
+    @patch.object(launch, "verify_apk")
+    def test_process_death_requires_the_nondefault_pill_before_and_after_relaunch(self, _verify):
+        def pill(label, package=PACKAGE):
+            return (
+                f'<hierarchy><node package="{package}" resource-id="home:engine_pill" '
+                f'content-desc="Engine {label}. Tap to switch" bounds="[100,80][260,128]"/></hierarchy>'
+            )
+
+        responses = [SERIAL, "1", "Success", COMPONENT, START, WINDOW, pill("Native"), "",
+                     pill("View Host"), pill("View Host"), "Success"]
+        with patch.object(launch, "adb", side_effect=responses) as adb, patch("builtins.print"), \
+                patch.object(launch, "kill_and_relaunch", return_value=(1001, 2002)) as kill:
+            launch.check_launcher(verify_process_death=True)
+        self.assertIn(("-s", SERIAL, "shell", "input", "tap", "180", "104"),
+                      [call.args for call in adb.call_args_list])
+        kill.assert_called_once_with(PACKAGE, COMPONENT, SERIAL)
+        adb.assert_called_with("-s", SERIAL, "uninstall", PACKAGE)
+
+        for restored in [pill("Native"), pill("View Host", "unrelated"), "", pill("View Host").replace("260", "100")]:
+            responses = [SERIAL, "1", "Success", COMPONENT, START, WINDOW, pill("Native"), "",
+                         pill("View Host"), *([restored] * 5), "Success"]
+            with patch.object(launch, "adb", side_effect=responses) as adb, patch("builtins.print"), \
+                    patch.object(launch, "kill_and_relaunch", return_value=(1001, 2002)), \
+                    patch.object(launch.time, "sleep"), self.assertRaisesRegex(ValueError, "View Host"):
+                launch.check_launcher(verify_process_death=True)
+            adb.assert_called_with("-s", SERIAL, "uninstall", PACKAGE)
 
     @patch.object(launch, "verify_apk")
     def test_launcher_intent_and_cleanup_even_after_failure(self, verify):
