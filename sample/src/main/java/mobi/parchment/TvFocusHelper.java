@@ -3,6 +3,8 @@
 
 package mobi.parchment;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
 import android.animation.ObjectAnimator;
 import android.animation.PropertyValuesHolder;
 import android.animation.ValueAnimator;
@@ -12,6 +14,8 @@ import android.view.ViewGroup;
 import android.view.animation.DecelerateInterpolator;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 
@@ -56,48 +60,110 @@ public final class TvFocusHelper {
             return;
         }
         final InitialContentFocus pending = new InitialContentFocus(host);
+        host.addOnAttachStateChangeListener(pending);
         host.addOnLayoutChangeListener(pending);
         host.post(pending);
     }
 
     static boolean tryFocusPrimaryContent(@NonNull final ViewGroup host) {
+        if (!host.isAttachedToWindow()) {
+            return false;
+        }
         if (host.hasFocus() && !host.isFocused()) {
             return true;
         }
-        final View target = resolvePrimaryContentChild(host);
-        if (target == null) {
-            return false;
+        if (focusFirstCandidateIn(host)) {
+            return true;
         }
-        return target.requestFocus() || (host.hasFocus() && !host.isFocused());
+        return host.hasFocus() && !host.isFocused();
     }
 
-    @Nullable
-    private static View resolvePrimaryContentChild(@NonNull final ViewGroup host) {
-        if (host.getChildCount() == 0) {
-            return null;
+    private static boolean focusFirstCandidateIn(@NonNull final ViewGroup host) {
+        final int count = host.getChildCount();
+        if (count == 0) {
+            return false;
         }
-        View first = null;
-        if (host instanceof AbstractAdapterView) {
-            final AbstractAdapterView<?, ?> collection = (AbstractAdapterView<?, ?>) host;
-            final int count = collection.getChildCount();
-            for (int index = 0; index < count; index++) {
-                final View child = collection.getChildAt(index);
-                if (collection.getPositionForView(child) == 0) {
-                    first = child;
-                    break;
+        final List<View> ordered = orderedChildren(host, count);
+        for (int index = 0; index < ordered.size(); index++) {
+            final View child = ordered.get(index);
+            if (child.getVisibility() != View.VISIBLE) {
+                continue;
+            }
+            if (child instanceof ViewGroup) {
+                final AbstractAdapterView<?, ?> nested = findNestedCollection((ViewGroup) child);
+                if (nested != null) {
+                    if (tryFocusPrimaryContent(nested)) {
+                        return true;
+                    }
+                    continue;
                 }
+                if (isFocusableCandidate(child) && child.requestFocus()) {
+                    return true;
+                }
+                if (focusFirstFocusableDescendant((ViewGroup) child)) {
+                    return true;
+                }
+            } else if (isFocusableCandidate(child) && child.requestFocus()) {
+                return true;
             }
         }
-        if (first == null) {
-            first = host.getChildAt(0);
+        return false;
+    }
+
+    private static List<View> orderedChildren(@NonNull final ViewGroup host, final int count) {
+        final List<View> children = new ArrayList<>(count);
+        if (!(host instanceof AbstractAdapterView)) {
+            for (int index = 0; index < count; index++) {
+                children.add(host.getChildAt(index));
+            }
+            return children;
         }
-        if (first instanceof ViewGroup) {
-            final AbstractAdapterView<?, ?> nested = findNestedCollection((ViewGroup) first);
-            if (nested != null) {
-                return resolvePrimaryContentChild(nested);
+        final AbstractAdapterView<?, ?> collection = (AbstractAdapterView<?, ?>) host;
+        final int[] positions = new int[count];
+        for (int index = 0; index < count; index++) {
+            final View child = collection.getChildAt(index);
+            final int pos = collection.getPositionForView(child);
+            positions[index] = pos >= 0 ? pos : Integer.MAX_VALUE;
+            children.add(child);
+        }
+        // Insertion sort in ascending adapter-position order (count is small: visible items only).
+        for (int i = 1; i < count; i++) {
+            final View child = children.get(i);
+            final int pos = positions[i];
+            int j = i - 1;
+            while (j >= 0 && positions[j] > pos) {
+                children.set(j + 1, children.get(j));
+                positions[j + 1] = positions[j];
+                j--;
+            }
+            children.set(j + 1, child);
+            positions[j + 1] = pos;
+        }
+        return children;
+    }
+
+    private static boolean isFocusableCandidate(@NonNull final View view) {
+        return view.getVisibility() == View.VISIBLE && view.isFocusable() && view.isEnabled();
+    }
+
+    private static boolean focusFirstFocusableDescendant(@NonNull final ViewGroup group) {
+        if (group.getDescendantFocusability() == ViewGroup.FOCUS_BLOCK_DESCENDANTS) {
+            return false;
+        }
+        final int count = group.getChildCount();
+        for (int index = 0; index < count; index++) {
+            final View child = group.getChildAt(index);
+            if (child.getVisibility() != View.VISIBLE) {
+                continue;
+            }
+            if (isFocusableCandidate(child) && child.requestFocus()) {
+                return true;
+            }
+            if (child instanceof ViewGroup && focusFirstFocusableDescendant((ViewGroup) child)) {
+                return true;
             }
         }
-        return first;
+        return false;
     }
 
     @Nullable
@@ -110,6 +176,12 @@ public final class TvFocusHelper {
             final View child = group.getChildAt(index);
             if (child instanceof AbstractAdapterView) {
                 return (AbstractAdapterView<?, ?>) child;
+            }
+            if (child instanceof ViewGroup) {
+                final AbstractAdapterView<?, ?> nested = findNestedCollection((ViewGroup) child);
+                if (nested != null) {
+                    return nested;
+                }
             }
         }
         return null;
@@ -127,7 +199,7 @@ public final class TvFocusHelper {
         final float targetScale = focused ? FOCUSED_SCALE : UNFOCUSED_SCALE;
         final float targetTranslationZ =
                 focused ? view.getResources().getDimension(R.dimen.tv_focus_elevation) : 0f;
-        if (!animatorsEnabled()) {
+        if (!animatorsEnabled() || !view.isAttachedToWindow()) {
             view.setScaleX(targetScale);
             view.setScaleY(targetScale);
             view.setTranslationZ(targetTranslationZ);
@@ -142,7 +214,10 @@ public final class TvFocusHelper {
                                 View.TRANSLATION_Z, view.getTranslationZ(), targetTranslationZ));
         animator.setDuration(ANIMATION_DURATION_MS);
         animator.setInterpolator(INTERPOLATOR);
-        view.setTag(R.id.tv_focus_animator_tag, animator);
+        final FocusLiftCleanup cleanup = new FocusLiftCleanup(view, animator);
+        animator.addListener(cleanup);
+        view.addOnAttachStateChangeListener(cleanup);
+        view.setTag(R.id.tv_focus_animator_tag, cleanup);
         animator.start();
     }
 
@@ -156,7 +231,9 @@ public final class TvFocusHelper {
 
     private static void cancelAnimator(final View view) {
         final Object existing = view.getTag(R.id.tv_focus_animator_tag);
-        if (existing instanceof ObjectAnimator) {
+        if (existing instanceof FocusLiftCleanup) {
+            ((FocusLiftCleanup) existing).cancel();
+        } else if (existing instanceof ObjectAnimator) {
             ((ObjectAnimator) existing).cancel();
             view.setTag(R.id.tv_focus_animator_tag, null);
         }
@@ -185,8 +262,44 @@ public final class TvFocusHelper {
         }
     }
 
+    private static final class FocusLiftCleanup extends AnimatorListenerAdapter
+            implements View.OnAttachStateChangeListener {
+        private final View mView;
+        private final ObjectAnimator mAnimator;
+
+        private FocusLiftCleanup(final View view, final ObjectAnimator animator) {
+            mView = view;
+            mAnimator = animator;
+        }
+
+        void cancel() {
+            mView.removeOnAttachStateChangeListener(this);
+            if (mView.getTag(R.id.tv_focus_animator_tag) == this) {
+                mView.setTag(R.id.tv_focus_animator_tag, null);
+            }
+            mAnimator.removeListener(this);
+            mAnimator.cancel();
+        }
+
+        @Override
+        public void onAnimationEnd(final Animator animation) {
+            mView.removeOnAttachStateChangeListener(this);
+            if (mView.getTag(R.id.tv_focus_animator_tag) == this) {
+                mView.setTag(R.id.tv_focus_animator_tag, null);
+            }
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {}
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            cancel();
+        }
+    }
+
     private static final class InitialContentFocus
-            implements Runnable, View.OnLayoutChangeListener {
+            implements Runnable, View.OnLayoutChangeListener, View.OnAttachStateChangeListener {
         private static final int MAX_RETRIES = 4;
 
         private final ViewGroup mHost;
@@ -195,6 +308,18 @@ public final class TvFocusHelper {
 
         private InitialContentFocus(final ViewGroup host) {
             mHost = host;
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {
+            if (!mFinished && tryFocusPrimaryContent(mHost)) {
+                finish();
+            }
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            finish();
         }
 
         @Override
@@ -208,7 +333,7 @@ public final class TvFocusHelper {
                 final int oldTop,
                 final int oldRight,
                 final int oldBottom) {
-            if (!mFinished && tryFocusPrimaryContent(mHost)) {
+            if (!mFinished && mHost.isAttachedToWindow() && tryFocusPrimaryContent(mHost)) {
                 finish();
             }
         }
@@ -218,7 +343,8 @@ public final class TvFocusHelper {
             if (mFinished) {
                 return;
             }
-            if (tryFocusPrimaryContent(mHost) || ++mAttempts >= MAX_RETRIES) {
+            if ((mHost.isAttachedToWindow() && tryFocusPrimaryContent(mHost))
+                    || ++mAttempts >= MAX_RETRIES) {
                 finish();
                 return;
             }
@@ -227,6 +353,7 @@ public final class TvFocusHelper {
 
         private void finish() {
             mFinished = true;
+            mHost.removeOnAttachStateChangeListener(this);
             mHost.removeOnLayoutChangeListener(this);
             mHost.removeCallbacks(this);
         }

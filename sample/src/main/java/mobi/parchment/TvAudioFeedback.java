@@ -11,6 +11,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.ArrayList;
@@ -53,10 +55,12 @@ public final class TvAudioFeedback {
 
     private final Context mAppContext;
     private final SharedPreferences mPrefs;
+    private final boolean mDefaultEnabled;
     private final AudioAttributes mAudioAttributes;
     private final int[] mSoundIds = new int[SOUND_COUNT];
     private final boolean[] mLoaded = new boolean[SOUND_COUNT];
     private final List<View> mManagedSystemSoundViews = new ArrayList<>();
+    private final List<FocusTickHost> mFocusTickHosts = new ArrayList<>();
     @Nullable private SoundPool mSoundPool;
     @Nullable private OnStateChangedListener mListener;
 
@@ -70,8 +74,8 @@ public final class TvAudioFeedback {
     public TvAudioFeedback(@NonNull final Context context) {
         mAppContext = context.getApplicationContext();
         mPrefs = mAppContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
-        final boolean defaultEnabled = TvMode.isTelevision(context);
-        mUserEnabled = mPrefs.getBoolean(KEY_SOUND_ENABLED, defaultEnabled);
+        mDefaultEnabled = TvMode.isTelevision(context);
+        mUserEnabled = mPrefs.getBoolean(KEY_SOUND_ENABLED, mDefaultEnabled);
         mSystemSoundEffectsEnabled = readSystemSoundEffectsEnabled(mAppContext);
         mAudioAttributes =
                 new AudioAttributes.Builder()
@@ -96,7 +100,7 @@ public final class TvAudioFeedback {
         mListener = listener;
     }
 
-    /** Registers root views whose system click sounds should be suppressed while earcons run. */
+    /** Registers root views whose system click sounds are managed by this TV audio controller. */
     public void manageSystemSoundSuppression(@NonNull final View... views) {
         for (int index = 0; index < views.length; index++) {
             final View view = views[index];
@@ -107,6 +111,40 @@ public final class TvAudioFeedback {
         syncSystemSoundSuppression();
     }
 
+    /**
+     * Suppresses system click sounds on {@code views} and plays {@link #playFocusTick()} whenever
+     * D-pad focus moves into or between items inside those views.
+     */
+    public void manageNavigationAudio(@NonNull final View... views) {
+        manageSystemSoundSuppression(views);
+        if (mReleased) {
+            return;
+        }
+        for (int index = 0; index < views.length; index++) {
+            final View view = views[index];
+            if (view != null && findFocusTickHost(view) == null) {
+                mFocusTickHosts.add(new FocusTickHost(this, view));
+            }
+        }
+    }
+
+    /** Unregisters {@code view}, detaching any focus-tick listener and restoring system sounds. */
+    public void unmanageSystemSoundSuppression(@Nullable final View view) {
+        if (view == null) {
+            return;
+        }
+        if (mManagedSystemSoundViews.remove(view)) {
+            applySystemSoundEnabled(view, true);
+        }
+        for (int index = mFocusTickHosts.size() - 1; index >= 0; index--) {
+            final FocusTickHost host = mFocusTickHosts.get(index);
+            if (host.mHost == view) {
+                host.close();
+                mFocusTickHosts.remove(index);
+            }
+        }
+    }
+
     public void onStart() {
         mStarted = true;
         if (mSoundPool != null && !mReleased) {
@@ -115,6 +153,7 @@ public final class TvAudioFeedback {
     }
 
     public void onResume() {
+        mUserEnabled = mPrefs.getBoolean(KEY_SOUND_ENABLED, mDefaultEnabled);
         mSystemSoundEffectsEnabled = readSystemSoundEffectsEnabled(mAppContext);
         syncSystemSoundSuppression();
         notifyListener();
@@ -138,10 +177,18 @@ public final class TvAudioFeedback {
             mSoundPool.release();
             mSoundPool = null;
         }
+        for (int index = 0; index < mFocusTickHosts.size(); index++) {
+            mFocusTickHosts.get(index).close();
+        }
+        mFocusTickHosts.clear();
         for (int index = 0; index < mManagedSystemSoundViews.size(); index++) {
             applySystemSoundEnabled(mManagedSystemSoundViews.get(index), true);
         }
         mManagedSystemSoundViews.clear();
+    }
+
+    public boolean shouldSuppressSystemSounds() {
+        return !mReleased;
     }
 
     public boolean isUserEnabled() {
@@ -214,6 +261,14 @@ public final class TvAudioFeedback {
         return mPlayCountForTest;
     }
 
+    int managedViewCountForTest() {
+        return mManagedSystemSoundViews.size();
+    }
+
+    int focusTickHostCountForTest() {
+        return mFocusTickHosts.size();
+    }
+
     void markAllLoadedForTest() {
         for (int index = 0; index < SOUND_COUNT; index++) {
             mLoaded[index] = true;
@@ -246,10 +301,33 @@ public final class TvAudioFeedback {
     }
 
     private void syncSystemSoundSuppression() {
-        final boolean systemSoundsOn = !isActive();
+        final boolean systemSoundsOn = !shouldSuppressSystemSounds();
         for (int index = 0; index < mManagedSystemSoundViews.size(); index++) {
             applySystemSoundEnabled(mManagedSystemSoundViews.get(index), systemSoundsOn);
         }
+    }
+
+    @Nullable
+    private FocusTickHost findFocusTickHost(final View view) {
+        for (int index = 0; index < mFocusTickHosts.size(); index++) {
+            final FocusTickHost host = mFocusTickHosts.get(index);
+            if (host.mHost == view) {
+                return host;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isDescendantOf(final View view, final View ancestor) {
+        View current = view;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            final ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
     }
 
     private void notifyListener() {
@@ -286,6 +364,75 @@ public final class TvAudioFeedback {
         public void onLoadComplete(
                 final SoundPool soundPool, final int sampleId, final int status) {
             mOwner.onSoundLoaded(sampleId, status);
+        }
+    }
+
+    private static final class FocusTickHost
+            implements View.OnAttachStateChangeListener,
+                    ViewTreeObserver.OnGlobalFocusChangeListener {
+        private final TvAudioFeedback mOwner;
+        private final View mHost;
+        @Nullable private ViewTreeObserver mObservedTree;
+        private boolean mClosed;
+
+        private FocusTickHost(final TvAudioFeedback owner, final View host) {
+            mOwner = owner;
+            mHost = host;
+            mHost.addOnAttachStateChangeListener(this);
+            if (mHost.isAttachedToWindow()) {
+                attachObserver();
+            }
+        }
+
+        private void attachObserver() {
+            removeObserver();
+            final ViewTreeObserver tree = mHost.getViewTreeObserver();
+            if (tree.isAlive()) {
+                mObservedTree = tree;
+                tree.addOnGlobalFocusChangeListener(this);
+            }
+        }
+
+        private void removeObserver() {
+            if (mObservedTree != null && mObservedTree.isAlive()) {
+                mObservedTree.removeOnGlobalFocusChangeListener(this);
+            }
+            final ViewTreeObserver hostTree = mHost.getViewTreeObserver();
+            if (hostTree != mObservedTree && hostTree.isAlive()) {
+                hostTree.removeOnGlobalFocusChangeListener(this);
+            }
+            mObservedTree = null;
+        }
+
+        void close() {
+            if (mClosed) {
+                return;
+            }
+            mClosed = true;
+            removeObserver();
+            mHost.removeOnAttachStateChangeListener(this);
+        }
+
+        @Override
+        public void onViewAttachedToWindow(final View view) {
+            if (!mClosed) {
+                attachObserver();
+            }
+        }
+
+        @Override
+        public void onViewDetachedFromWindow(final View view) {
+            removeObserver();
+        }
+
+        @Override
+        public void onGlobalFocusChanged(final View oldFocus, final View newFocus) {
+            if (mClosed || oldFocus == null || newFocus == null || oldFocus == newFocus) {
+                return;
+            }
+            if (isDescendantOf(newFocus, mHost)) {
+                mOwner.playFocusTick();
+            }
         }
     }
 }

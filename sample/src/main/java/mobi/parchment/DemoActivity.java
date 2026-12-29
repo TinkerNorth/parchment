@@ -108,6 +108,7 @@ public final class DemoActivity extends Activity {
     private EditText mScrollToPositionView;
     @Nullable private TvAudioFeedback mAudio;
     @Nullable private TvControllerHintBar mHintBar;
+    private boolean mTvMode;
     private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     public static Intent intentFor(final Context context, final PlaygroundOptions options) {
@@ -132,16 +133,16 @@ public final class DemoActivity extends Activity {
                 preset == null ? PlaygroundOptions.fromBundle(optionsBundle) : preset.getOptions();
         final ViewKind viewKind = options.getViewKind();
         setTitle(preset == null ? R.string.demo_custom : preset.getTitleResourceId());
-        final boolean tvMode = TvMode.isTelevision(this);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            if (tvMode) {
+            if (mTvMode) {
                 actionBar.hide();
             } else {
                 actionBar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
         final TextView description = findViewById(R.id.demo_description);
         if (preset == null) {
             final int direction =
@@ -239,7 +240,7 @@ public final class DemoActivity extends Activity {
         }
         final View tvOptionsButton = findViewById(R.id.demo_tv_options);
         tvOptionsButton.setOnClickListener(new ShowTvOptionsClick(this));
-        if (tvMode) {
+        if (mTvMode) {
             tvOptionsButton.setVisibility(View.VISIBLE);
             final int overscanH = TvMode.overscanHorizontalPx(this);
             TvMode.applyTopAndHorizontalOverscanPadding(description);
@@ -267,7 +268,9 @@ public final class DemoActivity extends Activity {
             }
             TvMode.applyHorizontalOverscanPadding(findViewById(R.id.demo_bottom_bar));
             TvFocusHelper.disableClippingForFocus(view);
-            mAudio.manageSystemSoundSuppression(view);
+            if (mAudio != null) {
+                mAudio.manageNavigationAudio(view);
+            }
             if (!CaptureHooks.shouldHideChrome(this)) {
                 final LinearLayout root = findViewById(R.id.demo_root);
                 mHintBar =
@@ -291,7 +294,7 @@ public final class DemoActivity extends Activity {
         if (wasShown(savedInstanceState, STATE_IS_SCROLL_TO_SHOWN)) {
             mScrollToDialog.show();
         }
-        if (tvMode && !mXmlDialog.isShowing() && !mScrollToDialog.isShowing()) {
+        if (mTvMode && !mXmlDialog.isShowing() && !mScrollToDialog.isShowing()) {
             TvFocusHelper.requestInitialContentFocus(view);
         }
         if (CaptureHooks.shouldHideChrome(this) && mCarouselControlsView != null) {
@@ -320,6 +323,11 @@ public final class DemoActivity extends Activity {
     @Nullable
     GridPinchZoomController pinchZoomController() {
         return mPinchZoom;
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
     }
 
     @Nullable
@@ -487,7 +495,11 @@ public final class DemoActivity extends Activity {
 
     private boolean handleDemoKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
+        final boolean editingText = TvMode.isEditingText(this);
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || editingText) {
+                return false;
+            }
             if (!repeating && mAudio != null) {
                 final boolean on = mAudio.toggleUserEnabled();
                 if (mHintBar != null) {
@@ -500,6 +512,9 @@ public final class DemoActivity extends Activity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!mTvMode || editingText) {
+                return false;
+            }
             if (!repeating) {
                 showTvOptionsDialog();
             }
@@ -872,7 +887,8 @@ public final class DemoActivity extends Activity {
                     new CoastalShelves(
                             findViewById(R.id.parchment_view).getContext(),
                             findViewById(R.id.demo_status),
-                            state == null ? null : state.getBundle(STATE_SHELVES));
+                            state == null ? null : state.getBundle(STATE_SHELVES),
+                            mAudio);
             return mCoastalShelves;
         }
         if (preset != null && preset.usesPhotoRatios()) {

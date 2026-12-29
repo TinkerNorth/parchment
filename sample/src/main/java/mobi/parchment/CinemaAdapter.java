@@ -37,6 +37,7 @@ public final class CinemaAdapter extends BaseAdapter implements TypedViewFactory
     private int mActivePosition = AdapterView.INVALID_POSITION;
     private int mNextCandidatePosition = AdapterView.INVALID_POSITION;
     private boolean mScrollingTooFast;
+    private boolean mManuallyPaused;
 
     public CinemaAdapter(
             @NonNull final Resources resources, @Nullable final TypedViewFactory viewFactory) {
@@ -76,9 +77,20 @@ public final class CinemaAdapter extends BaseAdapter implements TypedViewFactory
             final int activePosition,
             final int nextCandidatePosition,
             final boolean scrollingTooFast) {
+        updatePlaybackFocus(
+                host, activePosition, nextCandidatePosition, scrollingTooFast, mManuallyPaused);
+    }
+
+    public void updatePlaybackFocus(
+            @Nullable final AbstractAdapterView<?, ?> host,
+            final int activePosition,
+            final int nextCandidatePosition,
+            final boolean scrollingTooFast,
+            final boolean manuallyPaused) {
         mActivePosition = activePosition;
         mNextCandidatePosition = nextCandidatePosition;
         mScrollingTooFast = scrollingTooFast;
+        mManuallyPaused = manuallyPaused;
         if (host == null) {
             return;
         }
@@ -178,10 +190,14 @@ public final class CinemaAdapter extends BaseAdapter implements TypedViewFactory
             badgeRes = R.string.cinema_badge_still;
             badgeColor = mColorMuted;
         } else if (position == mActivePosition) {
-            badgeRes =
-                    mScrollingTooFast
-                            ? R.string.cinema_badge_fast_scroll
-                            : R.string.cinema_badge_playing;
+            if (mManuallyPaused) {
+                badgeRes = R.string.cinema_badge_paused;
+            } else {
+                badgeRes =
+                        mScrollingTooFast
+                                ? R.string.cinema_badge_fast_scroll
+                                : R.string.cinema_badge_playing;
+            }
             badgeColor = mColorGold;
         } else if (position == mNextCandidatePosition) {
             badgeRes = R.string.cinema_badge_next;

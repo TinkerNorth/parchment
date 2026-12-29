@@ -62,6 +62,7 @@ final class TvBrowseHome {
     private final TvControllerHintBar mHintBar;
     @Nullable private ObjectAnimator mHeroAnimator;
     private long mHeroItemId = -1L;
+    private boolean mDestroyed;
 
     TvBrowseHome(@NonNull final Activity activity, @Nullable final Bundle savedState) {
         mActivity = activity;
@@ -130,17 +131,34 @@ final class TvBrowseHome {
     }
 
     void onDestroy() {
+        mDestroyed = true;
         if (mHeroAnimator != null) {
             mHeroAnimator.cancel();
             mHeroAnimator = null;
         }
+        final int railCount = mOuterShelves.getChildCount();
+        for (int index = 0; index < railCount; index++) {
+            final View row = mOuterShelves.getChildAt(index);
+            final ListView<?> railList = row.findViewById(R.id.tv_rail_list);
+            if (railList != null) {
+                railList.setOnItemClickListener(null);
+                railList.setAdapter(null);
+            }
+        }
+        mOuterShelves.setAdapter(null);
         mAudio.setOnStateChangedListener(null);
         mAudio.release();
         mCardPool.close();
     }
 
     boolean handleKeyEvent(@NonNull final KeyEvent event) {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return false;
+        }
         if (event.getKeyCode() == KeyEvent.KEYCODE_M && event.hasNoModifiers()) {
+            if (TvMode.isEditingText(mActivity)) {
+                return false;
+            }
             if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
                 toggleSound();
             }
@@ -166,11 +184,17 @@ final class TvBrowseHome {
     }
 
     private void openSearch() {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return;
+        }
         mAudio.playSelectChime();
         mActivity.startActivity(new Intent(mActivity, CatalogActivity.class));
     }
 
     private void toggleSound() {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return;
+        }
         final boolean nowOn = mAudio.toggleUserEnabled();
         syncSoundButtons();
         if (nowOn) {
@@ -179,21 +203,33 @@ final class TvBrowseHome {
     }
 
     private void syncSoundButtons() {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return;
+        }
         mHintBar.refreshSoundChip();
     }
 
     private void onCardFocused(@NonNull final RailSpec rail, @NonNull final BrowseItem item) {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return;
+        }
         showHero(rail, item, true);
         mAudio.playFocusTick();
     }
 
     private void onCardActivated(@NonNull final BrowseItem item) {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return;
+        }
         mAudio.playSelectChime();
         mActivity.startActivity(item.mIntent);
     }
 
     private void showHero(
             @NonNull final RailSpec rail, @NonNull final BrowseItem item, final boolean animate) {
+        if (mDestroyed || mActivity.isDestroyed()) {
+            return;
+        }
         if (mHeroItemId == item.mId) {
             return;
         }
@@ -786,7 +822,7 @@ final class TvBrowseHome {
                             R.string.menu_card_description,
                             context.getString(item.mTitleRes),
                             context.getString(item.mDescriptionRes)));
-            card.setSoundEffectsEnabled(!mOwner.mAudio.isActive());
+            card.setSoundEffectsEnabled(!mOwner.mAudio.shouldSuppressSystemSounds());
             return card;
         }
 

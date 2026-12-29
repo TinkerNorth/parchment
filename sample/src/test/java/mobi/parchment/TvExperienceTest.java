@@ -671,14 +671,15 @@ public final class TvExperienceTest {
         final View host = activity.activeHost();
         assertThat(host.isSoundEffectsEnabled()).isFalse();
 
-        // Honors user toggle and restores system sound when turned off.
+        // Honors user toggle: turning Sound: Off silences earcons without re-enabling system
+        // clicks on managed TV views (system sounds are restored on unmanage / release).
         audio.markAllLoadedForTest();
         audio.playSelectChime();
         assertThat(audio.getPlayCountForTest()).isEqualTo(1);
 
         audio.setUserEnabled(false);
         assertThat(audio.isActive()).isFalse();
-        assertThat(host.isSoundEffectsEnabled()).isTrue();
+        assertThat(host.isSoundEffectsEnabled()).isFalse();
         audio.playSelectChime();
         assertThat(audio.getPlayCountForTest()).isEqualTo(1);
 
@@ -693,9 +694,10 @@ public final class TvExperienceTest {
         audio.playSelectChime();
         assertThat(audio.getPlayCountForTest()).isEqualTo(1);
 
-        // Releases SoundPool cleanly on onDestroy().
+        // Releases SoundPool cleanly and restores system sound effects on onDestroy().
         controller.pause().stop().destroy();
         assertThat(audio.isReleased()).isTrue();
+        assertThat(host.isSoundEffectsEnabled()).isTrue();
     }
 
     @Test

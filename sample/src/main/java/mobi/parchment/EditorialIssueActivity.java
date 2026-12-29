@@ -81,6 +81,7 @@ public final class EditorialIssueActivity extends Activity {
     private int mCellSpacingPx;
     private boolean mHasPreface;
     private boolean mMillionMode;
+    private boolean mTvMode;
     @Nullable private TvAudioFeedback mAudio;
     @Nullable private TvControllerHintBar mHintBar;
     private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
@@ -90,16 +91,16 @@ public final class EditorialIssueActivity extends Activity {
         super.onCreate(state);
         setContentView(R.layout.activity_editorial_issue);
         setTitle(R.string.editorial_issue_title);
-        final boolean tvMode = TvMode.isTelevision(this);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar bar = getActionBar();
         if (bar != null) {
-            if (tvMode) {
+            if (mTvMode) {
                 bar.hide();
             } else {
                 bar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
 
         mStatus = findViewById(R.id.editorial_status);
         mList = findViewById(R.id.parchment_view);
@@ -177,7 +178,8 @@ public final class EditorialIssueActivity extends Activity {
         findViewById(R.id.editorial_jump_750k).setOnClickListener(mControlClickListener);
         findViewById(R.id.editorial_floating_top).setOnClickListener(mControlClickListener);
 
-        if (tvMode) {
+        if (mTvMode) {
+            applyTvCompactControlHeights();
             final LinearLayout root = findViewById(R.id.editorial_root);
             root.setPadding(0, 0, 0, 0);
             final int overscanH = TvMode.overscanHorizontalPx(this);
@@ -186,8 +188,41 @@ public final class EditorialIssueActivity extends Activity {
             for (int index = 1; index < root.getChildCount(); index++) {
                 TvMode.applyHorizontalOverscanPadding(root.getChildAt(index));
             }
-            mAudio.manageSystemSoundSuppression(mList);
+            if (mAudio != null) {
+                mAudio.manageNavigationAudio(mList);
+            }
             mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_editorial, mAudio);
+        }
+    }
+
+    private void applyTvCompactControlHeights() {
+        final int actionMinHeight = TvMode.dpPx(this, 36);
+        final int[] actionIds = {
+            R.id.editorial_add_preface,
+            R.id.editorial_toggle_all,
+            R.id.editorial_jump_feature,
+            R.id.editorial_million_toggle,
+            R.id.editorial_jump_750k
+        };
+        for (int index = 0; index < actionIds.length; index++) {
+            final View button = findViewById(actionIds[index]);
+            if (button instanceof Button) {
+                ((Button) button).setMinHeight(actionMinHeight);
+                button.setMinimumHeight(actionMinHeight);
+            }
+        }
+        final int scrubberHeight = TvMode.dpPx(this, 32);
+        mScrubber.setMinimumHeight(scrubberHeight);
+        final android.view.ViewGroup.LayoutParams scrubberLp = mScrubber.getLayoutParams();
+        if (scrubberLp != null) {
+            scrubberLp.height = scrubberHeight;
+            mScrubber.setLayoutParams(scrubberLp);
+        }
+        final View floatingTop = findViewById(R.id.editorial_floating_top);
+        if (floatingTop instanceof Button) {
+            final int floatingHeight = TvMode.dpPx(this, 44);
+            ((Button) floatingTop).setMinHeight(floatingHeight);
+            floatingTop.setMinimumHeight(floatingHeight);
         }
     }
 
@@ -254,6 +289,9 @@ public final class EditorialIssueActivity extends Activity {
     private boolean handleEditorialKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || TvMode.isEditingText(this)) {
+                return false;
+            }
             if (!repeating && mAudio != null) {
                 final boolean on = mAudio.toggleUserEnabled();
                 if (mHintBar != null) {
@@ -406,6 +444,11 @@ public final class EditorialIssueActivity extends Activity {
 
     boolean hasPreface() {
         return mHasPreface;
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
     }
 
     AdpfWorkloadHintSink adpfSink() {

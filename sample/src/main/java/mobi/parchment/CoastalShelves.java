@@ -11,6 +11,7 @@ import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.TextView;
+import androidx.annotation.Nullable;
 import mobi.parchment.generated.CoastalShelfPrintFactory;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
@@ -37,10 +38,20 @@ final class CoastalShelves extends BaseAdapter {
     private final CoastAdapter mPhotos;
     private final MagneticSnapPolicy mMagneticSnapPolicy;
     private final boolean mTvMode;
+    @Nullable private final TvAudioFeedback mAudio;
 
     CoastalShelves(final Context context, final TextView status, final Bundle saved) {
+        this(context, status, saved, null);
+    }
+
+    CoastalShelves(
+            final Context context,
+            final TextView status,
+            final Bundle saved,
+            @Nullable final TvAudioFeedback audio) {
         mState.restoreState(saved);
         mTvMode = TvMode.isTelevision(context);
+        mAudio = audio;
         final float density = context.getResources().getDisplayMetrics().density;
         mMagneticSnapPolicy =
                 new MagneticSnapPolicy(
@@ -149,6 +160,9 @@ final class CoastalShelves extends BaseAdapter {
             shelf.setHapticDetentConfig(HapticDetentConfig.defaults());
             shelf.setItemViewCacheSize(SHELF_CACHE_SIZE);
             shelf.setItemPrefetchEnabled(true);
+            if (mAudio != null) {
+                mAudio.manageSystemSoundSuppression(shelf);
+            }
         }
         shelf.setOnItemClickListener(prints);
         mState.bind(prints.mId, shelf, prints);

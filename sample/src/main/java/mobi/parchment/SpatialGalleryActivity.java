@@ -52,6 +52,7 @@ public final class SpatialGalleryActivity extends Activity {
     private static final String STATE_UNDO_IDS = "spatialUndoIds";
     private static final String STATE_UNDO_DIRECTIONS = "spatialUndoDirections";
     private static final String STATE_PINNED_IDS = "spatialPinnedIds";
+    private static final String STATE_DECK_CONTROLLER = "spatialDeckController";
 
     private static final int POOL_CAPACITY = 8;
     private static final int WARM_CARD_COUNT = 6;
@@ -117,6 +118,7 @@ public final class SpatialGalleryActivity extends Activity {
     private TextView mBadgeSuper;
     private View mDeckEmptyOverlay;
     private TextView mDeckEmptyMessage;
+    private View mDeckEmptyResetButton;
     private final Button[] mModeChips = new Button[Mode.values().length];
     @Nullable private TvAudioFeedback mAudio;
     @Nullable private TvControllerHintBar mHintBar;
@@ -147,7 +149,7 @@ public final class SpatialGalleryActivity extends Activity {
                 actionBar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
 
         mAccentColor = SpatialCardAdapter.resolveColor(getResources(), R.color.suite_accent);
         mOnAccentColor = SpatialCardAdapter.resolveColor(getResources(), R.color.suite_on_accent);
@@ -165,7 +167,12 @@ public final class SpatialGalleryActivity extends Activity {
         mAdpfSink = AdpfWorkloadHintSink.create();
 
         mDeckController = new CardDeckTouchController();
+        mDeckController.setAllowedDirections(true, true, true, false);
+        mDeckController.setKeyboardControlEnabled(false);
         mDeckController.setTapBackgroundToFocusEnabled(true);
+        if (savedInstanceState != null) {
+            mDeckController.restoreState(savedInstanceState.getBundle(STATE_DECK_CONTROLLER));
+        }
         mDeckCallbacks = new DeckTouchCallbacks(this);
         mDeckController.setOnSwipeProgressListener(mDeckCallbacks);
         mDeckController.setOnCardDismissedListener(mDeckCallbacks);
@@ -211,7 +218,8 @@ public final class SpatialGalleryActivity extends Activity {
         findViewById(R.id.spatial_deck_super).setOnClickListener(deckCommands);
         mUndoButton.setOnClickListener(deckCommands);
         findViewById(R.id.spatial_deck_reset).setOnClickListener(deckCommands);
-        findViewById(R.id.spatial_deck_empty_reset).setOnClickListener(deckCommands);
+        mDeckEmptyResetButton = findViewById(R.id.spatial_deck_empty_reset);
+        mDeckEmptyResetButton.setOnClickListener(deckCommands);
         mStage.addOnLayoutChangeListener(mStageLayoutListener);
 
         if (mTvMode && !CaptureHooks.shouldHideChrome(this)) {
@@ -255,6 +263,9 @@ public final class SpatialGalleryActivity extends Activity {
         outState.putLongArray(STATE_UNDO_IDS, undoIds);
         outState.putStringArray(STATE_UNDO_DIRECTIONS, undoDirections);
         outState.putLongArray(STATE_PINNED_IDS, toLongArray(mPinnedIds));
+        if (mDeckController != null) {
+            outState.putBundle(STATE_DECK_CONTROLLER, mDeckController.saveState());
+        }
     }
 
     @Override
@@ -371,6 +382,9 @@ public final class SpatialGalleryActivity extends Activity {
 
     private boolean handleSpatialKeyDown(final int keyCode, final KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || TvMode.isEditingText(this)) {
+                return false;
+            }
             if (event.getRepeatCount() == 0 && mAudio != null) {
                 final boolean on = mAudio.toggleUserEnabled();
                 if (mHintBar != null) {
@@ -398,7 +412,7 @@ public final class SpatialGalleryActivity extends Activity {
             return handleDeckKeyDown(keyCode, event);
         }
         if (TvMode.isConfirmKey(keyCode) && event.getRepeatCount() == 0 && !isFocusInChrome()) {
-            final View focused = getCurrentFocus();
+            final View focused = TvMode.findCurrentFocus(this);
             if (focused != null && focused.getId() == R.id.spatial_card_pin) {
                 return false;
             }
@@ -457,7 +471,7 @@ public final class SpatialGalleryActivity extends Activity {
                         || keyCode == KeyEvent.KEYCODE_ENTER
                         || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
                 && !mDeckOrder.isEmpty()) {
-            final View focused = getCurrentFocus();
+            final View focused = TvMode.findCurrentFocus(this);
             if (focused != null && focused.getId() == R.id.spatial_card_pin) {
                 return false;
             }
@@ -485,6 +499,15 @@ public final class SpatialGalleryActivity extends Activity {
                 }
                 return true;
             }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                if (mHintBar != null && mHintBar.getVisibility() == View.VISIBLE) {
+                    if (!repeating && mHintBar.requestFocus(View.FOCUS_DOWN) && mAudio != null) {
+                        mAudio.playFocusTick();
+                    }
+                    return true;
+                }
+                return false;
+            }
         }
         return false;
     }
@@ -503,13 +526,23 @@ public final class SpatialGalleryActivity extends Activity {
     }
 
     private boolean isFocusInChrome() {
-        final View focused = getCurrentFocus();
+        final View focused = TvMode.findCurrentFocus(this);
         if (focused == null) {
             return false;
         }
         return isDescendantOf(focused, mModeStrip)
                 || isDescendantOf(focused, mDeckControlsBar)
                 || isDescendantOf(focused, mDeckEmptyOverlay)
+                || (mHintBar != null && isDescendantOf(focused, mHintBar));
+    }
+
+    private boolean isFocusInRetainedChrome(final Mode nextMode) {
+        final View focused = TvMode.findCurrentFocus(this);
+        if (focused == null) {
+            return false;
+        }
+        return isDescendantOf(focused, mModeStrip)
+                || (nextMode == Mode.CARD_DECK && isDescendantOf(focused, mDeckControlsBar))
                 || (mHintBar != null && isDescendantOf(focused, mHintBar));
     }
 
@@ -689,6 +722,7 @@ public final class SpatialGalleryActivity extends Activity {
     }
 
     private void applyMode(final Mode mode, final boolean initial) {
+        final boolean focusWasInChrome = !initial && isFocusInRetainedChrome(mode);
         mMode = mode;
         detachActiveHost();
         updateModeChips();
@@ -736,7 +770,11 @@ public final class SpatialGalleryActivity extends Activity {
             }
         }
         if (mAudio != null) {
-            mAudio.manageSystemSoundSuppression(host);
+            if (mode == Mode.CARD_DECK) {
+                mAudio.manageSystemSoundSuppression(host);
+            } else {
+                mAudio.manageNavigationAudio(host);
+            }
         }
 
         final FrameLayout.LayoutParams hostParams =
@@ -756,6 +794,9 @@ public final class SpatialGalleryActivity extends Activity {
         }
         if (deckMode) {
             mDeckController.attach(host);
+            if (!mDeckOrder.isEmpty()) {
+                centerDeckTopCard();
+            }
             updateDeckChrome();
         } else {
             mDeckEmptyOverlay.setVisibility(View.GONE);
@@ -763,8 +804,12 @@ public final class SpatialGalleryActivity extends Activity {
         if (!initial) {
             host.refreshItemMotion();
         }
-        if (mTvMode && (initial || !isFocusInChrome())) {
-            TvFocusHelper.requestInitialContentFocus(host);
+        if (mTvMode && !focusWasInChrome) {
+            if (deckMode && mDeckOrder.isEmpty()) {
+                focusDeckEmptyReset();
+            } else {
+                TvFocusHelper.requestInitialContentFocus(host);
+            }
         }
         updateStatusText();
     }
@@ -774,6 +819,9 @@ public final class SpatialGalleryActivity extends Activity {
             mDeckController.detach();
         }
         if (mActiveHost != null) {
+            if (mAudio != null) {
+                mAudio.unmanageSystemSoundSuppression(mActiveHost);
+            }
             mActiveHost.setWorkloadHintSink(null);
             mActiveHost.setItemMotionPolicy(null);
             mActiveHost.setAdapter(null);
@@ -866,8 +914,12 @@ public final class SpatialGalleryActivity extends Activity {
         if (mActiveHost == null || mActiveAdapter == null) {
             return;
         }
+        final boolean focusWasInChrome = isFocusInRetainedChrome(mMode);
         final int cardWidth = computeCardWidthPx(mMode, width, height);
         final int cardHeight = computeCardHeightPx(mMode, height);
+        final boolean dimensionsChanged =
+                cardWidth != mActiveAdapter.cardWidthPx()
+                        || cardHeight != mActiveAdapter.cardHeightPx();
         if (mActiveHost instanceof SpatialHostViews.PagerHostView) {
             final int horizontalPad = Math.max(0, (width - cardWidth) / 2);
             ((SpatialHostViews.PagerHostView) mActiveHost).applyHorizontalPadding(horizontalPad);
@@ -883,6 +935,15 @@ public final class SpatialGalleryActivity extends Activity {
             centerDeckTopCard();
         }
         mActiveHost.refreshItemMotion();
+        if (mTvMode && dimensionsChanged && !focusWasInChrome) {
+            if (mMode == Mode.CARD_DECK && mDeckOrder.isEmpty()) {
+                focusDeckEmptyReset();
+            } else if (mMode == Mode.CARD_DECK) {
+                focusDeckTopCardAfterRelayout();
+            } else {
+                TvFocusHelper.requestInitialContentFocus(mActiveHost);
+            }
+        }
     }
 
     void onTogglePin(final long cardId) {
@@ -993,8 +1054,12 @@ public final class SpatialGalleryActivity extends Activity {
         }
         playDeckDismissEarcon(direction);
         updateDeckChrome();
-        if (retainDeckFocus && !mDeckOrder.isEmpty()) {
-            focusDeckTopCardAfterRelayout();
+        if (retainDeckFocus) {
+            if (mDeckOrder.isEmpty()) {
+                focusDeckEmptyReset();
+            } else {
+                focusDeckTopCardAfterRelayout();
+            }
         }
         updateStatusText();
     }
@@ -1057,7 +1122,8 @@ public final class SpatialGalleryActivity extends Activity {
                         && (!isFocusInChrome()
                                 || (mUndoButton != null
                                         && mUndoButton.hasFocus()
-                                        && mUndoStack.isEmpty()));
+                                        && mUndoStack.isEmpty())
+                                || (mDeckEmptyOverlay != null && mDeckEmptyOverlay.hasFocus()));
         mDeckOrder.remove(key);
         mDeckOrder.add(0, key);
         if (mActiveAdapter != null) {
@@ -1076,6 +1142,23 @@ public final class SpatialGalleryActivity extends Activity {
             focusDeckTopCardAfterRelayout();
         }
         updateStatusText();
+    }
+
+    private void focusDeckEmptyReset() {
+        if (mMode != Mode.CARD_DECK || !mDeckOrder.isEmpty() || mDeckEmptyResetButton == null) {
+            return;
+        }
+        mDeckEmptyResetButton.requestFocus();
+        mDeckEmptyResetButton.post(new DeckEmptyResetFocusRunnable(this));
+    }
+
+    void requestDeckEmptyResetFocus() {
+        if (mMode == Mode.CARD_DECK
+                && mDeckOrder.isEmpty()
+                && mDeckEmptyResetButton != null
+                && mDeckEmptyResetButton.getVisibility() == View.VISIBLE) {
+            mDeckEmptyResetButton.requestFocus();
+        }
     }
 
     private void focusDeckTopCardAfterRelayout() {
@@ -1491,6 +1574,19 @@ public final class SpatialGalleryActivity extends Activity {
         @Override
         public void run() {
             mOwner.requestTopDeckCardFocus(mHost);
+        }
+    }
+
+    private static final class DeckEmptyResetFocusRunnable implements Runnable {
+        private final SpatialGalleryActivity mOwner;
+
+        DeckEmptyResetFocusRunnable(final SpatialGalleryActivity owner) {
+            mOwner = owner;
+        }
+
+        @Override
+        public void run() {
+            mOwner.requestDeckEmptyResetFocus();
         }
     }
 }

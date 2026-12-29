@@ -56,6 +56,7 @@ public final class ParallaxGalleryActivity extends Activity {
     private AlertDialog mChooser;
     private AlertDialog mTvOptionsDialog;
     private TextView mPlaneStatus;
+    private boolean mTvMode;
     @Nullable private TvAudioFeedback mAudio;
     private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private View mAttachListenerPair;
@@ -102,16 +103,16 @@ public final class ParallaxGalleryActivity extends Activity {
         mCropParallaxEnabled = savedState != null && savedState.getBoolean(CROP_PARALLAX);
         mAdpfSink = AdpfWorkloadHintSink.create();
         mPlaneStatus = findViewById(R.id.atlas_plane_status);
-        final boolean tvMode = TvMode.isTelevision(this);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            if (tvMode) {
+            if (mTvMode) {
                 actionBar.hide();
             } else {
                 actionBar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
         final Intent intent = getIntent();
         final Bundle custom = intent == null ? null : intent.getBundleExtra(CUSTOM);
         final Button navigate = findViewById(R.id.atlas_navigate);
@@ -138,11 +139,12 @@ public final class ParallaxGalleryActivity extends Activity {
         final View tvOptions = findViewById(R.id.atlas_tv_options);
         if (tvOptions != null) {
             tvOptions.setOnClickListener(new ShowAtlasTvOptions(this));
-            if (tvMode) {
+            if (mTvMode) {
                 tvOptions.setVisibility(View.VISIBLE);
             }
         }
-        if (tvMode) {
+        if (mTvMode) {
+            TvMode.applyOverscanToActivityRoot(this);
             final TextView modeHint = findViewById(R.id.atlas_mode);
             if (modeHint != null) {
                 modeHint.setContentDescription(getString(R.string.tv_hint_atlas));
@@ -348,7 +350,11 @@ public final class ParallaxGalleryActivity extends Activity {
 
     private boolean handleAtlasKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
+        final boolean editingText = TvMode.isEditingText(this);
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || editingText) {
+                return false;
+            }
             if (!repeating && mAudio != null) {
                 if (mAudio.toggleUserEnabled()) {
                     mAudio.playSelectChime();
@@ -357,6 +363,9 @@ public final class ParallaxGalleryActivity extends Activity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!mTvMode || editingText) {
+                return false;
+            }
             if (!repeating) {
                 showTvOptionsDialog();
             }
@@ -377,6 +386,11 @@ public final class ParallaxGalleryActivity extends Activity {
             }
         }
         return false;
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
     }
 
     private void stepWalk(final int delta) {

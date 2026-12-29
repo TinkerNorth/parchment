@@ -55,6 +55,7 @@ public final class CoastalCinemaActivity extends Activity {
 
     private static final String STATE_FEED = "feedState";
     private static final String STATE_OFFLINE = "offlineCache";
+    private static final String STATE_MANUALLY_PAUSED = "manuallyPaused";
     private static final String STATE_PAGES = "loadedPages";
     private static final String STATE_IMPRESSIONS = "impressions";
     private static final String STATE_PREFETCH_COUNT = "prefetchCount";
@@ -112,6 +113,7 @@ public final class CoastalCinemaActivity extends Activity {
     private RequestManager mImageRequests;
     @Nullable private TvAudioFeedback mAudio;
     @Nullable private TvControllerHintBar mHintBar;
+    private boolean mTvMode;
     private final Runnable mPosterArtRunnable = new PosterArtRunnable(this);
 
     private ActivePlaybackFocusController mPlaybackFocus;
@@ -126,16 +128,16 @@ public final class CoastalCinemaActivity extends Activity {
         super.onCreate(savedState);
         setContentView(R.layout.activity_coastal_cinema);
         setTitle(R.string.coastal_cinema_title);
-        final boolean tvMode = TvMode.isTelevision(this);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            if (tvMode) {
+            if (mTvMode) {
                 actionBar.hide();
             } else {
                 actionBar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
 
         final float density = Math.max(1f, getResources().getDisplayMetrics().density);
         mFallbackArtWidthPx = Math.round(FALLBACK_ART_WIDTH_DP * density);
@@ -166,31 +168,39 @@ public final class CoastalCinemaActivity extends Activity {
         final View clearButton = findViewById(R.id.cinema_clear_playlist);
         if (clearButton != null) {
             clearButton.setOnClickListener(clicks);
-            if (tvMode) {
+            if (mTvMode) {
                 clearButton.setVisibility(View.VISIBLE);
             }
         }
-        if (tvMode) {
+        if (mTvMode) {
             final View root = findViewById(R.id.cinema_root);
             TvFocusHelper.disableClippingForFocus(mList);
             mList.setFocusAlignment(SnapAlignment.keyline(0.25, 0));
-            mAudio.manageSystemSoundSuppression(mList);
+            if (mAudio != null) {
+                mAudio.manageNavigationAudio(mList);
+            }
+            final View cinemaContent = findViewById(R.id.cinema_content);
             final TvControllerHintBar existingBar = findViewById(R.id.tv_hint_bar);
             if (existingBar != null) {
                 existingBar.setVisibility(View.VISIBLE);
                 existingBar.setHintText(R.string.tv_hint_cinema);
                 existingBar.bindAudioFeedback(mAudio);
                 mHintBar = existingBar;
-                if (root instanceof android.view.ViewGroup
-                        && ((android.view.ViewGroup) root).getChildCount() > 1) {
-                    TvMode.applyTopAndHorizontalOverscanPadding(
-                            ((android.view.ViewGroup) root).getChildAt(1));
+                if (cinemaContent != null) {
+                    TvMode.applyTopAndHorizontalOverscanPadding(cinemaContent);
+                } else if (root != null) {
+                    TvMode.applyTopAndHorizontalOverscanPadding(root);
+                    existingBar.setPadding(
+                            0, existingBar.getPaddingTop(), 0, existingBar.getPaddingBottom());
                 }
             } else if (root instanceof LinearLayout) {
                 TvMode.applyTopAndHorizontalOverscanPadding(root);
                 mHintBar =
                         TvControllerHintBar.attachIfTv(
                                 (LinearLayout) root, R.string.tv_hint_cinema, mAudio);
+            }
+            if (cinemaContent != null) {
+                applyTvCompactControlHeights();
             }
         }
 
@@ -199,6 +209,8 @@ public final class CoastalCinemaActivity extends Activity {
 
         mAdapter = new CinemaAdapter(getResources(), CinemaClipRowFactory.INSTANCE);
         populateAdapterForCurrentState();
+        mAdapter.updatePlaybackFocus(
+                null, mActivePosition, mNextCandidatePosition, mScrollingTooFast, mManuallyPaused);
 
         mList.setHapticDetentConfig(HapticDetentConfig.defaults());
         mList.setItemViewCacheSize(VIEW_CACHE_SIZE);
@@ -239,9 +251,32 @@ public final class CoastalCinemaActivity extends Activity {
         mMediaForecast = mList.observeUpcomingMedia(new PrefetchListener(this));
 
         renderAll();
-        if (tvMode && mFeedState == FeedState.READY) {
+        if (mTvMode && mFeedState == FeedState.READY) {
             TvFocusHelper.requestInitialContentFocus(mList);
         }
+    }
+
+    private void applyTvCompactControlHeights() {
+        final int buttonMinHeight = TvMode.dpPx(this, 38);
+        final int[] buttonIds = {
+            R.id.cinema_next_page,
+            R.id.cinema_simulate_error,
+            R.id.cinema_clear_playlist,
+            R.id.cinema_seek_15,
+            R.id.cinema_seek_30,
+            R.id.cinema_flush_seek,
+            R.id.cinema_replace_src
+        };
+        for (int index = 0; index < buttonIds.length; index++) {
+            final View button = findViewById(buttonIds[index]);
+            if (button instanceof Button) {
+                ((Button) button).setMinHeight(buttonMinHeight);
+                button.setMinimumHeight(buttonMinHeight);
+            }
+        }
+        final int checkMinHeight = TvMode.dpPx(this, 36);
+        mOfflineToggle.setMinHeight(checkMinHeight);
+        mOfflineToggle.setMinimumHeight(checkMinHeight);
     }
 
     @Override
@@ -265,6 +300,7 @@ public final class CoastalCinemaActivity extends Activity {
         super.onSaveInstanceState(outState);
         outState.putString(STATE_FEED, mFeedState.name());
         outState.putBoolean(STATE_OFFLINE, mOfflineCache);
+        outState.putBoolean(STATE_MANUALLY_PAUSED, mManuallyPaused);
         outState.putInt(STATE_PAGES, mLoadedPages);
         outState.putInt(STATE_PREFETCH_COUNT, mPrefetchCount);
         outState.putBundle(STATE_SEEK, mSeekCoalescer.saveState());
@@ -343,6 +379,9 @@ public final class CoastalCinemaActivity extends Activity {
     private boolean handleCinemaKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || TvMode.isEditingText(this)) {
+                return false;
+            }
             if (!repeating && mAudio != null) {
                 final boolean on = mAudio.toggleUserEnabled();
                 if (mHintBar != null) {
@@ -363,7 +402,7 @@ public final class CoastalCinemaActivity extends Activity {
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
-            final View focused = getCurrentFocus();
+            final View focused = TvMode.findCurrentFocus(this);
             if (focused instanceof Button) {
                 return false;
             }
@@ -428,6 +467,8 @@ public final class CoastalCinemaActivity extends Activity {
         } else {
             mManuallyPaused = !mManuallyPaused;
         }
+        mAdapter.updatePlaybackFocus(
+                mList, mActivePosition, mNextCandidatePosition, mScrollingTooFast, mManuallyPaused);
         renderPosterAndStatus();
         if (mAudio != null) {
             mAudio.playSelectChime();
@@ -490,6 +531,7 @@ public final class CoastalCinemaActivity extends Activity {
         }
         mFeedState = FeedState.valueOf(savedState.getString(STATE_FEED, FeedState.READY.name()));
         mOfflineCache = savedState.getBoolean(STATE_OFFLINE, false);
+        mManuallyPaused = savedState.getBoolean(STATE_MANUALLY_PAUSED, false);
         mLoadedPages = Math.max(1, savedState.getInt(STATE_PAGES, 1));
         mPrefetchCount = Math.max(0, savedState.getInt(STATE_PREFETCH_COUNT, 0));
         mSeekCoalescer.restoreState(savedState.getBundle(STATE_SEEK));
@@ -582,7 +624,8 @@ public final class CoastalCinemaActivity extends Activity {
         mActivePosition = AdapterView.INVALID_POSITION;
         mNextCandidatePosition = AdapterView.INVALID_POSITION;
         mScrollingTooFast = false;
-        mAdapter.updatePlaybackFocus(mList, mActivePosition, mNextCandidatePosition, false);
+        mAdapter.updatePlaybackFocus(
+                mList, mActivePosition, mNextCandidatePosition, false, mManuallyPaused);
         renderAll();
     }
 
@@ -640,7 +683,7 @@ public final class CoastalCinemaActivity extends Activity {
         mNextCandidatePosition = nextCandidatePosition;
         mScrollingTooFast = scrollingTooFast;
         mAdapter.updatePlaybackFocus(
-                mList, activePosition, nextCandidatePosition, scrollingTooFast);
+                mList, activePosition, nextCandidatePosition, scrollingTooFast, mManuallyPaused);
         renderPosterAndStatus();
     }
 
@@ -839,6 +882,11 @@ public final class CoastalCinemaActivity extends Activity {
         } else {
             mPosterArt.showCentered(artworkRes);
         }
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
     }
 
     boolean isManuallyPausedForTest() {

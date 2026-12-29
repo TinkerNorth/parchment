@@ -40,6 +40,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     private int mNext = NONE;
     private int mReorderingPrint = NONE;
     private Button mMoveModeButton;
+    private boolean mTvMode;
     @Nullable private TvAudioFeedback mAudio;
     @Nullable private TvControllerHintBar mHintBar;
     private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
@@ -48,16 +49,16 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_archive_prints);
-        final boolean tvMode = TvMode.isTelevision(this);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            if (tvMode) {
+            if (mTvMode) {
                 actionBar.hide();
             } else {
                 actionBar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
         mInsertionLine = getDrawable(R.drawable.archive_insertion);
         mTitles = getResources().getStringArray(R.array.atlas_details);
         if (state == null) {
@@ -85,17 +86,37 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         findViewById(R.id.archive_undo).setOnClickListener(this);
         mMoveModeButton = findViewById(R.id.archive_move_mode);
         mMoveModeButton.setOnClickListener(this);
-        if (tvMode) {
+        if (mTvMode) {
             mMoveModeButton.setVisibility(View.VISIBLE);
             final LinearLayout root = findViewById(R.id.archive_root);
-            TvMode.applyHorizontalOverscanPadding(findViewById(R.id.archive_header));
+            final View header = findViewById(R.id.archive_header);
+            final View result = findViewById(R.id.archive_result);
+            clearMarginsForTvOverscan(header, true);
+            clearMarginsForTvOverscan(list, false);
+            clearMarginsForTvOverscan(result, false);
+            TvMode.applyTopAndHorizontalOverscanPadding(header);
             TvMode.applyHorizontalOverscanPadding(list);
-            TvMode.applyHorizontalOverscanPadding(findViewById(R.id.archive_result));
-            mAudio.manageSystemSoundSuppression(list);
+            TvMode.applyHorizontalOverscanPadding(result);
+            if (mAudio != null) {
+                mAudio.manageNavigationAudio(list);
+            }
             mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_archive, mAudio);
         }
         updateMoveModeChrome();
         showUndo();
+    }
+
+    private static void clearMarginsForTvOverscan(final View view, final boolean clearTop) {
+        if (view != null && view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams lp =
+                    (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+            lp.setMarginStart(0);
+            lp.setMarginEnd(0);
+            if (clearTop) {
+                lp.topMargin = 0;
+            }
+            view.setLayoutParams(lp);
+        }
     }
 
     @Override
@@ -165,6 +186,9 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     private boolean handleArchiveKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || TvMode.isEditingText(this)) {
+                return false;
+            }
             if (!repeating && mAudio != null) {
                 final boolean on = mAudio.toggleUserEnabled();
                 if (mHintBar != null) {
@@ -284,29 +308,65 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
             return;
         }
         mPrints.onMove(from, to);
-        focusRowAtPosition(to);
+        ensureRowVisibleAndFocused(to);
         if (mAudio != null) {
             mAudio.playFocusTick();
         }
     }
 
-    private void focusRowAtPosition(final int position) {
+    private void ensureRowVisibleAndFocused(final int position) {
         final ListView<?> list = findViewById(R.id.parchment_view);
         if (list == null) {
             return;
         }
+        final View row = findChildAtPosition(list, position);
+        final boolean fullyVisible =
+                row != null
+                        && (list.getHeight() <= 0
+                                || (row.getTop() >= list.getPaddingTop()
+                                        && row.getBottom()
+                                                <= list.getHeight() - list.getPaddingBottom()));
+        if (fullyVisible) {
+            focusRow(row);
+            return;
+        }
+        list.scrollToPosition(position);
+        if (!focusRowAtPosition(position)) {
+            list.post(new FocusRowRunnable(this, position));
+        }
+    }
+
+    boolean focusRowAtPosition(final int position) {
+        final ListView<?> list = findViewById(R.id.parchment_view);
+        if (list == null) {
+            return false;
+        }
+        final View row = findChildAtPosition(list, position);
+        if (row == null) {
+            return false;
+        }
+        focusRow(row);
+        return true;
+    }
+
+    @Nullable
+    private static View findChildAtPosition(final ListView<?> list, final int position) {
         final int count = list.getChildCount();
         for (int index = 0; index < count; index++) {
             final View child = list.getChildAt(index);
             if (list.getPositionForView(child) == position) {
-                final View toggle = child.findViewById(R.id.archive_toggle);
-                if (toggle != null) {
-                    toggle.requestFocus();
-                } else {
-                    child.requestFocus();
-                }
-                return;
+                return child;
             }
+        }
+        return null;
+    }
+
+    private static void focusRow(final View row) {
+        final View toggle = row.findViewById(R.id.archive_toggle);
+        if (toggle != null) {
+            toggle.requestFocus();
+        } else {
+            row.requestFocus();
         }
     }
 
@@ -334,6 +394,11 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
                 mHintBar.setHintText(R.string.tv_hint_archive);
             }
         }
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
     }
 
     boolean isReorderingForTest() {
@@ -417,8 +482,16 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         mArchived = mOrder.remove(position);
         mNext = position < mOrder.size() ? mOrder.get(position) : NONE;
         mOpen = NONE;
+        final boolean exitedReorder =
+                mReorderingPrint != NONE && (mReorderingPrint == mArchived || mOrder.size() <= 1);
+        if (exitedReorder) {
+            mReorderingPrint = NONE;
+        }
         mPrints.notifyItemRangeRemoved(position, 1);
         if (mOrder.size() == 1) mPrints.notifyItemRangeChanged(0, 1, null);
+        if (exitedReorder) {
+            updateMoveModeChrome();
+        }
         showUndo();
     }
 
@@ -575,6 +648,23 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
                 list.scrollToPositionWithOffset(anchor, top);
             }
             return true;
+        }
+    }
+
+    private static final class FocusRowRunnable implements Runnable {
+        private final ArchivePrintsActivity mActivity;
+        private final int mPosition;
+
+        private FocusRowRunnable(final ArchivePrintsActivity activity, final int position) {
+            mActivity = activity;
+            mPosition = position;
+        }
+
+        @Override
+        public void run() {
+            if (!mActivity.isFinishing() && !mActivity.isDestroyed()) {
+                mActivity.focusRowAtPosition(mPosition);
+            }
         }
     }
 }

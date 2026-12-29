@@ -56,6 +56,7 @@ public final class PrintSelectionActivity extends Activity
     private int mZoomColumns;
     private boolean mLassoEnabled;
     private boolean mHingeEnabled;
+    private boolean mTvMode;
     @Nullable private TvAudioFeedback mAudio;
     @Nullable private TvControllerHintBar mHintBar;
     private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
@@ -64,16 +65,16 @@ public final class PrintSelectionActivity extends Activity
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_print_selection);
-        final boolean tvMode = TvMode.isTelevision(this);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar bar = getActionBar();
         if (bar != null) {
-            if (tvMode) {
+            if (mTvMode) {
                 bar.hide();
             } else {
                 bar.setDisplayHomeAsUpEnabled(true);
             }
         }
-        mAudio = new TvAudioFeedback(this);
+        mAudio = mTvMode ? new TvAudioFeedback(this) : null;
         mPrints = findViewById(R.id.parchment_view);
         mPrints.setAdapter(
                 new CoastAdapter(
@@ -116,7 +117,7 @@ public final class PrintSelectionActivity extends Activity
         findViewById(R.id.print_selection_help).setOnClickListener(this);
         final View tvOptions = findViewById(R.id.print_selection_tv_options);
         tvOptions.setOnClickListener(this);
-        if (tvMode) {
+        if (mTvMode) {
             tvOptions.setVisibility(View.VISIBLE);
             final View header = findViewById(R.id.print_selection_header);
             final View hint = findViewById(R.id.print_selection_hint_view);
@@ -127,7 +128,9 @@ public final class PrintSelectionActivity extends Activity
             TvMode.applyHorizontalOverscanPadding(hint);
             TvMode.applyHorizontalOverscanPadding(mPrints);
             TvFocusHelper.disableClippingForFocus(mPrints);
-            mAudio.manageSystemSoundSuppression(mPrints);
+            if (mAudio != null) {
+                mAudio.manageNavigationAudio(mPrints);
+            }
             final LinearLayout root = findViewById(R.id.print_selection_root);
             mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_selection, mAudio);
         }
@@ -139,7 +142,7 @@ public final class PrintSelectionActivity extends Activity
                         .create();
         if (state != null && state.getBoolean(HELP_OPEN)) {
             mHelp.show();
-        } else if (tvMode) {
+        } else if (mTvMode) {
             TvFocusHelper.requestInitialContentFocus(mPrints);
         }
         onCheckedItemsChanged(mPrints);
@@ -232,7 +235,11 @@ public final class PrintSelectionActivity extends Activity
 
     private boolean handleSelectionKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
+        final boolean editingText = TvMode.isEditingText(this);
         if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!mTvMode || editingText) {
+                return false;
+            }
             if (!repeating && mAudio != null) {
                 final boolean on = mAudio.toggleUserEnabled();
                 if (mHintBar != null) {
@@ -245,6 +252,9 @@ public final class PrintSelectionActivity extends Activity
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!mTvMode || editingText) {
+                return false;
+            }
             if (!repeating) {
                 showTvOptionsDialog();
             }
@@ -466,6 +476,11 @@ public final class PrintSelectionActivity extends Activity
 
     boolean isHingeEnabled() {
         return mHingeEnabled;
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
     }
 
     AdpfWorkloadHintSink adpfSink() {

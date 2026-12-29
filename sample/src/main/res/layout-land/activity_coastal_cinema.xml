@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/cinema_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -15,6 +16,8 @@
 
     <!-- 16:9 side-by-side split: left ~45% hero player + controls, right ~55% playlist -->
     <LinearLayout
+        android:id="@+id/cinema_content"
+        tools:ignore="InconsistentLayout"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:layout_above="@id/tv_hint_bar"
@@ -40,7 +43,7 @@
                 android:layout_height="wrap_content"
                 android:layout_alignParentBottom="true"
                 android:layout_marginTop="2dp"
-                android:minHeight="36dp"
+                android:minHeight="48dp"
                 android:paddingStart="@dimen/suite_space_xs"
                 android:paddingEnd="@dimen/suite_space_xs"
                 android:text="@string/cinema_offline"
@@ -65,7 +68,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="6dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="6dp"
@@ -83,7 +86,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="6dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="6dp"
@@ -101,13 +104,14 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="6dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="6dp"
                     android:paddingBottom="4dp"
                     android:text="@string/cinema_clear_playlist"
-                    android:textSize="12sp" />
+                    android:textSize="12sp"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <LinearLayout
@@ -127,7 +131,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="4dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="4dp"
@@ -145,7 +149,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="4dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="4dp"
@@ -163,7 +167,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="4dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="4dp"
@@ -181,7 +185,7 @@
                     android:ellipsize="end"
                     android:maxLines="1"
                     android:minWidth="0dp"
-                    android:minHeight="38dp"
+                    android:minHeight="48dp"
                     android:paddingStart="4dp"
                     android:paddingTop="4dp"
                     android:paddingEnd="4dp"

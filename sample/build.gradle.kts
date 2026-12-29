@@ -46,7 +46,6 @@ android {
 
     if (usbArtwork.get()) {
         sourceSets.getByName("debug") {
-            manifest.srcFile("src/usbArtwork/AndroidManifest.xml")
             res.directories.add("src/usbArtwork/res")
         }
     }
@@ -118,6 +117,9 @@ parchmentLayoutCompiler {
 
 extensions.configure<ApplicationAndroidComponentsExtension> {
     onVariants(selector().withBuildType("debug")) { variant ->
+        if (usbArtwork.get()) {
+            variant.sources.manifests.addStaticManifestFile("src/usbArtwork/AndroidManifest.xml")
+        }
         val unitTest = variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE] ?: return@onVariants
         val fixtureLayoutDir = layout.projectDirectory.dir("src/debug/res/layout")
         val fixtureTask =

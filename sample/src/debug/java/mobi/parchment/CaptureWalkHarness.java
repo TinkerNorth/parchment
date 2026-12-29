@@ -115,6 +115,7 @@ final class CaptureWalkHarness implements CaptureHooks.Session {
     private final Rect mCopyRect = new Rect();
     private final List<FrameAction> mActions;
 
+    private final Object mCopyLock = new Object();
     private int mActionIndex;
     private int mFrameIndex;
     private long mAppliedScrollOffset;
@@ -122,7 +123,8 @@ final class CaptureWalkHarness implements CaptureHooks.Session {
     private int mDeckAnimWaitFrames;
     private boolean mDeckGestureActive;
     private long mDeckDownTimeMs;
-    private boolean mClosed;
+    private volatile boolean mClosed;
+    private boolean mCopyInFlight;
     @Nullable private Bitmap mFrameBitmap;
 
     private CaptureWalkHarness(
@@ -386,12 +388,22 @@ final class CaptureWalkHarness implements CaptureHooks.Session {
     public void close() {
         mClosed = true;
         mMainHandler.removeCallbacksAndMessages(null);
+        synchronized (mCopyLock) {
+            if (!mCopyInFlight) {
+                recycleFrameBitmapLocked();
+            }
+            mWriter.shutdown();
+        }
         if (mCopyThread != null) {
             mCopyThread.quitSafely();
         }
-        mWriter.shutdown();
+    }
+
+    private void recycleFrameBitmapLocked() {
         if (mFrameBitmap != null) {
-            mFrameBitmap.recycle();
+            if (!mFrameBitmap.isRecycled()) {
+                mFrameBitmap.recycle();
+            }
             mFrameBitmap = null;
         }
     }
@@ -570,42 +582,70 @@ final class CaptureWalkHarness implements CaptureHooks.Session {
         final int left = Math.max(0, mLocationScratch[0]);
         final int top = Math.max(0, mLocationScratch[1]);
         mCopyRect.set(left, top, left + width, top + height);
-        if (mFrameBitmap == null
-                || mFrameBitmap.getWidth() != width
-                || mFrameBitmap.getHeight() != height) {
-            if (mFrameBitmap != null) {
-                mFrameBitmap.recycle();
-            }
-            mFrameBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
-        }
-        final Bitmap target = mFrameBitmap;
+        final Bitmap target;
         final int frameNumber = mFrameIndex;
-        PixelCopy.request(
-                window,
-                mCopyRect,
-                target,
-                new PixelCopyCallback(this, target, frameNumber),
-                mCopyHandler);
+        synchronized (mCopyLock) {
+            if (mClosed) {
+                return;
+            }
+            if (mFrameBitmap == null
+                    || mFrameBitmap.isRecycled()
+                    || mFrameBitmap.getWidth() != width
+                    || mFrameBitmap.getHeight() != height) {
+                recycleFrameBitmapLocked();
+                mFrameBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            }
+            target = mFrameBitmap;
+            mCopyInFlight = true;
+        }
+        try {
+            PixelCopy.request(
+                    window,
+                    mCopyRect,
+                    target,
+                    new PixelCopyCallback(this, target, frameNumber),
+                    mCopyHandler);
+        } catch (final RuntimeException error) {
+            synchronized (mCopyLock) {
+                mCopyInFlight = false;
+                if (mClosed) {
+                    recycleFrameBitmapLocked();
+                }
+            }
+            throw error;
+        }
     }
 
     private void onPixelCopyCompleted(
             final int copyResult, final Bitmap source, final int frameNumber) {
-        if (mClosed) {
-            return;
+        final boolean captured;
+        synchronized (mCopyLock) {
+            mCopyInFlight = false;
+            if (mClosed) {
+                recycleFrameBitmapLocked();
+                if (!source.isRecycled() && source != mFrameBitmap) {
+                    source.recycle();
+                }
+                return;
+            }
+            if (copyResult == PixelCopy.SUCCESS && !source.isRecycled()) {
+                final Bitmap snapshot = source.copy(Bitmap.Config.ARGB_8888, false);
+                mWriter.execute(new FrameWriteTask(mOutputDir, frameNumber, snapshot));
+                captured = true;
+            } else {
+                captured = false;
+                Log.w(LOG_TAG, "PixelCopy failed (" + copyResult + ") at frame " + frameNumber);
+            }
         }
-        if (copyResult == PixelCopy.SUCCESS) {
-            final Bitmap snapshot = source.copy(Bitmap.Config.ARGB_8888, false);
-            mWriter.execute(new FrameWriteTask(mOutputDir, frameNumber, snapshot));
-            mFrameIndex++;
-        } else {
-            Log.w(LOG_TAG, "PixelCopy failed (" + copyResult + ") at frame " + frameNumber);
-        }
-        mMainHandler.post(new AdvanceAfterCopyRunner(this));
+        mMainHandler.post(new AdvanceAfterCopyRunner(this, captured));
     }
 
-    private void advanceAfterCopy() {
+    private void advanceAfterCopy(final boolean capturedFrame) {
         if (mClosed) {
             return;
+        }
+        if (capturedFrame) {
+            mFrameIndex++;
         }
         mActionIndex++;
         mStage.postOnAnimation(new StepRunner(this));
@@ -613,8 +653,12 @@ final class CaptureWalkHarness implements CaptureHooks.Session {
 
     private void finishCapture() {
         final int totalFrames = mFrameIndex;
-        mWriter.execute(new CaptureDoneTask(mCaptureId, totalFrames));
-        mWriter.shutdown();
+        synchronized (mCopyLock) {
+            if (!mClosed && !mWriter.isShutdown()) {
+                mWriter.execute(new CaptureDoneTask(mCaptureId, totalFrames));
+                mWriter.shutdown();
+            }
+        }
     }
 
     enum ActionKind {
@@ -712,14 +756,16 @@ final class CaptureWalkHarness implements CaptureHooks.Session {
 
     private static final class AdvanceAfterCopyRunner implements Runnable {
         private final CaptureWalkHarness mOwner;
+        private final boolean mCapturedFrame;
 
-        AdvanceAfterCopyRunner(final CaptureWalkHarness owner) {
+        AdvanceAfterCopyRunner(final CaptureWalkHarness owner, final boolean capturedFrame) {
             mOwner = owner;
+            mCapturedFrame = capturedFrame;
         }
 
         @Override
         public void run() {
-            mOwner.advanceAfterCopy();
+            mOwner.advanceAfterCopy(mCapturedFrame);
         }
     }
 
