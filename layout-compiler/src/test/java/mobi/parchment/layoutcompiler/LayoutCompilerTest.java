@@ -73,7 +73,8 @@ public final class LayoutCompilerTest {
                         "final mobi.parchment.TideCard root = new mobi.parchment.TideCard(context,"
                                 + " null);")
                 .contains("root.setOrientation(LinearLayout.VERTICAL);")
-                .contains("root.setBackgroundResource(R.drawable.suite_panel);")
+                .contains("root.setBackgroundResource(R.drawable.suite_focus_panel);")
+                .contains("root.setFocusable(true);")
                 .contains(
                         "final TextView v1 = new TextView(context, null, 0, R.style.SuiteHeading);")
                 .contains(
@@ -99,7 +100,7 @@ public final class LayoutCompilerTest {
                 .contains("private static ColorStateList parseColorStateListXml(");
 
         // Background MUST always be applied before padding so drawable padding never clobbers it.
-        assertThat(generated.indexOf("root.setBackgroundResource(R.drawable.suite_panel);"))
+        assertThat(generated.indexOf("root.setBackgroundResource(R.drawable.suite_focus_panel);"))
                 .isLessThan(generated.indexOf("root.setPadding("));
 
         // Zero dead branches, zero ContextThemeWrapper pollution, and zero unused helpers/imports.
@@ -2624,7 +2625,16 @@ public final class LayoutCompilerTest {
             throws IOException {
         final Path srcRoot = tempFolder.newFolder("javac-src-" + className).toPath();
         final Path outRoot = tempFolder.newFolder("javac-out-" + className).toPath();
+        return compileWithAndroidStubs(srcRoot, outRoot, packageName, className, generatedSource);
+    }
 
+    static Path compileWithAndroidStubs(
+            final Path srcRoot,
+            final Path outRoot,
+            final String packageName,
+            final String className,
+            final String generatedSource)
+            throws IOException {
         writeStubs(srcRoot);
 
         Path targetDir = srcRoot;
@@ -3814,6 +3824,7 @@ public final class LayoutCompilerTest {
                         + "        public static final int archive_grip = 3;\n"
                         + "        public static final int print_selection_frame = 4;\n"
                         + "        public static final int print_selection_mark = 5;\n"
+                        + "        public static final int suite_focus_panel = 6;\n"
                         + "    }\n"
                         + "    public static final class dimen {\n"
                         + "        public static final int suite_space_md = 1;\n"
