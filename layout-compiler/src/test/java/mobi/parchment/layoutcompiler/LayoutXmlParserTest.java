@@ -157,4 +157,30 @@ public final class LayoutXmlParserTest {
                     assertThat(lce.getMessage()).contains("does_not_exist.xml:");
                 });
     }
+
+    @Test
+    public void xmlElementImplementsValueEqualityHashCodeAndToString() {
+        final String xml =
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\">\n"
+                        + "    <View android:layout_width=\"10dp\" android:layout_height=\"10dp\""
+                        + " />\n"
+                        + "</LinearLayout>\n";
+
+        final XmlElement first = LayoutXmlParser.parse("a.xml", xml);
+        final XmlElement second = LayoutXmlParser.parse("b.xml", xml);
+        final XmlElement different =
+                LayoutXmlParser.parse(
+                        "c.xml",
+                        "<FrameLayout"
+                                + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    android:layout_width=\"match_parent\"\n"
+                                + "    android:layout_height=\"wrap_content\" />\n");
+
+        assertThat(first).isEqualTo(second);
+        assertThat(first.hashCode()).isEqualTo(second.hashCode());
+        assertThat(first).isNotEqualTo(different);
+        assertThat(first.toString()).isEqualTo("<LinearLayout line=3 attrs=2 children=1>");
+    }
 }

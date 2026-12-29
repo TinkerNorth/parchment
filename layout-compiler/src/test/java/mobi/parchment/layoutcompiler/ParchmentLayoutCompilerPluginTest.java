@@ -98,7 +98,7 @@ public final class ParchmentLayoutCompilerPluginTest {
         final List<Collection<Directory>> layers = List.of(List.of(highDir), List.of(lowDir));
 
         final List<FileTree> trees =
-                ParchmentLayoutCompilerPlugin.resolveLayoutTrees(
+                LayoutResourceTrees.resolveLayoutTrees(
                         layers,
                         Map.of(
                                 "b_row", "BRowFactory",
@@ -147,7 +147,7 @@ public final class ParchmentLayoutCompilerPluginTest {
         final List<Collection<Directory>> layers = List.of(List.of(highDir), List.of(lowDir));
 
         final List<FileTree> trees =
-                ParchmentLayoutCompilerPlugin.resolveQualifiedLayoutTrees(
+                LayoutResourceTrees.resolveQualifiedLayoutTrees(
                         layers, Map.of("a_row", "ARowFactory", "b_row", "BRowFactory"));
 
         final List<Path> matched = new ArrayList<>();
@@ -187,16 +187,14 @@ public final class ParchmentLayoutCompilerPluginTest {
         final List<Collection<Directory>> layers = List.of(List.of(highDir), List.of(lowDir));
 
         // Empty layouts map skips wiring trees altogether.
-        assertThat(ParchmentLayoutCompilerPlugin.resolveAllBaseLayoutTrees(layers, Map.of()))
-                .isEmpty();
-        assertThat(ParchmentLayoutCompilerPlugin.resolveAllQualifiedLayoutTrees(layers, Map.of()))
-                .isEmpty();
+        assertThat(LayoutResourceTrees.resolveAllBaseLayoutTrees(layers, Map.of())).isEmpty();
+        assertThat(LayoutResourceTrees.resolveAllQualifiedLayoutTrees(layers, Map.of())).isEmpty();
 
         final List<FileTree> baseTrees =
-                ParchmentLayoutCompilerPlugin.resolveAllBaseLayoutTrees(
+                LayoutResourceTrees.resolveAllBaseLayoutTrees(
                         layers, Map.of("card", "CardFactory"));
         final List<FileTree> qualTrees =
-                ParchmentLayoutCompilerPlugin.resolveAllQualifiedLayoutTrees(
+                LayoutResourceTrees.resolveAllQualifiedLayoutTrees(
                         layers, Map.of("card", "CardFactory"));
         assertThat(baseTrees).hasSize(2);
         assertThat(qualTrees).hasSize(2);

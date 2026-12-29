@@ -42,7 +42,7 @@ public final class LayoutCompiler {
                 className,
                 rPackage,
                 fallbackToLayoutInflater,
-                (LayoutJavaGenerator.IncludeResolver) null);
+                (IncludeResolver) null);
     }
 
     /**
@@ -69,7 +69,7 @@ public final class LayoutCompiler {
             final String rPackage,
             final boolean fallbackToLayoutInflater,
             final Function<String, Path> includeResolver) {
-        final LayoutJavaGenerator.IncludeResolver resolver =
+        final IncludeResolver resolver =
                 includeResolver == null
                         ? null
                         : (includedName, referrerSource, referrerLine) -> {
@@ -85,7 +85,7 @@ public final class LayoutCompiler {
                                     includedFileName != null
                                             ? includedFileName.toString()
                                             : includedName + ".xml";
-                            return new LayoutJavaGenerator.ResolvedInclude(
+                            return new ResolvedInclude(
                                     includedName,
                                     includedSource,
                                     LayoutXmlParser.parse(includedPath));
@@ -107,7 +107,7 @@ public final class LayoutCompiler {
             final String className,
             final String rPackage,
             final boolean fallbackToLayoutInflater,
-            final LayoutJavaGenerator.IncludeResolver includeResolver) {
+            final IncludeResolver includeResolver) {
         Objects.requireNonNull(xmlFile, "xmlFile");
         Identifiers.requireValidLayoutName(layoutName);
         Identifiers.requireValidPackageName(outputPackage, "outputPackage");
@@ -188,7 +188,7 @@ public final class LayoutCompiler {
         Identifiers.requireValidPackageName(rPackage, "rPackage");
         final String sourceName = layoutName + ".xml";
         final XmlElement root = LayoutXmlParser.parse(sourceName, xmlContent);
-        final LayoutJavaGenerator.IncludeResolver resolver =
+        final IncludeResolver resolver =
                 includeResolver == null
                         ? null
                         : (includedName, referrerSource, referrerLine) -> {
@@ -200,7 +200,7 @@ public final class LayoutCompiler {
                                 return null;
                             }
                             final String includedSource = includedName + ".xml";
-                            return new LayoutJavaGenerator.ResolvedInclude(
+                            return new ResolvedInclude(
                                     includedName,
                                     includedSource,
                                     LayoutXmlParser.parse(includedSource, includedXml));
@@ -243,7 +243,7 @@ public final class LayoutCompiler {
             final String className,
             final String rPackage,
             final boolean fallbackToLayoutInflater,
-            final LayoutJavaGenerator.IncludeResolver includeResolver) {
+            final IncludeResolver includeResolver) {
         Objects.requireNonNull(root, "root");
         Identifiers.requireValidLayoutName(layoutName);
         Identifiers.requireValidPackageName(outputPackage, "outputPackage");

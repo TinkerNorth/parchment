@@ -75,4 +75,37 @@ public final class XmlElement {
     public List<XmlElement> getChildren() {
         return children;
     }
+
+    @Override
+    public boolean equals(final Object other) {
+        if (this == other) {
+            return true;
+        }
+        if (!(other instanceof XmlElement)) {
+            return false;
+        }
+        final XmlElement that = (XmlElement) other;
+        return lineNumber == that.lineNumber
+                && tag.equals(that.tag)
+                && attributes.equals(that.attributes)
+                && children.equals(that.children);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(tag, lineNumber, attributes, children);
+    }
+
+    @Override
+    public String toString() {
+        return "<"
+                + tag
+                + " line="
+                + lineNumber
+                + " attrs="
+                + attributes.size()
+                + " children="
+                + children.size()
+                + ">";
+    }
 }
