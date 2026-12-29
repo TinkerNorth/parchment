@@ -8,7 +8,7 @@ import unittest
 from verify_compose_consumer import BUNDLED_DIRECT_STDLIB, VERSION, expected_graph, verify_graph
 
 
-CATALOG = Path(__file__).resolve().parents[1] / "examples/compose/gradle/libs.versions.toml"
+CATALOG = Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
 VERSIONS = tomllib.loads(CATALOG.read_text(encoding="utf-8"))["versions"]
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
 

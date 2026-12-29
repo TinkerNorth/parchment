@@ -116,6 +116,7 @@ class PublicDeclaration:
     params: tuple[str, ...]
     type_params: tuple[str, ...]
     kdoc: str | None
+    return_type: str | None = None
 
     @property
     def qualified_name(self) -> str:
@@ -757,6 +758,7 @@ def parse_kotlin_file(path: Path, source: str | None = None) -> tuple[PublicDecl
                             params=params,
                             type_params=type_params,
                             kdoc=decl_kdoc,
+                            return_type=ret_type or None,
                         )
                     )
 
@@ -941,8 +943,13 @@ def _split_named_tag(body: str) -> tuple[str, str]:
     return name, desc
 
 
+_UNIT_RETURN_TYPES: frozenset[str] = frozenset({"Unit", "kotlin.Unit", "Nothing", "kotlin.Nothing"})
+
+
 def validate_declarations(
     declarations: Sequence[PublicDeclaration],
+    *,
+    require_tags: bool = False,
 ) -> tuple[KDocViolation, ...]:
     """Validate KDoc presence, non-emptiness, and @param/@property/@return consistency."""
     violations: list[KDocViolation] = []
@@ -1085,6 +1092,43 @@ def validate_declarations(
                         )
                     )
 
+        if require_tags:
+            documented_params = seen_params | seen_properties
+            for tp in decl.type_params:
+                if tp not in seen_params:
+                    violations.append(
+                        KDocViolation(
+                            file=decl.file,
+                            line=decl.line,
+                            qualified_name=decl.qualified_name,
+                            message=f"Missing @param tag for type parameter '{tp}'",
+                        )
+                    )
+            for param in decl.params:
+                if param not in documented_params:
+                    violations.append(
+                        KDocViolation(
+                            file=decl.file,
+                            line=decl.line,
+                            qualified_name=decl.qualified_name,
+                            message=f"Missing @param/@property tag for parameter '{param}'",
+                        )
+                    )
+            if (
+                decl.kind == "fun"
+                and decl.return_type is not None
+                and decl.return_type.strip() not in _UNIT_RETURN_TYPES
+                and not seen_return
+            ):
+                violations.append(
+                    KDocViolation(
+                        file=decl.file,
+                        line=decl.line,
+                        qualified_name=decl.qualified_name,
+                        message=f"Missing @return tag on non-Unit function returning {decl.return_type}",
+                    )
+                )
+
     return tuple(violations)
 
 
@@ -1092,6 +1136,7 @@ def check_source_roots(
     source_roots: Sequence[Path],
     *,
     display_root: Path | None = None,
+    require_tags: bool = False,
 ) -> KDocCheckResult:
     """Scan Kotlin files under source_roots and validate all public KDoc blocks."""
     kt_files: list[Path] = []
@@ -1111,7 +1156,7 @@ def check_source_roots(
     all_decls: list[PublicDeclaration] = []
     for path in unique_files:
         all_decls.extend(parse_kotlin_file(path))
-    violations = validate_declarations(all_decls)
+    violations = validate_declarations(all_decls, require_tags=require_tags)
     return KDocCheckResult(
         scanned_files=unique_files,
         declarations=tuple(all_decls),
@@ -1227,6 +1272,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="Report all KDoc findings and exit 0 (audit mode)",
     )
     parser.add_argument(
+        "--require-tags",
+        action="store_true",
+        help="Opt-in check requiring @param/@property for all declared parameters and @return for non-Unit functions",
+    )
+    parser.add_argument(
         "--emit-md",
         type=Path,
         default=None,
@@ -1245,7 +1295,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
 
     try:
-        result = check_source_roots(roots, display_root=args.repo)
+        result = check_source_roots(
+            roots,
+            display_root=args.repo,
+            require_tags=args.require_tags,
+        )
     except (OSError, ValueError) as error:
         print(f"Kotlin KDoc gate error: {error}", file=sys.stderr)
         return 1

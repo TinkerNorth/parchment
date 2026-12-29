@@ -1,10 +1,15 @@
 pluginManagement {
     repositories {
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
         google {
             content {
-                includeGroupByRegex("com\\.android.*")
                 includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
             }
         }
         gradlePluginPortal()
@@ -12,7 +17,7 @@ pluginManagement {
     }
 }
 dependencyResolutionManagement {
-    versionCatalogs { create("ui") { from(files("gradle/compose.versions.toml")) } }
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         exclusiveContent {
             forRepository {
@@ -26,7 +31,18 @@ dependencyResolutionManagement {
             }
             filter { includeGroup("mobi.parchment") }
         }
-        google()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        google {
+            content {
+                includeGroupByRegex("com\\.google.*")
+            }
+        }
         mavenCentral()
     }
 }

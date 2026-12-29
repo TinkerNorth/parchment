@@ -1,7 +1,7 @@
 buildscript {
     dependencies {
         when (projectDir.parentFile.name) {
-            "current" -> classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${ui.versions.kotlin.get()}")
+            "current" -> classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:${libs.versions.kotlin.get()}")
             "bundled" -> Unit
             else -> error("Unknown Kotlin compiler mode in $projectDir")
         }

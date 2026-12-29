@@ -201,7 +201,6 @@ def verify_adpf_consumer(work: Path, repository: Path, staged: dict[str, Path], 
     catalogs = project / "gradle"
     catalogs.mkdir()
     shutil.copy(ROOT / "gradle/libs.versions.toml", catalogs)
-    shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
     shutil.copytree(repository / "mobi", project / "consumer-maven/mobi")
 
     gradle(project, offline, "recordInputs", "assembleRelease")

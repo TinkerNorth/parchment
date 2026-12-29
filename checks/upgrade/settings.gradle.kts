@@ -1,6 +1,17 @@
 pluginManagement {
     repositories {
-        google()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        google {
+            content {
+                includeGroupByRegex("com\\.google.*")
+            }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -24,7 +35,18 @@ dependencyResolutionManagement {
                 filter { includeGroup("mobi.parchment") }
             }
         }
-        google()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        google {
+            content {
+                includeGroupByRegex("com\\.google.*")
+            }
+        }
         mavenCentral()
     }
 }
