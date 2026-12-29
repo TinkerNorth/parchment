@@ -54,6 +54,7 @@ import mobi.parchment.compose.lazy.internal.motion.MultiLayerParallaxCache
 import mobi.parchment.compose.lazy.internal.motion.ParallaxPlaneStrip
 import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
 import mobi.parchment.compose.lazy.internal.motion.PreparedParallaxLayer
+import mobi.parchment.compose.lazy.internal.motion.StageViewport
 import mobi.parchment.compose.lazy.internal.motion.findVisibleParallaxSceneRange
 import mobi.parchment.compose.lazy.internal.motion.publishParallaxForegroundState
 import mobi.parchment.compose.lazy.internal.motion.restoreParallaxScrollOffset
@@ -437,7 +438,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
             fgStrip = fg1,
             fgInfos = listOf(ParchmentItemInfo(1, 200L, IntOffset(0, -80), IntSize(300, 500))),
             offset = 580L,
-            viewportSize = IntSize(300, 400),
+            viewport = StageViewport(IntSize(300, 400), IntSize(300, 400), ParchmentAxisConfig.Default, 0),
         )
         assertEquals(80, state.firstVisibleItemScrollOffset)
         assertEquals(ParchmentAnchor(200L, 1, -80), state.anchor)

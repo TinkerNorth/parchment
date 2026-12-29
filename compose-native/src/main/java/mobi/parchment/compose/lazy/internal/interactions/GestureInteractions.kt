@@ -137,7 +137,7 @@ internal object GestureInteractions {
     ): Boolean {
         val onMove = node.callbacks.onMove
         val stateCount = node.gestureState.state.totalItemsCount
-        val totalCount = if (stateCount > 0) stateCount else node.gestureState.state.currentItemCount()
+        val totalCount = if (stateCount > 0) stateCount else node.gestureState.state.currentItemCount
         val target = node.itemIndex + delta
         val valid = onMove != null && target in 0 until totalCount
         if (valid) {

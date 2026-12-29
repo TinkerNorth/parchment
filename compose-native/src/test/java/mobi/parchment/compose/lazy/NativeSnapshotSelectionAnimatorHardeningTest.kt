@@ -30,6 +30,32 @@ import org.junit.Test
 
 public class NativeSnapshotSelectionAnimatorHardeningTest {
     @Test
+    public fun listAndDeckKeysUseLocalIndicesAndAbsoluteFallbacks() {
+        val models = listOf(10L, 20L)
+        val pattern =
+            PatternItemProvider.collect {
+                items(models, key = { it }) {}
+                itemsIndexed(models, key = { index, model -> model * 10 + index }) { _, _ -> }
+                items(models) {}
+                itemsIndexed(models) { _, _ -> }
+            }
+        val deck = ParchmentCardDeckScope()
+        deck.items(models, key = { it }) {}
+        deck.itemsIndexed(models, key = { index, model -> model * 10 + index }) { _, _ -> }
+        deck.items(models) {}
+        deck.itemsIndexed(models) { _, _ -> }
+
+        val expected = longArrayOf(10L, 20L, 100L, 201L, 4L, 5L, 6L, 7L)
+        for (provider in listOf(pattern, deck.build())) {
+            assertEquals(expected.size, provider.itemCount)
+            for (index in expected.indices) {
+                assertEquals(expected[index], provider.idAt(index))
+                assertEquals(index, provider.positionForStableId(expected[index]))
+            }
+        }
+    }
+
+    @Test
     public fun segmentedSnapshotHandlesMillionOrdinalAndMixedBackingLazily() {
         val million = 1_000_000
         val ordinalProvider = PatternItemProvider.collect { items(million) { _ -> } }

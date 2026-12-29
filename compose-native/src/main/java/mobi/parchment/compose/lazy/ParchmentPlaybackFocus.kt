@@ -33,6 +33,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
@@ -466,7 +467,7 @@ private fun PlaybackFocusEffects(
                 }
             }
         lifecycle.addObserver(observer)
-        onDispose {
+        Disposal {
             lifecycle.removeObserver(observer)
             focusState.clearFocus()
         }

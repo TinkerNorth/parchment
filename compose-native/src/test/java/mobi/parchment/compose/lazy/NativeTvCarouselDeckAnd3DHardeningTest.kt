@@ -100,6 +100,42 @@ public class NativeTvCarouselDeckAnd3DHardeningTest {
     }
 
     @Test
+    public fun carouselRetainsScrollingAndFocusAlignmentAfterOptionsAndMaskChange() {
+        val state = ParchmentState()
+        val cards = List(6) { FocusRequester() }
+        var align by mutableStateOf(false)
+        var radius by mutableStateOf(0.dp)
+        withTv6Host(480, 220, content = {
+            LazyParchmentCarousel(
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+                preferredCardWidth = 220.dp,
+                options = ParchmentCarouselOptions(focusToFocus = align),
+                cornerRadius = radius,
+                overscrollEffect = null,
+            ) {
+                items(cards.size) { index ->
+                    Box(Modifier.fillMaxSize().focusRequester(cards[index]).focusable())
+                }
+            }
+        }) { host ->
+            val full = checkNotNull(state.layoutInfo.findVisibleItem(0)).size.width
+            assertTrue(checkNotNull(state.layoutInfo.findVisibleItem(1)).size.width < full)
+            align = true
+            host.stepFrames(2)
+            assertTrue(state.canScrollForward)
+            radius = 12.dp
+            host.stepFrames(2)
+            assertTrue(state.canScrollForward)
+            assertTrue(cards[1].requestFocus())
+            host.stepFrames(35)
+            assertEquals(full, checkNotNull(state.layoutInfo.findVisibleItem(1)).size.width)
+            assertTrue(state.canScrollBackward)
+        }
+        assertNull(state.scrollEngine.host)
+    }
+
+    @Test
     public fun autoPlayPausesOnCarouselFocusInteractionAndResetsOnDpadKeys() {
         verifyAutoPlayCarouselHostFocusAndDpadReset()
     }
@@ -1030,10 +1066,7 @@ private fun verifyMorphContainerFocusRestoreAcrossModes() {
             state.layoutInfo.visibleItemsInfo.isNotEmpty(),
         )
         assertEquals(Orientation.Horizontal, state.layoutInfo.orientation)
-        // TODO(Wave C2): tighten to anchor on lastFocusedKey (3L) and `assertEquals(3L, liveFocusedKey.get())`
-        // once ParchmentMorphContainer anchors to lastFocusedKey when focused, snapshots
-        // containerHasFocus read-only before detach, and restores focus post-placement.
-        assertNoFocusHijack("GRID -> CAROUSEL", liveFocusedKey.get(), expectedKey = 3L)
+        assertEquals("GRID -> CAROUSEL must restore focus to the same key", 3L, liveFocusedKey.get())
 
         focusedKeys.clear()
         mode = ParchmentMorphMode.LIST
@@ -1044,23 +1077,7 @@ private fun verifyMorphContainerFocusRestoreAcrossModes() {
                 state.layoutInfo.visibleItemsInfo.any { it.key == 3L },
         )
         assertEquals(Orientation.Vertical, state.layoutInfo.orientation)
-        // TODO(Wave C2): tighten to `assertEquals(3L, liveFocusedKey.get())` once
-        // ParchmentMorphContainer restores focus post-placement across CAROUSEL -> LIST.
-        assertNoFocusHijack("CAROUSEL -> LIST", liveFocusedKey.get(), expectedKey = 3L)
-    }
-}
-
-private fun assertNoFocusHijack(
-    transition: String,
-    liveKey: Long,
-    expectedKey: Long,
-) {
-    if (liveKey != NO_FOCUSED_KEY) {
-        assertEquals(
-            "Focus after $transition must restore to $expectedKey or drop cleanly (never hijack another item)",
-            expectedKey,
-            liveKey,
-        )
+        assertEquals("CAROUSEL -> LIST must restore focus to the same key", 3L, liveFocusedKey.get())
     }
 }
 

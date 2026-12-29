@@ -7,25 +7,22 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
@@ -238,6 +235,7 @@ public fun LazyParchmentShelf(
 }
 
 @Composable
+@NonRestartableComposable
 private fun ParchmentListLayout(
     orientation: Orientation,
     modifier: Modifier,
@@ -264,21 +262,17 @@ private fun ParchmentListLayout(
     val isInspection = LocalInspectionMode.current
     val coroutineScope = rememberCoroutineScope()
     val graphicsContext = LocalGraphicsContext.current
-    val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val animationsDisabled = isInspection || motionScale == 0f
     val latestContent = rememberUpdatedState(content)
     val stickyTracker = remember(state) { StickyPinTracker() }
-    val providerState =
-        remember(latestContent, stickyTracker, state) {
-            derivedStateOf { ListItemProvider.collect(stickyTracker, state.pinnedItems, latestContent.value) }
-        }
     val controller =
-        remember(state, providerState, stickyTracker) {
-            ListLayoutController(state, providerState, stickyTracker, coroutineScope, graphicsContext)
+        remember(state, stickyTracker, graphicsContext) {
+            val provider =
+                derivedStateOf { ListItemProvider.collect(stickyTracker, state.pinnedItems, latestContent.value) }
+            ListLayoutController(state, provider, stickyTracker, coroutineScope, graphicsContext)
         }
     val flags = ListLayoutFlags(reverseLayout, circular, prependOptions)
     val config = ListLayoutConfig(orientation, spacingPx, extentProvider, followTailPx, contentPadding, flags)
-    controller.sync(config, clipToPadding, isInspection, animationsDisabled)
+    controller.sync(config, clipToPadding, isInspection, isInspection || controller.reducedMotion)
 
     val stickyInsetProvider =
         remember(stickyTracker, circular) {
@@ -431,13 +425,7 @@ internal class ListCollectorScope(
         val resolvedKey = key ?: position.toLong()
         stickyList.add(StickyHeaderEntry(position, level = level))
         inner.item(key = key, contentType = contentType) {
-            val itemScope = this
-            Box(
-                modifier = Modifier.semantics { heading() },
-                propagateMinConstraints = true,
-            ) {
-                itemScope.content(tracker.stateFor(position, resolvedKey, level = level))
-            }
+            content(tracker.stateFor(position, resolvedKey, level = level))
         }
     }
 }

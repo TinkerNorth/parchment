@@ -9,13 +9,8 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -23,6 +18,7 @@ import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
 import mobi.parchment.compose.lazy.internal.layout.PagerLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.PagerLayoutController
 import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
+import mobi.parchment.compose.lazy.internal.layout.rememberPatternController
 import mobi.parchment.widget.adapterview.SnapAlignment
 
 private const val CENTER_FRACTION = 0.5
@@ -58,16 +54,9 @@ public fun LazyParchmentPager(
     val density = LocalDensity.current
     val spacingPx = with(density) { pageSpacing.roundToPx() }
     val isInspection = LocalInspectionMode.current
-    val scope = rememberCoroutineScope()
-    val graphicsContext = LocalGraphicsContext.current
-    val latestContent = rememberUpdatedState(content)
-    val providerState =
-        remember(latestContent, state) {
-            derivedStateOf { PatternItemProvider.collect(state.pinnedItems, latestContent.value) }
-        }
     val controller =
-        remember(state, providerState, scope, graphicsContext) {
-            PagerLayoutController(state, providerState, scope, graphicsContext)
+        rememberPatternController(state, content) { owner, provider, scope, graphics ->
+            PagerLayoutController(owner, provider, scope, graphics)
         }
     controller.sync(PagerLayoutConfig(orientation, circular, spacingPx, contentPadding, isInspection))
 

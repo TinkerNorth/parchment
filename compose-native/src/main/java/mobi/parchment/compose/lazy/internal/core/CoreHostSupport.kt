@@ -11,9 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.ProvidableCompositionLocal
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.Measurable
@@ -24,6 +21,7 @@ import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.semantics.ScrollAxisRange
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.collectionInfo
@@ -49,14 +47,6 @@ import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.extractZIndexProvider
 
 private const val SEMANTICS_HASH_MULTIPLIER = 31
-
-internal fun interface ParchmentItemDecorator {
-    @Composable
-    fun Decorate(
-        key: Any,
-        content: @Composable () -> Unit,
-    )
-}
 
 internal object ParchmentA11y {
     fun string(
@@ -96,6 +86,7 @@ internal object ParchmentA11y {
         }
 }
 
+@JvmDefaultWithoutCompatibility
 internal interface ParchmentSemantics {
     val scrollHostState: ParchmentState
     val orientation: Orientation
@@ -111,6 +102,15 @@ internal interface ParchmentSemantics {
         get() = false
     val circularPeriod: Long
         get() = 0L
+
+    fun collectionItemInfo(index: Int): CollectionItemInfo =
+        if (orientation == Orientation.Vertical) {
+            CollectionItemInfo(index, 1, 0, 1)
+        } else {
+            CollectionItemInfo(0, 1, index, 1)
+        }
+
+    fun isHeading(index: Int): Boolean = false
 
     fun indexForKey(key: Any): Int
 
@@ -362,7 +362,6 @@ internal class SafeMeasuredContent(
 internal object LayoutPlacementCore {
     private const val DEFAULT_PREVIEW_WIDTH_DP = 360
     private const val DEFAULT_PREVIEW_HEIGHT_DP = 640
-    val LocalItemDecorator: ProvidableCompositionLocal<ParchmentItemDecorator?> = staticCompositionLocalOf { null }
     val EmptyMeasuredContent: SafeMeasuredContent = SafeMeasuredContent(null, null, 0, 0, null)
     val EmptyIntArray: IntArray = IntArray(0)
 
@@ -405,6 +404,7 @@ internal object LayoutPlacementCore {
             0 -> EmptyMeasuredContent
             1 -> {
                 val placeable = measurables[0].measure(constraints)
+                if ((placeable.parentData as? ParchmentItemMeasure)?.empty == true) return EmptyMeasuredContent
                 SafeMeasuredContent(
                     primary = placeable,
                     extras = null,
@@ -417,7 +417,7 @@ internal object LayoutPlacementCore {
         }
     }
 
-    private fun measureMultiple(
+    fun measureMultiple(
         measurables: List<Measurable>,
         constraints: Constraints,
     ): SafeMeasuredContent {

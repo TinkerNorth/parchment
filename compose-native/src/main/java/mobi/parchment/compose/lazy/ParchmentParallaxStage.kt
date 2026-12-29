@@ -7,8 +7,10 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,7 +22,9 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
 import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
+import mobi.parchment.compose.lazy.internal.motion.StageForeground
 import mobi.parchment.compose.lazy.internal.motion.StageLayoutParams
 import mobi.parchment.compose.lazy.internal.motion.StageRenderers
 import mobi.parchment.compose.lazy.internal.motion.TwoPlaneParallaxCache
@@ -96,6 +100,8 @@ public class ParchmentSceneList(
  * The foreground drives scroll and accessibility while the passive background plane is hidden from
  * focus and accessibility, cutting automatically to isolated scene poses when `MotionDurationScale`
  * is `0f` (reduced motion).
+ *
+ * @param contentPadding Insets for the interactive foreground. Background planes remain edge to edge.
  */
 @Composable
 public fun ParchmentParallaxStage(
@@ -109,6 +115,7 @@ public fun ParchmentParallaxStage(
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     backgroundContent: @Composable (sceneId: Long) -> Unit,
     foregroundContent: @Composable (sceneId: Long) -> Unit,
 ) {
@@ -117,9 +124,13 @@ public fun ParchmentParallaxStage(
     val hingeBounds = LocalParchmentHingeBounds.current
     val stageParams =
         StageLayoutParams(
-            fgEntries = rememberSceneEntries(foregroundScenes, density),
+            foreground =
+                StageForeground(
+                    rememberSceneEntries(foregroundScenes, density),
+                    with(density) { foregroundSpacing.roundToPx() },
+                    contentPadding,
+                ),
             bgEntries = rememberSceneEntries(backgroundScenes, density),
-            fgGapPx = with(density) { foregroundSpacing.roundToPx() },
             bgGapPx = with(density) { backgroundSpacing.roundToPx() },
             options = options,
             isInspection = LocalInspectionMode.current,
@@ -131,15 +142,17 @@ public fun ParchmentParallaxStage(
 
     val scrollOptions =
         ScrollSurfaceOptions(Orientation.Vertical, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
-    val surfaceModifier = modifier.parchmentParallaxSurface(state, resolver, scrollOptions)
+    CompositionLocalProvider(LocalParchmentSurface provides resolver) {
+        val surfaceModifier = modifier.parchmentParallaxSurface(state, resolver, scrollOptions, contentPadding)
 
-    SubcomposeLayout(modifier = surfaceModifier) { constraints ->
-        measureParallaxStage(
-            constraints = constraints,
-            params = stageParams,
-            resolver = resolver,
-            cache = cache,
-            renderers = StageRenderers(reducedMotion, backgroundContent, foregroundContent),
-        )
+        SubcomposeLayout(modifier = surfaceModifier) { constraints ->
+            measureParallaxStage(
+                constraints = constraints,
+                params = stageParams,
+                resolver = resolver,
+                cache = cache,
+                renderers = StageRenderers(reducedMotion, backgroundContent, foregroundContent),
+            )
+        }
     }
 }

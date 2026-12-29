@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy.internal.motion
 
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.layout.MeasureResult
@@ -12,11 +11,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import mobi.parchment.compose.lazy.ParchmentAnchor
-import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentItemInfo
-import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
@@ -34,6 +30,8 @@ internal class PlaneMeasureSpec(
     val viewport: IntSize,
 ) {
     @JvmField var decorative: Boolean = false
+    private var leftPx: Int = 0
+    private var topPx: Int = 0
 
     @JvmField var layerId: Int = 0
 
@@ -61,9 +59,12 @@ internal class PlaneMeasureSpec(
         resolver: ParallaxStageResolver,
         state: ParchmentState,
         infos: MutableList<ParchmentItemInfo>,
+        content: StageViewport,
         paneWindow: TabletopPaneWindow? = null,
     ): PlaneMeasureSpec {
         decorative = false
+        leftPx = content.leftPx
+        topPx = content.axis.beforeContentPadding
         extraFocusIndex = resolver.pendingFocusSceneIndex
         pinnedItems = state.pinnedItems
         pinnedIndices = FocusNav.collectPinnedIndices(state, resolver)
@@ -110,7 +111,10 @@ internal class PlaneMeasureSpec(
         recordInfo: Boolean,
     ) {
         val window = paneWindow
-        val placedY = (strip.starts[index] - origin).toInt() + (window?.yOffsetPx ?: 0)
+        val placedY =
+            (strip.starts[index] - origin + topPx + (window?.yOffsetPx ?: 0))
+                .coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())
+                .toInt()
         val extent = strip.entries[index].heightPx
         val sceneId = strip.entries[index].id
         val slot = StageSlotKey(decorative, sceneId, layerId)
@@ -123,10 +127,10 @@ internal class PlaneMeasureSpec(
         val childConstraints = Constraints.fixed(viewport.width, extent)
         for (i in measurables.indices) {
             val placeable = measurables[i].measure(childConstraints)
-            out.add(StagePlacedChild(placeable, placedY, subpixel))
+            out.add(StagePlacedChild(placeable, placedY, subpixel, leftPx))
         }
         val infos = if (recordInfo) outInfos else null
-        infos?.add(ParchmentItemInfo(index, sceneId, IntOffset(0, placedY), IntSize(viewport.width, extent)))
+        infos?.add(ParchmentItemInfo(index, sceneId, IntOffset(leftPx, placedY), IntSize(viewport.width, extent)))
     }
 }
 
@@ -185,63 +189,19 @@ internal fun resolveLayerProjectionOffset(
     return raw.coerceIn(0L, maxScroll)
 }
 
-internal fun restoreParallaxScrollOffset(
-    state: ParchmentState,
-    fgStrip: ParallaxPlaneStrip,
-    geometryChanged: Boolean,
-) {
-    val pending = state.pendingTarget
-    when {
-        pending != null && fgStrip.entries.isNotEmpty() -> {
-            state.pendingTarget = null
-            val idx = pending.index.coerceIn(0, fgStrip.entries.lastIndex)
-            state.scrollEngine.setOffsetSilently(fgStrip.starts[idx] + pending.scrollOffset.toLong())
-        }
-        !geometryChanged -> Unit
-        fgStrip.entries.isEmpty() -> {
-            state.scrollEngine.setOffsetSilently(0L)
-            state.anchor = null
-        }
-        else -> {
-            val saved = state.anchor
-            if (saved != null) {
-                val byId = fgStrip.entries.indexOfFirst { it.id == saved.itemId }
-                val resolved = if (byId >= 0) byId else minOf(saved.position, fgStrip.entries.lastIndex)
-                if (resolved >= 0) {
-                    state.scrollEngine.setOffsetSilently(fgStrip.starts[resolved] - saved.edgeFromPadding.toLong())
-                }
+private fun SubcomposeMeasureScope.placeStage(
+    size: IntSize,
+    children: List<StagePlacedChild>,
+): MeasureResult =
+    layout(size.width, size.height) {
+        for (child in children) {
+            if (child.subpixel == 0f) {
+                child.placeable.place(child.x, child.y)
+            } else {
+                child.placeable.placeWithLayer(child.x, child.y) { translationY = child.subpixel }
             }
         }
     }
-}
-
-internal fun publishParallaxForegroundState(
-    state: ParchmentState,
-    fgStrip: ParallaxPlaneStrip,
-    fgInfos: List<ParchmentItemInfo>,
-    offset: Long,
-    viewportSize: IntSize,
-) {
-    val firstFg = fgInfos.firstOrNull()
-    val edgeFromPadding =
-        if (firstFg != null) {
-            (fgStrip.starts[firstFg.index] - offset).toInt()
-        } else {
-            0
-        }
-    val firstOffset = (-edgeFromPadding).coerceAtLeast(0)
-    val anchor = firstFg?.let { ParchmentAnchor(it.key, it.index, edgeFromPadding) }
-    val info =
-        ParchmentLayoutInfo(
-            fgInfos,
-            offset,
-            offset + viewportSize.height.toLong(),
-            fgStrip.entries.size,
-            viewportSize,
-            ParchmentAxisConfig(Orientation.Vertical),
-        )
-    state.applyMeasureResult(info, firstFg?.index ?: 0, firstOffset, anchor)
-}
 
 internal fun SubcomposeMeasureScope.measureParallaxStage(
     constraints: Constraints,
@@ -255,14 +215,18 @@ internal fun SubcomposeMeasureScope.measureParallaxStage(
     val tabletop = resolveTabletopStageSplit(params.hingeBounds, size.height)
     val bgHeight = tabletop?.upperPaneHeightPx ?: size.height
     val fgHeight = tabletop?.lowerPaneHeightPx ?: size.height
+    val pane = IntSize(size.width, fgHeight)
+    val viewport = stageViewport(pane, params.foreground.padding, tabletop?.lowerPaneTopPx ?: 0)
+    val fgStrip = viewport.prepareForeground(resolver, cache.foregroundCache, params.foreground)
+    if (fgStrip == null) {
+        cache.clearTabletop()
+        cache.surfaceCache.clear()
+        return layout(size.width, size.height) {}
+    }
+    if (tabletop == null) cache.clearTabletop()
     val bgEntries =
         tabletop?.let { cache.resolveTabletopBgEntries(params.bgEntries, bgHeight) } ?: params.bgEntries
-    val previousFg = resolver.currentForegroundStrip
-    val fgStrip = cache.foregroundCache.resolve(fgHeight, params.fgGapPx, params.fgEntries)
     val stageSurface = cache.surfaceCache.resolve(fgStrip, bgHeight, params.bgGapPx, bgEntries, params.options)
-    resolver.update(fgStrip, fgHeight)
-    state.scrollEngine.updateBounds(fgStrip.maximumScroll)
-    restoreParallaxScrollOffset(state, fgStrip, fgStrip !== previousFg)
     val offset = state.scrollEngine.offset
     val children = ArrayList<StagePlacedChild>()
     if (stageSurface.resolve(offset, renderers.reducedMotion)) {
@@ -276,21 +240,10 @@ internal fun SubcomposeMeasureScope.measureParallaxStage(
         ).configureBackground(paneWindow = tabletop?.upperWindow(cache.paneClips))
             .measurePlane(this, renderers.backgroundContent, children)
     }
-    val fgViewport = IntSize(size.width, fgHeight)
-    val fgInfos = ArrayList<ParchmentItemInfo>()
-    PlaneMeasureSpec(fgStrip, 0, -offset, 0.0, false, fgViewport)
-        .configureForeground(resolver, state, fgInfos, tabletop?.lowerWindow(size.height, cache.paneClips))
-        .measurePlane(this, renderers.foregroundContent, children)
-    publishParallaxForegroundState(state, fgStrip, fgInfos, offset, fgViewport)
-    return layout(size.width, size.height) {
-        for (child in children) {
-            if (child.subpixel == 0f) {
-                child.placeable.place(0, child.y)
-            } else {
-                child.placeable.placeWithLayer(0, child.y) { translationY = child.subpixel }
-            }
-        }
-    }
+    val window = tabletop?.lowerWindow(size.height, cache.paneClips)
+    measureForeground(viewport, resolver, children, window, renderers.foregroundContent)
+    if (tabletop != null) cache.finishTabletopFrame()
+    return placeStage(size, children)
 }
 
 internal fun SubcomposeMeasureScope.measureMultiLayerStage(
@@ -300,30 +253,17 @@ internal fun SubcomposeMeasureScope.measureMultiLayerStage(
     cache: MultiLayerParallaxCache,
     foregroundContent: @Composable (Long) -> Unit,
 ): MeasureResult {
-    val state = resolver.scrollHostState
     val size = resolveStageSize(constraints, params.isInspection)
-    val previousFg = resolver.currentForegroundStrip
-    val fgStrip = cache.foregroundCache.resolve(size.height, params.fgGapPx, params.fgEntries)
-    resolver.update(fgStrip, size.height)
-    state.scrollEngine.updateBounds(fgStrip.maximumScroll)
-    restoreParallaxScrollOffset(state, fgStrip, fgStrip !== previousFg)
-    val offset = state.scrollEngine.offset
+    val viewport = stageViewport(size, params.foreground.padding)
+    val strip = viewport.prepareForeground(resolver, cache.foregroundCache, params.foreground)
+    if (strip == null) {
+        cache.pruneInactive(emptySet())
+        return layout(size.width, size.height) {}
+    }
     val children = ArrayList<StagePlacedChild>()
     measureBackgroundLayers(params, resolver, cache, size, children)
-    val fgInfos = ArrayList<ParchmentItemInfo>()
-    PlaneMeasureSpec(fgStrip, 0, -offset, 0.0, false, size)
-        .configureForeground(resolver, state, fgInfos)
-        .measurePlane(this, foregroundContent, children)
-    publishParallaxForegroundState(state, fgStrip, fgInfos, offset, size)
-    return layout(size.width, size.height) {
-        for (child in children) {
-            if (child.subpixel == 0f) {
-                child.placeable.place(0, child.y)
-            } else {
-                child.placeable.placeWithLayer(0, child.y) { translationY = child.subpixel }
-            }
-        }
-    }
+    measureForeground(viewport, resolver, children, null, foregroundContent)
+    return placeStage(size, children)
 }
 
 private fun SubcomposeMeasureScope.measureBackgroundLayers(

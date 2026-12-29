@@ -383,26 +383,6 @@ internal fun recordLayoutState(
     )
 }
 
-internal fun buildEmptyInfo(
-    config: PatternLayoutConfig,
-    padding: ResolvedContentPadding,
-    viewportSize: IntSize,
-): ParchmentLayoutInfo =
-    ParchmentLayoutInfo(
-        visibleItemsInfo = emptyList(),
-        viewportStartOffset = 0L,
-        viewportEndOffset = 0L,
-        totalItemsCount = 0,
-        viewportSize = viewportSize,
-        axisConfig =
-            ParchmentAxisConfig(
-                orientation = config.pattern.orientation,
-                reverseLayout = config.reverseLayout,
-                beforeContentPadding = padding.beforePx,
-                afterContentPadding = padding.afterPx,
-            ),
-    )
-
 internal fun queryCircularPatternTiles(
     window: PatternViewportEngine,
     period: Long,

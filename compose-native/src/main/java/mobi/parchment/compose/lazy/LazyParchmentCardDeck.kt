@@ -78,6 +78,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
 import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.coroutines.coroutineContext
@@ -207,7 +208,7 @@ public inline fun <T> ParchmentCardDeckScope.items(
 ) {
     items(
         count = items.size,
-        key = if (key != null) { index -> key(items[index]) } else null,
+        key = items.itemKey(key),
         contentType = { index -> contentType(items[index]) },
     ) { index ->
         itemContent(items[index])
@@ -231,7 +232,7 @@ public inline fun <T> ParchmentCardDeckScope.itemsIndexed(
 ) {
     items(
         count = items.size,
-        key = if (key != null) { index -> key(index, items[index]) } else null,
+        key = items.indexedItemKey(key),
         contentType = { index -> contentType(index, items[index]) },
     ) { index ->
         itemContent(index, items[index])
@@ -347,7 +348,7 @@ private fun DeckCardSlot(
     if (slot.depth == 0) {
         DisposableEffect(runtime.handles) {
             runtime.handles.topCardAttached = true
-            onDispose { runtime.handles.topCardAttached = false }
+            Disposal { runtime.handles.topCardAttached = false }
         }
     }
     val positionedModifier =
@@ -1045,7 +1046,7 @@ internal class DeckRuntimeHandles(
         var lastTopIndex by remember(state) { mutableIntStateOf(state.topIndex) }
         DisposableEffect(settle) {
             deckAttached = true
-            onDispose {
+            Disposal {
                 deckAttached = false
                 hasDeckFocus = false
                 settle.cancel()

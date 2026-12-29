@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
@@ -18,7 +19,6 @@ import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
-import mobi.parchment.compose.lazy.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
 import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -81,6 +81,8 @@ internal class GridOffsetRestoreContext(
     @JvmField var prependAnchorBand: Int = -1
 }
 
+private fun Long.clampedCoordinate(): Int = coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+
 internal class GridMeasurePass(
     @JvmField val provider: PatternItemProvider,
     @JvmField val spans: GridSpanEngine,
@@ -93,7 +95,7 @@ internal class GridMeasurePass(
 
     @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
 
-    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    @JvmField var animations: AnimationFrameContext? = null
 
     @JvmField var upwardAnchorBand: Int = -1
 
@@ -130,20 +132,30 @@ internal class GridMeasurePass(
             }
     }
 
-    fun shiftRecordedY(dy: Int) {
-        if (dy == 0) return
-        val delta = IntOffset(0, dy)
+    fun placementY(
+        main: Long,
+        height: Int,
+    ): Int {
+        val physical = if (reversed) viewportSize.height.toLong() - main - height else main
+        return physical.clampedCoordinate()
+    }
+
+    private fun IntOffset.shiftY(delta: Long): IntOffset = IntOffset(x, (y + delta).clampedCoordinate())
+
+    fun shiftRecordedY(dy: Long) {
+        if (dy == 0L) return
         for (i in placed.indices) {
             val item = placed[i]
-            placed[i] = MeasuredTilePlacement(item.key, item.placeable, item.offset + delta, item.extraPlaceables)
+            placed[i] = MeasuredTilePlacement(item.key, item.placeable, item.offset.shiftY(dy), item.extraPlaceables)
         }
         for (i in infos.indices) {
             val info = infos[i]
-            infos[i] = ParchmentItemInfo(info.index, info.key, info.offset + delta, info.size)
+            infos[i] = ParchmentItemInfo(info.index, info.key, info.offset.shiftY(dy), info.size)
         }
+        val inputs = animations?.entries ?: return
         for (i in inputs.indices) {
             val input = inputs[i]
-            inputs[i] = VisibleItemAnimationInput(input.key, input.offset + delta, input.size, input.spec)
+            input.offset = input.offset.shiftY(dy)
         }
     }
 }
@@ -209,7 +221,6 @@ internal fun LazyLayoutMeasureScope.measurePinnedGridItems(
         val primary = measured.primary
         if (primary != null) {
             val rawMain = pass.bands.startOf(band) - offset + pass.padding.beforePx.toLong()
-            val mainCoord = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
             val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
             val x =
                 if (layoutDirection == LayoutDirection.Rtl) {
@@ -217,7 +228,7 @@ internal fun LazyLayoutMeasureScope.measurePinnedGridItems(
                 } else {
                     rawLeft
                 }
-            val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
+            val y = pass.placementY(rawMain, measured.height)
             val placement = MeasuredTilePlacement(pass.provider.idAt(pos), primary, IntOffset(x, y), measured.extras)
             pass.placed.add(placement)
         }
@@ -245,8 +256,7 @@ private fun observeGridBandHeal(
     val shift = state.scrollEngine.offset - prevOffset
     if (shift != 0L) {
         pass.silentOffsetShift += shift
-        val dy = shift.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
-        pass.shiftRecordedY(if (pass.reversed) dy else -dy)
+        pass.shiftRecordedY(if (pass.reversed) shift else -shift)
     }
     return shift
 }
@@ -261,7 +271,7 @@ internal fun LazyLayoutMeasureScope.measureGridBand(
     val firstPos = pass.spans.firstInBand(band, itemCount)
     val totalBands = pass.spans.bandCount(itemCount)
     val endPos = if (band + 1 < totalBands) pass.spans.firstInBand(band + 1, itemCount) else itemCount
-    val mainCoord = (bandStart - offset + pass.padding.beforePx.toLong()).toInt()
+    val mainCoord = bandStart - offset + pass.padding.beforePx
     var maxHeight = 1
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
@@ -272,13 +282,13 @@ internal fun LazyLayoutMeasureScope.measureGridBand(
         if (measured.height > maxHeight) maxHeight = measured.height
         val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
         val x = if (layoutDirection == LayoutDirection.Rtl) pass.viewportSize.width - rawLeft - width else rawLeft
-        val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
+        val y = pass.placementY(mainCoord, measured.height)
         val itemOffset = IntOffset(x, y)
         val key = pass.provider.idAt(pos)
         val size = IntSize(width, measured.height)
         pass.placed.add(MeasuredTilePlacement(key, primary, itemOffset, measured.extras))
         pass.infos.add(ParchmentItemInfo(pos, key, itemOffset, size))
-        pass.inputs.add(VisibleItemAnimationInput(key, itemOffset, size, measured.animationSpec))
+        pass.animations?.record(key, itemOffset, size, measured.animationSpec)
     }
     return maxHeight
 }
@@ -293,7 +303,7 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
     val firstPos = pass.spans.firstInBand(band, itemCount)
     val totalBands = pass.spans.bandCount(itemCount)
     val endPos = if (band + 1 < totalBands) pass.spans.firstInBand(band + 1, itemCount) else itemCount
-    val rawMainCoord = (pass.bands.startOf(band) - state.scrollEngine.offset + pass.padding.beforePx.toLong()).toInt()
+    val rawMainCoord = pass.bands.startOf(band) - state.scrollEngine.offset + pass.padding.beforePx
     var maxHeight = 1
     for (pos in firstPos until endPos) {
         val lane = pass.spans.lane(pos)
@@ -304,13 +314,13 @@ internal fun LazyLayoutMeasureScope.measureExtraFocusGridBand(
         if (measured.height > maxHeight) maxHeight = measured.height
         val mainCoord =
             if (leading) {
-                minOf(rawMainCoord, -measured.height)
+                minOf(rawMainCoord, -measured.height.toLong())
             } else {
-                maxOf(rawMainCoord, pass.viewportSize.height)
+                maxOf(rawMainCoord, pass.viewportSize.height.toLong())
             }
         val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
         val x = if (layoutDirection == LayoutDirection.Rtl) pass.viewportSize.width - rawLeft - width else rawLeft
-        val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
+        val y = pass.placementY(mainCoord, measured.height)
         val key = pass.provider.idAt(pos)
         pass.placed.add(MeasuredTilePlacement(key, primary, IntOffset(x, y), measured.extras))
     }
@@ -381,20 +391,6 @@ private fun applyGridPrependAnchor(
         context.prependAnchorBand = anchorBand
     }
 }
-
-internal fun emptyGridInfo(
-    reversed: Boolean,
-    padding: ResolvedContentPadding,
-    viewportSize: IntSize,
-): ParchmentLayoutInfo =
-    ParchmentLayoutInfo(
-        visibleItemsInfo = emptyList(),
-        viewportStartOffset = 0L,
-        viewportEndOffset = 0L,
-        totalItemsCount = 0,
-        viewportSize = viewportSize,
-        axisConfig = ParchmentAxisConfig(Orientation.Vertical, reversed, padding.beforePx, padding.afterPx),
-    )
 
 internal fun recordGridState(
     state: ParchmentState,

@@ -14,6 +14,7 @@ import androidx.compose.ui.node.ParentDataModifierNode
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemMeasure
 
 /**
  * Receiver scope for item content rendered inside native Parchment lazy layouts.
@@ -97,6 +98,7 @@ internal fun extractItemAnimationSpec(parentData: Any?): ParchmentItemAnimationS
     var found: ParchmentItemAnimationSpec? = null
     while (cursor != null && found == null) {
         when (cursor) {
+            is ParchmentItemMeasure -> return cursor.animationSpec
             is ParchmentItemAnimationSpec -> found = cursor
             is ParchmentCompositeParentData -> found = cursor.animationSpec
             is ParchmentZIndexParentData -> cursor = cursor.previous

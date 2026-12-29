@@ -98,6 +98,11 @@ internal class ParallaxStripCache {
         return built
     }
 
+    fun clear() {
+        strip = null
+        entries = null
+    }
+
     private fun entriesMatch(
         previous: List<ParallaxSceneEntry>?,
         next: List<ParallaxSceneEntry>,
@@ -123,6 +128,14 @@ internal class ParallaxSurfaceCache {
     private var foregroundStrip: ParallaxPlaneStrip? = null
     private var backgroundStrip: ParallaxPlaneStrip? = null
     private var options: ParallaxOptions? = null
+
+    fun clear() {
+        backgroundCache.clear()
+        surface = null
+        foregroundStrip = null
+        backgroundStrip = null
+        options = null
+    }
 
     fun resolve(
         fgStrip: ParallaxPlaneStrip,
@@ -173,6 +186,21 @@ internal class TwoPlaneParallaxCache {
     private var lastSource: List<ParallaxSceneEntry>? = null
     private var lastMaxHeight: Int = -1
     private var lastConstrained: List<ParallaxSceneEntry>? = null
+
+    fun clearTabletop() {
+        paneClips.clear()
+        lastSource = null
+        lastConstrained = null
+    }
+
+    fun finishTabletopFrame() {
+        val clips = paneClips.values.iterator()
+        while (clips.hasNext()) {
+            val clip = clips.next()
+            if (!clip.used) clips.remove()
+            clip.used = false
+        }
+    }
 
     fun resolveTabletopBgEntries(
         entries: List<ParallaxSceneEntry>,
@@ -239,6 +267,7 @@ internal class TabletopStageSplit(
 }
 
 internal class ScenePaneClip {
+    @JvmField var used: Boolean = false
     var topPx: Float by mutableFloatStateOf(0f)
     var bottomPx: Float by mutableFloatStateOf(Float.POSITIVE_INFINITY)
 }
@@ -256,6 +285,7 @@ internal class TabletopPaneWindow(
         extentPx: Int,
     ): ScenePaneClip {
         val clip = clipStore.getOrPut(slot) { ScenePaneClip() }
+        clip.used = true
         val visualTop = placedYPx.toFloat() + subpixelPx
         val maxExtent = extentPx.toFloat()
         val nextTop = (clipMinYPx.toFloat() - visualTop).coerceIn(0f, maxExtent)

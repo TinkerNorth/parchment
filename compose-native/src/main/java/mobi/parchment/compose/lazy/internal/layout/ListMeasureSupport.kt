@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ListItemProvider
 import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
@@ -19,7 +20,6 @@ import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
@@ -72,19 +72,6 @@ internal class ListLayoutConfig(
         val total = surface.totalContentExtent() + spacingPx.toLong()
         return total.coerceAtLeast(1L)
     }
-
-    fun emptyInfo(
-        padding: ResolvedContentPadding,
-        viewportSize: IntSize,
-    ): ParchmentLayoutInfo =
-        ParchmentLayoutInfo(
-            visibleItemsInfo = emptyList(),
-            viewportStartOffset = 0L,
-            viewportEndOffset = 0L,
-            totalItemsCount = 0,
-            viewportSize = viewportSize,
-            axisConfig = ParchmentAxisConfig(orientation, reverseLayout, padding.beforePx, padding.afterPx),
-        )
 }
 
 internal class ListMeasuredRow(
@@ -132,7 +119,7 @@ internal class ListMeasurePass(
 
     @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
 
-    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    @JvmField var animations: AnimationFrameContext? = null
 
     @JvmField var firstMeasured: Int = -1
 
@@ -218,9 +205,10 @@ internal class ListMeasurePass(
             val info = infos[i]
             infos[i] = ParchmentItemInfo(info.index, info.key, info.offset + shift, info.size)
         }
+        val inputs = animations?.entries ?: return
         for (i in inputs.indices) {
             val input = inputs[i]
-            inputs[i] = VisibleItemAnimationInput(input.key, input.offset + shift, input.size, input.spec)
+            input.offset += shift
         }
     }
 
@@ -489,7 +477,7 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
             val animSpec = measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
             pass.rows.add(ListMeasuredRow(cursor, key, primary, posOffset, extraPlaceables = measured.extras))
             pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
-            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
+            pass.animations?.record(key, posOffset, size, animSpec)
         }
         cursor++
     }
@@ -781,7 +769,7 @@ private class CircularListWindowMeasurer(
             )
         pass.rows.add(row)
         pass.infos.add(ParchmentItemInfo(entry.dataIndex, key, posOffset, size))
-        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
+        pass.animations?.record(key, posOffset, size, animSpec)
     }
 
     private fun rebaseCircularOffsetAfterHeal() {

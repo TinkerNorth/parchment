@@ -65,7 +65,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
 import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
-import mobi.parchment.compose.lazy.internal.focus.StickyInsetBringIntoViewSpec
+import mobi.parchment.compose.lazy.internal.focus.ViewportInsetBringIntoViewSpec
 import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.ParallaxOptions
@@ -129,7 +129,8 @@ public class NativeTvFocusHardeningTest {
     public fun stickyInsetBringIntoViewSpecShiftsViewportBelowPinnedHeaders() {
         var inset = 0f
         val defaultSpec = object : BringIntoViewSpec {}
-        val defaultWrapped = StickyInsetBringIntoViewSpec(defaultSpec) { inset }
+        val state = ParchmentState()
+        val defaultWrapped = ViewportInsetBringIntoViewSpec(defaultSpec, state) { inset }
         assertEquals(0f, defaultWrapped.calculateScrollDistance(40f, 80f, 500f), 0.01f)
         inset = 120f
         assertEquals(-80f, defaultWrapped.calculateScrollDistance(40f, 80f, 500f), 0.01f)
@@ -137,7 +138,8 @@ public class NativeTvFocusHardeningTest {
         assertEquals(0f, defaultWrapped.calculateScrollDistance(40f, 80f, 500f), 0.01f)
 
         inset = 100f
-        val pivotWrapped = StickyInsetBringIntoViewSpec(ParchmentPivotBringIntoViewSpec(0.3f, 0f)) { inset }
+        val pivot = ParchmentPivotBringIntoViewSpec(0.3f, 0f)
+        val pivotWrapped = ViewportInsetBringIntoViewSpec(pivot, state) { inset }
         assertEquals(80f, pivotWrapped.calculateScrollDistance(300f, 80f, 500f), 0.01f)
     }
 

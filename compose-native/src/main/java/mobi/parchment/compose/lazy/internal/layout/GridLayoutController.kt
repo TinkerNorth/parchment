@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,11 @@ internal class GridLayoutController(
 
     override val lineCount: Int
         get() = bandExtents?.itemCount ?: 0
+
+    override fun collectionItemInfo(index: Int): CollectionItemInfo {
+        val spans = spanEngine ?: return super.collectionItemInfo(index)
+        return CollectionItemInfo(spans.band(index), 1, spans.lane(index), spans.span(index))
+    }
 
     override val breadthUnits: Int
         get() = spanEngine?.laneCount() ?: 1
@@ -148,18 +154,20 @@ internal class GridLayoutController(
                 layoutDirection,
                 flags.reverseLayout,
             )
-        val breadth = (viewportSize.width - padding.crossTotalPx).coerceAtLeast(0)
-        measuredViewportExtent = if (breadth > 0) viewportSize.height else 0
-
-        if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
-            val emptyInfo = emptyGridInfo(flags.reverseLayout, padding, viewportSize)
-            resetEmptyMeasure(provider, flags.animationsDisabled, emptyInfo)
+        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
+            if (provider.itemCount == 0) {
+                spanEngine = null
+                bandExtents = null
+                surfaceCache.clear()
+            }
             return layout(viewportSize.width, viewportSize.height) {}
         }
 
+        val breadth = viewportSize.width - padding.crossTotalPx
         val spans = ensureSurfaces(currentConfig, provider, breadth, viewportSize.height, padding)
         val pass =
             GridMeasurePass(provider, spans, checkNotNull(bandExtents), viewportSize, padding, flags.reverseLayout)
+        pass.animations = animator.frame
         pass.paneGeometry =
             GridPaneGeometry.resolve(currentConfig.hingeBounds, viewportSize.width, padding, layoutDirection, spans)
         return measureVisibleBands(pass)
@@ -218,7 +226,7 @@ internal class GridLayoutController(
         lastScrollOffset = finalOffset
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
-        prepareAnimatorFrame(pass.provider, finalOffset, shift, flags.animationsDisabled, pass.inputs)
+        animator.frame.prepare(animator, shift)
         recordGridState(state, pass)
         updateGridPrefetch(pass, isInitialBind)
         return layout(pass.viewportSize.width, pass.viewportSize.height) {
@@ -255,6 +263,13 @@ private class GridSurfaceCache {
     private var minLanePx: Int = 0
     private var lookup: GridSpanSizeLookup? = null
     private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
+
+    fun clear() {
+        spans = null
+        bands = null
+        lookup = null
+        boundary = PrependAnchorCore.EMPTY_BOUNDARY
+    }
 
     fun resolve(
         config: GridLayoutConfig,
