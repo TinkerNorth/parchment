@@ -56,6 +56,15 @@ class NextGridTest {
                 assertTrue(activity.simpleName, carousel.scrollByPixels(180) > 0)
             }
         }
+        for (activity in listOf(TvBrowseActivity::class.java, TvBrowseJavaActivity::class.java)) {
+            render(activity) { screen ->
+                val rail = screen.findViewById<ListView<*>>(R.id.prints)
+                assertEquals(activity.simpleName, 8, rail.count)
+                assertNotNull(activity.simpleName, findLabel(rail, "Spatial 3D gallery"))
+                assertTrue(activity.simpleName, rail.paddingStart > 0)
+                assertTrue(activity.simpleName, rail.scrollByPixels(180) > 0)
+            }
+        }
     }
 
     @Test

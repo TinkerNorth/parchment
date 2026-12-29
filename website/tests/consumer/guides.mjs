@@ -113,6 +113,7 @@ const cases = {
         "interactive-card-decks": [fragment("card_deck")],
         "crop-parallax-and-depth-backdrops": [fragment("crop_parallax")],
         "foldable-hinges-and-multi-pane-grids": [fragment("fold_hinge")],
+        "android-tv-google-tv-and-10-foot-ui": [fragment("tv_ten_foot")],
         "collapsible-accordion-sections": [fragment("accordion")],
         "collapsing-headers-and-chrome": [fragment("collapsing_chrome")],
         "haptic-detents": [fragment("haptic_detents")],
@@ -176,6 +177,13 @@ const cases = {
             xml("tutorial_carousel_xml"),
             fragment("tutorial_carousel_views"),
             fragment("tutorial_carousel_compose", "kotlin"),
+        ],
+        "android-tv": [
+            xml("tutorial_tv_manifest"),
+            xml("tutorial_tv_rail_xml"),
+            fragment("tutorial_tv_views_browse"),
+            fragment("tutorial_tv_compose_browse", "kotlin"),
+            fragment("tutorial_tv_compose_spatial_deck_carousel", "kotlin"),
         ],
         "compose-native-start": [
             fragment("tutorial_compose_native_list", "kotlin"),

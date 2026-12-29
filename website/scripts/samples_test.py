@@ -184,7 +184,11 @@ class SamplesCatalogTest(unittest.TestCase):
                     self.assertIn(term, row["terms"], (title, term))
 
     def test_promoted_term_maps_cover_all_showcases_and_next_activities(self):
-        self.assertEqual(NEXT_PRESET_TERMS, {})
+        self.assertEqual(set(NEXT_PRESET_TERMS), {"coastalShelves", "coastalCarousel"})
+        self.assertIn("TvBrowseHome", self.next["Coastal shelves"]["terms"])
+        self.assertNotIn("TvBrowseHome", self.stable["Coastal shelves"]["terms"])
+        self.assertIn("setPauseOnFocus", self.next["Coastal carousel"]["terms"])
+        self.assertNotIn("setPauseOnFocus", self.stable["Coastal carousel"]["terms"])
         self.assertEqual(NEXT_WALK_TERMS, {})
         self.assertEqual(
             set(NEXT_ACTIVITY_TERMS),

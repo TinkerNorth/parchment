@@ -253,6 +253,9 @@ CATALOG = {
                 "Replace the adapter while optionally retaining detached scrap views when both adapters share the same view type count "
                 "and compatible hierarchies. Passing false, null or a mismatched view type count clears scrap like setAdapter.",
             "setOnItemGestureListener": "Enable row drags and swipes. The listener owns changes to the data and their notifications.",
+            "moveItem":
+                "Programmatically reorder an item from fromPosition to toPosition through the installed OnItemGestureListener, "
+                "supporting non-touch D-pad and gamepad item moves. Returns true if the move was accepted.",
             "setItemAnimationsEnabled": "Animate visible rows after granular adapter changes. Animations are off by default.",
             "setOnScrollListener": "Replace the primary listener for motion and displacement.",
             "addOnScrollListener": "Subscribe without replacing the primary listener. Duplicate registration of the same listener delivers each event once.",
@@ -488,6 +491,8 @@ CATALOG = {
                 "Set a positive dwell duration per slide in milliseconds. Values <= 0 throw IllegalArgumentException.",
             "isPauseOnTouch": "Return whether user drags pause auto-play. Defaults to true.",
             "setPauseOnTouch": "Configure whether user drags pause auto-play and wait getResumeDelayMillis() after settling.",
+            "isPauseOnFocus": "Return whether non-touch keyboard or Android TV D-pad focus inside the host pauses auto-play. Defaults to true.",
+            "setPauseOnFocus": "Configure whether non-touch keyboard or Android TV D-pad focus inside the host automatically pauses auto-play.",
             "getResumeDelayMillis": "Read the delay in milliseconds before resuming after a user drag settles.",
             "setResumeDelayMillis":
                 "Set a nonnegative resume delay in milliseconds after a user drag settles. Negative values throw IllegalArgumentException.",
@@ -1298,6 +1303,9 @@ CATALOG = {
             "isDirectionAllowed": "Return whether direction is allowed to dismiss a card. Passing null throws NullPointerException.",
             "setTapBackgroundToFocusEnabled": "Enable or disable tapping a background card to call bringToFront(position). Enabled by default.",
             "isTapBackgroundToFocusEnabled": "Return whether tapping a background card brings it to the front.",
+            "setKeyboardControlEnabled":
+                "Enable or disable D-pad, keyboard, and gamepad card dismissals and undo shortcuts on the attached deck host. Enabled by default.",
+            "isKeyboardControlEnabled": "Return whether D-pad, keyboard, and gamepad deck controls are enabled.",
             "setOnSwipeProgressListener": "Register or clear the listener notified of live normalized 2D swipe progress.",
             "setOnCardDismissedListener": "Register or clear the listener notified when a card dismissal commits.",
             "setOnCardUndoListener": "Register or clear the listener notified when undoLastDismiss() restores a card.",
@@ -1895,12 +1903,14 @@ CATALOG = {
             "DEFAULT_MAX_SCROLL_VELOCITY_PX_PER_SEC": "Default scroll speed ceiling in pixels per second before suppressing switches (1500f).",
             "DEFAULT_DWELL_MILLIS": "Default continuous dwell duration in milliseconds before committing a new winner (150).",
             "DEFAULT_HYSTERESIS_FRACTION": "Default normalized viewport-distance hysteresis advantage granted to the active item (0.15f).",
+            "DEFAULT_PREFER_FOCUSED_ITEM": "Default preference for selecting the focused eligible item in non-touch mode such as Android TV D-pad navigation (true).",
             "defaults": "Return the default immutable PlaybackFocusConfig instance.",
             "getMinVisibleFraction": "Read the minimum visible area fraction in (0, 1] required for active playback eligibility.",
             "getTargetFocusFraction": "Read the target focus line fraction in [0, 1] along the visible viewport’s scroll axis.",
             "getMaxScrollVelocityPxPerSec": "Read the scroll speed threshold in pixels per second above which active switching is suppressed.",
             "getDwellMillis": "Read the nonnegative continuous dwell duration in milliseconds before committing a new winner.",
             "getHysteresisFraction": "Read the normalized hysteresis advantage in [0, 1] favoring the currently active item.",
+            "isPreferFocusedItem": "Return whether a focused eligible item takes priority over viewport-center distance in non-touch mode.",
         },
         stable=False,
     ),
@@ -1923,6 +1933,8 @@ CATALOG = {
             "hysteresisFraction":
                 "Set the normalized hysteresis advantage in [0, 1] favoring the active item. "
                 "Out-of-range or non-finite values throw IllegalArgumentException.",
+            "preferFocusedItem":
+                "Configure whether a focused eligible item wins playback focus in non-touch mode (such as Android TV D-pad browsing) while still honoring dwell timing.",
             "build": "Return an immutable snapshot of the configured PlaybackFocusConfig.",
         },
         stable=False,

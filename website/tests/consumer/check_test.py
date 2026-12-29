@@ -301,7 +301,9 @@ class ConsumerGeneratorTest(unittest.TestCase):
             self.assertTrue((stable_layouts / "motion_carousel.xml").is_file())
             self.assertFalse((stable_layouts / "motion_coverflow.xml").exists())
             self.assertFalse((stable_layouts / "motion_carousel_m3.xml").exists())
+            self.assertFalse((stable_layouts / "motion_tv_browse.xml").exists())
             self.assertFalse((stable_pkg / "CoverFlowActivity.kt").exists())
+            self.assertFalse((stable_pkg / "TvBrowseActivity.kt").exists())
             self.assertFalse((stable_pkg / "NextGridActivity.kt").exists())
 
             repo = tmp / "dev-maven"
@@ -325,6 +327,8 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 "CubeJavaActivity.java",
                 "CarouselM3Activity.kt",
                 "CarouselM3JavaActivity.java",
+                "TvBrowseActivity.kt",
+                "TvBrowseJavaActivity.java",
                 "NextGridActivity.kt",
                 "NextPatternActivity.kt",
                 "NextGridJavaActivity.java",
@@ -337,6 +341,7 @@ class ConsumerGeneratorTest(unittest.TestCase):
                 "motion_deck.xml",
                 "motion_cube.xml",
                 "motion_carousel_m3.xml",
+                "motion_tv_browse.xml",
                 "next_place.xml",
                 "next_coast_grid.xml",
                 "next_coast_pattern.xml",

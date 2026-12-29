@@ -174,6 +174,7 @@ PREVIEW_MEDIA = (
     "Deck",
     "Cube",
     "CarouselM3",
+    "TvBrowse",
 )
 
 PREVIEW_LAYOUTS = frozenset(
@@ -182,6 +183,7 @@ PREVIEW_LAYOUTS = frozenset(
         "motion_deck.xml",
         "motion_cube.xml",
         "motion_carousel_m3.xml",
+        "motion_tv_browse.xml",
     }
 )
 
@@ -678,6 +680,7 @@ def verify_release_outputs(root, preview):
                 "com.example.coast.DeckActivity",
                 "com.example.coast.CubeActivity",
                 "com.example.coast.CarouselM3Activity",
+                "com.example.coast.TvBrowseActivity",
                 "com.example.coast.NextGridActivity",
                 "com.example.coast.NextPatternActivity",
                 "mobi.parchment.widget.adapterview.CarouselIndicatorView",

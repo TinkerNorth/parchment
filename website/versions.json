@@ -6,7 +6,7 @@
         "label": "Stable"
     },
     "next": {
-        "commit": "8a434a260017330edfc906aed58e3a4722f5b05f",
+        "commit": "636fa4261a01a740975ec164571b7d00ddbd7de9",
         "localVersion": "3.2.0-local",
         "label": "Next",
         "status": "Source preview"

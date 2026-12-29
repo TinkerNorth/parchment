@@ -35,8 +35,7 @@ const aliases = {
         "CarouselStyle",
         "CarouselHostTest",
         "carousel keyboard",
-        "d-pad",
-        "dpad",
+        "carousel dpad",
         "ScrollToIndex",
         "parchment-bom",
     ],
@@ -78,6 +77,25 @@ const aliases = {
         "material 3 carousel tutorial",
         "carousel tutorial",
         "masked carousel tutorial",
+    ],
+    "next/guides/android-tv/": [
+        "android tv",
+        "google tv",
+        "leanback",
+        "10-foot",
+        "10 foot",
+        "gamepad",
+        "controller",
+        "tv browse",
+        "d-pad",
+        "dpad",
+        "android tv tutorial",
+        "google tv tutorial",
+    ],
+    "next/guides/android-tv-google-tv-and-10-foot-ui/": [
+        "android tv reference",
+        "10-foot ui reference",
+        "leanback manifest",
     ],
     "next/guides/coroutines/": [
         "coroutines",
@@ -152,11 +170,14 @@ const aliases = {
         "video autoplay",
         "autoplay focus",
     ],
+    "guides/check-multiple-rows/": ["restore checked items"],
+    "guides/saving-large-selections/": ["restore checked selection"],
     "next/guides/check-multiple-rows/": [
         "drag lasso",
         "2d lasso",
         "range lasso",
         "drag range select",
+        "restore checked items",
     ],
     "guides/update-data/": ["rows"],
     "next/guides/update-data/": [
@@ -227,6 +248,7 @@ const demoAliases = {
     deck: ["card deck gif", "card deck demo", "swipe deck gif"],
     cube: ["3d cube", "cube 3d", "3d cube gif", "cube demo"],
     "carousel-m3": ["centered hero carousel", "m3 carousel gif", "expanding pill indicator"],
+    "tv-browse": ["tv browse demo", "google tv demo", "android tv gif", "tv browse gif"],
 };
 
 function entries(page) {
@@ -378,7 +400,7 @@ function entries(page) {
             ),
             section(
                 "check-the-gallery-on-android-tv",
-                ["carousel TV"],
+                ["carousel TV", "TV carousel"],
                 "GalleryComparisonTest NestedVerticalListTest",
             ),
             section(

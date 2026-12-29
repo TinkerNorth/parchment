@@ -56,6 +56,22 @@ const NEW_TUTORIALS = [
         searchQueries: ["m3 carousel", "material 3 carousel tutorial", "carousel tutorial"],
     },
     {
+        id: "android-tv",
+        labAnchor: "lab-nested-shelves",
+        api: "ShelfStateStore",
+        sample: "coastal-shelves",
+        searchQueries: [
+            "Android TV",
+            "Google TV",
+            "Leanback",
+            "10-foot",
+            "gamepad",
+            "controller",
+            "TV browse",
+            "D-pad",
+        ],
+    },
+    {
         id: "compose-native-start",
         labAnchor: "twin-showcase-apps",
         api: "SpatialMotionPolicy",
@@ -77,6 +93,7 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
             "spatial-3d",
             "card-deck",
             "m3-carousel",
+            "android-tv",
             "compose-native-start",
         ]);
 
@@ -363,6 +380,46 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
         assert.ok(kotlinCode.includes("rememberParchmentAutoPlayController("));
     });
 
+    test("android-tv.md embeds all five 1080p TV captures and matches real Views and Compose Native TV APIs", () => {
+        const markdown = readRepo("website/src/content/next/android-tv.md");
+        const blocks = fencedBlocks(markdown);
+        const javaCode = blocks
+            .filter((b) => b.language === "java")
+            .map((b) => b.source)
+            .join("\n");
+        const kotlinCode = blocks
+            .filter((b) => b.language === "kotlin")
+            .map((b) => b.source)
+            .join("\n");
+
+        for (const screen of [
+            "/screens/tv-browse-views.png",
+            "/screens/tv-spatial-3d.png",
+            "/screens/tv-card-deck.png",
+            "/screens/tv-browse-compose.png",
+            "/screens/tv-browse-compose-carousel.png",
+        ]) {
+            assert.ok(markdown.includes(`](${screen})`), `Missing TV screenshot ${screen}`);
+        }
+        assert.ok(javaCode.includes("SnapAlignment.keyline(0.16, 0)"));
+        assert.ok(javaCode.includes("deck.setKeyboardControlEnabled(true)"));
+        assert.ok(javaCode.includes("autoPlay.setPauseOnFocus(true)"));
+        assert.ok(javaCode.includes(".preferFocusedItem(true)"));
+
+        assert.ok(kotlinCode.includes("ParchmentPivotBringIntoViewSpec("));
+        assert.ok(kotlinCode.includes(".parchmentTvFocusGroup()"));
+        assert.ok(kotlinCode.includes(".parchmentFocusToAlign("));
+        assert.ok(kotlinCode.includes(".parchmentPlaybackFocusTarget("));
+        assert.ok(kotlinCode.includes("ParchmentHapticDetentConfig(soundFallbackEnabled = true)"));
+        assert.ok(kotlinCode.includes("clipShape = cardShape"));
+        assert.ok(kotlinCode.includes("cardShape = cardShape"));
+        assert.ok(kotlinCode.includes("focusToFocus = true"));
+        assert.ok(kotlinCode.includes(".parchmentAutoPlayFocusPause(autoPlay)"));
+
+        const html = readDist("next/guides/android-tv/index.html");
+        assert.match(html, /class="gallery-screen gallery-screen-tv"/);
+    });
+
     test("compose-native-start.md uses real Modifier.parchmentPinchToZoom, ParchmentGridCells.Fixed, and showcase command", () => {
         const markdown = readRepo("website/src/content/next/compose-native-start.md");
         const blocks = fencedBlocks(markdown);
@@ -408,6 +465,8 @@ describe("Guide <-> Lab and Guide <-> API/Sample cross-link graph and track isol
             ["spatial-3d", "lab-spatial-3d"],
             ["card-deck", "lab-spatial-3d"],
             ["m3-carousel", "lab-m3-carousel"],
+            ["android-tv", "lab-nested-shelves"],
+            ["android-tv-google-tv-and-10-foot-ui", "lab-nested-shelves"],
             ["compose-native-start", "twin-showcase-apps"],
         ];
 
@@ -456,6 +515,8 @@ describe("Guide <-> Lab and Guide <-> API/Sample cross-link graph and track isol
             ["spatial-3d", "CardTransformPresets", "spatial-3d-gallery"],
             ["card-deck", "CardDeckTouchController", "spatial-3d-gallery"],
             ["m3-carousel", "MaskedCarouselView", "coastal-carousel"],
+            ["android-tv", "ShelfStateStore", "coastal-shelves"],
+            ["android-tv-google-tv-and-10-foot-ui", "ShelfStateStore", "coastal-shelves"],
             ["compose-native-start", "SpatialMotionPolicy", "compose-shelves"],
         ];
 

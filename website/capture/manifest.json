@@ -1,6 +1,6 @@
 {
     "schemaVersion": 1,
-    "sampleRef": "0ef323559b2a89351eee2abadfde0d6f7b04f76c",
+    "sampleRef": "636fa4261a01a740975ec164571b7d00ddbd7de9",
     "device": {
         "apiLevel": 35,
         "androidVersion": "15",
@@ -992,6 +992,96 @@
                 "posterSha256": "5aa022685e413c2f6a1e9c6f42ddaf01f2c6d48cc62489ffc892d42202e4c32c",
                 "thumbBytes": 5470,
                 "thumbSha256": "d1bf0b080244e20edfb7683468e3bafe01ce6c02211a6a4d68cb4c8ecb2d4b44"
+            }
+        },
+        {
+            "id": "tv-browse",
+            "sample": "coastal-shelves",
+            "sampleRef": "636fa4261a01a740975ec164571b7d00ddbd7de9",
+            "scene": {
+                "activity": "mobi.parchment.MenuActivity",
+                "extraKey": "category",
+                "extraValue": "android.intent.category.LEANBACK_LAUNCHER",
+                "shortLoop": false
+            },
+            "captureKind": "released-gesture",
+            "captureLabel": "1080p Google TV D-pad browse loop (API 36)",
+            "device": {
+                "formFactor": "tv",
+                "apiLevel": 36,
+                "androidVersion": "16",
+                "displayPx": "1920x1080",
+                "contentAreaPx": "1920x1080",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "landscape"
+            },
+            "crop": "1920:1080:0:0",
+            "screenrecord": {
+                "timeLimitSec": 16,
+                "bitRateBps": 16000000,
+                "showTouches": false
+            },
+            "gestureSwipes": [
+                {
+                    "type": "key",
+                    "keycode": "KEYCODE_DPAD_RIGHT",
+                    "count": 3
+                },
+                {
+                    "type": "key",
+                    "keycode": "KEYCODE_DPAD_DOWN",
+                    "count": 1
+                },
+                {
+                    "type": "key",
+                    "keycode": "KEYCODE_DPAD_RIGHT",
+                    "count": 1
+                },
+                {
+                    "type": "key",
+                    "keycode": "KEYCODE_DPAD_LEFT",
+                    "count": 1
+                },
+                {
+                    "type": "key",
+                    "keycode": "KEYCODE_DPAD_UP",
+                    "count": 1
+                },
+                {
+                    "type": "key",
+                    "keycode": "KEYCODE_DPAD_LEFT",
+                    "count": 3
+                }
+            ],
+            "hold": null,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 20,
+                "gop": 30,
+                "movflags": "+faststart",
+                "mode": "live"
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [8.8, 9.15],
+            "loopSeam": {
+                "required": true,
+                "maxMad": 5.0
+            },
+            "approvedReference": {
+                "frameCount": 269,
+                "durationSec": 8.966666,
+                "mp4Bytes": 1499791,
+                "mp4Sha256": "d8228b97d08a2345b065487d1d5566aae63bb88cc66ca9cff66ede8cdbe22f97",
+                "posterBytes": 91178,
+                "posterSha256": "98630f1fc9281debc97889dccd748ab019044a965b8f573024669f0d05716f62",
+                "thumbBytes": 7236,
+                "thumbSha256": "106ceb991e6918e78e768c9c8387d2d9f479d1301803072a6e8e0a221d9cf77a"
             }
         }
     ]

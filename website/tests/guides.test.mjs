@@ -16,7 +16,7 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 100;
+const nextBlocksWithoutViewport = 106;
 const scheduleCommand = {
     language: "sh",
     source: "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl",
@@ -224,6 +224,7 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
         "card_deck",
         "crop_parallax",
         "fold_hinge",
+        "tv_ten_foot",
         "accordion",
         "collapsing_chrome",
         "haptic_detents",

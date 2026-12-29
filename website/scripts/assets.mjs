@@ -195,16 +195,21 @@ for (const [track, id] of Object.entries(previewTracks)) {
     expected.add(file);
 }
 
-const previewScreenNames = [
-    "spatial-3d",
-    "compose-showcase-3d",
-    "compose-showcase-carousel",
-    "compose-showcase-deck",
+const previewScreens = [
+    ["spatial-3d", 360],
+    ["compose-showcase-3d", 360],
+    ["compose-showcase-carousel", 360],
+    ["compose-showcase-deck", 360],
+    ["tv-browse-views", 480],
+    ["tv-spatial-3d", 480],
+    ["tv-card-deck", 480],
+    ["tv-browse-compose", 480],
+    ["tv-browse-compose-carousel", 480],
 ];
 const screensManifest = {};
-for (const name of previewScreenNames) {
+for (const [name, targetWidth] of previewScreens) {
     const sourcePath = join(root, "public/screens", name + ".png");
-    const screenKey = recipe + ":screen:" + name + ":" + digestFile(sourcePath);
+    const screenKey = recipe + ":screen:" + name + ":" + targetWidth + ":" + digestFile(sourcePath);
     const saved = previous.screens?.[name];
     if (saved?.key === screenKey && cachedFileMatches(saved.file, saved.digest)) {
         const { file, width, height, digest } = saved;
@@ -214,7 +219,7 @@ for (const name of previewScreenNames) {
         continue;
     }
     const encoded = await sharp(sourcePath)
-        .resize(360)
+        .resize(targetWidth)
         .webp({ quality: 78, effort: 5 })
         .toBuffer({ resolveWithObject: true });
     const fullDigest = digestBytes(encoded.data);
