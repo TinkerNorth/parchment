@@ -1542,7 +1542,10 @@ public final class TouchPredictionTest {
         adapter.mBoundPositions.clear();
 
         final int slop = ViewConfiguration.get(mActivity).getScaledTouchSlop();
-        final long baseMs = System.nanoTime() / 1_000_000L;
+        // Anchor synthetic pointer + VSYNC timestamps on Robolectric's uptimeMillis timeline so
+        // pointer-to-VSYNC delta is exact (0 jitter) and aligns with
+        // ScrollAnimator.defaultNowNanos.
+        final long baseMs = SystemClock.uptimeMillis();
         long tMs = baseMs;
         float y = 250f;
         dispatchPointer(list, baseMs, tMs, MotionEvent.ACTION_DOWN, 150f, y);
@@ -1556,7 +1559,7 @@ public final class TouchPredictionTest {
             y -= 6f;
             dispatchPointer(list, baseMs, tMs, MotionEvent.ACTION_MOVE, 150f, y);
         }
-        final long vsync1 = System.nanoTime();
+        final long vsync1 = tMs * 1_000_000L;
         host(list)
                 .vsyncSchedulerForTest()
                 .dispatchFrameForTest(vsync1 + 8_000_000L, vsync1, vsync1 + 50_000_000L);
@@ -1573,10 +1576,13 @@ public final class TouchPredictionTest {
         assertThat(host(list).trajectoryPredictor().shouldCancelOnReversal()).isFalse();
 
         adapter.mBoundPositions.clear();
-        final long vsync2 = System.nanoTime();
+        final long vsync2 = tMs * 1_000_000L;
         host(list)
                 .vsyncSchedulerForTest()
                 .dispatchFrameForTest(vsync2 + 8_000_000L, vsync2, vsync2 + 50_000_000L);
+        // Prevent the follow-up prediction-decay VSYNC callback (frame N+1) from firing ahead of
+        // frame N's post-traversal ReadyHosts prefetch task when idling Robolectric's Looper.
+        host(list).vsyncSchedulerForTest().cancel();
         shadowOf(Looper.getMainLooper()).idle();
 
         // AdjacentPrefetch must have cancelled the stale forward direction and prefetched row 9!

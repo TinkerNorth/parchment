@@ -93,10 +93,9 @@ public final class CoastalCinemaTest {
             shadowOf(Looper.getMainLooper()).idle();
 
             final int scrolledWinner = focus.getActivePosition();
+            assertThat(scrolledWinner).isNotEqualTo(AdapterView.INVALID_POSITION);
             assertThat(scrolledWinner).isNotEqualTo(3);
-            if (scrolledWinner != AdapterView.INVALID_POSITION) {
-                assertThat(adapter.getItem(scrolledWinner).isVideo()).isTrue();
-            }
+            assertThat(adapter.getItem(scrolledWinner).isVideo()).isTrue();
             final View stillRow = findChildForPosition(list, 3);
             assertThat(stillRow).isNotNull();
             assertThat(stillRow.<TextView>findViewById(R.id.cinema_row_badge).getText().toString())

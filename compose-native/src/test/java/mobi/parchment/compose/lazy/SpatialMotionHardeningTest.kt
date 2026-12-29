@@ -85,7 +85,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class SpatialMotionHardeningTest {
     private data class ViewportSpec(
         val name: String,

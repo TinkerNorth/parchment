@@ -18,7 +18,10 @@ import android.widget.Spinner
 import android.widget.TextView
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsNode
@@ -52,6 +55,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.coroutines.resume
@@ -62,6 +66,9 @@ import mobi.parchment.compose.library.R as CompanionResources
 
 @RunWith(AndroidJUnit4::class)
 class GalleryScenariosAndResizeTest {
+    @get:Rule
+    val animatorScale: AnimatorScaleRule = AnimatorScaleRule(1f)
+
     @Test
     fun scrolledPatternGridMatchesBetweenViewsAndCompose() =
         withShelfScreen { screen ->
@@ -251,11 +258,8 @@ class GalleryScenariosAndResizeTest {
                     galleryViews(host, foreground)[12L]?.artwork?.top == anchorEdge - 37
                 }
                 assertEquals(anchorEdge - 37, galleryViews(host, foreground).getValue(12L).artwork.top)
-                if (systemMotion) {
-                    assertNotEquals("Normal motion moves backdrop strips", beforeStrips, backdropStrips(host))
-                } else {
-                    assertEquals("System reduced motion holds backdrop strips", beforeStrips, backdropStrips(host))
-                }
+                assertTrue("AnimatorScaleRule must keep system motion enabled", systemMotion)
+                assertNotEquals("Normal motion moves backdrop strips", beforeStrips, backdropStrips(host))
             }
         }
     }
@@ -737,7 +741,8 @@ private class ParallaxReplay(
         val step2 = snapshot()
         move(-37)
         val reversed = snapshot()
-        if (reducedMotion || !systemMotion) {
+        assertTrue("AnimatorScaleRule must keep system motion enabled", systemMotion)
+        if (reducedMotion) {
             assertEquals("Reduced motion holds backdrop before midpoint", first.backdropEdges, step1.backdropEdges)
             assertEquals(
                 "Reduced motion holds backdrop before midpoint after scene scroll",
@@ -773,9 +778,23 @@ private class ParallaxReplay(
         val width = (320 * density).roundToInt()
         val height = (360 * density).roundToInt()
         val cards = GalleryCards(GalleryLayout.PARALLAX)
-        host.setContent { LayeredPrints(cards, compose, reducedMotion) { native = it } }
+        var observedScale = Float.NaN
+        host.setContent {
+            val scale = rememberCoroutineScope().coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+            SideEffect { observedScale = scale }
+            LayeredPrints(cards, compose, reducedMotion) { native = it }
+        }
         screen.setContentView(host, ViewGroup.LayoutParams(width, height))
         host.awaitPhotoLayout(compose, ::ready)
+        if (compose) {
+            AnimatorScaleRule.syncComposeMotionScale(
+                resolver = screen.contentResolver,
+                expectedScale = 1f,
+                currentScale = { observedScale },
+                awaitComposition = { host.awaitPhotoLayout(compose = true, ::ready) },
+            )
+            host.awaitPhotoLayout(compose = true, ::ready)
+        }
     }
 
     private fun foreground(): ListView<*> = host.findViewById(CompanionResources.id.parchment_compose_foreground)

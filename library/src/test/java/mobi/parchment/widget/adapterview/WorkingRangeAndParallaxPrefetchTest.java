@@ -1575,7 +1575,7 @@ public final class WorkingRangeAndParallaxPrefetchTest {
     public void
             parallaxView_pendingPassiveS2Job_cancelledWhenPromotingWouldEvictEarlierUpcomingOrReversalOrCached() {
         final Clock clock = new Clock();
-        clock.mNow = System.nanoTime() + 60_000_000_000L;
+        clock.mNow = 100_000_000_000L;
         final ParallaxView stage = new ParallaxView(mActivity);
         stage.setOptions(ONE_SCENE_START);
         final TimedListView bg = new TimedListView(mActivity, clock);

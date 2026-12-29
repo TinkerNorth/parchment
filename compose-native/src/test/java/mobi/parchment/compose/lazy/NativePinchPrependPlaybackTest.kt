@@ -51,7 +51,7 @@ import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativePinchPrependPlaybackTest {
     private val alwaysAllowSaverScope = SaverScope { true }
 

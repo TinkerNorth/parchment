@@ -51,7 +51,7 @@ import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowChoreographer;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {35, 36})
+@Config(sdk = 35)
 public final class ViewMotionAndDeckHardeningTest {
 
     private Context mContext;

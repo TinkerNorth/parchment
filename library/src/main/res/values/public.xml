@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Public XML attributes declared in attrs.xml (3.1.0+ ABI contract). -->
+    <public type="attr" name="parchment_useLogicalDirection" />
+    <public type="attr" name="parchment_reverseLayout" />
+    <public type="attr" name="parchment_stackFromEnd" />
+    <public type="attr" name="parchment_alignCircularItems" />
+    <public type="attr" name="parchment_orientation" />
+    <public type="attr" name="parchment_cellSpacing" />
+    <public type="attr" name="parchment_isCircularScroll" />
+    <public type="attr" name="parchment_snapToPosition" />
+    <public type="attr" name="parchment_selectOnSnap" />
+    <public type="attr" name="parchment_isViewPager" />
+    <public type="attr" name="parchment_viewPagerInterval" />
+    <public type="attr" name="parchment_snapPosition" />
+    <public type="attr" name="parchment_selectWhileScrolling" />
+    <public type="attr" name="parchment_scrollWithinContent" />
+    <public type="attr" name="parchment_divider" />
+    <public type="attr" name="parchment_dividerSize" />
+    <public type="attr" name="parchment_minLaneSize" />
+    <public type="attr" name="parchment_numberOfViewsPerCell" />
+    <public type="attr" name="parchment_gravity" />
+    <public type="attr" name="parchment_targetRowHeight" />
+    <public type="attr" name="parchment_ratio" />
+    <public type="attr" name="parchment_carouselPreset" />
+    <public type="attr" name="parchment_preferredCardWidth" />
+    <public type="attr" name="parchment_cardCornerRadius" />
+    <public type="attr" name="parchment_indicatorStyle" />
+    <public type="attr" name="parchment_indicatorActiveColor" />
+    <public type="attr" name="parchment_indicatorInactiveColor" />
+    <public type="attr" name="parchment_indicatorDotSize" />
+    <public type="attr" name="parchment_indicatorDotSpacing" />
+    <public type="attr" name="parchment_indicatorPillWidthMultiplier" />
+    <public type="attr" name="parchment_indicatorMaxVisibleDots" />
+    <public type="attr" name="parchment_indicatorCircular" />
+
+    <!-- Public accessibility action IDs (internal tag ID parchment_blur_effect stays private). -->
+    <public type="id" name="parchment_card_deck_dismiss_left" />
+    <public type="id" name="parchment_card_deck_dismiss_right" />
+    <public type="id" name="parchment_card_deck_dismiss_up" />
+    <public type="id" name="parchment_card_deck_dismiss_down" />
+    <public type="id" name="parchment_card_deck_undo" />
+    <public type="id" name="parchment_next_chapter" />
+    <public type="id" name="parchment_previous_chapter" />
+    <public type="id" name="parchment_move_earlier" />
+    <public type="id" name="parchment_move_later" />
+    <public type="id" name="parchment_swipe_start" />
+    <public type="id" name="parchment_swipe_end" />
+
+    <!-- Public localizable accessibility strings. -->
+    <public type="string" name="parchment_card_deck_dismiss_left" />
+    <public type="string" name="parchment_card_deck_dismiss_right" />
+    <public type="string" name="parchment_card_deck_dismiss_up" />
+    <public type="string" name="parchment_card_deck_dismiss_down" />
+    <public type="string" name="parchment_card_deck_undo" />
+    <public type="string" name="parchment_next_chapter" />
+    <public type="string" name="parchment_previous_chapter" />
+    <public type="string" name="parchment_move_earlier" />
+    <public type="string" name="parchment_move_later" />
+    <public type="string" name="parchment_swipe_left" />
+    <public type="string" name="parchment_swipe_right" />
+    <public type="string" name="parchment_swipe_up" />
+    <public type="string" name="parchment_swipe_down" />
+    <public type="string" name="parchment_page_indicator_description" />
+</resources>

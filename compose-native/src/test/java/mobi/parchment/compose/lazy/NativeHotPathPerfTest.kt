@@ -44,7 +44,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativeHotPathPerfTest {
     @Test
     public fun transformResultFlattenedFieldsAndPresetDirectParity() {

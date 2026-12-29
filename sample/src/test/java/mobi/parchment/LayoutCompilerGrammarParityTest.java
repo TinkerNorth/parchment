@@ -3,12 +3,15 @@
 
 package mobi.parchment;
 
+import static mobi.parchment.LayoutParityAssertions.assertSameLayoutParams;
+import static mobi.parchment.LayoutParityAssertions.assertSamePaddings;
+import static mobi.parchment.LayoutParityAssertions.drawToBitmap;
+import static mobi.parchment.LayoutParityAssertions.hasNonBlankPixels;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
-import android.graphics.Canvas;
 import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.os.Build;
@@ -957,68 +960,5 @@ public final class LayoutCompilerGrammarParityTest {
         for (int i = 0; i < inflated.length; i++) {
             assertThat(compiled[i] != null).isEqualTo(inflated[i] != null);
         }
-    }
-
-    private static void assertSameLayoutParams(final View compiled, final View inflated) {
-        final ViewGroup.LayoutParams compiledLp = compiled.getLayoutParams();
-        final ViewGroup.LayoutParams inflatedLp = inflated.getLayoutParams();
-        assertThat(compiledLp).isNotNull();
-        assertThat(inflatedLp).isNotNull();
-        assertThat(compiledLp.getClass()).isEqualTo(inflatedLp.getClass());
-        assertThat(compiledLp.width).isEqualTo(inflatedLp.width);
-        assertThat(compiledLp.height).isEqualTo(inflatedLp.height);
-        if (inflatedLp instanceof LinearLayout.LayoutParams) {
-            final LinearLayout.LayoutParams c = (LinearLayout.LayoutParams) compiledLp;
-            final LinearLayout.LayoutParams inf = (LinearLayout.LayoutParams) inflatedLp;
-            assertThat(c.gravity).isEqualTo(inf.gravity);
-            assertThat(c.weight).isEqualTo(inf.weight);
-        }
-        if (inflatedLp instanceof FrameLayout.LayoutParams) {
-            final FrameLayout.LayoutParams c = (FrameLayout.LayoutParams) compiledLp;
-            final FrameLayout.LayoutParams inf = (FrameLayout.LayoutParams) inflatedLp;
-            assertThat(c.gravity).isEqualTo(inf.gravity);
-        }
-        if (inflatedLp instanceof ViewGroup.MarginLayoutParams) {
-            final ViewGroup.MarginLayoutParams c = (ViewGroup.MarginLayoutParams) compiledLp;
-            final ViewGroup.MarginLayoutParams inf = (ViewGroup.MarginLayoutParams) inflatedLp;
-            assertThat(c.leftMargin).isEqualTo(inf.leftMargin);
-            assertThat(c.topMargin).isEqualTo(inf.topMargin);
-            assertThat(c.rightMargin).isEqualTo(inf.rightMargin);
-            assertThat(c.bottomMargin).isEqualTo(inf.bottomMargin);
-        }
-    }
-
-    private static void assertSamePaddings(final View compiled, final View inflated) {
-        assertThat(compiled.getPaddingLeft()).isEqualTo(inflated.getPaddingLeft());
-        assertThat(compiled.getPaddingTop()).isEqualTo(inflated.getPaddingTop());
-        assertThat(compiled.getPaddingRight()).isEqualTo(inflated.getPaddingRight());
-        assertThat(compiled.getPaddingBottom()).isEqualTo(inflated.getPaddingBottom());
-    }
-
-    private static Bitmap drawToBitmap(final View view) {
-        final Bitmap bitmap =
-                Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
-        final Canvas canvas = new Canvas(bitmap);
-        view.draw(canvas);
-        return bitmap;
-    }
-
-    private static boolean hasNonBlankPixels(final Bitmap bitmap) {
-        int first = 0;
-        boolean sawNonZero = false;
-        for (int y = 0; y < bitmap.getHeight(); y++) {
-            for (int x = 0; x < bitmap.getWidth(); x++) {
-                final int pixel = bitmap.getPixel(x, y);
-                if (pixel != 0) {
-                    if (!sawNonZero) {
-                        first = pixel;
-                        sawNonZero = true;
-                    } else if (pixel != first) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 }

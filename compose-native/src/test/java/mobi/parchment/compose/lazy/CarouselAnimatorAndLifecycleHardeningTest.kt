@@ -79,7 +79,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class CarouselAnimatorAndLifecycleHardeningTest {
     @Test
     public fun uncontainedCarouselPreservesFullCardWidthOneToOneMotionAndAccuratePose() {

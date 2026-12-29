@@ -45,6 +45,8 @@ import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.RuleChain;
+import org.junit.rules.TestRule;
 import org.junit.runner.RunWith;
 
 /**
@@ -55,9 +57,12 @@ import org.junit.runner.RunWith;
 @RunWith(AndroidJUnit4.class)
 public final class ViewStage08To10MotionInstrumentedTest {
 
-    @Rule
-    public final ActivityScenarioRule<HarnessActivity> mRule =
+    private final AnimatorScaleRule mAnimatorScale = new AnimatorScaleRule(1f);
+
+    private final ActivityScenarioRule<HarnessActivity> mRule =
             new ActivityScenarioRule<>(HarnessActivity.class);
+
+    @Rule public final TestRule mRules = RuleChain.outerRule(mAnimatorScale).around(mRule);
 
     @Test
     public void magneticSnapPolicyCapturesSlowReleaseAndEscapesFastFling() {
@@ -117,13 +122,14 @@ public final class ViewStage08To10MotionInstrumentedTest {
                     // Install coverFlow3D on the live horizontal ListView.
                     listView.setItemMotionPolicy(coverFlow);
                     assertEquals(5, listView.getChildCount());
-                    if (!ItemMotionPose.isSystemReducedMotion(activity)) {
-                        // Center child (index 2) draws strictly last (frontmost).
-                        assertEquals(2, listView.getChildDrawingOrder(5, 4));
-                        assertSame(
-                                listView.getChildAt(2),
-                                ((AbstractAdapterView<?, ?>) listView).childInDrawingOrder(5, 4));
-                    }
+                    assertFalse(
+                            "AnimatorScaleRule must disable system reduced motion",
+                            ItemMotionPose.isSystemReducedMotion(activity));
+                    // Center child (index 2) draws strictly last (frontmost).
+                    assertEquals(2, listView.getChildDrawingOrder(5, 4));
+                    assertSame(
+                            listView.getChildAt(2),
+                            ((AbstractAdapterView<?, ?>) listView).childInDrawingOrder(5, 4));
 
                     // Verify automatic reverse-Z touch hit-testing on overlapping cards:
                     // translate card 0 (child 0) directly over card 1's box [100, 200] with

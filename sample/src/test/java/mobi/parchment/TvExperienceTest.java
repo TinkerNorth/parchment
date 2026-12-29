@@ -55,6 +55,8 @@ import org.robolectric.shadows.ShadowDialog;
 @Config(qualifiers = "w960dp-h540dp-land-television-xhdpi")
 public final class TvExperienceTest {
 
+    private Integer mPreviousSoundEffectsEnabled;
+
     @Before
     public void resetTvState() {
         TvMode.setOverrideForTest(null);
@@ -64,11 +66,30 @@ public final class TvExperienceTest {
                 .edit()
                 .clear()
                 .commit();
+        try {
+            mPreviousSoundEffectsEnabled =
+                    Integer.valueOf(
+                            Settings.System.getInt(
+                                    app.getContentResolver(),
+                                    Settings.System.SOUND_EFFECTS_ENABLED));
+        } catch (final Settings.SettingNotFoundException ignored) {
+            mPreviousSoundEffectsEnabled = null;
+        }
         Settings.System.putInt(app.getContentResolver(), Settings.System.SOUND_EFFECTS_ENABLED, 1);
     }
 
     @After
     public void tearDownTvState() {
+        final Context app = ApplicationProvider.getApplicationContext();
+        if (mPreviousSoundEffectsEnabled != null) {
+            Settings.System.putInt(
+                    app.getContentResolver(),
+                    Settings.System.SOUND_EFFECTS_ENABLED,
+                    mPreviousSoundEffectsEnabled.intValue());
+        } else {
+            Settings.System.putString(
+                    app.getContentResolver(), Settings.System.SOUND_EFFECTS_ENABLED, null);
+        }
         TvMode.setOverrideForTest(null);
     }
 

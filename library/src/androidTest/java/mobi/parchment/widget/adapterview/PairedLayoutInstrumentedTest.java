@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.graphics.Bitmap;
@@ -26,6 +27,8 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.RuleChain;
+import org.junit.rules.TestRule;
 import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
@@ -38,9 +41,12 @@ public final class PairedLayoutInstrumentedTest {
         Color.RED, Color.GREEN, Color.BLUE, Color.CYAN, Color.YELLOW
     };
 
-    @Rule
-    public final ActivityScenarioRule<HarnessActivity> mActivity =
+    private final AnimatorScaleRule mAnimatorScale = new AnimatorScaleRule(1f);
+
+    private final ActivityScenarioRule<HarnessActivity> mActivity =
             new ActivityScenarioRule<>(HarnessActivity.class);
+
+    @Rule public final TestRule mRules = RuleChain.outerRule(mAnimatorScale).around(mActivity);
 
     @Test
     public void allNineOrderedPairingsDrawTheSameLogicalSceneOnInitialScrollAndReverse() {
@@ -153,16 +159,13 @@ public final class PairedLayoutInstrumentedTest {
 
         private void assertBands(final ParallaxView host, final int offset) {
             final Bitmap image = pixels(host);
-            final boolean isolated = systemReducesMotion(host);
+            assertFalse(
+                    "AnimatorScaleRule must keep system animations active",
+                    systemReducesMotion(host));
             for (int y = 0; y < HEIGHT; y += 11) {
                 final int scene = (y + offset) / 100;
-                final int expected =
-                        isolated
-                                ? (y >= 100 && y < 200
-                                        ? COLORS[1 + Math.round(offset / 100f)]
-                                        : Color.TRANSPARENT)
-                                : COLORS[scene];
-                assertEquals(mFront + "/" + mBack + " at " + y, expected, image.getPixel(40, y));
+                assertEquals(
+                        mFront + "/" + mBack + " at " + y, COLORS[scene], image.getPixel(40, y));
             }
             image.recycle();
         }
@@ -190,7 +193,10 @@ public final class PairedLayoutInstrumentedTest {
             final AbstractAdapterView<BaseAdapter, ?> front =
                     inflate(host, R.layout.instrumented_parallax_list);
             final Rows background = new Rows(BACK, BACK.length, 1, false);
-            final boolean isolated = mSingle || systemReducesMotion(host);
+            assertFalse(
+                    "AnimatorScaleRule must keep system animations active",
+                    systemReducesMotion(host));
+            final boolean isolated = mSingle;
             back.setAdapter(background);
             front.setAdapter(new Rows(FRONT, FRONT.length, 1, true));
             host.addView(back);

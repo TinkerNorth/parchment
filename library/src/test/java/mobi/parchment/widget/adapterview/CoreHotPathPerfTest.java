@@ -164,9 +164,9 @@ public final class CoreHotPathPerfTest {
             assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isTrue();
             final ListView<SimpleStableAdapter> list = new ListView<>(mActivity);
             list.setAdapter(new SimpleStableAdapter(10, 100));
-            mRoot.addView(list, new FrameLayout.LayoutParams(400, 120));
-            layoutExactly(list, 400, 120);
+            ParchmentViewTestFixtures.mountAndLayout(mRoot, list, 400, 120);
             list.setItemMotionPolicy(coverFlow);
+            assertThat(list.getChildCount()).isGreaterThan(0);
             for (int i = 0; i < list.getChildCount(); i++) {
                 assertThat(list.getChildAt(i).getRotationY()).isZero();
                 assertThat(list.getChildAt(i).getScaleX()).isEqualTo(1f);
