@@ -127,6 +127,8 @@ private fun bindFullBleedCard(
     layout: FullBleedCardLayout,
 ): View {
     val context = parent.context
+    val insetH = if (layout.horizontalInsetDp > 0) coastalDpToPx(context, layout.horizontalInsetDp) else 0
+    val insetV = if (layout.verticalInsetDp > 0) coastalDpToPx(context, layout.verticalInsetDp) else 0
     val container =
         (convertView as? FrameLayout)
             ?: FrameLayout(context).apply {
@@ -138,13 +140,16 @@ private fun bindFullBleedCard(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                     ),
                 )
+                installCoastalViewTvFocus(this, SHOWCASE_CARD_CORNER_DP, insetH, insetV)
             }
     val card = container.getChildAt(0) as? CoastalPlateCardView
     card?.bind(spec)
-    val insetH = if (layout.horizontalInsetDp > 0) coastalDpToPx(context, layout.horizontalInsetDp) else 0
-    val insetV = if (layout.verticalInsetDp > 0) coastalDpToPx(context, layout.verticalInsetDp) else 0
+    if (container.paddingLeft != insetH || container.paddingTop != insetV) {
+        updateCoastalViewFocusForeground(container, SHOWCASE_CARD_CORNER_DP, insetH, insetV)
+    }
     container.setPadding(insetH, insetV, insetH, insetV)
     container.contentDescription = card?.contentDescription ?: spec.label
+    resetCoastalViewFocusVisual(container)
     val existing = container.layoutParams
     val targetParams = layout.targetParams
     if (existing == null || existing.width != targetParams.width || existing.height != targetParams.height) {
@@ -196,6 +201,7 @@ private class CoastalRowViewHolder(
                 }
             }
         applySurface(context, spec, horizontalInsetDp, verticalInsetDp)
+        resetCoastalViewFocusVisual(root)
         val existing = root.layoutParams
         if (existing == null || existing.width != widthPx || existing.height != heightPx) {
             root.layoutParams = ViewGroup.LayoutParams(widthPx, heightPx)
@@ -248,7 +254,12 @@ private class CoastalRowViewHolder(
                 card
             }
         val innerPad = coastalDpToPx(context, VIEW_PADDING_DP)
-        root.setPadding(innerPad + insetH, innerPad + insetV, innerPad + insetH, innerPad + insetV)
+        val targetPadH = innerPad + insetH
+        val targetPadV = innerPad + insetV
+        if (root.paddingLeft != targetPadH || root.paddingTop != targetPadV) {
+            updateCoastalViewFocusForeground(root, SHOWCASE_CORNER_DP, insetH, insetV)
+        }
+        root.setPadding(targetPadH, targetPadV, targetPadH, targetPadV)
     }
 
     companion object {
@@ -260,6 +271,7 @@ private class CoastalRowViewHolder(
                 LinearLayout(context).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
+                    installCoastalViewTvFocus(this, SHOWCASE_CORNER_DP)
                 }
             val thumbSize = coastalDpToPx(context, VIEW_THUMBNAIL_DP)
             val thumbnail =

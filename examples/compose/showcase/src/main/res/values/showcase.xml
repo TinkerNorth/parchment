@@ -8,6 +8,7 @@
     </style>
 
     <item name="showcase_compose_root" type="id" />
+    <item name="showcase_focus_animator" type="id" />
 
     <string name="showcase_title">Parchment Showcase</string>
     <string name="showcase_archive_index">#%1$d</string>

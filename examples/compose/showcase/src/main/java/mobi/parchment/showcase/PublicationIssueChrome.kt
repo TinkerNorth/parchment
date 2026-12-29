@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -168,6 +169,8 @@ internal fun PublicationChapterHeader(
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
     val glyph = if (isExpanded) "▾" else "▸"
 
     Row(
@@ -175,14 +178,17 @@ internal fun PublicationChapterHeader(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = TOUCH_TARGET_MIN_DP.dp)
+                .coastalTvFocusable(cornerRadius = tokens.spacing.sm)
                 .clip(shapes.badge)
                 .background(tokens.colors.surfaces.raised)
                 .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
                 .semantics {
                     heading()
                     testTag = tag
-                }.clickable(role = Role.Button, onClick = onToggle)
-                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
+                }.clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onToggle()
+                }.padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
     ) {
@@ -241,9 +247,11 @@ internal fun PublicationArticleCard(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = PUBLICATION_ARTICLE_MIN_HEIGHT_DP.dp)
+                .coastalTvFocusable(cornerRadius = tokens.spacing.cardRadius, makeFocusable = true)
                 .clip(shapes.card)
                 .background(tokens.colors.surfaces.surface)
                 .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                .semantics(mergeDescendants = true) { testTag = "g3:article_${article.id}" }
                 .padding(tokens.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
@@ -286,6 +294,7 @@ internal fun PublicationArchiveRowCard(
     index: Int,
     subtitle: String,
     rowHeightDp: Dp,
+    modifier: Modifier = Modifier,
 ) {
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
@@ -294,12 +303,14 @@ internal fun PublicationArchiveRowCard(
 
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .height(rowHeightDp)
+                .coastalTvFocusable(cornerRadius = tokens.spacing.sm, makeFocusable = true)
                 .clip(shapes.badge)
                 .background(tokens.colors.surfaces.surface)
                 .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
+                .semantics(mergeDescendants = true) { testTag = "g3:archive_$index" }
                 .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),

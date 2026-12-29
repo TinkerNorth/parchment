@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -35,6 +36,9 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +76,8 @@ private const val MILLION_VIEW_ID: Long = 331L
 private const val MILLION_KEY_BASE: Long = 40_000_000L
 private const val MILLION_ROW_DP: Int = 64
 private const val MILLION_ROW_MAX_FONT_SCALE: Float = 2f
+private const val MILLION_STEP_ROWS: Int = 50_000
+private const val PUBLICATION_FOCUS_RETRY_FRAMES: Int = 24
 private const val SCRUBBER_WIDTH_DP: Int = 28
 private const val PUBLICATION_PREFETCH_LOOKAHEAD: Int = 4
 private const val HERO_SPACER_CONTENT_TYPE: String = "pub_hero_spacer"
@@ -136,7 +142,14 @@ private class PublicationIssueUiState(
     var millionMode: Boolean by mutableStateOf(false)
     var lastJump: String by mutableStateOf("idle")
     var pendingViewJump: PendingPublicationViewJump? by mutableStateOf(null)
+    var pendingArchiveFocusIndex: Int by mutableIntStateOf(-1)
+    var archiveFocusGeneration: Int by mutableIntStateOf(0)
     private var jumpGeneration: Int = 0
+
+    fun requestArchiveFocus(targetIndex: Int) {
+        pendingArchiveFocusIndex = targetIndex
+        archiveFocusGeneration++
+    }
 
     fun saveToBundle(): Bundle =
         Bundle().apply {
@@ -256,12 +269,21 @@ internal fun PublicationIssueScreen(
             }
         },
     ) {
-        PublicationBody(chrome.engine, chrome.loadState, uiState, holders) {
-            uiState.articles = initialArticles
-            uiState.millionMode = false
-            uiState.pendingViewJump = null
-            holders.accordionState.expandAll(initialChapterKeys)
-            callbacks.onSelectLoadState(FeedLoadState.READY)
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .showcasePreviewKeyDownHandler { key ->
+                        PublicationTvKeyOps.handleShortcutKey(key, uiState, chrome.engine, holders, scope)
+                    },
+        ) {
+            PublicationBody(chrome.engine, chrome.loadState, uiState, holders) {
+                uiState.articles = initialArticles
+                uiState.millionMode = false
+                uiState.pendingViewJump = null
+                holders.accordionState.expandAll(initialChapterKeys)
+                callbacks.onSelectLoadState(FeedLoadState.READY)
+            }
         }
     }
 }
@@ -282,21 +304,20 @@ private fun PublicationBody(
             CoastalEmptyState(message = "No articles remain in this issue.", onRestore = onRestore)
         }
         engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
-            NativePublicationStage(uiState.millionMode, uiState.articles, holders)
+            NativePublicationStage(uiState, holders)
         }
         engine == ShowcaseEngine.PARCHMENT_VIEW -> {
             ViewPublicationStage(uiState.millionMode, uiState.articles, holders.view)
         }
         else -> {
-            FoundationPublicationStage(uiState.millionMode, uiState.articles, holders.foundation)
+            FoundationPublicationStage(uiState, holders.foundation)
         }
     }
 }
 
 @Composable
 private fun NativePublicationStage(
-    millionMode: Boolean,
-    articles: PublicationArticleList,
+    uiState: PublicationIssueUiState,
     holders: PublicationScrollHolders,
 ) {
     val tokens = LocalCoastalTokens.current
@@ -306,7 +327,14 @@ private fun NativePublicationStage(
     val provider = remember(rowHeightPx) { MillionRowExtentProvider(rowHeightPx) }
     val millionSnapshot = remember { MillionArchiveSnapshot(SHOWCASE_MILLION_ROWS, MILLION_KEY_BASE) }
 
-    if (millionMode) {
+    if (uiState.millionMode) {
+        val jumpFocusRequester = remember { FocusRequester() }
+        var jumpFocusAttached by remember { mutableStateOf(false) }
+        PublicationTvKeyOps.ArchiveFocusRestoreEffect(
+            uiState = uiState,
+            requester = jumpFocusRequester,
+            isAttached = { jumpFocusAttached },
+        )
         LazyParchmentList(
             modifier = Modifier.fillMaxSize().parchmentFrameRate(holders.native.million),
             state = holders.native.million,
@@ -320,11 +348,26 @@ private fun NativePublicationStage(
             extentProvider = provider,
         ) {
             snapshot(millionSnapshot, contentType = { MILLION_CONTENT_TYPE }) { index ->
-                PublicationArchiveRowCard(index = index, subtitle = "Exact O(log K) prefix", rowHeightDp = scaledRowDp)
+                val rowMod =
+                    with(PublicationTvKeyOps) {
+                        Modifier.archiveRowFocusModifier(
+                            index = index,
+                            targetIndex = uiState.pendingArchiveFocusIndex,
+                            generation = uiState.archiveFocusGeneration,
+                            requester = jumpFocusRequester,
+                            onAttachChanged = { jumpFocusAttached = it },
+                        )
+                    }
+                PublicationArchiveRowCard(
+                    index = index,
+                    subtitle = "Exact O(log K) prefix",
+                    rowHeightDp = scaledRowDp,
+                    modifier = rowMod,
+                )
             }
         }
     } else {
-        NativeIssueAccordionStage(articles, holders.native.issue, holders.accordionState)
+        NativeIssueAccordionStage(uiState.articles, holders.native.issue, holders.accordionState)
     }
 }
 
@@ -427,16 +470,22 @@ private fun ViewPublicationStage(
 
 @Composable
 private fun FoundationPublicationStage(
-    millionMode: Boolean,
-    articles: PublicationArticleList,
+    uiState: PublicationIssueUiState,
     states: FoundationPublicationStates,
 ) {
     val tokens = LocalCoastalTokens.current
     val density = LocalDensity.current
     val pad = PaddingValues(horizontal = tokens.spacing.lg, vertical = tokens.spacing.sm)
 
-    if (millionMode) {
+    if (uiState.millionMode) {
         val scaledRowDp = (MILLION_ROW_DP * density.fontScale.coerceIn(1f, MILLION_ROW_MAX_FONT_SCALE)).toInt().dp
+        val jumpFocusRequester = remember { FocusRequester() }
+        var jumpFocusAttached by remember { mutableStateOf(false) }
+        PublicationTvKeyOps.ArchiveFocusRestoreEffect(
+            uiState = uiState,
+            requester = jumpFocusRequester,
+            isAttached = { jumpFocusAttached },
+        )
         LazyColumn(
             state = states.million,
             modifier = Modifier.fillMaxSize(),
@@ -448,7 +497,22 @@ private fun FoundationPublicationStage(
                 key = { MILLION_KEY_BASE + it.toLong() },
                 contentType = { MILLION_CONTENT_TYPE },
             ) { index ->
-                PublicationArchiveRowCard(index = index, subtitle = "Foundation baseline", rowHeightDp = scaledRowDp)
+                val rowMod =
+                    with(PublicationTvKeyOps) {
+                        Modifier.archiveRowFocusModifier(
+                            index = index,
+                            targetIndex = uiState.pendingArchiveFocusIndex,
+                            generation = uiState.archiveFocusGeneration,
+                            requester = jumpFocusRequester,
+                            onAttachChanged = { jumpFocusAttached = it },
+                        )
+                    }
+                PublicationArchiveRowCard(
+                    index = index,
+                    subtitle = "Foundation baseline",
+                    rowHeightDp = scaledRowDp,
+                    modifier = rowMod,
+                )
             }
         }
     } else {
@@ -459,13 +523,119 @@ private fun FoundationPublicationStage(
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
         ) {
             items(
-                items = articles.items,
+                items = uiState.articles.items,
                 key = { it.id },
                 contentType = { FOUNDATION_ARTICLE_CONTENT_TYPE },
             ) { article ->
                 PublicationArticleCard(article = article)
             }
         }
+    }
+}
+
+@Immutable
+private object PublicationTvKeyOps {
+    @Composable
+    fun Modifier.archiveRowFocusModifier(
+        index: Int,
+        targetIndex: Int,
+        generation: Int,
+        requester: FocusRequester,
+        onAttachChanged: (Boolean) -> Unit,
+    ): Modifier {
+        if (index != targetIndex) return this
+        DisposableEffect(index, generation) {
+            onAttachChanged(true)
+            onDispose { onAttachChanged(false) }
+        }
+        return this.focusRequester(requester)
+    }
+
+    @Composable
+    fun ArchiveFocusRestoreEffect(
+        uiState: PublicationIssueUiState,
+        requester: FocusRequester,
+        isAttached: () -> Boolean,
+    ) {
+        LaunchedEffect(uiState.archiveFocusGeneration, uiState.pendingArchiveFocusIndex, uiState.millionMode) {
+            if (!uiState.millionMode || uiState.pendingArchiveFocusIndex < 0) return@LaunchedEffect
+            repeat(PUBLICATION_FOCUS_RETRY_FRAMES) {
+                withFrameNanos { }
+                if (isAttached() && requester.requestFocus()) {
+                    uiState.pendingArchiveFocusIndex = -1
+                    return@LaunchedEffect
+                }
+            }
+        }
+    }
+
+    fun handleShortcutKey(
+        key: Key,
+        uiState: PublicationIssueUiState,
+        engine: ShowcaseEngine,
+        holders: PublicationScrollHolders,
+        scope: CoroutineScope,
+    ): Boolean {
+        val direction =
+            when {
+                ShowcaseTvKeys.isNextModeKey(key) -> 1
+                ShowcaseTvKeys.isPrevModeKey(key) -> -1
+                else -> 0
+            }
+        return when {
+            direction == 0 -> false
+            uiState.millionMode -> jumpMillionStep(direction, uiState, engine, holders, scope)
+            else -> jumpIssueChapter(direction, uiState, engine, holders, scope)
+        }
+    }
+
+    private fun jumpMillionStep(
+        direction: Int,
+        uiState: PublicationIssueUiState,
+        engine: ShowcaseEngine,
+        holders: PublicationScrollHolders,
+        scope: CoroutineScope,
+    ): Boolean {
+        val (firstVisible, _) = PublicationOps.resolveVisibleWindow(engine, millionMode = true, holders)
+        val target =
+            if (direction > 0) {
+                if (firstVisible < SHOWCASE_MILLION_TARGET) {
+                    SHOWCASE_MILLION_TARGET
+                } else {
+                    (firstVisible + MILLION_STEP_ROWS).coerceAtMost(SHOWCASE_MILLION_ROWS - 1)
+                }
+            } else {
+                (firstVisible - MILLION_STEP_ROWS).coerceAtLeast(0)
+            }
+        uiState.lastJump = "jump:$target"
+        uiState.requestArchiveFocus(target)
+        val request = PublicationJumpRequest(target, millionMode = true, deferFrame = false)
+        PublicationOps.dispatchJump(engine, request, uiState, holders, scope)
+        return true
+    }
+
+    private fun jumpIssueChapter(
+        direction: Int,
+        uiState: PublicationIssueUiState,
+        engine: ShowcaseEngine,
+        holders: PublicationScrollHolders,
+        scope: CoroutineScope,
+    ): Boolean {
+        val sections =
+            buildPublicationSections(
+                articles = uiState.articles,
+                expandedKeys = PinnedIdSet(holders.accordionState.expandedKeys),
+                leadingItemCount = HERO_SPACER_COUNT,
+            )
+        if (sections.size == 0) return false
+        val (firstVisible, _) = PublicationOps.resolveVisibleWindow(engine, millionMode = false, holders)
+        val currentIdx = sections.indexForPosition(firstVisible).coerceIn(0, sections.size - 1)
+        val nextIdx = (currentIdx + direction).mod(sections.size)
+        val targetPos = sections[nextIdx].firstPosition.coerceAtLeast(0)
+        uiState.lastJump = "chapter:$nextIdx"
+        val request = PublicationJumpRequest(targetPos, millionMode = false, deferFrame = false)
+        PublicationOps.dispatchJump(engine, request, uiState, holders, scope)
+        return true
     }
 }
 
@@ -638,7 +808,7 @@ private object PublicationOps {
         }
     }
 
-    private fun resolveVisibleWindow(
+    fun resolveVisibleWindow(
         engine: ShowcaseEngine,
         millionMode: Boolean,
         holders: PublicationScrollHolders,

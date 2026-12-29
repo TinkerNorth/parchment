@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Adapter
@@ -27,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -47,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
@@ -69,6 +73,7 @@ private const val VIEW_DECK_CARD_H_DP: Int = 280
 private const val VIEW_DECK_MIN_CARD_H_DP: Int = 160
 private const val VIEW_DECK_MIN_CLEARANCE_DP: Int = 48
 private const val VIEW_DECK_PAD_H_DP: Int = 24
+private const val VIEW_DECK_MAX_WIDTH_DP: Int = 440
 private const val VIEW_SHELF_SPACING_DP: Int = 12
 private const val VIEW_CARD_CORNER_DP: Int = 16
 private const val VIEW_CARD_BORDER_DP: Int = 1
@@ -347,7 +352,14 @@ private fun SpatialViewDeckStage(
 
         AndroidView(
             factory = ::DeckSpatialListView,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = VIEW_DECK_MAX_WIDTH_DP.dp)
+                    .fillMaxSize()
+                    .showcaseKeyDownHandler { key ->
+                        SpatialViewDeckKeyOps.handleViewDeckKey(key, viewDeck) { latestOnAction.value(it) }
+                    },
             onReset = { it.releaseDeckHost(viewDeck) },
             onRelease = { it.releaseDeckHost(viewDeck) },
             update = { view ->
@@ -365,6 +377,7 @@ private fun SpatialViewDeckStage(
             val badgeModifier =
                 Modifier
                     .align(Alignment.Center)
+                    .widthIn(max = VIEW_DECK_MAX_WIDTH_DP.dp)
                     .fillMaxWidth()
                     .padding(horizontal = VIEW_DECK_PAD_H_DP.dp)
                     .height(cardHeightDp)
@@ -504,6 +517,30 @@ private fun attachDeckControllerListeners(
     }
 }
 
+@Immutable
+private object SpatialViewDeckKeyOps {
+    fun handleViewDeckKey(
+        key: Key,
+        viewDeck: ViewDeckUiState,
+        onAction: (String) -> Unit,
+    ): Boolean {
+        val command =
+            when {
+                key == Key.DirectionLeft -> SpatialDeckCommand.DISMISS_LEFT
+                key == Key.DirectionRight -> SpatialDeckCommand.DISMISS_RIGHT
+                key == Key.DirectionUp -> SpatialDeckCommand.DISMISS_UP
+                key == Key.Delete || key == Key.Backspace -> SpatialDeckCommand.UNDO
+                key == Key.ButtonB && viewDeck.dismissedCount > 0 -> SpatialDeckCommand.UNDO
+                else -> null
+            }
+        if (command != null) {
+            val syncAction = applyViewDeckAction(viewDeck, command)
+            if (syncAction != null) onAction(syncAction)
+        }
+        return command != null
+    }
+}
+
 internal fun applyViewDeckAction(
     viewDeck: ViewDeckUiState,
     command: SpatialDeckCommand,
@@ -575,6 +612,25 @@ private class SpatialCardViewHolder(
             val row = boundRow
             if (row != null) onTogglePin(row.id)
         }
+        root.setOnKeyListener { view, keyCode, event ->
+            val isConfirm =
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    keyCode == KeyEvent.KEYCODE_ENTER ||
+                    keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    keyCode == KeyEvent.KEYCODE_BUTTON_A
+            if (isConfirm && event.action == KeyEvent.ACTION_DOWN) {
+                val row = boundRow
+                if (row != null) {
+                    if (view.isSoundEffectsEnabled) view.playSoundEffect(SoundEffectConstants.CLICK)
+                    onTogglePin(row.id)
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
     }
 
     fun bind(
@@ -587,6 +643,7 @@ private class SpatialCardViewHolder(
         val context = root.context
         views.imageView.bindArtwork(row.artworkRes, row.framing)
         root.contentDescription = row.cardDescription
+        resetCoastalViewFocusVisual(root)
 
         views.badgeView.background =
             createCoastalRoundedBackground(
@@ -643,6 +700,7 @@ private class SpatialCardViewHolder(
             val root =
                 FrameLayout(context).apply {
                     applyCoastalRoundedOutline(this, VIEW_CARD_CORNER_DP)
+                    installCoastalViewTvFocus(this, VIEW_CARD_CORNER_DP)
                 }
             val imageView = CoastalPlateImageView(context, cache)
             val borderOverlay = View(context)

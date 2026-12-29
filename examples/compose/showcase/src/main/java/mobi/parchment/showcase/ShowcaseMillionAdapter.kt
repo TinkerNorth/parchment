@@ -81,6 +81,7 @@ private class MillionRowViewHolder(
         val rowLabel = context.getString(R.string.showcase_archive_row, ordinal, SHOWCASE_MILLION_ROWS)
         titleView.text = rowLabel
         root.contentDescription = rowLabel
+        resetCoastalViewFocusVisual(root)
         val existingParams = root.layoutParams
         if (existingParams == null || existingParams.height != rowHeightPx) {
             root.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeightPx)
@@ -105,6 +106,12 @@ private class MillionRowViewHolder(
                     gravity = Gravity.CENTER_VERTICAL
                     background = InsetDrawable(card, 0, gutterV, 0, gutterV)
                     setPadding(padH, padV + gutterV, padH, padV + gutterV)
+                    installCoastalViewTvFocus(
+                        view = this,
+                        cornerDp = SHOWCASE_CORNER_DP,
+                        insetHorizontalPx = 0,
+                        insetVerticalPx = gutterV,
+                    )
                 }
             val indexView = createIndexView(context)
             val titleView = createTitleView(context)

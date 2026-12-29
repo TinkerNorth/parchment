@@ -3,17 +3,28 @@
 
 package mobi.parchment.showcase
 
+import android.content.ComponentCallbacks2
 import android.os.Bundle
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
@@ -32,11 +43,13 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.LocalParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
+import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
 
 private const val HINGE_STRIP_DP: Int = 24
 private const val HINGE_CREASE_DP: Float = 2f
@@ -106,9 +119,12 @@ private class ShowcaseBackPressedCallback(
  */
 @Stable
 class ShowcaseActivity : ComponentActivity() {
+    private var sharedArtworkCache: CoastalArtworkCache? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val artworkCache = resolveSharedArtworkCache(applicationContext)
+        sharedArtworkCache = artworkCache
         artworkCache.prewarmHomePlates(resources.displayMetrics.density)
         val backCoordinator = ShowcaseBackCoordinator()
         val backCallback = ShowcaseBackPressedCallback(backCoordinator)
@@ -119,6 +135,13 @@ class ShowcaseActivity : ComponentActivity() {
         val initialEngine = ShowcaseEngine.fromCode(intent?.getStringExtra(EXTRA_ENGINE))
         val initialLoadState = FeedLoadState.fromCode(intent?.getStringExtra(EXTRA_LOAD_STATE))
         val initialFoldPosture = ShowcaseFoldPosture.fromCode(intent?.getStringExtra(EXTRA_FOLD_POSTURE))
+        val tvModeOverride =
+            if (intent?.hasExtra(EXTRA_TV_MODE) == true) {
+                intent.getBooleanExtra(EXTRA_TV_MODE, false)
+            } else {
+                null
+            }
+        val detectedTvConfig = resolveShowcaseTvConfig(this, tvModeOverride)
         val launchConfig =
             ShowcaseLaunchConfig(
                 spatialMode = SpatialGalleryMode.fromCode(intent?.getStringExtra(EXTRA_SPATIAL_MODE)),
@@ -141,10 +164,25 @@ class ShowcaseActivity : ComponentActivity() {
                         launchConfig = launchConfig,
                         artworkCache = artworkCache,
                         backBridge = backBridge,
+                        tvConfigOverride = detectedTvConfig,
                     )
                 }
             }
         setContentView(root)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            sharedArtworkCache?.trimToSize(0)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        sharedArtworkCache?.clear()
     }
 
     companion object {
@@ -159,6 +197,7 @@ class ShowcaseActivity : ComponentActivity() {
         const val EXTRA_CAROUSEL_AUTOPLAY: String = "showcase_carousel_autoplay"
         const val EXTRA_FOLD_POSTURE: String = "showcase_fold_posture"
         const val EXTRA_STAGE_ONLY: String = "showcase_stage_only"
+        const val EXTRA_TV_MODE: String = "showcase_tv_mode"
     }
 }
 
@@ -172,6 +211,7 @@ internal fun ShowcaseAppRoot(
     launchConfig: ShowcaseLaunchConfig = ShowcaseLaunchConfig(),
     artworkCache: CoastalArtworkCache? = null,
     backBridge: ShowcaseBackBridge? = null,
+    tvConfigOverride: ShowcaseTvConfig? = null,
 ) {
     var screenCode by rememberSaveable { mutableStateOf(initialScreen.code) }
     var engineCode by rememberSaveable { mutableStateOf(initialEngine.code) }
@@ -184,6 +224,7 @@ internal fun ShowcaseAppRoot(
     val activeEngine = ShowcaseEngine.fromCode(engineCode)
     val activeLoad = FeedLoadState.fromCode(loadCode)
     val activeFold = ShowcaseFoldPosture.fromCode(foldCode)
+    val effectiveTvConfig = tvConfigOverride ?: LocalShowcaseTvConfig.current
     val fallbackBackRegistry = remember { ShowcasePredictiveBackRegistry() }
     val backRegistry = backBridge?.coordinator?.registry ?: fallbackBackRegistry
     val navigateHome: () -> Unit = {
@@ -218,6 +259,7 @@ internal fun ShowcaseAppRoot(
     ShowcaseRootSurface(
         chrome = chrome,
         callbacks = callbacks,
+        tvConfig = effectiveTvConfig,
         launchConfig = launchConfig,
         artworkCache = artworkCache,
         backRegistry = backRegistry,
@@ -234,6 +276,7 @@ internal fun ShowcaseAppRoot(
 private fun ShowcaseRootSurface(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
+    tvConfig: ShowcaseTvConfig,
     launchConfig: ShowcaseLaunchConfig,
     artworkCache: CoastalArtworkCache?,
     backRegistry: ShowcasePredictiveBackRegistry,
@@ -243,9 +286,16 @@ private fun ShowcaseRootSurface(
     var contentSize by remember { mutableStateOf(IntSize.Zero) }
     val simulatedHinge = rememberSimulatedHinge(chrome.foldPosture, contentSize)
     val coastalTokens = rememberCoastalTokens()
-    val coastalTypography = rememberCoastalTypography(coastalTokens)
+    val coastalTypography = rememberCoastalTypography(coastalTokens, tvConfig.textScale)
     val coastalShapes = rememberCoastalShapes(coastalTokens)
+    val focusIndication = ShowcaseRootParts.rememberFocusIndication(coastalTokens)
+    val tvAudio = remember { ShowcaseTvAudioController(initialEnabled = true) }
+    val tvFocusHost = remember { ShowcaseTvFocusHost() }
+    val tvBringIntoViewSpec = remember { ParchmentPivotBringIntoViewSpec(pivotFraction = TV_PIVOT_FRACTION) }
+    val activeBringIntoView = if (tvConfig.isTv) tvBringIntoViewSpec else LocalBringIntoViewSpec.current
     val homeTopics = remember { buildHomeTopics() }
+    val overscanMod = with(ShowcaseRootParts) { Modifier.tvOverscanPadding(tvConfig, chrome.stageOnly) }
+    val innerMod = with(ShowcaseRootParts) { Modifier.fillMaxSize().overscanRootSemantics(tvConfig, chrome.stageOnly) }
 
     Box(
         modifier =
@@ -254,24 +304,177 @@ private fun ShowcaseRootSurface(
                 .semantics { testTagsAsResourceId = true }
                 .background(coastalTokens.colors.surfaces.canvas)
                 .safeDrawingPadding()
+                .then(overscanMod)
                 .clipToBounds()
-                .onSizeChanged { contentSize = it },
+                .onSizeChanged { contentSize = it }
+                .showcaseKeyDownHandler { key ->
+                    ShowcaseRootParts.handleShortcutKey(key, chrome, callbacks, backRegistry, tvFocusHost)
+                },
     ) {
-        CompositionLocalProvider(
-            LocalCoastalTokens provides coastalTokens,
-            LocalCoastalTypography provides coastalTypography,
-            LocalCoastalShapes provides coastalShapes,
-            LocalCoastalArtworkCache provides artworkCache,
-            LocalParchmentHingeBounds provides simulatedHinge,
-        ) {
-            if (chrome.screen == ShowcaseScreen.HOME) {
-                CoastalHomeScreen(chrome.engine, homeTopics, onOpenScreen, onCycleEngine)
-            } else {
-                ShowcaseActiveStage(chrome, callbacks, launchConfig, backRegistry)
+        Box(modifier = innerMod) {
+            CompositionLocalProvider(
+                LocalCoastalTokens provides coastalTokens,
+                LocalCoastalTypography provides coastalTypography,
+                LocalCoastalShapes provides coastalShapes,
+                LocalCoastalArtworkCache provides artworkCache,
+                LocalParchmentHingeBounds provides simulatedHinge,
+                LocalIndication provides focusIndication,
+                LocalShowcaseTvConfig provides tvConfig,
+                LocalShowcaseTvAudio provides tvAudio,
+                LocalShowcaseTvFocusHost provides tvFocusHost,
+                LocalBringIntoViewSpec provides activeBringIntoView,
+            ) {
+                ShowcaseRootParts.Content(
+                    chrome = chrome,
+                    callbacks = callbacks,
+                    tvConfig = tvConfig,
+                    launchConfig = launchConfig,
+                    backRegistry = backRegistry,
+                    homeTopics = homeTopics,
+                    onOpenScreen = onOpenScreen,
+                    onCycleEngine = onCycleEngine,
+                )
             }
         }
         if (chrome.foldPosture != ShowcaseFoldPosture.FLAT && !simulatedHinge.isEmpty) {
             SimulatedHingeOverlay(simulatedHinge, Modifier.matchParentSize())
+        }
+    }
+}
+
+@Immutable
+private object ShowcaseRootParts {
+    fun Modifier.tvOverscanPadding(
+        tvConfig: ShowcaseTvConfig,
+        stageOnly: Boolean,
+    ): Modifier =
+        if (tvConfig.isTv && !stageOnly) {
+            this.padding(horizontal = tvConfig.overscanHorizontalDp.dp, vertical = tvConfig.overscanVerticalDp.dp)
+        } else {
+            this
+        }
+
+    fun Modifier.overscanRootSemantics(
+        tvConfig: ShowcaseTvConfig,
+        stageOnly: Boolean,
+    ): Modifier = if (tvConfig.isTv && !stageOnly) this.semantics { testTag = "tv:overscan_root" } else this
+
+    @Composable
+    fun rememberFocusIndication(tokens: CoastalTokens): CoastalFocusIndication =
+        remember(tokens) {
+            CoastalFocusIndication(
+                haloColor = tokens.colors.ink.accent,
+                pressedHaloColor = tokens.colors.ink.gold,
+                focusWashColor = tokens.colors.surfaces.focus,
+                cornerRadius = tokens.spacing.cardRadius,
+            )
+        }
+
+    @Composable
+    fun Content(
+        chrome: ShowcaseStageChromeState,
+        callbacks: ShowcaseStageChromeCallbacks,
+        tvConfig: ShowcaseTvConfig,
+        launchConfig: ShowcaseLaunchConfig,
+        backRegistry: ShowcasePredictiveBackRegistry,
+        homeTopics: HomeTopicList,
+        onOpenScreen: (ShowcaseScreen) -> Unit,
+        onCycleEngine: () -> Unit,
+    ) {
+        when {
+            tvConfig.isTv && !chrome.stageOnly ->
+                TvAppShell(chrome, callbacks, launchConfig, backRegistry, homeTopics, onOpenScreen, onCycleEngine)
+            chrome.screen == ShowcaseScreen.HOME ->
+                CoastalHomeScreen(chrome.engine, homeTopics, onOpenScreen, onCycleEngine)
+            else ->
+                ShowcaseActiveStage(chrome, callbacks, launchConfig, backRegistry)
+        }
+    }
+
+    fun handleShortcutKey(
+        key: androidx.compose.ui.input.key.Key,
+        chrome: ShowcaseStageChromeState,
+        callbacks: ShowcaseStageChromeCallbacks,
+        backRegistry: ShowcasePredictiveBackRegistry,
+        focusHost: ShowcaseTvFocusHost,
+    ): Boolean =
+        when {
+            ShowcaseTvKeys.isMenuKey(key) && chrome.screen != ShowcaseScreen.HOME && !chrome.stageOnly -> {
+                if (!chrome.controlsOpen) {
+                    focusHost.controlsOpenedFromTrigger = false
+                    focusHost.captureStageFocusBeforeControls()
+                }
+                callbacks.onToggleControls(!chrome.controlsOpen)
+                true
+            }
+            ShowcaseTvKeys.isBackKey(key) -> {
+                when {
+                    backRegistry.dispatchPressed() -> true
+                    chrome.controlsOpen -> {
+                        callbacks.onToggleControls(false)
+                        true
+                    }
+                    chrome.screen != ShowcaseScreen.HOME -> {
+                        callbacks.onBackToHome()
+                        true
+                    }
+                    else -> false
+                }
+            }
+            else -> false
+        }
+
+    @Composable
+    private fun TvAppShell(
+        chrome: ShowcaseStageChromeState,
+        callbacks: ShowcaseStageChromeCallbacks,
+        launchConfig: ShowcaseLaunchConfig,
+        backRegistry: ShowcasePredictiveBackRegistry,
+        homeTopics: HomeTopicList,
+        onOpenScreen: (ShowcaseScreen) -> Unit,
+        onCycleEngine: () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val focusHost = LocalShowcaseTvFocusHost.current
+        val hints = remember(chrome.screen) { tvHintsForScreen(chrome.screen) }
+        val railBlocked = chrome.controlsOpen || focusHost.isModalActive
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val railWidth =
+                if (maxWidth >= TV_RAIL_BREAKPOINT_DP.dp) {
+                    TV_RAIL_WIDE_WIDTH_DP.dp
+                } else {
+                    TV_RAIL_COMPACT_WIDTH_DP.dp
+                }
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+            ) {
+                ShowcaseTvNavigationRail(
+                    chrome = chrome,
+                    railWidth = railWidth,
+                    onSelectScreen = onOpenScreen,
+                    onSelectEngine = callbacks.onSelectEngine,
+                    onToggleControls = callbacks.onToggleControls,
+                    modifier = Modifier.tvFocusBlocked(railBlocked),
+                )
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                ) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (chrome.screen == ShowcaseScreen.HOME) {
+                            CoastalHomeScreen(chrome.engine, homeTopics, onOpenScreen, onCycleEngine)
+                        } else {
+                            ShowcaseActiveStage(chrome, callbacks, launchConfig, backRegistry)
+                        }
+                    }
+                    ShowcaseTvHintBar(
+                        hints = hints,
+                        modifier = Modifier.tvFocusBlocked(railBlocked),
+                    )
+                }
+            }
         }
     }
 }
