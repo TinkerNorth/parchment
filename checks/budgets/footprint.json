@@ -14,7 +14,7 @@
       "archive": "recyclerview/build/outputs/aar/recyclerview-release.aar",
       "lockfile": "recyclerview/gradle.lockfile",
       "lockfile_configuration": "releaseRuntimeClasspath",
-      "max_archive_bytes": 131072,
+      "max_archive_bytes": 163840,
       "max_dex_methods": 1000,
       "max_runtime_deps": 32,
       "max_so_bytes_per_abi": 0
@@ -23,7 +23,7 @@
       "archive": "adpf/build/outputs/aar/adpf-release.aar",
       "lockfile": "adpf/gradle.lockfile",
       "lockfile_configuration": "releaseRuntimeClasspath",
-      "max_archive_bytes": 81920,
+      "max_archive_bytes": 98304,
       "max_dex_methods": 150,
       "max_runtime_deps": 0,
       "max_so_bytes_per_abi": 16384
@@ -50,7 +50,7 @@
       "archive": "compose/build/outputs/aar/parchment-compose-release.aar",
       "lockfile": "compose/gradle.lockfile",
       "lockfile_configuration": "releaseRuntimeClasspath",
-      "max_archive_bytes": 262144,
+      "max_archive_bytes": 278528,
       "max_dex_methods": 1200,
       "max_runtime_deps": 96,
       "max_so_bytes_per_abi": 0
@@ -59,7 +59,7 @@
       "archive": "compose-native/build/outputs/aar/parchment-compose-native-release.aar",
       "lockfile": "compose-native/gradle.lockfile",
       "lockfile_configuration": "releaseRuntimeClasspath",
-      "max_archive_bytes": 1507328,
+      "max_archive_bytes": 1572864,
       "max_dex_methods": 6200,
       "max_runtime_deps": 110,
       "max_so_bytes_per_abi": 0

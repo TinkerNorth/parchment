@@ -437,17 +437,17 @@ public final class CheckedItems {
             if (event.getRepeatCount() == 0) set(before, !checked(before));
         } else if ((event.hasModifiers(KeyEvent.META_SHIFT_ON)
                         || event.hasModifiers(KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON))
-                && navigation.move(key)) {
+                && navigation.move(key, event.getRepeatCount() > 0)) {
             final int after = cursor();
             if (after != before && enabled(after))
                 range(before < 0 ? after : before, after, event.isCtrlPressed());
         } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && isArrow(key)) {
             endRange();
-            if (!navigation.move(key)) return false;
+            if (!navigation.move(key, event.getRepeatCount() > 0)) return false;
         } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && key == KeyEvent.KEYCODE_A) {
             if (event.getRepeatCount() == 0) selectAll();
         } else if (event.hasNoModifiers()
-                && key == KeyEvent.KEYCODE_ESCAPE
+                && (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
                 && !mChecked.isEmpty()) {
             clear();
         } else {

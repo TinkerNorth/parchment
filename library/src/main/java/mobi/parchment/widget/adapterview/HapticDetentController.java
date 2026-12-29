@@ -106,9 +106,11 @@ public final class HapticDetentController {
             return false;
         }
         final int constant = resolveFeedbackConstant(type, mSdkInt);
+        if (!host.performHapticFeedback(constant)) {
+            return false;
+        }
         mHasTriggered = true;
         mLastTriggerMs = nowMs;
-        host.performHapticFeedback(constant);
         return true;
     }
 

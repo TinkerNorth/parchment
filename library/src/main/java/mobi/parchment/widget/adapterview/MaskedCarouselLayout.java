@@ -1207,6 +1207,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    int adjacentFocusScrollDelta(final ViewGroup parent, final int position) {
+        return getScrollToPositionDistance(parent, position);
+    }
+
+    @Override
     public int getScrollToPositionDistance(final ViewGroup parent, final int position) {
         final CarouselGeometry g = geometry();
         final int count = getAdapterCount();

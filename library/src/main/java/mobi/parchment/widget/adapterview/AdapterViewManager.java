@@ -153,24 +153,24 @@ public class AdapterViewManager {
     }
 
     private static final class Pool {
-        private final ArrayDeque<Entry> mViews = new ArrayDeque<>();
-        private int mJumpDonors;
-        private long mPrepareCostNanos = COLD_PREPARE_NANOS;
-        private int mPrepareSamples;
-        private long mCreateCostNanos = COLD_CREATE_NANOS;
-        private int mCreateSamples;
-        private long mBindCostNanos = COLD_BIND_NANOS;
-        private int mBindSamples;
-        private long mMeasureCostNanos = COLD_MEASURE_NANOS;
-        private int mMeasureSamples;
-        private long mWarmupCostNanos = COLD_WARMUP_NANOS;
-        private int mWarmupSamples;
-        private long mCreateAndBindCostNanos = COLD_CREATE_AND_BIND_NANOS;
-        private int mCreateAndBindSamples;
-        private long mReuseBindCostNanos = COLD_REUSE_BIND_NANOS;
-        private int mReuseBindSamples;
+        final ArrayDeque<Entry> mViews = new ArrayDeque<>();
+        int mJumpDonors;
+        long mPrepareCostNanos = COLD_PREPARE_NANOS;
+        int mPrepareSamples;
+        long mCreateCostNanos = COLD_CREATE_NANOS;
+        int mCreateSamples;
+        long mBindCostNanos = COLD_BIND_NANOS;
+        int mBindSamples;
+        long mMeasureCostNanos = COLD_MEASURE_NANOS;
+        int mMeasureSamples;
+        long mWarmupCostNanos = COLD_WARMUP_NANOS;
+        int mWarmupSamples;
+        long mCreateAndBindCostNanos = COLD_CREATE_AND_BIND_NANOS;
+        int mCreateAndBindSamples;
+        long mReuseBindCostNanos = COLD_REUSE_BIND_NANOS;
+        int mReuseBindSamples;
 
-        private boolean hasHealthyScrap() {
+        boolean hasHealthyScrap() {
             if (mViews.isEmpty()) return false;
             if (!mViews.getFirst().mView.hasTransientState()) return true;
             for (final Entry donor : mViews) {
@@ -179,19 +179,19 @@ public class AdapterViewManager {
             return false;
         }
 
-        private long estimatePrepareCostNanos() {
+        long estimatePrepareCostNanos() {
             return mPrepareCostNanos;
         }
 
-        private long estimateCreateCostNanos() {
+        long estimateCreateCostNanos() {
             return mCreateCostNanos;
         }
 
-        private long estimateBindCostNanos() {
+        long estimateBindCostNanos() {
             return mBindCostNanos;
         }
 
-        private long estimateMeasureCostNanos(final boolean reused) {
+        long estimateMeasureCostNanos(final boolean reused) {
             if (mMeasureSamples > 0) return mMeasureCostNanos;
             if (reused && mReuseBindSamples > 0) {
                 return Math.min(COLD_MEASURE_NANOS, Math.max(1L, mReuseBindCostNanos / 4L));
@@ -202,18 +202,18 @@ public class AdapterViewManager {
             return mMeasureCostNanos;
         }
 
-        private long estimateWarmupCostNanos() {
+        long estimateWarmupCostNanos() {
             return mWarmupCostNanos;
         }
 
-        private long estimateLegacyBindCostNanos(final boolean hasHealthyDonor) {
+        long estimateLegacyBindCostNanos(final boolean hasHealthyDonor) {
             if (hasHealthyDonor) {
                 return mReuseBindSamples > 0 ? mReuseBindCostNanos : COLD_REUSE_BIND_NANOS;
             }
             return mCreateAndBindCostNanos;
         }
 
-        private long estimateLegacyTotalCostNanos(final boolean hasHealthyDonor) {
+        long estimateLegacyTotalCostNanos(final boolean hasHealthyDonor) {
             if (hasHealthyDonor) {
                 if (mReuseBindSamples > 0) {
                     return mReuseBindCostNanos;
@@ -226,32 +226,32 @@ public class AdapterViewManager {
             return COLD_CREATE_AND_BIND_NANOS + COLD_MEASURE_NANOS;
         }
 
-        private void recordPrepare(final long cost) {
+        void recordPrepare(final long cost) {
             mPrepareCostNanos = updateEwma(mPrepareCostNanos, mPrepareSamples, cost);
             if (mPrepareSamples < Integer.MAX_VALUE) mPrepareSamples++;
         }
 
-        private void recordCreate(final long cost) {
+        void recordCreate(final long cost) {
             mCreateCostNanos = updateEwma(mCreateCostNanos, mCreateSamples, cost);
             if (mCreateSamples < Integer.MAX_VALUE) mCreateSamples++;
         }
 
-        private void recordBind(final long cost) {
+        void recordBind(final long cost) {
             mBindCostNanos = updateEwma(mBindCostNanos, mBindSamples, cost);
             if (mBindSamples < Integer.MAX_VALUE) mBindSamples++;
         }
 
-        private void recordMeasure(final long cost) {
+        void recordMeasure(final long cost) {
             mMeasureCostNanos = updateEwma(mMeasureCostNanos, mMeasureSamples, cost);
             if (mMeasureSamples < Integer.MAX_VALUE) mMeasureSamples++;
         }
 
-        private void recordWarmup(final long cost) {
+        void recordWarmup(final long cost) {
             mWarmupCostNanos = updateEwma(mWarmupCostNanos, mWarmupSamples, cost);
             if (mWarmupSamples < Integer.MAX_VALUE) mWarmupSamples++;
         }
 
-        private void recordLegacy(final boolean reused, final long cost) {
+        void recordLegacy(final boolean reused, final long cost) {
             if (reused) {
                 mReuseBindCostNanos = updateEwma(mReuseBindCostNanos, mReuseBindSamples, cost);
                 if (mReuseBindSamples < Integer.MAX_VALUE) mReuseBindSamples++;
@@ -295,34 +295,34 @@ public class AdapterViewManager {
 
     static final class Entry implements BoundViewCache.Slot {
         final View mView;
-        private final int mType;
-        private int mPosition;
-        private long mBindGeneration;
-        private long mId;
-        private boolean mHasId;
-        private boolean mMeasured;
-        private boolean mMeasuredRtl;
-        private boolean mMeasuringRow;
-        private boolean mRetireAfterMeasurement;
-        private long mDeferredLegacyNanos;
-        private boolean mDeferredReuse;
-        private boolean mPrefetchMeasured;
-        private boolean mDisplayListWarmed;
-        private int mWidthSpec;
-        private int mHeightSpec;
-        private int mMeasuredWidth;
-        private int mMeasuredHeight;
-        private boolean mFromUpdateScrap;
-        private boolean mFromDataUpdate;
-        private int mViewportSlot = -1;
-        private SharedRowPool mSharedPool;
-        private Context mHostContext;
-        private int mCacheFreq;
-        private boolean mMainQueue;
-        private long mCacheSeq;
-        private boolean mPrefetched;
+        final int mType;
+        int mPosition;
+        long mBindGeneration;
+        long mId;
+        boolean mHasId;
+        boolean mMeasured;
+        boolean mMeasuredRtl;
+        boolean mMeasuringRow;
+        boolean mRetireAfterMeasurement;
+        long mDeferredLegacyNanos;
+        boolean mDeferredReuse;
+        boolean mPrefetchMeasured;
+        boolean mDisplayListWarmed;
+        int mWidthSpec;
+        int mHeightSpec;
+        int mMeasuredWidth;
+        int mMeasuredHeight;
+        boolean mFromUpdateScrap;
+        boolean mFromDataUpdate;
+        int mViewportSlot = -1;
+        SharedRowPool mSharedPool;
+        Context mHostContext;
+        int mCacheFreq;
+        boolean mMainQueue;
+        long mCacheSeq;
+        boolean mPrefetched;
 
-        private Entry(final View view, final int type) {
+        Entry(final View view, final int type) {
             mView = view;
             mType = type;
         }

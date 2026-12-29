@@ -152,22 +152,32 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_INVALID_ARG);
         assertThat(sink.isActive()).isTrue();
 
-        // NOT_SUPPORTED -> PROGRAMMATIC_JUMP (2) trips the HAL circuit breaker.
+        // NOT_SUPPORTED on GPU-only hint disables only GPU; CPU hints remain active and the
+        // session stays open.
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
         sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
         assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
         assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
         assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
         assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
-        assertThat(sink.isActive()).isFalse();
+        assertThat(sink.isActive()).isTrue();
+        assertThat(ops.mClosedHandles).isEmpty();
 
-        assertThat(ops.mDispatches).hasSize(4);
+        // NOT_SUPPORTED on CPU hint too disables both domains and closes the native session
+        // immediately.
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(5);
+        assertThat(sink.isActive()).isFalse();
+        assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL);
+
+        assertThat(ops.mDispatches).hasSize(5);
         assertDispatch(ops.mDispatches.get(0), 0x1234ABCDL, true, false, 0);
         assertDispatch(ops.mDispatches.get(1), 0x1234ABCDL, true, false, 1);
         assertDispatch(ops.mDispatches.get(2), 0x1234ABCDL, true, false, 1);
         assertDispatch(ops.mDispatches.get(3), 0x1234ABCDL, false, true, 2);
+        assertDispatch(ops.mDispatches.get(4), 0x1234ABCDL, true, false, 0);
 
-        // Idempotent close and post-close no-op.
+        // Idempotent close after HAL-triggered release never double-closes and post-close is no-op.
         sink.close();
         assertThat(sink.isActive()).isFalse();
         assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL);
@@ -176,24 +186,25 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL);
 
         sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
-        assertThat(ops.mDispatches).hasSize(4);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(5);
+        assertThat(ops.mDispatches).hasSize(5);
 
-        // PIPE on a fresh session records RESULT_PIPE and trips the HAL circuit breaker.
+        // PIPE on a fresh session records RESULT_PIPE and immediately closes the native session.
         ops.mNextHandle = 0x5678L;
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_PIPE;
         final AdpfWorkloadHintSink pipeSink = AdpfWorkloadHintSink.create();
         pipeSink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.TOUCH_DOWN);
         assertThat(pipeSink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_PIPE);
         assertThat(pipeSink.isActive()).isFalse();
-        assertDispatch(ops.mDispatches.get(4), 0x5678L, true, true, 0);
+        assertDispatch(ops.mDispatches.get(5), 0x5678L, true, true, 0);
+        assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL, 0x5678L);
         pipeSink.close();
         assertThat(ops.mClosedHandles).containsExactly(0x1234ABCDL, 0x5678L);
     }
 
     @Test
     @Config(sdk = 36)
-    public void api36_notSupportedTripsCircuitBreakerAndShortCircuitsSubsequentHints() {
+    public void api36_notSupportedTripsPerDomainBreakerAndClosesSessionWhenBothDisabled() {
         final FakeOps ops = new FakeOps();
         ops.mNextHandle = 0x1111L;
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
@@ -202,29 +213,129 @@ public final class AdpfWorkloadHintSinkTest {
         final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
         assertThat(sink.isActive()).isTrue();
 
+        // CPU NOT_SUPPORTED disables CPU while keeping the session open for GPU probing.
         sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
         assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
         assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED);
-        assertThat(sink.isActive()).isFalse();
+        assertThat(sink.isActive()).isTrue();
+        assertThat(ops.mClosedHandles).isEmpty();
 
-        // Subsequent CPU and GPU hints must short-circuit without crossing into native IPC.
+        // Subsequent CPU-only hint short-circuits with zero IPC.
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+
+        // GPU hint also returns NOT_SUPPORTED -> both domains disabled -> native session closes
+        // immediately without waiting for close().
+        sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.isActive()).isFalse();
+        assertThat(ops.mClosedHandles).containsExactly(0x1111L);
+
+        // Subsequent CPU and GPU hints short-circuit without crossing into native IPC.
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
         sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
         sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
         sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
-        assertThat(sink.getGpuDispatchedHintCount()).isZero();
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
         assertThat(sink.getAcceptedHintCount()).isZero();
-        assertThat(ops.mDispatches).hasSize(1);
+        assertThat(ops.mDispatches).hasSize(2);
 
-        // Closing still releases the native session handle cleanly.
+        // Explicit close() is idempotent and never double-closes the already-released handle.
         sink.close();
         assertThat(ops.mClosedHandles).containsExactly(0x1111L);
     }
 
     @Test
     @Config(sdk = 36)
-    public void api36_pipeFailureTripsCircuitBreakerAndShortCircuitsSubsequentHints() {
+    public void api36_tvPowerHalGpuNotSupportedDisablesOnlyGpuAndKeepsCpuHintsActive() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x4444L;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        assertThat(sink.isActive()).isTrue();
+
+        // TV Power HAL accepts CPU hints.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+
+        // TV Power HAL rejects GPU hint with RESULT_NOT_SUPPORTED.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.isActive()).isTrue();
+        assertThat(ops.mClosedHandles).isEmpty();
+
+        // Subsequent GPU-only hints short-circuit with zero native IPC.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        sink.notifyWorkloadIncrease(false, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+
+        // CPU-only hints continue to succeed on the same open session.
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(2);
+        assertDispatch(
+                ops.mDispatches.get(2), 0x4444L, true, false, AdpfNativeBridge.REASON_FLING_START);
+
+        // Combined (cpu=true, gpu=true) downgrades to (cpu=true, gpu=false) so CPU still boosts.
+        sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(3);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertDispatch(
+                ops.mDispatches.get(3),
+                0x4444L,
+                true,
+                false,
+                AdpfNativeBridge.REASON_PROGRAMMATIC_JUMP);
+
+        sink.close();
+        assertThat(sink.isActive()).isFalse();
+        assertThat(ops.mClosedHandles).containsExactly(0x4444L);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_combinedCpuGpuNotSupportedDisablesGpuFirstThenRetriesCpuOnly() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x5555L;
+        AdpfNativeBridge.setOpsForTest(ops);
+
+        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.isActive()).isTrue();
+        assertThat(ops.mClosedHandles).isEmpty();
+        assertDispatch(
+                ops.mDispatches.get(0), 0x5555L, true, true, AdpfNativeBridge.REASON_FLING_START);
+
+        // Next combined hint drops GPU and succeeds on CPU-only.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.FLING_START);
+        assertThat(sink.isActive()).isTrue();
+        assertThat(sink.getAcceptedHintCount()).isEqualTo(1);
+        assertDispatch(
+                ops.mDispatches.get(1), 0x5555L, true, false, AdpfNativeBridge.REASON_FLING_START);
+
+        // If CPU-only later fails with NOT_SUPPORTED, the session closes immediately.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.isActive()).isFalse();
+        assertThat(ops.mClosedHandles).containsExactly(0x5555L);
+        sink.close();
+        assertThat(ops.mClosedHandles).containsExactly(0x5555L);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_pipeFailureClosesNativeSessionImmediatelyAndShortCircuitsSubsequentHints() {
         final FakeOps ops = new FakeOps();
         ops.mNextHandle = 0x2222L;
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_PIPE;
@@ -238,6 +349,8 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
         assertThat(sink.getLastResultCode()).isEqualTo(AdpfWorkloadHintSink.RESULT_PIPE);
         assertThat(sink.isActive()).isFalse();
+        // Session handle must be released immediately on RESULT_PIPE without waiting for close().
+        assertThat(ops.mClosedHandles).containsExactly(0x2222L);
 
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
         sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
@@ -246,6 +359,7 @@ public final class AdpfWorkloadHintSinkTest {
         assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
         assertThat(ops.mDispatches).hasSize(1);
 
+        // Explicit close() must not double-close.
         sink.close();
         assertThat(ops.mClosedHandles).containsExactly(0x2222L);
     }

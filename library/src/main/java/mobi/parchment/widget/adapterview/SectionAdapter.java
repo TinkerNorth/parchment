@@ -593,6 +593,15 @@ public final class SectionAdapter extends IncrementalAdapter
         return null;
     }
 
+    boolean isCollapsedHeaderAt(final int position) {
+        if (position < 0) return false;
+        final Section section = findSection(position);
+        return section != null
+                && !section.mExpanded
+                && section.mCollapseMode == CollapseMode.KEEP_FIRST_ROW_HEADER
+                && section.localPosition(position) == 0;
+    }
+
     private Section indexedSectionAt(final int position) {
         final long total = indexedRowCountBefore(null);
         if (position >= total) return null;

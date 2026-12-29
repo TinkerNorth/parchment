@@ -6,6 +6,7 @@ package mobi.parchment.widget.adapterview;
 import android.graphics.Rect;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import androidx.annotation.RestrictTo;
 
 /** Shares descendant bounds and the focus-to-layout handoff with the optional pattern bridge. */
@@ -110,18 +111,63 @@ public abstract class FocusKeylineController implements Runnable {
             final View focused,
             final boolean vertical,
             final boolean fromEnd) {
-        focused.getDrawingRect(mBounds);
-        host.offsetDescendantRectToMyCoords(focused, mBounds);
-        final int leading = vertical ? host.getPaddingTop() : host.getPaddingLeft();
-        final int trailing =
+        if (!computeUntransformedBounds(host, focused, mBounds)) return 0;
+        int leading = vertical ? host.getPaddingTop() : host.getPaddingLeft();
+        int trailing =
                 vertical
                         ? host.getHeight() - host.getPaddingBottom()
                         : host.getWidth() - host.getPaddingRight();
+        if (host instanceof AbstractAdapterView) {
+            final LayoutManager<?> layout = ((AbstractAdapterView<?, ?>) host).sceneLayout();
+            final View pinned = layout.getPinnedHeading();
+            if (pinned != null
+                    && pinned.getParent() == host
+                    && !isDescendantOrSame(pinned, focused)) {
+                if (layout.getScrollDirectionManager().reversed()) {
+                    final int headingStart = vertical ? pinned.getTop() : pinned.getLeft();
+                    if (headingStart < trailing && headingStart > leading) {
+                        trailing = headingStart;
+                    }
+                } else {
+                    final int headingEnd = vertical ? pinned.getBottom() : pinned.getRight();
+                    if (headingEnd > leading && headingEnd < trailing) {
+                        leading = headingEnd;
+                    }
+                }
+            }
+        }
         final int extent = vertical ? mBounds.height() : mBounds.width();
         if (extent <= 0 || trailing <= leading) return 0;
         final long offset = mAlignment.start(trailing - leading, extent);
         final long desired = fromEnd ? trailing - extent - offset : leading + offset;
         final int actual = vertical ? mBounds.top : mBounds.left;
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, actual - desired));
+    }
+
+    static boolean computeUntransformedBounds(
+            final ViewGroup host, final View descendant, final Rect out) {
+        if (host == null || descendant == null) return false;
+        out.set(0, 0, descendant.getWidth(), descendant.getHeight());
+        View current = descendant;
+        while (current != host) {
+            final ViewParent parent = current.getParent();
+            if (!(parent instanceof View)) return false;
+            final View parentView = (View) parent;
+            out.offset(
+                    current.getLeft() - parentView.getScrollX(),
+                    current.getTop() - parentView.getScrollY());
+            current = parentView;
+        }
+        return true;
+    }
+
+    private static boolean isDescendantOrSame(final View ancestor, final View descendant) {
+        View current = descendant;
+        while (current != null) {
+            if (current == ancestor) return true;
+            final ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
     }
 }

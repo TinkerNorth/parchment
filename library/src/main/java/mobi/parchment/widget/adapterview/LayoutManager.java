@@ -160,6 +160,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mLastLayoutStartPadding;
     private StableLayoutManagerState mPendingRestore;
     private UpdateTarget mFocusTarget;
+    private int mFocusFallbackPosition = INVALID_POSITION;
+    private boolean mFocusedInsideNestedShelf;
     private UpdateTarget mShelfFocus;
     private int mShelfDescendantId = View.NO_ID;
     private boolean mRestoreShelfFocus;
@@ -171,8 +173,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     private int mLeadingAdmissionMargin;
     private int mTrailingAdmissionMargin;
     private boolean mAdmissionMarginsChanged;
-    private final RequestLayoutRunnable mRequestLayoutRunnable;
-    private final UnsetPressedStateRunnable mUnsetPressedStateRunnable;
+    private final Runnable mRequestLayoutRunnable;
+    private final Runnable mUnsetPressedStateRunnable;
 
     /**
      * Creates a cell layout manager wired to a host collection and view manager.
@@ -189,8 +191,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final LayoutManagerAttributes layoutManagerAttributes) {
         super(adapterViewManager);
         mViewGroup = viewGroup;
-        mRequestLayoutRunnable = new RequestLayoutRunnable(viewGroup);
-        mUnsetPressedStateRunnable = new UnsetPressedStateRunnable(this);
+        mRequestLayoutRunnable = new ScheduledAction(this, false);
+        mUnsetPressedStateRunnable = new ScheduledAction(this, true);
         mStartCellPosition = 0;
         mSelectedPositionManager = new SelectedPositionManager(onSelectedListener);
         mScrollDirectionManager = new ScrollDirectionManager(layoutManagerAttributes);
@@ -1474,8 +1476,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
 
     private void rememberGridTargets() {
         final UpdateTarget visibleFocus = visibleGridFocus();
-        mFocusTarget = focusToRestore(visibleFocus);
-        mFocusedDescendantId = focusedDescendantId();
+        captureFocusRestoreState(focusToRestore(visibleFocus));
         final Cell anchor = gridAnchorCell(visibleFocus);
         mUpdateAnchor = gridAnchorOf(anchor, visibleFocus);
         mOffset = getPlacedSceneStart(anchor);
@@ -3824,6 +3825,59 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         releaseDrawnCells();
         mStartCellPosition = getCellPosition(position);
         mOffset = getStartSizePadding();
+    }
+
+    int adjacentFocusScrollDelta(final ViewGroup host, final int target) {
+        if (mCells.isEmpty() || isPositionDrawn(target)) return 0;
+        final int cellPosition = getCellPosition(target);
+        final long cellIndex = getCellIndexOf(cellPosition);
+        final int drawnCount = mCells.size();
+        final long deltaCells;
+        if (cellIndex >= drawnCount) {
+            if (isCircular()) {
+                final long cellCount = getCellCount();
+                final long ahead = cellIndex - (drawnCount - 1L);
+                final long behind = cellIndex - cellCount;
+                deltaCells = Math.abs(behind) < ahead ? behind : ahead;
+            } else {
+                deltaCells = cellIndex - (drawnCount - 1L);
+            }
+        } else if (cellIndex < 0) {
+            deltaCells = cellIndex;
+        } else {
+            return 0;
+        }
+        if (deltaCells == 0L || Math.abs(deltaCells) > 2L) return 0;
+        int start = getStartSizePadding();
+        final int end = start + getSizeInsidePadding(host);
+        final View pinned = getPinnedHeading();
+        if (pinned != null && pinned.getParent() == host) {
+            final int headingEnd = mScrollDirectionManager.getViewEnd(pinned);
+            if (headingEnd > start && headingEnd < end) {
+                start = headingEnd;
+            }
+        }
+        final Cell edgeCell = deltaCells > 0 ? mCells.get(drawnCount - 1) : mCells.get(0);
+        final int edgeSize = getCellSize(edgeCell);
+        final int spacing = Math.max(0, getCellSpacing());
+        final int cellStep =
+                edgeSize > 0
+                        ? edgeSize + spacing
+                        : Math.max(1, (end - start) / Math.max(1, drawnCount));
+        final int steps = (int) Math.abs(deltaCells);
+        if (deltaCells > 0) {
+            final int tailSlack = Math.max(0, getCellEnd(edgeCell) - end);
+            final int pixels = tailSlack + steps * cellStep;
+            return axisDelta(-Math.max(1, pixels));
+        }
+        final int headSlack = Math.max(0, start - getCellStart(edgeCell));
+        final int pixels = headSlack + steps * cellStep;
+        return axisDelta(Math.max(1, pixels));
+    }
+
+    final void commitFocusSelection() {
+        updateDrawnSelection();
+        reportTheSelectionAtRest();
     }
 
     /**
@@ -6802,6 +6856,8 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mRuntimeAnchor = null;
         mUpdateAnchor = null;
         mFocusTarget = null;
+        mFocusFallbackPosition = INVALID_POSITION;
+        mFocusedInsideNestedShelf = false;
     }
 
     private void rememberUpdateTargets(final boolean fullRefresh) {
@@ -6815,8 +6871,19 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         final Cell anchor = fullRefresh ? stableRefreshAnchor(first) : first;
         mUpdateAnchor = anchorOf(anchor);
         mOffset = getCellStart(anchor);
-        mFocusTarget = UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this);
+        captureFocusRestoreState(UpdateTarget.forDrawnView(mViewGroup.getFocusedChild(), this));
+    }
+
+    private void captureFocusRestoreState(final UpdateTarget target) {
+        mFocusTarget = target;
+        final int pos = target != null ? target.getPosition() : INVALID_POSITION;
+        mFocusFallbackPosition = pos;
         mFocusedDescendantId = focusedDescendantId();
+        mFocusedInsideNestedShelf =
+                pos != INVALID_POSITION
+                        && findBoundNestedShelf(
+                                        mViewGroup.getFocusedChild(), mViewGroup.findFocus())
+                                != null;
     }
 
     private Cell stableRefreshAnchor(final Cell first) {
@@ -7132,27 +7199,163 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             mStartCellPosition = getCellPosition(anchor.getPosition());
         }
         if (mFocusTarget != null && (mDeferredReveal == null || mFocusTarget.getId() == null)) {
+            final int preUpdatePos = mFocusTarget.getPosition();
             mFocusTarget.apply(update, mAdapterViewManager, false);
+            if (preUpdatePos != INVALID_POSITION
+                    && mFocusTarget.getPosition() == INVALID_POSITION) {
+                mFocusFallbackPosition = resolveRemovedFocusFallback(update, preUpdatePos);
+            } else if (mFocusTarget.getPosition() != INVALID_POSITION) {
+                mFocusFallbackPosition = mFocusTarget.getPosition();
+            }
         }
+    }
+
+    private int resolveRemovedFocusFallback(final AdapterUpdate update, final int preUpdatePos) {
+        final int count = getAdapterCount();
+        if (count <= 0) return INVALID_POSITION;
+        if (update != null) {
+            final int start = update.changedStart();
+            if (start > 0 && start - 1 < count && preUpdatePos >= start) {
+                final Adapter adapter =
+                        mViewGroup instanceof AbstractAdapterView
+                                ? ((AbstractAdapterView<?, ?>) mViewGroup).getAdapter()
+                                : null;
+                if ((adapter instanceof SectionAdapter
+                                && ((SectionAdapter) adapter).isCollapsedHeaderAt(start - 1))
+                        || isCollectionHeading(start - 1)) {
+                    return start - 1;
+                }
+            }
+        }
+        return Math.max(0, Math.min(preUpdatePos, count - 1));
     }
 
     private void restoreFocusAfterUpdate() {
         mRuntimeAnchor = null;
         if (mUpdateAnchor == null) return;
         mUpdateAnchor = null;
-        if (mFocusTarget == null) return;
-        final int position = mFocusTarget.getPosition();
+        final UpdateTarget focusTarget = mFocusTarget;
+        final int fallbackPos = mFocusFallbackPosition;
+        final boolean insideNestedShelf = mFocusedInsideNestedShelf;
         mFocusTarget = null;
+        mFocusFallbackPosition = INVALID_POSITION;
+        mFocusedInsideNestedShelf = false;
+        if (focusTarget == null && fallbackPos == INVALID_POSITION) return;
         if (isBoundShelf() && !((AbstractAdapterView<?, ?>) mViewGroup).canRestoreShelfFocus())
             return;
-        final View row = getDrawnView(position);
-        if (row == null) return;
-        final View target = row.findViewById(mFocusedDescendantId);
-        if (target != null) {
-            target.requestFocus();
-        } else {
-            row.requestFocus();
+        final int position = focusTarget != null ? focusTarget.getPosition() : INVALID_POSITION;
+        View row = position != INVALID_POSITION ? getDrawnView(position) : null;
+        boolean usedFallback = false;
+        if (row == null) {
+            if (fallbackPos == INVALID_POSITION) return;
+            final View root = mViewGroup.getRootView();
+            final View rootFocus = root != null ? root.findFocus() : null;
+            if (rootFocus != null && !mViewGroup.hasFocus()) return;
+            row = findNearestDrawnEnabledRow(fallbackPos);
+            if (row == null) return;
+            usedFallback = true;
         }
+        if (usedFallback) {
+            final AbstractAdapterView<?, ?> nested = findBoundNestedShelf(row, null);
+            if (nested != null && nested.requestFocus()) return;
+            row.requestFocus();
+            return;
+        }
+        final View target =
+                mFocusedDescendantId == View.NO_ID ? null : row.findViewById(mFocusedDescendantId);
+        AbstractAdapterView<?, ?> nestedShelf = findBoundNestedShelf(row, target);
+        if (nestedShelf == null && insideNestedShelf) {
+            nestedShelf = findFirstBoundNestedShelf(row);
+        }
+        if (nestedShelf != null && nestedShelf.requestFocus()) {
+            return;
+        }
+        if (target != null && target.requestFocus()) {
+            return;
+        }
+        row.requestFocus();
+    }
+
+    private AbstractAdapterView<?, ?> findBoundNestedShelf(final View row, final View descendant) {
+        if (row == null) return null;
+        if (descendant != null) {
+            View current = descendant;
+            while (current != null) {
+                if (current != mViewGroup
+                        && current instanceof AbstractAdapterView
+                        && ((AbstractAdapterView<?, ?>) current).shelfBinding() != null) {
+                    return (AbstractAdapterView<?, ?>) current;
+                }
+                if (current == row) break;
+                final ViewParent parent = current.getParent();
+                current = parent instanceof View ? (View) parent : null;
+            }
+        }
+        if (row != mViewGroup
+                && row instanceof AbstractAdapterView
+                && ((AbstractAdapterView<?, ?>) row).shelfBinding() != null) {
+            return (AbstractAdapterView<?, ?>) row;
+        }
+        return null;
+    }
+
+    private AbstractAdapterView<?, ?> findFirstBoundNestedShelf(final View view) {
+        if (view == null) return null;
+        if (view != mViewGroup
+                && view instanceof AbstractAdapterView
+                && ((AbstractAdapterView<?, ?>) view).shelfBinding() != null) {
+            return (AbstractAdapterView<?, ?>) view;
+        }
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            final int count = group.getChildCount();
+            for (int i = 0; i < count; i++) {
+                final AbstractAdapterView<?, ?> found =
+                        findFirstBoundNestedShelf(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    private View findNearestDrawnEnabledRow(final int preferredPosition) {
+        if (mCells.isEmpty()) return null;
+        final AbstractAdapterView<?, ?> host =
+                mViewGroup instanceof AbstractAdapterView
+                        ? (AbstractAdapterView<?, ?>) mViewGroup
+                        : null;
+        final int start = getStartSizePadding();
+        final int end = start + getSizeInsidePadding(mViewGroup);
+        View bestVisible = null;
+        int bestVisibleDist = Integer.MAX_VALUE;
+        int bestVisiblePos = Integer.MAX_VALUE;
+        View bestAny = null;
+        int bestAnyDist = Integer.MAX_VALUE;
+        int bestAnyPos = Integer.MAX_VALUE;
+        final int count = mViewGroup.getChildCount();
+        for (int i = 0; i < count; i++) {
+            final View child = mViewGroup.getChildAt(i);
+            if (child == null || child.getVisibility() != View.VISIBLE) continue;
+            final int pos = getPosition(child);
+            if (pos == INVALID_POSITION) continue;
+            if (host != null && !host.isItemEnabled(child, pos)) continue;
+            final int dist = Math.abs(pos - preferredPosition);
+            final int childStart = mScrollDirectionManager.getViewStart(child);
+            final int childEnd = mScrollDirectionManager.getViewEnd(child);
+            final boolean visible = childEnd > start && childStart < end;
+            if (visible) {
+                if (dist < bestVisibleDist || (dist == bestVisibleDist && pos < bestVisiblePos)) {
+                    bestVisible = child;
+                    bestVisibleDist = dist;
+                    bestVisiblePos = pos;
+                }
+            } else if (dist < bestAnyDist || (dist == bestAnyDist && pos < bestAnyPos)) {
+                bestAny = child;
+                bestAnyDist = dist;
+                bestAnyPos = pos;
+            }
+        }
+        return bestVisible != null ? bestVisible : bestAny;
     }
 
     final boolean selectPosition(final int position) {
@@ -8268,12 +8471,51 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mShelfDescendantId = focused.getId();
     }
 
+    final boolean hasRememberedShelfFocus() {
+        return mShelfFocus != null || mPendingRestore != null;
+    }
+
     final boolean requestShelfFocus(
             final int direction, final Rect previous, final ListTabFocus tabs) {
-        if (mShelfFocus == null || mPendingRestore != null) return false;
-        final View row = getDrawnView(mShelfFocus.getPosition());
+        if (mPendingRestore != null) {
+            mRestoreShelfFocus = true;
+            if (mViewGroup instanceof AbstractAdapterView) {
+                final ShelfStateStore.Binding binding =
+                        ((AbstractAdapterView<?, ?>) mViewGroup).shelfBinding();
+                if (binding != null) {
+                    binding.store().focused((AbstractAdapterView<?, ?>) mViewGroup);
+                }
+            }
+            return false;
+        }
+        if (mShelfFocus == null) return false;
+        final int pos = mShelfFocus.getPosition();
+        View row = getDrawnView(pos);
+        boolean clamped = false;
+        if (row == null && pos >= 0 && pos < getAdapterCount() && !mCells.isEmpty()) {
+            if (tabs == null && mViewGroup instanceof AbstractAdapterView) {
+                final AbstractAdapterView<?, ?> host = (AbstractAdapterView<?, ?>) mViewGroup;
+                if (!host.isInLayout() && !host.isInCollectionLayoutPass()) {
+                    final int step = adjacentFocusScrollDelta(host, pos);
+                    if (step != 0) {
+                        host.scrollForInput(step);
+                    } else {
+                        bringCellIntoLayout(pos);
+                        host.scrollForInput(0);
+                    }
+                    row = getDrawnView(pos);
+                }
+            }
+            if (row == null) {
+                row = findNearestDrawnEnabledRow(pos);
+                clamped = row != null;
+            }
+        }
         if (row == null) return false;
-        final View target = row.findViewById(mShelfDescendantId);
+        final View target =
+                clamped || mShelfDescendantId == View.NO_ID
+                        ? null
+                        : row.findViewById(mShelfDescendantId);
         if (tabs != null) return tabs.request(row, target, direction, previous);
         if (target != null && target.requestFocus(direction, previous)) return true;
         return row.requestFocus(direction, previous);
@@ -8578,29 +8820,22 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mAdapterViewManager.findViewportView(position);
     }
 
-    private static final class RequestLayoutRunnable implements Runnable {
-        private final ViewGroup mViewGroup;
-
-        private RequestLayoutRunnable(final ViewGroup viewGroup) {
-            mViewGroup = viewGroup;
-        }
-
-        @Override
-        public void run() {
-            mViewGroup.requestLayout();
-        }
-    }
-
-    private static final class UnsetPressedStateRunnable implements Runnable {
+    private static final class ScheduledAction implements Runnable {
         private final LayoutManager<?> mLayoutManager;
+        private final boolean mUnsetPressed;
 
-        private UnsetPressedStateRunnable(final LayoutManager<?> layoutManager) {
+        ScheduledAction(final LayoutManager<?> layoutManager, final boolean unsetPressed) {
             mLayoutManager = layoutManager;
+            mUnsetPressed = unsetPressed;
         }
 
         @Override
         public void run() {
-            mLayoutManager.clearPressedView();
+            if (mUnsetPressed) {
+                mLayoutManager.clearPressedView();
+            } else {
+                mLayoutManager.mViewGroup.requestLayout();
+            }
         }
     }
 }
