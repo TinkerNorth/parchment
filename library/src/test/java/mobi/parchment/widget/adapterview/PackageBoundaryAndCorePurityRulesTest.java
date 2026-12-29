@@ -33,9 +33,8 @@ import org.junit.Test;
  * purity, parent-to-child boundary discipline, downcast limits, and {@code :compose-native}
  * split-package / internal-DAG rules.
  *
- * <p>Every legacy violation is pinned in an explicit shrinking ledger: any PR that introduces a new
- * violation or increases a file's legacy count fails immediately, while Waves B1–C3 burn every
- * ledger entry to zero.
+ * <p>Trace every implementation dependency. The public 3.1.0 hierarchy and strategy contracts have
+ * a separate identity check, so no whole package or implementation file is exempt.
  */
 public final class PackageBoundaryAndCorePurityRulesTest {
 
@@ -43,6 +42,11 @@ public final class PackageBoundaryAndCorePurityRulesTest {
             Pattern.compile("^\\s*package\\s+([\\w.]+)", Pattern.MULTILINE);
     private static final Pattern IMPORT_PATTERN =
             Pattern.compile("^\\s*import\\s+(?:static\\s+)?([\\w.]+)", Pattern.MULTILINE);
+    private static final Pattern ENGINE_PLATFORM_REFERENCE =
+            Pattern.compile(
+                    "\\b(?:android\\.|androidx\\.(?!annotation\\.)|mobi\\.parchment\\.(?!engine\\b))[\\w.]+");
+    private static final Pattern LIBRARY_REFERENCE =
+            Pattern.compile("\\bmobi\\.parchment\\.[\\w.]+");
     private static final Pattern ABSTRACT_ADAPTER_VIEW_DOWNCAST =
             Pattern.compile(
                     "\\(\\s*(?:mobi\\.parchment\\.widget\\.adapterview\\.)?AbstractAdapterView"
@@ -50,66 +54,65 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     private static final Pattern COMPOSE_CONTROLLER_DOWNCAST =
             Pattern.compile("\\b(?:as\\??|is)\\s+\\w*Controller\\b");
 
-    /** Shrinking ledger: 6 legacy `:library` packages currently in 1 SCC (burn to 0 in Wave B5). */
-    private static final Set<String> LEGACY_LIBRARY_CYCLE_PACKAGES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.widget.adapterview",
-                                    "mobi.parchment.widget.adapterview.gridview",
-                                    "mobi.parchment.widget.adapterview.listview",
-                                    "mobi.parchment.widget.adapterview.masonrygridview",
-                                    "mobi.parchment.widget.adapterview.pageinterval",
-                                    "mobi.parchment.widget.adapterview.snapposition")));
+    private static final String VIEW_PACKAGE = "mobi.parchment.widget.adapterview";
 
-    /**
-     * Shrinking ledger: 23 legacy parent-to-child subpackage imports across 13 `:library` files
-     * (burn to 0 across Waves B2–B5; `snapposition`/`pageinterval` frozen 3.1.0 seam isolated).
-     */
-    private static final Map<String, Integer> LEGACY_LIBRARY_PARENT_TO_CHILD_EDGES =
-            buildLegacyParentChildLedger();
-
-    /** Only the paired plane host still casts its validated children (Wave B4). */
-    private static final Map<String, Integer> LEGACY_LIBRARY_DOWNCASTS =
-            Collections.singletonMap(
-                    "library/src/main/java/mobi/parchment/widget/adapterview/ParallaxStage.java",
-                    8);
-
-    /**
-     * Shrinking ledger: 8 legacy `:compose-native` split-package files in `widget.adapterview*`
-     * (burn to 0 in Wave C1 via Topology Y `mobi.parchment.engine.*`).
-     */
-    private static final Set<String> LEGACY_COMPOSE_NATIVE_SPLIT_FILES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/CarouselSurface.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/ParallaxBridge.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/ScrollPhysicsSurface.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/SpatialLayoutBridge.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/PatternViewportBridge.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/gridview/GridSpanSurface.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/listview/ExtentRunParams.kt",
-                                    "compose-native/src/main/java/mobi/parchment/widget/adapterview/listview/ListExtentSurface.kt")));
-
-    /**
-     * Shrinking ledger: 11 legacy `:compose-native` `*Controller` type downcasts across 5 files
-     * (burn to 0 in Wave C1 via `IndexedExtentSource`/`CarouselPageSource`).
-     */
-    private static final Map<String, Integer> LEGACY_COMPOSE_NATIVE_CONTROLLER_DOWNCASTS =
-            buildLegacyComposeDowncastLedger();
+    // The 3.1.0 public class hierarchy and snap/page protocols cross the parent package.
+    // Exclude only the exact type in its declaring file. Other imports in that file and all
+    // edges in the implementation graph still participate in the cycle check.
+    private static boolean isPublishedContract(
+            final String pkg, final String filename, final String imported) {
+        if (!VIEW_PACKAGE.equals(pkg) || !imported.startsWith(VIEW_PACKAGE + ".")) return false;
+        final String type = imported.substring(VIEW_PACKAGE.length() + 1);
+        switch (filename) {
+            case "SectionAdapter.java":
+                return type.equals("listview.FixedItemExtentProvider")
+                        || type.equals("listview.ItemExtentProvider");
+            case "MasonryLayoutManager.java":
+                return type.equals("masonrygridview.MasonryItemAspectRatios");
+            case "SpatialLayoutManager.java":
+                // The published Masonry and Justified layouts both extend ListLayoutManager.
+                return type.equals("listview.ListLayoutManager");
+            case "SnapStrategyFactory.java":
+                return type.equals("snapposition.SnapPositionInterface")
+                        || type.equals("snapposition.SnapPositionSelector")
+                        || type.equals("snapposition.ScrollWithinContentSnapPosition")
+                        || type.equals("pageinterval.PageIntervalInterface")
+                        || type.equals("pageinterval.PageIntervalSelector");
+            default:
+                return false;
+        }
+    }
 
     private static final String ENGINE_PACKAGE_PREFIX = "mobi.parchment.engine";
     private static final String COMPOSE_INTERNAL_PREFIX = "mobi.parchment.compose.lazy.internal.";
 
     @Test
-    public void libraryPackageGraphHasNoNewCyclesOrParentToChildImports() throws IOException {
+    public void publishedTypesDoNotExemptWholeFilesOrPackages() {
+        final String extent = VIEW_PACKAGE + ".listview.ItemExtentProvider";
+        assertTrue(isPublishedContract(VIEW_PACKAGE, "SectionAdapter.java", extent));
+        assertTrue(!isPublishedContract(VIEW_PACKAGE, "Adapter.java", extent));
+        assertTrue(!isPublishedContract(VIEW_PACKAGE, "SectionAdapter.java", extent + "Impl"));
+        assertTrue(!isPublishedContract(VIEW_PACKAGE, "SnapStrategyFactory.java", extent));
+        assertTrue(!isPublishedContract(VIEW_PACKAGE + ".other", "SectionAdapter.java", extent));
+    }
+
+    @Test
+    public void nativeParallaxPlanesImplementTheSharedProjectionContract() {
+        assertTrue(
+                mobi.parchment.engine.ParallaxProjectionEngine.Plane.class.isAssignableFrom(
+                        ParallaxProjection.Plane.class));
+    }
+
+    @Test
+    public void libraryImplementationPackagesAreAcyclicAndNeverImportChildren() throws IOException {
         final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
         final File librarySrc = new File(repoRoot, "library/src/main/java");
         final List<File> javaFiles = new ArrayList<File>();
         collectSources(librarySrc, ".java", javaFiles);
+        assertFalse("Missing sources in " + librarySrc, javaFiles.isEmpty());
 
         final Map<String, Set<String>> packageGraph = new TreeMap<String, Set<String>>();
+        final Set<String> publishedEdges = new TreeSet<String>();
         final Map<String, Integer> actualParentToChild = new TreeMap<String, Integer>();
 
         for (int index = 0; index < javaFiles.size(); index++) {
@@ -120,14 +123,15 @@ public final class PackageBoundaryAndCorePurityRulesTest {
             final String pkg = extractPackage(stripped, relPath);
             ensureNode(packageGraph, pkg);
 
-            final Matcher imports = IMPORT_PATTERN.matcher(stripped);
+            final Matcher imports = LIBRARY_REFERENCE.matcher(stripped);
             while (imports.find()) {
-                final String imported = imports.group(1);
-                if (!imported.startsWith("mobi.parchment.")) {
-                    continue;
-                }
+                final String imported = imports.group();
                 final String targetPkg = extractTargetPackage(imported);
                 if (targetPkg.isEmpty() || targetPkg.equals(pkg)) {
+                    continue;
+                }
+                if (isPublishedContract(pkg, file.getName(), imported)) {
+                    publishedEdges.add(file.getName() + " -> " + imported);
                     continue;
                 }
                 packageGraph.get(pkg).add(targetPkg);
@@ -137,30 +141,13 @@ public final class PackageBoundaryAndCorePurityRulesTest {
             }
         }
 
+        assertEquals("Remove stale contract entries " + publishedEdges, 9, publishedEdges.size());
         // Tarjan SCC analysis over internal :library packages.
         final List<List<String>> sccs = computeTarjanSccs(packageGraph);
-        final List<String> illegalCyclePackages = new ArrayList<String>();
-        for (int index = 0; index < sccs.size(); index++) {
-            final List<String> scc = sccs.get(index);
-            if (scc.size() <= 1) {
-                continue;
-            }
-            for (int pkgIndex = 0; pkgIndex < scc.size(); pkgIndex++) {
-                final String cyclePkg = scc.get(pkgIndex);
-                if (!LEGACY_LIBRARY_CYCLE_PACKAGES.contains(cyclePkg)) {
-                    illegalCyclePackages.add(cyclePkg + " (in SCC " + scc + ")");
-                }
-            }
+        for (final List<String> component : sccs) {
+            assertEquals("Package cycle in :library " + component, 1, component.size());
         }
-        assertTrue(
-                "New package cycle detected in :library:\n"
-                        + String.join("\n", illegalCyclePackages),
-                illegalCyclePackages.isEmpty());
-
-        assertWithinLedger(
-                "New or increased parent->child subpackage imports in :library",
-                actualParentToChild,
-                LEGACY_LIBRARY_PARENT_TO_CHILD_EDGES);
+        assertTrue("Parent-to-child imports " + actualParentToChild, actualParentToChild.isEmpty());
     }
 
     @Test
@@ -179,11 +166,12 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     }
 
     @Test
-    public void libraryHasNoNewAbstractAdapterViewDowncasts() throws IOException {
+    public void onlyTheHostPerformsAbstractAdapterViewDowncasts() throws IOException {
         final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
         final File librarySrc = new File(repoRoot, "library/src/main/java");
         final List<File> javaFiles = new ArrayList<File>();
         collectSources(librarySrc, ".java", javaFiles);
+        assertFalse("Missing sources in " + librarySrc, javaFiles.isEmpty());
 
         final Map<String, Integer> actualDowncasts = new TreeMap<String, Integer>();
         for (int index = 0; index < javaFiles.size(); index++) {
@@ -199,21 +187,29 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                 actualDowncasts.put(relPath, Integer.valueOf(count));
             }
         }
-        assertWithinLedger(
-                "New or increased AbstractAdapterView downcasts in :library",
-                actualDowncasts,
-                LEGACY_LIBRARY_DOWNCASTS);
+        assertTrue("Host downcasts " + actualDowncasts, actualDowncasts.isEmpty());
+    }
+
+    @Test
+    public void engineGuardFindsInlineFrameworkAndWidgetTypes() {
+        assertTrue(ENGINE_PLATFORM_REFERENCE.matcher("void draw(android.view.View view)").find());
+        assertTrue(
+                ENGINE_PLATFORM_REFERENCE
+                        .matcher("mobi.parchment.widget.adapterview.SnapPosition.start")
+                        .find());
+        assertTrue(ENGINE_PLATFORM_REFERENCE.matcher("androidx.core.view.ViewCompat").find());
+        assertFalse(ENGINE_PLATFORM_REFERENCE.matcher("@androidx.annotation.RestrictTo").find());
+        assertFalse(
+                ENGINE_PLATFORM_REFERENCE.matcher("mobi.parchment.engine.GridSpanEngine").find());
     }
 
     @Test
     public void libraryEnginePackageRemainsStrictlyPureJvm() throws IOException {
         final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
         final File engineDir = new File(repoRoot, "library/src/main/java/mobi/parchment/engine");
-        if (!engineDir.isDirectory()) {
-            return;
-        }
         final List<File> javaFiles = new ArrayList<File>();
         collectSources(engineDir, ".java", javaFiles);
+        assertFalse("Missing sources in " + engineDir, javaFiles.isEmpty());
 
         final List<String> violations = new ArrayList<String>();
         for (int index = 0; index < javaFiles.size(); index++) {
@@ -226,15 +222,9 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                     && !pkg.startsWith(ENGINE_PACKAGE_PREFIX + ".")) {
                 violations.add(relPath + " has unexpected package " + pkg);
             }
-            final Matcher imports = IMPORT_PATTERN.matcher(stripped);
-            while (imports.find()) {
-                final String imported = imports.group(1);
-                if (imported.startsWith("android.")) {
-                    violations.add(relPath + " imports Android framework type: " + imported);
-                } else if (imported.startsWith("androidx.")
-                        && !imported.startsWith("androidx.annotation.")) {
-                    violations.add(relPath + " imports non-annotation AndroidX type: " + imported);
-                }
+            final Matcher reference = ENGINE_PLATFORM_REFERENCE.matcher(stripped);
+            while (reference.find()) {
+                violations.add(relPath + " references " + reference.group());
             }
         }
         assertTrue(
@@ -244,13 +234,15 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     }
 
     @Test
-    public void composeNativeEnforcesSplitPackageLedgerControllerDowncastsAndInternalDag()
+    public void composeNativeHasOneApiPackageAndFiveAcyclicLayersWithoutControllerCasts()
             throws IOException {
         final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
         final File composeNativeSrc = new File(repoRoot, "compose-native/src/main/java");
         final List<File> kotlinFiles = new ArrayList<File>();
         collectSources(composeNativeSrc, ".kt", kotlinFiles);
+        assertFalse("Missing sources in " + composeNativeSrc, kotlinFiles.isEmpty());
 
+        final Set<String> actualLayers = new TreeSet<String>();
         final List<String> newSplitFiles = new ArrayList<String>();
         final Map<String, Integer> actualDowncasts = new TreeMap<String, Integer>();
         final List<String> dagViolations = new ArrayList<String>();
@@ -264,9 +256,7 @@ public final class PackageBoundaryAndCorePurityRulesTest {
 
             if (!"mobi.parchment.compose.lazy".equals(pkg)
                     && !pkg.startsWith(COMPOSE_INTERNAL_PREFIX)) {
-                if (!LEGACY_COMPOSE_NATIVE_SPLIT_FILES.contains(relPath)) {
-                    newSplitFiles.add(relPath + " (package " + pkg + ")");
-                }
+                newSplitFiles.add(relPath + " (package " + pkg + ")");
             }
 
             final int downcasts = countMatches(COMPOSE_CONTROLLER_DOWNCAST, stripped);
@@ -276,6 +266,7 @@ public final class PackageBoundaryAndCorePurityRulesTest {
 
             if (pkg.startsWith(COMPOSE_INTERNAL_PREFIX)) {
                 final String layer = pkg.substring(COMPOSE_INTERNAL_PREFIX.length());
+                actualLayers.add(layer);
                 final Matcher imports = IMPORT_PATTERN.matcher(stripped);
                 while (imports.find()) {
                     final String imported = imports.group(1);
@@ -300,13 +291,14 @@ public final class PackageBoundaryAndCorePurityRulesTest {
             }
         }
 
+        assertEquals(
+                new TreeSet<String>(
+                        Arrays.asList("core", "focus", "interactions", "layout", "motion")),
+                actualLayers);
         assertTrue(
                 "New split-package file in :compose-native:\n" + String.join("\n", newSplitFiles),
                 newSplitFiles.isEmpty());
-        assertWithinLedger(
-                "New or increased *Controller downcasts in :compose-native",
-                actualDowncasts,
-                LEGACY_COMPOSE_NATIVE_CONTROLLER_DOWNCASTS);
+        assertTrue("Controller downcasts " + actualDowncasts, actualDowncasts.isEmpty());
         assertTrue(
                 "Forbidden :compose-native internal layer edges (allowed: core <- focus <-"
                         + " {layout, motion, interactions}):\n"
@@ -352,60 +344,6 @@ public final class PackageBoundaryAndCorePurityRulesTest {
             return "core".equals(toLayer) || "focus".equals(toLayer);
         }
         return false;
-    }
-
-    private static Map<String, Integer> buildLegacyParentChildLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java",
-                2);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/GridPinchZoomController.java",
-                2);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 5);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/LayoutManagerBridge.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/MaskedCarouselLayout.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/MasonryLayoutManager.java",
-                1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/RowMeasurement.java", 1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/ScrollDirectionManager.java",
-                1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java", 2);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/SnapAlignment.java", 3);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/SpatialLayoutManager.java",
-                1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/TailFollow.java", 2);
-        return Collections.unmodifiableMap(map);
-    }
-
-    private static Map<String, Integer> buildLegacyComposeDowncastLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentAutoPlayController.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentPageIndicator.kt",
-                1);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentPlaybackFocus.kt",
-                6);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentSnapFlingBehavior.kt",
-                2);
-        map.put(
-                "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentSnapPhysicsSupport.kt",
-                1);
-        return Collections.unmodifiableMap(map);
     }
 
     static void assertWithinLedger(

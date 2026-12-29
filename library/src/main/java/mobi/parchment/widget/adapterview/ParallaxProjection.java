@@ -12,24 +12,7 @@ import mobi.parchment.engine.ParallaxProjectionEngine;
 final class ParallaxProjection {
     static final long UNKNOWN = ParallaxProjectionEngine.UNKNOWN;
 
-    interface Plane {
-        int count();
-
-        int viewport();
-
-        int spacing();
-
-        boolean circular();
-
-        long generation();
-
-        long key(int cell);
-
-        long extent(int cell);
-
-        /** Start-to-start distance between two ordered cells in one occurrence. */
-        long distance(int first, int last, boolean traverse);
-
+    interface Plane extends ParallaxProjectionEngine.Plane {
         default SnapAlignment snapAlignment() {
             return null;
         }
@@ -38,73 +21,20 @@ final class ParallaxProjection {
             return fallback;
         }
 
-        default boolean boundsToContent() {
-            return true;
-        }
-    }
-
-    private static final class PlaneBridge implements ParallaxProjectionEngine.Plane {
-        Plane mPlane;
-
         @Override
-        public int count() {
-            return mPlane.count();
+        default boolean hasCustomAlignment() {
+            return snapAlignment() != null;
         }
 
         @Override
-        public int viewport() {
-            return mPlane.viewport();
-        }
-
-        @Override
-        public int spacing() {
-            return mPlane.spacing();
-        }
-
-        @Override
-        public boolean circular() {
-            return mPlane.circular();
-        }
-
-        @Override
-        public long generation() {
-            return mPlane.generation();
-        }
-
-        @Override
-        public long key(final int cell) {
-            return mPlane.key(cell);
-        }
-
-        @Override
-        public long extent(final int cell) {
-            return mPlane.extent(cell);
-        }
-
-        @Override
-        public long distance(final int first, final int last, final boolean traverse) {
-            return mPlane.distance(first, last, traverse);
-        }
-
-        @Override
-        public boolean hasCustomAlignment() {
-            return mPlane.snapAlignment() != null;
-        }
-
-        @Override
-        public long customAlignedStart(final int viewport, final long extent) {
-            final SnapAlignment alignment = mPlane.snapAlignment();
+        default long customAlignedStart(final int viewport, final long extent) {
+            final SnapAlignment alignment = snapAlignment();
             return alignment == null ? 0L : alignment.start(viewport, extent);
         }
 
         @Override
-        public int boundAlignment(final int fallback) {
-            return toEngineSnap(mPlane.boundAlignment(fromEngineSnap(fallback)));
-        }
-
-        @Override
-        public boolean boundsToContent() {
-            return mPlane.boundsToContent();
+        default int boundAlignment(final int fallback) {
+            return toEngineSnap(boundAlignment(fromEngineSnap(fallback)));
         }
     }
 
@@ -122,14 +52,10 @@ final class ParallaxProjection {
     int mReadingLine;
 
     private final ParallaxProjectionEngine mEngine = new ParallaxProjectionEngine();
-    private final PlaneBridge mForegroundBridge = new PlaneBridge();
-    private final PlaneBridge mBackgroundBridge = new PlaneBridge();
     private final ParallaxProjectionEngine.Config mConfig = new ParallaxProjectionEngine.Config();
 
     void clear() {
         mEngine.clear();
-        mForegroundBridge.mPlane = null;
-        mBackgroundBridge.mPlane = null;
         ParallaxOptions.Projection.configure(ParallaxOptions.DEFAULT, mConfig);
         mWrap = false;
         mSubpixel = 0.0;
@@ -181,18 +107,16 @@ final class ParallaxProjection {
             final Plane background,
             final ParallaxOptions options,
             final boolean reducedMotion) {
-        mForegroundBridge.mPlane = foreground;
-        mBackgroundBridge.mPlane = background;
         ParallaxOptions.Projection.configure(options, mConfig);
         final boolean resolved =
                 mEngine.resolve(
-                        mForegroundBridge,
+                        foreground,
                         foreground,
                         foregroundCell,
                         foregroundStart,
                         foregroundSubpixel,
                         toEngineSnap(effectiveAlignment),
-                        mBackgroundBridge,
+                        background,
                         background,
                         mConfig,
                         reducedMotion);
