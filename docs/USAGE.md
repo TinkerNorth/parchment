@@ -1482,6 +1482,57 @@ GridPatternView:
 |-----------|------|-------------|
 | `parchment_ratio` | float | Aspect ratio of one grid cell |
 
+**`MasonryGridView` attributes.** All six native collection views also inherit
+`android:focusable` and `android:nestedScrollingEnabled` from
+`AbstractAdapterView`; `MasonryGridView`, `JustifiedGridView`, and
+`MaskedCarouselView` ignore `parchment_useLogicalDirection`,
+`parchment_reverseLayout`, `parchment_stackFromEnd`, and
+`parchment_alignCircularItems`. [Masonry photo grids](#masonry-photo-grids)
+
+| Attribute | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `parchment_numberOfViewsPerCell` | integer | `2` | Fixed number of masonry columns (configurable at runtime via `setFixedLaneCount(int)`) |
+| `parchment_cellSpacing` | dimension | `0dp` | Gap between columns and between consecutive items in the same column |
+
+**`JustifiedGridView` attributes.** [Justified photo rows](#justified-photo-rows)
+
+| Attribute | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `parchment_targetRowHeight` | dimension | `120dp` | Preferred row height used by Knuth-Plass row breaking (configurable at runtime via `setTargetRowHeight(int)`) |
+| `parchment_cellSpacing` | dimension | `0dp` | Horizontal and vertical gap between photos and rows |
+
+**`MaskedCarouselView` attributes.** [Masked photo carousels](#masked-photo-carousels)
+
+| Attribute | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `parchment_carouselPreset` | `hero`, `multiBrowse`, `centeredHero`, `uncontained`, `fullScreen` | `hero` | Material 3 carousel arrangement (`setPreset(MaskedCarouselView.Preset)`) |
+| `parchment_preferredCardWidth` | dimension | `180dp` | Preferred large-card main-axis extent for `multiBrowse` and `uncontained` presets (`setPreferredCardWidth(int)`) |
+| `parchment_cardCornerRadius` | dimension | `0dp` | Rounded corner radius for each masked card window (`setCardCornerRadius(float)`); enables API 33+ AGSL SDF masking when positive |
+| `parchment_cellSpacing` | dimension | `0dp` | Resting spacing between carousel cards |
+
+**Java-only `MaskedCarouselView` options.** Vertical scrolling
+(`setVertical(boolean)`), circular wraparound (`setCircularScroll(boolean)`),
+inner mask parallax (`setItemMaskParallaxFactor(float)`), tap-to-focus
+(`setTapToFocusEnabled(boolean)`), focal snapping (`setFocalSnapEnabled(boolean)`),
+mask progress callbacks (`setOnCarouselItemMaskListener(...)`), and toggling
+API 33+ AGSL shader masking (`setHardwareShaderMaskingEnabled(boolean)`) are
+configured in code rather than XML attributes; `MaskedCarouselView` does not
+parse `parchment_orientation`, `parchment_isCircularScroll`, or
+`parchment_snapToPosition`.
+
+**`CarouselIndicatorView` attributes.** [Masked photo carousels](#masked-photo-carousels)
+
+| Attribute | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `parchment_indicatorStyle` | `worm`, `expandingPill`, `scrollingDots`, `segmentedBar` | `worm` | Visual style (`setStyle(CarouselIndicatorView.Style)`) |
+| `parchment_indicatorActiveColor` | color | `#FF1C1B1F` | Active dot, pill, or filled bar segment color (`setActiveColor(int)`) |
+| `parchment_indicatorInactiveColor` | color | `#4D1C1B1F` | Inactive dot or unfilled bar track color (`setInactiveColor(int)`) |
+| `parchment_indicatorDotSize` | dimension | `8dp` | Positive dot diameter / bar height (`setDotDiameterPx(float)`) |
+| `parchment_indicatorDotSpacing` | dimension | `8dp` | Nonnegative gap between indicators (`setDotSpacingPx(float)`) |
+| `parchment_indicatorPillWidthMultiplier` | float | `2.5` | Width multiplier (`>= 1.0`) for `expandingPill` active pills (`setPillWidthMultiplier(float)`) |
+| `parchment_indicatorMaxVisibleDots` | integer | `7` | Bounded sliding-window dot count for `scrollingDots`, clamped to `5..9` (`setMaxVisibleDots(int)`) |
+| `parchment_indicatorCircular` | boolean | `false` | Enables circular wraparound interpolation (`setCircular(boolean)`) |
+
 ### Reverse order and start at the end
 
 Native `ListView`, `GridView`, `GridPatternView` and the AndroidX `PatternLayoutManager` expose `setReverseLayout(boolean)` and `setStackFromEnd(boolean)`. Both default to false. `MasonryGridView`, `JustifiedGridView` and `MaskedCarouselView` do not support reversed order or end stacking and ignore `parchment_reverseLayout` and `parchment_stackFromEnd`. In the sample's custom setup, choose **Reverse item order** and **Start at the last item** independently.

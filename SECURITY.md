@@ -27,13 +27,26 @@ date regardless. We'd rather know than not know.
 
 In scope:
 
-- The `library` module and its consumer ProGuard rules.
-- The build and CI configuration in this repository (a compromised build
-  is a compromised artifact).
+- The core `library` module (`mobi.parchment:parchment`), its consumer ProGuard
+  rules, bundled ART baseline profiles, and the embedded `:lint` Android Lint
+  detectors (`lint/`, shipped in AARs via `lintPublish`).
+- The published optional companion artifacts:
+  - `:recyclerview` (`mobi.parchment:parchment-recyclerview`).
+  - `:adpf` (`mobi.parchment:parchment-adpf`), including its pure-C11 JNI bridge
+    (`libparchment_adpf.so`) and dynamic `dlsym` ADPF session binding.
+  - `:layout-compiler` (`mobi.parchment:parchment-layout-compiler`, Gradle
+    plugin `mobi.parchment.layout-compiler`), including its XXE-hardened SAX XML
+    parser (`DOCTYPE` / external-entity rejection) and build-time code generator.
+- Source-staged pre-release modules in this repository (`:parchment-compose`,
+  `:parchment-compose-native`, `:parchment-coroutines`, and `:bom`). Report
+  suspected issues privately before Maven Central promotion.
+- The build, signing, and CI configuration in this repository (a compromised
+  build is a compromised artifact).
 
 Out of scope:
 
-- The `sample` demo app. It bundles artwork by default. The optional
+- The `:sample` and `examples/compose/showcase` demo apps and test fixtures.
+  They bundle artwork by default. The optional
   [USB artwork mode](docs/USAGE.md#serving-sample-artwork-over-usb) loads images
   from a developer-controlled loopback server in debug builds.
 - Bugs that need a malicious adapter in the host app. The library trusts
@@ -50,10 +63,13 @@ Out of scope:
 
 For a suspected vulnerability involving the optional companion artifacts
 (`mobi.parchment:parchment-recyclerview`, `mobi.parchment:parchment-adpf`, or
-`mobi.parchment:parchment-layout-compiler`), use the same private reporting
-channel and include the companion, core, and relevant AndroidX, NDK, or Gradle
-versions. The support commitment above covers the core artifact. The optional
-companion artifacts have no separate maintenance commitment in this policy.
+`mobi.parchment:parchment-layout-compiler`), the embedded `:lint` checks, or
+the source-staged pre-release modules (`:parchment-compose`,
+`:parchment-compose-native`, `:parchment-coroutines`, `:bom`), use the same
+private reporting channel and include the module, core, and relevant AndroidX,
+NDK, Kotlin, or Gradle versions. The support commitment above covers the core
+artifact. The optional companion and source-staged pre-release modules have no
+separate maintenance commitment in this policy.
 
 ---
 

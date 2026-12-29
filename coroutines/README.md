@@ -254,9 +254,11 @@ script automatically.
 The script stages core, Compose and coroutines in a temporary Maven repository
 at version `0.0.0-compose-test`. It compares the staged coroutines AAR with the
 local release AAR byte for byte. It checks the sources JAR against the Kotlin
-files in the checkout and looks for Kotlin metadata in the AAR. It also
-checks for `ViewportFlowKt` and `ScrollAwaitKt`, the classes that provide
-`viewportStates` and `awaitSmoothScrollToPosition`.
+files in the checkout, verifies Kotlin metadata and exact compiled classes
+(`checks/consumers/coroutines-classes.txt`) covering all six public Kotlin API
+files (`ViewportFlowKt`, `ScrollAwaitKt`, `AsyncListAdapterAwaitKt`,
+`CheckedItemsFlowKt`, `WorkingRangeEvent`, and `WorkingRangeFlowKt`), and
+verifies compiled `invokestatic` calls in the consumer reader.
 
 Core and coroutines use the same compile SDK, 37.0. The coroutines
 manifest sets the minimum device API to 21. The archive check rejects
