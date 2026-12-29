@@ -46,9 +46,7 @@ public final class GridSpanEngine {
          * @return one of {@link #HINGE_SPAN_ACROSS}, {@link #HINGE_LEFT_PANE_ONLY}, or {@link
          *     #HINGE_RIGHT_PANE_ONLY}
          */
-        default int getHingeSpanPolicy(final int position, final int laneCount) {
-            return HINGE_SPAN_ACROSS;
-        }
+        int getHingeSpanPolicy(int position, int laneCount);
     }
 
     private final int mBreadthPx;

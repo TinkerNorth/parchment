@@ -283,8 +283,29 @@ public final class EngineSpiAllocationAndContractTest {
         assertEquals(4, GridSpanEngine.fixed(1000, 16, 4, null).laneCount());
 
         final int itemCount = 1000;
-        final GridSpanEngine engine =
-                GridSpanEngine.fixed(1000, 16, 4, (pos, lanes) -> (pos % 7 == 0) ? 4 : 1);
+        final GridSpanEngine.SpanLookup lookup =
+                new GridSpanEngine.SpanLookup() {
+                    @Override
+                    public int getSpanSize(final int position, final int laneCount) {
+                        return (position % 7 == 0) ? laneCount : 1;
+                    }
+
+                    @Override
+                    public int getHingeSpanPolicy(final int position, final int laneCount) {
+                        if (laneCount >= 4 && position % 7 == 0) {
+                            return GridSpanEngine.HINGE_SPAN_ACROSS;
+                        }
+                        return position % 2 == 0
+                                ? GridSpanEngine.HINGE_LEFT_PANE_ONLY
+                                : GridSpanEngine.HINGE_RIGHT_PANE_ONLY;
+                    }
+                };
+        final GridSpanEngine engine = GridSpanEngine.fixed(1000, 16, 4, lookup);
+        final GridSpanEngine hinged = GridSpanEngine.withHinge(1000, 16, 4, 2, lookup);
+        assertEquals(0, hinged.lane(0));
+        assertEquals(4, hinged.span(0));
+        assertEquals(2, hinged.lane(1));
+        assertEquals(0, hinged.lane(2));
         assertEquals(0, engine.lane(0));
         assertEquals(4, engine.span(0));
         assertEquals(0, engine.band(0));
