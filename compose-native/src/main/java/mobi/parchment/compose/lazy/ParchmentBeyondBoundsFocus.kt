@@ -3,12 +3,12 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
+import mobi.parchment.compose.lazy.internal.focus.TvFocusGroupElement
+import mobi.parchment.compose.lazy.internal.focus.isValidBringIntoViewInput
 import kotlin.math.abs
 
 private const val DEFAULT_TV_PIVOT_FRACTION = 0.3f
@@ -26,7 +26,8 @@ private const val HASH_MULTIPLIER = 31
  * visible.
  *
  * Provide this spec via `LocalBringIntoViewSpec` around any native Parchment lazy layout to opt
- * into TV pivot scrolling.
+ * into TV pivot scrolling. The leading edge follows layout direction and scroll order.
+ * Overlapping content padding, sticky headers and [leadingInsetPx] count only once.
  *
  * @param pivotFraction fraction in `[0f, 1f]` of the unobstructed viewport extent where the
  *   focused item aligns
@@ -58,14 +59,21 @@ public class ParchmentPivotBringIntoViewSpec(
         if (!isValidBringIntoViewInput(offset, size, containerSize)) return 0f
         val rawInset = leadingInsetPx()
         val inset = if (rawInset.isFinite()) rawInset.coerceIn(0f, containerSize) else 0f
-        val available = (containerSize - inset).coerceAtLeast(0f)
+        return distanceInViewport(offset - inset, size, containerSize - inset)
+    }
+
+    internal fun distanceInViewport(
+        offset: Float,
+        size: Float,
+        available: Float,
+    ): Float {
         val itemExtent = abs(size)
-        val rawTarget = inset + pivotFraction * available - itemFraction * itemExtent
+        val rawTarget = pivotFraction * available - itemFraction * itemExtent
         val clampedTarget =
             if (itemExtent <= available) {
-                rawTarget.coerceIn(inset, containerSize - itemExtent)
+                rawTarget.coerceIn(0f, available - itemExtent)
             } else {
-                rawTarget.coerceAtLeast(inset)
+                rawTarget.coerceAtLeast(0f)
             }
         return offset - clampedTarget
     }
@@ -92,19 +100,14 @@ public class ParchmentPivotBringIntoViewSpec(
  * Marks a scrollable row, shelf, or grid container as a TV focus group that automatically saves
  * and restores its last focused child when D-pad focus leaves and re-enters the container.
  *
- * Combines Compose's [focusRestorer] and [focusGroup] modifiers in the required order so moving
- * vertically across nested horizontal browse shelves (such as [LazyParchmentShelf]) returns focus
- * to each shelf's previously focused item rather than resetting to the nearest geometric edge.
+ * Native Parchment scrollables reuse their existing focus group and remember one stable item
+ * key. [LazyParchmentShelf] already enables this behavior. Applying the modifier there supplies
+ * a custom fallback.
  *
- * @param fallback optional [FocusRequester] focused when restoring focus into a group that has no
- *   previously saved child or whose saved child is no longer composed
+ * @param fallback optional [FocusRequester] focused when no remembered item can receive focus
  * @return a [Modifier] applying focus restoration and focus grouping
  */
-public fun Modifier.parchmentTvFocusGroup(fallback: FocusRequester = FocusRequester.Default): Modifier =
-    this.focusRestorer(fallback).focusGroup()
-
-private fun isValidBringIntoViewInput(
-    offset: Float,
-    size: Float,
-    containerSize: Float,
-): Boolean = offset.isFinite() && size.isFinite() && containerSize.isFinite() && containerSize > 0f
+public fun Modifier.parchmentTvFocusGroup(fallback: FocusRequester = FocusRequester.Default): Modifier {
+    val group = TvFocusGroupElement(fallback)
+    return then(group)
+}

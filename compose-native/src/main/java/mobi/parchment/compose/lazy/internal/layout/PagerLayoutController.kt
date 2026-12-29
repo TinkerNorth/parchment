@@ -12,13 +12,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
-import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
@@ -169,10 +167,13 @@ internal class PagerLayoutController private constructor(
                 layoutDirection,
                 config.reverseLayout,
             )
-        measuredViewportExtent = if (vertical) viewportSize.height else viewportSize.width
         val disableAnims = PagerWindowCore.isAnimationsDisabled(animatorScope, animationsDisabled, config.isInspection)
-        if (count == 0) {
-            resetEmptyPager(viewportSize, padding, disableAnims)
+        if (!prepareMeasure(provider, viewportSize, padding, disableAnims)) {
+            if (count == 0) {
+                hasMeasuredGeometry = false
+                lastItemCount = 0
+                circularInitialized = false
+            }
             return layout(viewportSize.width, viewportSize.height) {}
         }
         val viewportSpec = buildViewportSpec(viewportSize, padding, vertical, count)
@@ -187,8 +188,8 @@ internal class PagerLayoutController private constructor(
                 focus = PagerFocusRequest(extraFocusIndex, extraFocusForward, pinned, wrapTracker),
             )
         val measured = PagerWindowCore.measurePass(this, config, frame, overscanPx = state.candidateOverscanPx)
-        val batch = PagerWindowCore.collectPlacements(measured, viewportSize, axisMask)
-        prepareAndPublishFrame(frame, measured, batch, axisMask, disableAnims)
+        val batch = PagerWindowCore.collectPlacements(measured, viewportSize, axisMask, animator.frame)
+        prepareAndPublishFrame(frame, measured, batch, axisMask)
         return layout(viewportSize.width, viewportSize.height) {
             LayoutPlacementCore.placeAnimatedItems(this, batch.placedVisible, animator)
             for ((extra, offset) in batch.extraPlaced) {
@@ -219,21 +220,6 @@ internal class PagerLayoutController private constructor(
         return IntSize(width, height)
     }
 
-    private fun resetEmptyPager(
-        viewportSize: IntSize,
-        padding: ResolvedContentPadding,
-        disableAnims: Boolean,
-    ) {
-        hasMeasuredGeometry = false
-        lastItemCount = 0
-        lastScrollOffset = null
-        circularInitialized = false
-        wrapTracker.clear()
-        prefetcher.cancelAll()
-        animator.prepareFrame(emptyList(), AnimationFrameContext(0L, IntOffset.Zero, disableAnims) { false })
-        PagerWindowCore.publishEmptyInfo(state, config, viewportSize, padding)
-    }
-
     private fun buildViewportSpec(
         viewportSize: IntSize,
         padding: ResolvedContentPadding,
@@ -246,6 +232,7 @@ internal class PagerLayoutController private constructor(
         val pageCross = (viewportCross - padding.crossTotalPx).coerceAtLeast(1)
         val stride = (pageMain + config.spacingPx).coerceAtLeast(1)
         val geometryChanged = !hasMeasuredGeometry || stride != lastStridePx || count != lastItemCount
+        val restoreAnchor = geometryChanged || anchorMovedOnResume(currentProvider)
         lastStridePx = stride
         lastItemCount = count
         hasMeasuredGeometry = true
@@ -253,8 +240,9 @@ internal class PagerLayoutController private constructor(
         val totalSlots = if (effectiveCircular) circularTotalSlots(count) else count.toLong()
         state.scrollEngine.updateBounds(((totalSlots - 1L) * stride.toLong()).coerceAtLeast(0L))
         val restore =
-            PagerRestoreRequest(count, stride.toLong(), effectiveCircular, circularInitialized, geometryChanged)
-        circularInitialized = effectiveCircular && restorePagerScrollOffset(state, currentProvider, restore)
+            PagerRestoreRequest(count, stride.toLong(), effectiveCircular, circularInitialized, restoreAnchor)
+        val initialized = restorePagerScrollOffset(state, currentProvider, restore)
+        circularInitialized = effectiveCircular && initialized
         return PagerViewportSpec(viewportSize.width, viewportSize.height, viewportMain, pageMain, pageCross, stride)
     }
 
@@ -263,7 +251,6 @@ internal class PagerLayoutController private constructor(
         measured: List<MeasuredPage>,
         batch: PagerPlacementBatch,
         axisMask: Int,
-        disableAnims: Boolean,
     ) {
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
@@ -272,7 +259,7 @@ internal class PagerLayoutController private constructor(
         val scrollDelta = lastScrollOffset?.let { frame.currentOffset - it } ?: 0L
         lastScrollOffset = frame.currentOffset
         val shift = PagerWindowCore.resolveScrollShift(scrollDelta, axisMask)
-        prepareAnimatorFrame(frame.provider, frame.currentOffset, shift, disableAnims, batch.animInputs)
+        animator.frame.prepare(animator, shift)
         val isRtl = (axisMask and PagerWindowCore.AXIS_RTL) != 0
         PagerWindowCore.publishInfo(state, config, frame, measured, isRtl = isRtl)
         if (!config.isInspection && !frame.effectiveCircular && batch.firstVisibleIndex >= 0) {

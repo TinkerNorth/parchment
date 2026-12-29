@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
 import mobi.parchment.compose.lazy.ParchmentItemInfo
@@ -28,6 +29,7 @@ import mobi.parchment.compose.lazy.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemMeasure
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.focus.CircularFocusWrapTracker
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
@@ -170,8 +172,8 @@ internal class PagerMeasureFrame(
         isFocusExtra: Boolean,
     ): MeasuredPage? {
         val measurables = scope.compose(dataIndex)
-        if (measurables.isEmpty()) return null
-        val primary = measurables[0].measure(childConstraints)
+        val primary = measurables.firstOrNull()?.measure(childConstraints)
+        if (primary == null || (primary.parentData as? ParchmentItemMeasure)?.empty == true) return null
         val extras =
             if (measurables.size == 1) {
                 emptyList()
@@ -280,32 +282,6 @@ internal object PagerWindowCore {
     const val AXIS_VERTICAL: Int = 1
     const val AXIS_RTL: Int = 2
     const val AXIS_REVERSE: Int = 4
-
-    fun publishEmptyInfo(
-        state: ParchmentState,
-        config: PagerLayoutConfig,
-        viewportSize: IntSize,
-        padding: ResolvedContentPadding,
-    ) {
-        val viewportMain = if (config.orientation == Orientation.Vertical) viewportSize.height else viewportSize.width
-        state.scrollEngine.updateBounds(0L)
-        val emptyInfo =
-            ParchmentLayoutInfo(
-                visibleItemsInfo = emptyList(),
-                viewportStartOffset = 0L,
-                viewportEndOffset = viewportMain.toLong(),
-                totalItemsCount = 0,
-                viewportSize = viewportSize,
-                axisConfig =
-                    ParchmentAxisConfig(
-                        orientation = config.orientation,
-                        reverseLayout = config.reverseLayout,
-                        beforeContentPadding = padding.beforePx,
-                        afterContentPadding = padding.afterPx,
-                    ),
-            )
-        state.applyMeasureResult(emptyInfo, 0, 0, null)
-    }
 
     fun measurePass(
         scope: LazyLayoutMeasureScope,
@@ -465,10 +441,10 @@ internal object PagerWindowCore {
         measured: List<MeasuredPage>,
         viewportSize: IntSize,
         axisMask: Int,
+        animations: AnimationFrameContext = AnimationFrameContext(),
     ): PagerPlacementBatch {
         val placedVisible = ArrayList<MeasuredTilePlacement>(measured.size)
         val extraPlaced = ArrayList<Pair<Placeable, IntOffset>>()
-        val animInputs = ArrayList<VisibleItemAnimationInput>(measured.size)
         var firstVisibleIndex = -1
         var lastVisibleIndex = -1
         for (page in measured) {
@@ -485,10 +461,10 @@ internal object PagerWindowCore {
                 val extras = page.extraPlaceables.takeIf { it.isNotEmpty() }
                 placedVisible.add(MeasuredTilePlacement(page.key, page.placeable, offset, extras))
                 val spec = extractItemAnimationSpec(page.placeable.parentData)
-                animInputs.add(VisibleItemAnimationInput(page.key, offset, pageSize, spec))
+                animations.record(page.key, offset, pageSize, spec)
             }
         }
-        return PagerPlacementBatch(placedVisible, extraPlaced, animInputs, firstVisibleIndex, lastVisibleIndex)
+        return PagerPlacementBatch(placedVisible, extraPlaced, animations.entries, firstVisibleIndex, lastVisibleIndex)
     }
 
     fun resolveScrollShift(

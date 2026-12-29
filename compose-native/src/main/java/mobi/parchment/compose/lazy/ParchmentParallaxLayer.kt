@@ -7,8 +7,10 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -20,9 +22,11 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.focus.LocalParchmentSurface
 import mobi.parchment.compose.lazy.internal.motion.MultiLayerParallaxCache
 import mobi.parchment.compose.lazy.internal.motion.MultiLayerStageParams
 import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
+import mobi.parchment.compose.lazy.internal.motion.StageForeground
 import mobi.parchment.compose.lazy.internal.motion.measureMultiLayerStage
 import mobi.parchment.compose.lazy.internal.motion.parchmentParallaxSurface
 import mobi.parchment.compose.lazy.internal.motion.rememberPreparedLayers
@@ -125,6 +129,8 @@ public class ParchmentParallaxLayerList(
  * Multi-layer native Compose parallax stage rendering ordered passive [backgroundLayers] behind a
  * single interactive foreground plane. All layers share one foreground scroll generation and one
  * reduced-motion gate, and every background layer is hidden from focus and accessibility.
+ *
+ * @param contentPadding Insets for the interactive foreground. Background planes remain edge to edge.
  */
 @Composable
 public fun ParchmentParallaxStage(
@@ -137,6 +143,7 @@ public fun ParchmentParallaxStage(
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     foregroundContent: @Composable (sceneId: Long) -> Unit,
 ) {
     require(foregroundSpacing >= 0.dp) { "Parallax foreground spacing must be nonnegative." }
@@ -147,8 +154,7 @@ public fun ParchmentParallaxStage(
     val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
     val params =
         MultiLayerStageParams(
-            fgEntries = fgEntries,
-            fgGapPx = with(density) { foregroundSpacing.roundToPx() },
+            foreground = StageForeground(fgEntries, with(density) { foregroundSpacing.roundToPx() }, contentPadding),
             layers = preparedLayers,
             options = options,
             isInspection = LocalInspectionMode.current,
@@ -159,9 +165,11 @@ public fun ParchmentParallaxStage(
 
     val scrollOptions =
         ScrollSurfaceOptions(Orientation.Vertical, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
-    val surfaceModifier = modifier.parchmentParallaxSurface(state, resolver, scrollOptions)
+    CompositionLocalProvider(LocalParchmentSurface provides resolver) {
+        val surfaceModifier = modifier.parchmentParallaxSurface(state, resolver, scrollOptions, contentPadding)
 
-    SubcomposeLayout(modifier = surfaceModifier) { constraints ->
-        measureMultiLayerStage(constraints, params, resolver, cache, foregroundContent)
+        SubcomposeLayout(modifier = surfaceModifier) { constraints ->
+            measureMultiLayerStage(constraints, params, resolver, cache, foregroundContent)
+        }
     }
 }

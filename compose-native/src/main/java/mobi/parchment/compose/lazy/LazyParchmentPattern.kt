@@ -10,14 +10,9 @@ import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,6 +22,7 @@ import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
 import mobi.parchment.compose.lazy.internal.layout.PatternLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
 import mobi.parchment.compose.lazy.internal.layout.PatternLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.rememberPatternController
 
 /**
  * Native Compose vertical pattern grid backed by Parchment's spatial geometry, 64-bit scroll
@@ -151,6 +147,7 @@ public fun LazyHorizontalParchmentPattern(
 }
 
 @Composable
+@NonRestartableComposable
 private fun ParchmentPatternLayout(
     pattern: ParchmentPattern,
     modifier: Modifier,
@@ -172,20 +169,11 @@ private fun ParchmentPatternLayout(
 
     val spacingPx = with(LocalDensity.current) { spacing.roundToPx() }
     val isInspection = LocalInspectionMode.current
-    val coroutineScope = rememberCoroutineScope()
-    val graphicsContext = LocalGraphicsContext.current
-    val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val animationsDisabled = isInspection || motionScale == 0f
-    val latestContent = rememberUpdatedState(content)
-    val providerState =
-        remember(latestContent, state) {
-            derivedStateOf { PatternItemProvider.collect(state.pinnedItems, latestContent.value) }
-        }
-
     val controller =
-        remember(state, providerState) {
-            PatternLayoutController(state, providerState, coroutineScope, graphicsContext)
+        rememberPatternController(state, content) { owner, provider, scope, graphics ->
+            PatternLayoutController(owner, provider, scope, graphics)
         }
+    val animationsDisabled = isInspection || controller.reducedMotion
     val flags = PatternLayoutFlags(reverseLayout, clipToPadding, circular, prependOptions)
     val config = PatternLayoutConfig(pattern, spacingPx, ratio, contentPadding, flags)
     controller.sync(config, isInspection, animationsDisabled)

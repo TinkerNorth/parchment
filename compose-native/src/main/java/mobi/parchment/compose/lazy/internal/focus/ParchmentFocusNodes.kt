@@ -8,12 +8,9 @@ import android.view.View
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusEventModifierNode
-import androidx.compose.ui.focus.FocusProperties
-import androidx.compose.ui.focus.FocusPropertiesModifierNode
 import androidx.compose.ui.focus.FocusRequesterModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.requestFocus
-import androidx.compose.ui.focus.saveFocusedChild
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.KeyInputModifierNode
@@ -75,20 +72,9 @@ internal class ParchmentBeyondBoundsNode(
     var reverseLayout: Boolean,
 ) : Modifier.Node(),
     BeyondBoundsLayoutProviderModifierNode,
-    BeyondBoundsLayout,
-    FocusPropertiesModifierNode,
-    FocusRequesterModifierNode {
+    BeyondBoundsLayout {
     override val beyondBoundsLayout: BeyondBoundsLayout
         get() = this
-
-    override fun applyFocusProperties(focusProperties: FocusProperties) {
-        focusProperties.onExit = {
-            val saved = saveFocusedChild()
-            if (!saved) {
-                // No focused child to save for nested focusRestorer() containers.
-            }
-        }
-    }
 
     override fun <T> layout(
         direction: LayoutDirection,
@@ -100,7 +86,7 @@ internal class ParchmentBeyondBoundsNode(
             focusedBounds = { null },
             maxSteps = FocusNav.MAX_BEYOND_BOUNDS_STEPS,
         ) { hasMore ->
-            val scope = if (hasMore) MoreContentScope else ExhaustedScope
+            val scope = if (hasMore) moreContentScope else exhaustedScope
             block(scope)
         }
     }
@@ -127,15 +113,14 @@ internal class ParchmentBeyondBoundsNode(
         val effectiveReverse = (layoutDirection == ComposeLayoutDirection.Rtl) xor reverseLayout
         return if (effectiveReverse) !right else right
     }
-
-    private object MoreContentScope : BeyondBoundsScope {
-        override val hasMoreContent: Boolean = true
-    }
-
-    private object ExhaustedScope : BeyondBoundsScope {
-        override val hasMoreContent: Boolean = false
-    }
 }
+
+private class SearchScope(
+    override val hasMoreContent: Boolean,
+) : BeyondBoundsScope
+
+private val moreContentScope = SearchScope(true)
+private val exhaustedScope = SearchScope(false)
 
 internal class ParchmentKeyboardNavElement(
     private val surface: ParchmentSemantics,
@@ -222,7 +207,7 @@ internal class ParchmentKeyboardNavNode(
         val state = surface.scrollHostState
         val previousOffset = surface.scrollOffset
         state.suppressOffscreenPinned = true
-        val handled = KeyboardNav.executeNavigationAction(surface, action)
+        val handled = KeyboardNav.executeNavigationAction(surface, action, resolvedDirection)
         if (!handled) {
             state.suppressOffscreenPinned = false
             return false

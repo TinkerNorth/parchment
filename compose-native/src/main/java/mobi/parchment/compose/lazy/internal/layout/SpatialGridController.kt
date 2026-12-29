@@ -14,11 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.semantics.CollectionItemInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import kotlinx.coroutines.CoroutineScope
-import mobi.parchment.compose.lazy.ParchmentAxisConfig
-import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.PatternItemProvider
@@ -66,6 +65,15 @@ internal class SpatialGridController(
 
     override val lineCount: Int
         get() = engine?.knownRowCount() ?: 0
+
+    override fun collectionItemInfo(index: Int): CollectionItemInfo {
+        val spatial = engine
+        return if (spatial != null && index < spatial.packedCount()) {
+            CollectionItemInfo(spatial.itemRow(index), 1, spatial.itemLane(index), 1)
+        } else {
+            super.collectionItemInfo(index)
+        }
+    }
 
     override val breadthUnits: Int
         get() = engine?.columnCount() ?: 1
@@ -168,25 +176,18 @@ internal class SpatialGridController(
                 layoutDirection,
                 flags.reverseLayout,
             )
-        lastPaddingTotalPx = padding.beforePx + padding.afterPx
-        val breadth = (viewportSize.width - padding.crossTotalPx).coerceAtLeast(0)
-        measuredViewportExtent = if (breadth > 0) viewportSize.height else 0
-
-        if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
-            val emptyInfo =
-                ParchmentLayoutInfo(
-                    emptyList(),
-                    0L,
-                    0L,
-                    0,
-                    viewportSize,
-                    ParchmentAxisConfig(Orientation.Vertical, flags.reverseLayout, padding.beforePx, padding.afterPx),
-                )
-            resetEmptyMeasure(provider, flags.animationsDisabled, emptyInfo)
+        if (!prepareMeasure(provider, viewportSize, padding, flags.animationsDisabled)) {
+            if (provider.itemCount == 0) {
+                engine = null
+                surfaceCache = null
+            }
             return layout(viewportSize.width, viewportSize.height) {}
         }
 
+        lastPaddingTotalPx = padding.beforePx + padding.afterPx
+        val breadth = viewportSize.width - padding.crossTotalPx
         val frame = SpatialMeasureFrame(provider, viewportSize, padding, flags)
+        frame.animations = animator.frame
         val indexEngine = ensureSpatialEngine(currentConfig, frame, breadth)
         val queryOffset =
             if (flags.clipToPadding) {
@@ -302,7 +303,7 @@ internal class SpatialGridController(
         lastScrollOffset = offset
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
-        prepareAnimatorFrame(frame.provider, offset, shift, flags.animationsDisabled, frame.inputs)
+        animator.frame.prepare(animator, shift)
         recordSpatialState(state, frame, firstPos, firstTop, frame.infos)
 
         if (!flags.isInspection && firstPos >= 0) {

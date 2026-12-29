@@ -34,12 +34,16 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Both native Compose `ParchmentParallaxStage` overloads accept foreground `contentPadding`. When passing content lambdas positionally, name the content arguments to keep them after the new optional parameter.
+- Native Compose layouts track the focused key across layout changes, respect both padded viewport edges when the keyboard opens and expose item positions and headings to accessibility services.
 - The Compose Native source preview now uses `ParchmentCarouselPreset`, `ParchmentSection`, and `ParchmentHapticDetentType`. Pass local pixel coordinates to `ParchmentHingeBounds`. Implement `ParchmentItemExtentProvider` without a viewport argument for lists and shelves. Existing Views adapters keep their 3.1.0 contracts.
 - Upgraded `:sample` (pure Java Views/XML) and `examples/compose/showcase` (Jetpack Compose) into visually and functionally aligned Nord Coastal editorial twin showcases sharing design tokens, coastal artwork prints, and typography, covering all Parchment layouts, 3D spatial presets and interactive card decks, Material 3 carousels, 1,000,000-row jumps, accordions, paired parallax, pinch-to-zoom, drag lasso selection, playback focus, and foldable hinge splits alongside compiled layout factories, ADPF hints, R8 minification, bundled ART baseline/startup profiles, and verified zero-unstable Compose stability.
 - Retired the standalone `:starter` sample app in favor of the [Compose Showcase app](examples/compose/README.md#run-the-showcase) and an isolated non-launcher `checks/compose/apk` DEX-purity check in `scripts/verify_compose_consumer.py`.
 
 ### Fixed
 
+- Compose restores the saved reading position when data arrives after an empty first frame or the viewport regains space. A subsequent scroll request overrides the saved position. Finite pagers now honor restored positions too.
+- Grid and parallax placements retain 64-bit offsets through reversal and pane positioning. Folded displays release stale clip state, and fixed-rate TVs keep their default frame-rate vote.
 - In a [grid split by a foldable hinge](docs/USAGE.md#foldable-hinges-and-multi-pane-grids), a tile restricted to one pane now moves to the next row when it runs out of space. With very large lane counts, integer overflow could place it in a negative lane or in the wrong pane.
 - A list now keeps the [replacement scroll](docs/USAGE.md#completion-for-an-animated-request) when an adapter or workload callback interrupts the start of an animated scroll.
 - A [selection made during prefetch cleanup](docs/USAGE.md#scrolling-programmatically) now survives the earlier command. A direct layout selection can also replace a pending scroll on a snapping list.

@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -264,7 +266,7 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                     if (!imported.startsWith(COMPOSE_INTERNAL_PREFIX)) {
                         continue;
                     }
-                    final String targetPkg = extractTargetPackage(imported);
+                    final String targetPkg = kotlinImportPackage(imported);
                     if (!targetPkg.startsWith(COMPOSE_INTERNAL_PREFIX)) {
                         continue;
                     }
@@ -294,6 +296,27 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                         + " {layout, motion, interactions}):\n"
                         + String.join("\n", dagViolations),
                 dagViolations.isEmpty());
+    }
+
+    @Test
+    public void kotlinMembersRespectTheDeclaringPackageAndForbiddenEdgesRemainVisible() {
+        final String focus = COMPOSE_INTERNAL_PREFIX + "focus";
+        assertEquals(focus, kotlinImportPackage(focus + ".parchmentItemFocusAndSemantics"));
+        assertEquals(focus, kotlinImportPackage(focus + ".FocusNav.move"));
+        assertEquals(focus, kotlinImportPackage(focus + "."));
+        final String nested = kotlinImportPackage(focus + ".other.member");
+        assertEquals(focus + ".other", nested);
+        assertFalse(
+                isAllowedComposeInternalEdge(
+                        "layout", nested.substring(COMPOSE_INTERNAL_PREFIX.length())));
+        assertFalse(isAllowedComposeInternalEdge("core", "focus"));
+        assertFalse(isAllowedComposeInternalEdge("motion", "layout"));
+    }
+
+    private static String kotlinImportPackage(final String imported) {
+        // A Kotlin import can name a lowercase top-level function or property. The pattern
+        // also leaves a trailing period for a wildcard, so drop the final identifier first.
+        return extractTargetPackage(imported.substring(0, imported.lastIndexOf('.')));
     }
 
     private static boolean isAllowedComposeInternalEdge(

@@ -10,14 +10,9 @@ import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -27,6 +22,7 @@ import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
 import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
 import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
 import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
+import mobi.parchment.compose.lazy.internal.layout.rememberPatternController
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 
 /**
@@ -167,6 +163,7 @@ public fun LazyParchmentJustifiedGrid(
 }
 
 @Composable
+@NonRestartableComposable
 private fun SpatialGridLayout(
     config: SpatialGridConfig,
     modifier: Modifier,
@@ -181,19 +178,11 @@ private fun SpatialGridLayout(
     content: ParchmentPatternScope.() -> Unit,
 ) {
     val isInspection = LocalInspectionMode.current
-    val coroutineScope = rememberCoroutineScope()
-    val graphicsContext = LocalGraphicsContext.current
-    val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val animationsDisabled = isInspection || motionScale == 0f
-    val latestContent = rememberUpdatedState(content)
-    val providerState =
-        remember(latestContent, state) {
-            derivedStateOf { PatternItemProvider.collect(state.pinnedItems, latestContent.value) }
-        }
     val controller =
-        remember(state, providerState) {
-            SpatialGridController(state, providerState, coroutineScope, graphicsContext)
+        rememberPatternController(state, content) { owner, provider, scope, graphics ->
+            SpatialGridController(owner, provider, scope, graphics)
         }
+    val animationsDisabled = isInspection || controller.reducedMotion
     val flags =
         SpatialGridFlags(
             contentPadding = contentPadding,

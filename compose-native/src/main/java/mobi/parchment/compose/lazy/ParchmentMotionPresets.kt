@@ -80,6 +80,7 @@ private val ORIGIN_RIGHT_CENTER = TransformOrigin(1f, HALF)
 private val ORIGIN_TOP_CENTER = TransformOrigin(HALF, 0f)
 private val ORIGIN_BOTTOM_CENTER = TransformOrigin(HALF, 1f)
 
+@JvmDefaultWithoutCompatibility
 internal interface DirectLayerTransformPolicy : ParchmentCardTransformPolicy {
     fun applyDirect(
         scope: GraphicsLayerScope,

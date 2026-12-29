@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import mobi.parchment.compose.lazy.AnimationFrameContext
 import mobi.parchment.compose.lazy.ListItemProvider
 import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentAxisConfig
@@ -19,7 +20,6 @@ import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentState
-import mobi.parchment.compose.lazy.VisibleItemAnimationInput
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
@@ -72,19 +72,6 @@ internal class ListLayoutConfig(
         val total = surface.totalContentExtent() + spacingPx.toLong()
         return total.coerceAtLeast(1L)
     }
-
-    fun emptyInfo(
-        padding: ResolvedContentPadding,
-        viewportSize: IntSize,
-    ): ParchmentLayoutInfo =
-        ParchmentLayoutInfo(
-            visibleItemsInfo = emptyList(),
-            viewportStartOffset = 0L,
-            viewportEndOffset = 0L,
-            totalItemsCount = 0,
-            viewportSize = viewportSize,
-            axisConfig = ParchmentAxisConfig(orientation, reverseLayout, padding.beforePx, padding.afterPx),
-        )
 }
 
 internal class ListMeasuredRow(
@@ -132,7 +119,7 @@ internal class ListMeasurePass(
 
     @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
 
-    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    @JvmField var animations: AnimationFrameContext? = null
 
     @JvmField var firstMeasured: Int = -1
 
@@ -218,23 +205,26 @@ internal class ListMeasurePass(
             val info = infos[i]
             infos[i] = ParchmentItemInfo(info.index, info.key, info.offset + shift, info.size)
         }
+        val inputs = animations?.entries ?: return
         for (i in inputs.indices) {
             val input = inputs[i]
-            inputs[i] = VisibleItemAnimationInput(input.key, input.offset + shift, input.size, input.spec)
+            input.offset += shift
         }
     }
 
     fun configureUpwardHeal(
         state: ParchmentState,
-        prependAnchorPos: Int,
+        restoredAnchorPos: Int,
         programmaticJump: Boolean,
         initialOffset: Long,
     ) {
         val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
         upwardAnchorPosition =
             when {
-                prependAnchorPos >= 0 -> prependAnchorPos
-                scrollingUp && !programmaticJump -> state.anchor?.position ?: -1
+                restoredAnchorPos >= 0 -> restoredAnchorPos
+                programmaticJump && config.circular -> -1
+                programmaticJump -> state.pendingJumpIndex.coerceAtMost(provider.itemCount - 1)
+                scrollingUp -> state.anchor?.position ?: -1
                 else -> -1
             }
     }
@@ -391,7 +381,7 @@ internal class ListOffsetRestoreContext(
 ) {
     @JvmField var silentShift: Long = 0L
 
-    @JvmField var prependAnchorPosition: Int = -1
+    @JvmField var anchorPosition: Int = -1
 
     fun applyPrepend(
         state: ParchmentState,
@@ -419,7 +409,7 @@ internal class ListOffsetRestoreContext(
                 PrependAnchorCore.dispatchPrependEvent(prependOptions.onPrepend, event)
             }
             silentShift = state.scrollEngine.offset - before
-            prependAnchorPosition = target.anchorPosition
+            anchorPosition = target.anchorPosition
         }
     }
 }
@@ -435,6 +425,7 @@ internal fun restoreListOffset(
         pending != null -> {
             state.pendingTarget = null
             val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
+            context.anchorPosition = bounded
             state.scrollEngine.setOffsetSilently(surface.startOf(bounded) + pending.scrollOffset.toLong())
         }
         context.wasNearTail -> state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
@@ -444,6 +435,7 @@ internal fun restoreListOffset(
             val resolved = saved?.positionIn(provider)
             if (saved != null && resolved != null && resolved >= 0) {
                 val before = state.scrollEngine.offset
+                context.anchorPosition = resolved
                 state.scrollEngine.setOffsetSilently(surface.startOf(resolved) - saved.edgeFromPadding.toLong())
                 context.silentShift = state.scrollEngine.offset - before
             }
@@ -489,7 +481,7 @@ internal fun LazyLayoutMeasureScope.measureFiniteListWindow(
             val animSpec = measured.animationSpec ?: extractItemAnimationSpec(primary.parentData)
             pass.rows.add(ListMeasuredRow(cursor, key, primary, posOffset, extraPlaceables = measured.extras))
             pass.infos.add(ParchmentItemInfo(cursor, key, posOffset, size))
-            pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
+            pass.animations?.record(key, posOffset, size, animSpec)
         }
         cursor++
     }
@@ -510,7 +502,8 @@ internal fun observeFiniteHeal(
     val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
     state.scrollEngine.updateBounds(updatedMax)
     val diff = measuredMain.toLong() - prevExtent.toLong()
-    val aboveLead = start < previousOffset || (pass.upwardAnchorPosition >= 0 && cursor < pass.upwardAnchorPosition)
+    val anchor = pass.upwardAnchorPosition
+    val aboveLead = if (anchor >= 0) cursor < anchor else start < previousOffset
     val compensateUpward = !pass.pinToTail && diff != 0L && aboveLead
     if (pass.pinToTail) {
         state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
@@ -781,7 +774,7 @@ private class CircularListWindowMeasurer(
             )
         pass.rows.add(row)
         pass.infos.add(ParchmentItemInfo(entry.dataIndex, key, posOffset, size))
-        pass.inputs.add(VisibleItemAnimationInput(key, posOffset, size, animSpec))
+        pass.animations?.record(key, posOffset, size, animSpec)
     }
 
     private fun rebaseCircularOffsetAfterHeal() {

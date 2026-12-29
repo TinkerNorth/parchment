@@ -111,6 +111,11 @@ across two active layouts throws `IllegalStateException`), and persists both its
   lookups without copying key arrays. `ParchmentAnchor(itemId, position, edgeFromPadding)`
   resolves reading positions across dataset edits via `positionIn(snapshot)` and
   saves cleanly via `ParchmentAnchor.Saver`.
+- **Restoring a position.** A saved anchor survives initial empty pages, another
+  save while loading, and a viewport temporarily consumed by padding. When data
+  arrives, Parchment looks up the saved key before falling back to its index.
+  A new scroll request takes precedence, including a jump to the first item.
+  Clearing a populated collection resets its position.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
@@ -240,9 +245,11 @@ onto reachable focal offsets via `ScrollPhysics`).
 
 `ParchmentMorphContainer(mode: ParchmentMorphMode, state: ParchmentState, ...)`
 wraps live switches between `ParchmentMorphMode.LIST`, `GRID`, `MASONRY`,
-`JUSTIFIED`, and `CAROUSEL` in a shared `LookaheadScope`. On every mode switch,
-it preserves `state`'s exact leading item anchor key, signed edge, and sub-pixel
-scroll fraction. Inside `ParchmentMorphScope`, inspect `currentMode`,
+`JUSTIFIED`, and `CAROUSEL` in a shared `LookaheadScope`. When an item has
+focus, the new layout anchors to its stable key and requests focus after
+placement. The request expires after two frames if the item is unavailable.
+Without a focused item, the new layout preserves the leading anchor, signed
+edge and subpixel scroll fraction. Inside `ParchmentMorphScope`, inspect `currentMode`,
 `isTransitioning`, and `isReducedMotion`, and apply
 `Modifier.animateMorphBounds()` on shared item shells (automatically snapping
 immediately when reduced motion or `@Preview` inspection mode is active).
@@ -328,7 +335,10 @@ inside the placement/graphics-layer phase.
   `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits
   columns cleanly around vertical book-posture hinges and
   `ParchmentParallaxStage` splits background and foreground panes across
-  horizontal tabletop hinges.
+  horizontal tabletop hinges. Both overloads of `ParchmentParallaxStage`
+  accept `contentPadding` for the interactive foreground. The background
+  fills its pane. In tabletop mode, reported item coordinates include the
+  lower pane’s origin. Saved anchors are relative to the padded foreground.
 - **Velocity-aware haptic detents:** Configure `ParchmentHapticDetentConfig`
   (`Default`, `Disabled`, `minIntervalMillis = 28L`,
   `maxVelocityPxPerSec = 4500f`, `snapTickEnabled`, `scrubTickEnabled`,
@@ -349,7 +359,8 @@ inside the placement/graphics-layer phase.
 - **Adaptive Refresh Rate (ARR) and workload hints:** Attach
   `Modifier.parchmentFrameRate(state, enabled = true)` (`resolveParchmentFrameRateCategory`)
   to vote `FrameRateCategory.High` while scrolling and `FrameRateCategory.Default`
-  at rest without caller recomposition, and attach
+  at rest without caller recomposition. Fixed-rate televisions keep the
+  default vote. Detaching the modifier releases its vote. Attach
   `Modifier.parchmentWorkloadHints(state, sink, flingVelocityThresholdPxPerSec = 1_500f)`
   to bridge post-idle touch-downs, fast flings, and programmatic jumps to core's
   zero-native `WorkloadHintSink` SPI (such as [`:parchment-adpf`](../adpf/README.md)).
@@ -373,14 +384,15 @@ remotes, gamepads, TV TalkBack, and Mali-G31 / 4K TV GPU budgets with zero
 - **`ParchmentPivotBringIntoViewSpec` and sticky-header clearance:** Provide
   `ParchmentPivotBringIntoViewSpec(pivotFraction = 0.3f, itemFraction = 0f, leadingInsetPx = { 0f })`
   through `LocalBringIntoViewSpec` for Leanback-style pivot scrolling.
-  `LazyParchmentList` automatically subtracts active parent and nested sticky
-  header height so `DPAD_UP` never traps focused rows behind pinned headers,
-  and collapsing an `expandableSection` transfers focus cleanly to its header
-  when a child inside the collapsing section holds focus.
-- **`Modifier.parchmentTvFocusGroup`:** Combines `focusRestorer(fallback).focusGroup()`
-  for nested horizontal rails inside vertical browse feeds so moving vertically
-  between rows restores each shelf's last focused card. `LazyParchmentShelf`
-  applies `Modifier.parchmentTvFocusGroup()` automatically.
+  Native layouts reserve both edges of `contentPadding` even when `clipToPadding`
+  is false. The pivot follows the leading edge in RTL and reversed layouts.
+  Overlapping chrome, padding and sticky headers count only once. Collapsing
+  an `expandableSection` moves focus from a focused child to its header.
+- **`Modifier.parchmentTvFocusGroup`** remembers the last focused item by
+  stable key and keeps it available for synchronous focus restoration. Native
+  layouts reuse the scrollable's existing group. `LazyParchmentShelf` enables
+  this automatically. Supply a fallback requester to choose a destination
+  when the remembered item disappears.
 - **Carousel focus-to-focal and TV auto-play:** `ParchmentCarouselOptions(focusToFocus = true)`
   (enabled by default) expands cropped peeking cards into their full focal slot
   on D-pad focus across all five M3 presets and circular mode. Pair

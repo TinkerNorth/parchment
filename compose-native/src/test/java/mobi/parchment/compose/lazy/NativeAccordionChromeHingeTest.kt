@@ -47,6 +47,7 @@ import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
 import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
 import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
 import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
+import mobi.parchment.compose.lazy.internal.motion.StageForeground
 import mobi.parchment.compose.lazy.internal.motion.StageLayoutParams
 import mobi.parchment.compose.lazy.internal.motion.StageRenderers
 import mobi.parchment.compose.lazy.internal.motion.StageSlotKey
@@ -356,6 +357,8 @@ public class NativeAccordionChromeHingeTest {
         assertTrue(bgClip1!!.bottomPx < 480f)
         val tabletopFirst = state.layoutInfo.visibleItemsInfo.first()
         assertEquals(520, tabletopFirst.offset.y)
+        assertTrue(state.isItemCompletelyVisible(1L))
+        assertTrue(state.isItemVisibleInViewport(2L))
         assertEquals(480, state.layoutInfo.viewportSize.height)
 
         state.scrollEngine.setOffsetSilently(100L)
@@ -523,9 +526,8 @@ public class NativeAccordionChromeHingeTest {
         hinge: ParchmentHingeBounds,
     ): StageLayoutParams =
         StageLayoutParams(
-            fgEntries = fgEntries,
+            foreground = StageForeground(fgEntries, 0, PaddingValues(0.dp)),
             bgEntries = bgEntries,
-            fgGapPx = 0,
             bgGapPx = 0,
             options = ParallaxOptions.DEFAULT,
             isInspection = true,
@@ -736,7 +738,7 @@ private class FakeUnitMeasureScope(
         }
 }
 
-private fun createFakeLazyMeasureScope(
+internal fun createFakeLazyMeasureScope(
     direction: LayoutDirection,
     heightForIndex: (Int) -> Int,
 ): LazyLayoutMeasureScope {
@@ -755,8 +757,11 @@ private fun createFakeLazyMeasureScope(
     } as LazyLayoutMeasureScope
 }
 
-private fun createFakeSubcomposeScope(placedPositions: MutableList<Pair<Int, Int>>): SubcomposeMeasureScope {
-    val delegate = FakeUnitMeasureScope(LayoutDirection.Ltr)
+internal fun createFakeSubcomposeScope(
+    placedPositions: MutableList<Pair<Int, Int>>,
+    direction: LayoutDirection = LayoutDirection.Ltr,
+): SubcomposeMeasureScope {
+    val delegate = FakeUnitMeasureScope(direction)
     return Proxy.newProxyInstance(
         SubcomposeMeasureScope::class.java.classLoader,
         arrayOf(SubcomposeMeasureScope::class.java),

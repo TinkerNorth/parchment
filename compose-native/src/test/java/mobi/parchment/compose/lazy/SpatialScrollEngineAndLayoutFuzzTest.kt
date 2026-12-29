@@ -16,11 +16,6 @@ import org.junit.Test
 /**
  * Pure-JVM deterministic fuzzer for `:parchment-compose-native` core 64-bit scroll, extent-tree,
  * and carousel focal geometry invariants (10,000+ steps, zero Robolectric).
- *
- * TODO(Wave C2): Once the 3-way `PendingRestoreState` machine and `ParchmentState.Saver`
- * hardening land in Wave C2, expand this suite to assert that restored scroll offset/anchor
- * survives transient `0px`-viewport and initial `itemCount == 0` frames and that `Saver.restore()`
- * clamps negative `KEY_INDEX` and clears stale `anchor` when `pendingTarget` is set.
  */
 internal class SpatialScrollEngineAndLayoutFuzzTest {
     private class CountingRemeasurement : Remeasurement {
@@ -37,7 +32,6 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
     ) {
         var fakeNanos: Long = 1_000_000_000L
         var attached: Boolean = true
-        var boundsEnforced: Boolean = true
     }
 
     private class ExtentFuzzState(
@@ -176,15 +170,11 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
                 val target = session.nextInt(-100, 50_000).toLong()
                 session.recordOp(step, "setOffsetSilently($target)")
                 fuzz.engine.setOffsetSilently(target)
-                fuzz.boundsEnforced = true
             }
             op < 90 -> {
-                // TODO(Wave C2): Assert PendingRestoreState holds saved offset across
-                // transient empty/0px passes before updateBounds() commits.
                 val saved = if (session.nextBoolean()) session.nextInt(-100, 50_000).toLong() else 12_000_000_000L
                 session.recordOp(step, "restoreSavedOffset($saved)")
                 fuzz.engine.restoreSavedOffset(saved)
-                fuzz.boundsEnforced = false
             }
             op < 96 -> stepToggleHost(step, fuzz)
             else -> {
@@ -232,7 +222,6 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
             }
         session.recordOp(step, "updateBounds($nextMax)")
         fuzz.engine.updateBounds(nextMax)
-        fuzz.boundsEnforced = true
     }
 
     private fun stepJumpTo(
@@ -248,7 +237,6 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
             }
         session.recordOp(step, "jumpTo($target)")
         fuzz.engine.jumpTo(target)
-        fuzz.boundsEnforced = true
     }
 
     private fun stepToggleHost(
@@ -276,17 +264,15 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
         assertTrue("Offset must be nonnegative: ${engine.offset}", engine.offset >= 0L)
         assertTrue("Maximum must be nonnegative: ${engine.maximum}", engine.maximum >= 0L)
         assertTrue("Fraction must be finite: ${engine.fraction}", engine.fraction.isFinite())
-        if (fuzz.boundsEnforced) {
-            assertTrue("Offset ${engine.offset} out of 0..${engine.maximum}", engine.offset in 0L..engine.maximum)
-            assertEquals(
-                fuzz.attached && (engine.offset < engine.maximum || engine.fraction < 0.0),
-                engine.canScrollForward(),
-            )
-            assertEquals(
-                fuzz.attached && (engine.offset > 0L || engine.fraction > 0.0),
-                engine.canScrollBackward(),
-            )
-        }
+        assertTrue("Offset ${engine.offset} out of 0..${engine.maximum}", engine.offset in 0L..engine.maximum)
+        assertEquals(
+            fuzz.attached && (engine.offset < engine.maximum || engine.fraction < 0.0),
+            engine.canScrollForward(),
+        )
+        assertEquals(
+            fuzz.attached && (engine.offset > 0L || engine.fraction > 0.0),
+            engine.canScrollBackward(),
+        )
         if (!fuzz.attached) {
             assertFalse(engine.canScrollForward())
             assertFalse(engine.canScrollBackward())
