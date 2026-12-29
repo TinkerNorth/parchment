@@ -2772,8 +2772,17 @@ public final class LayoutCompilerTest {
                         + "        public static final int paddingVertical = 16844094;\n"
                         + "        public static final int textFontWeight = 16844165;\n"
                         + "    }\n"
+                        + "    public static final class id {\n"
+                        + "        public static final int list = 1;\n"
+                        + "    }\n"
                         + "    public static final class dimen {\n"
                         + "        public static final int app_icon_size = 1;\n"
+                        + "    }\n"
+                        + "    public static final class bool {\n"
+                        + "        public static final int config_showNavigationBar = 1;\n"
+                        + "    }\n"
+                        + "    public static final class animator {\n"
+                        + "        public static final int fade_in = 1;\n"
                         + "    }\n"
                         + "}\n");
         writeSource(
@@ -3003,6 +3012,7 @@ public final class LayoutCompilerTest {
                     + "    public int getDimensionPixelSize(int id) { return 0; }\n"
                     + "    public float getDimension(int id) { return 0f; }\n"
                     + "    public int getInteger(int id) { return 0; }\n"
+                    + "    public boolean getBoolean(int id) { return false; }\n"
                     + "    public void getValue(int id, TypedValue outValue, boolean resolveRefs)"
                     + " {}\n"
                     + "    public XmlResourceParser getXml(int id) { return null; }\n"
@@ -3317,9 +3327,19 @@ public final class LayoutCompilerTest {
                     + "    public void setMinimumWidth(int w) {}\n"
                     + "    public void setMinimumHeight(int h) {}\n"
                     + "    public void setClickable(boolean c) {}\n"
+                    + "    public void setLongClickable(boolean lc) {}\n"
                     + "    public void setEnabled(boolean e) {}\n"
                     + "    public void setFocusable(boolean f) {}\n"
                     + "    public void setFocusableInTouchMode(boolean f) {}\n"
+                    + "    public void setNextFocusLeftId(int id) {}\n"
+                    + "    public void setNextFocusRightId(int id) {}\n"
+                    + "    public void setNextFocusUpId(int id) {}\n"
+                    + "    public void setNextFocusDownId(int id) {}\n"
+                    + "    public void setNextFocusForwardId(int id) {}\n"
+                    + "    public void setScaleX(float scaleX) {}\n"
+                    + "    public void setScaleY(float scaleY) {}\n"
+                    + "    public void setPivotX(float pivotX) {}\n"
+                    + "    public void setPivotY(float pivotY) {}\n"
                     + "    public void setStateListAnimator(StateListAnimator a) {}\n"
                     + "    public void setHorizontalScrollBarEnabled(boolean e) {}\n"
                     + "    public void setVerticalScrollBarEnabled(boolean e) {}\n"
@@ -3339,6 +3359,9 @@ public final class LayoutCompilerTest {
                     + "import java.util.ArrayList;\n"
                     + "import java.util.List;\n"
                     + "public class ViewGroup extends View {\n"
+                    + "    public static final int FOCUS_BEFORE_DESCENDANTS = 0x20000;\n"
+                    + "    public static final int FOCUS_AFTER_DESCENDANTS = 0x40000;\n"
+                    + "    public static final int FOCUS_BLOCK_DESCENDANTS = 0x60000;\n"
                     + "    private final List<View> mChildren = new ArrayList<>();\n"
                     + "    public ViewGroup(Context c) { super(c); }\n"
                     + "    public ViewGroup(Context c, AttributeSet a) { super(c, a); }\n"
@@ -3350,6 +3373,8 @@ public final class LayoutCompilerTest {
                     + "    public View getChildAt(int index) { return mChildren.get(index); }\n"
                     + "    public void setClipToPadding(boolean clip) {}\n"
                     + "    public void setClipChildren(boolean clip) {}\n"
+                    + "    public void setDescendantFocusability(int focusability) {}\n"
+                    + "    public void setAddStatesFromChildren(boolean addsStates) {}\n"
                     + "    public static class LayoutParams {\n"
                     + "        public static final int MATCH_PARENT = -1;\n"
                     + "        public static final int WRAP_CONTENT = -2;\n"
@@ -3820,7 +3845,188 @@ public final class LayoutCompilerTest {
                         + "    public static final class layout {\n"
                         + "        public static final int complex_row = 1;\n"
                         + "    }\n"
+                        + "    public static final class bool {\n"
+                        + "        public static final int is_tv = 1;\n"
+                        + "        public static final int compact_mode = 2;\n"
+                        + "    }\n"
+                        + "    public static final class animator {\n"
+                        + "        public static final int tv_card_focus_lift = 1;\n"
+                        + "    }\n"
                         + "}\n");
+    }
+
+    @Test
+    public void compilesAndroidTvFocusTransformAnimatorAndBoolRefAttributesCleanly()
+            throws IOException {
+        final String xml =
+                "<FrameLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                    + "    android:id=\"@+id/root_row\"\n"
+                    + "    android:layout_width=\"match_parent\"\n"
+                    + "    android:layout_height=\"wrap_content\"\n"
+                    + "    android:descendantFocusability=\"afterDescendants\"\n"
+                    + "    android:addStatesFromChildren=\"@bool/is_tv\"\n"
+                    + "    android:clipChildren=\"false\"\n"
+                    + "    android:focusable=\"@bool/is_tv\"\n"
+                    + "    android:focusableInTouchMode=\"@android:bool/config_showNavigationBar\"\n"
+                    + "    android:longClickable=\"true\"\n"
+                    + "    android:nextFocusLeft=\"@id/avatar\"\n"
+                    + "    android:nextFocusRight=\"@id/title\"\n"
+                    + "    android:nextFocusUp=\"@+id/subtitle\"\n"
+                    + "    android:nextFocusDown=\"@android:id/list\"\n"
+                    + "    android:nextFocusForward=\"@id/root_row\"\n"
+                    + "    android:stateListAnimator=\"@animator/tv_card_focus_lift\"\n"
+                    + "    android:scaleX=\"1.05\"\n"
+                    + "    android:scaleY=\"1.05\"\n"
+                    + "    android:transformPivotX=\"16dp\"\n"
+                    + "    android:transformPivotY=\"@dimen/suite_space_md\">\n"
+                    + "    <LinearLayout\n"
+                    + "        android:layout_width=\"match_parent\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:descendantFocusability=\"beforeDescendants\"\n"
+                    + "        android:addStatesFromChildren=\"true\"\n"
+                    + "        android:stateListAnimator=\"@null\">\n"
+                    + "        <TextView\n"
+                    + "            android:id=\"@+id/title\"\n"
+                    + "            android:layout_width=\"wrap_content\"\n"
+                    + "            android:layout_height=\"wrap_content\"\n"
+                    + "            android:singleLine=\"@bool/compact_mode\"\n"
+                    + "            android:textAllCaps=\"@bool/is_tv\"\n"
+                    + "            android:transformPivotX=\"-4dp\"\n"
+                    + "            android:transformPivotY=\"0dp\"\n"
+                    + "            android:stateListAnimator=\"@android:animator/fade_in\" />\n"
+                    + "        <ProgressBar\n"
+                    + "            android:layout_width=\"wrap_content\"\n"
+                    + "            android:layout_height=\"wrap_content\"\n"
+                    + "            android:indeterminate=\"@bool/is_tv\"\n"
+                    + "            android:max=\"100\"\n"
+                    + "            android:progress=\"20\" />\n"
+                    + "    </LinearLayout>\n"
+                    + "    <RelativeLayout\n"
+                    + "        android:layout_width=\"match_parent\"\n"
+                    + "        android:layout_height=\"wrap_content\"\n"
+                    + "        android:descendantFocusability=\"blocksDescendants\">\n"
+                    + "        <View\n"
+                    + "            android:id=\"@+id/avatar\"\n"
+                    + "            android:layout_width=\"20dp\"\n"
+                    + "            android:layout_height=\"20dp\"\n"
+                    + "            android:layout_centerInParent=\"@bool/is_tv\" />\n"
+                    + "    </RelativeLayout>\n"
+                    + "</FrameLayout>\n";
+
+        final String generated =
+                LayoutCompiler.compileXml(
+                        xml,
+                        "tv_card",
+                        "mobi.parchment.sample.generated",
+                        "TvCardFactory",
+                        "mobi.parchment.sample",
+                        false);
+
+        assertThat(generated)
+                .contains("import android.animation.AnimatorInflater;")
+                .contains("root.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);")
+                .contains(
+                        "root.setAddStatesFromChildren(context.getResources().getBoolean("
+                                + "R.bool.is_tv));")
+                .contains("root.setFocusable(context.getResources().getBoolean(R.bool.is_tv));")
+                .contains(
+                        "root.setFocusableInTouchMode(context.getResources().getBoolean("
+                                + "android.R.bool.config_showNavigationBar));")
+                .contains("root.setLongClickable(true);")
+                .contains("root.setNextFocusLeftId(R.id.avatar);")
+                .contains("root.setNextFocusRightId(R.id.title);")
+                .contains("root.setNextFocusUpId(R.id.subtitle);")
+                .contains("root.setNextFocusDownId(android.R.id.list);")
+                .contains("root.setNextFocusForwardId(R.id.root_row);")
+                .contains(
+                        "root.setStateListAnimator(AnimatorInflater.loadStateListAnimator("
+                                + "context, R.animator.tv_card_focus_lift));")
+                .contains("root.setScaleX(1.05f);")
+                .contains("root.setScaleY(1.05f);")
+                .contains("root.setPivotX(dpToPxFloat(context, 16f));")
+                .contains(
+                        "root.setPivotY(context.getResources().getDimension("
+                                + "R.dimen.suite_space_md));")
+                .contains("v1.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);")
+                .contains("v1.setAddStatesFromChildren(true);")
+                .contains("v1.setStateListAnimator(null);")
+                .contains("v2.setPivotX(dpToPxFloat(context, -4f));")
+                .contains("v2.setPivotY(0f);")
+                .contains(
+                        "v2.setStateListAnimator(AnimatorInflater.loadStateListAnimator("
+                                + "context, android.R.animator.fade_in));")
+                .contains(
+                        "final boolean v2SingleLine = context.getResources().getBoolean("
+                                + "R.bool.compact_mode);")
+                .contains(
+                        "final boolean v2AllCaps = context.getResources().getBoolean("
+                                + "R.bool.is_tv);")
+                .contains(
+                        "final boolean v3Indeterminate = context.getResources().getBoolean("
+                                + "R.bool.is_tv);")
+                .contains("v4.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);")
+                .contains(
+                        "if (context.getResources().getBoolean(R.bool.is_tv)) {\n"
+                                + "            v5Lp.addRule(RelativeLayout.CENTER_IN_PARENT);\n"
+                                + "        }");
+
+        // focusable MUST be emitted before focusableInTouchMode.
+        assertThat(generated.indexOf("root.setFocusable("))
+                .isLessThan(generated.indexOf("root.setFocusableInTouchMode("));
+
+        compileGeneratedJavaWithXlintWerror(
+                "mobi.parchment.sample.generated", "TvCardFactory", generated);
+    }
+
+    @Test
+    public void rejectsDefaultFocusHighlightEnabledAndInvalidTvAttributeValues() {
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:defaultFocusHighlightEnabled=\"false\" />\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:defaultFocusHighlightEnabled' (requires API 26+)");
+
+        assertStrictFailure(
+                "<LinearLayout xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"match_parent\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:descendantFocusability=\"invalidMode\" />\n",
+                "bad.xml:4:",
+                "android:descendantFocusability");
+
+        assertStrictFailure(
+                "<TextView xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:descendantFocusability=\"afterDescendants\" />\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:descendantFocusability' on <TextView>");
+
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:addStatesFromChildren=\"true\" />\n",
+                "bad.xml:4:",
+                "Unsupported attribute 'android:addStatesFromChildren' on <View>");
+
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:stateListAnimator=\"@drawable/suite_panel\" />\n",
+                "bad.xml:4:",
+                "android:stateListAnimator");
+
+        assertStrictFailure(
+                "<View xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                        + "    android:layout_width=\"wrap_content\"\n"
+                        + "    android:layout_height=\"wrap_content\"\n"
+                        + "    android:focusable=\"@bool/class\" />\n",
+                "bad.xml:4:",
+                "android:focusable");
     }
 
     private static void writeSource(final Path root, final String relPath, final String content)
