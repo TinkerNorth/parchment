@@ -27,6 +27,7 @@ import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
 import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
 import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
 import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.focus.AccordionFocusHandoff
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 
 internal class ListLayoutController(
@@ -42,6 +43,7 @@ internal class ListLayoutController(
     private var isInspection: Boolean = false
     private var animationsDisabled: Boolean = false
     private val extentCache = ListExtentCache()
+    private val accordion = AccordionFocusHandoff()
     private var previousCount: Int = 0
     private var previousContentViewport: Int = 0
     private var previousMaxScroll: Long = 0L
@@ -179,6 +181,7 @@ internal class ListLayoutController(
         check(layoutConfigVersion >= 0)
         val currentConfig = checkNotNull(config)
         val provider = currentProvider
+        accordion.prepare(provider, state.focusMemory)
         val viewportSize = LayoutPlacementCore.resolveViewportSize(this, constraints, isInspection)
         val vertical = currentConfig.orientation == Orientation.Vertical
         val padding =
@@ -300,7 +303,8 @@ internal class ListLayoutController(
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
         lastFirstMeasured = pass.firstMeasured
         val offsetAfterRows = state.scrollEngine.offset
-        val pinned = FocusNav.collectPinnedIndices(state, this@ListLayoutController)
+        val pins = FocusNav.collectPinnedIndices(state, this@ListLayoutController)
+        val pinned = accordion.pinHeader(pins, state.focusMemory.pendingHeader)
         with(pass) {
             placeExtraFocusRow(extraFocusIndex, extraFocusForward, effectiveCircular, offsetAfterRows)
         }

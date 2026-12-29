@@ -54,8 +54,10 @@ import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentHapticDetentConfig
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
+import mobi.parchment.compose.lazy.ParchmentKeySet
 import mobi.parchment.compose.lazy.ParchmentMotionPresets
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
+import mobi.parchment.compose.lazy.ParchmentPinchColumnTiers
 import mobi.parchment.compose.lazy.ParchmentPrependAnchorPolicy
 import mobi.parchment.compose.lazy.expandableSection
 import mobi.parchment.compose.lazy.parchmentCollapsingHeader
@@ -400,8 +402,9 @@ private fun SmokeHosts(
 private fun ComposeNativeFeedSmokeHost(count: Int) {
     val listState = rememberParchmentState()
     val gridState = rememberParchmentState()
-    val zoomState = rememberParchmentPinchZoomState(columnTiers = intArrayOf(1, 2, 4), initialColumns = 2)
-    val accordionState: ParchmentAccordionState = rememberParchmentAccordionState(initialExpandedKeys = setOf(100L))
+    val zoomState = rememberParchmentPinchZoomState(columnTiers = ParchmentPinchColumnTiers(1, 2, 4), initialColumns = 2)
+    val accordionState: ParchmentAccordionState =
+        rememberParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(100L))
     val chromeState: ParchmentChromeScrollState = rememberParchmentChromeScrollState(state = listState)
     val playbackState = rememberParchmentPlaybackFocusState(state = listState)
     val viewability = rememberParchmentViewabilityTracker(state = listState) { _ -> }
@@ -420,7 +423,7 @@ private fun ComposeNativeFeedSmokeHost(count: Int) {
                     sectionKey = 100L,
                     accordionState = accordionState,
                     stickyHeader = true,
-                    header = { _ -> Box(modifier = Modifier) },
+                    header = { _, headerModifier -> Box(modifier = headerModifier) },
                 ) {
                     items(count = count, key = { index -> index.toLong() }) { index ->
                         val active = playbackState.isActive(index.toLong())

@@ -301,8 +301,8 @@ internal fun recordSpatialState(
         ParchmentAxisConfig(
             Orientation.Vertical,
             frame.flags.reverseLayout,
-            frame.padding.beforePx,
-            frame.padding.afterPx,
+            frame.padding,
+            frame.flags.clipToPadding,
         )
     val info =
         ParchmentLayoutInfo(

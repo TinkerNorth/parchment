@@ -5,13 +5,11 @@ package mobi.parchment.compose.lazy.internal.layout
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
-import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.IntOffset
@@ -19,7 +17,6 @@ import androidx.compose.ui.unit.IntSize
 import mobi.parchment.compose.lazy.ParchmentItemInfo
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
 import mobi.parchment.compose.lazy.ParchmentSectionDecoration
-import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.StickyHeaderState
 import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
@@ -50,59 +47,6 @@ internal class StickyPinTracker {
     var childPushProgress: Float by mutableFloatStateOf(0f)
 
     var activePinnedInsetPx: Int = 0
-    private var previousExpandedChildren: HashMap<Long, IntRange>? = null
-    private var previousSnapshot: ParchmentSnapshot? = null
-    private var pendingHeaderFocusKey: Long = 0L
-    private var hasPendingHeaderFocus: Boolean = false
-
-    fun syncAccordionSections(
-        current: ParchmentSnapshot,
-        expandedChildren: HashMap<Long, IntRange>?,
-        pinnedItems: LazyLayoutPinnedItemList?,
-    ) {
-        val prevMap = previousExpandedChildren
-        val prevSnap = previousSnapshot
-        if (prevMap != null && prevSnap != null && pinnedItems != null) {
-            Snapshot.withoutReadObservation {
-                detectCollapsedFocusedSection(current, prevSnap, prevMap, expandedChildren, pinnedItems)
-            }
-        }
-        previousExpandedChildren = expandedChildren
-        previousSnapshot = current
-    }
-
-    private fun detectCollapsedFocusedSection(
-        current: ParchmentSnapshot,
-        prevSnap: ParchmentSnapshot,
-        prevMap: HashMap<Long, IntRange>,
-        expandedChildren: HashMap<Long, IntRange>?,
-        pinnedItems: LazyLayoutPinnedItemList,
-    ) {
-        if (pinnedItems.isEmpty()) return
-        for ((sectionKey, childRange) in prevMap) {
-            val stillHasHeader = current.positionForStableId(sectionKey) >= 0
-            val nowCollapsed = expandedChildren == null || sectionKey !in expandedChildren
-            if (!stillHasHeader || !nowCollapsed) continue
-            for (i in 0 until pinnedItems.size) {
-                val pinnedKey = pinnedItems[i].key
-                val prevIdx = if (pinnedKey is Long) prevSnap.positionForStableId(pinnedKey) else pinnedItems[i].index
-                val removed = pinnedKey !is Long || current.positionForStableId(pinnedKey) < 0
-                if (prevIdx in childRange && removed) {
-                    pendingHeaderFocusKey = sectionKey
-                    hasPendingHeaderFocus = true
-                    return
-                }
-            }
-        }
-    }
-
-    fun isPendingHeaderFocus(sectionKey: Long): Boolean = hasPendingHeaderFocus && pendingHeaderFocusKey == sectionKey
-
-    fun clearPendingHeaderFocus(sectionKey: Long) {
-        if (hasPendingHeaderFocus && pendingHeaderFocusKey == sectionKey) {
-            hasPendingHeaderFocus = false
-        }
-    }
 
     fun stateFor(
         index: Int,

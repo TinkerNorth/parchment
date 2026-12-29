@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import android.app.Activity
-import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.os.Handler
 import android.os.Looper
@@ -48,6 +47,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.createBitmap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -314,7 +314,7 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
         verifyDrawDisappearingSubscribesToFrameRevision()
         val pagerState = ParchmentState()
         val pageKeys = mutableStateListOf(1L, 2L)
-        val bitmap = Bitmap.createBitmap(360, 300, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(360, 300)
         val drawCanvas = Canvas(bitmap)
 
         withMountedLifecycleHost(width = 360, height = 300, content = {

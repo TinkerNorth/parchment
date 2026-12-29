@@ -10,12 +10,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.packFloats
-import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawElement
 
 private const val DEFAULT_SPATIAL_CAMERA_DISTANCE = 8f
 
 /**
- * Allocation-free policy writing a 2D/3D graphics-layer transform, sibling z-order, depth dimming,
+ * Policy writing a 2D/3D graphics-layer transform, sibling z-order, depth dimming,
  * focal specular sheen, and back-face visibility into a reusable [ParchmentMotionTransformScope].
  */
 @Immutable
@@ -25,8 +24,8 @@ public fun interface ParchmentSpatialMotionPolicy {
 }
 
 /**
- * Reusable mutable 2D/3D graphics-layer transform receiver evaluated by a
- * [ParchmentSpatialMotionPolicy] with zero per-frame allocations during scroll.
+ * Reusable mutable 2D/3D graphics-layer transform receiver. Built-in presets reuse the input pose.
+ * A custom [ParchmentSpatialMotionPolicy] receives an immutable pose at each evaluation.
  */
 @Stable
 public class ParchmentMotionTransformScope {
@@ -125,12 +124,16 @@ internal class MutableSpatialPose {
     @JvmField var density: Float = 1f
 }
 
-internal interface DirectSpatialMotionPolicy : ParchmentSpatialMotionPolicy {
+internal interface DirectSpatialMotionPolicy :
+    ParchmentSpatialMotionPolicy,
+    DirectMotionPolicy
+
+internal interface DirectMotionPolicy {
     fun ParchmentMotionTransformScope.evaluateDirect(pose: MutableSpatialPose)
 }
 
 /**
- * Applies a zero-allocation 3D [ParchmentSpatialMotionPolicy] to an item, propagating live sibling
+ * Applies a 3D [ParchmentSpatialMotionPolicy] to an item, propagating live sibling
  * [ParchmentMotionTransformScope.zIndex] to the parent lazy layout while rendering optional depth
  * dimming, focal specular sheen, and back-face culling without recomposing items.
  *
@@ -140,7 +143,7 @@ internal interface DirectSpatialMotionPolicy : ParchmentSpatialMotionPolicy {
  *
  * @param state hoisted [ParchmentState] owning scroll and viewport layout info
  * @param itemIndex zero-based item index within the layout
- * @param policy zero-allocation [ParchmentSpatialMotionPolicy] computing 3D transforms and shading
+ * @param policy [ParchmentSpatialMotionPolicy] computing 3D transforms and shading
  * @param cullOffscreen whether projected offscreen or back-face culled cards skip placement
  * @param clipShape optional clipping [Shape] enabling `saveLayer`-free `BlendMode.SrcOver` shading
  * @return modified [Modifier] applying 3D transforms, focus z-order boost, and surface shading
@@ -164,7 +167,12 @@ public fun Modifier.parchmentSpatialMotion(
             ),
         ).then(CardSurfaceDrawElement(state, itemIndex, policy, clipShape))
 
-/** Returns a copy of this transform with updated [transformOrigin]. */
+/**
+ * Returns a copy of this transform with updated [transformOrigin].
+ *
+ * @param transformOrigin fractional pivot for rotation and scaling
+ * @return a copy with the requested pivot
+ */
 public fun ParchmentTransformResult.withTransformOrigin(transformOrigin: TransformOrigin): ParchmentTransformResult =
     ParchmentTransformResult(
         base = this,
@@ -174,7 +182,12 @@ public fun ParchmentTransformResult.withTransformOrigin(transformOrigin: Transfo
         flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
     )
 
-/** Returns a copy of this transform with nonnegative [shadowElevation] in pixels. */
+/**
+ * Returns a copy of this transform with nonnegative [shadowElevation] in pixels.
+ *
+ * @param shadowElevation elevation above the underlying surface in pixels
+ * @return a copy with nonnegative shadow elevation
+ */
 public fun ParchmentTransformResult.withShadowElevation(shadowElevation: Float): ParchmentTransformResult =
     ParchmentTransformResult(
         base = this,
@@ -184,7 +197,12 @@ public fun ParchmentTransformResult.withShadowElevation(shadowElevation: Float):
         flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
     )
 
-/** Returns a copy of this transform with updated layer [clip] flag. */
+/**
+ * Returns a copy of this transform with updated layer [clip] flag.
+ *
+ * @param clip whether the layer clips content to its bounds
+ * @return a copy with the updated layer clip setting
+ */
 public fun ParchmentTransformResult.withClip(clip: Boolean): ParchmentTransformResult =
     ParchmentTransformResult(
         base = this,
@@ -194,7 +212,12 @@ public fun ParchmentTransformResult.withClip(clip: Boolean): ParchmentTransformR
         flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
     )
 
-/** Returns a copy of this transform with depth-dimming [dimAlpha] clamped to `[0f, 1f]`. */
+/**
+ * Returns a copy of this transform with depth-dimming [dimAlpha] clamped to `[0f, 1f]`.
+ *
+ * @param dimAlpha black overlay opacity between zero and one
+ * @return a copy with the bounded dimming opacity
+ */
 public fun ParchmentTransformResult.withDimAlpha(dimAlpha: Float): ParchmentTransformResult =
     ParchmentTransformResult(
         base = this,
@@ -204,7 +227,12 @@ public fun ParchmentTransformResult.withDimAlpha(dimAlpha: Float): ParchmentTran
         flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
     )
 
-/** Returns a copy of this transform with focal [specularIntensity] clamped to `[0f, 1f]`. */
+/**
+ * Returns a copy of this transform with focal [specularIntensity] clamped to `[0f, 1f]`.
+ *
+ * @param specularIntensity strength of the reflected light between zero and one
+ * @return a copy with the bounded highlight intensity
+ */
 public fun ParchmentTransformResult.withSpecularIntensity(specularIntensity: Float): ParchmentTransformResult =
     ParchmentTransformResult(
         base = this,
@@ -214,7 +242,12 @@ public fun ParchmentTransformResult.withSpecularIntensity(specularIntensity: Flo
         flags = (if (clip) TRANSFORM_FLAG_CLIP else 0) or (if (visible) TRANSFORM_FLAG_VISIBLE else 0),
     )
 
-/** Returns a copy of this transform with updated back-face culling [visible] flag. */
+/**
+ * Returns a copy of this transform with updated back-face culling [visible] flag.
+ *
+ * @param visible whether the transformed item should draw
+ * @return a copy with the requested front-face visibility
+ */
 public fun ParchmentTransformResult.withVisible(visible: Boolean): ParchmentTransformResult =
     ParchmentTransformResult(
         base = this,

@@ -390,7 +390,11 @@ public class Stage10RecipesOracleTest {
         deck.updateDrag(offsetX = 180f, offsetY = 10f, deckWidthPx = 300f, deckHeightPx = 400f)
         assertEquals(ParchmentCardSwipeDirection.RIGHT, deck.activeSwipeDirection)
         val release = DeckReleaseSample(180f, 10f, velocityX = 400f, velocityY = 0f, 300f, 400f)
-        val horizontal = setOf(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
+        val horizontal =
+            ParchmentCardSwipeDirections(
+                ParchmentCardSwipeDirection.LEFT,
+                ParchmentCardSwipeDirection.RIGHT,
+            )
         assertEquals(
             ParchmentCardSwipeDirection.RIGHT,
             resolveDeckCommitDirection(release, DEFAULT_DECK_DISMISS_THRESHOLD_FRACTION, horizontal),

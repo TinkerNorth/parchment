@@ -99,6 +99,14 @@ class ComposeMetricsTest(unittest.TestCase):
         with self.assertRaises(FrozenInstanceError):
             result.violations = ()  # type: ignore[misc]
 
+    def test_wrong_compilation_reports_cannot_pass_an_archive_gate(self):
+        report = discover_reports(self._write_reports())
+        for kind in ("classes", "composables"):
+            with self.subTest(kind=kind):
+                result = check_metrics(report, **{"public_" + kind: frozenset({"only.in.release"})})
+                self.assertEqual(1, len(result.violations))
+                self.assertIn(f"no matching public {kind}", result.violations[0])
+
     def test_include_non_public_catches_internal_and_private_instability(self):
         report_dir = self._write_reports()
         report = discover_reports(report_dir)
@@ -402,6 +410,8 @@ class ComposeMetricsTest(unittest.TestCase):
         allowlist_path = Path(__file__).resolve().parents[1] / "checks/compose-metrics/allowlist.txt"
         self.assertTrue(allowlist_path.is_file())
         checked_in_allowlist = load_allowlist(allowlist_path)
-        self.assertIn("mobi.parchment.compose.lazy.LazyParchmentCardDeck", checked_in_allowlist)
-        passed = check_metrics(report, allowlist=checked_in_allowlist)
+        deck = "mobi.parchment.compose.lazy.LazyParchmentCardDeck"
+        self.assertEqual(frozenset(), checked_in_allowlist)
+        self.assertEqual(failed.violations, check_metrics(report, allowlist=checked_in_allowlist).violations)
+        passed = check_metrics(report, allowlist=frozenset({deck}))
         self.assertEqual(passed.violations, ())

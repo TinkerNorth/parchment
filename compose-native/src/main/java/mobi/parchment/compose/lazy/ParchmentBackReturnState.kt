@@ -37,7 +37,11 @@ public class ParchmentBackReturnState {
         progress = 0f
     }
 
-    /** Updates scrub [progress], clamping finite values into `[0f, 1f]`. */
+    /**
+     * Updates the active scrub.
+     *
+     * @param progress finite gesture fraction, clamped to the interval from zero to one
+     */
     public fun updateProgress(progress: Float) {
         require(progress.isFinite()) { "Predictive back progress must be finite." }
         isActive = true
@@ -67,6 +71,10 @@ public class ParchmentBackReturnState {
     }
 }
 
-/** Remembers a [ParchmentBackReturnState] across recompositions. */
+/**
+ * Remembers a [ParchmentBackReturnState] across recompositions.
+ *
+ * @return the state that receives gesture progress and completion events
+ */
 @Composable
 public fun rememberParchmentBackReturnState(): ParchmentBackReturnState = remember { ParchmentBackReturnState() }

@@ -37,7 +37,7 @@ public final class ParchmentUnrememberedStateDetector extends Detector
                     "Parchment state, pattern, tracker, or controller allocated without remember in"
                             + " Composable",
                     "Constructing ParchmentState, ShelfStateStore, ParchmentSelectionState,"
-                            + " ParchmentPattern, StickyHeaderState, ParchmentSlotDecorationState,"
+                            + " ParchmentPattern, StickyHeaderState,"
                             + " ParchmentCardDeckState, ParchmentAccordionState,"
                             + " ParchmentBackReturnState, ParchmentChromeScrollState,"
                             + " ParchmentCrossCollectionDragState, ParchmentItemGestureState,"

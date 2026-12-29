@@ -116,7 +116,13 @@ if (savedInstanceState != null) {
 
 ## Jetpack Compose Native twin
 
-In `:parchment-compose-native`, `LazyParchmentCardDeck` lazily composes only the top `visibleDepth + 1` cards, drives 2D peels and `BlendMode.SrcAtop` depth shading in graphics layers with zero recompositions, supports peeking background card tap-to-focus out of the box, and persists `topIndex` plus multi-step undo history automatically into a `Bundle` via `rememberParchmentCardDeckState()` (`ParchmentCardDeckState.Saver`):
+In the current source checkout, `LazyParchmentCardDeck` in `:parchment-compose-native` composes at most `visibleDepth + 1` cards. Drag the top card to peel it away, or tap a visible card behind it to bring it forward. The deck shades cards with `BlendMode.SrcAtop`. Supplying a matching `cardShape` lets it clip and shade with `BlendMode.SrcOver` without an offscreen layer.
+
+`rememberParchmentCardDeckState()` saves the top index, last dismissal direction, and up to 64 distinct undo positions. Restored decks retain their place while waiting for the first nonempty data. Call `deckState.cancelActiveInteraction()` to stop a drag or spring when navigation takes over. While either is in progress, `deckState.isDragging` is true.
+
+The D-pad uses the allowed horizontal directions if any are enabled. A vertical-only deck uses the allowed vertical directions. This leaves the other axis free for focus movement. TalkBack offers Undo even after the final dismissal.
+
+The example uses `setOf` for the preview pinned to this guide. When building the current source checkout, replace `setOf` with `ParchmentCardSwipeDirections` and keep the same direction arguments.
 
 ```kotlin
 val deckState = rememberParchmentCardDeckState()

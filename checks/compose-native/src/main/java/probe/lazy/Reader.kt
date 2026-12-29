@@ -43,6 +43,7 @@ import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentItemGestureCallbacks
 import mobi.parchment.compose.lazy.ParchmentItemGestureConfig
 import mobi.parchment.compose.lazy.ParchmentItemGestureState
+import mobi.parchment.compose.lazy.ParchmentKeySet
 import mobi.parchment.compose.lazy.ParchmentMagneticSnapPolicy
 import mobi.parchment.compose.lazy.ParchmentMorphContainer
 import mobi.parchment.compose.lazy.ParchmentMorphMode
@@ -51,6 +52,7 @@ import mobi.parchment.compose.lazy.ParchmentPageIndicator
 import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
 import mobi.parchment.compose.lazy.ParchmentParallaxStage
 import mobi.parchment.compose.lazy.ParchmentPattern
+import mobi.parchment.compose.lazy.ParchmentPinchColumnTiers
 import mobi.parchment.compose.lazy.ParchmentPinchZoomState
 import mobi.parchment.compose.lazy.ParchmentPlaybackFocusState
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
@@ -388,11 +390,11 @@ fun FeedZoomAccordionAndHingeReader(
     val gridState = rememberParchmentState()
     val zoomState: ParchmentPinchZoomState =
         rememberParchmentPinchZoomState(
-            columnTiers = intArrayOf(1, 2, PROBE_PINCH_MAX_COLUMNS),
+            columnTiers = ParchmentPinchColumnTiers(1, 2, PROBE_PINCH_MAX_COLUMNS),
             initialColumns = 2,
         )
     val accordionState: ParchmentAccordionState =
-        rememberParchmentAccordionState(initialExpandedKeys = setOf(PROBE_ACCORDION_SECTION_KEY))
+        rememberParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(PROBE_ACCORDION_SECTION_KEY))
     val chromeState: ParchmentChromeScrollState = rememberParchmentChromeScrollState(state = listState)
     val viewability: ParchmentViewabilityTracker = rememberParchmentViewabilityTracker(state = listState) { _ -> }
     val playback: ParchmentPlaybackFocusState = rememberParchmentPlaybackFocusState(state = listState)
@@ -418,7 +420,7 @@ fun FeedZoomAccordionAndHingeReader(
                 sectionKey = PROBE_ACCORDION_SECTION_KEY,
                 accordionState = accordionState,
                 stickyHeader = true,
-                header = { _ -> Box(modifier = Modifier) },
+                header = { _, headerModifier -> Box(modifier = headerModifier) },
             ) {
                 items(count = count, key = { index -> index.toLong() }) { index ->
                     val highlighted = playback.isActive(index.toLong()) || index.toLong() in viewability.visibleKeys

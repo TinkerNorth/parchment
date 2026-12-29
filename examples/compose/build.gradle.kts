@@ -15,6 +15,9 @@ android {
     }
     sourceSets {
         getByName("androidTest").kotlin.directories.add("src/mosaicTrial/kotlin")
+        getByName("androidTest").kotlin.directories.add(
+            "../../compose-native/src/test/java/mobi/parchment/compose/lazy/interop",
+        )
     }
     lint {
         lintConfig = file("lint.xml")
@@ -29,6 +32,9 @@ dependencies {
     implementation(project(":parchment-compose"))
     androidTestImplementation(project(":parchment-compose-native"))
     androidTestImplementation(libs.activity)
+    androidTestImplementation(libs.androidx.activity.compose)
+    androidTestImplementation(libs.compose.material3)
+    androidTestImplementation(libs.compose.test.junit4)
     androidTestImplementation(libs.parchment.recyclerview)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.test.runner)

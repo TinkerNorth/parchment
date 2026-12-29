@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.ViewConfiguration
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
@@ -12,7 +11,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
@@ -39,24 +37,12 @@ import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
 import mobi.parchment.compose.lazy.internal.core.IndexedExtentSource
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
-import mobi.parchment.compose.lazy.internal.layout.PhysicsLoopOptions
-import mobi.parchment.compose.lazy.internal.layout.PhysicsLoopResult
 import mobi.parchment.compose.lazy.internal.layout.SNAP_CENTER_FRACTION
 import mobi.parchment.compose.lazy.internal.layout.SNAP_SETTLE_EPSILON_PX
 import mobi.parchment.compose.lazy.internal.layout.SnapAxisMetrics
-import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.SnapFlight
 import mobi.parchment.compose.lazy.internal.layout.SnapFlingConfig
-import mobi.parchment.compose.lazy.internal.layout.boundaryResidualVelocity
-import mobi.parchment.compose.lazy.internal.layout.coastSpline
-import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
-import mobi.parchment.compose.lazy.internal.layout.drivePhysicsLoop
-import mobi.parchment.compose.lazy.internal.layout.isJumpStalled
-import mobi.parchment.compose.lazy.internal.layout.projectCoastDistance
-import mobi.parchment.compose.lazy.internal.layout.remainingVelocityOnJumpStall
-import mobi.parchment.compose.lazy.internal.layout.settleToTarget
-import mobi.parchment.engine.ScrollPhysicsEngine
 import mobi.parchment.widget.adapterview.SnapAlignment
-import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -69,6 +55,9 @@ private const val HASH_MULTIPLIER = 31
  * target and launch velocity is at or below [escapeVelocityPxPerSec] (inclusive) without reversing
  * direction past origin, the fling captures the target and settles with the critical spring.
  * Otherwise free spline coasting continues.
+ *
+ * @param captureRadiusPx largest distance in pixels between the projected landing and the snap point
+ * @param escapeVelocityPxPerSec speed in pixels per second above which the fling coasts freely
  */
 @Immutable
 public class ParchmentMagneticSnapPolicy(
@@ -84,7 +73,13 @@ public class ParchmentMagneticSnapPolicy(
         }
     }
 
-    /** Returns `true` when [distancePx] and [velocityPxPerSec] fall within the magnetic capture envelope. */
+    /**
+     * Returns `true` when [distancePx] and [velocityPxPerSec] fall within the magnetic capture envelope.
+     *
+     * @param distancePx signed distance to the candidate in pixels
+     * @param velocityPxPerSec signed launch speed in pixels per second
+     * @return `true` when both capture thresholds are met
+     */
     public fun shouldCapture(
         distancePx: Double,
         velocityPxPerSec: Float,
@@ -93,7 +88,14 @@ public class ParchmentMagneticSnapPolicy(
         return abs(velocityPxPerSec) <= escapeVelocityPxPerSec && abs(distancePx) <= captureRadiusPx.toDouble()
     }
 
-    /** Returns [candidateDelta] when captured without reversing fling direction, else [projectedDelta]. */
+    /**
+     * Returns [candidateDelta] when captured without reversing fling direction, else [projectedDelta].
+     *
+     * @param projectedDelta signed coast distance in pixels
+     * @param candidateDelta signed distance to the snap point in pixels
+     * @param velocityPxPerSec signed launch speed in pixels per second
+     * @return the captured snap distance or the original projection
+     */
     public fun evaluateTarget(
         projectedDelta: Double,
         candidateDelta: Double,
@@ -123,25 +125,16 @@ public class ParchmentMagneticSnapPolicy(
         "ParchmentMagneticSnapPolicy(captureRadiusPx=$captureRadiusPx, escapeVelocityPxPerSec=$escapeVelocityPxPerSec)"
 }
 
-private class SnapCoastLaunch(
-    val initialVelocity: Float,
-    val projectedDelta: Double,
-    val viewportMain: Int,
-    val isCircular: Boolean,
-)
-
-private class SnapDirectLaunch(
-    val initialVelocity: Float,
-    val projectedDelta: Double,
-    val isCircular: Boolean,
-    val initialStartNanos: Long,
-)
-
 /**
  * Critically damped, zero-overshoot snap [FlingBehavior] backed by Parchment's `ScrollPhysics`
  * and [SnapAlignment], with optional [ParchmentMagneticSnapPolicy] capture/escape support.
  *
  * Honors `maxCellsPerFling` paging bounds and settles instantaneously under reduced motion.
+ * At a finite edge a fling that would travel past the target keeps its spline trajectory so that
+ * the parent or overscroll effect can receive the remaining velocity.
+ *
+ * @param state scroll position and measured viewport of the host layout
+ * @param config alignment, paging, motion and direction settings
  */
 @Stable
 public class ParchmentSnapFlingBehavior internal constructor(
@@ -236,167 +229,23 @@ public class ParchmentSnapFlingBehavior internal constructor(
         return when {
             !initialVelocity.isFinite() -> 0f
             info.visibleItemsInfo.isEmpty() -> initialVelocity
-            else -> dispatchFling(info, initialVelocity)
-        }
-    }
-
-    private suspend fun ScrollScope.dispatchFling(
-        info: ParchmentLayoutInfo,
-        initialVelocity: Float,
-    ): Float {
-        val effectiveCircular = config.explicitCircular ?: (state.targetResolver?.isCircular == true)
-        val physics = ScrollPhysicsEngine()
-        val projectedDelta = projectCoastDistance(physics, initialVelocity, config.densityDpi)
-        val viewportMain = ViewportItemMetrics.viewportMainExtent(info)
-        val shouldCoast =
-            config.maxCellsPerFling == 0 && viewportMain > 0 && abs(projectedDelta) > viewportMain.toDouble()
-        return if (shouldCoast) {
-            val launch = SnapCoastLaunch(initialVelocity, projectedDelta, viewportMain, effectiveCircular)
-            performUnboundedCoastAndSnap(physics, info, launch)
-        } else {
-            val launch =
-                SnapDirectLaunch(
-                    initialVelocity,
-                    projectedDelta,
-                    effectiveCircular,
-                    CriticalSpringDriver.NO_FRAME_NANOS,
-                )
-            performDirectSnapOrCoast(physics, info, launch)
-        }
-    }
-
-    private suspend fun ScrollScope.performUnboundedCoastAndSnap(
-        physics: ScrollPhysicsEngine,
-        initialInfo: ParchmentLayoutInfo,
-        launch: SnapCoastLaunch,
-    ): Float {
-        val policy = config.magneticPolicy
-        val motionScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-        return when {
-            policy != null && abs(launch.initialVelocity) > policy.escapeVelocityPxPerSec ->
-                coastSpline(physics, launch.initialVelocity, config.densityDpi)
-            motionScale == 0f ->
-                performReducedMotionCoastAndSnap(initialInfo, launch)
             else -> {
-                val friction = ViewConfiguration.getScrollFriction().toDouble()
-                val loopOptions =
-                    PhysicsLoopOptions(
-                        startPhysics = { startNanos ->
-                            physics.startFling(
-                                launch.initialVelocity.toDouble(),
-                                friction,
-                                config.densityDpi,
-                                startNanos,
-                            )
-                        },
-                        stopWhenRemainingAtMost = launch.viewportMain.toDouble(),
-                    )
-                val coastResult = drivePhysicsLoop(physics, loopOptions)
-                finishCoastAndSnap(physics, initialInfo, launch, coastResult)
+                val circular = config.explicitCircular ?: (state.targetResolver?.isCircular == true)
+                SnapFlight(state, this, config.densityDpi, circular, initialVelocity).fling(info, config)
             }
-        }
-    }
-
-    private suspend fun ScrollScope.finishCoastAndSnap(
-        physics: ScrollPhysicsEngine,
-        initialInfo: ParchmentLayoutInfo,
-        launch: SnapCoastLaunch,
-        coastResult: PhysicsLoopResult,
-    ): Float {
-        val latestInfo = state.layoutInfo
-        return when {
-            coastResult.stalled || latestInfo.visibleItemsInfo.isEmpty() -> coastResult.remainingVelocity
-            latestInfo === initialInfo -> {
-                if (physics.isFinished) {
-                    0f
-                } else {
-                    val options = PhysicsLoopOptions(initialDelivered = coastResult.delivered)
-                    drivePhysicsLoop(physics, options).remainingVelocity
-                }
-            }
-            else -> {
-                val remainingCoast = if (physics.isFinished) 0.0 else launch.projectedDelta - coastResult.delivered
-                val direct =
-                    SnapDirectLaunch(
-                        initialVelocity = coastResult.remainingVelocity,
-                        projectedDelta = remainingCoast,
-                        isCircular = launch.isCircular,
-                        initialStartNanos = coastResult.lastFrameNanos,
-                    )
-                performDirectSnapOrCoast(physics, latestInfo, direct)
-            }
-        }
-    }
-
-    private fun ScrollScope.performReducedMotionCoastAndSnap(
-        initialInfo: ParchmentLayoutInfo,
-        launch: SnapCoastLaunch,
-    ): Float {
-        val target = launch.projectedDelta.toFloat()
-        val jumped = scrollBy(target)
-        check(jumped.isFinite())
-        if (isJumpStalled(target, jumped)) {
-            return remainingVelocityOnJumpStall(launch.initialVelocity, target, jumped)
-        }
-        val latestInfo = state.layoutInfo
-        if (latestInfo !== initialInfo && latestInfo.visibleItemsInfo.isNotEmpty()) {
-            val options =
-                SnapDeltaOptions(
-                    layoutDirection = config.layoutDirection,
-                    isCircular = launch.isCircular,
-                    targetResolver = state.targetResolver,
-                    currentScrollOffset = state.scrollOffsetPixels,
-                )
-            val snapDelta = computeSnapDelta(latestInfo, config.alignment, 0.0, 0, options)
-            if (abs(snapDelta) >= SNAP_SETTLE_EPSILON_PX) {
-                val snapConsumed = scrollBy(snapDelta.toFloat())
-                check(snapConsumed.isFinite())
-            }
-        }
-        return 0f
-    }
-
-    private suspend fun ScrollScope.performDirectSnapOrCoast(
-        physics: ScrollPhysicsEngine,
-        info: ParchmentLayoutInfo,
-        launch: SnapDirectLaunch,
-    ): Float {
-        val options =
-            SnapDeltaOptions(
-                layoutDirection = config.layoutDirection,
-                isCircular = launch.isCircular,
-                targetResolver = state.targetResolver,
-                currentScrollOffset = state.scrollOffsetPixels,
-            )
-        val snapDelta =
-            computeSnapDelta(info, config.alignment, launch.projectedDelta, config.maxCellsPerFling, options)
-        val policy = config.magneticPolicy
-        return if (policy != null) {
-            val evaluated = policy.evaluateTarget(launch.projectedDelta, snapDelta, launch.initialVelocity)
-            val withinCapture = policy.shouldCapture(snapDelta - launch.projectedDelta, launch.initialVelocity)
-            val captured = evaluated == snapDelta && withinCapture
-            when {
-                captured && abs(snapDelta) >= SNAP_SETTLE_EPSILON_PX ->
-                    settleToTarget(
-                        physics = physics,
-                        targetDelta = snapDelta,
-                        initialVelocity = launch.initialVelocity,
-                        densityDpi = config.densityDpi,
-                        initialStartNanos = launch.initialStartNanos,
-                    )
-                !captured && abs(launch.projectedDelta) >= SNAP_SETTLE_EPSILON_PX ->
-                    coastSpline(physics, launch.initialVelocity, config.densityDpi, launch.initialStartNanos)
-                else -> boundaryResidualVelocity(state, launch.initialVelocity)
-            }
-        } else if (abs(snapDelta) >= SNAP_SETTLE_EPSILON_PX) {
-            settleToTarget(physics, snapDelta, launch.initialVelocity, config.densityDpi, launch.initialStartNanos)
-        } else {
-            boundaryResidualVelocity(state, launch.initialVelocity)
         }
     }
 }
 
-/** Remembers a Parchment [FlingBehavior] snapping settled flings onto [alignment] via `ScrollPhysics`. */
+/**
+ * Remembers a Parchment [FlingBehavior] snapping settled flings onto [alignment] via `ScrollPhysics`.
+ *
+ * @param state scroll position and measured viewport of the host layout
+ * @param alignment matching points on the viewport and the item
+ * @param maxCellsPerFling maximum number of item steps per fling, or zero for unbounded travel
+ * @param magneticPolicy optional distance and velocity thresholds for snap capture
+ * @return a fling behavior using the current density and layout direction
+ */
 @Composable
 public fun rememberParchmentSnapFlingBehavior(
     state: ParchmentState,
@@ -543,9 +392,8 @@ internal suspend fun animateTapToFocus(
 ) {
     val delta = computeTapToFocusDelta(state, itemIndex, alignment, layoutDirection)
     if (delta != null && abs(delta) >= SNAP_SETTLE_EPSILON_PX) {
-        val physics = ScrollPhysicsEngine()
         state.scroll {
-            val residual = settleToTarget(physics, delta, 0f, densityDpi)
+            val residual = SnapFlight(state, this, densityDpi, false, 0f).settleToTarget(delta)
             check(residual.isFinite())
         }
     } else if (delta == null && state.targetResolver != null) {

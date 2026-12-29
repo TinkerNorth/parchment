@@ -26,6 +26,11 @@ public interface ParchmentItemScope {
      *
      * Pure scrolling never triggers placement animations. Under inspection mode (`@Preview`) or
      * reduced motion, items snap immediately without animating.
+     *
+     * @param fadeInSpec animation for appearing items, or null to skip the fade
+     * @param placementSpec animation for position changes, or null for immediate placement
+     * @param fadeOutSpec animation for disappearing items, or null to skip the fade
+     * @return a modifier that animates changes to the keyed item
      */
     public fun Modifier.animateItem(
         fadeInSpec: FiniteAnimationSpec<Float>? = spring(stiffness = Spring.StiffnessMediumLow),

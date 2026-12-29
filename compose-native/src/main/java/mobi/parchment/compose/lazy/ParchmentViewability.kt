@@ -4,10 +4,9 @@
 package mobi.parchment.compose.lazy
 
 import android.os.SystemClock
+import androidx.collection.MutableLongObjectMap
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -15,15 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import mobi.parchment.compose.lazy.internal.core.Disposal
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_VIEWABILITY_MIN_FRACTION = 0.5f
@@ -160,7 +151,8 @@ private class TrackedViewabilityEntry(
 public class ParchmentViewabilityTracker(
     private val config: ParchmentViewabilityConfig = ParchmentViewabilityConfig.Default,
 ) {
-    private val active = LinkedHashMap<Long, TrackedViewabilityEntry>()
+    private val active = MutableLongObjectMap<TrackedViewabilityEntry>()
+    private var activeKeysDirty = false
     private var visibleKeysState: Set<Long> by mutableStateOf(emptySet())
     private var committedCountState: Int by mutableIntStateOf(0)
 
@@ -176,8 +168,8 @@ public class ParchmentViewabilityTracker(
         info: ParchmentLayoutInfo,
         nowMillis: Long,
         onEvent: (ParchmentViewabilityEvent) -> Unit,
-    ): Long? {
-        for (entry in active.values) {
+    ): Long {
+        active.forEachValue { entry ->
             entry.seenInPass = false
             entry.lastFraction = 0f
         }
@@ -185,35 +177,59 @@ public class ParchmentViewabilityTracker(
         for (i in visible.indices) {
             val item = visible[i]
             val fraction = computeItemVisibleFraction(info, item)
-            processVisibleItem(item, fraction, nowMillis, onEvent)
+            val existing = active[item.key]
+            if (existing != null) {
+                existing.index = item.index
+                existing.lastFraction = fraction
+                if (fraction >= config.minVisibleFraction) existing.seenInPass = true
+            } else if (fraction >= config.minVisibleFraction) {
+                active[item.key] = TrackedViewabilityEntry(item.index, nowMillis, fraction)
+                activeKeysDirty = true
+                val event = ParchmentViewabilityEventType.ENTERED
+                onEvent(ParchmentViewabilityEvent(event, item.index, item.key, fraction, 0L))
+            }
         }
-        flushUnseenExits(nowMillis, onEvent)
-        syncVisibleKeys()
-        return nextDwellWakeupDelay(nowMillis)
+        active.removeIf { key, entry ->
+            if (!entry.seenInPass) {
+                activeKeysDirty = true
+                onEvent(entry.exit(key, entry.lastFraction, nowMillis))
+            }
+            !entry.seenInPass
+        }
+        if (activeKeysDirty) {
+            visibleKeysState = buildSet(active.size) { active.forEachKey { add(it) } }
+            activeKeysDirty = false
+        }
+        return evaluateDwell(nowMillis, onEvent)
     }
 
     internal fun evaluateDwell(
         nowMillis: Long,
         onEvent: (ParchmentViewabilityEvent) -> Unit,
-    ): Long? {
-        for ((key, entry) in active) {
-            if (entry.impressionCommitted) continue
-            val dwell = (nowMillis - entry.enteredAtMillis).coerceAtLeast(0L)
-            if (dwell >= config.impressionDwellMillis) {
-                entry.impressionCommitted = true
-                committedCountState++
-                onEvent(
-                    ParchmentViewabilityEvent(
-                        type = ParchmentViewabilityEventType.IMPRESSION_COMMITTED,
-                        index = entry.index,
-                        key = key,
-                        visibleFraction = entry.lastFraction,
-                        dwellMillis = dwell,
-                    ),
-                )
+    ): Long {
+        var soonest = NO_DEADLINE
+        active.forEach { key, entry ->
+            if (!entry.impressionCommitted) {
+                val dwell = (nowMillis - entry.enteredAtMillis).coerceAtLeast(0L)
+                val remaining = config.impressionDwellMillis - dwell
+                if (remaining <= 0L) {
+                    entry.impressionCommitted = true
+                    committedCountState++
+                    onEvent(
+                        ParchmentViewabilityEvent(
+                            ParchmentViewabilityEventType.IMPRESSION_COMMITTED,
+                            entry.index,
+                            key,
+                            entry.lastFraction,
+                            dwell,
+                        ),
+                    )
+                } else if (soonest == NO_DEADLINE || remaining < soonest) {
+                    soonest = remaining
+                }
             }
         }
-        return nextDwellWakeupDelay(nowMillis)
+        return soonest
     }
 
     internal fun flushExits(
@@ -221,127 +237,24 @@ public class ParchmentViewabilityTracker(
         onEvent: (ParchmentViewabilityEvent) -> Unit,
     ) {
         if (active.isEmpty()) return
-        for ((key, entry) in active) {
-            val dwell = (nowMillis - entry.enteredAtMillis).coerceAtLeast(0L)
-            onEvent(
-                ParchmentViewabilityEvent(
-                    type = ParchmentViewabilityEventType.EXITED,
-                    index = entry.index,
-                    key = key,
-                    visibleFraction = 0f,
-                    dwellMillis = dwell,
-                ),
-            )
-        }
+        active.forEach { key, entry -> onEvent(entry.exit(key, 0f, nowMillis)) }
         active.clear()
-        if (visibleKeysState.isNotEmpty()) {
-            visibleKeysState = emptySet()
-        }
+        visibleKeysState = emptySet()
+        activeKeysDirty = false
     }
 
-    private fun processVisibleItem(
-        item: ParchmentItemInfo,
+    private fun TrackedViewabilityEntry.exit(
+        key: Long,
         fraction: Float,
         nowMillis: Long,
-        onEvent: (ParchmentViewabilityEvent) -> Unit,
-    ) {
-        val existing = active[item.key]
-        if (fraction < config.minVisibleFraction) {
-            if (existing != null) {
-                existing.index = item.index
-                existing.lastFraction = fraction
-            }
-            return
-        }
-        if (existing == null) {
-            val created = TrackedViewabilityEntry(item.index, nowMillis, fraction)
-            active[item.key] = created
-            onEvent(
-                ParchmentViewabilityEvent(
-                    type = ParchmentViewabilityEventType.ENTERED,
-                    index = item.index,
-                    key = item.key,
-                    visibleFraction = fraction,
-                    dwellMillis = 0L,
-                ),
-            )
-            if (config.impressionDwellMillis == 0L) {
-                created.impressionCommitted = true
-                committedCountState++
-                onEvent(
-                    ParchmentViewabilityEvent(
-                        type = ParchmentViewabilityEventType.IMPRESSION_COMMITTED,
-                        index = item.index,
-                        key = item.key,
-                        visibleFraction = fraction,
-                        dwellMillis = 0L,
-                    ),
-                )
-            }
-        } else {
-            existing.seenInPass = true
-            existing.index = item.index
-            existing.lastFraction = fraction
-            val dwell = (nowMillis - existing.enteredAtMillis).coerceAtLeast(0L)
-            if (!existing.impressionCommitted && dwell >= config.impressionDwellMillis) {
-                existing.impressionCommitted = true
-                committedCountState++
-                onEvent(
-                    ParchmentViewabilityEvent(
-                        type = ParchmentViewabilityEventType.IMPRESSION_COMMITTED,
-                        index = item.index,
-                        key = item.key,
-                        visibleFraction = fraction,
-                        dwellMillis = dwell,
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun flushUnseenExits(
-        nowMillis: Long,
-        onEvent: (ParchmentViewabilityEvent) -> Unit,
-    ) {
-        val iterator = active.entries.iterator()
-        while (iterator.hasNext()) {
-            val mapEntry = iterator.next()
-            val entry = mapEntry.value
-            if (!entry.seenInPass) {
-                val key = mapEntry.key
-                iterator.remove()
-                val dwell = (nowMillis - entry.enteredAtMillis).coerceAtLeast(0L)
-                onEvent(
-                    ParchmentViewabilityEvent(
-                        type = ParchmentViewabilityEventType.EXITED,
-                        index = entry.index,
-                        key = key,
-                        visibleFraction = entry.lastFraction,
-                        dwellMillis = dwell,
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun nextDwellWakeupDelay(nowMillis: Long): Long? {
-        var soonest = Long.MAX_VALUE
-        for (entry in active.values) {
-            if (!entry.impressionCommitted) {
-                val remaining = (entry.enteredAtMillis + config.impressionDwellMillis - nowMillis).coerceAtLeast(1L)
-                if (remaining < soonest) soonest = remaining
-            }
-        }
-        return if (soonest == Long.MAX_VALUE) null else soonest
-    }
-
-    private fun syncVisibleKeys() {
-        val current = visibleKeysState
-        val changed = current.size != active.size || !current.containsAll(active.keys)
-        if (changed) {
-            visibleKeysState = active.keys.toSet()
-        }
-    }
+    ): ParchmentViewabilityEvent =
+        ParchmentViewabilityEvent(
+            ParchmentViewabilityEventType.EXITED,
+            index,
+            key,
+            fraction,
+            (nowMillis - enteredAtMillis).coerceAtLeast(0L),
+        )
 }
 
 /**
@@ -361,50 +274,13 @@ public fun rememberParchmentViewabilityTracker(
 ): ParchmentViewabilityTracker {
     val tracker = remember(state, config) { ParchmentViewabilityTracker(config) }
     val latestOnEvent = rememberUpdatedState(onEvent)
-    val isInspection = LocalInspectionMode.current
-
-    if (!isInspection) {
-        val lifecycleOwner = LocalLifecycleOwner.current
-        val lifecycleStarted =
-            remember(lifecycleOwner) {
-                mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-            }
+    if (!LocalInspectionMode.current) {
         val emit: (ParchmentViewabilityEvent) -> Unit = remember(latestOnEvent) { { latestOnEvent.value(it) } }
-
-        LaunchedEffect(state, tracker, lifecycleStarted.value) {
-            if (!lifecycleStarted.value) return@LaunchedEffect
-            var dwellJob: Job? = null
-            try {
-                snapshotFlow { state.layoutInfo }.collect { info ->
-                    dwellJob?.cancel()
-                    val now = SystemClock.uptimeMillis()
-                    val nextDelay = tracker.evaluateLayoutInfo(info, now, emit)
-                    if (nextDelay != null) {
-                        dwellJob = launch { runViewabilityDwellWakeups(tracker, nextDelay, emit) }
-                    }
-                }
-            } finally {
-                dwellJob?.cancel()
-            }
-        }
-
-        DisposableEffect(state, lifecycleOwner, tracker) {
-            val lifecycle = lifecycleOwner.lifecycle
-            val started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-            lifecycleStarted.value = started
-            if (!started) tracker.flushExits(SystemClock.uptimeMillis(), emit)
-            val observer =
-                LifecycleEventObserver { _, _ ->
-                    val nextStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
-                    lifecycleStarted.value = nextStarted
-                    if (!nextStarted) tracker.flushExits(SystemClock.uptimeMillis(), emit)
-                }
-            lifecycle.addObserver(observer)
-            Disposal {
-                lifecycle.removeObserver(observer)
-                tracker.flushExits(SystemClock.uptimeMillis(), emit)
-            }
-        }
+        DwellEffect(
+            state = state,
+            sample = remember(tracker) { DwellSample { tracker.evaluateLayoutInfo(state.layoutInfo, it, emit) } },
+            onStop = { tracker.flushExits(SystemClock.uptimeMillis(), emit) },
+        )
     }
     return tracker
 }
@@ -425,16 +301,4 @@ internal fun computeItemVisibleFraction(
     val visibleArea = visibleW.toLong() * visibleH.toLong()
     val totalArea = itemW.toLong() * itemH.toLong()
     return (visibleArea.toFloat() / totalArea.toFloat()).coerceIn(0f, 1f)
-}
-
-private suspend fun runViewabilityDwellWakeups(
-    tracker: ParchmentViewabilityTracker,
-    initialDelayMillis: Long,
-    onEvent: (ParchmentViewabilityEvent) -> Unit,
-) {
-    var nextDelay: Long? = initialDelayMillis
-    while (nextDelay != null) {
-        delay(nextDelay)
-        nextDelay = tracker.evaluateDwell(SystemClock.uptimeMillis(), onEvent)
-    }
 }

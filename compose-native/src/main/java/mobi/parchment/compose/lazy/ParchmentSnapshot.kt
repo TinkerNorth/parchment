@@ -101,7 +101,12 @@ public interface ParchmentSnapshot : StableIdLookup {
     /** Total number of items in this immutable snapshot. */
     public val itemCount: Int
 
-    /** Returns the unique stable 64-bit ID for [position]. */
+    /**
+     * Returns the unique stable 64-bit ID for [position].
+     *
+     * @param position zero-based position in this snapshot
+     * @return the stable ID used for reverse lookup and restoration
+     */
     public fun idAt(position: Int): Long
 }
 
@@ -120,6 +125,10 @@ internal fun ParchmentSnapshot.findStableIdNear(
 /**
  * A reading position anchored by stable item identity, ordinal fallback, and signed leading edge
  * relative to the viewport's content padding.
+ *
+ * @param itemId stable ID to locate after the data changes
+ * @param position last known index, used if the item disappears
+ * @param edgeFromPadding signed leading distance from the padded edge in pixels
  */
 @Immutable
 public class ParchmentAnchor(
@@ -135,6 +144,9 @@ public class ParchmentAnchor(
      * Resolves this anchor inside [snapshot].
      *
      * Returns `null` while [snapshot] is absent and `-1` when [snapshot] is empty.
+     *
+     * @param snapshot current data, or null while it is unavailable
+     * @return the matching index or clamped fallback, -1 for empty data, or null while loading
      */
     public fun positionIn(snapshot: ParchmentSnapshot?): Int? {
         if (snapshot == null) return null

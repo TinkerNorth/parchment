@@ -73,6 +73,21 @@ public class ParchmentMotionPose {
         this.reverseLayout = false
     }
 
+    internal constructor(pose: MutableSpatialPose) {
+        itemIndex = pose.itemIndex
+        centerDistancePx = pose.centerDistancePx
+        normalizedProgress = pose.normalizedProgress
+        visibleFraction = pose.visibleFraction
+        viewportExtentPx = pose.viewportExtentPx
+        reducedMotion = pose.reducedMotion
+        orientation = pose.orientation
+        itemExtentPx = pose.itemExtentPx.coerceAtLeast(0)
+        val velocity = pose.scrollVelocityPxPerSecond
+        scrollVelocityPxPerSecond = if (velocity.isFinite()) velocity else 0f
+        isRtl = pose.isRtl
+        reverseLayout = pose.reverseLayout
+    }
+
     internal constructor(
         base: ParchmentMotionPose,
         orientation: Orientation,
@@ -97,6 +112,13 @@ public class ParchmentMotionPose {
     /**
      * Returns a copy of this pose enriched with layout [orientation], measured [itemExtentPx],
      * instantaneous [scrollVelocityPxPerSecond], right-to-left [isRtl], and [reverseLayout] flags.
+     *
+     * @param orientation main scroll axis
+     * @param itemExtentPx item length along the scroll axis in pixels
+     * @param scrollVelocityPxPerSecond signed scroll speed in pixels per second
+     * @param isRtl whether the host uses right-to-left layout direction
+     * @param reverseLayout whether the scrolling order is reversed
+     * @return a pose retaining the original geometry and the supplied layout context
      */
     public fun withContext(
         orientation: Orientation = this.orientation,
@@ -155,6 +177,12 @@ public class ParchmentMotionPose {
         /**
          * Computes a [ParchmentMotionPose] for visible [itemIndex] from [layoutInfo] relative to
          * the padded viewport center, or `null` if offscreen.
+         *
+         * @param layoutInfo current measured viewport and item slots
+         * @param itemIndex zero-based index of the item in the current data set
+         * @param reducedMotion whether to request a neutral transform
+         * @param isRtl whether the host uses right-to-left layout direction
+         * @return the pose with clipping reflected in its visible fraction, or `null` for an absent slot
          */
         public fun compute(
             layoutInfo: ParchmentLayoutInfo,
@@ -163,46 +191,22 @@ public class ParchmentMotionPose {
             isRtl: Boolean = false,
         ): ParchmentMotionPose? {
             val item = layoutInfo.findVisibleItem(itemIndex) ?: return null
-            val vertical = layoutInfo.orientation == Orientation.Vertical
-            val itemStart = if (vertical) item.offset.y else item.offset.x
-            val itemExtent = if (vertical) item.size.height else item.size.width
-            val viewportExtent = if (vertical) layoutInfo.viewportSize.height else layoutInfo.viewportSize.width
-            val leadingPad = layoutInfo.beforeContentPadding.coerceAtLeast(0)
-            val trailingPad = layoutInfo.afterContentPadding.coerceAtLeast(0)
-            val mirrored = if (vertical) layoutInfo.reverseLayout else (isRtl xor layoutInfo.reverseLayout)
-            val physicalStartPad = if (mirrored) trailingPad else leadingPad
-            val physicalEndPad = if (mirrored) leadingPad else trailingPad
-            val safeViewport = viewportExtent.coerceAtLeast(1)
-            val safeExtent = itemExtent.coerceAtLeast(1)
-            val totalPad = physicalStartPad + physicalEndPad
-            val paddedExtent = (safeViewport - totalPad).coerceAtLeast(1)
-            val viewportCenter =
-                if (totalPad < safeViewport) {
-                    physicalStartPad.toFloat() + paddedExtent.toFloat() * HALF
-                } else {
-                    safeViewport.toFloat() * HALF
-                }
-            val centerDistance = itemStart.toFloat() + safeExtent.toFloat() * HALF - viewportCenter
-            val halfPadded = max(paddedExtent.toFloat() * HALF, 1f)
-            val progress = (centerDistance / halfPadded).coerceIn(-1f, 1f)
-            val visiblePixels = (min(itemStart + itemExtent, safeViewport) - max(itemStart, 0)).coerceAtLeast(0)
-            val visibleFraction = (visiblePixels.toFloat() / safeExtent.toFloat()).coerceIn(0f, 1f)
-            return ParchmentMotionPose(
-                itemIndex = itemIndex,
-                centerDistancePx = centerDistance,
-                normalizedProgress = progress,
-                visibleFraction = visibleFraction,
-                viewportExtentPx = paddedExtent,
-                reducedMotion = reducedMotion,
-            ).withContext(
-                orientation = layoutInfo.orientation,
-                itemExtentPx = itemExtent,
-                isRtl = isRtl,
-                reverseLayout = layoutInfo.reverseLayout,
-            )
+            val pose = MutableSpatialPose()
+            populateSpatialPose(layoutInfo, item, 0f, pose, isRtl)
+            pose.reducedMotion = reducedMotion
+            return ParchmentMotionPose(pose)
         }
 
-        /** Computes a [ParchmentMotionPose] directly from pixel item and viewport bounds. */
+        /**
+         * Computes a [ParchmentMotionPose] directly from pixel item and viewport bounds.
+         *
+         * @param itemIndex zero-based index of the item in the current data set
+         * @param itemStartPx leading item coordinate in viewport pixels
+         * @param itemExtentPx item length along the scroll axis in pixels
+         * @param viewportExtentPx length of the viewport along the scroll axis in pixels
+         * @param reducedMotion whether to request a neutral transform
+         * @return the pose relative to the center of an unpadded viewport
+         */
         public fun computeForBounds(
             itemIndex: Int,
             itemStartPx: Int,
@@ -218,8 +222,8 @@ public class ParchmentMotionPose {
             val halfViewport = max(viewportCenter, 1f)
             val progress = (centerDistance / halfViewport).coerceIn(-1f, 1f)
             val overlapStart = max(itemStartPx, 0)
-            val overlapEnd = min(itemStartPx + itemExtentPx, safeViewport)
-            val visiblePixels = (overlapEnd - overlapStart).coerceAtLeast(0)
+            val overlapEnd = min(itemStartPx.toLong() + itemExtentPx, safeViewport.toLong())
+            val visiblePixels = (overlapEnd - overlapStart).coerceAtLeast(0L)
             val visibleFraction = (visiblePixels.toFloat() / safeExtent.toFloat()).coerceIn(0f, 1f)
             return ParchmentMotionPose(
                 itemIndex = itemIndex,

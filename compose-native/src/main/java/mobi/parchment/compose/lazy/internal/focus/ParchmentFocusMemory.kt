@@ -36,6 +36,8 @@ internal class ParchmentFocusMemory {
     @JvmField var focusedKey: Any? = null
 
     @JvmField var pendingMorphHandoff: Any? = null
+
+    @JvmField var pendingHeader: Long? = null
     private var before = 0L
     private var after = 0
     private var reveal: Job? = null
@@ -61,6 +63,7 @@ internal class ParchmentFocusMemory {
         hasFocus: Boolean,
     ) {
         if (hasFocus) {
+            pendingHeader = null
             cancelMorphHandoff()
             focusedKey = itemKey
             focused = node
@@ -103,6 +106,14 @@ internal class ParchmentFocusMemory {
         itemKey: Any,
         node: ItemNode,
     ) {
+        if (itemKey == pendingHeader) {
+            node.coroutineScope.launch {
+                if (node.isAttached && itemKey == pendingHeader) {
+                    pendingHeader = null
+                    if (!node.requestFocus()) return@launch
+                }
+            }
+        }
         if (itemKey == pendingMorphHandoff) morphTarget = node
         if (enabled && itemKey == key) target = node
     }

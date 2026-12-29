@@ -66,6 +66,10 @@ insertion, move, and removal animations (`fadeInSpec`, `placementSpec`,
 For per-item visual polish without item recomposition, attach
 `Modifier.parchmentImageParallax(state, itemIndex, speed = 0.8f, maxTravelPx = 48f)`
 or draw-phase `Modifier.parchmentSlotDecoration(state, itemIndex, itemKey, decoration)`.
+The decoration now receives a read-only `ParchmentSlotDecorationScope` in place
+of the former mutable state. Read its index, key, progress, focus and visible
+fraction during `drawSlot`. The same scope is reused for subsequent draws, so
+copy individual values if they must outlive that call.
 
 ```kotlin
 val state = rememberParchmentState()
@@ -187,13 +191,19 @@ wallet decks that lazily compose only the top `visibleDepth + 1` cards:
   `fanRotationDeg = 2.5f`, `dismissThresholdFraction = 0.38f`, and
   `allowedDirections` defaulting to all four `ParchmentCardSwipeDirection`
   values (`LEFT`, `RIGHT`, `UP`, `DOWN`), with `onCardDismissed(index, key, direction)`.
+  To restrict directions, replace the previous set with an immutable value such as
+  `ParchmentCardSwipeDirections(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)`.
+  The D-pad can move focus out of the deck in directions the deck does not handle.
 - **Zero-recomposition 2D peel and spring physics:** Tracks `swipeProgressX`,
   `swipeProgressY`, and `activeSwipeDirection` in graphics layers with drag
   torque tilt, `BlendMode.SrcAtop` depth dimming on background cards, and
   critically-damped `ScrollPhysics` spring settle/snap-back.
 - **Multi-step undo:** `dismiss(direction)`, `undo(): Boolean`, `canUndo`,
   `dismissedCount`, and `reset(topIndex = 0)`, persisted across configuration
-  changes and process death by `ParchmentCardDeckState.Saver`.
+  changes and process death by `ParchmentCardDeckState.Saver`. The undo stack keeps
+  the latest 64 dismissals. Restoration waits for the first nonempty data set.
+  Read `isDragging` to check for a live peel and call `cancelActiveInteraction()`
+  to stop it without dismissing the card.
 - **In-card controls and peeking card tap-to-focus:** Top-card drag capture
   locks only after pointer travel exceeds touch slop along an allowed direction,
   so buttons, toggles, and other clickable controls inside the top card work
@@ -237,7 +247,13 @@ onto reachable focal offsets via `ScrollPhysics`).
   `resumeDelayMillis = 1_500L`) exposing `progress`, `isPaused`, `pause()`,
   `resume()`, `togglePaused()`, and `advanceNow()`. Automatically pauses during
   user drags (respecting `resumeDelayMillis`), when lifecycle drops below
-  `STARTED`, and under reduced motion.
+  `STARTED`, and under reduced motion. The remembered controller restores
+  the user's manual pause after recreation. The new host supplies its own
+  `isEnabled` setting, lifecycle, motion policy and focus state. To pause from
+  an external control, keep the `ParchmentAutoPlayPauseHandle` returned by
+  `controller.acquirePauseHandle()` and call `close()` when the control is
+  done. Each handle releases only its own pause. For Compose controls,
+  `Modifier.parchmentAutoPlayFocusPause(controller)` manages the handle.
 
 ## Layout morphing and predictive back
 
@@ -263,29 +279,62 @@ can wire Android 14+ `PredictiveBackHandler` without adding an Activity
 dependency to `:parchment-compose-native`. Attach
 `Modifier.parchmentBackReturnTransition(backState, targetRect = null, maxCornerRadius = 24.dp)`
 to scale, translate toward `targetRect`, and progressively round corners strictly
-inside the placement/graphics-layer phase.
+inside the placement/graphics-layer phase. Supply the destination rectangle in
+Compose root coordinates. The transition accounts for a parent offset or
+system-bar padding, including changes while the gesture is in progress.
 
 ## Modern interactions and device features
 
-- **Expandable sections and accordions:** Hoist `ParchmentAccordionState` via
-  `rememberParchmentAccordionState(initialExpandedKeys = emptySet(), singleExpand = false)`
-  (`toggle`, `expand`, `collapse`, `expandAll`, `collapseAll`, `isExpanded`,
-  `expandedKeys`, `Saver`) and declare collapsible sections inside
-  `ParchmentListScope` with
-  `expandableSection(sectionKey, accordionState, stickyHeader = false, header, content)`
-  (or the `expanded: Boolean` overload), which automatically attaches button role
-  and `"Expanded"` / `"Collapsed"` TalkBack state descriptions.
-- **Section scrubber rail:** Bind
-  `ParchmentSectionScrubber(sections: ParchmentSectionList, state: ParchmentState, enabled = true, colors = ParchmentScrubberColors.Default, onSectionSelected = null)`
-  two-way to `state` using `ParchmentSection` descriptors without
-  scroll feedback loops, exposing `ProgressBarRangeInfo` accessibility semantics.
-- **Pinch-to-zoom column morphing:** Hoist `ParchmentPinchZoomState` via
-  `rememberParchmentPinchZoomState(columnTiers = intArrayOf(1, 2, 3, 4, 5), initialColumns = 3)`
-  (`columnCount`, `tierIndex`, `zoomProgress`, `visualScale`, `canZoomIn`,
-  `canZoomOut`, `zoomIn()`, `zoomOut()`, `setColumnCount(columns)`, `Saver`) and
-  attach `Modifier.parchmentPinchToZoom(state, zoomState, enabled = true, onTierChanged = null)`
-  for focal-item anchored column transitions, critically-damped release settling,
-  and TalkBack `"Zoom in"` / `"Zoom out"` custom actions.
+### Expandable sections
+
+Pass a `ParchmentKeySet` in place of a `Set<Long>` to
+`rememberParchmentAccordionState`. Use `ParchmentKeySet.from(keys)` when
+the keys are already in a `LongArray`. Live expansion is unlimited. Recreation
+restores the first 64 expanded keys in insertion order. With
+`singleExpand = true`, expanding a key collapses its siblings in the same update.
+
+Both `expandableSection` overloads now pass a modifier as the second header
+argument. Apply it to the clickable element so TalkBack announces the button
+label, action and localized expansion state together. When the focused row
+disappears on collapse, focus returns to that section's header.
+
+```kotlin
+val sections = rememberParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L))
+LazyParchmentList {
+    expandableSection(
+        sectionKey = 10L,
+        accordionState = sections,
+        stickyHeader = true,
+        header = { expanded, headerModifier ->
+            BasicText(
+                if (expanded) "Chapters ▾" else "Chapters ▸",
+                headerModifier.clickable { sections.toggle(10L) },
+            )
+        },
+    ) {
+        item(key = 11L) { BasicText("Introduction") }
+    }
+}
+```
+
+### Section scrubber and pinch zoom
+
+- Bind `ParchmentSectionScrubber(sections, state, contentPadding = insets)`
+  to the list with `ParchmentSectionList` descriptors. The rail uses the same
+  insets for drawing, touch and accessibility. Page, channel and arrow keys
+  move in the physical direction of the rail, including reversed lists.
+  Navigation at either end lets focus leave the rail.
+- Replace the `IntArray` of zoom stops with
+  `ParchmentPinchColumnTiers(1, 2, 3, 4, 5)`. Pass it to
+  `rememberParchmentPinchZoomState(columnTiers, initialColumns = 3)`, use
+  `zoomState.columnCount` for the grid and attach
+  `Modifier.parchmentPinchToZoom(state, zoomState)`. A change in window size
+  or configuration restores the nearest available column count, preferring
+  fewer columns on ties. Reduced motion keeps discrete tier changes and
+  disables live scaling and spring settling. TalkBack provides zoom actions.
+
+### Selection and gestures
+
 - **Multi-selection and 2D lasso drag:** Hoist bounded stable-ID selection with
   `ParchmentSelectionState` / `rememberParchmentSelectionState(maxSavedKeys = 512)`
   (`DEFAULT_MAX_SAVED_KEYS = 512`, `selectedKeys`, `count`, `isRestoreRequired`,
@@ -293,7 +342,10 @@ inside the placement/graphics-layer phase.
   `restoreSelectedKeys`) and attach
   `Modifier.parchmentDragRangeSelect(state, selectionState, orderedKeys, config = ParchmentDragRangeSelectConfig.Default, onSelectionChanged = null)`
   (`autoScrollZone = 56.dp`, `maxAutoScrollSpeed = 640.dp`) for long-press 2D
-  range selection with quadratic VSync edge auto-scrolling.
+  range selection with quadratic VSync edge auto-scrolling. During preview,
+  `selectionState.rangeSelectState.isActive` is true. Back, Escape and
+  `selectionState.rangeSelectState.cancel()` restore the previously committed
+  keys in order, even if the data moved during the drag.
 - **Item drag-to-reorder and swipe actions:** Hoist `ParchmentItemGestureState`
   via `rememberParchmentItemGestureState(state, hapticController = null)` and
   apply `Modifier.parchmentItemGestures(key, index, gestureState, config = ParchmentItemGestureConfig.None, callbacks = ParchmentItemGestureCallbacks.None)`
@@ -315,6 +367,11 @@ inside the placement/graphics-layer phase.
   (`collapseProgress`, `headerOffsetPx`, `isFloatingChromeVisible`,
   `snapToNearestEdge()`, `reset()`) and
   `Modifier.parchmentCollapsingHeader(chromeState, parallaxFactor = 0.5f, fadeContent = true)`.
+  The header follows distance from the physical top, including reversed lists.
+  A keyboard resize does not count as a scroll. The remembered state saves
+  visibility, partial threshold travel and a snapped header position.
+  Add `Modifier.nestedScroll(chromeState)` above the list to reveal the
+  header as soon as the child scrolls down. The connection consumes no distance.
 - **Zero-jump top prepends:** Configure `prependAnchorPolicy`
   (`ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START` default,
   `MAINTAIN_VIEWPORT_ANCHOR`, or `NONE`) and `onPrepend: ((ParchmentPrependEvent) -> Unit)?`
@@ -328,7 +385,11 @@ inside the placement/graphics-layer phase.
   `hysteresisFraction = 0.15f`). Exposes `activePlaybackKey`,
   `activePlaybackIndex`, `upcomingPlaybackKey`, `upcomingPlaybackIndex`,
   `isScrollingTooFast`, and `isActive(key)`, clearing focus automatically when
-  lifecycle leaves `STARTED`.
+  lifecycle leaves `STARTED`. The `isPlayable` filter now uses
+  `ParchmentPlaybackEligibility` to pass unboxed indices and keys. Inline
+  lambdas and function references still work. When migrating a stored
+  predicate, declare it as
+  `val playable = ParchmentPlaybackEligibility { index, key -> canPlay(index, key) }`.
 - **Foldable hinge bounds:** Provide host-local hinge geometry through
   `LocalParchmentHingeBounds` using dependency-free `ParchmentHingeBounds`
   (`ParchmentHingeBounds.None`, `computeBookPaneSplit`, `preferredSnapAlignment`,
@@ -414,7 +475,8 @@ remotes, gamepads, TV TalkBack, and Mali-G31 / 4K TV GPU budgets with zero
   `Modifier.parchmentPlaybackFocusTarget(focusState, index, key)` (or call
   `focusState.reportFocusedItem(index, key)` / `clearFocusedItem(key)`) so
   focused playable cards win selection while respecting `dwellMillis` and
-  predicting `upcomingPlaybackKey` along D-pad travel direction. Attach
+  predicting `upcomingPlaybackKey` along D-pad travel direction. Place
+  the focus observer before `focusable()` or `clickable()`, or on an ancestor. Attach
   `Modifier.parchmentFocusToAlign(state, itemIndex, alignment = SnapAlignment.CENTER, enabled = true)`
   (sibling to `parchmentTapToFocus`) to smoothly align focused cards onto a
   chosen `SnapAlignment`.

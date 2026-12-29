@@ -45,6 +45,13 @@ private const val HASH_MULTIPLIER = 31
  *
  * [pinProgress] is `0f` while unpinned in normal flow and approaches `1f` while pinned.
  * [pushProgress] increases from `0f` to `1f` as an incoming section header pushes this header out.
+ *
+ * @param key stable identity of this header
+ * @param index absolute header position in the collection
+ * @param pinProgress fraction of the pin transition, from zero to one
+ * @param parentHeaderIndex position of the parent header, or -1 when absent
+ * @param childHeaderIndex position of the nested header, or -1 when absent
+ * @param pushProgress fraction of the transition to the incoming header
  */
 @Immutable
 public class StickyHeaderState(
@@ -92,29 +99,69 @@ public class StickyHeaderState(
 @ParchmentScopeMarker
 @Stable
 public interface ParchmentListScope : ParchmentPatternScope {
-    /** Adds a top-level sticky header receiving live pin/push [StickyHeaderState]. */
+    /**
+     * Adds a top-level sticky header receiving live pin/push [StickyHeaderState].
+     *
+     * @param key stable item ID, or null to use its absolute position
+     * @param contentType optional reuse category for compatible item content
+     * @param content header content receiving the current pin and push progress
+     */
     public fun stickyHeader(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
     )
 
-    /** Adds a nested subsection sticky header pinned beneath the active top-level header. */
+    /**
+     * Adds a nested subsection sticky header pinned beneath the active top-level header.
+     *
+     * @param key stable item ID, or null to use its absolute position
+     * @param contentType optional reuse category for compatible item content
+     * @param content header content receiving the current pin and push progress
+     */
     public fun nestedStickyHeader(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.(StickyHeaderState) -> Unit,
     )
 
-    /** Adds a non-sticky section footer item. */
+    /**
+     * Adds a non-sticky section footer item.
+     *
+     * @param key stable item ID, or null to use its absolute position
+     * @param contentType optional reuse category for compatible item content
+     * @param content footer content that scrolls with its section
+     */
     public fun sectionFooter(
         key: Long? = null,
         contentType: Any? = null,
         content: @Composable ParchmentItemScope.() -> Unit,
     )
 
-    /** Registers silent background, overlay, or divider [decoration] slots for the current section. */
+    /**
+     * Registers silent background, overlay, or divider [decoration] slots for the current section.
+     *
+     * @param decoration drawing callbacks for the current section
+     */
     public fun sectionDecoration(decoration: ParchmentSectionDecoration)
+
+    /**
+     * Declares a collapsible section. Apply the supplied modifier directly to the header's
+     * clickable element so its label, button role and expansion state share one accessible node.
+     *
+     * @param sectionKey Unique stable key for the header.
+     * @param expanded Whether to emit the body items.
+     * @param stickyHeader Whether to pin the header at the leading edge.
+     * @param header Renders the current expansion state using the supplied header modifier.
+     * @param content List items to emit when expanded.
+     */
+    public fun expandableSection(
+        sectionKey: Long,
+        expanded: Boolean,
+        stickyHeader: Boolean = false,
+        header: @Composable ParchmentItemScope.(isExpanded: Boolean, headerModifier: Modifier) -> Unit,
+        content: ParchmentListScope.() -> Unit,
+    )
 }
 
 /**
@@ -321,6 +368,7 @@ internal class ListItemProvider(
     val stickyEntries: List<StickyHeaderEntry>,
     val footerIndices: IntArray,
     val sectionDecorations: List<SectionDecorationRange>,
+    val sections: Map<Long, IntRange?>?,
     val parentHeaderSlots: IntArray = buildParentHeaderSlots(stickyEntries),
 ) : SnapshotItemProvider by delegate {
     companion object {
@@ -336,10 +384,9 @@ internal class ListItemProvider(
             val scope = ListCollectorScope(inner, tracker, stickyList, footerList, decorationStarts)
             scope.content()
             val built = inner.build(pinnedItems)
-            tracker.syncAccordionSections(built, scope.expandedSectionRanges, pinnedItems)
             val footers = IntArray(footerList.size) { footerList[it] }
             val decorations = buildDecorationRanges(decorationStarts, built.itemCount)
-            return ListItemProvider(built, stickyList, footers, decorations, buildParentHeaderSlots(stickyList))
+            return ListItemProvider(built, stickyList, footers, decorations, scope.sections)
         }
 
         private fun buildDecorationRanges(
@@ -369,24 +416,28 @@ internal class ListCollectorScope(
     private val decorationStarts: MutableList<Pair<Int, ParchmentSectionDecoration>>,
 ) : ParchmentListScope,
     ParchmentPatternScope by inner {
-    internal val accordionTracker: StickyPinTracker
-        get() = tracker
-
-    internal val currentItemCount: Int
-        get() = inner.currentCount
-
-    internal var expandedSectionRanges: HashMap<Long, IntRange>? = null
+    var sections: MutableMap<Long, IntRange?>? = null
         private set
 
-    internal fun recordExpandedSection(
+    override fun expandableSection(
         sectionKey: Long,
-        startChildIndex: Int,
+        expanded: Boolean,
+        stickyHeader: Boolean,
+        header: @Composable ParchmentItemScope.(Boolean, Modifier) -> Unit,
+        content: ParchmentListScope.() -> Unit,
     ) {
-        val endExclusive = inner.currentCount
-        if (endExclusive > startChildIndex) {
-            val map = expandedSectionRanges ?: HashMap<Long, IntRange>().also { expandedSectionRanges = it }
-            map[sectionKey] = startChildIndex until endExclusive
+        val slot: @Composable ParchmentItemScope.() -> Unit = {
+            header(expanded, Modifier.accordionHeaderSemantics(expanded))
         }
+        if (stickyHeader) {
+            stickyHeader(key = sectionKey) { slot() }
+        } else {
+            item(key = sectionKey, content = slot)
+        }
+        val ranges = sections ?: LinkedHashMap<Long, IntRange?>().also { sections = it }
+        val start = inner.currentCount
+        if (expanded) content()
+        ranges[sectionKey] = if (expanded) start until inner.currentCount else null
     }
 
     override fun stickyHeader(

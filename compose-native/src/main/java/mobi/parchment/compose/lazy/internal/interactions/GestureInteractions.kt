@@ -5,36 +5,33 @@ package mobi.parchment.compose.lazy.internal.interactions
 
 import android.view.SoundEffectConstants
 import android.view.View
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.node.invalidateSemantics
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
+import androidx.compose.ui.node.currentValueOf
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.LayoutDirection
-import mobi.parchment.compose.lazy.LassoSession
-import mobi.parchment.compose.lazy.ParchmentDragRangeSelectNode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.ParchmentHapticDetentType
 import mobi.parchment.compose.lazy.ParchmentItemGestureNode
 import mobi.parchment.compose.lazy.ParchmentLayoutInfo
-import mobi.parchment.compose.lazy.applyLassoSpan
 import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
-import mobi.parchment.compose.lazy.resolveLassoItemAt
 
 internal object GestureInteractions {
-    fun applyDragLassoHit(
-        node: ParchmentDragRangeSelectNode,
-        session: LassoSession,
-        position: Offset,
-        invalidate: Boolean,
-    ) {
-        val hit = resolveLassoItemAt(node.state.layoutInfo, position.x, position.y)
-        if (hit != null && applyLassoSpan(session, node.selectionState, node.orderedKeys(), hit.index)) {
-            if (invalidate) node.invalidateSemantics()
-            node.onSelectionChanged?.invoke(node.selectionState.count)
+    fun scheduleLongPress(
+        host: CompositionLocalConsumerModifierNode,
+        activate: () -> Unit,
+    ): Job {
+        val timeout = host.currentValueOf(LocalViewConfiguration).longPressTimeoutMillis
+        return host.node.coroutineScope.launch {
+            delay(timeout)
+            activate()
         }
     }
 
@@ -69,6 +66,7 @@ internal object GestureInteractions {
         if (node.gestureState.activeDragKey == node.itemKey) {
             node.gestureState.endDrag(node.itemKey)
         } else {
+            if (node.gestureState.activeDragKey != null || node.gestureState.activeSwipeKey != null) return false
             node.gestureState.hapticHostView = hostView
             node.gestureState.beginDrag(node.itemKey, 0f, layoutDirection, node.callbacks.onMove)
         }
@@ -168,32 +166,26 @@ internal object GestureInteractions {
         return canInvoke
     }
 
-    private fun resolveItemMoveDelta(
+    fun resolveItemMoveDelta(
         key: Key,
         info: ParchmentLayoutInfo,
         layoutDirection: LayoutDirection,
     ): Int {
-        val vertical = info.orientation == Orientation.Vertical
+        val horizontal =
+            when (key) {
+                Key.DirectionRight -> 1
+                Key.DirectionLeft -> -1
+                else -> 0
+            }
+        val vertical =
+            when (key) {
+                Key.DirectionDown -> 1
+                Key.DirectionUp -> -1
+                else -> 0
+            }
         val reversed =
             CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
-        val raw =
-            if (vertical) {
-                if (key == Key.DirectionUp) {
-                    -1
-                } else if (key == Key.DirectionDown) {
-                    1
-                } else {
-                    0
-                }
-            } else {
-                if (key == Key.DirectionLeft) {
-                    -1
-                } else if (key == Key.DirectionRight) {
-                    1
-                } else {
-                    0
-                }
-            }
-        return if (reversed) -raw else raw
+        val rtl = layoutDirection == LayoutDirection.Rtl
+        return ParchmentGridNavigation.step(info, horizontal, vertical, reversed, rtl)
     }
 }

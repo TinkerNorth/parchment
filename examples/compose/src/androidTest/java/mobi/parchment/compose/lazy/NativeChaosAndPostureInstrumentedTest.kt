@@ -102,7 +102,7 @@ class NativeChaosAndPostureInstrumentedTest {
     @Test
     fun multiPointerCancelDuringScrollAndPinchToZoomMorphing() {
         val state = ParchmentState()
-        val zoomState = ParchmentPinchZoomState(columnTiers = intArrayOf(1, 2, 3), initialColumns = 2)
+        val zoomState = ParchmentPinchZoomState(columnTiers = ParchmentPinchColumnTiers(1, 2, 3), initialColumns = 2)
         val tierEvents = mutableListOf<Int>()
         withChaosRecomposer(CHAOS_W, CHAOS_H, content = {
             val tileHeight = with(LocalDensity.current) { 96.toDp() }
@@ -224,7 +224,7 @@ class NativeChaosAndPostureInstrumentedTest {
     @Test
     fun accordionExpandableSectionAndChromeScrollStateEndToEnd() {
         val listState = ParchmentState()
-        val accordion = ParchmentAccordionState(initialExpandedKeys = setOf(100L, 200L), singleExpand = false)
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(100L, 200L), singleExpand = false)
         val chromeRef = arrayOfNulls<ParchmentChromeScrollState>(1)
         withChaosRecomposer(CHAOS_W, 480, content = {
             AccordionChromeHarness(listState, accordion) { chromeRef[0] = it }
@@ -667,9 +667,9 @@ private fun AccordionChromeHarness(
                 sectionKey = 100L,
                 accordionState = accordion,
                 stickyHeader = true,
-                header = {
+                header = { _, headerModifier ->
                     Box(
-                        Modifier
+                        headerModifier
                             .fillMaxWidth()
                             .height(headerHeight)
                             .testTag("sec-100")
@@ -683,9 +683,9 @@ private fun AccordionChromeHarness(
                 sectionKey = 200L,
                 accordionState = accordion,
                 stickyHeader = true,
-                header = {
+                header = { _, headerModifier ->
                     Box(
-                        Modifier
+                        headerModifier
                             .fillMaxWidth()
                             .height(headerHeight)
                             .testTag("sec-200")

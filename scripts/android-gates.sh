@@ -28,24 +28,28 @@ case "${1:-}" in
       -p examples/compose -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true \
       help ktlintCheck detekt
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
-      -PparchmentComposeMetrics=true \
       checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
       :parchment-compose:testDebugUnitTest --rerun :parchment-compose:assembleRelease \
       :parchment-compose-native:testDebugUnitTest --rerun \
-      :parchment-compose-native:compileReleaseKotlin --rerun :parchment-compose-native:assembleRelease \
       :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
       :paging-check:testDebugUnitTest --rerun \
       :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
       :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
       :parchment-compose:checkComposeInputs :showcase:testDebugUnitTest --rerun \
       :showcase:lintDebug :showcase:lintRelease \
-      :showcase:assembleDebug :showcase:compileReleaseKotlin --rerun :showcase:assembleRelease
+      :showcase:assembleDebug
     python3 -B scripts/jvm_reports.py
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
     PATH="$analyzer_path" python3 -B checks/mosaic-trial/check_apk.py \
       checks/mosaic-trial/build/outputs/apk/release/*.apk
     PATH="$analyzer_path" python3 -B scripts/check_showcase_apk.py \
       examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
+    # Test and production compilations share the compiler report filenames. Only release
+    # compilations may write the reports used to verify the AAR and the showcase.
+    scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
+      -PparchmentComposeMetrics=true \
+      :parchment-compose-native:compileReleaseKotlin --rerun :parchment-compose-native:assembleRelease \
+      :showcase:compileReleaseKotlin --rerun :showcase:assembleRelease
     PATH="$analyzer_path" python3 -B scripts/check_showcase_apk.py --release \
       examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk
     python3 -B scripts/check_16kb_alignment.py --require-native adpf/build/outputs/aar/adpf-release.aar

@@ -36,6 +36,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Paint
@@ -57,7 +58,6 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
-import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -151,7 +151,7 @@ public class NativeTvCarouselDeckAnd3DHardeningTest {
     }
 
     @Test
-    public fun cardDeckAndSpatialDrawNodesUseSaveLayerFreeFastPathWhenClipped() {
+    public fun cardDeckAndSpatialShadingRequireAnExplicitShapeForSrcOver() {
         verifySaveLayerFreeFastPaths()
     }
 
@@ -496,7 +496,11 @@ private fun Tv6CardDeckHarness(
     onDismissed: (Long, ParchmentCardSwipeDirection) -> Unit,
     onFocused: (Long) -> Unit,
 ) {
-    val allowed = setOf(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
+    val allowed =
+        ParchmentCardSwipeDirections(
+            ParchmentCardSwipeDirection.LEFT,
+            ParchmentCardSwipeDirection.RIGHT,
+        )
     Box(
         Modifier
             .fillMaxSize()
@@ -531,7 +535,9 @@ private fun verifySaveLayerFreeFastPaths() {
     val deckRecorder = TestLayerRecorder()
     val layerPaint = Paint()
     deckRecorder.runDraw {
-        with(DeckLayoutMath) { drawDeckCardDim(0.20f, RoundedCornerShape(16.dp), layerPaint) }
+        with(DeckLayoutMath) {
+            drawDeckCardDim(0.20f, RoundedCornerShape(16.dp), layerPaint, Rect(0f, 0f, size.width, size.height))
+        }
     }
     assertEquals(0, deckRecorder.saveLayerCount)
     assertTrue(deckRecorder.rectBlendModes.isNotEmpty())
@@ -539,7 +545,7 @@ private fun verifySaveLayerFreeFastPaths() {
 
     val unclippedDeckRecorder = TestLayerRecorder()
     unclippedDeckRecorder.runDraw {
-        with(DeckLayoutMath) { drawDeckCardDim(0.20f, null, layerPaint) }
+        with(DeckLayoutMath) { drawDeckCardDim(0.20f, null, layerPaint, Rect(0f, 0f, size.width, size.height)) }
     }
     assertEquals(1, unclippedDeckRecorder.saveLayerCount)
     assertTrue(unclippedDeckRecorder.rectBlendModes.isNotEmpty())
@@ -555,9 +561,9 @@ private fun verifySaveLayerFreeFastPaths() {
         }
     val clippedRec = TestLayerRecorder()
     clippedRec.runDraw { with(CardSurfaceDrawNode(state, 0, clippedPolicy, clipShape = null)) { draw() } }
-    assertEquals(0, clippedRec.saveLayerCount)
+    assertEquals(1, clippedRec.saveLayerCount)
     assertTrue(clippedRec.rectBlendModes.isNotEmpty())
-    assertTrue(clippedRec.rectBlendModes.all { it == BlendMode.SrcOver })
+    assertTrue(clippedRec.rectBlendModes.all { it == BlendMode.SrcAtop })
 
     val shapedPolicy =
         ParchmentSpatialMotionPolicy {
@@ -590,35 +596,35 @@ private fun verifyPlaybackFocusScoringAndDwell() {
         )
     val config = ParchmentPlaybackFocusConfig(dwellMillis = 200L, preferFocusedItem = true)
     val focusState = ParchmentPlaybackFocusState(config)
-    val playable: (Int, Long) -> Boolean = { idx, _ -> idx != 3 }
+    val playable = ParchmentPlaybackEligibility { idx, _ -> idx != 3 }
 
     focusState.reportFocusedItem(index = 0, key = 100L)
     assertEquals(200L, focusState.evaluate(info, 0f, 1, nowMillis = 1_000L, isPlayable = playable))
     assertNull("Rapid D-pad hold must wait for dwellMillis before activating", focusState.activePlaybackKey)
-    assertNull(focusState.evaluate(info, 0f, 1, nowMillis = 1_210L, isPlayable = playable))
+    assertEquals(NO_DEADLINE, focusState.evaluate(info, 0f, 1, nowMillis = 1_210L, isPlayable = playable))
     assertEquals(100L, focusState.activePlaybackKey)
     assertEquals(101L, focusState.upcomingPlaybackKey)
 
     focusState.reportFocusedItem(index = 4, key = 104L)
     assertEquals(200L, focusState.evaluate(info, 0f, 1, nowMillis = 1_300L, isPlayable = playable))
-    assertNull(focusState.evaluate(info, 0f, 1, nowMillis = 1_510L, isPlayable = playable))
+    assertEquals(NO_DEADLINE, focusState.evaluate(info, 0f, 1, nowMillis = 1_510L, isPlayable = playable))
     assertEquals(104L, focusState.activePlaybackKey)
 
     focusState.reportFocusedItem(index = 2, key = 102L)
     assertEquals(200L, focusState.evaluate(info, 0f, 1, nowMillis = 1_600L, isPlayable = playable))
-    assertNull(focusState.evaluate(info, 0f, 1, nowMillis = 1_810L, isPlayable = playable))
+    assertEquals(NO_DEADLINE, focusState.evaluate(info, 0f, 1, nowMillis = 1_810L, isPlayable = playable))
     assertEquals(102L, focusState.activePlaybackKey)
     assertEquals("Reverse D-pad travel predicts previous playable item", 101L, focusState.upcomingPlaybackKey)
 
     focusState.reportFocusedItem(index = 3, key = 103L)
-    assertNull(focusState.evaluate(info, 0f, 1, nowMillis = 2_100L, isPlayable = playable))
+    assertEquals(NO_DEADLINE, focusState.evaluate(info, 0f, 1, nowMillis = 2_100L, isPlayable = playable))
     assertEquals(102L, focusState.activePlaybackKey)
 
     focusState.clearFocusedItem(103L)
     val disabledCfg = ParchmentPlaybackFocusConfig(dwellMillis = 0L, preferFocusedItem = false)
     val disabled = ParchmentPlaybackFocusState(disabledCfg)
     disabled.reportFocusedItem(index = 0, key = 100L)
-    assertNull(disabled.evaluate(info, 0f, 1, nowMillis = 2_200L, isPlayable = playable))
+    assertEquals(NO_DEADLINE, disabled.evaluate(info, 0f, 1, nowMillis = 2_200L, isPlayable = playable))
     assertEquals(102L, disabled.activePlaybackKey)
 }
 
@@ -761,7 +767,7 @@ private fun verifyCardTransformFocusZOrderAndHiddenFocusBlock() {
 
 private fun verifySlotDecorationZeroPerFrameAllocations() {
     val state = ParchmentState()
-    val seenInstances = ArrayList<ParchmentSlotDecorationState>()
+    val seenInstances = ArrayList<ParchmentSlotDecorationScope>()
     val seenProgress = ArrayList<Float>()
     val decoration =
         ParchmentSlotDecoration { decState ->
@@ -788,7 +794,7 @@ private fun verifySlotDecorationZeroPerFrameAllocations() {
         assertTrue(seenInstances.size > before)
         val first = seenInstances.first()
         for (i in 1 until seenInstances.size) {
-            assertSame("SlotDecorationNode must reuse the exact same state instance", first, seenInstances[i])
+            assertSame("SlotDecorationNode must reuse the exact same draw scope", first, seenInstances[i])
         }
         assertTrue(abs(seenProgress.first() - seenProgress.last()) > 0.05f)
     }
@@ -957,6 +963,10 @@ private fun verifySectionScrubberAndFocusToAlign() {
         assertTrue(scrubberReq.requestFocus())
         host.stepFrames(2)
         assertTrue(scrubberFocused)
+        assertFalse(host.dispatchKey(KeyEvent.KEYCODE_MOVE_HOME))
+        assertTrue(selectedLabels.isEmpty())
+        assertTrue(host.dispatchKey(KeyEvent.KEYCODE_MOVE_END))
+        assertEquals("C", selectedLabels.last())
         assertTrue(host.dispatchKey(KeyEvent.KEYCODE_MOVE_HOME))
         assertEquals("A", selectedLabels.last())
         assertEquals(

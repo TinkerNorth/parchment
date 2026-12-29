@@ -144,9 +144,6 @@ public final class ParchmentLintDetectorsTest {
                             + "class ParchmentHapticDetentController\n"
                             + "class StickyHeaderState(val key: Long = 0L, val index: Int = 0,"
                             + " val pinProgress: Float = 0f)\n"
-                            + "class ParchmentSlotDecorationState(val index: Int = 0, val key:"
-                            + " Long = 0L, val progress: Float = 0f, val isFocused: Boolean ="
-                            + " false, val visibleFraction: Float = 0f)\n"
                             + "class ParchmentPattern(val items: List<Any>) {\n"
                             + "    companion object {\n"
                             + "        fun vertical(items: List<Any>): ParchmentPattern ="
@@ -2489,7 +2486,7 @@ public final class ParchmentLintDetectorsTest {
     }
 
     @Test
-    public void unrememberedStateCoversStickyHeaderStateAndSlotDecorationState() {
+    public void unrememberedStateCoversStickyHeaderState() {
         lint().files(
                         COMPOSE_STUBS,
                         UI_STUBS,
@@ -2499,29 +2496,21 @@ public final class ParchmentLintDetectorsTest {
                                 "package sample\n"
                                     + "import androidx.compose.runtime.Composable\n"
                                     + "import androidx.compose.runtime.remember\n"
-                                    + "import"
-                                    + " mobi.parchment.compose.lazy.ParchmentSlotDecorationState\n"
                                     + "import mobi.parchment.compose.lazy.StickyHeaderState\n"
                                     + "@Composable\n"
-                                    + "fun BadStickyAndSlotStates() {\n"
+                                    + "fun BadStickyState() {\n"
                                     + "    val sticky = StickyHeaderState(1L, 0, 0f)\n"
-                                    + "    val slot = ParchmentSlotDecorationState(0, 1L, 0f,"
-                                    + " false, 1f)\n"
                                     + "    sticky.hashCode()\n"
-                                    + "    slot.hashCode()\n"
                                     + "}\n"
                                     + "@Composable\n"
-                                    + "fun GoodStickyAndSlotStates() {\n"
+                                    + "fun GoodStickyState() {\n"
                                     + "    val sticky = remember { StickyHeaderState(1L, 0, 0f) }\n"
-                                    + "    val slot = remember { ParchmentSlotDecorationState(0,"
-                                    + " 1L, 0f, false, 1f) }\n"
                                     + "    sticky.hashCode()\n"
-                                    + "    slot.hashCode()\n"
                                     + "}\n"))
                 .issues(ParchmentUnrememberedStateDetector.ISSUE)
                 .allowMissingSdk()
                 .run()
-                .expectWarningCount(2);
+                .expectWarningCount(1);
     }
 
     @Test

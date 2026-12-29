@@ -51,6 +51,7 @@ import mobi.parchment.compose.ParchmentList
 import mobi.parchment.compose.ParchmentListController
 import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.ParchmentAccordionState
+import mobi.parchment.compose.lazy.ParchmentKeySet
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentScrubberColors
 import mobi.parchment.compose.lazy.ParchmentSectionScrubber
@@ -222,14 +223,18 @@ private fun publicationIssueUiStateSaver(baseArticles: PublicationArticleList): 
         restore = { bundle -> PublicationIssueUiState(baseArticles).apply { restoreFromBundle(bundle, baseArticles) } },
     )
 
+private fun chapterKeys(articles: PublicationArticleList): ParchmentKeySet {
+    val chapters = groupPublicationChapters(articles).items
+    return ParchmentKeySet.from(LongArray(chapters.size) { chapters[it].key })
+}
+
 @Composable
 internal fun PublicationIssueScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
 ) {
     val initialArticles = remember { buildPublicationIssue() }
-    val initialChapterKeys =
-        remember(initialArticles) { groupPublicationChapters(initialArticles).items.map { it.key }.toSet() }
+    val initialChapterKeys = remember(initialArticles) { chapterKeys(initialArticles) }
     val uiState =
         rememberSaveable(initialArticles, saver = publicationIssueUiStateSaver(initialArticles)) {
             PublicationIssueUiState(initialArticles)
@@ -664,8 +669,9 @@ private object PublicationOps {
                     sectionKey = chapter.key,
                     accordionState = accordionState,
                     stickyHeader = true,
-                    header = { isExpanded ->
+                    header = { isExpanded, headerModifier ->
                         PublicationChapterHeader(
+                            modifier = headerModifier,
                             label = chapter.title,
                             articleCount = chapter.articles.size,
                             isExpanded = isExpanded,

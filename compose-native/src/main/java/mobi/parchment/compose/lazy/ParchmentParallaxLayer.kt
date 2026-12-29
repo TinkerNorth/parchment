@@ -41,6 +41,12 @@ private const val LAYER_HASH_MULTIPLIER = 31
  * Each layer is driven by the same foreground scroll generation and reduced-motion gate, scaling
  * its projected foreground offset by [depthFactor] (`0f` = fixed backdrop, `1f` = full projection)
  * and cutting cleanly to the active isolated scene when reduced motion is enabled.
+ *
+ * @param layerId stable identifier unique among the background layers
+ * @param depthFactor nonnegative multiplier for projected foreground travel
+ * @param scenes scene dimensions and identities for this layer
+ * @param spacing gap between adjacent scenes
+ * @param content background content for the supplied scene ID
  */
 @Immutable
 public class ParchmentParallaxLayer(
@@ -82,6 +88,8 @@ public class ParchmentParallaxLayer(
 /**
  * Immutable validated list of passive [ParchmentParallaxLayer] strips drawn back-to-front behind
  * the foreground plane in [ParchmentParallaxStage].
+ *
+ * @param layers background layers in display order
  */
 @Immutable
 public class ParchmentParallaxLayerList(
@@ -104,7 +112,12 @@ public class ParchmentParallaxLayerList(
     public val size: Int
         get() = copied.size
 
-    /** Returns the [ParchmentParallaxLayer] at [index]. */
+    /**
+     * Returns the [ParchmentParallaxLayer] at [index].
+     *
+     * @param index zero-based background layer index
+     * @return the background layer at that index
+     */
     public operator fun get(index: Int): ParchmentParallaxLayer = copied[index]
 
     override fun equals(other: Any?): Boolean {
@@ -117,7 +130,12 @@ public class ParchmentParallaxLayerList(
     override fun toString(): String = "ParchmentParallaxLayerList(size=${copied.size})"
 
     public companion object {
-        /** Creates a validated [ParchmentParallaxLayerList] from ordered [layers]. */
+        /**
+         * Creates a validated [ParchmentParallaxLayerList] from ordered [layers].
+         *
+         * @param layers background layers in display order
+         * @return an immutable sequence of background layers
+         */
         public fun of(vararg layers: ParchmentParallaxLayer): ParchmentParallaxLayerList {
             val items = layers.asList()
             return ParchmentParallaxLayerList(items)
@@ -131,6 +149,16 @@ public class ParchmentParallaxLayerList(
  * reduced-motion gate, and every background layer is hidden from focus and accessibility.
  *
  * @param contentPadding Insets for the interactive foreground. Background planes remain edge to edge.
+ * @param foregroundScenes ordered scenes in the interactive plane
+ * @param backgroundLayers passive planes with independent depth factors
+ * @param modifier modifier for the collection viewport
+ * @param state scroll state shared with the collection
+ * @param options projection and reduced-motion policies for the paired planes
+ * @param foregroundSpacing gap between adjacent foreground scenes
+ * @param flingBehavior policy for settling the collection after a fling
+ * @param userScrollEnabled whether users can scroll the collection directly
+ * @param overscrollEffect effect at the scroll limits, or null to disable it
+ * @param foregroundContent interactive content for each foreground scene ID
  */
 @Composable
 public fun ParchmentParallaxStage(

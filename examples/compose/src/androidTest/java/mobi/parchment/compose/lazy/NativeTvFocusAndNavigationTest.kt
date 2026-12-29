@@ -267,7 +267,7 @@ class NativeTvFocusAndNavigationTest {
     @Test
     fun expandableSectionCollapseTransfersFocusToSectionHeader() {
         val state = ParchmentState()
-        val accordion = ParchmentAccordionState(initialExpandedKeys = setOf(10L))
+        val accordion = ParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L))
         val childReq = FocusRequester()
         var focusedLabel = ""
 
@@ -277,9 +277,9 @@ class NativeTvFocusAndNavigationTest {
                 expandableSection(
                     sectionKey = 10L,
                     accordionState = accordion,
-                    header = {
+                    header = { _, headerModifier ->
                         Box(
-                            Modifier
+                            headerModifier
                                 .fillMaxWidth()
                                 .height(rowH)
                                 .onFocusChanged { if (it.isFocused) focusedLabel = "header-10" }

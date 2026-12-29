@@ -193,13 +193,11 @@ internal class PinchZoomNode(
         val stateChanged = state !== nextState || zoomState !== nextZoomState
         val enabledChanged = enabled != nextEnabled
         val callbackChanged = onTierChanged !== nextOnTierChanged
+        if (stateChanged || !nextEnabled) resetPinch()
         state = nextState
         zoomState = nextZoomState
         enabled = nextEnabled
         onTierChanged = nextOnTierChanged
-        if (!enabled && trackingPinch) {
-            finishActivePinch()
-        }
         val placementChanged = stateChanged || enabledChanged
         val semanticsChanged = placementChanged || callbackChanged
         if (isAttached && placementChanged) {
@@ -210,7 +208,9 @@ internal class PinchZoomNode(
         }
     }
 
-    override fun onDetach() {
+    override fun onDetach() = resetPinch()
+
+    private fun resetPinch() {
         settleJob?.cancel()
         settleJob = null
         if (trackingPinch || zoomState.isPinching || zoomState.visualScale != 1f) {
@@ -264,7 +264,7 @@ internal class PinchZoomNode(
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             placeable.placeWithLayer(0, 0) {
-                val scale = zoomState.visualScale
+                val scale = if (reducedMotion) 1f else zoomState.visualScale
                 if (scale != 1f) {
                     scaleX = scale
                     scaleY = scale
@@ -283,6 +283,9 @@ internal class PinchZoomNode(
             customActions = actions
         }
     }
+
+    private val reducedMotion: Boolean
+        get() = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
 
     private fun handleMultiTouch(
         changes: List<PointerInputChange>,
@@ -323,7 +326,7 @@ internal class PinchZoomNode(
         val validScale = lastSpanPx > MIN_PINCH_SPAN_PX && span > MIN_PINCH_SPAN_PX
         val scaleFactor = if (validScale) span / lastSpanPx else 1f
         lastSpanPx = span
-        if (validScale && zoomState.updatePinchScale(scaleFactor, pivotX, pivotY)) {
+        if (validScale && zoomState.updatePinchScale(scaleFactor, pivotX, pivotY, reducedMotion)) {
             val focal = activeFocal
             if (focal != null) {
                 lockFocalAnchor(state, focal)
@@ -337,7 +340,6 @@ internal class PinchZoomNode(
         lastSpanPx = 0f
         lastPressedCount = 0
         activeFocal = null
-        val reducedMotion = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
         val startScale = zoomState.visualScale
         val startProgress = zoomState.zoomProgress
         val targetProgress = zoomState.tierIndex.toFloat()
@@ -436,6 +438,6 @@ private suspend fun animatePinchSettle(
             if (!active) break
         }
     } finally {
-        zoomState.finishSettle()
+        if (!zoomState.isPinching) zoomState.finishSettle()
     }
 }

@@ -165,7 +165,13 @@ public class ParchmentTransformResult {
         visible = scope.visible
     }
 
-    /** Returns a copy with nonnegative [scaleX] and [scaleY]. */
+    /**
+     * Returns a copy with nonnegative [scaleX] and [scaleY].
+     *
+     * @param scaleX horizontal scale factor
+     * @param scaleY vertical scale factor, matching the horizontal factor by default
+     * @return a copy with nonnegative scale factors
+     */
     public fun withScale(
         scaleX: Float,
         scaleY: Float = scaleX,
@@ -179,7 +185,12 @@ public class ParchmentTransformResult {
             packFloats(rotationZ, cameraDistance),
         )
 
-    /** Returns a copy with [alpha] clamped to `[0f, 1f]`. */
+    /**
+     * Returns a copy with [alpha] clamped to `[0f, 1f]`.
+     *
+     * @param alpha layer opacity
+     * @return a copy with opacity clamped to the unit interval
+     */
     public fun withAlpha(alpha: Float): ParchmentTransformResult =
         ParchmentTransformResult(
             this,
@@ -190,7 +201,12 @@ public class ParchmentTransformResult {
             packFloats(rotationZ, cameraDistance),
         )
 
-    /** Returns a copy with updated drawing [zIndex]. */
+    /**
+     * Returns a copy with updated drawing [zIndex].
+     *
+     * @param zIndex drawing priority relative to siblings
+     * @return a copy with the requested sibling drawing order
+     */
     public fun withZIndex(zIndex: Float): ParchmentTransformResult =
         ParchmentTransformResult(
             this,
@@ -201,7 +217,13 @@ public class ParchmentTransformResult {
             packFloats(rotationZ, cameraDistance),
         )
 
-    /** Returns a copy with updated [translationX] and [translationY] in pixels. */
+    /**
+     * Returns a copy with updated [translationX] and [translationY] in pixels.
+     *
+     * @param translationX horizontal displacement in pixels
+     * @param translationY vertical displacement in pixels
+     * @return a copy with the new layer displacement
+     */
     public fun withTranslation(
         translationX: Float = this.translationX,
         translationY: Float = this.translationY,
@@ -215,7 +237,14 @@ public class ParchmentTransformResult {
             packFloats(rotationZ, cameraDistance),
         )
 
-    /** Returns a copy with updated [rotationX], [rotationY], and [rotationZ] in degrees. */
+    /**
+     * Returns a copy with updated [rotationX], [rotationY], and [rotationZ] in degrees.
+     *
+     * @param rotationX rotation about the horizontal axis in degrees
+     * @param rotationY rotation about the vertical axis in degrees
+     * @param rotationZ in-plane rotation in degrees
+     * @return a copy with the requested rotation around each axis
+     */
     public fun withRotation(
         rotationX: Float = this.rotationX,
         rotationY: Float = this.rotationY,
@@ -230,7 +259,12 @@ public class ParchmentTransformResult {
             packFloats(rotationZ, cameraDistance),
         )
 
-    /** Returns a copy with updated [cameraDistance] clamped to at least `1f`. */
+    /**
+     * Returns a copy with updated [cameraDistance] clamped to at least `1f`.
+     *
+     * @param cameraDistance positive perspective distance multiplier, scaled for density and card size
+     * @return a copy with a camera distance of at least one
+     */
     public fun withCameraDistance(cameraDistance: Float): ParchmentTransformResult =
         ParchmentTransformResult(
             this,
@@ -334,5 +368,11 @@ public class ParchmentTransformResult {
  */
 @Immutable
 public fun interface ParchmentCardTransformPolicy {
+    /**
+     * Evaluates one item at its current viewport position.
+     *
+     * @param pose geometry and motion of the item relative to its host
+     * @return the transform to apply to this item's graphics layer
+     */
     public fun evaluate(pose: ParchmentMotionPose): ParchmentTransformResult
 }

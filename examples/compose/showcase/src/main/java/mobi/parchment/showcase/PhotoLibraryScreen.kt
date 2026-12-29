@@ -68,6 +68,7 @@ import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.ParchmentMorphScope
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
 import mobi.parchment.compose.lazy.ParchmentPattern
+import mobi.parchment.compose.lazy.ParchmentPinchColumnTiers
 import mobi.parchment.compose.lazy.ParchmentPinchZoomState
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentSelectionState
@@ -116,8 +117,8 @@ private const val KEY_PHOTO_IDS: String = "photo_ids"
 private const val PHOTO_FOCUS_RETRY_FRAMES: Int = 24
 private const val NO_PHOTO_SELECTED_ID: Long = Long.MIN_VALUE
 
-private val photoColumnTiers: IntArray =
-    intArrayOf(PHOTO_MIN_COLUMNS, PHOTO_INITIAL_COLUMNS, PHOTO_THREE_COLUMNS, PHOTO_MAX_COLUMNS)
+private val photoColumnTiers =
+    ParchmentPinchColumnTiers(PHOTO_MIN_COLUMNS, PHOTO_INITIAL_COLUMNS, PHOTO_THREE_COLUMNS, PHOTO_MAX_COLUMNS)
 
 @Stable
 private data class PhotoInteractionState(

@@ -13,6 +13,8 @@ private const val HASH_MULTIPLIER = 31
 
 /**
  * Immutable tile group within a repeating [ParchmentPattern].
+ *
+ * @param items ordered tile definitions for one group
  */
 @Immutable
 public class ParchmentPatternGroup(
@@ -42,6 +44,9 @@ public class ParchmentPatternGroup(
 /**
  * Immutable pattern specification describing one or more repeating tile groups for
  * [LazyParchmentPattern] or [LazyHorizontalParchmentPattern].
+ *
+ * @param orientation axis along which the layout scrolls
+ * @param copiedGroups tile groups in their repeating order
  */
 @Immutable
 public class ParchmentPattern private constructor(
@@ -90,15 +95,31 @@ public class ParchmentPattern private constructor(
             "capacity=$capacity)"
 
     public companion object {
-        /** Creates a vertical single-group [ParchmentPattern] from [items]. */
+        /**
+         * Creates a vertical single-group [ParchmentPattern] from [items].
+         *
+         * @param items ordered tile definitions for one group
+         * @return a vertically scrolling pattern that repeats the group
+         */
         public fun vertical(items: List<GridPatternItemDefinition>): ParchmentPattern =
             ParchmentPattern(items = items, orientation = Orientation.Vertical)
 
-        /** Creates a horizontal single-group [ParchmentPattern] from [items]. */
+        /**
+         * Creates a horizontal single-group [ParchmentPattern] from [items].
+         *
+         * @param items ordered tile definitions for one group
+         * @return a horizontally scrolling pattern that repeats the group
+         */
         public fun horizontal(items: List<GridPatternItemDefinition>): ParchmentPattern =
             ParchmentPattern(items = items, orientation = Orientation.Horizontal)
 
-        /** Creates a multi-group [ParchmentPattern] from non-empty [groups] along [orientation]. */
+        /**
+         * Creates a multi-group [ParchmentPattern] from non-empty [groups] along [orientation].
+         *
+         * @param groups nonempty sequence of repeating tile groups
+         * @param orientation axis along which the layout scrolls
+         * @return a pattern that cycles through the groups in order
+         */
         public fun groups(
             groups: List<ParchmentPatternGroup>,
             orientation: Orientation = Orientation.Vertical,
@@ -111,6 +132,8 @@ public class ParchmentPattern private constructor(
 
 /**
  * DSL builder for constructing immutable multi-group [ParchmentPattern] specifications.
+ *
+ * @param orientation axis along which the layout scrolls
  */
 @Stable
 public class ParchmentPatternBuilder(
@@ -118,22 +141,38 @@ public class ParchmentPatternBuilder(
 ) {
     private val builtGroups: MutableList<ParchmentPatternGroup> = ArrayList()
 
-    /** Appends a repeating tile group from [items]. */
+    /**
+     * Appends a repeating tile group from [items].
+     *
+     * @param items ordered tile definitions for one group
+     */
     public fun group(items: List<GridPatternItemDefinition>) {
         builtGroups.add(ParchmentPatternGroup(items))
     }
 
-    /** Appends a repeating tile group from vararg [items]. */
+    /**
+     * Appends a repeating tile group from vararg [items].
+     *
+     * @param items ordered tile definitions for one group
+     */
     public fun group(vararg items: GridPatternItemDefinition) {
         builtGroups.add(ParchmentPatternGroup(items.toList()))
     }
 
-    /** Finalizes and validates the immutable [ParchmentPattern]. */
+    /**
+     * Finalizes and validates the immutable [ParchmentPattern].
+     *
+     * @return an immutable pattern containing the groups added to this builder
+     */
     public fun build(): ParchmentPattern = ParchmentPattern.groups(builtGroups, orientation)
 }
 
 /**
  * Builds an immutable multi-group [ParchmentPattern] using [ParchmentPatternBuilder].
+ *
+ * @param orientation axis along which the layout scrolls
+ * @param block builder that adds the repeating tile groups
+ * @return a pattern with the requested axis and group order
  */
 public fun parchmentPattern(
     orientation: Orientation = Orientation.Vertical,

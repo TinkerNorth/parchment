@@ -187,7 +187,7 @@ class AndroidGatesTest(unittest.TestCase):
         )
         self.assertEqual(0, status)
         self.assertEqual(["30", "30"], delays)
-        self.assertEqual(6, len(calls))
+        self.assertEqual(7, len(calls))
         self.assertEqual(
             ["--console=plain", "--no-configuration-cache", "resolveRuntimeDependencies"],
             calls[0],
@@ -224,20 +224,27 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
-                "-PparchmentComposeMetrics=true",
                 "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:testDebugUnitTest", "--rerun",
                 ":parchment-compose:assembleRelease",
                 ":parchment-compose-native:testDebugUnitTest", "--rerun",
-                ":parchment-compose-native:compileReleaseKotlin", "--rerun", ":parchment-compose-native:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
                 ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
                 ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
                 ":parchment-compose:checkComposeInputs", ":showcase:testDebugUnitTest", "--rerun",
                 ":showcase:lintDebug", ":showcase:lintRelease",
-                ":showcase:assembleDebug", ":showcase:compileReleaseKotlin", "--rerun", ":showcase:assembleRelease",
+                ":showcase:assembleDebug",
             ],
             calls[5],
+        )
+        self.assertEqual(
+            [
+                "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
+                "-PparchmentComposeMetrics=true",
+                ":parchment-compose-native:compileReleaseKotlin", "--rerun", ":parchment-compose-native:assembleRelease",
+                ":showcase:compileReleaseKotlin", "--rerun", ":showcase:assembleRelease",
+            ],
+            calls[6],
         )
         self.assertEqual(
             [

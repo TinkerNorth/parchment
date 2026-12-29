@@ -22,6 +22,10 @@ import androidx.compose.ui.preferredFrameRate
  * Resolves the Adaptive Refresh Rate (ARR) [FrameRateCategory] vote for [state]:
  * [FrameRateCategory.High] while [ParchmentState.isScrollInProgress] is active and [enabled] is
  * `true`, and [FrameRateCategory.Default] at rest or when disabled.
+ *
+ * @param state scroll state shared with the collection
+ * @param enabled whether to request a higher frame rate while scrolling
+ * @return the high category during an enabled scroll, otherwise the default category
  */
 public fun resolveParchmentFrameRateCategory(
     state: ParchmentState,
@@ -38,6 +42,10 @@ public fun resolveParchmentFrameRateCategory(
  * [preferredFrameRate] API. Votes [FrameRateCategory.High] only while [state] is actively
  * scrolling and returns to [FrameRateCategory.Default] at rest without triggering caller
  * recomposition on scroll start or stop. Fixed-rate televisions keep the default vote.
+ *
+ * @param state scroll state shared with the collection
+ * @param enabled whether to request a higher frame rate while scrolling
+ * @return a modifier that updates the frame-rate vote as scrolling starts and stops
  */
 public fun Modifier.parchmentFrameRate(
     state: ParchmentState,

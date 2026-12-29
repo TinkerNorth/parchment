@@ -4,26 +4,25 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.DisposableEffectResult
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.node.LayoutModifierNode
-import androidx.compose.ui.node.ModifierNodeElement
-import androidx.compose.ui.node.invalidatePlacement
-import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.internal.core.Disposal
+import mobi.parchment.compose.lazy.internal.core.observeScroll
 
 private const val DEFAULT_COLLAPSE_RANGE_DP = 160
 private const val DEFAULT_HIDE_THRESHOLD_DP = 24
@@ -49,7 +48,7 @@ public class ParchmentChromeScrollState(
     public val collapseRangePx: Float,
     public val hideThresholdPx: Float,
     public val showThresholdPx: Float,
-) {
+) : NestedScrollConnection {
     init {
         require(collapseRangePx.isFinite() && collapseRangePx > 0f) {
             "collapseRangePx must be finite and positive."
@@ -62,22 +61,33 @@ public class ParchmentChromeScrollState(
         }
     }
 
-    private val initialOffset: Long = state.scrollOffsetPixels.coerceAtLeast(0L)
-    private var collapseProgressState: Float by mutableFloatStateOf(
-        computeCollapseProgress(initialOffset, collapseRangePx),
-    )
-    private var floatingChromeVisibleState: Boolean by mutableStateOf(true)
-    private var lastScrollOffset: Long = initialOffset
-    private var downwardAccumulatedPx: Double = 0.0
-    private var upwardAccumulatedPx: Double = 0.0
+    private val physicalOffset: Long
+        get() =
+            if (state.layoutInfo.reverseLayout) {
+                (state.scrollEngine.maximum - state.scrollOffsetPixels).coerceAtLeast(0L)
+            } else {
+                state.scrollOffsetPixels
+            }
 
-    /** Normalized hero collapse progress in `[0f, 1f]` driven by 64-bit scroll offset. */
+    private var overrideProgress by mutableFloatStateOf(Float.NaN)
+    private var visible by mutableStateOf(true)
+    private var lastScrollOffset = physicalOffset
+    private var travel = 0.0
+    private var beforeNestedScroll = Float.NaN
+    private var observing = false
+
+    /** Normalized hero collapse progress, read directly during placement or drawing. */
     public val collapseProgress: Float
-        get() = collapseProgressState
+        get() =
+            if (overrideProgress.isNaN()) {
+                computeCollapseProgress(physicalOffset, collapseRangePx)
+            } else {
+                overrideProgress
+            }
 
     /** Current vertical header offset in pixels (`-collapseRangePx * collapseProgress`). */
     public val headerOffsetPx: Float
-        get() = if (collapseProgressState == 0f) 0f else -collapseRangePx * collapseProgressState
+        get() = if (collapseProgress == 0f) 0f else -collapseRangePx * collapseProgress
 
     /**
      * Hysteretic visibility state for floating chrome such as FABs or bottom bars.
@@ -86,7 +96,7 @@ public class ParchmentChromeScrollState(
      * reveals after cumulative upward scroll reaches [showThresholdPx] or upon returning to `0L`.
      */
     public val isFloatingChromeVisible: Boolean
-        get() = floatingChromeVisibleState
+        get() = visible
 
     /**
      * Updates [collapseProgress], [headerOffsetPx], and [isFloatingChromeVisible] deterministically
@@ -96,30 +106,67 @@ public class ParchmentChromeScrollState(
      */
     public fun updateFromScrollOffset(scrollOffsetPixels: Long) {
         val clampedOffset = scrollOffsetPixels.coerceAtLeast(0L)
-        collapseProgressState = computeCollapseProgress(clampedOffset, collapseRangePx)
-        val delta = clampedOffset - lastScrollOffset
+        overrideProgress = computeCollapseProgress(clampedOffset, collapseRangePx)
+        recordTravel((clampedOffset - lastScrollOffset).toDouble(), clampedOffset == 0L)
         lastScrollOffset = clampedOffset
-        when {
-            clampedOffset == 0L -> {
-                floatingChromeVisibleState = true
-                downwardAccumulatedPx = 0.0
-                upwardAccumulatedPx = 0.0
+    }
+
+    internal fun observe(): DisposableEffectResult {
+        observing = true
+        val subscription =
+            state.scrollEngine.observeScroll { delta ->
+                overrideProgress = Float.NaN
+                lastScrollOffset = physicalOffset
+                recordTravel((if (state.layoutInfo.reverseLayout) -delta else delta).toDouble(), lastScrollOffset == 0L)
             }
-            delta > 0L -> {
-                upwardAccumulatedPx = 0.0
-                downwardAccumulatedPx += delta.toDouble()
-                if (downwardAccumulatedPx >= hideThresholdPx.toDouble()) {
-                    floatingChromeVisibleState = false
-                }
-            }
-            delta < 0L -> {
-                downwardAccumulatedPx = 0.0
-                upwardAccumulatedPx += (-delta).toDouble()
-                if (upwardAccumulatedPx >= showThresholdPx.toDouble()) {
-                    floatingChromeVisibleState = true
-                }
-            }
+        return Disposal {
+            subscription.dispose()
+            observing = false
         }
+    }
+
+    private fun recordTravel(
+        delta: Double,
+        atTop: Boolean,
+    ) {
+        if (atTop) {
+            visible = true
+            travel = 0.0
+        } else if (delta != 0.0) {
+            travel = if ((travel > 0.0) == (delta > 0.0)) travel + delta else delta
+            if (travel > 0.0 && travel >= hideThresholdPx) visible = false
+            if (travel < 0.0 && -travel >= showThresholdPx) visible = true
+        }
+    }
+
+    /**
+     * Capture the header before an optional vertical nested scroll. Passing this state to
+     * `Modifier.nestedScroll` lets the header reappear immediately on downward travel.
+     * Neither phase consumes any of the child's scroll distance.
+     */
+    override fun onPreScroll(
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        beforeNestedScroll = collapseProgress
+        return Offset.Zero
+    }
+
+    /** Apply the child's consumed travel, ignoring unconsumed overscroll and horizontal motion. */
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        val previous = beforeNestedScroll
+        beforeNestedScroll = Float.NaN
+        val delta = -consumed.y
+        if (delta.isFinite() && delta != 0f) {
+            val start = if (previous.isNaN()) collapseProgress else previous
+            overrideProgress = (start + delta / collapseRangePx).coerceIn(0f, 1f)
+            if (!observing) recordTravel(delta.toDouble(), overrideProgress == 0f)
+        }
+        return Offset.Zero
     }
 
     /**
@@ -128,25 +175,36 @@ public class ParchmentChromeScrollState(
      * @return the snapped target collapse progress (`0f` or `1f`)
      */
     public fun snapToNearestEdge(): Float {
-        val target = if (collapseProgressState < SNAP_MIDPOINT) 0f else 1f
-        collapseProgressState = target
+        val target = if (collapseProgress < SNAP_MIDPOINT) 0f else 1f
+        overrideProgress = target
         return target
     }
 
     /** Resets collapse progress, hysteresis accumulators, and floating chrome visibility. */
     public fun reset() {
-        collapseProgressState = 0f
-        floatingChromeVisibleState = true
-        lastScrollOffset = state.scrollOffsetPixels.coerceAtLeast(0L)
-        downwardAccumulatedPx = 0.0
-        upwardAccumulatedPx = 0.0
+        overrideProgress = 0f
+        visible = true
+        lastScrollOffset = physicalOffset
+        beforeNestedScroll = Float.NaN
+        travel = 0.0
+    }
+
+    internal fun save(): DoubleArray = doubleArrayOf(overrideProgress.toDouble(), if (visible) 1.0 else 0.0, travel)
+
+    internal fun restore(saved: DoubleArray) {
+        if (saved.size != SAVED_FIELDS) return
+        overrideProgress = saved[0].toFloat().coerceIn(0f, 1f)
+        visible = saved[1] != 0.0
+        travel = saved[2].takeIf { it.isFinite() } ?: 0.0
     }
 }
 
+private const val SAVED_FIELDS = 3
+
 /**
- * Remembers a [ParchmentChromeScrollState] synchronized to [state] via `snapshotFlow` inside a
- * `LaunchedEffect` so list items never recompose as collapsing hero headers or floating chrome
- * respond to scroll changes.
+ * Remembers scroll-linked chrome across recreation. The header reads the physical distance
+ * from the top synchronously. Only actual scrolls and jumps change the floating controls,
+ * so a keyboard resize or a corrected row estimate cannot impersonate a gesture.
  *
  * @param state hoistable [ParchmentState] whose 64-bit scroll offset drives chrome progress
  * @param collapseRange positive distance over which the hero header collapses completely
@@ -174,26 +232,23 @@ public fun rememberParchmentChromeScrollState(
     val collapseRangePx = with(density) { collapseRange.toPx() }
     val hideThresholdPx = with(density) { hideThreshold.toPx() }
     val showThresholdPx = with(density) { showThreshold.toPx() }
+
+    fun create() = ParchmentChromeScrollState(state, collapseRangePx, hideThresholdPx, showThresholdPx)
     val chromeState =
-        remember(state, collapseRangePx, hideThresholdPx, showThresholdPx) {
-            ParchmentChromeScrollState(
-                state = state,
-                collapseRangePx = collapseRangePx,
-                hideThresholdPx = hideThresholdPx,
-                showThresholdPx = showThresholdPx,
-            )
-        }
-    LaunchedEffect(state, chromeState) {
-        snapshotFlow { state.scrollOffsetPixels }.collect { offset ->
-            chromeState.updateFromScrollOffset(offset)
-        }
-    }
+        rememberSaveable(
+            state,
+            collapseRangePx,
+            hideThresholdPx,
+            showThresholdPx,
+            saver = Saver(save = { it.save() }, restore = { create().apply { restore(it) } }),
+        ) { create() }
+    DisposableEffect(chromeState) { chromeState.observe() }
     return chromeState
 }
 
 /**
  * Applies scroll-linked vertical parallax translation and optional alpha fade strictly inside the
- * placement and graphics-layer phase using a zero-`composed` `ModifierNodeElement`.
+ * graphics-layer phase, without recomposing children during scrolling.
  *
  * @param chromeState [ParchmentChromeScrollState] supplying [ParchmentChromeScrollState.headerOffsetPx]
  *   and [ParchmentChromeScrollState.collapseProgress]
@@ -207,7 +262,10 @@ public fun Modifier.parchmentCollapsingHeader(
     fadeContent: Boolean = true,
 ): Modifier {
     require(parallaxFactor.isFinite()) { "parallaxFactor must be finite." }
-    return this.then(CollapsingHeaderElement(chromeState, parallaxFactor, fadeContent))
+    return graphicsLayer {
+        translationY = chromeState.headerOffsetPx * parallaxFactor
+        alpha = if (fadeContent) 1f - chromeState.collapseProgress else 1f
+    }
 }
 
 private fun computeCollapseProgress(
@@ -219,74 +277,3 @@ private fun computeCollapseProgress(
     } else {
         (scrollOffsetPixels.toDouble() / collapseRangePx.toDouble()).coerceIn(0.0, 1.0).toFloat()
     }
-
-private const val ELEMENT_HASH_MULTIPLIER = 31
-
-private class CollapsingHeaderElement(
-    private val chromeState: ParchmentChromeScrollState,
-    private val parallaxFactor: Float,
-    private val fadeContent: Boolean,
-) : ModifierNodeElement<CollapsingHeaderNode>() {
-    override fun create(): CollapsingHeaderNode = CollapsingHeaderNode(chromeState, parallaxFactor, fadeContent)
-
-    override fun update(node: CollapsingHeaderNode) {
-        node.updateTarget(chromeState, parallaxFactor, fadeContent)
-    }
-
-    override fun InspectorInfo.inspectableProperties() {
-        name = "parchmentCollapsingHeader"
-        properties["parallaxFactor"] = parallaxFactor
-        properties["fadeContent"] = fadeContent
-    }
-
-    override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        return other is CollapsingHeaderElement &&
-            chromeState == other.chromeState &&
-            parallaxFactor == other.parallaxFactor &&
-            fadeContent == other.fadeContent
-    }
-
-    override fun hashCode(): Int {
-        var result = chromeState.hashCode()
-        result = ELEMENT_HASH_MULTIPLIER * result + parallaxFactor.hashCode()
-        return ELEMENT_HASH_MULTIPLIER * result + fadeContent.hashCode()
-    }
-}
-
-private class CollapsingHeaderNode(
-    private var chromeState: ParchmentChromeScrollState,
-    private var parallaxFactor: Float,
-    private var fadeContent: Boolean,
-) : Modifier.Node(),
-    LayoutModifierNode {
-    fun updateTarget(
-        nextChromeState: ParchmentChromeScrollState,
-        nextParallaxFactor: Float,
-        nextFadeContent: Boolean,
-    ) {
-        val changed =
-            chromeState !== nextChromeState ||
-                parallaxFactor != nextParallaxFactor ||
-                fadeContent != nextFadeContent
-        chromeState = nextChromeState
-        parallaxFactor = nextParallaxFactor
-        fadeContent = nextFadeContent
-        if (changed && isAttached) {
-            invalidatePlacement()
-        }
-    }
-
-    override fun MeasureScope.measure(
-        measurable: Measurable,
-        constraints: Constraints,
-    ): MeasureResult {
-        val placeable = measurable.measure(constraints)
-        return layout(placeable.width, placeable.height) {
-            placeable.placeWithLayer(0, 0) {
-                translationY = chromeState.headerOffsetPx * parallaxFactor
-                alpha = if (fadeContent) (1f - chromeState.collapseProgress).coerceIn(0f, 1f) else 1f
-            }
-        }
-    }
-}

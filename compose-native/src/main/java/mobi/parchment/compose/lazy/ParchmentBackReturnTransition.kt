@@ -6,11 +6,15 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.node.LayoutAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidatePlacement
@@ -95,6 +99,11 @@ internal fun computeBackReturnGeometry(
 /**
  * Applies a progress-driven predictive-back return transition (scale, translation toward
  * [targetRect], and progressive corner rounding) inside a graphics layer during placement.
+ *
+ * @param backState progress and completion state for the current gesture
+ * @param targetRect destination bounds in root coordinates, or null for a centered scale
+ * @param maxCornerRadius corner radius at full progress
+ * @return a modifier that transforms the content without moving its layout slot
  */
 public fun Modifier.parchmentBackReturnTransition(
     backState: ParchmentBackReturnState,
@@ -144,8 +153,15 @@ private class BackReturnNode(
     private var targetRect: Rect?,
     private var maxCornerRadius: Dp,
 ) : Modifier.Node(),
-    LayoutModifierNode {
+    LayoutModifierNode,
+    LayoutAwareModifierNode {
     private val shapeCache = BackReturnShapeCache()
+    private var origin = Offset.Zero
+
+    override fun onPlaced(coordinates: LayoutCoordinates) {
+        // This node owns the untransformed slot above the child's return layer.
+        origin = coordinates.positionInRoot()
+    }
 
     fun updateTarget(
         nextBackState: ParchmentBackReturnState,
@@ -171,6 +187,7 @@ private class BackReturnNode(
         val placeable = measurable.measure(constraints)
         val sourceSize = IntSize(placeable.width, placeable.height)
         return layout(placeable.width, placeable.height) {
+            val localTarget = targetRect?.translate(-origin)
             placeable.placeWithLayer(0, 0) {
                 val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
                 val maxCornerPx = maxCornerRadius.toPx()
@@ -178,7 +195,7 @@ private class BackReturnNode(
                     computeBackReturnGeometry(
                         progress = backState.progress,
                         sourceSize = sourceSize,
-                        targetRect = targetRect,
+                        targetRect = localTarget,
                         maxCornerRadiusPx = maxCornerPx,
                         reducedMotion = reduced,
                     )

@@ -37,6 +37,9 @@ private const val HASH_MULTIPLIER = 31
 
 /**
  * Immutable scene descriptor for one foreground or background scene inside [ParchmentParallaxStage].
+ *
+ * @param id stable scene identity
+ * @param height height reserved for this scene
  */
 @Immutable
 public class ParchmentSceneSpec(
@@ -61,6 +64,8 @@ public class ParchmentSceneSpec(
 /**
  * Immutable list of [ParchmentSceneSpec] entries ensuring stable recomposition skipping for
  * [ParchmentParallaxStage].
+ *
+ * @param scenes scenes in display order
  */
 @Immutable
 public class ParchmentSceneList(
@@ -76,7 +81,12 @@ public class ParchmentSceneList(
     public val size: Int
         get() = copied.size
 
-    /** Returns the [ParchmentSceneSpec] at [index]. */
+    /**
+     * Returns the [ParchmentSceneSpec] at [index].
+     *
+     * @param index zero-based scene index
+     * @return the scene at that index
+     */
     public operator fun get(index: Int): ParchmentSceneSpec = copied[index]
 
     override fun equals(other: Any?): Boolean {
@@ -89,7 +99,12 @@ public class ParchmentSceneList(
     override fun toString(): String = "ParchmentSceneList(size=${copied.size})"
 
     public companion object {
-        /** Creates an immutable [ParchmentSceneList] from ordered [scenes]. */
+        /**
+         * Creates an immutable [ParchmentSceneList] from ordered [scenes].
+         *
+         * @param scenes scenes in display order
+         * @return an immutable sequence of scenes
+         */
         public fun of(vararg scenes: ParchmentSceneSpec): ParchmentSceneList = ParchmentSceneList(scenes.asList())
     }
 }
@@ -102,6 +117,18 @@ public class ParchmentSceneList(
  * is `0f` (reduced motion).
  *
  * @param contentPadding Insets for the interactive foreground. Background planes remain edge to edge.
+ * @param foregroundScenes ordered scenes in the interactive plane
+ * @param backgroundScenes ordered scenes in the passive plane
+ * @param modifier modifier for the collection viewport
+ * @param state scroll state shared with the collection
+ * @param options projection and reduced-motion policies for the paired planes
+ * @param foregroundSpacing gap between adjacent foreground scenes
+ * @param backgroundSpacing gap between adjacent background scenes
+ * @param flingBehavior policy for settling the collection after a fling
+ * @param userScrollEnabled whether users can scroll the collection directly
+ * @param overscrollEffect effect at the scroll limits, or null to disable it
+ * @param backgroundContent passive content for each background scene ID
+ * @param foregroundContent interactive content for each foreground scene ID
  */
 @Composable
 public fun ParchmentParallaxStage(

@@ -3,29 +3,24 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.foundation.layout.Box
+import androidx.collection.mutableLongSetOf
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
-import java.util.Collections
 
+private const val MAX_SAVED_KEYS = 64
+private val NO_KEYS = ParchmentKeySet()
 private const val ACCORDION_STATE_EXPANDED = "Expanded"
 private const val ACCORDION_STATE_COLLAPSED = "Collapsed"
 
@@ -33,8 +28,8 @@ private const val ACCORDION_STATE_COLLAPSED = "Collapsed"
  * Saveable, snapshot-backed controller managing expanded and collapsed section keys for
  * expandable sections and single-expand accordion groups inside [LazyParchmentList].
  *
- * Reads of [expandedKeys] and [isExpanded] operate in O(1) time against an immutable snapshot-
- * observable set, invalidating only observers that read the changed expansion state.
+ * Reads of [expandedKeys] and [isExpanded] use an immutable snapshot. The saver preserves
+ * the first 64 expanded keys in insertion order. Live expansion has no such limit.
  *
  * @param initialExpandedKeys initial set of expanded stable 64-bit section keys; when
  *   [singleExpand] is `true` and multiple keys are supplied, only the first key is retained
@@ -42,15 +37,19 @@ private const val ACCORDION_STATE_COLLAPSED = "Collapsed"
  */
 @Stable
 public class ParchmentAccordionState(
-    initialExpandedKeys: Set<Long> = emptySet(),
+    initialExpandedKeys: ParchmentKeySet = NO_KEYS,
     public val singleExpand: Boolean = false,
 ) {
-    private var expandedKeysState: Set<Long> by mutableStateOf(
-        normalizeAccordionKeys(initialExpandedKeys, singleExpand),
+    private var expandedKeysState by mutableStateOf(
+        if (singleExpand && initialExpandedKeys.size > 1) {
+            ParchmentKeySet(initialExpandedKeys.first())
+        } else {
+            initialExpandedKeys
+        },
     )
 
     /** Snapshot-backed unmodifiable set of currently expanded stable 64-bit section keys. */
-    public val expandedKeys: Set<Long>
+    public val expandedKeys: ParchmentKeySet
         get() = expandedKeysState
 
     /**
@@ -89,12 +88,8 @@ public class ParchmentAccordionState(
      */
     public fun expand(sectionKey: Long) {
         val current = expandedKeysState
-        if (singleExpand) {
-            if (current.size != 1 || sectionKey !in current) {
-                expandedKeysState = Collections.singleton(sectionKey)
-            }
-        } else if (sectionKey !in current) {
-            expandedKeysState = Collections.unmodifiableSet(current + sectionKey)
+        if (sectionKey !in current) {
+            expandedKeysState = if (singleExpand) ParchmentKeySet(sectionKey) else current.append(1) { sectionKey }
         }
     }
 
@@ -106,12 +101,7 @@ public class ParchmentAccordionState(
     public fun collapse(sectionKey: Long) {
         val current = expandedKeysState
         if (sectionKey in current) {
-            expandedKeysState =
-                if (current.size == 1) {
-                    emptySet()
-                } else {
-                    Collections.unmodifiableSet(current - sectionKey)
-                }
+            expandedKeysState = if (current.size == 1) NO_KEYS else current.excluding(mutableLongSetOf(sectionKey))
         }
     }
 
@@ -126,32 +116,38 @@ public class ParchmentAccordionState(
             expand(sectionKeys.first())
         } else {
             val current = expandedKeysState
-            val combined = current + sectionKeys
-            if (combined.size != current.size) {
-                expandedKeysState = Collections.unmodifiableSet(combined)
-            }
+            val keys = sectionKeys.iterator()
+            expandedKeysState = current.append(sectionKeys.size) { keys.next() }
         }
     }
 
     /** Collapses every currently expanded section. */
     public fun collapseAll() {
-        if (expandedKeysState.isNotEmpty()) {
-            expandedKeysState = emptySet()
-        }
+        expandedKeysState = NO_KEYS
     }
 
     public companion object {
-        /** Saveable [Saver] preserving [singleExpand] mode and [expandedKeys] across recreation. */
+        /** Saves [singleExpand] and up to 64 expanded section keys in insertion order. */
         public val Saver: Saver<ParchmentAccordionState, Any> =
-            listSaver(
+            Saver(
                 save = { state ->
-                    val keys = state.expandedKeys.toList()
-                    List<Any>(keys.size + 1) { index ->
-                        if (index == 0) state.singleExpand else keys[index - 1]
-                    }
+                    val keys = state.expandedKeys
+                    val saved = LongArray(minOf(MAX_SAVED_KEYS, keys.size)) { keys.ordered[it] }
+                    arrayListOf(state.singleExpand, saved)
                 },
                 restore = { saved -> restoreAccordionState(saved) },
             )
+    }
+}
+
+private fun restoreAccordionState(saved: Any): ParchmentAccordionState? {
+    if (saved !is List<*> || saved.size != 2) return null
+    val single = saved[0]
+    val keys = saved[1]
+    return if (single is Boolean && keys is LongArray && keys.size <= MAX_SAVED_KEYS) {
+        ParchmentAccordionState(ParchmentKeySet.from(keys), single)
+    } else {
+        null
     }
 }
 
@@ -164,7 +160,7 @@ public class ParchmentAccordionState(
  */
 @Composable
 public fun rememberParchmentAccordionState(
-    initialExpandedKeys: Set<Long> = emptySet(),
+    initialExpandedKeys: ParchmentKeySet = NO_KEYS,
     singleExpand: Boolean = false,
 ): ParchmentAccordionState =
     rememberSaveable(singleExpand, saver = ParchmentAccordionState.Saver) {
@@ -174,81 +170,8 @@ public fun rememberParchmentAccordionState(
         )
     }
 
-/**
- * Declares an expandable or collapsible section inside [ParchmentListScope].
- *
- * Emits the section header with stable key [sectionKey] (as a pinned [ParchmentListScope.stickyHeader]
- * when [stickyHeader] is `true`, or a regular [ParchmentPatternScope.item] otherwise) wrapped with
- * button role and `"Expanded"` / `"Collapsed"` accessibility state descriptions for TalkBack. When
- * [expanded] is `true`, invokes [content] to emit the section body items with stable keys.
- *
- * @param sectionKey unique stable 64-bit key assigned to the section header
- * @param expanded whether the section body [content] is currently expanded and emitted
- * @param stickyHeader whether the section header participates in sticky pinning
- * @param header composable rendering the section header with its current expanded flag
- * @param content lazy scope builder emitting items when [expanded] is `true`
- */
-public fun ParchmentListScope.expandableSection(
-    sectionKey: Long,
-    expanded: Boolean,
-    stickyHeader: Boolean = false,
-    header: @Composable ParchmentItemScope.(isExpanded: Boolean) -> Unit,
-    content: ParchmentListScope.() -> Unit,
-) {
-    val collector = this as? ListCollectorScope
-    val tracker = collector?.accordionTracker
-    val headerContent: @Composable ParchmentItemScope.() -> Unit = {
-        AccordionHeaderSlot(
-            sectionKey = sectionKey,
-            expanded = expanded,
-            tracker = tracker,
-            itemScope = this,
-            header = header,
-        )
-    }
-    if (stickyHeader) {
-        stickyHeader(key = sectionKey) { _ -> headerContent() }
-    } else {
-        item(key = sectionKey) { headerContent() }
-    }
-    if (expanded) {
-        val startChildIndex = collector?.currentItemCount ?: -1
-        content()
-        if (collector != null && startChildIndex >= 0) {
-            collector.recordExpandedSection(sectionKey, startChildIndex)
-        }
-    }
-}
-
 @Composable
-private fun AccordionHeaderSlot(
-    sectionKey: Long,
-    expanded: Boolean,
-    tracker: mobi.parchment.compose.lazy.internal.layout.StickyPinTracker?,
-    itemScope: ParchmentItemScope,
-    header: @Composable ParchmentItemScope.(isExpanded: Boolean) -> Unit,
-) {
-    val focusRequester = remember(sectionKey) { FocusRequester() }
-    if (tracker != null && !expanded) {
-        val view = LocalView.current
-        SideEffect {
-            if (tracker.isPendingHeaderFocus(sectionKey)) {
-                val focused = runCatching { focusRequester.requestFocus() }.getOrDefault(false)
-                if (focused) {
-                    tracker.clearPendingHeaderFocus(sectionKey)
-                } else {
-                    view.post {
-                        if (tracker.isPendingHeaderFocus(sectionKey)) {
-                            val posted = runCatching { focusRequester.requestFocus() }.getOrDefault(false)
-                            if (posted || !tracker.isPendingHeaderFocus(sectionKey)) {
-                                tracker.clearPendingHeaderFocus(sectionKey)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
+internal fun Modifier.accordionHeaderSemantics(expanded: Boolean): Modifier {
     val resources = LocalResources.current
     val stateLabel =
         if (expanded) {
@@ -256,17 +179,9 @@ private fun AccordionHeaderSlot(
         } else {
             ParchmentA11y.string(resources, R.string.parchment_compose_accordion_collapsed, ACCORDION_STATE_COLLAPSED)
         }
-    Box(
-        modifier =
-            Modifier
-                .focusRequester(focusRequester)
-                .semantics {
-                    role = Role.Button
-                    stateDescription = stateLabel
-                },
-        propagateMinConstraints = true,
-    ) {
-        itemScope.header(expanded)
+    return semantics(mergeDescendants = true) {
+        role = Role.Button
+        stateDescription = stateLabel
     }
 }
 
@@ -277,14 +192,14 @@ private fun AccordionHeaderSlot(
  * @param sectionKey unique stable 64-bit key identifying this section in [accordionState]
  * @param accordionState hoisted [ParchmentAccordionState] controlling expansion state
  * @param stickyHeader whether the section header participates in sticky pinning
- * @param header composable rendering the section header with its current expanded flag
+ * @param header Render the expanded flag and apply the supplied modifier to the clickable header.
  * @param content lazy scope builder emitting items while [sectionKey] is expanded
  */
 public fun ParchmentListScope.expandableSection(
     sectionKey: Long,
     accordionState: ParchmentAccordionState,
     stickyHeader: Boolean = false,
-    header: @Composable ParchmentItemScope.(isExpanded: Boolean) -> Unit,
+    header: @Composable ParchmentItemScope.(isExpanded: Boolean, headerModifier: Modifier) -> Unit,
     content: ParchmentListScope.() -> Unit,
 ) {
     expandableSection(
@@ -294,30 +209,4 @@ public fun ParchmentListScope.expandableSection(
         header = header,
         content = content,
     )
-}
-
-private fun normalizeAccordionKeys(
-    initialExpandedKeys: Set<Long>,
-    singleExpand: Boolean,
-): Set<Long> =
-    when {
-        initialExpandedKeys.isEmpty() -> emptySet()
-        singleExpand -> Collections.singleton(initialExpandedKeys.first())
-        else -> Collections.unmodifiableSet(LinkedHashSet(initialExpandedKeys))
-    }
-
-private fun restoreAccordionState(saved: List<Any>): ParchmentAccordionState? {
-    val singleExpand = saved.firstOrNull() as? Boolean ?: return null
-    val keys = LinkedHashSet<Long>((saved.size - 1).coerceAtLeast(0))
-    var valid = true
-    for (index in 1 until saved.size) {
-        val entry = saved[index]
-        if (entry is Long) {
-            keys += entry
-        } else {
-            valid = false
-            break
-        }
-    }
-    return if (valid) ParchmentAccordionState(initialExpandedKeys = keys, singleExpand = singleExpand) else null
 }

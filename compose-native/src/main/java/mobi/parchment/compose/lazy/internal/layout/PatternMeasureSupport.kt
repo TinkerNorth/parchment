@@ -371,8 +371,8 @@ internal fun recordLayoutState(
                 ParchmentAxisConfig(
                     orientation = orientation,
                     reverseLayout = placement.reverseLayout,
-                    beforeContentPadding = placement.padding.beforePx,
-                    afterContentPadding = placement.padding.afterPx,
+                    padding = placement.padding,
+                    clipToPadding = placement.clipToPadding,
                 ),
         )
     state.applyMeasureResult(

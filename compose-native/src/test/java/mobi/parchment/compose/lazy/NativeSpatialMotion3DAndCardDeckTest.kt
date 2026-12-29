@@ -36,7 +36,7 @@ import mobi.parchment.compose.lazy.internal.layout.ListMeasuredRow
 import mobi.parchment.compose.lazy.internal.layout.MeasuredPage
 import mobi.parchment.compose.lazy.internal.layout.PagerWindowCore
 import mobi.parchment.compose.lazy.internal.layout.placeListRows
-import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
+import mobi.parchment.compose.lazy.internal.motion.resolveDeckExitTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -443,8 +443,12 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         state.updateDrag(offsetX = 4f, offsetY = -4f, deckWidthPx = 400f, deckHeightPx = 600f)
         assertNull(state.activeSwipeDirection)
 
-        val allDirs = ParchmentCardSwipeDirection.entries.toSet()
-        val horizOnly = setOf(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
+        val allDirs = ALL_DECK_SWIPE_DIRECTIONS
+        val horizOnly =
+            ParchmentCardSwipeDirections(
+                ParchmentCardSwipeDirection.LEFT,
+                ParchmentCardSwipeDirection.RIGHT,
+            )
         val overDist = DeckReleaseSample(160f, 0f, 0f, 0f, 400f, 600f)
         val underDist = DeckReleaseSample(100f, 0f, 0f, 0f, 400f, 600f)
         val fastFling = DeckReleaseSample(40f, 0f, -1_200f, 0f, 400f, 600f)
@@ -461,10 +465,10 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         assertEquals(4, computeDeckVisibleCount(topIndex = 0, itemCount = 10_000, visibleDepth = 3))
         assertEquals(2, computeDeckVisibleCount(topIndex = 9_998, itemCount = 10_000, visibleDepth = 3))
         assertEquals(0, computeDeckVisibleCount(topIndex = 10_000, itemCount = 10_000, visibleDepth = 3))
-        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.LEFT, 0f, 0f, 400f, 600f).first < -400f)
-        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.RIGHT, 0f, 0f, 400f, 600f).first > 400f)
-        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.UP, 0f, 0f, 400f, 600f).second < -600f)
-        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.DOWN, 0f, 0f, 400f, 600f).second > 600f)
+        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.LEFT, 0f, 0f, 400f, 600f).x < -400f)
+        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.RIGHT, 0f, 0f, 400f, 600f).x > 400f)
+        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.UP, 0f, 0f, 400f, 600f).y < -600f)
+        assertTrue(resolveDeckExitTarget(ParchmentCardSwipeDirection.DOWN, 0f, 0f, 400f, 600f).y > 600f)
 
         val dismissedLog = ArrayList<Triple<Int, Long, ParchmentCardSwipeDirection>>()
         val topSlot = DeckCardSlotInfo(cardIndex = 0, cardKey = 100L, depth = 0, visibleCount = 4)

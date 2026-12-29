@@ -36,4 +36,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.coroutines.core)
+    testImplementation(libs.androidx.activity.compose)
+    testImplementation(libs.androidx.test.ext.junit)
+    testImplementation(libs.compose.material3)
+    testImplementation(libs.compose.test.junit4)
+    testImplementation(libs.compose.test.manifest)
 }

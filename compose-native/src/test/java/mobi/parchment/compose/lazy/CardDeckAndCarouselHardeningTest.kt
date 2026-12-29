@@ -70,6 +70,8 @@ import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
 import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
 import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
+import mobi.parchment.compose.lazy.internal.motion.DeckGestureRuntime
+import mobi.parchment.compose.lazy.internal.motion.DeckGestureSupport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -145,7 +147,11 @@ public class CardDeckAndCarouselHardeningTest {
     public fun verticalDragOnHorizontalOnlyCardDeckPassesThroughToParentScrollContainer() {
         val deckState = ParchmentCardDeckState()
         var scrollStateRef: ScrollState? = null
-        val horizOnly = setOf(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)
+        val horizOnly =
+            ParchmentCardSwipeDirections(
+                ParchmentCardSwipeDirection.LEFT,
+                ParchmentCardSwipeDirection.RIGHT,
+            )
 
         withRobolectricComposeHost(width = 360, height = 400, content = {
             val density = LocalDensity.current
@@ -181,21 +187,21 @@ public class CardDeckAndCarouselHardeningTest {
             assertEquals(0f, deckState.swipeProgressY, 1e-4f)
         }
 
-        val rightOnly = setOf(ParchmentCardSwipeDirection.RIGHT)
+        val rightOnly = ParchmentCardSwipeDirections(ParchmentCardSwipeDirection.RIGHT)
         assertFalse(DeckGestureSupport.isAllowedInitialDrag(-30f, 0f, rightOnly))
         assertTrue(DeckGestureSupport.isAllowedInitialDrag(30f, 0f, rightOnly))
         assertFalse(DeckGestureSupport.isAllowedInitialDrag(0f, 30f, horizOnly))
-        assertFalse(DeckGestureSupport.isAllowedInitialDrag(30f, 0f, emptySet()))
-        assertEquals(0f to 0f, DeckGestureSupport.clampDragOffset(-80f, 50f, rightOnly))
-        assertEquals(80f to 0f, DeckGestureSupport.clampDragOffset(80f, 50f, rightOnly))
-        assertEquals(0f to 0f, DeckGestureSupport.clampDragOffset(80f, 50f, emptySet()))
+        assertFalse(DeckGestureSupport.isAllowedInitialDrag(30f, 0f, ParchmentCardSwipeDirections()))
+        assertEquals(Offset.Zero, DeckGestureSupport.clampDragOffset(-80f, 50f, rightOnly))
+        assertEquals(Offset(80f, 0f), DeckGestureSupport.clampDragOffset(80f, 50f, rightOnly))
+        assertEquals(Offset.Zero, DeckGestureSupport.clampDragOffset(80f, 50f, ParchmentCardSwipeDirections()))
     }
 
     @Test
     public fun childButtonInsideTopDeckCardReceivesClickWithoutStartingDrag() {
         val deckState = ParchmentCardDeckState()
         val buttonClicks = IntArray(4)
-        val rightOnly = setOf(ParchmentCardSwipeDirection.RIGHT)
+        val rightOnly = ParchmentCardSwipeDirections(ParchmentCardSwipeDirection.RIGHT)
 
         withRobolectricComposeHost(width = 360, height = 400, content = {
             val density = LocalDensity.current
@@ -234,6 +240,71 @@ public class CardDeckAndCarouselHardeningTest {
             host.stepFrames(frameCount = 6)
             assertEquals(0, deckState.topIndex)
             assertEquals(0f, deckState.swipeProgressX, 1e-4f)
+        }
+    }
+
+    @Test
+    public fun cancelDuringDragRejectsRemainingMovesButTheNextGestureCanCommit() {
+        val state = ParchmentCardDeckState()
+        val dismissed = mutableListOf<Long>()
+        withRobolectricComposeHost(360, 400, content = {
+            LazyParchmentCardDeck(
+                state = state,
+                modifier = Modifier.fillMaxSize(),
+                onCardDismissed = { _, key, _ -> dismissed += key },
+            ) {
+                items(3, key = { it + 10L }) { Box(Modifier.fillMaxSize()) }
+            }
+        }) { host ->
+            val down = SystemClock.uptimeMillis()
+            sendRobolectricMotion(host.view, down, down, MotionEvent.ACTION_DOWN, Offset(50f, 100f))
+            sendRobolectricMotion(host.view, down, down + 16, MotionEvent.ACTION_MOVE, Offset(210f, 100f))
+            assertTrue(state.isDragging)
+            assertTrue(state.swipeProgressX > 0.3f)
+            state.cancelActiveInteraction()
+            sendRobolectricMotion(host.view, down, down + 32, MotionEvent.ACTION_MOVE, Offset(320f, 100f))
+            sendRobolectricMotion(host.view, down, down + 48, MotionEvent.ACTION_UP, Offset(320f, 100f))
+            host.stepFrames(40)
+            assertFalse(state.isDragging)
+            assertEquals(0f, state.swipeProgressX, 0f)
+            assertTrue(dismissed.isEmpty())
+            dispatchRobolectricDrag(host.view, Offset(50f, 100f), Offset(320f, 100f), 6, 16L)
+            host.stepFrames(40)
+            assertEquals(listOf(10L), dismissed)
+            assertEquals(1, state.topIndex)
+            assertFalse(state.isDragging)
+        }
+    }
+
+    @Test
+    public fun shortSlowDragSettlesBackAndDetachedStateCannotFireAQueuedDismissal() {
+        val state = ParchmentCardDeckState()
+        val next = ParchmentCardDeckState()
+        val current = mutableStateOf(state)
+        var callbacks = 0
+        withRobolectricComposeHost(360, 400, content = {
+            LazyParchmentCardDeck(
+                state = current.value,
+                modifier = Modifier.fillMaxSize(),
+                onCardDismissed = { _, _, _ -> callbacks++ },
+            ) {
+                items(3) { Box(Modifier.fillMaxSize()) }
+            }
+        }) { host ->
+            dispatchRobolectricDrag(host.view, Offset(50f, 100f), Offset(100f, 100f), 6, 50L)
+            assertTrue(state.isDragging)
+            host.stepFrames(50)
+            assertFalse(state.isDragging)
+            assertEquals(0f, state.swipeProgressX, 0f)
+            assertEquals(0, state.topIndex)
+            dispatchRobolectricDrag(host.view, Offset(50f, 100f), Offset(320f, 100f), 6, 16L)
+            assertTrue(state.isDragging)
+            current.value = next
+            host.stepFrames(50)
+            assertFalse(state.isDragging)
+            assertEquals(0, callbacks)
+            assertEquals(0, state.topIndex)
+            assertEquals(0, next.topIndex)
         }
     }
 
@@ -411,14 +482,14 @@ public class CardDeckAndCarouselHardeningTest {
         try {
             val runtime =
                 DeckGestureRuntime(
-                    allowedDirections = ParchmentCardSwipeDirection.entries.toSet(),
-                    onDismissedProvider = { { i, k, d -> dismissed += Triple(i, k, d) } },
+                    allowedDirections = ALL_DECK_SWIPE_DIRECTIONS,
+                    onDismissed = mutableStateOf({ i, k, d -> dismissed += Triple(i, k, d) }),
                     coroutineScope = scope,
                     densityDpi = 160f,
                     reducedMotion = false,
-                    handles = DeckRuntimeHandles(DeckBoundsHolder(400f, 600f, 560f, 18f), DeckSettleHandle()),
+                    bounds = DeckBoundsHolder(400f, 600f, 560f, 18f),
                 )
-            runtime.commitDismiss(
+            runtime.settle(
                 slot = DeckCardSlotInfo(cardIndex = 0, cardKey = 1L, depth = 0, visibleCount = 4),
                 state = state,
                 direction = ParchmentCardSwipeDirection.RIGHT,
@@ -643,7 +714,7 @@ private fun dispatchRobolectricTwoFingerTap(
     sendRobolectricMotion(view, downTime, downTime + 36L, MotionEvent.ACTION_UP, first)
 }
 
-private fun sendRobolectricMotion(
+internal fun sendRobolectricMotion(
     view: View,
     downTime: Long,
     eventTime: Long,
@@ -660,7 +731,7 @@ private fun sendRobolectricMotion(
     }
 }
 
-private class TwoFingerTouchEvent(
+internal class TwoFingerTouchEvent(
     val downTime: Long,
     val eventTime: Long,
     val action: Int,
@@ -668,7 +739,7 @@ private class TwoFingerTouchEvent(
     val second: Offset,
 )
 
-private fun sendTwoPointerMotion(
+internal fun sendTwoPointerMotion(
     view: View,
     touch: TwoFingerTouchEvent,
 ) {

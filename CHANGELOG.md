@@ -34,6 +34,8 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- Native Compose decks, accordion sections and zoomable grids now take immutable `ParchmentCardSwipeDirections`, `ParchmentKeySet` and `ParchmentPinchColumnTiers` values. Apply the new accordion header modifier to its click target. Slot decorations receive a read-only draw scope. See the [source preview migration notes](compose-native/README.md).
+- Auto-play pause handles support overlapping focus owners. Range selection can roll back a preview by key, and deck undo retains up to 64 dismissals across recreation. Spatial motion and playback reuse their per-frame storage. Fling handoff preserves velocity at finite edges.
 - Both native Compose `ParchmentParallaxStage` overloads accept foreground `contentPadding`. When passing content lambdas positionally, name the content arguments to keep them after the new optional parameter.
 - Native Compose layouts track the focused key across layout changes, respect both padded viewport edges when the keyboard opens and expose item positions and headings to accessibility services.
 - The Compose Native source preview now uses `ParchmentCarouselPreset`, `ParchmentSection`, and `ParchmentHapticDetentType`. Pass local pixel coordinates to `ParchmentHingeBounds`. Implement `ParchmentItemExtentProvider` without a viewport argument for lists and shelves. Existing Views adapters keep their 3.1.0 contracts.

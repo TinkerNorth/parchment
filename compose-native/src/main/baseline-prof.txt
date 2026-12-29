@@ -62,6 +62,8 @@ Lmobi/parchment/compose/lazy/ParchmentSnapFlingBehaviorKt;
 HSPLmobi/parchment/compose/lazy/ParchmentSnapFlingBehaviorKt;->rememberParchmentSnapFlingBehavior(**)Landroidx/compose/foundation/gestures/FlingBehavior;
 Lmobi/parchment/compose/lazy/internal/layout/SnapPhysicsCoreKt;
 HSPLmobi/parchment/compose/lazy/internal/layout/SnapPhysicsCoreKt;->**(**)**
+Lmobi/parchment/compose/lazy/internal/layout/SnapFlight;
+HSPLmobi/parchment/compose/lazy/internal/layout/SnapFlight;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentItemAnimator;
 HSPLmobi/parchment/compose/lazy/ParchmentItemAnimator;->prepareFrame(**)V
 HSPLmobi/parchment/compose/lazy/ParchmentItemAnimator;->placementFor-I_oMVgE(JJ)Lmobi/parchment/compose/lazy/ItemAnimationPlacement;
@@ -120,8 +122,6 @@ HSPLmobi/parchment/compose/lazy/ImageParallaxNode;->measure-3p2s80s(Landroidx/co
 HSPLmobi/parchment/compose/lazy/ImageParallaxNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
 Lmobi/parchment/compose/lazy/ParchmentDepthBackdropKt;
 HSPLmobi/parchment/compose/lazy/ParchmentDepthBackdropKt;->**(**)**
-Lmobi/parchment/compose/lazy/DepthLayerOffsetNode;
-HSPLmobi/parchment/compose/lazy/DepthLayerOffsetNode;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Landroidx/compose/ui/layout/Measurable;J)Landroidx/compose/ui/layout/MeasureResult;
 Lmobi/parchment/compose/lazy/ParchmentProjectedBounds;
 HSPLmobi/parchment/compose/lazy/ParchmentProjectedBounds;->intersectsViewport(FF)Z
 Lmobi/parchment/compose/lazy/ParchmentMotionPose;
@@ -168,8 +168,8 @@ HSPLmobi/parchment/compose/lazy/ParchmentSpatialMotionPolicy;->evaluate(Lmobi/pa
 Lmobi/parchment/compose/lazy/ParchmentSpatialMotionPolicyKt;
 HSPLmobi/parchment/compose/lazy/ParchmentSpatialMotionPolicyKt;->parchmentSpatialMotion(**)Landroidx/compose/ui/Modifier;
 HSPLmobi/parchment/compose/lazy/ParchmentSpatialMotionPolicyKt;->**(**)**
-Lmobi/parchment/compose/lazy/internal/motion/CardSurfaceDrawNode;
-HSPLmobi/parchment/compose/lazy/internal/motion/CardSurfaceDrawNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
+Lmobi/parchment/compose/lazy/CardSurfaceDrawNode;
+HSPLmobi/parchment/compose/lazy/CardSurfaceDrawNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
 Lmobi/parchment/compose/lazy/SpatialMotionFrameCache;
 HSPLmobi/parchment/compose/lazy/SpatialMotionFrameCache;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentMotionTransformScope;
@@ -180,6 +180,8 @@ HSPLmobi/parchment/compose/lazy/ParchmentCardDeckState;->updateDrag$parchment_co
 HSPLmobi/parchment/compose/lazy/ParchmentCardDeckState;->dismiss(Lmobi/parchment/compose/lazy/ParchmentCardSwipeDirection;)V
 HSPLmobi/parchment/compose/lazy/ParchmentCardDeckState;->undo()Z
 HSPLmobi/parchment/compose/lazy/ParchmentCardDeckState;->**(**)**
+Lmobi/parchment/compose/lazy/internal/motion/CardDeckReducer;
+HSPLmobi/parchment/compose/lazy/internal/motion/CardDeckReducer;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentCardDeckStateKt;
 HSPLmobi/parchment/compose/lazy/ParchmentCardDeckStateKt;->**(**)**
 Lmobi/parchment/compose/lazy/LazyParchmentCardDeckKt;
@@ -209,7 +211,7 @@ Lmobi/parchment/compose/lazy/IndicatorMath;
 HSPLmobi/parchment/compose/lazy/IndicatorMath;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentPinchZoomState;
 HSPLmobi/parchment/compose/lazy/ParchmentPinchZoomState;->beginPinch$parchment_compose_native(Ljava/lang/Long;FF)V
-HSPLmobi/parchment/compose/lazy/ParchmentPinchZoomState;->updatePinchScale$parchment_compose_native(FFF)Z
+HSPLmobi/parchment/compose/lazy/ParchmentPinchZoomState;->updatePinchScale$parchment_compose_native(FFFZ)Z
 HSPLmobi/parchment/compose/lazy/ParchmentPinchZoomState;->endPinch$parchment_compose_native(Z)V
 HSPLmobi/parchment/compose/lazy/ParchmentPinchZoomState;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentPinchZoomKt;
@@ -224,14 +226,16 @@ Lmobi/parchment/compose/lazy/ParchmentViewabilityKt;
 HSPLmobi/parchment/compose/lazy/ParchmentViewabilityKt;->computeItemVisibleFraction(Lmobi/parchment/compose/lazy/ParchmentLayoutInfo;Lmobi/parchment/compose/lazy/ParchmentItemInfo;)F
 HSPLmobi/parchment/compose/lazy/ParchmentViewabilityKt;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentViewabilityTracker;
-HSPLmobi/parchment/compose/lazy/ParchmentViewabilityTracker;->evaluateLayoutInfo$parchment_compose_native(Lmobi/parchment/compose/lazy/ParchmentLayoutInfo;JLkotlin/jvm/functions/Function1;)Ljava/lang/Long;
-HSPLmobi/parchment/compose/lazy/ParchmentViewabilityTracker;->evaluateDwell$parchment_compose_native(JLkotlin/jvm/functions/Function1;)Ljava/lang/Long;
+HSPLmobi/parchment/compose/lazy/ParchmentViewabilityTracker;->evaluateLayoutInfo$parchment_compose_native(Lmobi/parchment/compose/lazy/ParchmentLayoutInfo;JLkotlin/jvm/functions/Function1;)J
+HSPLmobi/parchment/compose/lazy/ParchmentViewabilityTracker;->evaluateDwell$parchment_compose_native(JLkotlin/jvm/functions/Function1;)J
 HSPLmobi/parchment/compose/lazy/ParchmentViewabilityTracker;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentPlaybackFocusKt;
 HSPLmobi/parchment/compose/lazy/ParchmentPlaybackFocusKt;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentPlaybackFocusState;
-HSPLmobi/parchment/compose/lazy/ParchmentPlaybackFocusState;->evaluate$parchment_compose_native(Lmobi/parchment/compose/lazy/ParchmentLayoutInfo;FIJLkotlin/jvm/functions/Function2;)Ljava/lang/Long;
+HSPLmobi/parchment/compose/lazy/ParchmentPlaybackFocusState;->evaluate$parchment_compose_native(Lmobi/parchment/compose/lazy/ParchmentLayoutInfo;FIJLmobi/parchment/compose/lazy/ParchmentPlaybackEligibility;)J
 HSPLmobi/parchment/compose/lazy/ParchmentPlaybackFocusState;->**(**)**
+Lmobi/parchment/compose/lazy/PlaybackFocusReducer;
+HSPLmobi/parchment/compose/lazy/PlaybackFocusReducer;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentHapticDetentController;
 HSPLmobi/parchment/compose/lazy/ParchmentHapticDetentController;->trigger(Landroid/view/View;Lmobi/parchment/compose/lazy/ParchmentHapticDetentType;F)Z
 HSPLmobi/parchment/compose/lazy/ParchmentHapticDetentController;->**(**)**
@@ -257,8 +261,6 @@ HSPLmobi/parchment/compose/lazy/ParchmentChromeScrollState;->updateFromScrollOff
 HSPLmobi/parchment/compose/lazy/ParchmentChromeScrollState;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentChromeScrollStateKt;
 HSPLmobi/parchment/compose/lazy/ParchmentChromeScrollStateKt;->**(**)**
-Lmobi/parchment/compose/lazy/CollapsingHeaderNode;
-HSPLmobi/parchment/compose/lazy/CollapsingHeaderNode;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Landroidx/compose/ui/layout/Measurable;J)Landroidx/compose/ui/layout/MeasureResult;
 Lmobi/parchment/compose/lazy/ParchmentHingeBounds;
 HSPLmobi/parchment/compose/lazy/ParchmentHingeBounds;->computeBookPaneSplit(III)Lmobi/parchment/compose/lazy/ParchmentHingePaneSplit;
 HSPLmobi/parchment/compose/lazy/ParchmentHingeBounds;->**(**)**
