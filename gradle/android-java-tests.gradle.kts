@@ -16,7 +16,8 @@ tasks.withType<Test>().configureEach {
     val junitXml = reports.junitXml.outputLocation
     doFirst { junitXml.get().asFile.deleteRecursively() }
     maxHeapSize = "1g"
-    jvmArgs("-XX:+ExitOnOutOfMemoryError")
+    // Disable C2 scalar replacement so allocation probes reflect true ART-equivalent heap churn.
+    jvmArgs("-XX:+ExitOnOutOfMemoryError", "-XX:-DoEscapeAnalysis")
     // Robolectric reaches into these JDK internals and the module system refuses it otherwise.
     jvmArgs(
         "--add-opens=java.base/java.lang=ALL-UNNAMED",

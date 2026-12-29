@@ -29,7 +29,8 @@ COPY_PATHS = (
     "gradle.properties",
     "gradle/libs.versions.toml",
     "gradle/wrapper/gradle-wrapper.properties",
-    "examples/compose/gradle/libs.versions.toml",
+    "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentAndroidLibraryPlugin.kt",
+    "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentKotlinAndroidPlugin.kt",
     "website/versions.json",
     "library/build.gradle.kts",
     "recyclerview/build.gradle.kts",
@@ -79,10 +80,13 @@ class CompatibilityMatrixTest(unittest.TestCase):
         mismatches = check_compatibility_matrix(self.repo)
         self.assertTrue(any("parchment" in m and "minSdk" in m and "23" in m for m in mismatches), mismatches)
 
-        # Also test compose literal minSdk drift.
-        compose_build = self.repo / "compose/build.gradle.kts"
-        compose_build.write_text(
-            compose_build.read_text(encoding="utf-8").replace("minSdk = 24", "minSdk = 26"),
+        # Also test compose minSdk drift via convention plugin.
+        compose_plugin = (
+            self.repo
+            / "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentKotlinAndroidPlugin.kt"
+        )
+        compose_plugin.write_text(
+            compose_plugin.read_text(encoding="utf-8").replace("minSdk = 24", "minSdk = 26"),
             encoding="utf-8",
         )
         mismatches2 = check_compatibility_matrix(self.repo)
@@ -92,9 +96,12 @@ class CompatibilityMatrixTest(unittest.TestCase):
         )
 
     def test_mutated_compile_sdk_including_minor_api_level_fails(self) -> None:
-        compose_build = self.repo / "compose/build.gradle.kts"
-        compose_build.write_text(
-            compose_build.read_text(encoding="utf-8").replace("minorApiLevel = 1", "minorApiLevel = 2"),
+        compose_plugin = (
+            self.repo
+            / "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentKotlinAndroidPlugin.kt"
+        )
+        compose_plugin.write_text(
+            compose_plugin.read_text(encoding="utf-8").replace("minorApiLevel = 1", "minorApiLevel = 2"),
             encoding="utf-8",
         )
         mismatches = check_compatibility_matrix(self.repo)
@@ -116,16 +123,16 @@ class CompatibilityMatrixTest(unittest.TestCase):
 
     def test_mutated_toolchain_versions_each_fail(self) -> None:
         mutations = (
-            ("examples/compose/gradle/libs.versions.toml", 'kotlin = "2.4.21"', 'kotlin = "2.5.0"', "kotlin"),
+            ("gradle/libs.versions.toml", 'kotlin = "2.4.21"', 'kotlin = "2.5.0"', "kotlin"),
             (
-                "examples/compose/gradle/libs.versions.toml",
+                "gradle/libs.versions.toml",
                 'coroutinesStdlib = "2.2.21"',
                 'coroutinesStdlib = "2.2.99"',
                 "coroutinesStdlib",
             ),
-            ("examples/compose/gradle/libs.versions.toml", 'coroutines = "1.11.0"', 'coroutines = "1.12.0"', "coroutines"),
+            ("gradle/libs.versions.toml", 'coroutines = "1.11.0"', 'coroutines = "1.12.0"', "coroutines"),
             (
-                "examples/compose/gradle/libs.versions.toml",
+                "gradle/libs.versions.toml",
                 'composeBom = "2026.12.00"',
                 'composeBom = "2027.01.00"',
                 "composeBom",

@@ -1,17 +1,13 @@
-import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
-import com.vanniktech.maven.publish.JavadocJar
-import com.vanniktech.maven.publish.SourcesJar
 import java.io.File
 import java.util.Properties
 
 plugins {
-    alias(libs.plugins.android.library)
-    alias(libs.plugins.maven.publish)
+    id("parchment.android-library")
+    id("parchment.maven-publish")
 }
 
 android {
     namespace = "mobi.parchment.adpf"
-    compileSdk = libs.versions.compileSdk.get().toInt()
 
     val explicitNdkVersion =
         providers.gradleProperty("parchmentNdkVersion").orNull?.trim()?.takeIf { it.isNotEmpty() }
@@ -41,9 +37,7 @@ android {
     }
 
     defaultConfig {
-        minSdk = libs.versions.minSdk.get().toInt()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        consumerProguardFiles("consumer-rules.pro")
         externalNativeBuild {
             cmake {
                 arguments(
@@ -70,23 +64,7 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.toVersion(libs.versions.java.get())
-        targetCompatibility = JavaVersion.toVersion(libs.versions.java.get())
-    }
-
-    testOptions {
-        targetSdk = libs.versions.targetSdk.get().toInt()
-        unitTests {
-            isIncludeAndroidResources = true
-        }
-    }
-
     lint {
-        targetSdk = libs.versions.targetSdk.get().toInt()
-        abortOnError = true
-        warningsAsErrors = true
-        checkReleaseBuilds = true
         lintConfig = project(":library").file("lint.xml")
     }
 }
@@ -104,12 +82,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
 }
 
-apply(from = rootProject.file("gradle/android-java-tests.gradle.kts"))
-
 mavenPublishing {
-    configure(AndroidSingleVariantLibrary(JavadocJar.None(), SourcesJar.Sources(), "release"))
-    publishToMavenCentral()
-    if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
     coordinates(artifactId = "parchment-adpf")
     pom {
         name.set("Parchment ADPF")
@@ -118,5 +91,3 @@ mavenPublishing {
         )
     }
 }
-
-apply(from = rootProject.file("gradle/android-javadoc.gradle.kts"))

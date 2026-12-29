@@ -37,7 +37,8 @@ case "${1:-}" in
       :paging-check:testDebugUnitTest --rerun \
       :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
       :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
-      :parchment-compose:checkComposeInputs :showcase:lintDebug :showcase:lintRelease \
+      :parchment-compose:checkComposeInputs :showcase:testDebugUnitTest --rerun \
+      :showcase:lintDebug :showcase:lintRelease \
       :showcase:assembleDebug :showcase:compileReleaseKotlin --rerun :showcase:assembleRelease
     python3 -B scripts/jvm_reports.py
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'

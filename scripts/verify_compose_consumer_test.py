@@ -696,7 +696,7 @@ class ComposeArchiveTest(ArchiveFixture):
 
 class ComposeMetadataTest(unittest.TestCase):
     def setUp(self):
-        catalog = Path(__file__).resolve().parents[1] / "examples/compose/gradle/libs.versions.toml"
+        catalog = Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
         self.versions = tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.library = root / f"parchment-compose-{VERSION}.aar"
@@ -940,7 +940,7 @@ class ComposeApkConsumerTest(unittest.TestCase):
         self.assertTrue((project / "settings.gradle.kts").is_file())
         self.assertTrue((project / "gradle.properties").is_file())
         self.assertTrue((project / "gradle/libs.versions.toml").is_file())
-        self.assertTrue((project / "gradle/compose.versions.toml").is_file())
+        self.assertFalse((project / "gradle/compose.versions.toml").exists())
         self.assertTrue((project / "src/main/AndroidManifest.xml").is_file())
         self.assertTrue((project / "src/main/java/probe/shelf/apk/ShelfProbeActivity.kt").is_file())
         self.assertFalse((project / "record-inputs.gradle.kts").exists())

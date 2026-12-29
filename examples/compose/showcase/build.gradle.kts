@@ -12,11 +12,16 @@ import javax.inject.Inject
 
 plugins {
     id("com.android.application")
-    alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.ktlint)
+    id("parchment.compose-library")
 }
 
-val lockedScopes = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath", "debugAndroidTestRuntimeClasspath")
+val lockedScopes =
+    listOf(
+        "debugRuntimeClasspath",
+        "releaseRuntimeClasspath",
+        "debugAndroidTestRuntimeClasspath",
+        "debugUnitTestRuntimeClasspath",
+    )
 dependencyLocking { lockMode = LockMode.STRICT }
 configurations.configureEach {
     if (name in lockedScopes) resolutionStrategy.activateDependencyLocking()
@@ -55,7 +60,6 @@ abstract class SyncCoastalAssetsTask : DefaultTask() {
 
 android {
     namespace = "mobi.parchment.showcase"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "mobi.parchment.showcase"
         minSdk = 24
@@ -63,7 +67,7 @@ android {
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk =
-            shared.versions.targetSdk
+            libs.versions.targetSdk
                 .get()
                 .toInt()
     }
@@ -80,25 +84,8 @@ android {
             )
         }
     }
-    buildFeatures { compose = true }
     lint {
         lintConfig = rootProject.file("../../library/lint.xml")
-        abortOnError = true
-        checkReleaseBuilds = true
-        checkTestSources = true
-        warningsAsErrors = true
-    }
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-            allWarningsAsErrors.set(true)
-            extraWarnings.set(true)
-            freeCompilerArgs.add("-Xreturn-value-checker=check")
-        }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
     }
 }
 
@@ -133,18 +120,6 @@ composeCompiler {
     stabilityConfigurationFiles.add(
         rootProject.layout.projectDirectory.file("../../compose-native/compose-stability.conf"),
     )
-    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
-    if (providers.gradleProperty("parchmentComposeMetrics").orNull == "true") {
-        val output = layout.buildDirectory.dir("compose-metrics")
-        metricsDestination.set(output)
-        reportsDestination.set(output)
-    }
-}
-
-ktlint {
-    version.set(libs.versions.ktlint.get())
-    android.set(true)
-    verbose.set(true)
 }
 
 dependencies {
@@ -157,6 +132,7 @@ dependencies {
     implementation(libs.compose.saveable)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.activity)
-    androidTestImplementation(shared.androidx.test.ext.junit)
-    androidTestImplementation(shared.androidx.test.runner)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
 }

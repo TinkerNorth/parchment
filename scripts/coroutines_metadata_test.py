@@ -11,7 +11,7 @@ import unittest
 from verify_compose_consumer import VERSION, verify_coroutines_metadata
 
 
-CATALOG = Path(__file__).resolve().parents[1] / "examples/compose/gradle/libs.versions.toml"
+CATALOG = Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
 VERSIONS = tomllib.loads(CATALOG.read_text(encoding="utf-8"))["versions"]
 COMPONENT = {"group": "mobi.parchment", "module": "parchment-coroutines", "version": VERSION}
 API = [
