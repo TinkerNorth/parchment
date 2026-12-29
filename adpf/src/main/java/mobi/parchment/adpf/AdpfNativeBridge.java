@@ -15,10 +15,10 @@ final class AdpfNativeBridge {
 
     private static final String LIBRARY_NAME = "parchment_adpf";
     private static final Object LOAD_LOCK = new Object();
+    private static final Ops NATIVE_OPS = new NativeOps();
 
     private static volatile boolean sLoadAttempted;
     private static volatile boolean sLibraryLoaded;
-    private static volatile Ops sOpsOverride;
 
     interface Ops {
         boolean isSupported();
@@ -30,67 +30,10 @@ final class AdpfNativeBridge {
         void closeSession(long sessionHandle);
     }
 
-    private static final Ops NATIVE_OPS =
-            new Ops() {
-                @Override
-                public boolean isSupported() {
-                    if (!ensureLibraryLoaded()) {
-                        return false;
-                    }
-                    try {
-                        return nativeIsSupported();
-                    } catch (final UnsatisfiedLinkError ignored) {
-                        return false;
-                    }
-                }
-
-                @Override
-                public long createSessionForCurrentThread(
-                        final long initialTargetWorkDurationNanos) {
-                    if (!ensureLibraryLoaded()) {
-                        return 0L;
-                    }
-                    try {
-                        return nativeCreateSessionForCurrentThread(initialTargetWorkDurationNanos);
-                    } catch (final UnsatisfiedLinkError ignored) {
-                        return 0L;
-                    }
-                }
-
-                @Override
-                public int notifyWorkloadIncrease(
-                        final long sessionHandle,
-                        final boolean cpu,
-                        final boolean gpu,
-                        final int reasonCode) {
-                    if (!ensureLibraryLoaded()) {
-                        return AdpfWorkloadHintSink.RESULT_UNAVAILABLE;
-                    }
-                    try {
-                        return nativeNotifyWorkloadIncrease(sessionHandle, cpu, gpu, reasonCode);
-                    } catch (final UnsatisfiedLinkError ignored) {
-                        return AdpfWorkloadHintSink.RESULT_UNAVAILABLE;
-                    }
-                }
-
-                @Override
-                public void closeSession(final long sessionHandle) {
-                    if (!ensureLibraryLoaded()) {
-                        return;
-                    }
-                    try {
-                        nativeCloseSession(sessionHandle);
-                    } catch (final UnsatisfiedLinkError ignored) {
-                        // Best-effort teardown when native symbols are unavailable.
-                    }
-                }
-            };
-
     private AdpfNativeBridge() {}
 
     static Ops ops() {
-        final Ops override = sOpsOverride;
-        return override != null ? override : NATIVE_OPS;
+        return NATIVE_OPS;
     }
 
     static int toReasonCode(final WorkloadHintSink.Reason reason) {
@@ -104,10 +47,6 @@ final class AdpfNativeBridge {
             default:
                 throw new IllegalArgumentException("Unsupported workload hint reason: " + reason);
         }
-    }
-
-    static void setOpsForTest(final Ops ops) {
-        sOpsOverride = ops;
     }
 
     static boolean wasNativeLibraryLoadAttemptedForTest() {
@@ -152,4 +91,58 @@ final class AdpfNativeBridge {
             long sessionHandle, boolean cpu, boolean gpu, int reasonCode);
 
     private static native void nativeCloseSession(long sessionHandle);
+
+    private static final class NativeOps implements Ops {
+        @Override
+        public boolean isSupported() {
+            if (!ensureLibraryLoaded()) {
+                return false;
+            }
+            try {
+                return nativeIsSupported();
+            } catch (final UnsatisfiedLinkError ignored) {
+                return false;
+            }
+        }
+
+        @Override
+        public long createSessionForCurrentThread(final long initialTargetWorkDurationNanos) {
+            if (!ensureLibraryLoaded()) {
+                return 0L;
+            }
+            try {
+                return nativeCreateSessionForCurrentThread(initialTargetWorkDurationNanos);
+            } catch (final UnsatisfiedLinkError ignored) {
+                return 0L;
+            }
+        }
+
+        @Override
+        public int notifyWorkloadIncrease(
+                final long sessionHandle,
+                final boolean cpu,
+                final boolean gpu,
+                final int reasonCode) {
+            if (!ensureLibraryLoaded()) {
+                return AdpfWorkloadHintSink.RESULT_UNAVAILABLE;
+            }
+            try {
+                return nativeNotifyWorkloadIncrease(sessionHandle, cpu, gpu, reasonCode);
+            } catch (final UnsatisfiedLinkError ignored) {
+                return AdpfWorkloadHintSink.RESULT_UNAVAILABLE;
+            }
+        }
+
+        @Override
+        public void closeSession(final long sessionHandle) {
+            if (!ensureLibraryLoaded()) {
+                return;
+            }
+            try {
+                nativeCloseSession(sessionHandle);
+            } catch (final UnsatisfiedLinkError ignored) {
+                // Best-effort teardown when native symbols are unavailable.
+            }
+        }
+    }
 }

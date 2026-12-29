@@ -27,15 +27,9 @@ typedef int (*NotifyWorkloadIncreaseFn)(
         bool gpu,
         const char *debugName);
 
-_Static_assert(sizeof(GetManagerFn) == sizeof(void *), "dlsym requires function/data pointer parity");
-_Static_assert(sizeof(CreateSessionFn) == sizeof(void *), "dlsym requires function/data pointer parity");
-_Static_assert(sizeof(CloseSessionFn) == sizeof(void *), "dlsym requires function/data pointer parity");
-_Static_assert(
-        sizeof(NotifyWorkloadIncreaseFn) == sizeof(void *),
-        "dlsym requires function/data pointer parity");
-_Static_assert(sizeof(pid_t) <= sizeof(int32_t), "pid_t must fit in int32_t");
-_Static_assert(sizeof(jlong) == sizeof(uint64_t), "jlong must match uint64_t width");
-_Static_assert(sizeof(uintptr_t) <= sizeof(uint64_t), "uintptr_t must fit in uint64_t");
+enum {
+    ADPF_MAX_SLOTS = 64
+};
 
 enum {
     RESULT_OK = 0,
@@ -45,7 +39,8 @@ enum {
     RESULT_NOT_SUPPORTED = -4,
     RESULT_PIPE = -5,
     RESULT_INVALID_ARG = -6,
-    RESULT_UNKNOWN = -7
+    RESULT_UNKNOWN = -7,
+    RESULT_PERMISSION_DENIED = -8
 };
 
 enum {
@@ -55,6 +50,25 @@ enum {
     REASON_GPU_BURST = 3
 };
 
+typedef struct {
+    APerformanceHintSession *session;
+    uint32_t generation;
+    uint32_t in_flight;
+    bool active;
+    bool closing;
+} AdpfSlot;
+
+_Static_assert(sizeof(GetManagerFn) == sizeof(void *), "dlsym requires function/data pointer parity");
+_Static_assert(sizeof(CreateSessionFn) == sizeof(void *), "dlsym requires function/data pointer parity");
+_Static_assert(sizeof(CloseSessionFn) == sizeof(void *), "dlsym requires function/data pointer parity");
+_Static_assert(
+        sizeof(NotifyWorkloadIncreaseFn) == sizeof(void *),
+        "dlsym requires function/data pointer parity");
+_Static_assert(sizeof(pid_t) <= sizeof(int32_t), "pid_t must fit in int32_t");
+_Static_assert(sizeof(jlong) == sizeof(uint64_t), "jlong must match uint64_t width");
+_Static_assert(ADPF_MAX_SLOTS > 0 && ADPF_MAX_SLOTS < UINT32_MAX, "slot count must fit in uint32_t");
+
+// All static state stays zero-initialized in .bss so 16 KB ELF alignment adds 0 B on disk.
 static pthread_once_t sResolveOnce = PTHREAD_ONCE_INIT;
 static void *sLibAndroidHandle = NULL;
 static GetManagerFn sGetManager = NULL;
@@ -62,6 +76,9 @@ static CreateSessionFn sCreateSession = NULL;
 static CloseSessionFn sCloseSession = NULL;
 static NotifyWorkloadIncreaseFn sNotifyWorkloadIncrease = NULL;
 static bool sSupported = false;
+
+static pthread_mutex_t sTableLock = PTHREAD_MUTEX_INITIALIZER;
+static AdpfSlot sSlots[ADPF_MAX_SLOTS];
 
 static void resolveSymbols(void) {
     void *handle = dlopen("libandroid.so", RTLD_NOW | RTLD_LOCAL);
@@ -96,20 +113,24 @@ static bool ensureResolved(void) {
     return sLibAndroidHandle != NULL && sSupported;
 }
 
-static jlong sessionToHandle(APerformanceHintSession *session) {
-    const uint64_t bits = (uint64_t)(uintptr_t)session;
+static jlong packHandle(uint32_t idx, uint32_t generation) {
+    const uint64_t bits = ((uint64_t)generation << 32) | (uint64_t)(idx + 1u);
     jlong handle = 0;
     memcpy(&handle, &bits, sizeof(handle));
     return handle;
 }
 
-static APerformanceHintSession *handleToSession(jlong sessionHandle) {
+static bool unpackHandle(jlong sessionHandle, uint32_t *outIdx, uint32_t *outGen) {
     uint64_t bits = 0;
     memcpy(&bits, &sessionHandle, sizeof(bits));
-    if (bits == 0 || bits > (uint64_t)UINTPTR_MAX) {
-        return NULL;
+    const uint32_t low = (uint32_t)(bits & 0xFFFFFFFFu);
+    const uint32_t gen = (uint32_t)(bits >> 32);
+    if (gen == 0u || low == 0u || low > (uint32_t)ADPF_MAX_SLOTS) {
+        return false;
     }
-    return (APerformanceHintSession *)(uintptr_t)bits;
+    *outIdx = low - 1u;
+    *outGen = gen;
+    return true;
 }
 
 static const char *reasonDebugName(jint reasonCode) {
@@ -134,8 +155,9 @@ static jint mapStatus(int status) {
         case EBUSY:
             return RESULT_RATE_LIMITED;
         case ENOTSUP:
-        case EPERM:
             return RESULT_NOT_SUPPORTED;
+        case EPERM:
+            return RESULT_PERMISSION_DENIED;
         case EPIPE:
             return RESULT_PIPE;
         case EINVAL:
@@ -177,7 +199,33 @@ Java_mobi_parchment_adpf_AdpfNativeBridge_nativeCreateSessionForCurrentThread(
     if (session == NULL) {
         return 0;
     }
-    return sessionToHandle(session);
+
+    jlong handle = 0;
+    if (pthread_mutex_lock(&sTableLock) == 0) {
+        for (uint32_t idx = 0u; idx < (uint32_t)ADPF_MAX_SLOTS; idx++) {
+            AdpfSlot *slot = &sSlots[idx];
+            if (!slot->active && !slot->closing && slot->in_flight == 0u) {
+                uint32_t nextGen = slot->generation + 1u;
+                if (nextGen == 0u) {
+                    nextGen = 1u;
+                }
+                slot->session = session;
+                slot->generation = nextGen;
+                slot->in_flight = 0u;
+                slot->active = true;
+                slot->closing = false;
+                handle = packHandle(idx, nextGen);
+                break;
+            }
+        }
+        (void)pthread_mutex_unlock(&sTableLock);
+    }
+
+    if (handle == 0) {
+        sCloseSession(session);
+        return 0;
+    }
+    return handle;
 }
 
 JNIEXPORT jint JNICALL
@@ -193,8 +241,7 @@ Java_mobi_parchment_adpf_AdpfNativeBridge_nativeNotifyWorkloadIncrease(
     if (!ensureResolved()) {
         return RESULT_UNAVAILABLE;
     }
-    APerformanceHintSession *session = handleToSession(sessionHandle);
-    if (session == NULL) {
+    if (sessionHandle == 0) {
         return RESULT_INVALID_HANDLE;
     }
     const bool notifyCpu = cpu != JNI_FALSE;
@@ -206,7 +253,49 @@ Java_mobi_parchment_adpf_AdpfNativeBridge_nativeNotifyWorkloadIncrease(
     if (debugName == NULL) {
         return RESULT_INVALID_ARG;
     }
+
+    uint32_t idx = 0u;
+    uint32_t gen = 0u;
+    if (!unpackHandle(sessionHandle, &idx, &gen)) {
+        return RESULT_INVALID_HANDLE;
+    }
+
+    APerformanceHintSession *session = NULL;
+    if (pthread_mutex_lock(&sTableLock) != 0) {
+        return RESULT_UNAVAILABLE;
+    }
+    AdpfSlot *slot = &sSlots[idx];
+    if (slot->active
+            && slot->generation == gen
+            && slot->session != NULL
+            && slot->in_flight < UINT32_MAX) {
+        slot->in_flight++;
+        session = slot->session;
+    }
+    (void)pthread_mutex_unlock(&sTableLock);
+
+    if (session == NULL) {
+        return RESULT_INVALID_HANDLE;
+    }
+
     const int status = sNotifyWorkloadIncrease(session, notifyCpu, notifyGpu, debugName);
+
+    APerformanceHintSession *toClose = NULL;
+    if (pthread_mutex_lock(&sTableLock) == 0) {
+        if (slot->in_flight > 0u) {
+            slot->in_flight--;
+        }
+        if (slot->closing && slot->in_flight == 0u) {
+            toClose = slot->session;
+            slot->session = NULL;
+            slot->closing = false;
+        }
+        (void)pthread_mutex_unlock(&sTableLock);
+    }
+
+    if (toClose != NULL) {
+        sCloseSession(toClose);
+    }
     return mapStatus(status);
 }
 
@@ -215,12 +304,32 @@ Java_mobi_parchment_adpf_AdpfNativeBridge_nativeCloseSession(
         JNIEnv *env, jclass clazz, jlong sessionHandle) {
     (void)env;
     (void)clazz;
-    if (!ensureResolved()) {
+    if (!ensureResolved() || sessionHandle == 0) {
         return;
     }
-    APerformanceHintSession *session = handleToSession(sessionHandle);
-    if (session == NULL) {
+
+    uint32_t idx = 0u;
+    uint32_t gen = 0u;
+    if (!unpackHandle(sessionHandle, &idx, &gen)) {
         return;
     }
-    sCloseSession(session);
+
+    APerformanceHintSession *toClose = NULL;
+    if (pthread_mutex_lock(&sTableLock) == 0) {
+        AdpfSlot *slot = &sSlots[idx];
+        if (slot->active && slot->generation == gen) {
+            slot->active = false;
+            if (slot->in_flight == 0u) {
+                toClose = slot->session;
+                slot->session = NULL;
+            } else {
+                slot->closing = true;
+            }
+        }
+        (void)pthread_mutex_unlock(&sTableLock);
+    }
+
+    if (toClose != NULL) {
+        sCloseSession(toClose);
+    }
 }

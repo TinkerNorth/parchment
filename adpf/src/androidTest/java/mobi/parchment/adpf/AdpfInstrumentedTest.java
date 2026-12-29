@@ -72,7 +72,8 @@ public final class AdpfInstrumentedTest {
 
         final boolean available = AdpfWorkloadHintSink.isAvailable();
 
-        // Exercise native validation guards directly on API 36+.
+        // Exercise native validation guards and generational handle-table safety directly on API
+        // 36+.
         final AdpfNativeBridge.Ops nativeOps = AdpfNativeBridge.ops();
         assertEquals(0L, nativeOps.createSessionForCurrentThread(-1L));
         assertEquals(
@@ -89,56 +90,32 @@ public final class AdpfInstrumentedTest {
         assertEquals(
                 AdpfWorkloadHintSink.RESULT_INVALID_ARG,
                 nativeOps.notifyWorkloadIncrease(1L, true, false, 99));
+        assertEquals(
+                AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
+                nativeOps.notifyWorkloadIncrease(
+                        1L, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
+        final long bogusPackedHandle = (1L << 32) | 1L;
+        assertEquals(
+                AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
+                nativeOps.notifyWorkloadIncrease(
+                        bogusPackedHandle, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
         nativeOps.closeSession(0L);
+        nativeOps.closeSession(1L);
+        nativeOps.closeSession(bogusPackedHandle);
 
-        instrumentation.runOnMainSync(() -> {
-            final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
-            final ListView<?> listView = new ListView<>(context);
-            listView.setWorkloadHintSink(sink);
-            assertSame(sink, listView.getWorkloadHintSink());
-
-            final boolean active = sink.isActive();
-            if (!available) {
-                assertFalse(active);
+        if (available) {
+            final long probeHandle = nativeOps.createSessionForCurrentThread(0L);
+            if (probeHandle != 0L) {
+                nativeOps.closeSession(probeHandle);
+                nativeOps.closeSession(probeHandle);
+                assertEquals(
+                        AdpfWorkloadHintSink.RESULT_INVALID_HANDLE,
+                        nativeOps.notifyWorkloadIncrease(
+                                probeHandle, true, false, AdpfNativeBridge.REASON_TOUCH_DOWN));
             }
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+        }
 
-            if (active) {
-                final int code = sink.getLastResultCode();
-                assertTrue(
-                        "Unexpected ADPF hint status code: " + code,
-                        code == AdpfWorkloadHintSink.RESULT_OK
-                                || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
-                                || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
-                                || code == AdpfWorkloadHintSink.RESULT_PIPE);
-                if (code == AdpfWorkloadHintSink.RESULT_OK) {
-                    assertEquals(3, sink.getDispatchedHintCount());
-                } else {
-                    assertTrue(
-                            sink.getDispatchedHintCount() >= 1
-                                    && sink.getDispatchedHintCount() <= 3);
-                }
-                if (code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
-                        || code == AdpfWorkloadHintSink.RESULT_PIPE) {
-                    assertFalse(sink.isActive());
-                }
-            } else {
-                assertEquals(0, sink.getDispatchedHintCount());
-            }
-
-            listView.setWorkloadHintSink(null);
-            assertNull(listView.getWorkloadHintSink());
-
-            sink.close();
-            sink.close();
-            assertFalse(sink.isActive());
-
-            final int dispatchedAfterClose = sink.getDispatchedHintCount();
-            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
-            assertEquals(dispatchedAfterClose, sink.getDispatchedHintCount());
-        });
+        instrumentation.runOnMainSync(new Api36CpuProbe(context, available));
     }
 
     @Test
@@ -346,7 +323,8 @@ public final class AdpfInstrumentedTest {
                 code == AdpfWorkloadHintSink.RESULT_OK
                         || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
                         || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
-                        || code == AdpfWorkloadHintSink.RESULT_PIPE);
+                        || code == AdpfWorkloadHintSink.RESULT_PIPE
+                        || code == AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED);
         final int dispatched = adpfSink.getDispatchedHintCount();
         if (code == AdpfWorkloadHintSink.RESULT_OK && adpfSink.getRateLimitedHintCount() == 0) {
             assertEquals(observedCount, dispatched);
@@ -356,12 +334,19 @@ public final class AdpfInstrumentedTest {
                     dispatched >= 1 && dispatched <= observedCount);
         }
         if (expectGpu) {
-            assertEquals(dispatched, adpfSink.getGpuDispatchedHintCount());
+            assertTrue(
+                    "Expected GPU dispatched count in [1, "
+                            + dispatched
+                            + "], got "
+                            + adpfSink.getGpuDispatchedHintCount(),
+                    adpfSink.getGpuDispatchedHintCount() >= 1
+                            && adpfSink.getGpuDispatchedHintCount() <= dispatched);
         } else {
             assertEquals(0, adpfSink.getGpuDispatchedHintCount());
         }
-        if (code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
-                || code == AdpfWorkloadHintSink.RESULT_PIPE) {
+        if (code == AdpfWorkloadHintSink.RESULT_PIPE
+                || (code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
+                        && (!expectGpu || adpfSink.getGpuDispatchedHintCount() < dispatched))) {
             assertFalse(adpfSink.isActive());
         }
     }
@@ -757,6 +742,67 @@ public final class AdpfInstrumentedTest {
             if (mActivity != null && !mActivity.isFinishing()) {
                 mActivity.finish();
             }
+        }
+    }
+
+    private static final class Api36CpuProbe implements Runnable {
+        private final Context mContext;
+        private final boolean mAvailable;
+
+        Api36CpuProbe(final Context context, final boolean available) {
+            mContext = context;
+            mAvailable = available;
+        }
+
+        @Override
+        public void run() {
+            final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+            final ListView<?> listView = new ListView<>(mContext);
+            listView.setWorkloadHintSink(sink);
+            assertSame(sink, listView.getWorkloadHintSink());
+
+            final boolean active = sink.isActive();
+            if (!mAvailable) {
+                assertFalse(active);
+            }
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.FLING_START);
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP);
+
+            if (active) {
+                final int code = sink.getLastResultCode();
+                assertTrue(
+                        "Unexpected ADPF hint status code: " + code,
+                        code == AdpfWorkloadHintSink.RESULT_OK
+                                || code == AdpfWorkloadHintSink.RESULT_RATE_LIMITED
+                                || code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
+                                || code == AdpfWorkloadHintSink.RESULT_PIPE
+                                || code == AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED);
+                if (code == AdpfWorkloadHintSink.RESULT_OK && sink.getRateLimitedHintCount() == 0) {
+                    assertEquals(3, sink.getDispatchedHintCount());
+                } else {
+                    assertTrue(
+                            sink.getDispatchedHintCount() >= 1
+                                    && sink.getDispatchedHintCount() <= 3);
+                }
+                if (code == AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED
+                        || code == AdpfWorkloadHintSink.RESULT_PIPE) {
+                    assertFalse(sink.isActive());
+                }
+            } else {
+                assertEquals(0, sink.getDispatchedHintCount());
+            }
+
+            listView.setWorkloadHintSink(null);
+            assertNull(listView.getWorkloadHintSink());
+
+            sink.close();
+            sink.close();
+            assertFalse(sink.isActive());
+
+            final int dispatchedAfterClose = sink.getDispatchedHintCount();
+            sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+            assertEquals(dispatchedAfterClose, sink.getDispatchedHintCount());
         }
     }
 
