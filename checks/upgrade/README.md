@@ -182,6 +182,11 @@ device logcat and captures crash/tombstone logcat lines automatically if instrum
 fails. Each device runs 17 debug and 17 R8-minified, resource-shrunk APKs. All APKs
 are disposable test applications signed with a debug key.
 
+See [Kotlin companion upgrades](coexist/README.md) for four additional APKs
+covering the frozen 3.1.0 core client and all three versionless Kotlin companions.
+These APKs use the staged BOM and exercise POM-only and Gradle metadata-only
+resolution on API 24 and later.
+
 ### Kotlin nullability control
 
 After exercising the valid clients, the runner adds
