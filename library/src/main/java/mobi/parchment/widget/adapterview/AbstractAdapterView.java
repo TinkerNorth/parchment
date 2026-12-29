@@ -6993,6 +6993,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return consumed || super.onInterceptTouchEvent(event);
     }
 
+    boolean willConsumeClickForFocus(final View view, final int position) {
+        return false;
+    }
+
     @Override
     public void onClick(final View view) {
         final int clickModifiers = mClickModifiers;
@@ -7004,6 +7008,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final int position = getPositionForView(view);
         if (!isPositionEnabled(position)) return;
         final long id = mAdapter.getItemId(position);
+        if (willConsumeClickForFocus(view, position)) {
+            performItemClick(view, position, id);
+            return;
+        }
         layoutManager.onItemClick(view, position, id);
         if (mCheckedItems != null) mCheckedItems.click(position, clickModifiers);
         performItemClick(view, position, id);

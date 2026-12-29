@@ -1642,10 +1642,18 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
             final Cell focused = getCellContainingView(mViewGroup.getFocusedChild());
             if (focused != null) return focused;
         }
+        final int preferred = preferredAnchorCellIndex();
+        if (preferred >= 0 && preferred < mCells.size()) {
+            return mCells.get(preferred);
+        }
         for (final Cell cell : mCells) {
             if (firstVisibleGridMember(cell) != null) return cell;
         }
         return mCells.get(0);
+    }
+
+    int preferredAnchorCellIndex() {
+        return INVALID_POSITION;
     }
 
     private UpdateTarget gridAnchorOf(final Cell cell, final UpdateTarget focus) {
@@ -3473,7 +3481,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         return mFrameDisplacement;
     }
 
-    final boolean isCircular() {
+    boolean isCircular() {
         return mLayoutManagerAttributes.isCircularScroll();
     }
 
@@ -6674,8 +6682,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     private int retainedStartCell(final AdapterUpdate update) {
-        if (mCells.isEmpty() || hasPinnedChildren() || mLayoutManagerAttributes.isCircularScroll())
-            return INVALID_POSITION;
+        if (mCells.isEmpty()
+                || hasPinnedChildren()
+                || isCircular()
+                || this instanceof SpatialLayout) return INVALID_POSITION;
         final Cell first = mCells.get(0);
         if (getCellStart(first) > getStartSizePadding()) return INVALID_POSITION;
         final Cell last = mCells.get(mCells.size() - 1);
