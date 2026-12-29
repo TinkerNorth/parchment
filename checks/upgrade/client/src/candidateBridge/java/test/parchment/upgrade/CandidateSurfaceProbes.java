@@ -71,6 +71,7 @@ final class CandidateSurfaceProbes {
         JavaContractProbe.check(
                 forwardVectorX < 0f,
                 "Expected RTL horizontal PatternLayoutManager forward scroll vector < 0");
+        PredictiveProbe.verify(manager);
     }
 
     private static void verifyRecyclerParallaxView(final Activity activity) {

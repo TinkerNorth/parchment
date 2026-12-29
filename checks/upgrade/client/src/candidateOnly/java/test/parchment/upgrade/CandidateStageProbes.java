@@ -85,6 +85,7 @@ final class CandidateStageProbes {
     private CandidateStageProbes() {}
 
     static void verifyCore(final Activity activity) {
+        CandidateCallbacks.verify(activity);
         verifyMagneticAndSpatialMotion(activity);
         verifyCardDeckParallaxBackdropAndWarmer(activity);
         verifyCarouselAutoPlayIndicatorAndPinch(activity);

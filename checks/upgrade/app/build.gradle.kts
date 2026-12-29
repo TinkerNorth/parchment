@@ -2,6 +2,9 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins { alias(libs.plugins.android.application) }
 
+val withAdpf = providers.gradleProperty("withAdpf").isPresent
+val probeGpu = providers.gradleProperty("probeGpu").isPresent
+
 android {
     namespace = "test.parchment.runner"
     compileSdk =
@@ -29,6 +32,20 @@ android {
             dimension = "surface"
             applicationIdSuffix = ".bridge"
         }
+        if (withAdpf) {
+            create("adpf") {
+                dimension = "surface"
+                applicationIdSuffix = ".adpf"
+            }
+        }
+    }
+    sourceSets {
+        val coreProbe = if (probeGpu) "gpu" else "legacy"
+        getByName("core").kotlin.directories.add("src/$coreProbe/kotlin")
+        getByName("bridge").kotlin.directories.add("src/legacy/kotlin")
+        if (withAdpf) {
+            getByName("adpf").kotlin.directories.add("src/legacy/kotlin")
+        }
     }
     buildTypes {
         release {
@@ -44,6 +61,9 @@ android {
 dependencies {
     add("coreImplementation", files("frozen/core.aar"))
     add("bridgeImplementation", files("frozen/bridge.aar"))
+    if (withAdpf) {
+        add("adpfImplementation", files("frozen/adpf.aar"))
+    }
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
 }

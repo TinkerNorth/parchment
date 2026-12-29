@@ -22,6 +22,14 @@ PHASES = (
 )
 
 
+def surfaces(with_adpf):
+    return ("core", "bridge", "adpf") if with_adpf else ("core", "bridge")
+
+
+def phase_surfaces(phase):
+    return surfaces(phase in ("control-3.1.0", "binary-3.1.0", "source"))
+
+
 def _adb_path():
     adb = shutil.which("adb")
     if adb:
@@ -392,7 +400,7 @@ def check_bundle(directory, serial, sdk):
         )
     prepare_device(serial, sdk)
     for phase in PHASES:
-        for surface in ("core", "bridge"):
+        for surface in phase_surfaces(phase):
             for variant in ("Debug", "Release"):
                 key = surface + variant
                 apk = directory / f"{phase}-{key}.apk"

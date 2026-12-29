@@ -32,7 +32,10 @@ dependencyResolutionManagement {
                         }
                     }
                 }
-                filter { includeGroup("mobi.parchment") }
+                filter {
+                    includeGroup("mobi.parchment")
+                    includeGroup("mobi.parchment.layout-compiler")
+                }
             }
         }
         exclusiveContent {

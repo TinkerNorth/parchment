@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run published Android clients unchanged and recompiled against staged Parchment AARs."""
+"""Run published Android clients unchanged and recompiled against staged Parchment artifacts."""
 
 import argparse
 import hashlib
@@ -21,7 +21,9 @@ import device
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-ARTIFACTS = ("parchment", "parchment-recyclerview")
+COMPILER = "parchment-layout-compiler"
+ADPF = "parchment-adpf"
+ARTIFACTS = {"parchment": "aar", "parchment-recyclerview": "aar", ADPF: "aar", COMPILER: "jar"}
 BASELINES = (
     (
         "2.4.0",
@@ -45,10 +47,16 @@ BASELINES = (
         {
             "parchment": "90c5c28d38b1a577b757c3ebd8fa29b2b682a8ab565cb72bdec1baa02d7d7dd9",
             "parchment-recyclerview": "9354ef59e2a0734d07ffb70475b6e50d53cda7611e506b6047ed569b8812441c",
+            ADPF: "1f9eaa9aeb26de457d54385c3d0bd5d1c161b4674c5e57951af8348ec75e9a25",
+            COMPILER: "db3d69dc10845539ae70d92be639e46a24ab32758a0ae250850dfd0d262af5ae",
         },
     ),
 )
-SURFACES = {"core": ["parchment"], "bridge": list(ARTIFACTS)}
+SURFACES = {
+    "core": ("parchment",),
+    "bridge": ("parchment", "parchment-recyclerview"),
+    "adpf": ("parchment", ADPF),
+}
 GROUPS = ("2.4.0", "3.0.0", "3.1.0", "source")
 BASELINE_BY_VERSION = {
     version: (version, api_level, digests) for version, api_level, digests in BASELINES
@@ -76,31 +84,26 @@ RETRY_BASE_DELAY_SECONDS = 30
 MAX_RETRY_DELAY_SECONDS = 60
 MAVEN_CENTRAL_URL = "https://repo.maven.apache.org/maven2/"
 PROBES_310 = {
-    "core": ("AdapterSwapKt", "AttachedInputs", "StandaloneInputs", "WorkingRangeOwnershipKt"),
-    "bridge": ("HardwarePlaneKt",),
-}
-CLIENT_CLASSES = {
     "core": (
-        "Rows",
-        "Parcels",
-        "Touches",
-        "UpgradeActivity",
-        "JavaContractProbe",
-        "CandidateProbes",
-        "CandidateSurfaceProbes",
-        "GridKt",
+        "AdapterSwapKt", "AttachedInputs", "StandaloneInputs", "WorkingRangeOwnershipKt",
+        "CompiledRowFactory", "LegacySink", "RenderingProbe",
     ),
-    "bridge": (
-        "Rows",
-        "Parcels",
-        "Touches",
-        "UpgradeActivity",
-        "JavaContractProbe",
-        "CandidateProbes",
-        "CandidateSurfaceProbes",
-        "GalleryKt",
-        "BridgeContractProbe",
-    ),
+    "bridge": ("HardwarePlaneKt",),
+    "adpf": ("AdpfProbeKt",),
+}
+PROBES_CANDIDATE = {
+    "core": ("CandidateCallbacks",),
+    "bridge": ("CandidateCallbacks", "PredictiveProbe"),
+    "adpf": ("CandidateCallbacks",),
+}
+COMMON_CLIENT_CLASSES = (
+    "Rows", "Parcels", "Touches", "UpgradeActivity", "JavaContractProbe",
+    "CandidateProbes", "CandidateSurfaceProbes",
+)
+CLIENT_CLASSES = {
+    "core": (*COMMON_CLIENT_CLASSES, "GridKt"),
+    "bridge": (*COMMON_CLIENT_CLASSES, "GalleryKt", "BridgeContractProbe"),
+    "adpf": COMMON_CLIENT_CLASSES,
 }
 
 
@@ -208,15 +211,18 @@ def gradle(directory, offline, *args):
         time.sleep(delay)
 
 
+def artifact_path(repo, artifact, version):
+    filename = f"{artifact}-{version}.{ARTIFACTS[artifact]}"
+    return repo / "mobi/parchment" / artifact / version / filename
+
+
 def stage(work, offline, repo=None):
     repo = (work / "staged" if repo is None else Path(repo)).resolve()
     version = "0.0.0-upgrade"
     gradle(ROOT, offline, f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={version}",
-           ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal")
-    hashes = {}
-    for artifact in ARTIFACTS:
-        folder = repo / "mobi/parchment" / artifact / version
-        hashes[artifact] = digest(folder / f"{artifact}-{version}.aar")
+           ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal",
+           ":adpf:publishToMavenLocal", ":layout-compiler:publishToMavenLocal")
+    hashes = {name: digest(artifact_path(repo, name, version)) for name in ARTIFACTS}
     return version, hashes, repo
 
 
@@ -258,22 +264,28 @@ def load_staged(staged_dir):
         expected_sha = hashes[artifact]
         if not isinstance(expected_sha, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_sha):
             raise ValueError(f"Invalid SHA-256 for {artifact} in {manifest_path}: {expected_sha!r}")
-        aar = repo / "mobi/parchment" / artifact / version / f"{artifact}-{version}.aar"
-        if not aar.is_file():
-            raise ValueError(f"Missing staged AAR: {aar}")
-        actual_sha = digest(aar)
+        path = artifact_path(repo, artifact, version)
+        kind = ARTIFACTS[artifact].upper()
+        if not path.is_file():
+            raise ValueError(f"Missing staged {kind}: {path}")
+        actual_sha = digest(path)
         if actual_sha != expected_sha:
             raise ValueError(
-                f"Staged AAR digest mismatch for {artifact}: expected {expected_sha}, got {actual_sha}"
+                f"Staged {kind} digest mismatch for {artifact}: expected {expected_sha}, got {actual_sha}"
             )
         verified[artifact] = actual_sha
     return version, verified, repo
 
 
+def includes_adpf(hashes, clients):
+    return ADPF in hashes if clients is None else "adpf" in clients
+
+
 def verify_inputs(records, library, clients=None):
     version, hashes, _ = library
     expected = {}
-    for surface, modules in SURFACES.items():
+    for surface in device.surfaces(includes_adpf(hashes, clients)):
+        modules = SURFACES[surface]
         for variant in TYPES:
             for scope in ("Compile", "Runtime"):
                 name = surface + variant + scope + "Classpath"
@@ -295,12 +307,21 @@ def project(work, module, library, offline, clients=None, api_level=None):
     shutil.copy(ROOT / "gradle/libs.versions.toml", work / "gradle")
     settings = (HERE / "settings.gradle.kts").read_text(encoding="utf-8")
     (work / "settings.gradle.kts").write_text(settings + f'include(":{module}")\n', encoding="utf-8")
-    (work / "gradle.properties").write_text("android.useAndroidX=true\norg.gradle.jvmargs=-Xmx2g\n",
-                                           encoding="utf-8")
+    with_adpf = includes_adpf(hashes, clients)
+    properties = ["android.useAndroidX=true", "org.gradle.jvmargs=-Xmx2g"]
+    if with_adpf:
+        properties.append("withAdpf=true")
+        if module == "client":
+            properties.append(f"compilerSha256={hashes[COMPILER]}")
+        elif repo:
+            properties.append("probeGpu=true")
+    (work / "gradle.properties").write_text("\n".join(properties) + "\n", encoding="utf-8")
     target = work / module
     shutil.copytree(HERE / module / "src", target / "src")
     shutil.copy(HERE / module / "build.gradle.kts", target)
     shutil.copy(HERE / "artifacts.gradle.kts", target)
+    if module == "client" and with_adpf:
+        shutil.copy(HERE / "client/compiler.gradle.kts", target)
     args = [f"-PparchmentVersion={version}", f":{module}:recordInputs", f":{module}:assembleRelease"]
     if api_level:
         args.append(f"-PparchmentApi={api_level}")
@@ -313,7 +334,8 @@ def project(work, module, library, offline, clients=None, api_level=None):
         for surface, archive in clients.items():
             frozen[surface] = digest(archive)
             shutil.copy(archive, target / "frozen" / f"{surface}.aar")
-        args += [":app:assembleDebug", ":app:testCoreDebugUnitTest", ":app:testBridgeDebugUnitTest"]
+        args.append(":app:assembleDebug")
+        args.extend(f":app:test{surface.capitalize()}DebugUnitTest" for surface in clients)
     gradle(work, offline, *args)
     build = target / "build"
     verify_inputs((build / "inputs.tsv").read_text(encoding="utf-8"), library, frozen)
@@ -324,12 +346,15 @@ def project(work, module, library, offline, clients=None, api_level=None):
 def compile_clients(work, library, offline, api_level="2.4.0"):
     build = project(work, "client", library, offline, api_level=api_level)
     clients = {}
-    for surface in SURFACES:
+    extended = api_level in ("3.1.0", "candidate")
+    for surface in device.surfaces(extended):
         archive = build / f"outputs/aar/client-{surface}-release.aar"
         with ZipFile(archive) as aar, ZipFile(io.BytesIO(aar.read("classes.jar"))) as jar:
             required = CLIENT_CLASSES[surface]
-            if api_level in ("3.1.0", "candidate"):
+            if extended:
                 required += PROBES_310[surface]
+            if api_level == "candidate":
+                required += PROBES_CANDIDATE[surface]
             for name in required:
                 jar.getinfo("test/parchment/upgrade/" + name + ".class")
         clients[surface] = archive
@@ -365,10 +390,30 @@ def verify_nullability(work, repo, version, offline):
         raise ValueError("The staged core accepted invalid Kotlin nullability calls")
 
 
+def verify_adpf_payload(apk, records, key):
+    rows = (row.split("\t") for row in records.splitlines())
+    (runtime,) = (
+        path for config, name, _, path in rows if config == key + "RuntimeClasspath" and name == ADPF
+    )
+    with ZipFile(runtime) as aar, ZipFile(apk) as packaged:
+        for abi in ("arm64-v8a", "armeabi-v7a", "x86", "x86_64"):
+            name = f"{abi}/libparchment_adpf.so"
+            try:
+                expected = aar.read("jni/" + name)
+                actual = packaged.read("lib/" + name)
+            except KeyError as error:
+                raise ValueError(f"Missing ADPF native library {name} for {apk}") from error
+            if not expected or actual != expected:
+                raise ValueError(f"Unexpected ADPF native library {name} in {apk}")
+
+
 def run_apps(work, library, clients, args):
+    expected = device.phase_surfaces(work.name)
+    if set(clients) != set(expected):
+        raise ValueError(f"Unexpected clients for {work.name}: {sorted(clients)}")
     build = project(work, "app", library, args.offline, clients)
     results = {"versions": library[1], "clients": {s: digest(a) for s, a in clients.items()}}
-    for surface in SURFACES:
+    for surface in expected:
         task = f"test{surface.capitalize()}DebugUnitTest"
         for suite_name, expected_cases in EXPECTED_HOST_SUITES.items():
             path = build / "test-results" / task / f"TEST-test.parchment.runner.{suite_name}.xml"
@@ -384,11 +429,38 @@ def run_apps(work, library, clients, args):
             (apk,) = (outputs / "apk" / surface / variant.lower()).glob("*.apk")
             if variant == "Release" and not (outputs / "mapping" / key / "mapping.txt").stat().st_size:
                 raise ValueError(f"Missing R8 mapping for {key}")
+            if surface == "adpf":
+                verify_adpf_payload(apk, (build / "inputs.tsv").read_text(encoding="utf-8"), key)
             if args.output:
                 shutil.copy(apk, args.output / f"{work.name}-{key}.apk")
             devices = [device.verify(serial, apk, surface) for serial in args.serial]
             results[key] = {"bytes": apk.stat().st_size, "device_apis": devices, "sha256": digest(apk)}
     return results
+
+
+def verify_compiler_swap(work, candidate):
+    version, hashes, repo = candidate
+    compiler = artifact_path(repo, COMPILER, version)
+    if digest(compiler) != hashes[COMPILER]:
+        raise ValueError(f"Compiler JAR digest mismatch: {compiler}")
+    client = work / "client"
+    classes = client / "build/compiler/classes"
+    frozen = classes / "test/parchment/compiler/CompileRow.class"
+    before = digest(frozen)
+    output = client / "build/compiler/swapped/CompiledRowFactory.java"
+    java = "java.exe" if os.name == "nt" else "java"
+    if os.environ.get("JAVA_HOME"):
+        java = Path(os.environ["JAVA_HOME"]) / "bin" / java
+    subprocess.run(
+        [
+            java, "-cp", os.pathsep.join(map(str, (classes, compiler))),
+            "test.parchment.compiler.CompileRow", client / "src/v31Core/res/layout/compiled_row.xml", output,
+        ],
+        check=True,
+    )
+    if before != digest(frozen) or not output.is_file():
+        raise ValueError("Missing generated factory or changed compiler client during binary swap")
+    print(f"Ran frozen 3.1.0 compiler client {before} against {version} JAR {hashes[COMPILER]}", flush=True)
 
 
 def run_group(work, candidate, group, args):
@@ -401,6 +473,8 @@ def run_group(work, candidate, group, args):
             args.offline,
             api_level=api_level,
         )
+        if version == "3.1.0":
+            verify_compiler_swap(work / f"published-clients-{version}", candidate)
         control_phase = f"control-{version}"
         binary_phase = f"binary-{version}"
         control_result = run_apps(work / control_phase, baseline, clients, args)
@@ -475,7 +549,7 @@ def merge_parts(parts_dir, output_dir):
 
         expected_files = {"part.json"}
         for phase in expected_phases:
-            for surface in SURFACES:
+            for surface in device.phase_surfaces(phase):
                 for variant in TYPES:
                     expected_files.add(f"{phase}-{surface}{variant}.apk")
         actual_entries = list(part_dir.iterdir())
@@ -491,15 +565,17 @@ def merge_parts(parts_dir, output_dir):
             if not isinstance(phases[phase], dict):
                 raise ValueError(f"Malformed phase {phase!r} in {part_path}")
 
-        if group in BASELINE_BY_VERSION:
-            control_clients = phases[f"control-{group}"].get("clients")
-            binary_clients = phases[f"binary-{group}"].get("clients")
+            clients = phases[phase].get("clients")
             if (
-                not isinstance(control_clients, dict)
-                or set(control_clients.keys()) != set(SURFACES)
-                or any(not isinstance(v, str) or not v for v in control_clients.values())
-                or binary_clients != control_clients
+                not isinstance(clients, dict)
+                or set(clients) != set(device.phase_surfaces(phase))
+                or any(not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha)
+                       for sha in clients.values())
             ):
+                raise ValueError(f"Unexpected clients for {phase!r} in {part_path}")
+
+        if group in BASELINE_BY_VERSION:
+            if phases[f"control-{group}"]["clients"] != phases[f"binary-{group}"]["clients"]:
                 raise ValueError(f"The {group} client changed during the runtime swap in {part_path}")
 
         for phase in expected_phases:
@@ -514,7 +590,7 @@ def merge_parts(parts_dir, output_dir):
                     f"Unexpected artifact digests for phase {phase!r} in {part_path}: "
                     f"expected {expected_versions}, got {phase_result.get('versions')}"
                 )
-            for surface in SURFACES:
+            for surface in device.phase_surfaces(phase):
                 for variant in TYPES:
                     key = surface + variant
                     entry = phase_result.get(key)
@@ -544,7 +620,7 @@ def main(argv=None):
                         help="Install, exercise and remove each APK on this test device. Repeat for more devices.")
     parser.add_argument("--output", type=Path, help="Store outputs and digest manifest in a new directory")
     parser.add_argument("--stage-only", action="store_true",
-                        help="Stage candidate library and recyclerview AARs plus staged.json into --output")
+                        help="Stage candidate Android libraries and layout compiler plus staged.json into --output")
     parser.add_argument("--staged-repo", type=Path,
                         help="Directory produced by --stage-only containing repo/ and staged.json")
     parser.add_argument("--group", choices=GROUPS,
@@ -581,7 +657,7 @@ def main(argv=None):
     if args.merge_parts is not None:
         merged = merge_parts(args.merge_parts, args.output)
         print(json.dumps(merged, indent=2, sort_keys=True))
-        print("Merged and verified all 4 upgrade groups (7 phases, 28 APKs).")
+        print("Merged and verified all 4 upgrade groups (7 phases, 34 APKs).")
         return
 
     build = HERE / "build"

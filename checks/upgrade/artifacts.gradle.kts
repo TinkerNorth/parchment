@@ -1,7 +1,10 @@
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 
 val requiredVersion = providers.gradleProperty("parchmentVersion").get()
-val surfaces = mapOf("core" to "parchment", "bridge" to "parchment-recyclerview")
+val surfaces = mutableMapOf("core" to "parchment", "bridge" to "parchment-recyclerview")
+if (providers.gradleProperty("withAdpf").isPresent) {
+    surfaces["adpf"] = "parchment-adpf"
+}
 
 dependencies {
     for ((surface, artifact) in surfaces) {

@@ -5,6 +5,11 @@ plugins { alias(libs.plugins.android.library) }
 
 val apiLevel = providers.gradleProperty("parchmentApi").orElse("2.4.0").get()
 
+val withAdpf = apiLevel == "3.1.0" || apiLevel == "candidate"
+if (withAdpf) {
+    apply(from = "compiler.gradle.kts")
+}
+
 android {
     namespace = "test.parchment.upgrade"
     compileSdk =
@@ -20,6 +25,9 @@ android {
     productFlavors {
         create("core") { dimension = "surface" }
         create("bridge") { dimension = "surface" }
+        if (withAdpf) {
+            create("adpf") { dimension = "surface" }
+        }
     }
     sourceSets {
         when (apiLevel) {
@@ -35,15 +43,21 @@ android {
             }
             else -> throw GradleException("Unsupported parchmentApi: $apiLevel")
         }
-        if (apiLevel == "3.1.0" || apiLevel == "candidate") {
+        if (withAdpf) {
             getByName("core").kotlin.directories.add("src/v31Core/kotlin")
+            getByName("core").java.directories.add("src/v31Core/java")
+            getByName("core").java.directories.add("build/compiler/generated")
+            getByName("core").res.directories.add("src/v31Core/res")
+            getByName("adpf").java.directories.add("src/candidateCore/java")
             getByName("bridge").kotlin.directories.add("src/v31Bridge/kotlin")
         } else {
             getByName("main").kotlin.directories.add("src/pre31/kotlin")
         }
         if (apiLevel == "candidate") {
             getByName("main").java.directories.add("src/candidateOnly/java")
+            getByName("bridge").java.directories.add("src/rebuiltBridge/java")
         } else if (apiLevel == "3.0.0" || apiLevel == "3.1.0") {
+            getByName("bridge").java.directories.add("src/publishedBridge/java")
             getByName("main").java.directories.add("src/preCandidate/java")
         }
     }
