@@ -1508,13 +1508,28 @@ public class AdapterViewManager {
             final int landingFirst,
             final int landingLast) {
         if (mPreparations != null) {
-            mPreparations.cancelOutside(keepFirst, keepLast, landingFirst, landingLast);
+            mPreparations.cancelOutside(null, keepFirst, keepLast, landingFirst, landingLast);
         }
         if (mPreparedJobs == null) return;
         final int swapGeneration = adapterSwapGeneration();
         final BindingGeneration generation = mBindings;
         final PreparedJobCleanup cleanup =
-                extractPreparedJobsOutside(keepFirst, keepLast, landingFirst, landingLast);
+                extractPreparedJobsOutside(null, keepFirst, keepLast, landingFirst, landingLast);
+        if (cleanup != null) {
+            cleanup.retire(this, true, swapGeneration, generation);
+        }
+    }
+
+    void cancelPreparedJobsOutside(
+            final WorkingRangeTracker tracker, final int landingFirst, final int landingLast) {
+        if (mPreparations != null) {
+            mPreparations.cancelOutside(tracker, -1, -1, landingFirst, landingLast);
+        }
+        if (mPreparedJobs == null) return;
+        final int swapGeneration = adapterSwapGeneration();
+        final BindingGeneration generation = mBindings;
+        final PreparedJobCleanup cleanup =
+                extractPreparedJobsOutside(tracker, -1, -1, landingFirst, landingLast);
         if (cleanup != null) {
             cleanup.retire(this, true, swapGeneration, generation);
         }
@@ -3023,6 +3038,7 @@ public class AdapterViewManager {
     }
 
     private PreparedJobCleanup extractPreparedJobsOutside(
+            final WorkingRangeTracker tracker,
             final int keepFirst,
             final int keepLast,
             final int landingFirst,
@@ -3033,9 +3049,15 @@ public class AdapterViewManager {
             final PreparedRowJob job = mPreparedJobs[index];
             if (job == null || job.isIdle()) continue;
             final int pos = job.mPosition;
-            final boolean inKeep = keepFirst >= 0 && pos >= keepFirst && pos <= keepLast;
+            final boolean inKeep =
+                    tracker != null
+                            ? tracker.containsAnyWorkingPosition(pos)
+                            : keepFirst >= 0 && pos >= keepFirst && pos <= keepLast;
             final boolean inLanding =
-                    landingFirst >= 0 && pos >= landingFirst && pos <= landingLast;
+                    landingFirst >= 0
+                            && landingLast >= landingFirst
+                            && pos >= landingFirst
+                            && pos <= landingLast;
             if (inKeep || inLanding) continue;
             cleanup = collectForCleanup(cleanup, job);
             job.reset();

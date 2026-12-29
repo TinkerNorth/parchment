@@ -278,8 +278,7 @@ mobi/parchment/compose/lazy/ParchmentItemGestureCallbacks.class
 mobi/parchment/compose/lazy/ParchmentItemGestureConfig$Companion.class
 mobi/parchment/compose/lazy/ParchmentItemGestureConfig.class
 mobi/parchment/compose/lazy/ParchmentItemGestureElement.class
-mobi/parchment/compose/lazy/ParchmentItemGestureNode$createDragPointerNode$1.class
-mobi/parchment/compose/lazy/ParchmentItemGestureNode$createSwipePointerNode$1.class
+mobi/parchment/compose/lazy/ParchmentItemGestureNode$handleIdleOrPendingEvent$1.class
 mobi/parchment/compose/lazy/ParchmentItemGestureNode.class
 mobi/parchment/compose/lazy/ParchmentItemGestureState$runDragAutoScrollLoop$1.class
 mobi/parchment/compose/lazy/ParchmentItemGestureState.class
@@ -431,8 +430,7 @@ mobi/parchment/compose/lazy/ParchmentViewabilityEventType.class
 mobi/parchment/compose/lazy/ParchmentViewabilityKt$rememberParchmentViewabilityTracker$1$1$2$1.class
 mobi/parchment/compose/lazy/ParchmentViewabilityKt$rememberParchmentViewabilityTracker$1$1$2.class
 mobi/parchment/compose/lazy/ParchmentViewabilityKt$rememberParchmentViewabilityTracker$1$1.class
-mobi/parchment/compose/lazy/ParchmentViewabilityKt$rememberParchmentViewabilityTracker$2$1$1$1.class
-mobi/parchment/compose/lazy/ParchmentViewabilityKt$rememberParchmentViewabilityTracker$lambda$3$0$$inlined$onDispose$1.class
+mobi/parchment/compose/lazy/ParchmentViewabilityKt$rememberParchmentViewabilityTracker$lambda$4$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/ParchmentViewabilityKt$runViewabilityDwellWakeups$1.class
 mobi/parchment/compose/lazy/ParchmentViewabilityKt.class
 mobi/parchment/compose/lazy/ParchmentViewabilityTracker.class

@@ -96,10 +96,12 @@ private fun Placeable.PlacementScope.placeExtraAnimated(
     }
 }
 
-internal data class CardSurfaceDrawElement(
-    val state: ParchmentState,
-    val itemIndex: Int,
-    val policy: Any,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+internal class CardSurfaceDrawElement(
+    private val state: ParchmentState,
+    private val itemIndex: Int,
+    private val policy: Any,
 ) : ModifierNodeElement<CardSurfaceDrawNode>() {
     override fun create(): CardSurfaceDrawNode = CardSurfaceDrawNode(state, itemIndex, policy)
 
@@ -111,6 +113,20 @@ internal data class CardSurfaceDrawElement(
         name = "parchmentSurfaceShading"
         properties["itemIndex"] = itemIndex
         properties["policy"] = policy
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is CardSurfaceDrawElement &&
+            state == other.state &&
+            itemIndex == other.itemIndex &&
+            policy == other.policy
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + itemIndex
+        return ELEMENT_HASH_MULTIPLIER * result + policy.hashCode()
     }
 }
 

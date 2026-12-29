@@ -7,6 +7,7 @@ import android.content.Context
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
+import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -24,6 +25,10 @@ import mobi.parchment.widget.adapterview.RowLifecycle
  *
  * Rebinding with [bindContent] updates a single [ComposeView] composition and isolates remembered
  * state per `itemKey` via [key] without repeated `ComposeView.setContent` calls.
+ *
+ * @param context view context
+ * @param attrs optional XML attribute set
+ * @param defStyleAttr optional default style attribute
  */
 public class ParchmentComposeRow
     @JvmOverloads
@@ -58,26 +63,41 @@ public class ParchmentComposeRow
 
         /**
          * Supplies an attached [ComposeViewContext] so detached measurement and prefetch can create
-         * the row's composition before window attachment.
+         * the row's composition before window attachment. Passing `null` disposes the prior
+         * context-backed composition and recreates a window-attached composition if this row is
+         * currently bound and attached.
+         *
+         * @param context host [ComposeViewContext], or `null` to fall back to window attachment
          */
+        @MainThread
         public fun setComposeViewContext(context: ComposeViewContext?) {
+            if (composeView.parent !== this) return
             if (viewContext != context && composeView.hasComposition) {
                 composeView.disposeComposition()
             }
             viewContext = context
-            if (context != null && contentInstalled && !composeView.hasComposition) {
-                composeView.createComposition(context)
+            if (contentInstalled && !composeView.hasComposition) {
+                if (context != null) {
+                    composeView.createComposition(context)
+                } else if (boundSlot != null && composeView.isAttachedToWindow) {
+                    composeView.createComposition()
+                }
             }
         }
 
         /**
          * Binds [content] for [itemKey] on the single internal composition, isolating `remember` state
          * across distinct keys.
+         *
+         * @param itemKey stable item key isolating remembered state across rebinds
+         * @param content composable content rendered for [itemKey]
          */
+        @MainThread
         public fun bindContent(
             itemKey: Any,
             content: @Composable () -> Unit,
         ) {
+            if (composeView.parent !== this) return
             boundSlot = BoundRowSlot(itemKey, content)
             if (!contentInstalled) {
                 contentInstalled = true

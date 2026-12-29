@@ -846,7 +846,10 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         tracker.handleScrollStateChanged(ScrollState.idle);
         assertThat(tracker.getCollapseProgress()).isZero();
 
-        list.scrollByPixels(60); // offset = 130, progress = 0.65 (>= 0.5)
+        // Post-snap scroll continues smoothly from 0f without teleporting back to offset/range.
+        list.scrollByPixels(60); // +60px from snapped 0f -> 0.30
+        assertThat(tracker.getCollapseProgress()).isCloseTo(0.30f, within(1e-4f));
+        list.scrollByPixels(70); // +130px from snapped 0f -> 0.65 (>= 0.5)
         assertThat(tracker.getCollapseProgress()).isCloseTo(0.65f, within(1e-4f));
         tracker.handleScrollStateChanged(ScrollState.settling);
         tracker.handleScrollStateChanged(ScrollState.idle);

@@ -321,10 +321,8 @@ public class ScrollAnimator {
      * @return nonnegative remaining distance in pixels
      */
     public int getRemainingDistance() {
-        final int finalOffset = getFinalOffset();
-        final int currentOffset = getCurrrentOffset();
-        final int remaining = finalOffset - currentOffset;
-        return Math.abs(remaining);
+        final long remaining = Math.abs((long) getFinalOffset() - (long) getCurrrentOffset());
+        return (int) Math.min((long) Integer.MAX_VALUE, remaining);
     }
 
     /**

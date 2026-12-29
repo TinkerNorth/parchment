@@ -220,10 +220,12 @@ private fun computeCollapseProgress(
         (scrollOffsetPixels.toDouble() / collapseRangePx.toDouble()).coerceIn(0.0, 1.0).toFloat()
     }
 
-private data class CollapsingHeaderElement(
-    val chromeState: ParchmentChromeScrollState,
-    val parallaxFactor: Float,
-    val fadeContent: Boolean,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+private class CollapsingHeaderElement(
+    private val chromeState: ParchmentChromeScrollState,
+    private val parallaxFactor: Float,
+    private val fadeContent: Boolean,
 ) : ModifierNodeElement<CollapsingHeaderNode>() {
     override fun create(): CollapsingHeaderNode = CollapsingHeaderNode(chromeState, parallaxFactor, fadeContent)
 
@@ -235,6 +237,20 @@ private data class CollapsingHeaderElement(
         name = "parchmentCollapsingHeader"
         properties["parallaxFactor"] = parallaxFactor
         properties["fadeContent"] = fadeContent
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is CollapsingHeaderElement &&
+            chromeState == other.chromeState &&
+            parallaxFactor == other.parallaxFactor &&
+            fadeContent == other.fadeContent
+    }
+
+    override fun hashCode(): Int {
+        var result = chromeState.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + parallaxFactor.hashCode()
+        return ELEMENT_HASH_MULTIPLIER * result + fadeContent.hashCode()
     }
 }
 

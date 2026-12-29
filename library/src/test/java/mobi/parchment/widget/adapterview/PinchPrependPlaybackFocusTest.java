@@ -843,11 +843,18 @@ public final class PinchPrependPlaybackFocusTest {
             assertThat(controller.getActivePosition()).isEqualTo(1);
             assertThat(controller.isScrollingTooFast()).isFalse();
 
-            // Fast scroll (200px in one 16ms step = 12,500 px/s > 1000 px/s): suppresses switch!
-            list.scrollByPixels(200);
+            // Fast scroll while item 1 remains visible (80px in 16ms = 5,000 px/s > 1000 px/s):
+            // suppresses switching to item 2 and keeps visible item 1 active.
+            list.scrollByPixels(80);
             assertThat(controller.isScrollingTooFast()).isTrue();
             assertThat(controller.getActivePosition()).isEqualTo(1);
             assertThat(events.get(events.size() - 1).mScrollingTooFast).isTrue();
+
+            // Scrolling another 120px pushes item 1 completely off-screen -> pauses while tooFast!
+            list.scrollByPixels(120);
+            assertThat(controller.isScrollingTooFast()).isTrue();
+            assertThat(controller.getActivePosition()).isEqualTo(AdapterView.INVALID_POSITION);
+            assertThat(controller.getActiveStableId()).isEqualTo(AdapterView.INVALID_ROW_ID);
 
             // After 100ms velocity idle window, suppression clears and 150ms dwell begins for 3.
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));

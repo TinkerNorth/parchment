@@ -58,6 +58,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         private set
     var lastConsumedPixels: Long = 0L
         private set
+    internal var layoutDirection: LayoutDirection = LayoutDirection.Ltr
     var zOrderRevision: Int by mutableIntStateOf(0)
         private set
     internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
@@ -265,6 +266,7 @@ internal fun Modifier.parchmentScrollSurface(
     options: ScrollSurfaceOptions,
 ): Modifier {
     val layoutDirection = LocalLayoutDirection.current
+    engine.layoutDirection = layoutDirection
     val reverseDirection =
         ScrollableDefaults.reverseDirection(
             layoutDirection = layoutDirection,

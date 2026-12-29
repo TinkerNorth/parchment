@@ -49,7 +49,11 @@ final class Catalog {
         example(topic, Preset.gridPatternView, "GridPatternView mosaic pattern tile sequence");
         example(topic, Preset.masonryPrints, "staggered visibility exposure dwell impressions");
         example(topic, Preset.justifiedPrints, "upcoming media glide prefetch dimensions");
-        example(topic, Preset.coastalCarousel, "masked hero multi browse");
+        example(
+                topic,
+                Preset.coastalCarousel,
+                "masked hero multi browse centered hero uncontained full screen vertical circular"
+                        + " autoplay indicator parallax agsl");
         example(topic, Preset.dividers, "spacing");
         add(
                 topic,
@@ -86,7 +90,7 @@ final class Catalog {
                 R.string.editorial_issue_description,
                 R.drawable.atlas_light,
                 new Intent(mContext, EditorialIssueActivity.class),
-                "editorial issue chapters collapsing chrome pinch zoom fold hinge survey");
+                "editorial issue chapters collapsing chrome survey");
     }
 
     private void parallax() {
@@ -169,7 +173,7 @@ final class Catalog {
                 new Intent(mContext, PrintSelectionActivity.class),
                 withActions(
                         "setMultiSelectEnabled setItemChecked multi select keyboard range Ctrl"
-                                + " Shift",
+                                + " Shift pinch zoom fold hinge lasso drag",
                         R.string.print_selection_clear,
                         R.string.print_selection_help));
     }
