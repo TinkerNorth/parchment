@@ -40,8 +40,8 @@ internal interface ScrollTargetResolver {
 }
 
 internal class PendingScrollTarget(
-    val index: Int,
-    val scrollOffset: Int,
+    @JvmField val index: Int,
+    @JvmField val scrollOffset: Int,
 )
 
 /**
@@ -81,6 +81,8 @@ public class ParchmentState(
     internal val scrollEngine: SpatialScrollEngine = SpatialScrollEngine()
     internal val pinnedItems: LazyLayoutPinnedItemList = LazyLayoutPinnedItemList()
     internal var suppressOffscreenPinned: Boolean = false
+    internal var hasFocusedDescendant: Boolean by mutableStateOf(false)
+    internal var keyInteractionEpoch: Int by mutableIntStateOf(0)
     internal var anchor: ParchmentAnchor? = null
     internal var totalItemsCount: Int by mutableIntStateOf(0)
     internal var scrollCommandGeneration: Int by mutableIntStateOf(0)
@@ -275,6 +277,7 @@ public class ParchmentState(
         if (attachedOwner === owner) {
             attachedOwner = null
             targetResolver = null
+            hasFocusedDescendant = false
             scrollEngine.detachHost()
         }
     }

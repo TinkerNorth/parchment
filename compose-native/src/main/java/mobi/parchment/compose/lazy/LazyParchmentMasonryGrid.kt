@@ -193,7 +193,7 @@ public fun LazyParchmentJustifiedGrid(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = overscrollEffect,
         clipToPadding = clipToPadding,
-        prependOptions = PrependAnchorOptions.Default,
+        prependOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
         content = content,
     )
 }

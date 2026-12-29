@@ -20,12 +20,12 @@ internal enum class SpatialGridMode {
 }
 
 internal class SpatialGridConfig(
-    val mode: SpatialGridMode,
-    val aspectRatios: ItemAspectRatios,
-    val fixedLanes: Int,
-    val minLaneOrTargetRowPx: Int,
-    val horizontalSpacingPx: Int,
-    val verticalSpacingPx: Int,
+    @JvmField val mode: SpatialGridMode,
+    @JvmField val aspectRatios: ItemAspectRatios,
+    @JvmField val fixedLanes: Int,
+    @JvmField val minLaneOrTargetRowPx: Int,
+    @JvmField val horizontalSpacingPx: Int,
+    @JvmField val verticalSpacingPx: Int,
 ) {
     fun matchesLayout(other: SpatialGridConfig): Boolean =
         mode == other.mode &&
@@ -37,12 +37,12 @@ internal class SpatialGridConfig(
 }
 
 internal class SpatialGridFlags(
-    val contentPadding: PaddingValues,
-    val reverseLayout: Boolean,
-    val clipToPadding: Boolean,
-    val isInspection: Boolean,
-    val animationsDisabled: Boolean,
-    val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
+    @JvmField val contentPadding: PaddingValues,
+    @JvmField val reverseLayout: Boolean,
+    @JvmField val clipToPadding: Boolean,
+    @JvmField val isInspection: Boolean,
+    @JvmField val animationsDisabled: Boolean,
+    @JvmField val prependOptions: PrependAnchorOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
 ) {
     fun matchesLayout(other: SpatialGridFlags): Boolean =
         contentPadding == other.contentPadding &&
@@ -52,10 +52,10 @@ internal class SpatialGridFlags(
 }
 
 internal class SpatialMeasureFrame(
-    val provider: PatternItemProvider,
+    @JvmField val provider: PatternItemProvider,
     val viewportSize: IntSize,
-    val padding: ResolvedContentPadding,
-    val flags: SpatialGridFlags,
+    @JvmField val padding: ResolvedContentPadding,
+    @JvmField val flags: SpatialGridFlags,
 ) {
     fun tileOffset(
         slot: SpatialTilePlacement,
@@ -183,7 +183,7 @@ internal fun detectSpatialPrependResult(
     anchor: ParchmentAnchor?,
 ): ExtentResolveResult {
     if (cached == null || cached.itemCount <= 0) return ExtentResolveResult(ExtentReuseMode.REBUILT)
-    val boundary = SnapshotBoundaryMeta.capture(cached.snapshot)
+    val boundary = captureSnapshotBoundary(cached.snapshot)
     val delta = detectPrependDelta(provider, boundary, anchor)
     return if (delta > 0) {
         ExtentResolveResult(

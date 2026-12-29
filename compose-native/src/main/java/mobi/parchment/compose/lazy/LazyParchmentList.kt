@@ -261,7 +261,7 @@ public fun LazyParchmentShelf(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
-        prependOptions = PrependAnchorOptions.Default,
+        prependOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
         content = content,
     )
 }

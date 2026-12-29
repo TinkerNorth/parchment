@@ -26,12 +26,12 @@ private const val INITIAL_FRAME_LEAD_NANOS = 8_000_000L
 private const val MAX_CIRCULAR_SEARCH_STEPS = 10_000
 
 internal class SnapFlingConfig(
-    val alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
-    val maxCellsPerFling: Int = 0,
-    val densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
-    val magneticPolicy: ParchmentMagneticSnapPolicy? = null,
-    val layoutDirection: LayoutDirection = LayoutDirection.Ltr,
-    val explicitCircular: Boolean? = null,
+    @JvmField val alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
+    @JvmField val maxCellsPerFling: Int = 0,
+    @JvmField val densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
+    @JvmField val magneticPolicy: ParchmentMagneticSnapPolicy? = null,
+    @JvmField val layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    @JvmField val explicitCircular: Boolean? = null,
 ) {
     init {
         require(maxCellsPerFling >= 0) { "maxCellsPerFling must be nonnegative." }
@@ -39,41 +39,39 @@ internal class SnapFlingConfig(
 }
 
 internal class SnapDeltaOptions(
-    val layoutDirection: LayoutDirection = LayoutDirection.Ltr,
-    val isCircular: Boolean = false,
-    val targetResolver: ScrollTargetResolver? = null,
-    val currentScrollOffset: Long = 0L,
-) {
-    companion object {
-        val Default: SnapDeltaOptions = SnapDeltaOptions()
-    }
-}
+    @JvmField val layoutDirection: LayoutDirection = LayoutDirection.Ltr,
+    @JvmField val isCircular: Boolean = false,
+    @JvmField val targetResolver: ScrollTargetResolver? = null,
+    @JvmField val currentScrollOffset: Long = 0L,
+)
+
+internal val DEFAULT_SNAP_DELTA_OPTIONS: SnapDeltaOptions = SnapDeltaOptions()
 
 internal class PhysicsLoopOptions(
-    val startPhysics: ((startNanos: Long) -> Unit)? = null,
-    val initialStartNanos: Long = NO_FRAME_NANOS,
-    val initialDelivered: Double = 0.0,
-    val stopWhenRemainingAtMost: Double = 0.0,
+    @JvmField val startPhysics: ((startNanos: Long) -> Unit)? = null,
+    @JvmField val initialStartNanos: Long = NO_FRAME_NANOS,
+    @JvmField val initialDelivered: Double = 0.0,
+    @JvmField val stopWhenRemainingAtMost: Double = 0.0,
 )
 
 internal class PhysicsLoopResult(
-    val delivered: Double,
-    val remainingVelocity: Float,
-    val lastFrameNanos: Long,
-    val stalled: Boolean,
+    @JvmField val delivered: Double,
+    @JvmField val remainingVelocity: Float,
+    @JvmField val lastFrameNanos: Long,
+    @JvmField val stalled: Boolean,
 )
 
 private class PhysicsLoopCursor(
-    var delivered: Double,
-    var lastFrameNanos: Long,
+    @JvmField var delivered: Double,
+    @JvmField var lastFrameNanos: Long,
 )
 
 internal class SnapAxisMetrics(
-    val info: ParchmentLayoutInfo,
-    val alignment: SnapAlignment,
-    val viewportMain: Int,
-    val paddedExtent: Int,
-    val mirrored: Boolean,
+    @JvmField val info: ParchmentLayoutInfo,
+    @JvmField val alignment: SnapAlignment,
+    @JvmField val viewportMain: Int,
+    @JvmField val paddedExtent: Int,
+    @JvmField val mirrored: Boolean,
 ) {
     fun deltaToAlign(item: ParchmentItemInfo): Double {
         val vertical = info.orientation == Orientation.Vertical
@@ -162,15 +160,15 @@ internal class SnapAxisMetrics(
 }
 
 internal class SnapAnchorCandidate(
-    val index: Int,
-    val delta: Double,
-    val extent: Int,
+    @JvmField val index: Int,
+    @JvmField val delta: Double,
+    @JvmField val extent: Int,
 )
 
 internal class VisibleAnchorScan(
-    val anchor: SnapAnchorCandidate,
-    val minVisibleDelta: Double,
-    val maxVisibleDelta: Double,
+    @JvmField val anchor: SnapAnchorCandidate,
+    @JvmField val minVisibleDelta: Double,
+    @JvmField val maxVisibleDelta: Double,
 )
 
 private class OffscreenSnapResolver(
@@ -475,7 +473,7 @@ internal fun computeSnapDelta(
     alignment: SnapAlignment,
     projectedDelta: Double,
     maxCellsPerFling: Int,
-    options: SnapDeltaOptions = SnapDeltaOptions.Default,
+    options: SnapDeltaOptions = DEFAULT_SNAP_DELTA_OPTIONS,
 ): Double {
     val visible = info.visibleItemsInfo
     if (visible.isEmpty()) return 0.0

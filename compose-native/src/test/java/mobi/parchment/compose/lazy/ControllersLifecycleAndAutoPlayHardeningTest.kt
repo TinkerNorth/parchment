@@ -100,7 +100,7 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
 
     @Test
     public fun playbackFocusLooksAheadPastSingleVisibleItemForReelsAndPagerFeeds() {
-        val snapshot = IntervalSnapshot.build(count = 100) { idx -> 1_000L + idx.toLong() }
+        val snapshot = buildIntervalSnapshot(count = 100) { idx -> 1_000L + idx.toLong() }
         val focus = ParchmentPlaybackFocusState(ParchmentPlaybackFocusConfig(dwellMillis = 0L))
         focus.syncContext(LayoutDirection.Ltr, snapshot)
 

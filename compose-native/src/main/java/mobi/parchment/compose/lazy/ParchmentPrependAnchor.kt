@@ -92,11 +92,9 @@ public class ParchmentPrependEvent(
 internal class PrependAnchorOptions(
     val policy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
     val onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
-) {
-    companion object {
-        val Default: PrependAnchorOptions = PrependAnchorOptions()
-    }
-}
+)
+
+internal val DEFAULT_PREPEND_ANCHOR_OPTIONS: PrependAnchorOptions = PrependAnchorOptions()
 
 internal enum class ExtentReuseMode {
     UNCHANGED,
@@ -120,23 +118,21 @@ internal class SnapshotBoundaryMeta(
     val firstId: Long,
     val secondId: Long,
     val lastId: Long,
-) {
-    companion object {
-        val Empty: SnapshotBoundaryMeta = SnapshotBoundaryMeta(0, 0L, 0L, 0L)
+)
 
-        fun capture(snapshot: ParchmentSnapshot): SnapshotBoundaryMeta {
-            val count = snapshot.itemCount
-            return if (count <= 0) {
-                Empty
-            } else {
-                SnapshotBoundaryMeta(
-                    count = count,
-                    firstId = snapshot.idAt(0),
-                    secondId = if (count >= 2) snapshot.idAt(1) else snapshot.idAt(0),
-                    lastId = snapshot.idAt(count - 1),
-                )
-            }
-        }
+internal val EMPTY_SNAPSHOT_BOUNDARY: SnapshotBoundaryMeta = SnapshotBoundaryMeta(0, 0L, 0L, 0L)
+
+internal fun captureSnapshotBoundary(snapshot: ParchmentSnapshot): SnapshotBoundaryMeta {
+    val count = snapshot.itemCount
+    return if (count <= 0) {
+        EMPTY_SNAPSHOT_BOUNDARY
+    } else {
+        SnapshotBoundaryMeta(
+            count = count,
+            firstId = snapshot.idAt(0),
+            secondId = if (count >= 2) snapshot.idAt(1) else snapshot.idAt(0),
+            lastId = snapshot.idAt(count - 1),
+        )
     }
 }
 

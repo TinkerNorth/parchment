@@ -238,7 +238,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
             listOf(
                 MeasuredPage(0, 10L, mainStart = 60, crossStart = 0, placeable = StubPlaceable(300, 200)),
                 MeasuredPage(1, 11L, mainStart = 360, crossStart = 0, placeable = StubPlaceable(300, 200)),
-                MeasuredPage(2, 12L, 400, 0, StubPlaceable(300, 200), MeasuredPageFlags.FocusExtra),
+                MeasuredPage(2, 12L, 400, 0, StubPlaceable(300, 200), FOCUS_EXTRA_MEASURED_PAGE_FLAGS),
             )
         publishPagerInfo(state, config, frame, pages, isRtl = true)
 
@@ -297,7 +297,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         assertNotSame(resized, cache.resolve(widthPx = 600, config = multiConfig, itemCount = 8))
 
         val state = ParchmentState()
-        val snapshot = IntervalSnapshot.build(8) { idx -> (idx + 100).toLong() }
+        val snapshot = buildIntervalSnapshot(8) { idx -> (idx + 100).toLong() }
         state.scrollEngine.updateBounds(resized.maxScroll)
         state.applyMeasureResult(
             info = ParchmentLayoutInfo.Empty,

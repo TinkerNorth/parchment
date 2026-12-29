@@ -17,6 +17,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -55,6 +60,9 @@ private const val DEFAULT_PLAYBACK_HYSTERESIS_FRACTION = 0.15f
  *   handoff to a new candidate
  * @property hysteresisFraction normalized distance advantage in `[0f, 1f]` a challenger must beat
  *   the currently active item by before taking focus
+ * @property preferFocusedItem whether a visible playable item holding Compose focus (such as
+ *   Android TV D-pad focus reported via [Modifier.parchmentPlaybackFocusTarget] or
+ *   [ParchmentPlaybackFocusState.reportFocusedItem]) takes priority over viewport-center distance
  */
 @Immutable
 public class ParchmentPlaybackFocusConfig(
@@ -63,7 +71,36 @@ public class ParchmentPlaybackFocusConfig(
     public val maxScrollVelocityPxPerSec: Float = DEFAULT_PLAYBACK_MAX_VELOCITY_PX_PER_SEC,
     public val dwellMillis: Long = DEFAULT_PLAYBACK_DWELL_MILLIS,
     public val hysteresisFraction: Float = DEFAULT_PLAYBACK_HYSTERESIS_FRACTION,
+    public val preferFocusedItem: Boolean = true,
 ) {
+    /**
+     * Binary-compatibility constructor for callers compiled before [preferFocusedItem] was added.
+     *
+     * @param minVisibleFraction minimum visible fraction in `(0f, 1f]`
+     * @param targetFocusFraction normalized focal line along the main viewport axis in `[0f, 1f]`
+     * @param maxScrollVelocityPxPerSec maximum scroll speed in pixels per second
+     * @param dwellMillis nonnegative stabilization delay in milliseconds
+     * @param hysteresisFraction normalized distance advantage in `[0f, 1f]`
+     */
+    @Deprecated(
+        message = "Binary compatibility constructor for callers compiled before preferFocusedItem was added.",
+        level = DeprecationLevel.HIDDEN,
+    )
+    public constructor(
+        minVisibleFraction: Float = DEFAULT_PLAYBACK_MIN_VISIBLE_FRACTION,
+        targetFocusFraction: Float = DEFAULT_PLAYBACK_TARGET_FOCUS_FRACTION,
+        maxScrollVelocityPxPerSec: Float = DEFAULT_PLAYBACK_MAX_VELOCITY_PX_PER_SEC,
+        dwellMillis: Long = DEFAULT_PLAYBACK_DWELL_MILLIS,
+        hysteresisFraction: Float = DEFAULT_PLAYBACK_HYSTERESIS_FRACTION,
+    ) : this(
+        minVisibleFraction = minVisibleFraction,
+        targetFocusFraction = targetFocusFraction,
+        maxScrollVelocityPxPerSec = maxScrollVelocityPxPerSec,
+        dwellMillis = dwellMillis,
+        hysteresisFraction = hysteresisFraction,
+        preferFocusedItem = true,
+    )
+
     init {
         require(minVisibleFraction.isFinite() && minVisibleFraction > 0f && minVisibleFraction <= 1f) {
             "minVisibleFraction must be finite and within (0f, 1f]."
@@ -89,7 +126,8 @@ public class ParchmentPlaybackFocusConfig(
                 hysteresisFraction == other.hysteresisFraction
         return fractionsMatch &&
             maxScrollVelocityPxPerSec == other.maxScrollVelocityPxPerSec &&
-            dwellMillis == other.dwellMillis
+            dwellMillis == other.dwellMillis &&
+            preferFocusedItem == other.preferFocusedItem
     }
 
     override fun hashCode(): Int {
@@ -98,14 +136,15 @@ public class ParchmentPlaybackFocusConfig(
         result = HASH_MULTIPLIER * result + maxScrollVelocityPxPerSec.hashCode()
         result = HASH_MULTIPLIER * result + dwellMillis.hashCode()
         result = HASH_MULTIPLIER * result + hysteresisFraction.hashCode()
-        return result
+        return HASH_MULTIPLIER * result + preferFocusedItem.hashCode()
     }
 
     override fun toString(): String =
         "ParchmentPlaybackFocusConfig(minVisibleFraction=$minVisibleFraction, " +
             "targetFocusFraction=$targetFocusFraction, " +
             "maxScrollVelocityPxPerSec=$maxScrollVelocityPxPerSec, " +
-            "dwellMillis=$dwellMillis, hysteresisFraction=$hysteresisFraction)"
+            "dwellMillis=$dwellMillis, hysteresisFraction=$hysteresisFraction, " +
+            "preferFocusedItem=$preferFocusedItem)"
 
     public companion object {
         /** Default autoplay focus configuration (`60%` visible, centered, `1500 px/s`, `150 ms`, `15%` hysteresis). */
@@ -114,16 +153,17 @@ public class ParchmentPlaybackFocusConfig(
 }
 
 private class PlaybackCandidate(
-    val index: Int,
-    val key: Long,
-    val visibleFraction: Float,
-    val normalizedDistance: Float,
+    @JvmField val index: Int,
+    @JvmField val key: Long,
+    @JvmField val visibleFraction: Float,
+    @JvmField val normalizedDistance: Float,
 )
 
 private class PlaybackScanResult(
-    val bestEligible: PlaybackCandidate?,
-    val activeEligible: PlaybackCandidate?,
-    val closestPlayable: PlaybackCandidate?,
+    @JvmField val bestEligible: PlaybackCandidate?,
+    @JvmField val activeEligible: PlaybackCandidate?,
+    @JvmField val closestPlayable: PlaybackCandidate?,
+    @JvmField val focusedPlayable: PlaybackCandidate?,
 )
 
 /**
@@ -147,6 +187,11 @@ public class ParchmentPlaybackFocusState(
 
     private var pendingCandidateKey: Long? = null
     private var pendingSinceMillis: Long = 0L
+    private var focusedItemIndex: Int = -1
+    private var focusedItemKey: Long? = null
+    private var focusTravelDirection: Int = 0
+    internal var focusRevision: Int by mutableIntStateOf(0)
+        private set
     private var layoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var snapshot: ParchmentSnapshot? = null
 
@@ -186,6 +231,57 @@ public class ParchmentPlaybackFocusState(
      */
     public fun isActive(key: Long): Boolean = activePlaybackKeyState == key
 
+    /**
+     * Reports that the item at [index] with stable [key] currently holds Compose focus (for
+     * example via Android TV D-pad or keyboard traversal).
+     *
+     * When [ParchmentPlaybackFocusConfig.preferFocusedItem] is `true`, a visible playable focused
+     * item takes playback priority (still respecting [ParchmentPlaybackFocusConfig.dwellMillis] to
+     * avoid decoder thrashing during rapid D-pad holds) and updates [upcomingPlaybackKey] in the
+     * D-pad travel direction. Passing a negative [index] or `null` [key] clears the focused target.
+     *
+     * @param index zero-based item index, or negative to clear focus
+     * @param key stable 64-bit item key, or `null` to clear focus
+     */
+    public fun reportFocusedItem(
+        index: Int,
+        key: Long?,
+    ) {
+        if (index < 0 || key == null) {
+            if (focusedItemKey != null || focusedItemIndex >= 0) {
+                focusedItemIndex = -1
+                focusedItemKey = null
+                focusRevision++
+            }
+            return
+        }
+        val previousIndex = focusedItemIndex
+        if (previousIndex >= 0 && index != previousIndex) {
+            focusTravelDirection = if (index > previousIndex) 1 else -1
+        }
+        if (focusedItemIndex != index || focusedItemKey != key) {
+            focusedItemIndex = index
+            focusedItemKey = key
+            focusRevision++
+        }
+    }
+
+    /**
+     * Clears the reported Compose focus target if it currently matches [key].
+     *
+     * Safe to invoke from outgoing items during focus transitions because a newer focus target
+     * with a different key is left untouched.
+     *
+     * @param key stable 64-bit key of the item losing focus
+     */
+    public fun clearFocusedItem(key: Long) {
+        if (focusedItemKey == key) {
+            focusedItemKey = null
+            focusedItemIndex = -1
+            focusRevision++
+        }
+    }
+
     /** Clears active, upcoming, and pending focus immediately (for example on lifecycle pause). */
     internal fun clearFocus() {
         setActive(null, -1)
@@ -213,70 +309,36 @@ public class ParchmentPlaybackFocusState(
             pendingCandidateKey = null
             return null
         }
-        val scan = scanPlayableCandidates(info, viewportMain, isPlayable)
+        val preferredFocusKey = if (config.preferFocusedItem) focusedItemKey else null
+        val scan =
+            scanPlayableCandidates(
+                info = info,
+                config = config,
+                layoutDirection = layoutDirection,
+                currentActiveKey = activePlaybackKeyState,
+                preferredFocusKey = preferredFocusKey,
+                isPlayable = isPlayable,
+            )
+        val focused = scan.focusedPlayable
         val nextDelay =
             if (tooFast) {
                 setActive(null, -1)
                 pendingCandidateKey = null
                 null
             } else {
-                val desired = selectDesiredCandidate(scan)
+                val desired = focused ?: selectDesiredPlaybackCandidate(scan, config.hysteresisFraction)
                 applyDwellTransition(desired, scan.activeEligible != null, nowMillis)
             }
         val anchorIndex =
-            when {
-                activePlaybackIndexState >= 0 -> activePlaybackIndexState
-                scan.bestEligible != null -> scan.bestEligible.index
-                scan.closestPlayable != null -> scan.closestPlayable.index
-                else -> -1
-            }
-        updateUpcoming(info, anchorIndex, scrollDirection, isPlayable)
+            scan.focusedPlayable?.index
+                ?: activePlaybackIndexState.takeIf { it >= 0 }
+                ?: scan.bestEligible?.index
+                ?: scan.closestPlayable?.index
+                ?: -1
+        val effectiveDirection =
+            if (focused != null && focusTravelDirection != 0) focusTravelDirection else scrollDirection
+        updateUpcoming(info, anchorIndex, effectiveDirection, isPlayable)
         return nextDelay
-    }
-
-    private fun scanPlayableCandidates(
-        info: ParchmentLayoutInfo,
-        viewportMain: Int,
-        isPlayable: (index: Int, key: Long) -> Boolean,
-    ): PlaybackScanResult {
-        val vertical = info.orientation == Orientation.Vertical
-        val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
-        val effectiveFraction = if (mirrored) 1f - config.targetFocusFraction else config.targetFocusFraction
-        val focusPoint = viewportMain.toFloat() * effectiveFraction
-        val currentActiveKey = activePlaybackKeyState
-        var bestEligible: PlaybackCandidate? = null
-        var activeEligible: PlaybackCandidate? = null
-        var closestPlayable: PlaybackCandidate? = null
-        val visible = info.visibleItemsInfo
-        for (i in visible.indices) {
-            val item = visible[i]
-            if (!isPlayable(item.index, item.key)) continue
-            val fraction = computeItemVisibleFraction(info, item)
-            val start = if (vertical) item.offset.y else item.offset.x
-            val extent = if (vertical) item.size.height else item.size.width
-            val center = start.toFloat() + extent.toFloat() * HALF
-            val dist = abs(center - focusPoint) / viewportMain.toFloat()
-            val candidate = PlaybackCandidate(item.index, item.key, fraction, dist)
-            if (isBetterCandidate(candidate, closestPlayable)) {
-                closestPlayable = candidate
-            }
-            if (fraction >= config.minVisibleFraction) {
-                if (item.key == currentActiveKey) activeEligible = candidate
-                if (isBetterCandidate(candidate, bestEligible)) bestEligible = candidate
-            }
-        }
-        return PlaybackScanResult(bestEligible, activeEligible, closestPlayable)
-    }
-
-    private fun selectDesiredCandidate(scan: PlaybackScanResult): PlaybackCandidate? {
-        val best = scan.bestEligible
-        val current = scan.activeEligible
-        return when {
-            best == null -> null
-            current == null || best.key == current.key -> best
-            current.normalizedDistance - best.normalizedDistance > config.hysteresisFraction -> best
-            else -> current
-        }
     }
 
     private fun applyDwellTransition(
@@ -450,8 +512,8 @@ internal class VelocitySampleTracker {
     private var lastOffset: Long? = null
     private var lastTimeMillis: Long = 0L
     private var lastVelocity: Float = 0f
-    var lastDirection: Int = 1
-        private set
+
+    @JvmField var lastDirection: Int = 1
 
     fun sample(
         currentOffset: Long,
@@ -509,7 +571,11 @@ private suspend fun runPlaybackFocusCollection(
 ) = coroutineScope {
     val tracker = VelocitySampleTracker()
     var wakeupJob: Job? = null
-    snapshotFlow { state.layoutInfo to state.isScrollInProgress }.collect { (info, scrolling) ->
+    snapshotFlow {
+        val scrollingBit = if (state.isScrollInProgress) 1 else 0
+        state.layoutInfo to (scrollingBit or (focusState.focusRevision shl 1))
+    }.collect { (info, packed) ->
+        val scrolling = (packed and 1) != 0
         wakeupJob?.cancel()
         val now = SystemClock.uptimeMillis()
         val velocity = tracker.sample(info.viewportStartOffset, now, scrolling)
@@ -527,6 +593,102 @@ private suspend fun runPlaybackFocusCollection(
                 launch {
                     runPlaybackFocusWakeup(state, focusState, scheduleDelay, direction, isPlayable)
                 }
+        }
+    }
+}
+
+/**
+ * Reports Compose focus changes on this playable item to [focusState] without recomposing the
+ * item, enabling Android TV D-pad focus-driven video/audio playback with dwell stabilization and
+ * directional pre-buffering.
+ *
+ * @param focusState hoisted [ParchmentPlaybackFocusState] coordinating active playback
+ * @param index zero-based item index within the layout
+ * @param key stable 64-bit item key
+ * @return modified [Modifier] attaching the playback focus target observer node
+ */
+public fun Modifier.parchmentPlaybackFocusTarget(
+    focusState: ParchmentPlaybackFocusState,
+    index: Int,
+    key: Long,
+): Modifier {
+    require(index >= 0) { "index must be nonnegative." }
+    return this.then(PlaybackFocusTargetElement(focusState, index, key))
+}
+
+private class PlaybackFocusTargetElement(
+    private val focusState: ParchmentPlaybackFocusState,
+    private val index: Int,
+    private val key: Long,
+) : ModifierNodeElement<PlaybackFocusTargetNode>() {
+    override fun create(): PlaybackFocusTargetNode = PlaybackFocusTargetNode(focusState, index, key)
+
+    override fun update(node: PlaybackFocusTargetNode) {
+        node.updateTarget(focusState, index, key)
+    }
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "parchmentPlaybackFocusTarget"
+        properties["index"] = index
+        properties["key"] = key
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is PlaybackFocusTargetElement &&
+            focusState === other.focusState &&
+            index == other.index &&
+            key == other.key
+    }
+
+    override fun hashCode(): Int {
+        var result = focusState.hashCode()
+        result = HASH_MULTIPLIER * result + index
+        return HASH_MULTIPLIER * result + key.hashCode()
+    }
+}
+
+private class PlaybackFocusTargetNode(
+    private var playbackFocusState: ParchmentPlaybackFocusState,
+    private var index: Int,
+    private var key: Long,
+) : Modifier.Node(),
+    FocusEventModifierNode {
+    private var isFocused: Boolean = false
+
+    fun updateTarget(
+        nextState: ParchmentPlaybackFocusState,
+        nextIndex: Int,
+        nextKey: Long,
+    ) {
+        val stateOrKeyChanged = playbackFocusState !== nextState || key != nextKey
+        val indexChanged = index != nextIndex
+        if (isFocused && stateOrKeyChanged) {
+            playbackFocusState.clearFocusedItem(key)
+        }
+        playbackFocusState = nextState
+        index = nextIndex
+        key = nextKey
+        if (isFocused && (stateOrKeyChanged || indexChanged)) {
+            playbackFocusState.reportFocusedItem(index, key)
+        }
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        val focused = focusState.isFocused || focusState.hasFocus
+        if (focused) {
+            isFocused = true
+            playbackFocusState.reportFocusedItem(index, key)
+        } else if (isFocused) {
+            isFocused = false
+            playbackFocusState.clearFocusedItem(key)
+        }
+    }
+
+    override fun onDetach() {
+        if (isFocused) {
+            isFocused = false
+            playbackFocusState.clearFocusedItem(key)
         }
     }
 }
@@ -572,7 +734,60 @@ private fun scanOffscreenUpcomingIndex(
     return found
 }
 
-private fun isBetterCandidate(
+@Suppress("LongParameterList")
+private fun scanPlayableCandidates(
+    info: ParchmentLayoutInfo,
+    config: ParchmentPlaybackFocusConfig,
+    layoutDirection: LayoutDirection,
+    currentActiveKey: Long?,
+    preferredFocusKey: Long?,
+    isPlayable: (index: Int, key: Long) -> Boolean,
+): PlaybackScanResult {
+    val vertical = info.orientation == Orientation.Vertical
+    val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
+    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+    val effectiveFraction = if (mirrored) 1f - config.targetFocusFraction else config.targetFocusFraction
+    val focusPoint = viewportMain.toFloat() * effectiveFraction
+    var bestEligible: PlaybackCandidate? = null
+    var activeEligible: PlaybackCandidate? = null
+    var closestPlayable: PlaybackCandidate? = null
+    var focusedPlayable: PlaybackCandidate? = null
+    val visible = info.visibleItemsInfo
+    for (i in visible.indices) {
+        val item = visible[i]
+        if (!isPlayable(item.index, item.key)) continue
+        val fraction = computeItemVisibleFraction(info, item)
+        val start = if (vertical) item.offset.y else item.offset.x
+        val extent = if (vertical) item.size.height else item.size.width
+        val dist = abs(start.toFloat() + extent.toFloat() * HALF - focusPoint) / viewportMain.toFloat()
+        val candidate = PlaybackCandidate(item.index, item.key, fraction, dist)
+        if (isBetterPlaybackCandidate(candidate, closestPlayable)) closestPlayable = candidate
+        if (item.key == preferredFocusKey && fraction > 0f) {
+            focusedPlayable = candidate
+        }
+        if (fraction >= config.minVisibleFraction) {
+            if (item.key == currentActiveKey) activeEligible = candidate
+            if (isBetterPlaybackCandidate(candidate, bestEligible)) bestEligible = candidate
+        }
+    }
+    return PlaybackScanResult(bestEligible, activeEligible, closestPlayable, focusedPlayable)
+}
+
+private fun selectDesiredPlaybackCandidate(
+    scan: PlaybackScanResult,
+    hysteresisFraction: Float,
+): PlaybackCandidate? {
+    val best = scan.bestEligible
+    val current = scan.activeEligible
+    return when {
+        best == null -> null
+        current == null || best.key == current.key -> best
+        current.normalizedDistance - best.normalizedDistance > hysteresisFraction -> best
+        else -> current
+    }
+}
+
+private fun isBetterPlaybackCandidate(
     candidate: PlaybackCandidate,
     currentBest: PlaybackCandidate?,
 ): Boolean {

@@ -130,6 +130,8 @@ public class ParchmentCarouselItemInfo(
  *     leading-pinned, `0.5f` centered crop, `1f` viewport-fixed reveal)
  * @property tapToFocus whether tapping a cropped non-focal preview card smoothly animates it to
  *     its focal offset
+ * @property focusToFocus whether moving Compose focus (such as Android TV D-pad or keyboard focus)
+ *     onto a cropped or off-focal card smoothly animates it to its full focal slot
  */
 @Immutable
 public class ParchmentCarouselOptions(
@@ -137,7 +139,33 @@ public class ParchmentCarouselOptions(
     public val circular: Boolean = false,
     public val itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
     public val tapToFocus: Boolean = false,
+    public val focusToFocus: Boolean = true,
 ) {
+    /**
+     * Binary-compatibility constructor for callers compiled before [focusToFocus] was added.
+     *
+     * @param orientation primary scroll axis
+     * @param circular whether the carousel wraps infinitely around both ends
+     * @param itemMaskParallaxFactor content alignment factor inside clipped card windows
+     * @param tapToFocus whether tapping a cropped non-focal preview card animates it to focal
+     */
+    @Deprecated(
+        message = "Binary compatibility constructor for callers compiled before focusToFocus was added.",
+        level = DeprecationLevel.HIDDEN,
+    )
+    public constructor(
+        orientation: Orientation = Orientation.Horizontal,
+        circular: Boolean = false,
+        itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
+        tapToFocus: Boolean = false,
+    ) : this(
+        orientation = orientation,
+        circular = circular,
+        itemMaskParallaxFactor = itemMaskParallaxFactor,
+        tapToFocus = tapToFocus,
+        focusToFocus = true,
+    )
+
     init {
         require(itemMaskParallaxFactor.isFinite() && itemMaskParallaxFactor in 0f..1f) {
             "itemMaskParallaxFactor must be finite and in [0f, 1f]."
@@ -150,19 +178,22 @@ public class ParchmentCarouselOptions(
             orientation == other.orientation &&
             circular == other.circular &&
             itemMaskParallaxFactor == other.itemMaskParallaxFactor &&
-            tapToFocus == other.tapToFocus
+            tapToFocus == other.tapToFocus &&
+            focusToFocus == other.focusToFocus
     }
 
     override fun hashCode(): Int {
         var result = orientation.hashCode()
         result = HASH_MULTIPLIER * result + circular.hashCode()
         result = HASH_MULTIPLIER * result + itemMaskParallaxFactor.hashCode()
-        return HASH_MULTIPLIER * result + tapToFocus.hashCode()
+        result = HASH_MULTIPLIER * result + tapToFocus.hashCode()
+        return HASH_MULTIPLIER * result + focusToFocus.hashCode()
     }
 
     override fun toString(): String =
         "ParchmentCarouselOptions(orientation=$orientation, circular=$circular, " +
-            "itemMaskParallaxFactor=$itemMaskParallaxFactor, tapToFocus=$tapToFocus)"
+            "itemMaskParallaxFactor=$itemMaskParallaxFactor, tapToFocus=$tapToFocus, " +
+            "focusToFocus=$focusToFocus)"
 
     public companion object {
         /** Default horizontal, finite, centered-crop carousel options. */
@@ -326,6 +357,8 @@ internal class ParchmentCarouselItemScopeImpl(
 internal class CarouselItemInfoStore {
     private val states = MutableLongObjectMap<MutableState<ParchmentCarouselItemInfo>>()
 
+    @JvmField var focusController: CarouselLayoutController? = null
+
     fun stateFor(key: Long): State<ParchmentCarouselItemInfo> {
         val existing = states[key]
         if (existing != null) return existing
@@ -359,6 +392,7 @@ internal class CarouselItemInfoStore {
 
     fun clear() {
         states.clear()
+        focusController = null
     }
 }
 

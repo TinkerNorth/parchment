@@ -7,7 +7,9 @@ import android.os.SystemClock
 import android.view.View
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusRequesterModifierNode
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.focus.requestFocus
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
@@ -275,6 +277,7 @@ private class ParchmentSemanticsNode(
 ) : Modifier.Node(),
     SemanticsModifierNode,
     KeyInputModifierNode,
+    FocusEventModifierNode,
     FocusRequesterModifierNode,
     CompositionLocalConsumerModifierNode {
     private var lastNavKeyTimeMs: Long = Long.MIN_VALUE
@@ -285,12 +288,22 @@ private class ParchmentSemanticsNode(
     var lastReverseLayout: Boolean = surface.reverseLayout
     var lastCircular: Boolean = explicitCircular ?: surface.isCircular
 
+    override fun onFocusEvent(focusState: FocusState) {
+        surface.scrollHostState.hasFocusedDescendant = focusState.isFocused || focusState.hasFocus
+    }
+
     override fun onDetach() {
         cancelPendingFocus()
+        surface.scrollHostState.hasFocusedDescendant = false
         surface.scrollHostState.suppressOffscreenPinned = false
     }
 
-    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+    override fun onPreKeyEvent(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyDown && isAutoPlayInteractionKey(event.key)) {
+            surface.scrollHostState.keyInteractionEpoch++
+        }
+        return false
+    }
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val action = classifyParchmentNavigationKey(event.key, event.type)

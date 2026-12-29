@@ -31,6 +31,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
@@ -71,6 +73,7 @@ private const val DEFAULT_PREFERRED_CARD_WIDTH_DP = 180
 private const val MAX_PREVIEW_DP = 48
 private const val DEFAULT_DENSITY_DPI = 160f
 private const val FOCAL_SETTLE_EPSILON_PX = 0.5
+private const val HASH_MULTIPLIER = 31
 
 /**
  * Native Compose masked carousel supporting all five Material 3 [MaskedCarouselView.Preset] modes
@@ -303,17 +306,17 @@ internal fun resolveTapToFocusIndex(
 }
 
 internal class CarouselMetricSpec(
-    val preferredWidthPx: Int,
-    val previewPx: Int,
-    val spacingPx: Int,
+    @JvmField val preferredWidthPx: Int,
+    @JvmField val previewPx: Int,
+    @JvmField val spacingPx: Int,
 )
 
 internal class CarouselLayoutConfig(
-    val preset: MaskedCarouselView.Preset,
-    val metrics: CarouselMetricSpec,
-    val isInspection: Boolean,
-    val animationsDisabled: Boolean = isInspection,
-    val options: ParchmentCarouselOptions = ParchmentCarouselOptions.Default,
+    @JvmField val preset: MaskedCarouselView.Preset,
+    @JvmField val metrics: CarouselMetricSpec,
+    @JvmField val isInspection: Boolean,
+    @JvmField val animationsDisabled: Boolean = isInspection,
+    @JvmField val options: ParchmentCarouselOptions = ParchmentCarouselOptions.Default,
 ) {
     constructor(
         preset: MaskedCarouselView.Preset,
@@ -412,6 +415,54 @@ internal class CarouselSurfaceCache {
                 cachedItemCount == itemCount
         return dimensionsMatch && cardSpecMatches && shapeMatches
     }
+
+    fun needsFocalAlignment(
+        info: ParchmentLayoutInfo,
+        index: Int,
+        fullExtentPx: Int,
+    ): Boolean {
+        val item = if (fullExtentPx > 0) info.findVisibleItem(index) else null
+        return when {
+            fullExtentPx <= 0 -> false
+            item == null -> true
+            else -> {
+                val vertical = info.orientation == Orientation.Vertical
+                val start = if (vertical) item.offset.y else item.offset.x
+                val extent = if (vertical) item.size.height else item.size.width
+                val viewport = if (vertical) info.viewportSize.height else info.viewportSize.width
+                val exposed =
+                    if (viewport > 0) (minOf(start + extent, viewport) - maxOf(start, 0)).coerceAtLeast(0) else extent
+                exposed < fullExtentPx
+            }
+        }
+    }
+
+    fun resolveCircularFocalScroll(
+        surface: CarouselSurface,
+        index: Int,
+        currentOffset: Long,
+        preferredForward: Boolean?,
+    ): Long {
+        val period = surface.periodLength
+        val valid = preferredForward != null && period > 0L && surface.itemCount > 0
+        val candidate =
+            if (valid) {
+                val targetInPeriod = Math.floorMod(index, surface.itemCount).toLong() * surface.step.toLong()
+                val base = Math.floorDiv(currentOffset, period) * period + targetInPeriod
+                when {
+                    preferredForward && base < currentOffset -> base + period
+                    !preferredForward && base > currentOffset -> base - period
+                    else -> base
+                }
+            } else {
+                -1L
+            }
+        return if (valid && candidate in 0L..surface.maxScroll) {
+            candidate
+        } else {
+            surface.nearestFocalScroll(index, currentOffset)
+        }
+    }
 }
 
 internal fun resolveOffscreenFocusX(
@@ -472,7 +523,7 @@ internal class MaskedCarouselItemProvider(
             },
             modifier =
                 Modifier
-                    .then(CarouselZIndexForwarderElement(zIndexForwarder))
+                    .then(CarouselZIndexForwarderElement(zIndexForwarder, index, infoStore))
                     .clip(maskShape)
                     .focusGroup(),
         ) { measurables, bounds ->
@@ -569,18 +620,22 @@ internal class MaskedCarouselItemProvider(
 }
 
 internal class CarouselZIndexForwarder : ParchmentZIndexProvider {
-    var delegate: ParchmentZIndexProvider? = null
+    @JvmField var delegate: ParchmentZIndexProvider? = null
 
     override fun resolveZIndex(): Float = delegate?.resolveZIndex() ?: 0f
 }
 
 private class CarouselZIndexForwarderElement(
     private val forwarder: CarouselZIndexForwarder,
+    private val index: Int,
+    private val infoStore: CarouselItemInfoStore,
 ) : ModifierNodeElement<CarouselZIndexForwarderNode>() {
-    override fun create(): CarouselZIndexForwarderNode = CarouselZIndexForwarderNode(forwarder)
+    override fun create(): CarouselZIndexForwarderNode = CarouselZIndexForwarderNode(forwarder, index, infoStore)
 
     override fun update(node: CarouselZIndexForwarderNode) {
         node.forwarder = forwarder
+        node.index = index
+        node.infoStore = infoStore
     }
 
     override fun InspectorInfo.inspectableProperties() {
@@ -589,34 +644,63 @@ private class CarouselZIndexForwarderElement(
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        return other is CarouselZIndexForwarderElement && forwarder == other.forwarder
+        return other is CarouselZIndexForwarderElement &&
+            forwarder == other.forwarder &&
+            index == other.index &&
+            infoStore === other.infoStore
     }
 
-    override fun hashCode(): Int = forwarder.hashCode()
+    override fun hashCode(): Int {
+        var result = forwarder.hashCode()
+        result = HASH_MULTIPLIER * result + index
+        return HASH_MULTIPLIER * result + infoStore.hashCode()
+    }
 }
 
 private class CarouselZIndexForwarderNode(
-    var forwarder: CarouselZIndexForwarder,
+    @JvmField var forwarder: CarouselZIndexForwarder,
+    @JvmField var index: Int,
+    @JvmField var infoStore: CarouselItemInfoStore,
 ) : Modifier.Node(),
-    ParentDataModifierNode {
+    ParentDataModifierNode,
+    FocusEventModifierNode {
+    private var wasFocused: Boolean = false
+
     override fun Density.modifyParentData(parentData: Any?): Any =
         chainZIndexParentData(
             parentData = parentData,
             provider = forwarder,
         )
+
+    override fun onFocusEvent(focusState: FocusState) {
+        val focused = focusState.isFocused || focusState.hasFocus
+        if (focused && !wasFocused) {
+            infoStore.focusController?.onCardFocused(index)
+        }
+        wasFocused = focused
+    }
+
+    override fun onDetach() {
+        wasFocused = false
+    }
 }
 
 internal class CarouselLayoutController(
     state: ParchmentState,
     private val providerState: State<MaskedCarouselItemProvider>,
-    scope: CoroutineScope,
+    private val controllerScope: CoroutineScope,
     graphicsContext: GraphicsContext?,
     private val infoStore: CarouselItemInfoStore = CarouselItemInfoStore(),
-) : BaseParchmentLayoutController(state, scope, graphicsContext) {
+) : BaseParchmentLayoutController(state, controllerScope, graphicsContext) {
     private val surfaceCache: CarouselSurfaceCache = CarouselSurfaceCache()
     private var config: CarouselLayoutConfig? = null
     private var circularInitialized: Boolean = false
     private var lastProvider: MaskedCarouselItemProvider? = null
+    private var focusAlignJob: Job? = null
+
+    init {
+        infoStore.focusController = this
+    }
 
     val currentProvider: MaskedCarouselItemProvider
         get() = providerState.value
@@ -658,8 +742,32 @@ internal class CarouselLayoutController(
     }
 
     override fun dispose() {
+        focusAlignJob?.cancel()
+        focusAlignJob = null
         super.dispose()
         infoStore.clear()
+    }
+
+    internal fun onCardFocused(index: Int) {
+        val currentConfig = config
+        val surface = currentSurface
+        val eligible =
+            currentConfig != null &&
+                surface != null &&
+                currentConfig.options.focusToFocus &&
+                surface.fullWidth > 0 &&
+                surface.itemCount > 1 &&
+                index in 0 until surface.itemCount
+        val target =
+            if (eligible && surfaceCache.needsFocalAlignment(state.layoutInfo, index, surface.fullWidth)) {
+                scrollOffsetForItem(index, 0)
+            } else {
+                null
+            }
+        if (target != null && target != state.scrollOffsetPixels) {
+            focusAlignJob?.cancel()
+            focusAlignJob = controllerScope.launch { state.animateScrollToItem(index) }
+        }
     }
 
     override fun scrollOffsetForItem(
@@ -673,7 +781,9 @@ internal class CarouselLayoutController(
             val bounded = index.coerceIn(0, current.itemCount - 1)
             val base =
                 if (current.isCircular) {
-                    current.nearestFocalScroll(bounded, state.scrollEngine.offset)
+                    val clearDist = (current.step / 2).coerceAtLeast(1).toLong()
+                    val preferred = wrapTracker.preferredForwardFor(bounded, state.scrollEngine.offset, clearDist)
+                    surfaceCache.resolveCircularFocalScroll(current, bounded, state.scrollEngine.offset, preferred)
                 } else {
                     current.focalScroll(bounded)
                 }
@@ -770,26 +880,33 @@ internal class CarouselLayoutController(
 }
 
 private class CarouselPassFlags(
-    val rtl: Boolean,
-    val pureScroll: Boolean,
+    @JvmField val rtl: Boolean,
+    @JvmField val pureScroll: Boolean,
 )
 
 private class CarouselMeasurePass(
-    val config: CarouselLayoutConfig,
-    val geometry: CarouselSurface,
-    val provider: MaskedCarouselItemProvider,
-    val infoStore: CarouselItemInfoStore,
+    @JvmField val config: CarouselLayoutConfig,
+    @JvmField val geometry: CarouselSurface,
+    @JvmField val provider: MaskedCarouselItemProvider,
+    @JvmField val infoStore: CarouselItemInfoStore,
     val viewportSize: IntSize,
-    val flags: CarouselPassFlags,
+    @JvmField val flags: CarouselPassFlags,
 ) {
-    val vertical: Boolean = config.orientation == Orientation.Vertical
-    val mainExtent: Int = if (vertical) viewportSize.height else viewportSize.width
-    val crossExtent: Int = if (vertical) viewportSize.width else viewportSize.height
-    val fullExtent: Int = geometry.fullWidth.coerceAtLeast(1)
-    val placed: MutableList<MeasuredTilePlacement> = ArrayList()
-    val extraPlaced: MutableList<Pair<Placeable, IntOffset>> = ArrayList()
-    val infos: MutableList<ParchmentItemInfo> = ArrayList()
-    val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+    @JvmField val vertical: Boolean = config.orientation == Orientation.Vertical
+
+    @JvmField val mainExtent: Int = if (vertical) viewportSize.height else viewportSize.width
+
+    @JvmField val crossExtent: Int = if (vertical) viewportSize.width else viewportSize.height
+
+    @JvmField val fullExtent: Int = geometry.fullWidth.coerceAtLeast(1)
+
+    @JvmField val placed: MutableList<MeasuredTilePlacement> = ArrayList()
+
+    @JvmField val extraPlaced: MutableList<Pair<Placeable, IntOffset>> = ArrayList()
+
+    @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
+
+    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
     private val measuredIndices: HashSet<Int> = HashSet()
     private val activeKeys: MutableLongSet = MutableLongSet()
 
@@ -866,7 +983,12 @@ private class CarouselMeasurePass(
             extraPlaced.add(measurables[i].measure(cardBounds) to itemOffset)
         }
         val rawSpec = extractItemAnimationSpec(primary.parentData) ?: provider.animationSpecAt(index)
-        val effectiveSpec = if (flags.pureScroll) rawSpec?.copy(placementSpec = null) else rawSpec
+        val effectiveSpec =
+            if (flags.pureScroll && rawSpec != null) {
+                ParchmentItemAnimationSpec(rawSpec.fadeInSpec, null, rawSpec.fadeOutSpec)
+            } else {
+                rawSpec
+            }
         infos.add(ParchmentItemInfo(index, key, itemOffset, itemSize))
         inputs.add(VisibleItemAnimationInput(key, itemOffset, itemSize, effectiveSpec))
     }

@@ -21,17 +21,17 @@ private const val DEFAULT_PREVIEW_WIDTH_DP = 360
 private const val DEFAULT_PREVIEW_HEIGHT_DP = 640
 
 internal class PatternLayoutFlags(
-    val reverseLayout: Boolean,
-    val clipToPadding: Boolean,
-    val circular: Boolean = false,
+    @JvmField val reverseLayout: Boolean,
+    @JvmField val clipToPadding: Boolean,
+    @JvmField val circular: Boolean = false,
 )
 
 internal class PatternLayoutConfig(
-    val pattern: ParchmentPattern,
-    val spacingPx: Int,
-    val ratio: Float,
-    val contentPadding: PaddingValues,
-    val flags: PatternLayoutFlags,
+    @JvmField val pattern: ParchmentPattern,
+    @JvmField val spacingPx: Int,
+    @JvmField val ratio: Float,
+    @JvmField val contentPadding: PaddingValues,
+    @JvmField val flags: PatternLayoutFlags,
 ) {
     val reverseLayout: Boolean
         get() = flags.reverseLayout
@@ -53,18 +53,18 @@ internal class PatternLayoutConfig(
 }
 
 internal class MeasuredTilePlacement(
-    val key: Long,
-    val placeable: Placeable,
+    @JvmField val key: Long,
+    @JvmField val placeable: Placeable,
     val offset: IntOffset,
-    val extraPlaceables: List<Placeable>? = null,
+    @JvmField val extraPlaceables: List<Placeable>? = null,
 )
 
 internal class SafeMeasuredContent(
-    val primary: Placeable?,
-    val extras: List<Placeable>?,
-    val width: Int,
-    val height: Int,
-    val animationSpec: ParchmentItemAnimationSpec?,
+    @JvmField val primary: Placeable?,
+    @JvmField val extras: List<Placeable>?,
+    @JvmField val width: Int,
+    @JvmField val height: Int,
+    @JvmField val animationSpec: ParchmentItemAnimationSpec?,
 ) {
     companion object {
         val Empty: SafeMeasuredContent = SafeMeasuredContent(null, null, 0, 0, null)

@@ -222,12 +222,12 @@ public fun rememberParchmentCardDeckState(initialTopIndex: Int = 0): ParchmentCa
     }
 
 internal class DeckReleaseSample(
-    val offsetX: Float,
-    val offsetY: Float,
-    val velocityX: Float,
-    val velocityY: Float,
-    val deckWidthPx: Float,
-    val deckHeightPx: Float,
+    @JvmField val offsetX: Float,
+    @JvmField val offsetY: Float,
+    @JvmField val velocityX: Float,
+    @JvmField val velocityY: Float,
+    @JvmField val deckWidthPx: Float,
+    @JvmField val deckHeightPx: Float,
 )
 
 internal fun resolveDeckSwipeDirection(

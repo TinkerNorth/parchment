@@ -27,47 +27,49 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal class VisibleItemAnimationInput(
-    val key: Long,
+    @JvmField val key: Long,
     val offset: IntOffset,
     val size: IntSize,
-    val spec: ParchmentItemAnimationSpec?,
+    @JvmField val spec: ParchmentItemAnimationSpec?,
 )
 
 internal class AnimationFrameContext(
-    val scrollOffset: Long,
+    @JvmField val scrollOffset: Long,
     val scrollShift: IntOffset,
-    val animationsDisabled: Boolean,
-    val isStillInSnapshot: (Long) -> Boolean,
+    @JvmField val animationsDisabled: Boolean,
+    @JvmField val isStillInSnapshot: (Long) -> Boolean,
 )
 
 internal class ItemAnimationPlacement(
     val offset: IntOffset,
-    val alpha: Float,
-    val layer: GraphicsLayer?,
+    @JvmField val alpha: Float,
+    @JvmField val layer: GraphicsLayer?,
 )
 
 private class PreviousItemSnapshot(
     val offset: IntOffset,
-    val spec: ParchmentItemAnimationSpec?,
+    @JvmField val spec: ParchmentItemAnimationSpec?,
 )
 
 private class ActiveItemSlot(
-    val placement: Animatable<IntOffset, AnimationVector2D> = Animatable(IntOffset.Zero, IntOffset.VectorConverter),
-    val alpha: Animatable<Float, AnimationVector1D> = Animatable(1f),
-    var placementJob: Job? = null,
-    var fadeInJob: Job? = null,
-    var layer: GraphicsLayer? = null,
+    @JvmField val placement: Animatable<IntOffset, AnimationVector2D> =
+        Animatable(IntOffset.Zero, IntOffset.VectorConverter),
+    @JvmField val alpha: Animatable<Float, AnimationVector1D> = Animatable(1f),
+    @JvmField var placementJob: Job? = null,
+    @JvmField var fadeInJob: Job? = null,
+    @JvmField var layer: GraphicsLayer? = null,
 ) {
     var pendingPlacementDelta: IntOffset? = null
-    var pendingAlpha: Float? = null
+
+    @JvmField var pendingAlpha: Float? = null
 }
 
 private class DisappearingItemSlot(
-    val key: Long,
+    @JvmField val key: Long,
     var offset: IntOffset,
-    val layer: GraphicsLayer,
-    var job: Job? = null,
-    var released: Boolean = false,
+    @JvmField val layer: GraphicsLayer,
+    @JvmField var job: Job? = null,
+    @JvmField var released: Boolean = false,
 )
 
 /**

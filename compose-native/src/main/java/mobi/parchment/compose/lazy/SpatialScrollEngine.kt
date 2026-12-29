@@ -70,10 +70,14 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         private set
     var lastConsumedPixels: Long = 0L
         private set
-    internal var layoutDirection: LayoutDirection = LayoutDirection.Ltr
+
+    @JvmField internal var layoutDirection: LayoutDirection = LayoutDirection.Ltr
     var zOrderRevision: Int by mutableIntStateOf(0)
         private set
-    internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
+
+    @JvmField internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
+
+    @JvmField internal val spatialEvalCache: SpatialMotionFrameCache = SpatialMotionFrameCache()
     val scrollVelocityPxPerSec: Float
         get() = velocityTracker.velocityPxPerSec
     internal var velocityClockNanos: () -> Long
@@ -89,6 +93,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     fun detachHost() {
         host = null
         velocityTracker.clear()
+        spatialEvalCache.clear()
     }
 
     fun canScrollForward(): Boolean = host != null && (offset < maximum || fraction < 0.0)
@@ -224,10 +229,10 @@ internal class ScrollVelocityTracker {
 }
 
 internal class ResolvedContentPadding(
-    val beforePx: Int,
-    val afterPx: Int,
-    val crossStartPx: Int,
-    val crossEndPx: Int,
+    @JvmField val beforePx: Int,
+    @JvmField val afterPx: Int,
+    @JvmField val crossStartPx: Int,
+    @JvmField val crossEndPx: Int,
 ) {
     val crossTotalPx: Int
         get() = crossStartPx + crossEndPx
@@ -261,12 +266,12 @@ internal fun Density.resolveContentPadding(
 }
 
 internal class ScrollSurfaceOptions(
-    val orientation: Orientation,
-    val reverseLayout: Boolean,
-    val flingBehavior: FlingBehavior,
-    val userScrollEnabled: Boolean,
-    val overscrollEffect: OverscrollEffect?,
-    val clipToPadding: Boolean,
+    @JvmField val orientation: Orientation,
+    @JvmField val reverseLayout: Boolean,
+    @JvmField val flingBehavior: FlingBehavior,
+    @JvmField val userScrollEnabled: Boolean,
+    @JvmField val overscrollEffect: OverscrollEffect?,
+    @JvmField val clipToPadding: Boolean,
 )
 
 @Composable
