@@ -27,7 +27,7 @@ against the version catalogs, module build scripts, and `website/versions.json` 
 | `parchment-recyclerview` | `:recyclerview` | Maven Central (`3.1.0`) | `21` | `37` | `17` | None (pure Java) | `parchment`, `androidx.recyclerview:recyclerview:1.4.0`, `androidx.customview:customview-poolingcontainer:1.1.0` | None (pure Java) |
 | `parchment-adpf` | `:adpf` | Maven Central (`3.1.0`) | `21` | `37` | `17` | None (Java + C11 JNI) | `parchment` (`androidx.annotation` is `compileOnly`) | C11 JNI (`ANDROID_STL=none`, `arm64-v8a`/`x86_64`/`armeabi-v7a`/`x86`, 16 KB ELF64 `Align 0x4000`, active on API 36+) |
 | `parchment-layout-compiler` | `:layout-compiler` | Maven Central (`3.1.0`, plugin `mobi.parchment.layout-compiler`) | `N/A` | `N/A` | `17` | None (pure Java Gradle plugin) | Zero runtime dependencies (Gradle & AGP `9.5.3` compile-only APIs) | None (pure Java) |
-| `parchment-coroutines` | `coroutines` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `21` | `37` | `17` | Kotlin `2.2` language/API (`kotlin-stdlib:2.2.21`), built with Kotlin `2.4.21` | `parchment`, `kotlin-stdlib:2.2.21`, `kotlinx-coroutines-core:1.11.0`, `kotlinx-coroutines-android:1.11.0` (`checks/consumers/coroutines.tsv`) | None (pure Kotlin) |
+| `parchment-coroutines` | `coroutines` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `21` | `37` | `17` | Kotlin `2.3` language/API (`kotlin-stdlib:2.2.21`), built with Kotlin `2.4.21` | `parchment`, `kotlin-stdlib:2.2.21`, `kotlinx-coroutines-core:1.11.0`, `kotlinx-coroutines-android:1.11.0` (`checks/consumers/coroutines.tsv`) | None (pure Kotlin) |
 | `parchment-compose` | `compose` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `24` | `37.1` | `17` | Kotlin `2.4.21`, Compose BOM `2026.12.00` | `parchment`, Compose BOM `2026.12.00` (`runtime`, `ui`, `runtime-saveable`), `androidx.core:core:1.20.0`, `androidx.customview:customview-poolingcontainer:1.1.0`; zero `foundation`/`recyclerview`/`paging` (`checks/consumers/compose.tsv`) | None (pure Kotlin) |
 | `parchment-compose-native` | `compose-native` (`examples/compose`) | Source-staged (pre-release; not on Maven Central) | `24` | `37.1` | `17` | Kotlin `2.4.21`, Compose BOM `2026.12.00` | `parchment`, Compose BOM `2026.12.00` (`runtime`, `ui`, `foundation`, `saveable`, `animation`); embeds `lint.jar` and `proguard.txt`; zero `parchment-compose`/`recyclerview`/`paging` (`checks/consumers/compose-native.tsv`) | None (pure Kotlin) |
 | `parchment-bom` | `:bom` | Source-staged (pre-release; not on Maven Central) | `N/A` | `N/A` | `N/A` | None (Gradle `java-platform` constraints-only BOM) | Pure version constraints aligning `parchment`, `parchment-recyclerview`, `parchment-adpf`, and `parchment-layout-compiler` (Kotlin companions join once promoted to Maven Central) | None (metadata-only platform) |
@@ -63,10 +63,10 @@ against the version catalogs, module build scripts, and `website/versions.json` 
     publication with zero leaked direct dependencies.
 - **AAR extras, footprint budgets, Kotlin KDoc, and offline rehearsal:**
   - `scripts/check_aar_extras.py` validates bundled ART `baseline-prof.txt` profiles in
-    `library`, `recyclerview`, `compose`, and `compose-native` and embedded Android Lint
-    `lint.jar` (`lint/` composite build) in `library`, `recyclerview`, `adpf`, `compose`, and
-    `compose-native` (alongside consumer R8 `proguard.txt` rules in `library`, `recyclerview`,
-    `adpf`, `coroutines`, `compose`, and `compose-native`).
+    `library`, `recyclerview`, `compose`, `compose-native`, and `coroutines` and embedded Android Lint
+    `lint.jar` (`lint/` composite build) in `library`, `recyclerview`, `adpf`, `compose`,
+    `compose-native`, and `coroutines` (alongside consumer R8 `proguard.txt` rules in `library`,
+    `recyclerview`, `adpf`, `coroutines`, `compose`, and `compose-native`).
   - `scripts/check_footprint_budgets.py` enforces empirical archive byte, `d8` DEX method,
     per-ABI native `.so`, and `gradle.lockfile` runtime dependency budgets across all eight
     modules (`checks/budgets/footprint.json`).

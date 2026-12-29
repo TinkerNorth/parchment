@@ -11,7 +11,7 @@ import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.ComposeView
-import mobi.parchment.compose.library.R
+import androidx.core.view.allViews
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -36,7 +36,7 @@ internal class GalleryTest {
     private val view = ComposeView(controller.get())
     private val surface = Canvas()
     private val visible = mutableStateOf(true)
-    private val list: ListView<*>? get() = view.findViewById(R.id.parchment_compose_list)
+    private val list: ListView<*>? get() = view.allViews.filterIsInstance<ListView<*>>().firstOrNull()
 
     @After
     fun close() {

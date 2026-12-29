@@ -30,6 +30,7 @@ import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -169,6 +170,18 @@ internal class PlaybackFocusFlowTest {
         assertEquals(AdapterView.INVALID_POSITION, PlaybackFocusState.EMPTY.nextCandidatePosition)
         assertEquals(AdapterView.INVALID_ROW_ID, PlaybackFocusState.EMPTY.nextCandidateStableId)
         assertFalse(PlaybackFocusState.EMPTY.isScrollingTooFast)
+
+        val stateA = PlaybackFocusState(1, 101L, 2, 102L, false)
+        val stateB = PlaybackFocusState(1, 101L, 2, 102L, false)
+        val stateC = PlaybackFocusState(1, 101L, 2, 102L, true)
+        assertEquals(stateA, stateB)
+        assertEquals(stateA.hashCode(), stateB.hashCode())
+        assertNotEquals(stateA, stateC)
+        assertTrue(stateA.toString().contains("activePosition=1"))
+        assertFalse(
+            "PlaybackFocusState must not expose Kotlin data-class copy()",
+            PlaybackFocusState::class.java.declaredMethods.any { it.name == "copy" },
+        )
     }
 
     @Test

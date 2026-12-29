@@ -5,7 +5,9 @@ package mobi.parchment.compose
 
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Adapter
+import android.widget.FrameLayout
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -18,12 +20,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.OneShotPreDrawListener
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.ParallaxView
+import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
+import mobi.parchment.widget.adapterview.SnapPosition
 import mobi.parchment.widget.adapterview.listview.ListView
 
 /**
@@ -81,14 +85,24 @@ public fun ParchmentParallax(
         ParchmentPreviewPlaceholder(modifier)
         return
     }
-    val hostRef = remember { AttachedParallaxRef() }
+    val mount =
+        remember {
+            HostMountController<ParallaxView, ParallaxLayers, ParchmentParallaxController>(
+                detachFromHost = { boundController, stage -> boundController.detachStage(stage) },
+                releaseHostView = ::releasePair,
+            )
+        }
+    DisposableEffect(controller) {
+        onDispose { mount.onControllerDisposed(controller) }
+    }
     val state = controller.state
     val update =
         remember(pairId, layers, state, controller, callbacks) {
             { stage: ParallaxView ->
-                if (hostRef.needsBind(stage, controller, pairId, layers, state)) {
-                    hostRef.bind(stage, pairId, layers, controller, callbacks)
-                    hostRef.markBound(pairId, layers, state)
+                if (mount.needsBind(stage, controller, pairId, layers.foreground, layers)) {
+                    mount.prepareBind(stage, controller)
+                    applyControlledParallaxBind(stage, pairId, layers, controller, callbacks)
+                    mount.markBound(pairId, layers.foreground, state, layers)
                 } else {
                     controller.bridge.updateCallbacks(callbacks)
                 }
@@ -96,21 +110,8 @@ public fun ParchmentParallax(
         }
     val cleanup =
         remember(controller) {
-            { stage: ParallaxView ->
-                controller.detachStage(stage)
-                hostRef.clear(stage)
-                releasePair(stage)
-            }
+            { stage: ParallaxView -> mount.onHostReleased(stage, controller) }
         }
-    DisposableEffect(controller) {
-        onDispose {
-            val bound = hostRef.stage
-            if (bound != null) {
-                controller.detachStage(bound)
-                hostRef.clearController(controller)
-            }
-        }
-    }
     AndroidView(
         factory = ::createPair,
         modifier = modifier,
@@ -131,7 +132,8 @@ public class ParchmentParallaxController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
     private var attachedStage: ParallaxView? = null
-    private var snapAlignment: SnapAlignment? = null
+    private var snapAlignmentValue: SnapAlignment? = null
+    private var useLogicalDirectionValue: Boolean = false
     private var hardwareBackgroundPlaneActiveState: Boolean by mutableStateOf(false)
     private var pendingStagePreDrawSync: OneShotPreDrawListener? = null
     private val stageObserver = ParallaxStageObserver(this)
@@ -144,25 +146,59 @@ public class ParchmentParallaxController(
         get() = hardwareBackgroundPlaneActiveState
 
     /**
-     * Sets or clears snap alignment on the attached foreground list and retains [alignment] across
-     * reattachments.
-     *
-     * @param alignment snap alignment rule, or `null` to disable snapping
+     * Reading-line snap alignment applied to the attached foreground list and retained across
+     * reattachments, or `null` to restore the default snap rule.
      */
-    @MainThread
-    public fun setSnapAlignment(alignment: SnapAlignment?) {
-        snapAlignment = alignment
-        attachedForeground?.setSnapAlignment(alignment)
-    }
+    @set:MainThread
+    public var snapAlignment: SnapAlignment?
+        get() = snapAlignmentValue
+        set(value) {
+            snapAlignmentValue = value
+            attachedForeground?.setSnapAlignment(value)
+        }
 
-    internal fun applyParallaxSettings(view: AbstractAdapterView<*, *>) {
+    /**
+     * Whether horizontal progression and reading lines mirror in RTL layouts on the foreground
+     * plane, retained across reattachments.
+     */
+    @set:MainThread
+    public var useLogicalDirection: Boolean
+        get() = useLogicalDirectionValue
+        set(value) {
+            useLogicalDirectionValue = value
+            attachedForeground?.setUseLogicalDirection(value)
+        }
+
+    /**
+     * Starts an animated scroll on the foreground plane to stable [itemId] using [alignment] (or
+     * the configured snap rule when `null`) on the main looper and awaits its terminal [Outcome].
+     * Returns `null` when detached or when the foreground list rejects the request.
+     *
+     * Cancellation before main-thread dispatch skips the request. After submission, cancellation
+     * stops only this wait.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment optional snap alignment overriding the configured rule for this scroll
+     * @return terminal scroll [Outcome], or `null` when detached or rejected
+     */
+    public suspend fun smoothScrollToItemId(
+        itemId: Long,
+        alignment: SnapAlignment? = null,
+    ): Outcome? =
+        bridge.awaitScroll { receipt ->
+            attachedForeground?.smoothScrollToItemId(itemId, alignment, receipt) == true
+        }
+
+    override fun applyViewSettings(view: AbstractAdapterView<*, *>) {
         val foreground = view as? ListView<*> ?: return
-        foreground.setSnapAlignment(snapAlignment)
+        foreground.setSnapAlignment(snapAlignmentValue)
+        foreground.setUseLogicalDirection(useLogicalDirectionValue)
     }
 
     override fun resetViewSettings(view: AbstractAdapterView<*, *>) {
         val foreground = view as? ListView<*> ?: return
         foreground.setSnapAlignment(null)
+        foreground.setUseLogicalDirection(false)
     }
 
     internal fun attachStage(
@@ -284,113 +320,65 @@ public fun rememberParchmentParallaxController(state: ShelfStateStore): Parchmen
     return controller
 }
 
-private class AttachedParallaxRef {
-    var stage: ParallaxView? = null
-    var controller: ParchmentParallaxController? = null
-    private var hasBound: Boolean = false
-    private var boundPairId: Long = 0L
-    private var boundLayers: ParallaxLayers? = null
-    private var boundState: ShelfStateStore? = null
-
-    fun needsBind(
-        nextStage: ParallaxView,
-        nextController: ParchmentParallaxController,
-        pairId: Long,
-        layers: ParallaxLayers,
-        state: ShelfStateStore,
-    ): Boolean =
-        !hasBound ||
-            stage !== nextStage ||
-            controller !== nextController ||
-            boundPairId != pairId ||
-            boundLayers != layers ||
-            boundState !== state
-
-    fun bind(
-        nextStage: ParallaxView,
-        pairId: Long,
-        layers: ParallaxLayers,
-        nextController: ParchmentParallaxController,
-        callbacks: ParchmentItemCallbacks,
-    ) {
-        val previousController = controller
-        val previousStage = stage
-        if (previousController != null && previousStage != null) {
-            if (previousController !== nextController || previousStage !== nextStage) {
-                previousController.detachStage(previousStage)
-            }
-        }
-        stage = nextStage
-        controller = nextController
-        val front = nextStage.front
-        if (!callbacks.multiSelectEnabled &&
-            front.isMultiSelectEnabled &&
-            !layers.foreground.hasStableIds()
-        ) {
-            front.isMultiSelectEnabled = false
-            nextController.bridge.syncCheckedState(front)
-        }
-        applyParallaxLayers(nextStage, pairId, layers, nextController.state)
-        if (nextController.attachedView !== front) {
-            nextController.attachStage(nextStage, callbacks)
-        } else {
-            nextController.applySettings(front)
-            nextController.bridge.updateCallbacks(callbacks)
-            nextController.syncStageState(nextStage)
-            nextController.scheduleStagePostLayoutSync(nextStage)
-        }
+private fun applyControlledParallaxBind(
+    stage: ParallaxView,
+    pairId: Long,
+    layers: ParallaxLayers,
+    controller: ParchmentParallaxController,
+    callbacks: ParchmentItemCallbacks,
+) {
+    val front = stage.front
+    disableStaleMultiSelectIfNeeded(front, layers.foreground, callbacks, controller)
+    applyParallaxLayers(stage, pairId, layers, controller.state)
+    if (controller.attachedView !== front) {
+        controller.attachStage(stage, callbacks)
+    } else {
+        controller.applyAllSettings(front)
+        controller.bridge.updateCallbacks(callbacks)
+        controller.bridge.focus.syncFocusState(front)
+        controller.syncStageState(stage)
+        controller.scheduleStagePostLayoutSync(stage)
     }
+}
 
-    fun markBound(
-        pairId: Long,
-        layers: ParallaxLayers,
-        state: ShelfStateStore,
-    ) {
-        hasBound = true
-        boundPairId = pairId
-        boundLayers = layers
-        boundState = state
-    }
-
-    fun clear(target: ParallaxView) {
-        if (stage === target) {
-            stage = null
-            controller = null
-            clearBound()
-        }
-    }
-
-    fun clearController(target: ParchmentParallaxController) {
-        if (controller === target) {
-            controller = null
-            clearBound()
-        }
-    }
-
-    private fun clearBound() {
-        hasBound = false
-        boundLayers = null
-        boundState = null
+private class ParallaxPlane(
+    context: Context,
+) : ListView<Adapter>(context, Orientation.vertical, SnapPosition.onScreen) {
+    init {
+        isSaveEnabled = false
+        layoutParams =
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
     }
 }
 
 private fun createPair(context: Context): ParallaxView =
-    View.inflate(context, R.layout.parchment_compose_pair, null).findViewById(R.id.parchment_compose_pair)
+    ParallaxView(context).apply {
+        isSaveEnabled = false
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        addView(ParallaxPlane(context))
+        addView(ParallaxPlane(context).apply { descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS })
+    }
+
+// The stage owns both planes in insertion order. Its optional hardware surface is appended last.
+private val ParallaxView.back: ListView<Adapter>
+    get() = getChildAt(0) as ParallaxPlane
+
+private val ParallaxView.front: ListView<Adapter>
+    get() = getChildAt(1) as ParallaxPlane
 
 private fun releasePair(stage: ParallaxView) {
     stage.isHardwareBackgroundPlaneEnabled = false
     stage.setMotionEnabled(true)
-    stage.front.setSnapAlignment(null)
-    releaseCollection(stage.front)
+    val front = stage.front
+    front.setSnapAlignment(null)
+    front.setUseLogicalDirection(false)
+    releaseCollection(front)
     stage.back.adapter = null
     stage.options = ParallaxOptions.DEFAULT
 }
-
-private val ParallaxView.front: ListView<Adapter>
-    get() = findViewById(R.id.parchment_compose_foreground)
-
-private val ParallaxView.back: ListView<Adapter>
-    get() = findViewById(R.id.parchment_compose_background)
 
 private fun applyParallaxLayers(
     stage: ParallaxView,

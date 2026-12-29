@@ -191,12 +191,11 @@ class ShowcaseChecks(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "debuggable"):
             verify_manifest(MANIFEST, release=True)
 
-        # Minified release APK keeps ShowcaseActivity and ListView, even when Compose helpers are obfuscated.
-        release_classes = {ACTIVITY, LIST, "obf.a", "obf.b"}
+        # Minified release APK keeps ShowcaseActivity even when ListView and Compose helpers are obfuscated.
+        release_classes = {ACTIVITY, "obf.a", "obf.b"}
         verify_classes(release_classes, release=True)
-        for required_name in (ACTIVITY, LIST):
-            with self.subTest(missing=required_name), self.assertRaises(ValueError):
-                verify_classes(release_classes - {required_name}, release=True)
+        with self.assertRaises(ValueError):
+            verify_classes(release_classes - {ACTIVITY}, release=True)
         with self.assertRaisesRegex(ValueError, "Unexpected"):
             verify_classes(release_classes | {"androidx.recyclerview.widget.RecyclerView"}, release=True)
 

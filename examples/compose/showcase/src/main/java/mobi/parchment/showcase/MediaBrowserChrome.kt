@@ -33,8 +33,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.ParchmentHostPrefetchConfig
 import mobi.parchment.compose.ParchmentListController
-import mobi.parchment.compose.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentPlaybackFocusState
 import kotlin.math.abs
 
@@ -80,7 +80,7 @@ internal data class MediaPosterSnapshot(
 )
 
 internal fun configureViewMediaPrefetch(controller: ParchmentListController) {
-    controller.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = VIEW_PREFETCH_COUNT)
+    controller.prefetchConfig = ParchmentHostPrefetchConfig(itemPrefetchCount = VIEW_PREFETCH_COUNT)
 }
 
 internal fun resolveFoundationFocusSnapshot(

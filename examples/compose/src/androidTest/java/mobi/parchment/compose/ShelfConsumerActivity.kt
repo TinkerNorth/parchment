@@ -17,7 +17,9 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.AbstractComposeView
-import mobi.parchment.compose.library.R
+import androidx.core.view.allViews
+import androidx.core.view.children
+import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.listview.ListView
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
@@ -61,7 +63,10 @@ class ShelfConsumerActivity : ComponentActivity() {
         visible.value = true
     }
 
-    fun shelf(): ListView<Adapter> = findViewById(R.id.compose_shelf)
+    @Suppress("UNCHECKED_CAST")
+    fun shelf(): ListView<Adapter> =
+        requireNotNull(findViewById<View>(android.R.id.content).allViews.filterIsInstance<ListView<*>>().firstOrNull())
+            as ListView<Adapter>
 
     private inner class ShelfScreen(
         context: Context,
@@ -108,3 +113,12 @@ class ShelfConsumerActivity : ComponentActivity() {
         }
     }
 }
+
+internal inline fun <reified T : View> View.findFirstHostView(): T? = allViews.filterIsInstance<T>().firstOrNull()
+
+internal inline fun <reified T : View> ComponentActivity.findFirstHostView(): T? =
+    findViewById<View>(android.R.id.content)?.findFirstHostView()
+
+internal fun ParallaxView.backgroundPlane(): ListView<*> = children.filterIsInstance<ListView<*>>().elementAt(0)
+
+internal fun ParallaxView.foregroundPlane(): ListView<*> = children.filterIsInstance<ListView<*>>().elementAt(1)

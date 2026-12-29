@@ -14,7 +14,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.testTag
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
@@ -113,7 +112,7 @@ class PatternGridTest {
         var reflows = 0
 
         fun observe(screen: ShelfConsumerActivity) {
-            grid = screen.findViewById(R.id.parchment_compose_pattern_grid)
+            grid = requireNotNull(screen.findFirstHostView<GridPatternView<*>>())
             grid.viewTreeObserver.addOnPreDrawListener(this)
             grid.invalidate()
         }
@@ -126,7 +125,7 @@ class PatternGridTest {
         }
 
         fun capture(screen: ShelfConsumerActivity) {
-            assertSame(grid, screen.findViewById<View>(R.id.parchment_compose_pattern_grid))
+            assertSame(grid, screen.findFirstHostView<GridPatternView<*>>())
             assertSame(rows, grid.adapter)
             binds = rows.binds
             grid.addOnLayoutChangeListener(this)

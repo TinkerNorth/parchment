@@ -27,33 +27,6 @@ public class ParchmentItemCallbacks(
     public val onCheckedItemsChanged: ((checkedIds: LongArray) -> Unit)? = null,
     public val onItemFocused: ((position: Int, itemId: Long) -> Unit)? = null,
 ) {
-    /**
-     * Binary-compatibility constructor forwarding precompiled 4-parameter callers to the full
-     * [ParchmentItemCallbacks] constructor.
-     *
-     * @param onItemClick optional callback invoked with adapter position and item ID when an item is clicked
-     * @param onItemLongClick optional callback invoked with adapter position and item ID when an item is long-clicked
-     * @param multiSelectEnabled whether stable-ID multi-selection mode is enabled on the host
-     * @param onCheckedItemsChanged optional callback invoked with checked stable item IDs when
-     * selection changes
-     */
-    @Deprecated(
-        message = "Binary compatibility constructor for callers compiled before onItemFocused was added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    public constructor(
-        onItemClick: ((position: Int, itemId: Long) -> Unit)? = null,
-        onItemLongClick: ((position: Int, itemId: Long) -> Boolean)? = null,
-        multiSelectEnabled: Boolean = false,
-        onCheckedItemsChanged: ((checkedIds: LongArray) -> Unit)? = null,
-    ) : this(
-        onItemClick = onItemClick,
-        onItemLongClick = onItemLongClick,
-        multiSelectEnabled = multiSelectEnabled,
-        onCheckedItemsChanged = onCheckedItemsChanged,
-        onItemFocused = null,
-    )
-
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is ParchmentItemCallbacks) return false
@@ -71,6 +44,11 @@ public class ParchmentItemCallbacks(
         result = CALLBACKS_HASH_MULTIPLIER * result + (onCheckedItemsChanged?.hashCode() ?: 0)
         return CALLBACKS_HASH_MULTIPLIER * result + (onItemFocused?.hashCode() ?: 0)
     }
+
+    override fun toString(): String =
+        "ParchmentItemCallbacks(hasClick=${onItemClick != null}, hasLongClick=${onItemLongClick != null}, " +
+            "multiSelectEnabled=$multiSelectEnabled, hasCheckedListener=${onCheckedItemsChanged != null}, " +
+            "hasFocusListener=${onItemFocused != null})"
 
     public companion object {
         /** Empty callback set with click, long-click, focus, and multi-select disabled. */

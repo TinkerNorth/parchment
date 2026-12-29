@@ -25,7 +25,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -69,7 +68,7 @@ class NestedScrollHardeningTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(640, 480))
-            val list = awaitReadyList(screen, R.id.parchment_compose_list)
+            val list = awaitReadyList(screen)
             assertTrue(firstController.isAttached)
 
             activeController.value = secondController
@@ -113,23 +112,23 @@ class NestedScrollHardeningTest {
             }
             screen.setContentView(host, ViewGroup.LayoutParams(640, 480))
 
-            var list = awaitReadyList(screen, R.id.parchment_compose_list)
+            var list = awaitReadyList(screen)
             assertTrue(controller.isAttached)
             assertFalse(list.parent is FrameLayout)
 
             mode.value = ParchmentNestedScroll.DRAG_AND_FLING
             awaitCondition {
-                val current = screen.findViewById<ListView<*>>(R.id.parchment_compose_list)
+                val current = screen.findFirstHostView<ListView<*>>()
                 current != null && current.parent is FrameLayout && current.isNotEmpty() && !current.isLayoutRequested
             }
-            list = screen.findViewById(R.id.parchment_compose_list)
+            list = requireNotNull(screen.findFirstHostView<ListView<*>>())
             assertTrue(controller.isAttached)
             assertTrue(list.parent is FrameLayout)
             assertEquals(40, controller.scrollByPixels(40))
 
             mode.value = ParchmentNestedScroll.NONE
             awaitCondition {
-                val current = screen.findViewById<ListView<*>>(R.id.parchment_compose_list)
+                val current = screen.findFirstHostView<ListView<*>>()
                 current != null && current.parent !is FrameLayout && current.isNotEmpty() && !current.isLayoutRequested
             }
             assertTrue(controller.isAttached)
@@ -155,7 +154,7 @@ class NestedScrollHardeningTest {
             }
             spyRoot.addView(host, ViewGroup.LayoutParams(480, 480))
             screen.setContentView(spyRoot, ViewGroup.LayoutParams(480, 480))
-            val list = awaitReadyList(screen, R.id.parchment_compose_list)
+            val list = awaitReadyList(screen)
             val nestedHost = list.parent as FrameLayout
 
             verifyTouchCompensationAndZeroCopy(screen, nestedHost)
@@ -186,16 +185,16 @@ class NestedScrollHardeningTest {
                 }
             }
             screen.setContentView(host, ViewGroup.LayoutParams(640, 480))
-            var shelf = awaitReadyList(screen, R.id.compose_shelf)
+            var shelf = awaitReadyList(screen)
             assertTrue(controller.isAttached)
             assertFalse(shelf.parent is FrameLayout)
 
             mode.value = ParchmentNestedScroll.DRAG
             awaitCondition {
-                val current = screen.findViewById<ListView<*>>(R.id.compose_shelf)
+                val current = screen.findFirstHostView<ListView<*>>()
                 current != null && current.parent is FrameLayout && current.isNotEmpty() && !current.isLayoutRequested
             }
-            shelf = screen.findViewById(R.id.compose_shelf)
+            shelf = requireNotNull(screen.findFirstHostView<ListView<*>>())
             assertTrue(controller.isAttached)
             assertTrue(shelf.parent is FrameLayout)
 
@@ -364,15 +363,12 @@ class NestedScrollHardeningTest {
             else -> MotionEvent.ACTION_MOVE
         }
 
-    private suspend fun awaitReadyList(
-        screen: ShelfConsumerActivity,
-        viewId: Int,
-    ): ListView<*> {
+    private suspend fun awaitReadyList(screen: ShelfConsumerActivity): ListView<*> {
         awaitCondition {
-            val candidate = screen.findViewById<ListView<*>>(viewId)
+            val candidate = screen.findFirstHostView<ListView<*>>()
             candidate != null && candidate.isNotEmpty() && !candidate.isLayoutRequested
         }
-        return screen.findViewById(viewId)
+        return requireNotNull(screen.findFirstHostView<ListView<*>>())
     }
 
     private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {

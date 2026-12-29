@@ -37,6 +37,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import mobi.parchment.compose.test.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
@@ -48,7 +49,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.roundToInt
-import mobi.parchment.compose.library.R as CompanionResources
 
 @RunWith(AndroidJUnit4::class)
 class GalleryComparisonTest {
@@ -403,7 +403,7 @@ class GalleryComparisonTest {
 
     private suspend fun reader(count: Int): ListView<*> =
         await("Expected a parallax gallery of $count prints") {
-            val reader = content.findViewById<ListView<*>>(CompanionResources.id.parchment_compose_foreground)
+            val reader = content.findFirstHostView<ParallaxView>()?.foregroundPlane()
             reader?.takeIf { it.isShown && it.isNotEmpty() && !it.isLayoutRequested && it.adapter?.count == count }
         }
 

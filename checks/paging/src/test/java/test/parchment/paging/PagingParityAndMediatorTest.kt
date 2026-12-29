@@ -32,9 +32,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.IncrementalAdapter
+import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.SnapPosition
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -724,10 +725,7 @@ private class PagingListHarness(
 
     init {
         controller.get().setContentView(root)
-        list =
-            View
-                .inflate(controller.get(), R.layout.parchment_compose_list, null)
-                .findViewById(R.id.parchment_compose_list)
+        list = ListView(controller.get(), Orientation.vertical, SnapPosition.onScreen)
         list.setItemViewCacheSize(0)
         list.setItemPrefetchEnabled(false)
         list.adapter = adapter

@@ -4,23 +4,32 @@
 package mobi.parchment.compose
 
 import android.content.Context
-import android.view.View
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
+import mobi.parchment.widget.adapterview.SnapPosition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayoutLookup
+import java.util.WeakHashMap
 
-private val patternHost = CollectionHost(::createPatternGrid, ::applyPatternLayout, ::releasePatternGrid)
+private val patternHost =
+    CollectionHost<GridPatternView<Adapter>, SectionLayout, ParchmentPatternGridController>(
+        create = ::createPatternGrid,
+        configure = ::applyPatternLayout,
+        release = ::releasePatternGrid,
+    )
+
+private val appliedPatternLayouts = WeakHashMap<GridPatternView<*>, SectionLayout>()
 
 /**
  * Hosts a Parchment [GridPatternView] laid out by [layout] and backed by [state].
@@ -43,7 +52,8 @@ public fun ParchmentPatternGrid(
 }
 
 /**
- * Hosts a controller-managed Parchment [GridPatternView] laid out by [layout].
+ * Hosts a controller-managed Parchment [GridPatternView] laid out by [layout] with optional item
+ * callbacks and same-axis nested scroll handoff.
  *
  * @param gridId stable state key for reading position restoration
  * @param adapter adapter supplying tile views
@@ -51,6 +61,7 @@ public fun ParchmentPatternGrid(
  * @param controller single-owner controller attached to this pattern grid
  * @param modifier layout modifier applied to the host
  * @param callbacks optional item click, long-click, and multi-select callbacks
+ * @param nestedScroll opt-in same-axis nested drag/fling sharing mode
  */
 @Composable
 public fun ParchmentPatternGrid(
@@ -60,13 +71,14 @@ public fun ParchmentPatternGrid(
     controller: ParchmentPatternGridController,
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+    nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
 ) {
-    patternHost.Content(gridId, adapter, controller, layout, modifier, callbacks)
+    patternHost.Content(gridId, adapter, controller, layout, modifier, callbacks, nestedScroll)
 }
 
 /**
- * Single-owner controller for [ParchmentPatternGrid] adding snap alignment and stable-ID smooth
- * scrolling.
+ * Single-owner controller for [ParchmentPatternGrid] adding snap alignment, logical direction, and
+ * stable-ID smooth scrolling.
  *
  * @param state reading-position state store owned or shared by this controller
  */
@@ -74,21 +86,35 @@ public fun ParchmentPatternGrid(
 public class ParchmentPatternGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
-    private var snapAlignment: SnapAlignment? = null
+    private var snapAlignmentValue: SnapAlignment? = null
+    private var useLogicalDirectionValue: Boolean = false
 
     private val attachedPatternGrid: GridPatternView<*>?
         get() = attachedView as? GridPatternView<*>
 
     /**
-     * Sets or clears snap alignment on the attached pattern grid.
-     *
-     * @param alignment snap alignment rule, or `null` to disable snapping
+     * Reading-line snap alignment applied to the attached pattern grid, or `null` to restore the
+     * default snap rule.
      */
-    @MainThread
-    public fun setSnapAlignment(alignment: SnapAlignment?) {
-        snapAlignment = alignment
-        attachedPatternGrid?.setSnapAlignment(alignment)
-    }
+    @set:MainThread
+    public var snapAlignment: SnapAlignment?
+        get() = snapAlignmentValue
+        set(value) {
+            snapAlignmentValue = value
+            attachedPatternGrid?.setSnapAlignment(value)
+        }
+
+    /**
+     * Whether horizontal progression and reading lines mirror in RTL layouts, retained across
+     * reattachments.
+     */
+    @set:MainThread
+    public var useLogicalDirection: Boolean
+        get() = useLogicalDirectionValue
+        set(value) {
+            useLogicalDirectionValue = value
+            attachedPatternGrid?.setUseLogicalDirection(value)
+        }
 
     /**
      * Starts an animated scroll to stable [itemId] using [alignment] (or the configured snap rule
@@ -110,9 +136,16 @@ public class ParchmentPatternGridController(
             attachedPatternGrid?.smoothScrollToItemId(itemId, alignment, receipt) == true
         }
 
-    internal fun applyPatternSettings(view: AbstractAdapterView<*, *>) {
+    override fun applyViewSettings(view: AbstractAdapterView<*, *>) {
         val grid = view as? GridPatternView<*> ?: return
-        grid.setSnapAlignment(snapAlignment)
+        grid.setSnapAlignment(snapAlignmentValue)
+        grid.setUseLogicalDirection(useLogicalDirectionValue)
+    }
+
+    override fun resetViewSettings(view: AbstractAdapterView<*, *>) {
+        val grid = view as? GridPatternView<*> ?: return
+        grid.setSnapAlignment(null)
+        grid.setUseLogicalDirection(false)
     }
 }
 
@@ -140,24 +173,26 @@ public fun rememberParchmentPatternGridController(state: ShelfStateStore): Parch
 }
 
 private fun createPatternGrid(context: Context): GridPatternView<Adapter> =
-    View
-        .inflate(context, R.layout.parchment_compose_pattern_grid, null)
-        .findViewById(R.id.parchment_compose_pattern_grid)
+    GridPatternView<Adapter>(context, Orientation.vertical, SnapPosition.onScreen).apply {
+        isSaveEnabled = false
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun releasePatternGrid(grid: GridPatternView<Adapter>) {
     grid.setSnapAlignment(null)
+    grid.setUseLogicalDirection(false)
     releaseCollection(grid)
     grid.setSectionLayoutLookup(null)
-    grid.setTag(R.id.parchment_compose_pattern_grid, null)
+    appliedPatternLayouts.remove(grid)
 }
 
 private fun applyPatternLayout(
     grid: GridPatternView<Adapter>,
     layout: SectionLayout,
 ) {
-    if (grid.getTag(R.id.parchment_compose_pattern_grid) !== layout) {
+    if (appliedPatternLayouts[grid] !== layout) {
         grid.setSectionLayoutLookup(PatternPolicy(layout))
-        grid.setTag(R.id.parchment_compose_pattern_grid, layout)
+        appliedPatternLayouts[grid] = layout
     }
 }
 

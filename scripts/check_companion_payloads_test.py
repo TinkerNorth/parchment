@@ -21,10 +21,7 @@ minCompileSdkExtension=0
 minAndroidGradlePluginVersion=1.0.0
 coreLibraryDesugaringEnabled=false
 """
-LAYOUTS = (
-    "compose_shelf", "parchment_compose_grid", "parchment_compose_list",
-    "parchment_compose_pair", "parchment_compose_pattern_grid",
-)
+LAYOUTS = ()
 
 
 def archive(entries):
@@ -95,7 +92,7 @@ def payload(module):
     consumer_rules = ROOT / module / "consumer-rules.pro"
     if consumer_rules.is_file():
         entries["proguard.txt"] = consumer_rules.read_bytes()
-    if module == "compose":
+    if module == "compose" and LAYOUTS:
         ids = (*LAYOUTS, "parchment_compose_background", "parchment_compose_foreground")
         entries["R.txt"] = "".join(f"int id {name} 0x0\n" for name in sorted(ids))
         entries["R.txt"] += "".join(f"int layout {name} 0x0\n" for name in LAYOUTS)
@@ -209,14 +206,12 @@ class CompanionPayloadTest(unittest.TestCase):
                 self.check("coroutines", entries | {"AndroidManifest.xml": manifest.replace(before, after)})
 
     def test_resource_bytes_and_symbols_match_the_companion(self):
-        entries = payload("compose")
-        layout = "res/layout/compose_shelf.xml"
+        compose_entries = payload("compose")
         with self.assertRaises(ValueError):
-            self.check("compose", entries | {layout: entries[layout].replace(b"horizontal", b"vertical")})
-        symbols = entries["R.txt"].splitlines(keepends=True)
-        for changed in (symbols[1:], symbols + symbols[:1]):
-            with self.subTest(symbols=changed), self.assertRaises(ValueError):
-                self.check("compose", entries | {"R.txt": "".join(changed)})
+            self.check(
+                "compose",
+                compose_entries | {"res/layout/compose_shelf.xml": b"<ListView/>"},
+            )
         for module in ("compose", "coroutines"):
             entries = payload(module)
             with self.subTest(module=module), self.assertRaises(ValueError):

@@ -34,9 +34,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.recyclerview.AndroidXNestedFling
+import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.ScrollState
+import mobi.parchment.widget.adapterview.SnapPosition
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -375,7 +376,7 @@ class NestedVerticalListTest {
         do {
             awaitFrame()
             list =
-                host.findViewById<ListView<*>>(R.id.parchment_compose_list)?.takeIf {
+                host.findFirstHostView<ListView<*>>()?.takeIf {
                     host.hasWindowFocus() && it.isNotEmpty() && !it.isLayoutRequested
                 }
         } while (list == null)
@@ -452,8 +453,11 @@ class NestedVerticalListTest {
         init {
             isNestedScrollingEnabled = true
             helper.isNestedScrollingEnabled = true
-            View.inflate(context, R.layout.parchment_compose_list, this)
-            list = findViewById(R.id.parchment_compose_list)
+            list =
+                ListView<Adapter>(context, Orientation.vertical, SnapPosition.onScreen).apply {
+                    descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+                }
+            addView(list, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
 
         fun clear() {

@@ -23,7 +23,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -139,7 +138,7 @@ class NestedScrollOptionTest {
             }
             while (true) {
                 val candidateRef = AtomicReference<ListView<*>?>(null)
-                activity.scenario.onActivity { candidateRef.set(it.findViewById(R.id.parchment_compose_list)) }
+                activity.scenario.onActivity { candidateRef.set(it.findFirstHostView<ListView<*>>()) }
                 val candidate = candidateRef.get()
                 val ready = candidate != null && candidate.isNotEmpty() && !candidate.isLayoutRequested
                 if (ready) {
