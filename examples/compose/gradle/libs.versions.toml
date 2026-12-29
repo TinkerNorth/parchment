@@ -1,5 +1,7 @@
 [versions]
-kotlin = "2.5.0"
+# Kotlin 2.5.0 hits upstream KT-90674 (false-positive CAN_BE_VAL on init {} local vars under extraWarnings, targeted for 2.5.20)
+# and DEPRECATED_LANGUAGE_VERSION against :parchment-coroutines's KOTLIN_2_2 pin for AGP 9.5.3.
+kotlin = "2.4.21"
 coroutinesStdlib = "2.2.21"
 coroutines = "1.11.0"
 composeBom = "2026.12.00"
