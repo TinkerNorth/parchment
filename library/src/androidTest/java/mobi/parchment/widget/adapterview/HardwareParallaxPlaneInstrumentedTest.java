@@ -9,14 +9,17 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
+import android.animation.ValueAnimator;
 import android.app.Instrumentation;
 import android.app.UiAutomation;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.os.Build;
+import android.os.ParcelFileDescriptor;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -27,6 +30,10 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.ext.junit.rules.ActivityScenarioRule;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -67,48 +74,41 @@ public final class HardwareParallaxPlaneInstrumentedTest {
         final AtomicReference<ParallaxView> stageRef = new AtomicReference<>();
         final AtomicReference<ListView<ColoredRows>> bgRef = new AtomicReference<>();
         final AtomicReference<ListView<ColoredRows>> fgRef = new AtomicReference<>();
-        final AtomicBoolean animatorsEnabled = new AtomicBoolean(true);
 
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    final float scale =
-                            Settings.Global.getFloat(
-                                    activity.getContentResolver(),
-                                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                                    1f);
-                    animatorsEnabled.set(scale > 0f);
+        try (final AnimatorScaleScope scaleScope = AnimatorScaleScope.capture(instrumentation)) {
+            scaleScope.setScale(1f);
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final ParallaxView stage = new ParallaxView(activity);
+                        final ListView<ColoredRows> background = new ListView<>(activity);
+                        final ListView<ColoredRows> foreground = new ListView<>(activity);
+                        background.setBackgroundColor(Color.rgb(20, 40, 80));
+                        background.setAdapter(new ColoredRows(12, 420, BG_SCENE_COLORS, false));
+                        foreground.setAdapter(
+                                new ColoredRows(12, 500, new int[] {FG_BADGE_COLOR}, true));
+                        stage.addView(background);
+                        stage.addView(foreground);
+                        activity.content()
+                                .addView(
+                                        stage,
+                                        new FrameLayout.LayoutParams(
+                                                STAGE_WIDTH, STAGE_HEIGHT, Gravity.CENTER));
+                        assertFalse(stage.isHardwareBackgroundPlaneEnabled());
+                        assertFalse(stage.isHardwareBackgroundPlaneActive());
 
-                    final ParallaxView stage = new ParallaxView(activity);
-                    final ListView<ColoredRows> background = new ListView<>(activity);
-                    final ListView<ColoredRows> foreground = new ListView<>(activity);
-                    background.setBackgroundColor(Color.rgb(20, 40, 80));
-                    background.setAdapter(new ColoredRows(12, 420, BG_SCENE_COLORS, false));
-                    foreground.setAdapter(
-                            new ColoredRows(12, 500, new int[] {FG_BADGE_COLOR}, true));
-                    stage.addView(background);
-                    stage.addView(foreground);
-                    activity.content()
-                            .addView(
-                                    stage,
-                                    new FrameLayout.LayoutParams(
-                                            STAGE_WIDTH, STAGE_HEIGHT, Gravity.CENTER));
-                    assertFalse(stage.isHardwareBackgroundPlaneEnabled());
-                    assertFalse(stage.isHardwareBackgroundPlaneActive());
+                        stage.setHardwareBackgroundPlaneEnabled(true);
+                        assertTrue(stage.isHardwareBackgroundPlaneEnabled());
+                        assertSame(background, stage.getChildAt(0));
+                        assertSame(foreground, stage.getChildAt(1));
 
-                    stage.setHardwareBackgroundPlaneEnabled(true);
-                    assertTrue(stage.isHardwareBackgroundPlaneEnabled());
-                    assertSame(background, stage.getChildAt(0));
-                    assertSame(foreground, stage.getChildAt(1));
+                        stageRef.set(stage);
+                        bgRef.set(background);
+                        fgRef.set(foreground);
+                    });
+            instrumentation.waitForIdleSync();
+            awaitFrames(stageRef.get(), 4);
 
-                    stageRef.set(stage);
-                    bgRef.set(background);
-                    fgRef.set(foreground);
-                });
-        instrumentation.waitForIdleSync();
-        awaitFrames(stageRef.get(), 4);
-
-        if (animatorsEnabled.get()) {
             awaitActiveState(stageRef.get(), true, 3000L);
             // Verify real SurfaceFlinger composition: z=-2 hardware background shows through
             // transparent foreground regions AND stays strictly behind opaque foreground UI.
@@ -117,149 +117,198 @@ public final class HardwareParallaxPlaneInstrumentedTest {
                     stageRef.get(),
                     BG_SCENE_COLORS[0],
                     FG_BADGE_COLOR);
-        } else {
-            mActivity
-                    .getScenario()
-                    .onActivity(activity ->
-                            assertFalse(stageRef.get().isHardwareBackgroundPlaneActive()));
-        }
 
-        // Exercise small pure-DPU deltas and return cleanly to Scene 0, then scroll to Scene 1
-        // and verify real SurfaceFlinger background pixels genuinely change from Scene 0 to 1.
-        final int[] smallDeltas = new int[] {-16, -24, -32, 72};
-        for (final int delta : smallDeltas) {
+            // Exercise small pure-DPU deltas and return cleanly to Scene 0, then scroll to Scene 1
+            // and verify real SurfaceFlinger background pixels genuinely change from Scene 0 to 1.
+            final int[] smallDeltas = new int[] {-16, -24, -32, 72};
+            for (final int delta : smallDeltas) {
+                mActivity
+                        .getScenario()
+                        .onActivity(activity ->
+                                ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(delta));
+                awaitFrames(stageRef.get(), 2);
+            }
             mActivity
                     .getScenario()
                     .onActivity(activity ->
-                            ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(delta));
-            awaitFrames(stageRef.get(), 2);
-        }
-        mActivity
-                .getScenario()
-                .onActivity(
-                        activity -> ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(-500));
-        awaitFrames(stageRef.get(), 3);
-        if (animatorsEnabled.get()) {
+                            ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(-500));
+            awaitFrames(stageRef.get(), 3);
             awaitActiveState(stageRef.get(), true, 3000L);
             assertCompositedPixels(
                     instrumentation.getUiAutomation(),
                     stageRef.get(),
                     BG_SCENE_COLORS[1],
                     FG_BADGE_COLOR);
-        } else {
+
+            // Switch to ONE_SCENE and cut Scene 1 -> Scene 2 reusing the exact convertView;
+            // real SurfaceFlinger background pixels must update cleanly from Scene 1 to Scene 2.
+            final AtomicReference<View> oneSceneChildBefore = new AtomicReference<>();
             mActivity
                     .getScenario()
                     .onActivity(activity ->
-                            assertFalse(stageRef.get().isHardwareBackgroundPlaneActive()));
-        }
-
-        // Switch to ONE_SCENE and cut Scene 1 -> Scene 2 reusing the exact convertView instance;
-        // real SurfaceFlinger background pixels must update cleanly from Scene 1 to Scene 2.
-        final AtomicReference<View> oneSceneChildBefore = new AtomicReference<>();
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    stageRef.get()
-                            .setOptions(
-                                    new ParallaxOptions.Builder()
-                                            .presentation(ParallaxOptions.Presentation.ONE_SCENE)
-                                            .build());
-                });
-        awaitFrames(stageRef.get(), 3);
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    assertEquals(1, bgRef.get().getChildCount());
-                    oneSceneChildBefore.set(bgRef.get().getChildAt(0));
-                    assertNotNull(oneSceneChildBefore.get());
-                });
-        if (animatorsEnabled.get()) {
+                            stageRef.get()
+                                    .setOptions(
+                                            new ParallaxOptions.Builder()
+                                                    .presentation(
+                                                            ParallaxOptions.Presentation.ONE_SCENE)
+                                                    .build()));
+            awaitFrames(stageRef.get(), 3);
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        assertEquals(1, bgRef.get().getChildCount());
+                        oneSceneChildBefore.set(bgRef.get().getChildAt(0));
+                        assertNotNull(oneSceneChildBefore.get());
+                    });
             awaitActiveState(stageRef.get(), true, 3000L);
             assertCompositedPixels(
                     instrumentation.getUiAutomation(),
                     stageRef.get(),
                     BG_SCENE_COLORS[1],
                     FG_BADGE_COLOR);
-        }
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(-500);
-                    assertEquals(1, bgRef.get().getChildCount());
-                    assertSame(oneSceneChildBefore.get(), bgRef.get().getChildAt(0));
-                });
-        awaitFrames(stageRef.get(), 3);
-        if (animatorsEnabled.get()) {
+
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(-500);
+                        assertEquals(1, bgRef.get().getChildCount());
+                        assertSame(oneSceneChildBefore.get(), bgRef.get().getChildAt(0));
+                    });
+            awaitFrames(stageRef.get(), 3);
             awaitActiveState(stageRef.get(), true, 3000L);
             assertCompositedPixels(
                     instrumentation.getUiAutomation(),
                     stageRef.get(),
                     BG_SCENE_COLORS[2],
                     FG_BADGE_COLOR);
-        } else {
+
+            // Restore STRIP and return to Scene 0 before testing toggle off/on/teardown.
             mActivity
                     .getScenario()
-                    .onActivity(activity ->
-                            assertFalse(stageRef.get().isHardwareBackgroundPlaneActive()));
-        }
+                    .onActivity(activity -> {
+                        stageRef.get().setOptions(ParallaxOptions.DEFAULT);
+                        ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(500);
+                        ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(500);
+                    });
+            awaitFrames(stageRef.get(), 3);
 
-        // Restore STRIP and return to Scene 0 before testing toggle off/on/teardown.
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    stageRef.get().setOptions(ParallaxOptions.DEFAULT);
-                    ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(500);
-                    ((AbstractAdapterView<?, ?>) fgRef.get()).scrollForInput(500);
-                });
-        awaitFrames(stageRef.get(), 3);
+            // Toggle off -> on -> off cleanly with zero leaks and global cap returning to 0.
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final ParallaxView stage = stageRef.get();
+                        stage.setHardwareBackgroundPlaneEnabled(false);
+                        assertFalse(stage.isHardwareBackgroundPlaneEnabled());
+                        assertFalse(stage.isHardwareBackgroundPlaneActive());
+                        assertEquals(2, stage.getChildCount());
+                        assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+                    });
+            awaitFrames(stageRef.get(), 2);
+            // Canvas fallback produces identical composited pixels after disabling hardware plane.
+            assertCompositedPixels(
+                    instrumentation.getUiAutomation(),
+                    stageRef.get(),
+                    BG_SCENE_COLORS[0],
+                    FG_BADGE_COLOR);
 
-        // Toggle off -> on -> off cleanly with zero leaks and global cap returning to 0.
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    final ParallaxView stage = stageRef.get();
-                    stage.setHardwareBackgroundPlaneEnabled(false);
-                    assertFalse(stage.isHardwareBackgroundPlaneEnabled());
-                    assertFalse(stage.isHardwareBackgroundPlaneActive());
-                    assertEquals(2, stage.getChildCount());
-                    assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
-                });
-        awaitFrames(stageRef.get(), 2);
-        // Canvas fallback produces identical composited pixels after disabling hardware plane.
-        assertCompositedPixels(
-                instrumentation.getUiAutomation(),
-                stageRef.get(),
-                BG_SCENE_COLORS[0],
-                FG_BADGE_COLOR);
-
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    final ParallaxView stage = stageRef.get();
-                    stage.setHardwareBackgroundPlaneEnabled(true);
-                    assertTrue(stage.isHardwareBackgroundPlaneEnabled());
-                });
-        awaitFrames(stageRef.get(), 4);
-        if (animatorsEnabled.get()) {
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final ParallaxView stage = stageRef.get();
+                        stage.setHardwareBackgroundPlaneEnabled(true);
+                        assertTrue(stage.isHardwareBackgroundPlaneEnabled());
+                    });
+            awaitFrames(stageRef.get(), 4);
             awaitActiveState(stageRef.get(), true, 3000L);
-        } else {
+
             mActivity
                     .getScenario()
-                    .onActivity(activity ->
-                            assertFalse(stageRef.get().isHardwareBackgroundPlaneActive()));
+                    .onActivity(activity -> {
+                        final ParallaxView stage = stageRef.get();
+                        stage.setHardwareBackgroundPlaneEnabled(false);
+                        activity.content().removeView(stage);
+                        assertFalse(stage.isHardwareBackgroundPlaneActive());
+                        assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+                    });
+            instrumentation.waitForIdleSync();
+            assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
         }
+    }
 
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    final ParallaxView stage = stageRef.get();
-                    stage.setHardwareBackgroundPlaneEnabled(false);
-                    activity.content().removeView(stage);
-                    assertFalse(stage.isHardwareBackgroundPlaneActive());
-                    assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
-                });
-        instrumentation.waitForIdleSync();
-        assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+    @Test
+    public void parallaxViewReducedMotionScaleZeroFallsBackToCanvasAndRecovers() throws Exception {
+        Assume.assumeTrue(
+                "Requires Android 14 (API 34+)",
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE);
+
+        final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+        final AtomicReference<ParallaxView> stageRef = new AtomicReference<>();
+
+        try (final AnimatorScaleScope scaleScope = AnimatorScaleScope.capture(instrumentation)) {
+            scaleScope.setScale(1f);
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final ParallaxView stage = new ParallaxView(activity);
+                        final ListView<ColoredRows> background = new ListView<>(activity);
+                        final ListView<ColoredRows> foreground = new ListView<>(activity);
+                        background.setBackgroundColor(Color.rgb(20, 40, 80));
+                        background.setAdapter(new ColoredRows(6, 420, BG_SCENE_COLORS, false));
+                        foreground.setAdapter(
+                                new ColoredRows(6, 500, new int[] {FG_BADGE_COLOR}, true));
+                        stage.addView(background);
+                        stage.addView(foreground);
+                        activity.content()
+                                .addView(
+                                        stage,
+                                        new FrameLayout.LayoutParams(
+                                                STAGE_WIDTH, STAGE_HEIGHT, Gravity.CENTER));
+                        stage.setHardwareBackgroundPlaneEnabled(true);
+                        stageRef.set(stage);
+                    });
+            instrumentation.waitForIdleSync();
+            awaitFrames(stageRef.get(), 4);
+            awaitActiveState(stageRef.get(), true, 3000L);
+            assertCompositedPixels(
+                    instrumentation.getUiAutomation(),
+                    stageRef.get(),
+                    BG_SCENE_COLORS[0],
+                    FG_BADGE_COLOR);
+
+            // Switch to reduced motion (scale = 0): plane falls back cleanly to Canvas while
+            // rendering identical composited pixels and releasing global slot back to 0.
+            scaleScope.setScale(0f);
+            awaitFrames(stageRef.get(), 3);
+            awaitActiveState(stageRef.get(), false, 3000L);
+            assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+            assertCompositedPixels(
+                    instrumentation.getUiAutomation(),
+                    stageRef.get(),
+                    BG_SCENE_COLORS[0],
+                    FG_BADGE_COLOR);
+
+            // Restore motion (scale = 1): plane recovers and re-activates cleanly.
+            scaleScope.setScale(1f);
+            awaitFrames(stageRef.get(), 4);
+            awaitActiveState(stageRef.get(), true, 3000L);
+            assertCompositedPixels(
+                    instrumentation.getUiAutomation(),
+                    stageRef.get(),
+                    BG_SCENE_COLORS[0],
+                    FG_BADGE_COLOR);
+
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final ParallaxView stage = stageRef.get();
+                        stage.setHardwareBackgroundPlaneEnabled(false);
+                        activity.content().removeView(stage);
+                        assertFalse(stage.isHardwareBackgroundPlaneActive());
+                        assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+                    });
+            instrumentation.waitForIdleSync();
+            assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+        }
     }
 
     @Test
@@ -272,93 +321,82 @@ public final class HardwareParallaxPlaneInstrumentedTest {
         final AtomicReference<RecyclerParallaxView> stageRef = new AtomicReference<>();
         final AtomicReference<ListView<ColoredRows>> bgRef = new AtomicReference<>();
         final AtomicReference<RecyclerView> rvRef = new AtomicReference<>();
-        final AtomicBoolean animatorsEnabled = new AtomicBoolean(true);
 
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    final float scale =
-                            Settings.Global.getFloat(
-                                    activity.getContentResolver(),
-                                    Settings.Global.ANIMATOR_DURATION_SCALE,
-                                    1f);
-                    animatorsEnabled.set(scale > 0f);
-
-                    final RecyclerParallaxView stage = new RecyclerParallaxView(activity);
-                    final ListView<ColoredRows> background = new ListView<>(activity);
-                    background.setBackgroundColor(Color.rgb(30, 30, 30));
-                    background.setAdapter(
-                            new ColoredRows(10, 400, new int[] {Color.rgb(70, 140, 90)}, false));
-
-                    final RecyclerView recycler = new RecyclerView(activity);
-                    final PatternLayoutManager layout =
-                            new PatternLayoutManager(
-                                    RecyclerView.VERTICAL,
-                                    0,
-                                    1,
-                                    Collections.singletonList(
-                                            new GridPatternGroupDefinition(
-                                                    true,
-                                                    Collections.singletonList(
-                                                            new GridPatternItemDefinition(
-                                                                    0, 0, 1, 1)))));
-                    recycler.setLayoutManager(layout);
-                    recycler.setItemAnimator(null);
-                    recycler.setAdapter(new TransparentCards(10));
-
-                    stage.setPlanes(background, recycler);
-                    stage.setHardwareBackgroundPlaneEnabled(true);
-                    activity.content()
-                            .addView(
-                                    stage,
-                                    new FrameLayout.LayoutParams(
-                                            STAGE_WIDTH, STAGE_HEIGHT, Gravity.CENTER));
-                    assertSame(background, stage.getChildAt(0));
-                    assertSame(recycler, stage.getChildAt(1));
-                    assertTrue(stage.isHardwareBackgroundPlaneEnabled());
-
-                    stageRef.set(stage);
-                    bgRef.set(background);
-                    rvRef.set(recycler);
-                });
-        instrumentation.waitForIdleSync();
-        awaitFrames(stageRef.get(), 4);
-
-        if (animatorsEnabled.get()) {
-            awaitActiveState(stageRef.get(), true, 3000L);
-        } else {
+        try (final AnimatorScaleScope scaleScope = AnimatorScaleScope.capture(instrumentation)) {
+            scaleScope.setScale(1f);
             mActivity
                     .getScenario()
-                    .onActivity(activity ->
-                            assertFalse(stageRef.get().isHardwareBackgroundPlaneActive()));
+                    .onActivity(activity -> {
+                        final RecyclerParallaxView stage = new RecyclerParallaxView(activity);
+                        final ListView<ColoredRows> background = new ListView<>(activity);
+                        background.setBackgroundColor(Color.rgb(30, 30, 30));
+                        background.setAdapter(
+                                new ColoredRows(
+                                        10, 400, new int[] {Color.rgb(70, 140, 90)}, false));
+
+                        final RecyclerView recycler = new RecyclerView(activity);
+                        final PatternLayoutManager layout =
+                                new PatternLayoutManager(
+                                        RecyclerView.VERTICAL,
+                                        0,
+                                        1,
+                                        Collections.singletonList(
+                                                new GridPatternGroupDefinition(
+                                                        true,
+                                                        Collections.singletonList(
+                                                                new GridPatternItemDefinition(
+                                                                        0, 0, 1, 1)))));
+                        recycler.setLayoutManager(layout);
+                        recycler.setItemAnimator(null);
+                        recycler.setAdapter(new TransparentCards(10));
+
+                        stage.setPlanes(background, recycler);
+                        stage.setHardwareBackgroundPlaneEnabled(true);
+                        activity.content()
+                                .addView(
+                                        stage,
+                                        new FrameLayout.LayoutParams(
+                                                STAGE_WIDTH, STAGE_HEIGHT, Gravity.CENTER));
+                        assertSame(background, stage.getChildAt(0));
+                        assertSame(recycler, stage.getChildAt(1));
+                        assertTrue(stage.isHardwareBackgroundPlaneEnabled());
+
+                        stageRef.set(stage);
+                        bgRef.set(background);
+                        rvRef.set(recycler);
+                    });
+            instrumentation.waitForIdleSync();
+            awaitFrames(stageRef.get(), 4);
+
+            awaitActiveState(stageRef.get(), true, 3000L);
+
+            // Verify worker-thread checkThread() enforcement on all 3 RecyclerParallaxView methods.
+            assertThrowsIllegalStateOnWorkerThread(
+                    () -> stageRef.get().setHardwareBackgroundPlaneEnabled(false));
+            assertThrowsIllegalStateOnWorkerThread(
+                    () -> stageRef.get().isHardwareBackgroundPlaneEnabled());
+            assertThrowsIllegalStateOnWorkerThread(
+                    () -> stageRef.get().isHardwareBackgroundPlaneActive());
+
+            // Scroll RecyclerView foreground and verify setPlanes() preserves surface host.
+            mActivity.getScenario().onActivity(activity -> rvRef.get().scrollBy(0, 60));
+            awaitFrames(stageRef.get(), 3);
+
+            mActivity
+                    .getScenario()
+                    .onActivity(activity -> {
+                        final RecyclerParallaxView stage = stageRef.get();
+                        stage.setPlanes(bgRef.get(), rvRef.get());
+                        assertSame(bgRef.get(), stage.getChildAt(0));
+                        assertSame(rvRef.get(), stage.getChildAt(1));
+                        stage.setHardwareBackgroundPlaneEnabled(false);
+                        activity.content().removeView(stage);
+                        assertFalse(stage.isHardwareBackgroundPlaneActive());
+                        assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
+                    });
+            instrumentation.waitForIdleSync();
+            assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
         }
-
-        // Verify worker-thread checkThread() enforcement on all 3 RecyclerParallaxView methods.
-        assertThrowsIllegalStateOnWorkerThread(
-                () -> stageRef.get().setHardwareBackgroundPlaneEnabled(false));
-        assertThrowsIllegalStateOnWorkerThread(
-                () -> stageRef.get().isHardwareBackgroundPlaneEnabled());
-        assertThrowsIllegalStateOnWorkerThread(
-                () -> stageRef.get().isHardwareBackgroundPlaneActive());
-
-        // Scroll RecyclerView foreground and verify setPlanes() preserves internal surface host.
-        mActivity.getScenario().onActivity(activity -> rvRef.get().scrollBy(0, 60));
-        awaitFrames(stageRef.get(), 3);
-
-        mActivity
-                .getScenario()
-                .onActivity(activity -> {
-                    final RecyclerParallaxView stage = stageRef.get();
-                    stage.setPlanes(bgRef.get(), rvRef.get());
-                    assertSame(bgRef.get(), stage.getChildAt(0));
-                    assertSame(rvRef.get(), stage.getChildAt(1));
-                    stage.setHardwareBackgroundPlaneEnabled(false);
-                    activity.content().removeView(stage);
-                    assertFalse(stage.isHardwareBackgroundPlaneActive());
-                    assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
-                });
-        instrumentation.waitForIdleSync();
-        assertEquals(0, HardwareParallaxPlane.activePlaneCountForTest());
     }
 
     private static void assertThrowsIllegalStateOnWorkerThread(final Runnable action)
@@ -403,18 +441,7 @@ public final class HardwareParallaxPlaneInstrumentedTest {
         mActivity
                 .getScenario()
                 .onActivity(activity -> {
-                    final int[] remaining = new int[] {count};
-                    final Runnable ticker =
-                            new Runnable() {
-                                @Override
-                                public void run() {
-                                    if (--remaining[0] <= 0) {
-                                        latch.countDown();
-                                    } else {
-                                        view.postOnAnimation(this);
-                                    }
-                                }
-                            };
+                    final FrameTicker ticker = new FrameTicker(view, count, latch);
                     view.invalidate();
                     view.postOnAnimation(ticker);
                 });
@@ -467,6 +494,138 @@ public final class HardwareParallaxPlaneInstrumentedTest {
         return Math.abs(Color.red(actual) - Color.red(expected)) <= 4
                 && Math.abs(Color.green(actual) - Color.green(expected)) <= 4
                 && Math.abs(Color.blue(actual) - Color.blue(expected)) <= 4;
+    }
+
+    private static final class FrameTicker implements Runnable {
+        private final View mView;
+        private int mRemaining;
+        private final CountDownLatch mLatch;
+
+        FrameTicker(final View view, final int count, final CountDownLatch latch) {
+            mView = view;
+            mRemaining = count;
+            mLatch = latch;
+        }
+
+        @Override
+        public void run() {
+            if (--mRemaining <= 0) {
+                mLatch.countDown();
+            } else {
+                mView.postOnAnimation(this);
+            }
+        }
+    }
+
+    /**
+     * Self-contained scope that sets {@code settings put global animator_duration_scale}, awaits
+     * propagation to both {@link Settings.Global} and {@link ValueAnimator#areAnimatorsEnabled()},
+     * and unconditionally restores the original setting on {@link #close()}.
+     */
+    private static final class AnimatorScaleScope implements AutoCloseable {
+        private static final long SYNC_TIMEOUT_MS = 8_000L;
+        private static final long POLL_INTERVAL_MS = 20L;
+        private static final float SCALE_EPSILON = 0.001f;
+
+        private final UiAutomation mUiAutomation;
+        private final ContentResolver mResolver;
+        private final String mOriginalRaw;
+
+        private AnimatorScaleScope(
+                final UiAutomation uiAutomation,
+                final ContentResolver resolver,
+                final String originalRaw) {
+            mUiAutomation = uiAutomation;
+            mResolver = resolver;
+            mOriginalRaw = originalRaw;
+        }
+
+        static AnimatorScaleScope capture(final Instrumentation instrumentation)
+                throws IOException {
+            final UiAutomation uiAutomation = instrumentation.getUiAutomation();
+            final ContentResolver resolver =
+                    instrumentation.getTargetContext().getContentResolver();
+            final String originalRaw =
+                    runShellCommand(uiAutomation, "settings get global animator_duration_scale")
+                            .trim();
+            return new AnimatorScaleScope(uiAutomation, resolver, originalRaw);
+        }
+
+        void setScale(final float scale) throws IOException {
+            final String value = scale <= 0f ? "0" : Float.toString(scale);
+            runShellCommand(mUiAutomation, "settings put global animator_duration_scale " + value);
+            awaitScale(scale);
+        }
+
+        @Override
+        public void close() throws IOException {
+            if (mOriginalRaw.isEmpty() || "null".equalsIgnoreCase(mOriginalRaw)) {
+                runShellCommand(mUiAutomation, "settings delete global animator_duration_scale");
+                awaitScale(1f);
+                return;
+            }
+            runShellCommand(
+                    mUiAutomation, "settings put global animator_duration_scale " + mOriginalRaw);
+            final float expected;
+            try {
+                expected = Float.parseFloat(mOriginalRaw);
+            } catch (final NumberFormatException ignored) {
+                return;
+            }
+            awaitScale(expected);
+        }
+
+        private void awaitScale(final float expected) {
+            final long deadline = SystemClock.uptimeMillis() + SYNC_TIMEOUT_MS;
+            final boolean expectEnabled = expected > 0f;
+            float actual =
+                    Settings.Global.getFloat(
+                            mResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            while ((Math.abs(actual - expected) > SCALE_EPSILON
+                            || !animatorsEnabledMatches(expectEnabled))
+                    && SystemClock.uptimeMillis() < deadline) {
+                SystemClock.sleep(POLL_INTERVAL_MS);
+                actual =
+                        Settings.Global.getFloat(
+                                mResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            }
+            assertEquals(
+                    "Timed out waiting for animator_duration_scale == " + expected,
+                    expected,
+                    actual,
+                    SCALE_EPSILON);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                assertEquals(
+                        "Timed out waiting for ValueAnimator.areAnimatorsEnabled() == "
+                                + expectEnabled,
+                        expectEnabled,
+                        ValueAnimator.areAnimatorsEnabled());
+            }
+        }
+
+        private static boolean animatorsEnabledMatches(final boolean expected) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                return ValueAnimator.areAnimatorsEnabled() == expected;
+            }
+            return true;
+        }
+
+        private static String runShellCommand(final UiAutomation uiAutomation, final String command)
+                throws IOException {
+            final ParcelFileDescriptor descriptor = uiAutomation.executeShellCommand(command);
+            assertNotNull("Shell command failed to return descriptor: " + command, descriptor);
+            final ByteArrayOutputStream out = new ByteArrayOutputStream();
+            final byte[] buffer = new byte[256];
+            try (final InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(descriptor)) {
+                int read;
+                while ((read = in.read(buffer)) >= 0) {
+                    if (read > 0) {
+                        out.write(buffer, 0, read);
+                    }
+                }
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private static final class ColoredRows extends IncrementalAdapter
