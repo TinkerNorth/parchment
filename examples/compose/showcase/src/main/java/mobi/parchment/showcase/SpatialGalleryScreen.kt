@@ -4,10 +4,13 @@
 package mobi.parchment.showcase
 
 import android.os.Bundle
+import android.view.SoundEffectConstants
+import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,22 +31,34 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -51,6 +66,8 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import mobi.parchment.compose.lazy.LazyParchmentCardDeck
 import mobi.parchment.compose.lazy.LazyParchmentPager
 import mobi.parchment.compose.lazy.LazyParchmentShelf
@@ -61,22 +78,25 @@ import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentSpatialMotionPolicy
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
+import mobi.parchment.compose.lazy.parchmentFocusToAlign
 import mobi.parchment.compose.lazy.parchmentFrameRate
 import mobi.parchment.compose.lazy.parchmentSpatialMotion
 import mobi.parchment.compose.lazy.parchmentTapToFocus
 import mobi.parchment.compose.lazy.rememberParchmentCardDeckState
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
-import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 
 private const val SPATIAL_SHELF_CARD_W_DP: Int = 212
 private const val SPATIAL_CARD_H_DP: Int = 264
+private const val SPATIAL_MIN_CARD_H_DP: Int = 160
 private const val SPATIAL_STAGE_PAD_V_DP: Int = 16
 private const val SPATIAL_PAGER_MIN_PAD_H_DP: Int = 24
 private const val SPATIAL_PAGER_PAD_DIVISOR: Int = 4
 private const val SPATIAL_DECK_PAD_H_DP: Int = 24
+private const val SPATIAL_DECK_MAX_WIDTH_DP: Int = 440
 private const val SPATIAL_DECK_HEIGHT_DP: Int = 304
 private const val SPATIAL_DECK_CARD_H_DP: Int = 280
+private const val SPATIAL_FOCUS_RETRY_FRAMES: Int = 24
 private const val SPATIAL_HEADER_START_DP: Int = 10
 private const val SPATIAL_HEADER_END_DP: Int = 4
 private const val SPATIAL_HEADER_TOP_DP: Int = 4
@@ -165,10 +185,35 @@ private class SpatialGalleryUiState(
 }
 
 @Stable
+private class SpatialCardFocusRegistry {
+    private val requesters: HashMap<Long, FocusRequester> = HashMap()
+    private val attachedIds: HashSet<Long> = HashSet()
+
+    fun requesterFor(id: Long): FocusRequester = requesters.getOrPut(id) { FocusRequester() }
+
+    fun setAttached(
+        id: Long,
+        attached: Boolean,
+    ) {
+        if (attached) {
+            if (!attachedIds.add(id)) return
+        } else {
+            if (!attachedIds.remove(id)) return
+        }
+    }
+
+    fun tryRequestFocus(id: Long?): Boolean {
+        val requester = id?.let { requesters[it] }
+        return id != null && requester != null && id in attachedIds && requester.requestFocus()
+    }
+}
+
+@Stable
 private class SpatialDeckHandles(
     val nativeState: ParchmentCardDeckState,
     val foundationState: ParchmentCardDeckState,
     val viewDeck: ViewDeckUiState,
+    val cardFocus: SpatialCardFocusRegistry,
     val onTogglePin: (Long) -> Unit,
 ) {
     fun activeTop(engine: ShowcaseEngine): Int =
@@ -216,9 +261,10 @@ internal fun SpatialGalleryScreen(
     val viewDeck =
         rememberSaveable(artifacts, saver = viewDeckUiStateSaver(artifacts)) { ViewDeckUiState() }
             .also { it.bindArtifacts(artifacts) }
+    val cardFocus = remember { SpatialCardFocusRegistry() }
     val handles =
-        remember(nativeDeckState, foundationDeckState, viewDeck, uiState) {
-            SpatialDeckHandles(nativeDeckState, foundationDeckState, viewDeck, uiState::togglePin)
+        remember(nativeDeckState, foundationDeckState, viewDeck, cardFocus, uiState) {
+            SpatialDeckHandles(nativeDeckState, foundationDeckState, viewDeck, cardFocus, uiState::togglePin)
         }
     val dispatchDeck: (SpatialDeckCommand) -> Unit = { cmd ->
         uiState.dispatchDeck(chrome.engine, artifacts.size, cmd, handles)
@@ -239,27 +285,15 @@ internal fun SpatialGalleryScreen(
             )
         },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (!chrome.stageOnly) SpatialModeStrip(mode = uiState.mode, onSelectMode = { uiState.selectMode(it) })
-            Box(Modifier.weight(1f).fillMaxWidth().semantics { testTag = "spatial_stage" }) {
-                SpatialStageContent(
-                    chrome = chrome,
-                    mode = uiState.mode,
-                    artifacts = artifacts,
-                    pinnedIds = uiState.pinnedIds,
-                    handles = handles,
-                    onAction = { uiState.lastAction = it },
-                    onDeckReset = resetDeck,
-                    onRestore = { callbacks.onSelectLoadState(FeedLoadState.READY) },
-                )
-            }
-            if (!chrome.stageOnly && uiState.mode == SpatialGalleryMode.CARD_DECK) {
-                SpatialDeckActionBar(
-                    dismissedProvider = { handles.activeDismissed(chrome.engine) },
-                    onDeckCommand = dispatchDeck,
-                )
-            }
-        }
+        SpatialCardChrome.StageColumn(
+            chrome = chrome,
+            uiState = uiState,
+            artifacts = artifacts,
+            handles = handles,
+            dispatchDeck = dispatchDeck,
+            resetDeck = resetDeck,
+            onRestore = { callbacks.onSelectLoadState(FeedLoadState.READY) },
+        )
     }
 }
 
@@ -303,20 +337,44 @@ private fun SpatialModeStrip(
     onSelectMode: (SpatialGalleryMode) -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
+    val tvConfig = LocalShowcaseTvConfig.current
+    val scrollState = rememberScrollState()
+    val chipOffsets = remember { IntArray(SpatialGalleryMode.entries.size) }
+    val chipWidths = remember { IntArray(SpatialGalleryMode.entries.size) }
+    var viewportWidth by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(mode, viewportWidth) {
+        if (viewportWidth <= 0) return@LaunchedEffect
+        val ord = mode.ordinal
+        val width = chipWidths[ord]
+        if (width > 0) {
+            val centered = (chipOffsets[ord] + width / SPATIAL_HALF_DIVISOR - viewportWidth / SPATIAL_HALF_DIVISOR)
+            scrollState.animateScrollTo(centered.coerceIn(0, scrollState.maxValue))
+        }
+    }
+
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { viewportWidth = it.size.width }
                 .semantics { testTag = "spatial:mode_strip" }
-                .horizontalScroll(rememberScrollState())
+                .horizontalScroll(scrollState)
                 .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
-        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+        horizontalArrangement = Arrangement.spacedBy(if (tvConfig.isTv) tokens.spacing.xs else tokens.spacing.sm),
     ) {
         for (candidate in SpatialGalleryMode.entries) {
+            val ord = candidate.ordinal
+            val label = if (tvConfig.isTv) SpatialTvKeyOps.tvModeLabel(candidate) else candidate.label
             CoastalChip(
-                label = candidate.label,
+                label = label,
                 selected = candidate == mode,
                 tag = candidate.testTag,
+                modifier =
+                    Modifier.onGloballyPositioned { coords ->
+                        chipOffsets[ord] = coords.positionInParent().x.toInt()
+                        chipWidths[ord] = coords.size.width
+                    },
                 onClick = { onSelectMode(candidate) },
             )
         }
@@ -373,6 +431,7 @@ private fun SpatialStageContent(
                 artifacts = artifacts,
                 deckState = handles.nativeState,
                 pinnedIds = pinnedIds,
+                cardFocus = handles.cardFocus,
                 onTogglePin = handles.onTogglePin,
                 onDeckDismissed = { dir -> onAction("dismiss:${dir.name.lowercase()}") },
                 onDeckReset = onDeckReset,
@@ -395,6 +454,7 @@ private fun SpatialStageContent(
                 artifacts = artifacts,
                 deckState = handles.foundationState,
                 pinnedIds = pinnedIds,
+                cardFocus = handles.cardFocus,
                 onTogglePin = handles.onTogglePin,
                 onDeckReset = onDeckReset,
             )
@@ -408,50 +468,39 @@ private fun SpatialNativeStage(
     artifacts: SpatialArtifactList,
     deckState: ParchmentCardDeckState,
     pinnedIds: PinnedIdSet,
+    cardFocus: SpatialCardFocusRegistry,
     onTogglePin: (Long) -> Unit,
     onDeckDismissed: (ParchmentCardSwipeDirection) -> Unit,
     onDeckReset: () -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
-    val coverFlowState = rememberParchmentState()
-    val wheelState = rememberParchmentState()
-    val accordionState = rememberParchmentState()
-    val helixState = rememberParchmentState()
-    val cubeState = rememberParchmentState()
-    val bookState = rememberParchmentState()
-    val coverFlowPolicy = remember { ParchmentMotionPresets.coverFlow3D() }
-    val wheelPolicy = remember { ParchmentMotionPresets.cylindricalWheel() }
-    val accordionPolicy = remember { ParchmentMotionPresets.accordionFold() }
-    val helixPolicy = remember { ParchmentMotionPresets.helixDepthWheel() }
-    val cubePolicy = remember { ParchmentMotionPresets.cardCube() }
-    val bookPolicy = remember { ParchmentMotionPresets.bookFlip() }
+    val shelfStates = remember { HashMap<SpatialGalleryMode, ParchmentState>() }
+    val state = remember(mode, shelfStates) { shelfStates.getOrPut(mode) { ParchmentState() } }
+    val policy = remember(mode) { SpatialTvKeyOps.motionPolicyFor(mode) }
 
     when (mode) {
-        SpatialGalleryMode.COVER_FLOW_3D ->
+        SpatialGalleryMode.CARD_CUBE,
+        SpatialGalleryMode.BOOK_FLIP,
+        -> SpatialNativePager(artifacts, state, policy, pinnedIds, cardFocus, onTogglePin)
+        SpatialGalleryMode.CARD_DECK ->
+            SpatialNativeCardDeck(artifacts, deckState, pinnedIds, cardFocus, onTogglePin, onDeckDismissed, onDeckReset)
+        else -> {
+            val spacing = if (mode == SpatialGalleryMode.ACCORDION) 0.dp else tokens.spacing.md
             SpatialNativeShelf(
                 artifacts,
-                coverFlowState,
-                false,
-                tokens.spacing.md,
-                coverFlowPolicy,
+                state,
+                mode == SpatialGalleryMode.CYLINDRICAL_WHEEL,
+                spacing,
+                policy,
                 pinnedIds,
+                cardFocus,
                 onTogglePin,
             )
-        SpatialGalleryMode.CYLINDRICAL_WHEEL ->
-            SpatialNativeShelf(artifacts, wheelState, true, tokens.spacing.md, wheelPolicy, pinnedIds, onTogglePin)
-        SpatialGalleryMode.ACCORDION ->
-            SpatialNativeShelf(artifacts, accordionState, false, 0.dp, accordionPolicy, pinnedIds, onTogglePin)
-        SpatialGalleryMode.HELIX_DEPTH ->
-            SpatialNativeShelf(artifacts, helixState, false, tokens.spacing.md, helixPolicy, pinnedIds, onTogglePin)
-        SpatialGalleryMode.CARD_CUBE ->
-            SpatialNativePager(artifacts, cubeState, cubePolicy, pinnedIds, onTogglePin)
-        SpatialGalleryMode.BOOK_FLIP ->
-            SpatialNativePager(artifacts, bookState, bookPolicy, pinnedIds, onTogglePin)
-        SpatialGalleryMode.CARD_DECK ->
-            SpatialNativeCardDeck(artifacts, deckState, pinnedIds, onTogglePin, onDeckDismissed, onDeckReset)
+        }
     }
 }
 
+@Suppress("LongParameterList")
 @Composable
 private fun SpatialNativeShelf(
     artifacts: SpatialArtifactList,
@@ -460,9 +509,11 @@ private fun SpatialNativeShelf(
     spacing: Dp,
     policy: ParchmentSpatialMotionPolicy,
     pinnedIds: PinnedIdSet,
+    cardFocus: SpatialCardFocusRegistry,
     onTogglePin: (Long) -> Unit,
 ) {
     val flingBehavior = rememberParchmentSnapFlingBehavior(state = state)
+    val shapes = LocalCoastalShapes.current
     val density = LocalDensity.current
     val cardWidthPx = with(density) { SPATIAL_SHELF_CARD_W_DP.dp.roundToPx() }
     val cardHeightPx = with(density) { SPATIAL_CARD_H_DP.dp.roundToPx() }
@@ -475,9 +526,13 @@ private fun SpatialNativeShelf(
     SpatialCardChrome.PrefetchEffect(state, artifacts, cardWidthPx, cardHeightPx)
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val cardHeight =
+            SPATIAL_CARD_H_DP.dp
+                .coerceAtMost((maxHeight - SPATIAL_STAGE_PAD_V_DP.dp).coerceAtLeast(SPATIAL_MIN_CARD_H_DP.dp))
+                .coerceAtMost(maxHeight)
         val horizontalPad = ((maxWidth - SPATIAL_SHELF_CARD_W_DP.dp) / SPATIAL_HALF_DIVISOR).coerceAtLeast(0.dp)
         val verticalPad =
-            ((maxHeight - SPATIAL_CARD_H_DP.dp) / SPATIAL_HALF_DIVISOR).coerceAtLeast(SPATIAL_STAGE_PAD_V_DP.dp)
+            ((maxHeight - cardHeight) / SPATIAL_HALF_DIVISOR).coerceAtLeast(0.dp)
         LazyParchmentShelf(
             modifier = Modifier.fillMaxSize().parchmentFrameRate(state),
             state = state,
@@ -494,12 +549,14 @@ private fun SpatialNativeShelf(
                     artifact = artifact,
                     isPinned = artifact.id in pinnedIds,
                     onTogglePin = { onTogglePin(artifact.id) },
+                    cardFocus = cardFocus,
                     modifier =
                         Modifier
                             .width(SPATIAL_SHELF_CARD_W_DP.dp)
-                            .height(SPATIAL_CARD_H_DP.dp)
-                            .parchmentSpatialMotion(state, index, policy)
-                            .parchmentTapToFocus(state, index),
+                            .height(cardHeight)
+                            .parchmentSpatialMotion(state, index, policy, clipShape = shapes.card)
+                            .parchmentTapToFocus(state, index)
+                            .parchmentFocusToAlign(state, index),
                 )
             }
         }
@@ -512,15 +569,24 @@ private fun SpatialNativePager(
     state: ParchmentState,
     policy: ParchmentSpatialMotionPolicy,
     pinnedIds: PinnedIdSet,
+    cardFocus: SpatialCardFocusRegistry,
     onTogglePin: (Long) -> Unit,
 ) {
+    val shapes = LocalCoastalShapes.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val cardHeight =
+            SPATIAL_CARD_H_DP.dp
+                .coerceAtMost((maxHeight - SPATIAL_STAGE_PAD_V_DP.dp).coerceAtLeast(SPATIAL_MIN_CARD_H_DP.dp))
+                .coerceAtMost(maxHeight)
         val horizontalPad = (maxWidth / SPATIAL_PAGER_PAD_DIVISOR).coerceAtLeast(SPATIAL_PAGER_MIN_PAD_H_DP.dp)
         val verticalPad =
-            ((maxHeight - SPATIAL_CARD_H_DP.dp) / SPATIAL_HALF_DIVISOR).coerceAtLeast(SPATIAL_STAGE_PAD_V_DP.dp)
+            ((maxHeight - cardHeight) / SPATIAL_HALF_DIVISOR).coerceAtLeast(0.dp)
         val pageWidthPx = with(density) { (maxWidth - horizontalPad * 2).coerceAtLeast(1.dp).roundToPx() }
-        val pageHeightPx = with(density) { SPATIAL_CARD_H_DP.dp.roundToPx() }
+        val pageHeightPx = with(density) { cardHeight.roundToPx().coerceAtLeast(1) }
         SideEffect {
             if (state.candidateOverscanPx != pageWidthPx) {
                 state.candidateOverscanPx = pageWidthPx
@@ -529,7 +595,13 @@ private fun SpatialNativePager(
         SpatialCardChrome.PrefetchEffect(state, artifacts, pageWidthPx, pageHeightPx)
 
         LazyParchmentPager(
-            modifier = Modifier.fillMaxSize().parchmentFrameRate(state),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .parchmentFrameRate(state)
+                    .showcaseKeyDownHandler { key ->
+                        SpatialTvKeyOps.handlePagerTurnKey(key, state, artifacts.size, scope, audio, view)
+                    },
             state = state,
             contentPadding = PaddingValues(horizontal = horizontalPad, vertical = verticalPad),
         ) {
@@ -539,10 +611,12 @@ private fun SpatialNativePager(
                     artifact = artifact,
                     isPinned = artifact.id in pinnedIds,
                     onTogglePin = { onTogglePin(artifact.id) },
+                    cardFocus = cardFocus,
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .parchmentSpatialMotion(state, index, policy),
+                            .parchmentSpatialMotion(state, index, policy, clipShape = shapes.card)
+                            .parchmentFocusToAlign(state, index),
                 )
             }
         }
@@ -554,6 +628,7 @@ private fun SpatialNativeCardDeck(
     artifacts: SpatialArtifactList,
     deckState: ParchmentCardDeckState,
     pinnedIds: PinnedIdSet,
+    cardFocus: SpatialCardFocusRegistry,
     onTogglePin: (Long) -> Unit,
     onDismissed: (ParchmentCardSwipeDirection) -> Unit,
     onReset: () -> Unit,
@@ -562,27 +637,33 @@ private fun SpatialNativeCardDeck(
         SpatialCardChrome.EmptyDeck(artifacts.size, onReset)
         return
     }
+    val shapes = LocalCoastalShapes.current
     BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val deckHeight = SPATIAL_DECK_HEIGHT_DP.dp.coerceAtMost(maxHeight)
         LazyParchmentCardDeck(
             modifier =
                 Modifier
+                    .widthIn(max = SPATIAL_DECK_MAX_WIDTH_DP.dp)
                     .fillMaxWidth()
                     .padding(horizontal = SPATIAL_DECK_PAD_H_DP.dp)
                     .height(deckHeight),
             state = deckState,
             onCardDismissed = { _, _, direction -> onDismissed(direction) },
+            cardShape = shapes.card,
         ) {
             items(count = artifacts.size, key = { artifacts[it].id }) { index ->
                 val artifact = artifacts[index]
+                val isTopCard = index == deckState.topIndex
                 Box(modifier = Modifier.fillMaxSize()) {
                     SpatialCardChrome.ArtifactCard(
                         artifact = artifact,
                         isPinned = artifact.id in pinnedIds,
                         onTogglePin = { onTogglePin(artifact.id) },
+                        showCaption = isTopCard,
+                        cardFocus = cardFocus,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    if (index == deckState.topIndex) {
+                    if (isTopCard) {
                         SpatialSwipeBadges(
                             progressX = { deckState.swipeProgressX },
                             progressY = { deckState.swipeProgressY },
@@ -601,6 +682,7 @@ private fun SpatialFoundationStage(
     artifacts: SpatialArtifactList,
     deckState: ParchmentCardDeckState,
     pinnedIds: PinnedIdSet,
+    cardFocus: SpatialCardFocusRegistry,
     onTogglePin: (Long) -> Unit,
     onDeckReset: () -> Unit,
 ) {
@@ -614,6 +696,7 @@ private fun SpatialFoundationStage(
                     modifier =
                         Modifier
                             .align(Alignment.Center)
+                            .widthIn(max = SPATIAL_DECK_MAX_WIDTH_DP.dp)
                             .fillMaxWidth()
                             .padding(horizontal = SPATIAL_DECK_PAD_H_DP.dp)
                             .height(cardHeight),
@@ -622,6 +705,7 @@ private fun SpatialFoundationStage(
                         artifact = current,
                         isPinned = current.id in pinnedIds,
                         onTogglePin = { onTogglePin(current.id) },
+                        cardFocus = cardFocus,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -642,6 +726,7 @@ private fun SpatialFoundationStage(
                         artifact = artifact,
                         isPinned = artifact.id in pinnedIds,
                         onTogglePin = { onTogglePin(artifact.id) },
+                        cardFocus = cardFocus,
                         modifier = Modifier.width(SPATIAL_SHELF_CARD_W_DP.dp).height(SPATIAL_CARD_H_DP.dp),
                     )
                 }
@@ -651,7 +736,181 @@ private fun SpatialFoundationStage(
 }
 
 @Immutable
+private object SpatialTvKeyOps {
+    fun motionPolicyFor(mode: SpatialGalleryMode): ParchmentSpatialMotionPolicy =
+        when (mode) {
+            SpatialGalleryMode.CYLINDRICAL_WHEEL -> ParchmentMotionPresets.cylindricalWheel()
+            SpatialGalleryMode.ACCORDION -> ParchmentMotionPresets.accordionFold()
+            SpatialGalleryMode.HELIX_DEPTH -> ParchmentMotionPresets.helixDepthWheel()
+            SpatialGalleryMode.CARD_CUBE -> ParchmentMotionPresets.cardCube()
+            SpatialGalleryMode.BOOK_FLIP -> ParchmentMotionPresets.bookFlip()
+            else -> ParchmentMotionPresets.coverFlow3D()
+        }
+
+    fun tvModeLabel(mode: SpatialGalleryMode): String =
+        when (mode) {
+            SpatialGalleryMode.COVER_FLOW_3D -> "CoverFlow"
+            SpatialGalleryMode.CYLINDRICAL_WHEEL -> "Cylinder"
+            SpatialGalleryMode.ACCORDION -> "Accordion"
+            SpatialGalleryMode.CARD_CUBE -> "Cube"
+            SpatialGalleryMode.BOOK_FLIP -> "Book Flip"
+            SpatialGalleryMode.HELIX_DEPTH -> "Helix"
+            SpatialGalleryMode.CARD_DECK -> "Card Deck"
+        }
+
+    @Composable
+    fun StageFocusEffect(
+        chrome: ShowcaseStageChromeState,
+        mode: SpatialGalleryMode,
+        focusEpoch: Int,
+        artifacts: SpatialArtifactList,
+        handles: SpatialDeckHandles,
+    ) {
+        val isTv = LocalShowcaseTvConfig.current.isTv
+        val focusHost = LocalShowcaseTvFocusHost.current
+        LaunchedEffect(isTv, chrome.engine, focusEpoch) {
+            if (!isTv || chrome.controlsOpen) return@LaunchedEffect
+            val targetId =
+                if (mode == SpatialGalleryMode.CARD_DECK) {
+                    artifacts.items.getOrNull(handles.activeTop(chrome.engine))?.id
+                } else {
+                    artifacts.items.firstOrNull()?.id
+                }
+            repeat(SPATIAL_FOCUS_RETRY_FRAMES) {
+                withFrameNanos { }
+                if (handles.cardFocus.tryRequestFocus(targetId)) return@LaunchedEffect
+            }
+            if (!focusHost.requestStageContentFocus()) return@LaunchedEffect
+        }
+    }
+
+    fun handleStageShortcutKey(
+        key: Key,
+        engine: ShowcaseEngine,
+        uiState: SpatialGalleryUiState,
+        handles: SpatialDeckHandles,
+        onModeChanged: () -> Unit,
+    ): Boolean {
+        val deckCanUndo =
+            uiState.mode == SpatialGalleryMode.CARD_DECK && handles.activeDismissed(engine) > 0
+        return if (deckCanUndo && key == Key.ButtonL1) {
+            false
+        } else {
+            handleModeShortcutKey(key, uiState.mode) { next ->
+                uiState.selectMode(next)
+                onModeChanged()
+            }
+        }
+    }
+
+    fun handleModeShortcutKey(
+        key: Key,
+        current: SpatialGalleryMode,
+        onSelect: (SpatialGalleryMode) -> Unit,
+    ): Boolean {
+        val modes = SpatialGalleryMode.entries
+        return when {
+            ShowcaseTvKeys.isNextModeKey(key) -> {
+                onSelect(modes[(current.ordinal + 1) % modes.size])
+                true
+            }
+            ShowcaseTvKeys.isPrevModeKey(key) -> {
+                onSelect(modes[(current.ordinal - 1 + modes.size) % modes.size])
+                true
+            }
+            else -> false
+        }
+    }
+
+    @Suppress("LongParameterList")
+    fun handlePagerTurnKey(
+        key: Key,
+        state: ParchmentState,
+        itemCount: Int,
+        scope: CoroutineScope,
+        audio: ShowcaseTvAudioController,
+        view: View,
+    ): Boolean {
+        val maxIndex = (itemCount - 1).coerceAtLeast(0)
+        val current = state.firstVisibleItemIndex.coerceIn(0, maxIndex)
+        val delta =
+            when (key) {
+                Key.DirectionRight -> 1
+                Key.DirectionLeft -> -1
+                else -> 0
+            }
+        val target = (current + delta).coerceIn(0, maxIndex)
+        val moved = delta != 0 && target != current
+        if (moved) {
+            val effect =
+                if (delta > 0) SoundEffectConstants.NAVIGATION_RIGHT else SoundEffectConstants.NAVIGATION_LEFT
+            audio.playNavigation(view, effect)
+            scope.launch { state.animateScrollToItem(target) }
+        }
+        return moved
+    }
+}
+
+@Immutable
 private object SpatialCardChrome {
+    @Composable
+    fun StageColumn(
+        chrome: ShowcaseStageChromeState,
+        uiState: SpatialGalleryUiState,
+        artifacts: SpatialArtifactList,
+        handles: SpatialDeckHandles,
+        dispatchDeck: (SpatialDeckCommand) -> Unit,
+        resetDeck: () -> Unit,
+        onRestore: () -> Unit,
+    ) {
+        val tvConfig = LocalShowcaseTvConfig.current
+        val focusHost = LocalShowcaseTvFocusHost.current
+        var stageHasFocus by remember { mutableStateOf(false) }
+        var modeFocusEpoch by remember { mutableIntStateOf(0) }
+
+        DisposableEffect(focusHost) {
+            focusHost.stagePrimaryAttached = true
+            onDispose { focusHost.stagePrimaryAttached = false }
+        }
+        SpatialTvKeyOps.StageFocusEffect(chrome, uiState.mode, modeFocusEpoch, artifacts, handles)
+
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .showcasePreviewKeyDownHandler { key ->
+                        SpatialTvKeyOps.handleStageShortcutKey(key, chrome.engine, uiState, handles) {
+                            if (tvConfig.isTv || stageHasFocus) modeFocusEpoch++
+                        }
+                    },
+        ) {
+            if (!chrome.stageOnly) SpatialModeStrip(mode = uiState.mode, onSelectMode = { uiState.selectMode(it) })
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .focusRequester(focusHost.stagePrimaryRequester)
+                    .focusGroup()
+                    .onFocusChanged { stageHasFocus = it.hasFocus }
+                    .semantics { testTag = "spatial_stage" },
+            ) {
+                SpatialStageContent(
+                    chrome = chrome,
+                    mode = uiState.mode,
+                    artifacts = artifacts,
+                    pinnedIds = uiState.pinnedIds,
+                    handles = handles,
+                    onAction = { uiState.lastAction = it },
+                    onDeckReset = resetDeck,
+                    onRestore = onRestore,
+                )
+            }
+            if (!chrome.stageOnly && uiState.mode == SpatialGalleryMode.CARD_DECK) {
+                SpatialDeckActionBar({ handles.activeDismissed(chrome.engine) }, dispatchDeck)
+            }
+        }
+    }
+
     fun stateSaver(): Saver<SpatialGalleryUiState, Bundle> =
         Saver(
             save = { it.saveToBundle() },
@@ -734,59 +993,84 @@ private object SpatialCardChrome {
         isPinned: Boolean,
         onTogglePin: () -> Unit,
         modifier: Modifier = Modifier,
+        showCaption: Boolean = true,
+        cardFocus: SpatialCardFocusRegistry? = null,
     ) {
         val tokens = LocalCoastalTokens.current
-        val typography = LocalCoastalTypography.current
         val shapes = LocalCoastalShapes.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
         val accentColor = Color(artifact.accent)
         val borderColor = if (isPinned) accentColor else tokens.colors.surfaces.outline
+        val requesterMod =
+            if (cardFocus != null) {
+                DisposableEffect(cardFocus, artifact.id) {
+                    cardFocus.setAttached(artifact.id, true)
+                    onDispose { cardFocus.setAttached(artifact.id, false) }
+                }
+                Modifier.focusRequester(cardFocus.requesterFor(artifact.id))
+            } else {
+                Modifier
+            }
 
         Box(
             modifier =
                 modifier
-                    .clip(shapes.card)
+                    .then(requesterMod)
+                    .coastalTvFocusable(
+                        cornerRadius = tokens.spacing.cardRadius,
+                        makeFocusable = true,
+                        scaleOnFocus = false,
+                    ).clip(shapes.card)
                     .background(tokens.colors.surfaces.surface)
-                    .border(SHOWCASE_BORDER_DP.dp, borderColor, shapes.card),
+                    .border(SHOWCASE_BORDER_DP.dp, borderColor, shapes.card)
+                    .semantics { testTag = "spatial_card_${artifact.id}" }
+                    .showcaseKeyDownHandler { key ->
+                        val confirm = ShowcaseTvKeys.isConfirmKey(key)
+                        if (confirm) {
+                            audio.playClick(view)
+                            onTogglePin()
+                        }
+                        confirm
+                    },
         ) {
-            CoastalArtworkCanvas(
-                resId = artifact.artworkRes,
-                framing = artifact.framing,
-                modifier = Modifier.matchParentSize(),
+            CoastalArtworkCanvas(artifact.artworkRes, artifact.framing, Modifier.matchParentSize())
+            CardHeader(artifact, accentColor, isPinned, onTogglePin, Modifier.align(Alignment.TopCenter).fillMaxWidth())
+            if (showCaption) CardCaption(artifact, Modifier.align(Alignment.BottomStart).fillMaxWidth())
+        }
+    }
+
+    @Composable
+    private fun CardCaption(
+        artifact: SpatialArtifact,
+        modifier: Modifier = Modifier,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        Column(
+            modifier =
+                modifier
+                    .background(tokens.colors.semantic.scrimBrush)
+                    .padding(
+                        start = tokens.spacing.md,
+                        top = SPATIAL_SCRIM_TOP_DP.dp,
+                        end = tokens.spacing.md,
+                        bottom = tokens.spacing.md,
+                    ),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+        ) {
+            BasicText(
+                text = artifact.title,
+                style = typography.cardTitle.copy(color = Color.White),
+                maxLines = SPATIAL_MAX_LINES,
+                overflow = TextOverflow.Ellipsis,
             )
-            CardHeader(
-                artifact = artifact,
-                accentColor = accentColor,
-                isPinned = isPinned,
-                onTogglePin = onTogglePin,
-                modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
+            BasicText(
+                text = artifact.subtitle,
+                style = typography.caption,
+                maxLines = SPATIAL_MAX_LINES,
+                overflow = TextOverflow.Ellipsis,
             )
-            Column(
-                modifier =
-                    Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth()
-                        .background(tokens.colors.semantic.scrimBrush)
-                        .padding(
-                            start = tokens.spacing.md,
-                            top = SPATIAL_SCRIM_TOP_DP.dp,
-                            end = tokens.spacing.md,
-                            bottom = tokens.spacing.md,
-                        ),
-                verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
-            ) {
-                BasicText(
-                    text = artifact.title,
-                    style = typography.cardTitle.copy(color = Color.White),
-                    maxLines = SPATIAL_MAX_LINES,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                BasicText(
-                    text = artifact.subtitle,
-                    style = typography.caption,
-                    maxLines = SPATIAL_MAX_LINES,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 
@@ -834,6 +1118,9 @@ private object SpatialCardChrome {
         val tokens = LocalCoastalTokens.current
         val typography = LocalCoastalTypography.current
         val shapes = LocalCoastalShapes.current
+        val tvConfig = LocalShowcaseTvConfig.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
         val pinBg = if (isPinned) accentColor else tokens.colors.atlas.legend
         val pinInk = if (isPinned) tokens.colors.ink.onAccent else Color.White
         val pinLabel = if (isPinned) "★ Pinned" else "★ Pin"
@@ -844,10 +1131,14 @@ private object SpatialCardChrome {
                 Modifier
                     .widthIn(min = SPATIAL_PIN_TOUCH_DP.dp)
                     .heightIn(min = SPATIAL_PIN_TOUCH_DP.dp)
+                    .focusProperties { canFocus = !tvConfig.isTv }
                     .semantics(mergeDescendants = true) {
                         testTag = "spatial_card_star_${artifact.id}"
                         contentDescription = pinDescription
-                    }.clickable(role = Role.Button, onClick = onTogglePin),
+                    }.clickable(role = Role.Button) {
+                        audio.playClick(view)
+                        onTogglePin()
+                    },
             contentAlignment = Alignment.Center,
         ) {
             Box(

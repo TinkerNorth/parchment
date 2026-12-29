@@ -32,6 +32,16 @@ internal fun incrementTopReactions(shelves: SocialShelfList): SocialShelfList {
     return SocialShelfList(listOf(head.copy(reactions = head.reactions + 1)) + shelves.items.drop(1))
 }
 
+internal fun incrementShelfReactions(
+    shelves: SocialShelfList,
+    targetId: Long,
+): SocialShelfList =
+    SocialShelfList(
+        shelves.items.map { section ->
+            if (section.id == targetId) section.copy(reactions = section.reactions + 1) else section
+        },
+    )
+
 internal fun reorderShelves(
     shelves: SocialShelfList,
     from: Int,

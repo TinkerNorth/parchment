@@ -27,7 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.ParchmentListController
@@ -56,6 +59,7 @@ internal enum class MediaToolbarAction {
 
 internal enum class MediaRowBadgeKind {
     PLAYING,
+    PAUSED,
     NEXT,
     READY,
     STILL,
@@ -108,10 +112,11 @@ internal fun resolveMediaRowBadgeKind(
     clip: MediaClip,
     activeKey: Long?,
     upcomingKey: Long?,
+    isPaused: Boolean = false,
 ): MediaRowBadgeKind =
     when {
         !clip.isVideo -> MediaRowBadgeKind.STILL
-        clip.id == activeKey -> MediaRowBadgeKind.PLAYING
+        clip.id == activeKey -> if (isPaused) MediaRowBadgeKind.PAUSED else MediaRowBadgeKind.PLAYING
         clip.id == upcomingKey -> MediaRowBadgeKind.NEXT
         else -> MediaRowBadgeKind.READY
     }
@@ -192,27 +197,85 @@ internal fun MediaClipRow(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    rowModifier: Modifier = Modifier,
+    onFocused: (() -> Unit)? = null,
     badgeContent: @Composable () -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
-    val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
-    val borderColor = if (selected) tokens.colors.ink.accent else tokens.colors.surfaces.outline
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
+    val borderColor = if (selected) tokens.colors.ink.gold else tokens.colors.surfaces.outline
     val borderWidth = if (selected) SELECTED_BORDER_DP.dp else SHOWCASE_BORDER_DP.dp
 
     Row(
         modifier =
-            Modifier
+            rowModifier
                 .fillMaxWidth()
                 .heightIn(min = CLIP_ROW_MIN_HEIGHT_DP.dp)
+                .coastalTvFocusable(cornerRadius = tokens.spacing.cardRadius, onFocused = onFocused)
                 .clip(shapes.card)
                 .background(tokens.colors.surfaces.surface)
                 .border(borderWidth, borderColor, shapes.card)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(tokens.spacing.sm),
+                .semantics { testTag = "g5:clip_${clip.id}" }
+                .clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onClick()
+                }.padding(tokens.spacing.sm),
         horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        MediaChromeParts.ClipThumbnail(clip = clip, modifier = modifier)
+        MediaChromeParts.ClipMetadataColumn(clip = clip, modifier = Modifier.weight(1f))
+        badgeContent()
+    }
+}
+
+@Composable
+internal fun MediaNativeFocusBadge(
+    clip: MediaClip,
+    focusState: ParchmentPlaybackFocusState,
+    isPausedProvider: () -> Boolean = { false },
+) {
+    val kind by
+        remember(focusState, clip.id, clip.isVideo, isPausedProvider) {
+            derivedStateOf {
+                resolveMediaRowBadgeKind(
+                    clip = clip,
+                    activeKey = focusState.activePlaybackKey,
+                    upcomingKey = focusState.upcomingPlaybackKey,
+                    isPaused = isPausedProvider(),
+                )
+            }
+        }
+    MediaChromeParts.RowStatusBadge(kind = kind)
+}
+
+@Composable
+internal fun MediaSnapshotFocusBadge(
+    clip: MediaClip,
+    isPausedProvider: () -> Boolean = { false },
+    focusProvider: () -> MediaFocusSnapshot,
+) {
+    val kind by
+        remember(focusProvider, clip.id, clip.isVideo, isPausedProvider) {
+            derivedStateOf {
+                val snapshot = focusProvider()
+                resolveMediaRowBadgeKind(clip, snapshot.activeKey, snapshot.upcomingKey, isPausedProvider())
+            }
+        }
+    MediaChromeParts.RowStatusBadge(kind = kind)
+}
+
+@Immutable
+private object MediaChromeParts {
+    @Composable
+    fun ClipThumbnail(
+        clip: MediaClip,
+        modifier: Modifier = Modifier,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val shapes = LocalCoastalShapes.current
         Box(
             modifier =
                 Modifier
@@ -227,10 +290,16 @@ internal fun MediaClipRow(
                 modifier = Modifier.matchParentSize().then(modifier),
             )
         }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
-        ) {
+    }
+
+    @Composable
+    fun ClipMetadataColumn(
+        clip: MediaClip,
+        modifier: Modifier = Modifier,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(tokens.spacing.xs)) {
             BasicText(
                 text = clip.title,
                 style = typography.cardTitle,
@@ -238,52 +307,14 @@ internal fun MediaClipRow(
                 overflow = TextOverflow.Ellipsis,
             )
             BasicText(
-                text =
-                    if (clip.isVideo) {
-                        "${clip.durationMs}ms · ${clip.subtitle}"
-                    } else {
-                        "Still · ${clip.subtitle}"
-                    },
+                text = if (clip.isVideo) "${clip.durationMs}ms · ${clip.subtitle}" else "Still · ${clip.subtitle}",
                 style = typography.caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        badgeContent()
     }
-}
 
-@Composable
-internal fun MediaNativeFocusBadge(
-    clip: MediaClip,
-    focusState: ParchmentPlaybackFocusState,
-) {
-    val kind by
-        remember(focusState, clip.id, clip.isVideo) {
-            derivedStateOf {
-                resolveMediaRowBadgeKind(clip, focusState.activePlaybackKey, focusState.upcomingPlaybackKey)
-            }
-        }
-    MediaChromeParts.RowStatusBadge(kind = kind)
-}
-
-@Composable
-internal fun MediaSnapshotFocusBadge(
-    clip: MediaClip,
-    focusProvider: () -> MediaFocusSnapshot,
-) {
-    val kind by
-        remember(focusProvider, clip.id, clip.isVideo) {
-            derivedStateOf {
-                val snapshot = focusProvider()
-                resolveMediaRowBadgeKind(clip, snapshot.activeKey, snapshot.upcomingKey)
-            }
-        }
-    MediaChromeParts.RowStatusBadge(kind = kind)
-}
-
-@Immutable
-private object MediaChromeParts {
     @Composable
     fun LivePosterBadge(
         isFocused: Boolean,
@@ -378,6 +409,13 @@ private object MediaChromeParts {
                     background = tokens.colors.ink.accent,
                     textColor = tokens.colors.ink.onAccent,
                     borderColor = tokens.colors.ink.accent,
+                )
+            MediaRowBadgeKind.PAUSED ->
+                CoastalBadgePill(
+                    label = "PAUSED",
+                    background = tokens.colors.surfaces.raised,
+                    textColor = tokens.colors.ink.muted,
+                    borderColor = tokens.colors.surfaces.outline,
                 )
             MediaRowBadgeKind.NEXT ->
                 CoastalBadgePill(

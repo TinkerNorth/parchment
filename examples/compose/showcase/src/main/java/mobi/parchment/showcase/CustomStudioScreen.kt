@@ -283,7 +283,25 @@ private fun StudioStageBody(
     onSelectLayout: (CustomStudioLayout) -> Unit,
     onRestoreReady: () -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .showcasePreviewKeyDownHandler { key ->
+                    val layouts = CustomStudioLayout.entries
+                    when {
+                        ShowcaseTvKeys.isNextModeKey(key) -> {
+                            onSelectLayout(layouts[(config.layout.ordinal + 1) % layouts.size])
+                            true
+                        }
+                        ShowcaseTvKeys.isPrevModeKey(key) -> {
+                            onSelectLayout(layouts[(config.layout.ordinal - 1 + layouts.size) % layouts.size])
+                            true
+                        }
+                        else -> false
+                    }
+                },
+    ) {
         if (!chrome.stageOnly) {
             StudioControlsParts.LayoutBar(
                 activeLayout = config.layout,
@@ -558,15 +576,16 @@ private fun StudioPlateCard(
     Box(
         modifier =
             modifier
-                .clip(shapes.card)
+                .coastalTvFocusable(
+                    cornerRadius = tokens.spacing.cardRadius,
+                    makeFocusable = true,
+                    scaleOnFocus = !fadeCaptionWithMask,
+                ).clip(shapes.card)
                 .background(tokens.colors.surfaces.surface)
-                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card),
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                .semantics(mergeDescendants = true) { testTag = "custom:plate_${plate.id}" },
     ) {
-        CoastalArtworkCanvas(
-            resId = plate.artworkRes,
-            framing = plate.framing,
-            modifier = Modifier.matchParentSize().then(artworkModifier),
-        )
+        CoastalArtworkCanvas(plate.artworkRes, plate.framing, Modifier.matchParentSize().then(artworkModifier))
         CoastalBadgePill(
             label = plate.indexLabel,
             background =
@@ -583,12 +602,7 @@ private fun StudioPlateCard(
                     .fillMaxWidth()
                     .then(fadeMod)
                     .background(tokens.colors.semantic.scrimBrush)
-                    .padding(
-                        start = tokens.spacing.md,
-                        top = STUDIO_SCRIM_TOP_DP.dp,
-                        end = tokens.spacing.md,
-                        bottom = tokens.spacing.sm,
-                    ),
+                    .padding(tokens.spacing.md, STUDIO_SCRIM_TOP_DP.dp, tokens.spacing.md, tokens.spacing.sm),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             BasicText(
@@ -970,6 +984,7 @@ private object StudioNativeParts {
                     circular = config.circular,
                     itemMaskParallaxFactor = parallax,
                     tapToFocus = true,
+                    focusToFocus = true,
                 )
             }
         val indicatorColors =

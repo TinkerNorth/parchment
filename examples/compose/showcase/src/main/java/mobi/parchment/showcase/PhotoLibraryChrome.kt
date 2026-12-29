@@ -7,8 +7,8 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -26,20 +26,28 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -119,6 +127,15 @@ internal enum class PhotoCarouselPreset(
             CENTERED_HERO -> UNCONTAINED
             UNCONTAINED -> FULL_SCREEN
             FULL_SCREEN -> HERO
+        }
+
+    fun previous(): PhotoCarouselPreset =
+        when (this) {
+            HERO -> FULL_SCREEN
+            MULTI_BROWSE -> HERO
+            CENTERED_HERO -> MULTI_BROWSE
+            UNCONTAINED -> CENTERED_HERO
+            FULL_SCREEN -> UNCONTAINED
         }
 
     companion object {
@@ -271,6 +288,38 @@ internal fun PhotoControlsSection(
     }
 }
 
+@Stable
+internal class PhotoFocusRegistry {
+    private val requesters: HashMap<Long, FocusRequester> = HashMap()
+    private val attachCounts: HashMap<Long, Int> = HashMap()
+
+    fun requesterFor(id: Long): FocusRequester = requesters.getOrPut(id) { FocusRequester() }
+
+    fun setAttached(
+        id: Long,
+        attached: Boolean,
+    ) {
+        val current = attachCounts[id] ?: 0
+        if (attached) {
+            attachCounts[id] = current + 1
+        } else if (current <= 1) {
+            attachCounts.remove(id)
+        } else {
+            attachCounts[id] = current - 1
+        }
+    }
+
+    fun tryRequestFocus(id: Long?): Boolean {
+        val requester = id?.let { requesters[it] }
+        val isAttached = id != null && (attachCounts[id] ?: 0) > 0
+        return isAttached && requester != null && requester.requestFocus()
+    }
+
+    fun requestFocusIfAttached(id: Long?) {
+        if (!tryRequestFocus(id)) return
+    }
+}
+
 @Composable
 internal fun PhotoCard(
     photo: PhotoEntry,
@@ -278,36 +327,45 @@ internal fun PhotoCard(
     modifier: Modifier,
     onSelect: (Long) -> Unit,
     captionOverlay: Boolean = false,
+    focusRegistry: PhotoFocusRegistry? = null,
 ) {
     val tokens = LocalCoastalTokens.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
     val borderColor = if (selected) tokens.colors.ink.accent else tokens.colors.surfaces.outline
     val borderWidth = if (selected) PHOTO_SELECTED_BORDER_DP.dp else SHOWCASE_BORDER_DP.dp
+    val focusChromeMod =
+        with(PhotoDetailParts) {
+            Modifier.photoCardFocusRequester(photo.id, focusRegistry)
+        }.coastalTvFocusable(
+            cornerRadius = if (captionOverlay) PHOTO_CORNER_DP.dp else tokens.spacing.cardRadius,
+            scaleOnFocus = !captionOverlay,
+        )
     val surfaceMod =
         if (captionOverlay) {
-            modifier.fillMaxWidth().background(tokens.colors.surfaces.surface)
+            modifier.fillMaxWidth().then(focusChromeMod).background(tokens.colors.surfaces.surface)
         } else {
             modifier
                 .fillMaxWidth()
+                .then(focusChromeMod)
                 .clip(shapes.card)
                 .background(tokens.colors.surfaces.surface)
                 .border(borderWidth, borderColor, shapes.card)
         }
 
     Box(
-        modifier = surfaceMod.clickable(role = Role.Button) { onSelect(photo.id) },
+        modifier =
+            surfaceMod
+                .semantics { testTag = "g2:photo_${photo.id}" }
+                .clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onSelect(photo.id)
+                },
     ) {
-        CoastalArtworkCanvas(
-            resId = photo.artworkRes,
-            framing = photo.framing,
-            modifier = Modifier.matchParentSize(),
-        )
+        CoastalArtworkCanvas(photo.artworkRes, photo.framing, Modifier.matchParentSize())
         with(PhotoChromeParts) {
-            if (captionOverlay) {
-                CarouselCaptionOverlay(photo, selected)
-            } else {
-                GridCaptionOverlay(photo, selected)
-            }
+            if (captionOverlay) CarouselCaptionOverlay(photo, selected) else GridCaptionOverlay(photo, selected)
         }
     }
 }
@@ -324,7 +382,18 @@ internal fun PhotoDetailOverlay(
 ) {
     val tokens = LocalCoastalTokens.current
     val shapes = LocalCoastalShapes.current
-    val consumeSource = remember { MutableInteractionSource() }
+    val focusHost = LocalShowcaseTvFocusHost.current
+    val closeFocusRequester = remember { FocusRequester() }
+    var closeAttached by remember { mutableStateOf(false) }
+
+    DisposableEffect(focusHost) {
+        focusHost.pushModal()
+        onDispose { focusHost.popModal() }
+    }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        closeFocusRequester.requestFocusIfAttached(closeAttached)
+    }
 
     BoxWithConstraints(
         modifier =
@@ -332,29 +401,19 @@ internal fun PhotoDetailOverlay(
                 .fillMaxSize()
                 .parchmentBackReturnTransition(backState)
                 .background(tokens.colors.surfaces.canvas)
-                .clickable(interactionSource = consumeSource, indication = null, onClick = {})
+                .pointerInput(Unit) { detectTapGestures { } }
+                .tvFocusTrapGroup()
                 .semantics { testTag = "g2:detail_overlay" },
     ) {
         val maxSheetHeight = maxHeight * PHOTO_DETAIL_SHEET_MAX_FRACTION
         Column(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                CoastalArtworkCanvas(
-                    resId = photo.artworkRes,
-                    framing = photo.framing,
-                    modifier = Modifier.matchParentSize(),
-                    contentDescription = photo.title,
-                )
-                CoastalChip(
-                    label = "Close",
-                    selected = false,
-                    tag = "g2:detail_close",
-                    modifier =
-                        Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(PHOTO_DETAIL_CLOSE_PAD_DP.dp),
-                    onClick = onClose,
-                )
-            }
+            PhotoDetailParts.DetailArtworkPane(
+                photo = photo,
+                closeRequester = closeFocusRequester,
+                onCloseAttachChanged = { closeAttached = it },
+                onClose = onClose,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
             PhotoChromeParts.DetailAtlasSheet(
                 photo = photo,
                 showStatus = showStatus,
@@ -466,6 +525,55 @@ internal fun PhotoViewCarouselIndicator(
     }
 
     PhotoChromeParts.ViewIndicatorBox(holder = holder, state = renderState)
+}
+
+@Immutable
+private object PhotoDetailParts {
+    @Composable
+    fun Modifier.photoCardFocusRequester(
+        photoId: Long,
+        focusRegistry: PhotoFocusRegistry?,
+    ): Modifier {
+        if (focusRegistry == null) return this
+        DisposableEffect(focusRegistry, photoId) {
+            focusRegistry.setAttached(photoId, true)
+            onDispose { focusRegistry.setAttached(photoId, false) }
+        }
+        return this.focusRequester(focusRegistry.requesterFor(photoId))
+    }
+
+    @Composable
+    fun DetailArtworkPane(
+        photo: PhotoEntry,
+        closeRequester: FocusRequester,
+        onCloseAttachChanged: (Boolean) -> Unit,
+        onClose: () -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        Box(modifier = modifier) {
+            CoastalArtworkCanvas(
+                resId = photo.artworkRes,
+                framing = photo.framing,
+                modifier = Modifier.matchParentSize(),
+                contentDescription = photo.title,
+            )
+            DisposableEffect(Unit) {
+                onCloseAttachChanged(true)
+                onDispose { onCloseAttachChanged(false) }
+            }
+            CoastalChip(
+                label = "Close",
+                selected = false,
+                tag = "g2:detail_close",
+                modifier =
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(PHOTO_DETAIL_CLOSE_PAD_DP.dp)
+                        .focusRequester(closeRequester),
+                onClick = onClose,
+            )
+        }
+    }
 }
 
 @Immutable
@@ -692,7 +800,14 @@ private object PhotoChromeParts {
     ) {
         val tokens = LocalCoastalTokens.current
         val typography = LocalCoastalTypography.current
+        val isTv = LocalShowcaseTvConfig.current.isTv
         val observation = photo.note.ifEmpty { "Coastal study plate captured along the headland." }
+        val returnHint =
+            if (isTv) {
+                "Press Back to return to gallery."
+            } else {
+                "Swipe back edge to scrub predictive return transition."
+            }
 
         Column(
             modifier =
@@ -716,7 +831,7 @@ private object PhotoChromeParts {
                 style = typography.atlasObservation,
             )
             BasicText(
-                text = "Swipe back edge to scrub predictive return transition.",
+                text = returnHint,
                 style = typography.caption.copy(color = tokens.colors.atlas.legend),
             )
             if (showStatus) {

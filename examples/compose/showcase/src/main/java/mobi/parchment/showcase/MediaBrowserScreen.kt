@@ -4,6 +4,8 @@
 package mobi.parchment.showcase
 
 import android.os.Bundle
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,7 +31,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.ParchmentItemCallbacks
 import mobi.parchment.compose.ParchmentList
@@ -44,6 +50,7 @@ import mobi.parchment.compose.lazy.ParchmentViewabilityEventType
 import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
 import mobi.parchment.compose.lazy.parchmentFrameRate
 import mobi.parchment.compose.lazy.parchmentImageParallax
+import mobi.parchment.compose.lazy.parchmentPlaybackFocusTarget
 import mobi.parchment.compose.lazy.rememberParchmentPlaybackFocusState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.lazy.rememberParchmentViewabilityTracker
@@ -94,6 +101,8 @@ private class MediaBrowserUiState(
     var offlineCache: Boolean by mutableStateOf(false)
     var selectedClipId: Long by mutableLongStateOf(initialClipId)
     var explicitSelection: Boolean by mutableStateOf(false)
+    var playbackPaused: Boolean by mutableStateOf(false)
+    var isTouchDragging: Boolean = false
     var prefetchEvents: Int by mutableIntStateOf(0)
     var seekVersion: Int by mutableIntStateOf(0)
     var impressions: Int by mutableIntStateOf(0)
@@ -175,7 +184,7 @@ private class MediaBrowserUiState(
             }
         return MediaPosterSnapshot(
             clip = clip,
-            isFocused = focus.activeKey != 0L,
+            isFocused = focus.activeKey != 0L && !playbackPaused,
             isScrollingFast = focus.isScrollingFast,
         )
     }
@@ -203,6 +212,14 @@ private class MediaBrowserUiState(
             "pos=${coalescer.appliedPositionMs} drop=${coalescer.droppedCount} " +
             "pf=$prefetchCount sv=$seekVersion " +
             "focus=${focus.activeKey} next=${focus.upcomingKey} imp=$impressionCount"
+    }
+
+    fun selectClip(id: Long) {
+        selectedClipId = id
+        explicitSelection = true
+        playbackPaused = false
+        coalescer.replaceSource()
+        seekVersion++
     }
 
     fun recordViewRange(
@@ -274,6 +291,8 @@ internal fun MediaBrowserScreen(
         }
     val clips = remember(uiState.pages) { MediaClipList(uiState.pages.flatMap { buildMediaPage(it).items }) }
     val hosts = MediaBrowserParts.rememberHostStates(clips, uiState)
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
     MediaMetricsEffects(chrome.engine, clips, hosts, uiState)
 
     ShowcaseStageScaffold(
@@ -287,30 +306,48 @@ internal fun MediaBrowserScreen(
             }
         },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .showcasePreviewKeyDownHandler { key ->
+                        MediaTvKeyOps.handleMediaKey(key, uiState) { audio.playClick(view) }
+                    },
+        ) {
             MediaPosterViewer(
                 posterProvider = { uiState.resolvePoster(chrome.engine, clips, hosts) },
                 coalescer = uiState.coalescer,
                 seekVersionProvider = { uiState.seekVersion },
             )
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().trackMediaTouchDragging(uiState)) {
                 MediaCatalogBody(
                     chrome = chrome,
                     clips = clips,
                     uiState = uiState,
                     hosts = hosts,
-                    onSelectClip = { id ->
-                        uiState.selectedClipId = id
-                        uiState.explicitSelection = true
-                        uiState.coalescer.replaceSource()
-                        uiState.seekVersion++
-                    },
+                    onSelectClip = uiState::selectClip,
                     onRetry = { callbacks.onSelectLoadState(FeedLoadState.READY) },
                 )
             }
         }
     }
 }
+
+private fun Modifier.trackMediaTouchDragging(uiState: MediaBrowserUiState): Modifier =
+    pointerInput(uiState) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (down.pressed) uiState.isTouchDragging = true
+            try {
+                while (currentEvent.changes.any { it.pressed }) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (event.changes.none { it.pressed }) break
+                }
+            } finally {
+                uiState.isTouchDragging = false
+            }
+        }
+    }
 
 @Composable
 private fun MediaMetricsEffects(
@@ -378,13 +415,30 @@ private fun MediaCatalogBody(
             CoastalEmptyState(message = "No cached clips available.", onRestore = onRetry)
         }
         chrome.engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
-            MediaNativeCatalog(clips, uiState.selectedClipId, hosts, onSelectClip)
+            MediaNativeCatalog(
+                clips = clips,
+                selectedClipId = uiState.selectedClipId,
+                hosts = hosts,
+                isPausedProvider = { uiState.playbackPaused },
+                onSelectClip = onSelectClip,
+                onFocusClip = { clipId ->
+                    if (uiState.explicitSelection && clipId != uiState.selectedClipId) {
+                        uiState.explicitSelection = false
+                    }
+                },
+            )
         }
         chrome.engine == ShowcaseEngine.PARCHMENT_VIEW -> {
             MediaViewCatalog(clips, uiState, hosts.viewListController, onSelectClip)
         }
         else -> {
-            MediaFoundationCatalog(clips, uiState.selectedClipId, hosts.foundationListState, onSelectClip)
+            MediaFoundationCatalog(
+                clips = clips,
+                selectedClipId = uiState.selectedClipId,
+                foundationListState = hosts.foundationListState,
+                isPausedProvider = { uiState.playbackPaused },
+                onSelectClip = onSelectClip,
+            )
         }
     }
 }
@@ -394,7 +448,9 @@ private fun MediaNativeCatalog(
     clips: MediaClipList,
     selectedClipId: Long,
     hosts: MediaHostStates,
+    isPausedProvider: () -> Boolean,
     onSelectClip: (Long) -> Unit,
+    onFocusClip: (Long) -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
     LazyParchmentList(
@@ -416,7 +472,9 @@ private fun MediaNativeCatalog(
                         speed = MEDIA_PARALLAX_SPEED,
                         maxTravelPx = MEDIA_PARALLAX_TRAVEL_PX,
                     ),
-                badgeContent = { MediaNativeFocusBadge(clip, hosts.focusState) },
+                rowModifier = Modifier.parchmentPlaybackFocusTarget(hosts.focusState, index, clip.id),
+                onFocused = { onFocusClip(clip.id) },
+                badgeContent = { MediaNativeFocusBadge(clip, hosts.focusState, isPausedProvider) },
             )
         }
     }
@@ -433,8 +491,8 @@ private fun MediaViewCatalog(
     val callbacks = remember(onSelectClip) { ParchmentItemCallbacks(onItemClick = { _, id -> onSelectClip(id) }) }
     val focus = uiState.resolveViewFocus(clips, controller)
     val specs =
-        remember(clips, uiState.selectedClipId, focus) {
-            MediaBrowserParts.buildMediaViewSpecs(clips, uiState.selectedClipId, focus)
+        remember(clips, uiState.selectedClipId, focus, uiState.playbackPaused) {
+            MediaBrowserParts.buildMediaViewSpecs(clips, uiState.selectedClipId, focus, uiState.playbackPaused)
         }
     val adapter = remember(artworkCache) { ShowcaseViewAdapter(specs, artworkCache = artworkCache) }
     SideEffect {
@@ -450,6 +508,74 @@ private data class ViewBadgeStyle(
     val inkHex: Long,
     val borderHex: Long,
 )
+
+@Immutable
+private object MediaTvKeyOps {
+    fun handleMediaKey(
+        key: Key,
+        uiState: MediaBrowserUiState,
+        onClickCue: () -> Unit,
+    ): Boolean {
+        val handled = handleTransportKey(key, uiState) || handlePageKey(key, uiState)
+        if (handled) onClickCue()
+        return handled
+    }
+
+    private fun handleTransportKey(
+        key: Key,
+        uiState: MediaBrowserUiState,
+    ): Boolean =
+        when (key) {
+            Key.MediaPlayPause -> {
+                uiState.playbackPaused = !uiState.playbackPaused
+                true
+            }
+            Key.MediaPlay -> {
+                uiState.playbackPaused = false
+                true
+            }
+            Key.MediaPause -> {
+                uiState.playbackPaused = true
+                true
+            }
+            Key.MediaFastForward -> {
+                applyCoalescedMediaSeek(uiState, SEEK_STEP_EARLY_MS)
+                true
+            }
+            Key.MediaRewind -> {
+                applyCoalescedMediaSeek(uiState, -SEEK_STEP_EARLY_MS)
+                true
+            }
+            else -> false
+        }
+
+    private fun applyCoalescedMediaSeek(
+        uiState: MediaBrowserUiState,
+        deltaMs: Long,
+    ) {
+        val baseMs = uiState.coalescer.pendingPositionMs ?: uiState.coalescer.appliedPositionMs
+        uiState.coalescer.requestSeek((baseMs + deltaMs).coerceAtLeast(0L))
+        if (uiState.coalescer.flushAtRest()) uiState.seekVersion++
+    }
+
+    private fun handlePageKey(
+        key: Key,
+        uiState: MediaBrowserUiState,
+    ): Boolean =
+        when {
+            ShowcaseTvKeys.isNextModeKey(key) -> {
+                val next = ((uiState.pages.lastOrNull() ?: 0) + 1) % TOTAL_PAGES
+                uiState.pages = (uiState.pages + next).takeLast(MAX_CACHED_PAGES)
+                true
+            }
+            ShowcaseTvKeys.isPrevModeKey(key) -> {
+                val prev = ((uiState.pages.firstOrNull() ?: 0) - 1).mod(TOTAL_PAGES)
+                uiState.pages = (listOf(prev) + uiState.pages).take(MAX_CACHED_PAGES)
+                true
+            }
+            else -> false
+        }
+}
 
 @Immutable
 private object MediaBrowserParts {
@@ -530,7 +656,9 @@ private object MediaBrowserParts {
         LaunchedEffect(engine, hosts) {
             var wasScrolling = false
             snapshotFlow { isEngineScrolling(engine, hosts) }.collect { scrolling ->
-                if (scrolling && uiState.explicitSelection) uiState.explicitSelection = false
+                if (scrolling && uiState.isTouchDragging && uiState.explicitSelection) {
+                    uiState.explicitSelection = false
+                }
                 if (wasScrolling && !scrolling && uiState.coalescer.flushAtRest()) uiState.seekVersion++
                 wasScrolling = scrolling
             }
@@ -564,10 +692,11 @@ private object MediaBrowserParts {
         clips: MediaClipList,
         selectedClipId: Long,
         focus: MediaFocusSnapshot,
+        playbackPaused: Boolean,
     ): ViewRowSpecList =
         ViewRowSpecList(
             clips.items.map { clip ->
-                val kind = resolveMediaRowBadgeKind(clip, focus.activeKey, focus.upcomingKey)
+                val kind = resolveMediaRowBadgeKind(clip, focus.activeKey, focus.upcomingKey, playbackPaused)
                 val style = resolveViewBadgeColors(kind)
                 val subtitle =
                     if (clip.isVideo) "${clip.durationMs}ms · ${clip.subtitle}" else "Still · ${clip.subtitle}"
@@ -602,6 +731,8 @@ private object MediaBrowserParts {
         when (kind) {
             MediaRowBadgeKind.PLAYING ->
                 ViewBadgeStyle("PLAYING", COASTAL_ACCENT_HEX, COASTAL_CANVAS_HEX, COASTAL_ACCENT_HEX)
+            MediaRowBadgeKind.PAUSED ->
+                ViewBadgeStyle("PAUSED", COASTAL_RAISED_HEX, COASTAL_MUTED_HEX, COASTAL_OUTLINE_HEX)
             MediaRowBadgeKind.NEXT ->
                 ViewBadgeStyle("NEXT", COASTAL_RAISED_HEX, COASTAL_GOLD_HEX, COASTAL_GOLD_HEX)
             MediaRowBadgeKind.READY ->
@@ -616,6 +747,7 @@ private fun MediaFoundationCatalog(
     clips: MediaClipList,
     selectedClipId: Long,
     foundationListState: LazyListState,
+    isPausedProvider: () -> Boolean,
     onSelectClip: (Long) -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
@@ -631,7 +763,7 @@ private fun MediaFoundationCatalog(
                 selected = clip.id == selectedClipId,
                 onClick = { onSelectClip(clip.id) },
                 badgeContent = {
-                    MediaSnapshotFocusBadge(clip) {
+                    MediaSnapshotFocusBadge(clip, isPausedProvider) {
                         resolveFoundationFocusSnapshot(clips, foundationListState)
                     }
                 },
