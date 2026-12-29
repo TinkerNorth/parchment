@@ -48,7 +48,7 @@ public final class TvAudioFeedback {
     private static final int SOUND_COUNT = 6;
 
     interface OnStateChangedListener {
-        void onAudioStateChanged(boolean userEnabled, boolean active);
+        void onAudioStateChanged();
     }
 
     private final Context mAppContext;
@@ -254,7 +254,7 @@ public final class TvAudioFeedback {
 
     private void notifyListener() {
         if (mListener != null) {
-            mListener.onAudioStateChanged(mUserEnabled, isActive());
+            mListener.onAudioStateChanged();
         }
     }
 

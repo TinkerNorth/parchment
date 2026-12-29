@@ -30,7 +30,7 @@ public final class TvFocusHelper {
     private static final DecelerateInterpolator INTERPOLATOR = new DecelerateInterpolator();
 
     interface FocusCallback {
-        void onFocusChanged(@NonNull View view, boolean hasFocus);
+        void onFocusChanged(boolean hasFocus);
     }
 
     private TvFocusHelper() {}
@@ -106,7 +106,7 @@ public final class TvFocusHelper {
         public void onFocusChange(final View view, final boolean hasFocus) {
             applyFocusLift(view, hasFocus);
             if (mCallback != null) {
-                mCallback.onFocusChanged(view, hasFocus);
+                mCallback.onFocusChanged(hasFocus);
             }
         }
     }

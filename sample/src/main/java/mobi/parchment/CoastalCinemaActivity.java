@@ -360,7 +360,7 @@ public final class CoastalCinemaActivity extends Activity {
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
             final View focused = getCurrentFocus();
-            if (focused instanceof Button || focused instanceof CheckBox) {
+            if (focused instanceof Button) {
                 return false;
             }
             if (!repeating) {

@@ -823,7 +823,7 @@ final class TvBrowseHome {
         }
 
         @Override
-        public void onFocusChanged(@NonNull final View view, final boolean hasFocus) {
+        public void onFocusChanged(final boolean hasFocus) {
             if (hasFocus && mRail != null && mItem != null) {
                 mOwner.onCardFocused(mRail, mItem);
             }
@@ -864,7 +864,7 @@ final class TvBrowseHome {
         }
 
         @Override
-        public void onAudioStateChanged(final boolean userEnabled, final boolean active) {
+        public void onAudioStateChanged() {
             mHome.syncSoundButtons();
         }
     }
