@@ -204,16 +204,18 @@ public final class DepthBackdropRenderer {
                 final double tileEnd = tileStart + span;
                 drawBand(
                         canvas,
-                        (float) tileStart,
-                        (float) tileMid,
+                        tileStart,
+                        tileMid,
+                        axisExtent,
                         viewportWidth,
                         viewportHeight,
                         vertical,
                         primaryColor);
                 drawBand(
                         canvas,
-                        (float) tileMid,
-                        (float) tileEnd,
+                        tileMid,
+                        tileEnd,
+                        axisExtent,
                         viewportWidth,
                         viewportHeight,
                         vertical,
@@ -224,8 +226,9 @@ public final class DepthBackdropRenderer {
 
     private void drawBand(
             final Canvas canvas,
-            final float start,
-            final float end,
+            final double start,
+            final double end,
+            final double axisExtent,
             final int viewportWidth,
             final int viewportHeight,
             final boolean vertical,
@@ -233,10 +236,15 @@ public final class DepthBackdropRenderer {
         if (color == 0) {
             return;
         }
+        final double clampedStart = Math.max(0.0, Math.min(axisExtent, start));
+        final double clampedEnd = Math.max(0.0, Math.min(axisExtent, end));
+        if (clampedEnd <= clampedStart) {
+            return;
+        }
         if (vertical) {
-            mTileRect.set(0f, start, viewportWidth, end);
+            mTileRect.set(0f, (float) clampedStart, viewportWidth, (float) clampedEnd);
         } else {
-            mTileRect.set(start, 0f, end, viewportHeight);
+            mTileRect.set((float) clampedStart, 0f, (float) clampedEnd, viewportHeight);
         }
         mPaint.setColor(color);
         canvas.drawRect(mTileRect, mPaint);
