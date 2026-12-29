@@ -625,7 +625,6 @@ def consume(project, staged, offline, mode, compiler=None):
     catalogs = project / "gradle"
     catalogs.mkdir()
     shutil.copy(ROOT / "gradle/libs.versions.toml", catalogs)
-    shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
     gradle(project, offline, "recordInputs", "assembleRelease")
     build = project / "build"
     verify_graph(build, mode, compiler)
@@ -662,7 +661,6 @@ def consume_apk(project, staged, offline, mode):
     catalogs = project / "gradle"
     catalogs.mkdir()
     shutil.copy(ROOT / "gradle/libs.versions.toml", catalogs)
-    shutil.copy(ROOT / "examples/compose/gradle/libs.versions.toml", catalogs / "compose.versions.toml")
 
     gradle(project, offline, "assembleDebug")
     apk = project / "build/outputs/apk/debug/reader-debug.apk"

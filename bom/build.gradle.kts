@@ -2,7 +2,7 @@ import com.vanniktech.maven.publish.JavaPlatform
 
 plugins {
     `java-platform`
-    alias(libs.plugins.maven.publish)
+    id("com.vanniktech.maven.publish")
 }
 
 val groupId = providers.gradleProperty("GROUP").get()

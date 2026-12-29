@@ -13,10 +13,10 @@ against the version catalogs, module build scripts, and `website/versions.json` 
 | `gradle` | `9.9.4` | `gradle/wrapper/gradle-wrapper.properties` |
 | `agp` | `9.5.3` | `gradle/libs.versions.toml` |
 | `javaTarget` | `17` | `gradle/libs.versions.toml` |
-| `kotlin` | `2.4.21` | `examples/compose/gradle/libs.versions.toml` |
-| `coroutinesStdlib` | `2.2.21` | `examples/compose/gradle/libs.versions.toml` |
-| `coroutines` | `1.11.0` | `examples/compose/gradle/libs.versions.toml` |
-| `composeBom` | `2026.12.00` | `examples/compose/gradle/libs.versions.toml` |
+| `kotlin` | `2.4.21` | `gradle/libs.versions.toml` |
+| `coroutinesStdlib` | `2.2.21` | `gradle/libs.versions.toml` |
+| `coroutines` | `1.11.0` | `gradle/libs.versions.toml` |
+| `composeBom` | `2026.12.00` | `gradle/libs.versions.toml` |
 | `adpfNdk` | `CMake 3.22.1+ (ANDROID_STL=none, ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON; dynamic NDK via parchmentNdkVersion / ANDROID_NDK_LATEST_HOME / ANDROID_NDK_HOME)` | `adpf/build.gradle.kts` |
 
 ## Artifact compatibility table

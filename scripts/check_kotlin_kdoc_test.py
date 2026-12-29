@@ -483,6 +483,66 @@ public data class Holder(public val currentProp: Int)
         )
         self.assertEqual(0, override_proc.returncode, override_proc.stderr or override_proc.stdout)
 
+    def test_require_tags_opt_in_enforces_param_and_return_without_changing_strict_default(self) -> None:
+        self._write_kt(
+            "tags/pkg/Partial.kt",
+            """package pkg
+
+/** Computes a sum without tag annotations. */
+public fun <T> combine(first: Int, second: T): String = "$first:$second"
+
+/** Performs a side-effect returning Unit implicitly. */
+public fun noop(flag: Boolean) {}
+
+/**
+ * Fully tagged function.
+ *
+ * @param x Input value.
+ * @return Doubled value.
+ */
+public fun doubled(x: Int): Int = x * 2
+""",
+        )
+        # Default strict mode allows summary-only KDocs.
+        default_res = check_source_roots((self.root / "tags",), display_root=self.root)
+        self.assertEqual(default_res.violations, ())
+
+        # Opt-in --require-tags flags missing @param, type @param, and non-Unit @return.
+        tagged_res = check_source_roots(
+            (self.root / "tags",),
+            display_root=self.root,
+            require_tags=True,
+        )
+        messages = [f"{v.qualified_name}: {v.message}" for v in tagged_res.violations]
+        self.assertTrue(any("pkg.combine" in m and "'T'" in m for m in messages), messages)
+        self.assertTrue(any("pkg.combine" in m and "'first'" in m for m in messages), messages)
+        self.assertTrue(any("pkg.combine" in m and "'second'" in m for m in messages), messages)
+        self.assertTrue(any("pkg.combine" in m and "@return" in m for m in messages), messages)
+        self.assertTrue(any("pkg.noop" in m and "'flag'" in m for m in messages), messages)
+        self.assertFalse(any("pkg.noop" in m and "@return" in m for m in messages), messages)
+        self.assertFalse(any("pkg.doubled" in m for m in messages), messages)
+
+        script = REPO_ROOT / "scripts/check_kotlin_kdoc.py"
+        cli_proc = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                str(script),
+                "--repo",
+                str(self.root),
+                "--source-root",
+                str(self.root / "tags"),
+                "--strict",
+                "--require-tags",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(1, cli_proc.returncode, cli_proc.stdout)
+        self.assertIn("Missing @return", cli_proc.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

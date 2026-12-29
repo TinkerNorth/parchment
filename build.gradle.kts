@@ -1,6 +1,7 @@
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
+
 plugins {
-    alias(libs.plugins.android.library) apply false
-    alias(libs.plugins.android.application) apply false
+    id("parchment.android-library") apply false
     alias(libs.plugins.spotless)
 }
 
@@ -28,6 +29,7 @@ spotless {
     }
     format("composeKotlin") {
         target(
+            "build-logic/src/**/*.kt",
             "checks/compose/**/*.kt",
             "checks/compose-native/**/*.kt",
             "checks/coroutines/**/*.kt",
@@ -72,12 +74,17 @@ subprojects {
         tasks.register("resolveRuntimeDependencies") {
             group = "verification"
             description = "Verifies the device runtime dependencies against this module's Gradle lockfile."
-            notCompatibleWithConfigurationCache("Resolves Android variants at execution time.")
+            for (variant in variants) {
+                val resolved =
+                    configurations.named(variant).map { configuration ->
+                        val graph = configuration.incoming.resolutionResult
+                        graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
+                        graph.allComponents.map { it.id.displayName }.sorted()
+                    }
+                inputs.property(variant, resolved)
+            }
             doLast {
-                variants.forEach { variant ->
-                    val graph = configurations.getByName(variant).incoming.resolutionResult
-                    graph.allDependencies.filterIsInstance<UnresolvedDependencyResult>().forEach { throw it.failure }
-                }
+                // Provider inputs above resolve each variant classpath against its strict lockfile.
             }
         }
     }

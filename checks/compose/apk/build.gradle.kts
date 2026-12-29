@@ -1,6 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
-    alias(ui.plugins.compose.compiler)
+    alias(libs.plugins.compose.compiler)
 }
 
 android {
@@ -31,5 +31,5 @@ android {
 
 dependencies {
     implementation("mobi.parchment:parchment-compose:0.0.0-compose-test")
-    implementation(ui.activity)
+    implementation(libs.activity)
 }

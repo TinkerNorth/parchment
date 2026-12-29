@@ -23,7 +23,12 @@ class CodeQLBuildTest(unittest.TestCase):
             line.split("@", 1)[0] for line in lines
             if line.startswith(("uses: github/codeql-action/", "run:"))
         ]
+        precompile_step = (
+            "run: bash scripts/gradle-with-maven-retry.sh "
+            "--console=plain --no-daemon -p build-logic jar"
+        )
         self.assertEqual(steps, [
+            precompile_step,
             "uses: github/codeql-action/init",
             "run: bash scripts/codeql-build.sh",
             "uses: github/codeql-action/analyze",
@@ -31,6 +36,10 @@ class CodeQLBuildTest(unittest.TestCase):
             "run: bash scripts/codeql-cpp-build.sh",
             "uses: github/codeql-action/analyze",
         ])
+        init_index = steps.index("uses: github/codeql-action/init")
+        analyze_index = steps.index("uses: github/codeql-action/analyze")
+        self.assertLess(steps.index(precompile_step), init_index)
+        self.assertNotIn(precompile_step, steps[init_index:analyze_index + 1])
 
     def test_cpp_codeql_build_script_traces_clean_adpf_native_build_with_retry(self):
         with tempfile.TemporaryDirectory() as temp:

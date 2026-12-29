@@ -10,7 +10,7 @@ from verify_compose_consumer import VERSION, verify_coroutines_inputs, verify_co
 from verify_compose_consumer_test import ArchiveFixture
 
 
-CATALOG = Path(__file__).resolve().parents[1] / "examples/compose/gradle/libs.versions.toml"
+CATALOG = Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
 VERSIONS = tomllib.loads(CATALOG.read_text(encoding="utf-8"))["versions"]
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
 METADATA = {"bundled": "2,2,0", "current": "2,4,0"}
