@@ -67,10 +67,25 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.ParallaxPlaneStrip
-import mobi.parchment.widget.adapterview.ParallaxSceneEntry
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
+import mobi.parchment.compose.lazy.internal.focus.BeyondBoundsNavigator
+import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsNode
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutController
+import mobi.parchment.compose.lazy.internal.layout.PagerWindowCore
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.motion.ParallaxPlaneStrip
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
+import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -129,7 +144,7 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
         withParityComposeHost(width = 300, height = 300, layoutDirection = LayoutDirection.Ltr, content = {
             surface.orientation = orientationState.value
             surface.reverseLayout = reverseState.value
-            Box(Modifier.fillMaxSize().testTag("sem-box").parchmentSemantics(surface))
+            Box(with(FocusNav) { Modifier.fillMaxSize().testTag("sem-box").applySemantics(surface) })
         }) { host ->
             val before = findParitySemanticsByTag(host.view, "sem-box")
             assertTrue(before.config.contains(SemanticsProperties.VerticalScrollAxisRange))
@@ -444,29 +459,27 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
         assertEquals(2, zoomState.columnCount)
 
         val hugePeriod = Long.MAX_VALUE / 4L
-        val maxScroll = circularVirtualMaxScroll(hugePeriod)
+        val maxScroll = CircularVirtualSpace.circularVirtualMaxScroll(hugePeriod)
         assertTrue("Expected positive non-overflow maxScroll, got $maxScroll", maxScroll > 0L)
         assertEquals(hugePeriod * 4L, maxScroll)
-        assertEquals(hugePeriod * 2L, circularCenterOffset(hugePeriod))
-        val nearest = nearestCircularOffset(maxScroll - 10L, hugePeriod, 0L, maxScroll)
+        assertEquals(hugePeriod * 2L, CircularVirtualSpace.circularCenterOffset(hugePeriod))
+        val nearest = CircularVirtualSpace.nearestCircularOffset(maxScroll - 10L, hugePeriod, 0L, maxScroll)
         assertTrue("Expected nearestCircularOffset within [0..maxScroll]", nearest in 0L..maxScroll)
 
         val surface = ListExtentSurface(itemCount = 50, spacingPx = 0, provider = null, vertical = true)
         assertEquals(49, surface.firstIndexAt(Long.MAX_VALUE))
 
         val hugePrefixProvider =
-            object : ItemExtentProvider {
+            object : ParchmentItemExtentProvider {
                 override fun getItemExtent(
                     position: Int,
-                    viewport: ViewGroup?,
                     vertical: Boolean,
                 ): Int = 100
 
                 override fun getItemExtentPrefix(
-                    exclusiveEnd: Int,
-                    viewport: ViewGroup?,
+                    count: Int,
                     vertical: Boolean,
-                ): Long = exclusiveEnd.toLong() * 100L
+                ): Long = count.toLong() * 100L
             }
         val prefixSurface =
             ListExtentSurface(itemCount = 20, spacingPx = 0, provider = hugePrefixProvider, vertical = true)
@@ -477,7 +490,7 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
     public fun pagerAxisExtentCoercesUnboundedFallbackToMinExtent() {
         assertEquals(
             500,
-            resolvePagerAxisExtent(
+            PagerWindowCore.resolveAxisExtent(
                 bounded = false,
                 maxExtent = Constraints.Infinity,
                 previewFallback = 360,
@@ -487,7 +500,7 @@ public class RtlSemanticsOverscanAndParityHardeningTest {
         )
         assertEquals(
             500,
-            resolvePagerAxisExtent(
+            PagerWindowCore.resolveAxisExtent(
                 bounded = false,
                 maxExtent = Constraints.Infinity,
                 previewFallback = 360,

@@ -48,6 +48,7 @@ import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.LocalParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentAccordionState
 import mobi.parchment.compose.lazy.ParchmentAutoPlayLoopMode
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentChromeScrollState
 import mobi.parchment.compose.lazy.ParchmentGridCells
 import mobi.parchment.compose.lazy.ParchmentHapticDetentConfig
@@ -95,7 +96,6 @@ import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import mobi.parchment.widget.adapterview.MotionTransform3D
 import mobi.parchment.widget.adapterview.PlaybackFocusConfig
 import mobi.parchment.widget.adapterview.PrependAnchorPolicy
-import mobi.parchment.widget.adapterview.R8GeometrySpiProbe
 import mobi.parchment.widget.adapterview.RecyclerParallaxView
 import mobi.parchment.widget.adapterview.SectionAdapter
 import mobi.parchment.widget.adapterview.SectionScrubber
@@ -105,7 +105,6 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinit
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.PatternLayoutManager
-import mobi.parchment.widget.adapterview.gridpatternview.R8PatternSpiProbe
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -117,8 +116,7 @@ class R8SmokeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val adapter = SmokeAdapter()
-        val spi = R8GeometrySpiProbe.verify()
-        val pattern = R8PatternSpiProbe.verify()
+        val spi = R8EngineSpiProbe.verify()
         val adpfAvailable = AdpfWorkloadHintSink.isAvailable()
         AdpfWorkloadHintSink.create().use { sink ->
             sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.PROGRAMMATIC_JUMP)
@@ -138,7 +136,7 @@ class R8SmokeActivity : ComponentActivity() {
             val outcome = standalone.awaitSmoothScrollToPosition(0)
             Log.i(
                 TAG,
-                "R8_SMOKE_OK R8_COMPOSE_NATIVE_OK spi=$spi pattern=$pattern adpf=$adpfAvailable " +
+                "R8_SMOKE_OK R8_COMPOSE_NATIVE_OK spi=$spi adpf=$adpfAvailable " +
                     "pooled=${pooled.childCount} parallax=${recyclerParallax.childCount} " +
                     "viewport=${state.itemCount} outcome=$outcome stage=$librarySummary " +
                     "xml=$xmlAndParcelSummary",
@@ -467,7 +465,7 @@ private fun ComposeNativeCarouselAndDeckSmokeHost(count: Int) {
     val deckState = rememberParchmentCardDeckState()
     Column {
         LazyParchmentCarousel(
-            preset = Preset.CENTERED_HERO,
+            preset = ParchmentCarouselPreset.CENTERED_HERO,
             preferredCardWidth = 180.dp,
             state = carouselState,
         ) {

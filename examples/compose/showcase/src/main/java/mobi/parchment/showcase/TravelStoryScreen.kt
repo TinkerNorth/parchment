@@ -402,7 +402,7 @@ private fun NativeTravelParallax(
                 midContent = { sceneId -> TravelBackdropChrome.MidCoastalDetailLayer(sceneId) },
             )
         }
-    val options = remember(notes, motionEnabled) { TravelBackdropChrome.buildSceneOptions(notes, motionEnabled) }
+    val options = remember(notes, motionEnabled) { TravelBackdropChrome.buildNativeSceneOptions(notes, motionEnabled) }
     val byId = remember(notes) { notes.items.associateBy { it.id } }
     val indexById = remember(notes) { notes.items.mapIndexed { idx, item -> item.id to idx }.toMap() }
     val hinge = LocalParchmentHingeBounds.current

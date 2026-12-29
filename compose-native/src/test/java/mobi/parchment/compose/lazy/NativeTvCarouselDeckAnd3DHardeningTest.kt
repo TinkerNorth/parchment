@@ -57,9 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
-import mobi.parchment.widget.adapterview.HapticDetentType
-import mobi.parchment.widget.adapterview.MaskedCarouselView
-import mobi.parchment.widget.adapterview.SectionScrubber
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,16 +79,16 @@ import kotlin.math.abs
 public class NativeTvCarouselDeckAnd3DHardeningTest {
     @Test
     public fun carouselFocusToFocalAlignsPeekingCardsAcrossAllFivePresetsAndCircular() {
-        for (preset in MaskedCarouselView.Preset.entries) {
+        for (preset in ParchmentCarouselPreset.entries) {
             verifyCarouselFocusToFocal(preset = preset, circular = false, focusToFocus = true)
         }
         verifyCarouselFocusToFocal(
-            preset = MaskedCarouselView.Preset.HERO,
+            preset = ParchmentCarouselPreset.HERO,
             circular = true,
             focusToFocus = true,
         )
         verifyCarouselFocusToFocal(
-            preset = MaskedCarouselView.Preset.HERO,
+            preset = ParchmentCarouselPreset.HERO,
             circular = false,
             focusToFocus = false,
         )
@@ -173,7 +171,7 @@ public class NativeTvCarouselDeckAnd3DHardeningTest {
 }
 
 private fun verifyCarouselFocusToFocal(
-    preset: MaskedCarouselView.Preset,
+    preset: ParchmentCarouselPreset,
     circular: Boolean,
     focusToFocus: Boolean,
 ) {
@@ -213,7 +211,7 @@ private fun verifyCarouselFocusToFocal(
         if (focusToFocus) {
             assertTrue(
                 "Preset $preset (circular=$circular) must scroll peeking card $targetIdx toward focal slot",
-                state.scrollOffsetPixels != beforeOffset || preset == MaskedCarouselView.Preset.FULL_SCREEN,
+                state.scrollOffsetPixels != beforeOffset || preset == ParchmentCarouselPreset.FULL_SCREEN,
             )
         } else {
             assertEquals(beforeOffset, state.scrollOffsetPixels)
@@ -229,7 +227,7 @@ private fun verifyCarouselHeroDpadUnderTvPivotSpec() {
         CompositionLocalProvider(LocalBringIntoViewSpec provides ParchmentPivotBringIntoViewSpec(0.25f)) {
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.HERO,
+                preset = ParchmentCarouselPreset.HERO,
                 preferredCardWidth = 220.dp,
                 state = state,
                 spacing = 8.dp,
@@ -299,7 +297,7 @@ private fun verifyAutoPlayCarouselHostFocusAndDpadReset() {
             Box(Modifier.size(40.dp).focusRequester(outsideReq).focusable())
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                preset = MaskedCarouselView.Preset.HERO,
+                preset = ParchmentCarouselPreset.HERO,
                 preferredCardWidth = 220.dp,
                 state = carouselState,
                 overscrollEffect = null,
@@ -785,11 +783,11 @@ private fun verifyHapticSoundFallbackAndSilentTvShortCircuit() {
     val fallbackController = ParchmentHapticDetentController(fallbackConfig)
     assertFalse(fallbackController.resolveHasVibrator(activity))
     assertTrue(fallbackController.hasActiveOutput(activity))
-    assertTrue(fallbackController.trigger(view, HapticDetentType.SNAP_TICK, velocityPxPerSec = 0f))
+    assertTrue(fallbackController.trigger(view, ParchmentHapticDetentType.SNAP_TICK, velocityPxPerSec = 0f))
     assertEquals(listOf(SoundEffectConstants.NAVIGATION_DOWN), playedSounds)
-    assertTrue(fallbackController.trigger(view, HapticDetentType.REJECT, velocityPxPerSec = 0f))
+    assertTrue(fallbackController.trigger(view, ParchmentHapticDetentType.REJECT, velocityPxPerSec = 0f))
     assertEquals(SoundEffectConstants.NAVIGATION_UP, playedSounds.last())
-    assertTrue(fallbackController.trigger(view, HapticDetentType.CONFIRM, velocityPxPerSec = 0f))
+    assertTrue(fallbackController.trigger(view, ParchmentHapticDetentType.CONFIRM, velocityPxPerSec = 0f))
     assertEquals(SoundEffectConstants.CLICK, playedSounds.last())
 
     // Silent TV (no vibrator + soundFallbackEnabled = false) short-circuits observer cleanly.
@@ -958,9 +956,9 @@ private fun Tv6ScrubberAlignHarness(
 ) {
     val sections =
         ParchmentSectionList.of(
-            SectionScrubber.Section(1L, "A", 0),
-            SectionScrubber.Section(2L, "B", 4),
-            SectionScrubber.Section(3L, "C", 8),
+            ParchmentSection(1L, "A", 0),
+            ParchmentSection(2L, "B", 4),
+            ParchmentSection(3L, "C", 8),
         )
     val density = LocalDensity.current
     val rowH = with(density) { 100.toDp() }

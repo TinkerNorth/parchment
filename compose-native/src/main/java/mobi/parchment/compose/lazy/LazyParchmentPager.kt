@@ -19,6 +19,10 @@ import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
 import mobi.parchment.widget.adapterview.SnapAlignment
 
 private const val CENTER_FRACTION = 0.5

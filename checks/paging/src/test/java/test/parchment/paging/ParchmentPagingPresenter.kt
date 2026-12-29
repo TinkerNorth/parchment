@@ -89,9 +89,17 @@ internal open class ParchmentPagingPresenter<T : Any>(
         val placeholderDelta = event.newPlaceholdersBefore - event.oldPlaceholdersBefore
         val delta = placeholderDelta - event.dropCount
         if (delta > 0) {
-            emitRangeInserted(event.oldPlaceholdersBefore, delta)
-            if (event.dropCount > 0) {
-                emitRangeChanged(event.oldPlaceholdersBefore + delta, event.dropCount)
+            // Never emit INSERT at index 0 during a DropPrepend so OnPrependAnchorListener is not falsely triggered.
+            if (event.oldPlaceholdersBefore == 0 && event.dropCount == 0) {
+                emitDataSetChanged()
+            } else if (event.oldPlaceholdersBefore == 0) {
+                emitRangeInserted(event.dropCount, delta)
+                emitRangeChanged(0, event.dropCount)
+            } else {
+                emitRangeInserted(event.oldPlaceholdersBefore, delta)
+                if (event.dropCount > 0) {
+                    emitRangeChanged(event.oldPlaceholdersBefore + delta, event.dropCount)
+                }
             }
         } else if (delta < 0) {
             val removeStart = minOf(event.oldPlaceholdersBefore, event.newPlaceholdersBefore)

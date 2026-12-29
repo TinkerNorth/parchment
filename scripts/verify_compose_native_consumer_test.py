@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
@@ -68,12 +69,20 @@ def synthetic_classes() -> dict[str, bytes]:
 
 
 def synthetic_payload() -> dict[str, bytes | str]:
+    strings_xml = ROOT / "compose-native/src/main/res/values/strings.xml"
+    r_lines: list[str] = []
+    if strings_xml.is_file():
+        root = ET.fromstring(strings_xml.read_bytes())
+        for child in root:
+            r_lines.append(f"int {child.tag} {child.attrib['name']} 0x0")
     payload: dict[str, bytes | str] = {
         "AndroidManifest.xml": MANIFEST,
-        "R.txt": "",
+        "R.txt": "".join(f"{line}\n" for line in sorted(r_lines)),
         PROPERTIES: AAR_SETTINGS,
         "classes.jar": make_zip(synthetic_classes()),
     }
+    if strings_xml.is_file():
+        payload["res/values/values.xml"] = strings_xml.read_bytes()
     consumer_rules = ROOT / "compose-native/consumer-rules.pro"
     if consumer_rules.is_file():
         payload["proguard.txt"] = consumer_rules.read_bytes()
@@ -187,6 +196,7 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
         jar = synthetic_classes()
         for bad_owner in (
             "mobi/parchment/compose/lazy/UnexpectedProbe",
+            "mobi/parchment/widget/adapterview/SplitPackageLeak",
             "other/ForeignLeak",
             "mobi/parchment/compose/GalleryKt",
         ):

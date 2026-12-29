@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import android.os.Looper
-import android.view.ViewGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
@@ -32,9 +31,19 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -250,8 +259,8 @@ public class NativePinchPrependPlaybackTest {
         assertTrue(surface.observeMeasured(50_000, 320))
         assertTrue(surface.observeMeasured(initialCount - 1, 220))
 
-        assertTrue(surface.canSplicePrepend(25))
-        surface.splicePrepend(25)
+        assertTrue(surface.canSpliceInsertAt(0, 25))
+        surface.spliceInsertAt(0, 25, 0)
         assertEquals(initialCount + 25, surface.itemCount)
         assertEquals(100, surface.extentOf(0))
         assertEquals(180, surface.extentOf(25))
@@ -262,8 +271,8 @@ public class NativePinchPrependPlaybackTest {
         assertEquals(25L * 104L + 184L, surface.startOf(26))
 
         val beforeTrimCount = surface.itemCount
-        assertTrue(surface.canSplicePrepend(20, 20))
-        surface.splicePrependAndTrim(20, 20)
+        assertTrue(surface.canSpliceInsertAt(0, 20, 20))
+        surface.spliceInsertAt(0, 20, 20)
         assertEquals(beforeTrimCount, surface.itemCount)
         assertEquals(100, surface.extentOf(0))
         assertEquals(180, surface.extentOf(45))
@@ -275,32 +284,30 @@ public class NativePinchPrependPlaybackTest {
     @Test
     public fun listExtentSurfaceSplicePrependAndTrimShiftsPrefixDeltas() {
         val prefixProvider =
-            object : ItemExtentProvider {
+            object : ParchmentItemExtentProvider {
                 override fun getItemExtent(
                     position: Int,
-                    viewport: ViewGroup?,
                     vertical: Boolean,
                 ): Int = 80
 
                 override fun getItemExtentPrefix(
-                    exclusiveEnd: Int,
-                    viewport: ViewGroup?,
+                    count: Int,
                     vertical: Boolean,
-                ): Long = exclusiveEnd.toLong() * 80L
+                ): Long = count.toLong() * 80L
             }
         val surface = ListExtentSurface(itemCount = 50, spacingPx = 0, provider = prefixProvider, vertical = true)
         assertTrue(surface.observeMeasured(5, 140))
         assertTrue(surface.observeMeasured(45, 200))
 
-        assertTrue(surface.canSplicePrepend(10))
-        surface.splicePrepend(10)
+        assertTrue(surface.canSpliceInsertAt(0, 10))
+        surface.spliceInsertAt(0, 10, 0)
         assertEquals(60, surface.itemCount)
         assertEquals(140, surface.extentOf(15))
         assertEquals(200, surface.extentOf(55))
         assertEquals(80, surface.extentOf(5))
 
-        assertTrue(surface.canSplicePrepend(10, 10))
-        surface.splicePrependAndTrim(10, 10)
+        assertTrue(surface.canSpliceInsertAt(0, 10, 10))
+        surface.spliceInsertAt(0, 10, 10)
         assertEquals(60, surface.itemCount)
         assertEquals(140, surface.extentOf(25))
         assertEquals(80, surface.extentOf(55))
@@ -853,7 +860,7 @@ private class SpatialControllerHarness(
     fun measure(policy: ParchmentPrependAnchorPolicy) {
         providerState.value = buildProvider(idsState.value)
         controller.sync(
-            SpatialGridConfig(SpatialGridMode.MASONRY, ratios, fixedLanes = 2, 0, 0, 0),
+            SpatialGridConfig(true, ratios, fixedLanes = 2, 0, 0, 0),
             SpatialGridFlags(
                 contentPadding = PaddingValues(),
                 reverseLayout = false,

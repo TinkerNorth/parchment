@@ -6,6 +6,7 @@ package mobi.parchment.compose.lazy
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -17,22 +18,50 @@ import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.focus.BeyondBoundsNavigator
+import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListMeasurePass
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.SectionDecorationRange
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialSurfaceCache
+import mobi.parchment.compose.lazy.internal.layout.StickyHeaderEntry
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.layout.buildParentHeaderSlots
+import mobi.parchment.compose.lazy.internal.layout.canReuseSpatialSurface
+import mobi.parchment.compose.lazy.internal.layout.drawSectionDecorations
+import mobi.parchment.compose.lazy.internal.layout.findActiveChildHeaderSlot
+import mobi.parchment.compose.lazy.internal.layout.findActiveParentSlotIndex
+import mobi.parchment.compose.lazy.internal.layout.findFirstDecorationRangeIndex
+import mobi.parchment.compose.lazy.internal.layout.isSameSpatialGeometry
+import mobi.parchment.compose.lazy.internal.layout.observeFiniteHeal
+import mobi.parchment.compose.lazy.internal.layout.recordListState
+import mobi.parchment.compose.lazy.internal.layout.tileConstraints
+import mobi.parchment.compose.lazy.internal.layout.updatePinnedItemInfo
+import mobi.parchment.engine.SpatialIndexEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.SpatialIndexSurface
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
 
 public class NativeLayoutsAndSectionsHardeningTest {
     @Test
@@ -241,31 +270,36 @@ public class NativeLayoutsAndSectionsHardeningTest {
     @Test
     public fun spatialSurfaceProvidesTileConstraintsInvalidatesOnMutationAndUpdatesBoundsForDistantJumps() {
         val ratios = ItemAspectRatios { pos -> if (pos % 3 == 0) 1.5f else 0.8f }
+        val ratioLookup = SpatialIndexEngine.AspectRatioLookup { pos -> ratios.getItemAspectRatio(pos) }
         val itemCount = 5_000
-        val masonry =
-            SpatialIndexSurface.masonry(ratios, widthPx = 320, columns = 2, horizontalGapPx = 8, verticalGapPx = 8)
-        val firstVisible = masonry.visible(0L, 800, itemCount)
-        assertTrue(firstVisible.isNotEmpty())
+        val masonry = SpatialIndexEngine.masonry(ratioLookup, 320, 2, 8, 8)
+        val firstVisibleCount = masonry.queryVisible(0L, 800L, itemCount)
+        assertTrue(firstVisibleCount > 0)
 
-        val prefetched = masonry.tileConstraints(firstVisible.last().position + 1, itemCount)
+        val prefetched = masonry.tileConstraints(masonry.visiblePosition(firstVisibleCount - 1) + 1, itemCount)
         assertNotNull(prefetched)
         assertTrue(prefetched!!.hasFixedWidth && prefetched.hasFixedHeight)
         assertTrue(prefetched.maxWidth > 0 && prefetched.maxHeight > 0)
         assertNull(masonry.tileConstraints(-1, itemCount))
         assertNull(masonry.tileConstraints(itemCount, itemCount))
 
-        val placement = masonry.tilePlacement(25, offset = 0L, itemCount = itemCount)
-        assertNotNull(placement)
-        assertEquals(25, placement!!.position)
-        assertTrue(placement.width > 0 && placement.height > 0)
+        masonry.ensurePosition(25, itemCount)
+        assertTrue(masonry.itemCrossSize(25) > 0 && masonry.itemMainSize(25) > 0)
 
         // Mutation invalidation: same config + breadth but changed count or snapshot must NOT reuse surface.
-        val config = SpatialGridConfig(SpatialGridMode.MASONRY, ratios, fixedLanes = 2, 0, 8, 8)
+        val config = SpatialGridConfig(true, ratios, fixedLanes = 2, 0, 8, 8)
         val initialProvider = PatternItemProvider.collect { items(count = 20, key = { it.toLong() }) { _ -> } }
         val grownProvider = PatternItemProvider.collect { items(count = 25, key = { it.toLong() }) { _ -> } }
         val reorderedProvider =
             PatternItemProvider.collect { items(count = 20, key = { (19 - it).toLong() }) { _ -> } }
-        val cache = SpatialSurfaceCache(masonry, config, initialProvider.itemCount, initialProvider.snapshot)
+        val cache =
+            SpatialSurfaceCache(
+                masonry,
+                config,
+                initialProvider.itemCount,
+                initialProvider.snapshot,
+                PrependAnchorCore.capture(initialProvider),
+            )
 
         assertTrue(canReuseSpatialSurface(cache, config, initialProvider, breadth = 320))
         assertFalse(canReuseSpatialSurface(cache, config, grownProvider, breadth = 320))
@@ -275,58 +309,15 @@ public class NativeLayoutsAndSectionsHardeningTest {
 
         // Distant jump on 5,000-item Masonry and Justified grids must expand scrollEngine.maximum instead of clamping.
         verifyDistantJumpExpandsBounds(
-            SpatialIndexSurface.masonry(ratios, widthPx = 320, columns = 2, horizontalGapPx = 8, verticalGapPx = 8),
+            SpatialIndexEngine.masonry(ratioLookup, 320, 2, 8, 8),
             itemCount = itemCount,
             targetIndex = 2_000,
         )
         verifyDistantJumpExpandsBounds(
-            SpatialIndexSurface.justified(ratios, widthPx = 360, targetRowHeightPx = 120, gapPx = 8),
+            SpatialIndexEngine.justified(ratioLookup, 360, 120, 8),
             itemCount = itemCount,
             targetIndex = 2_000,
         )
-    }
-
-    @Test
-    public fun isBeyondViewportRespectsLtrRtlAndReverseLayout() {
-        val viewport = 400
-        val leftOutside = Rect(left = -120f, top = 0f, right = -10f, bottom = 100f)
-        val rightOutside = Rect(left = 410f, top = 0f, right = 520f, bottom = 100f)
-        val inside = Rect(left = 100f, top = 100f, right = 200f, bottom = 200f)
-
-        // Horizontal LTR normal: forward -> right, backward -> left.
-        val hLtr = ViewportAxis(Orientation.Horizontal, reverseLayout = false, LayoutDirection.Ltr)
-        assertTrue(isBeyondViewport(rightOutside, hLtr, viewport, forward = true))
-        assertFalse(isBeyondViewport(leftOutside, hLtr, viewport, forward = true))
-        assertTrue(isBeyondViewport(leftOutside, hLtr, viewport, forward = false))
-        assertFalse(isBeyondViewport(inside, hLtr, viewport, forward = true))
-
-        // Horizontal RTL normal: forward -> left, backward -> right.
-        val hRtl = ViewportAxis(Orientation.Horizontal, reverseLayout = false, LayoutDirection.Rtl)
-        assertTrue(isBeyondViewport(leftOutside, hRtl, viewport, forward = true))
-        assertFalse(isBeyondViewport(rightOutside, hRtl, viewport, forward = true))
-        assertTrue(isBeyondViewport(rightOutside, hRtl, viewport, forward = false))
-        assertFalse(isBeyondViewport(leftOutside, hRtl, viewport, forward = false))
-        assertFalse(isBeyondViewport(inside, hRtl, viewport, forward = true))
-
-        // Horizontal LTR reverseLayout: forward -> left, backward -> right.
-        val hLtrRev = ViewportAxis(Orientation.Horizontal, reverseLayout = true, LayoutDirection.Ltr)
-        assertTrue(isBeyondViewport(leftOutside, hLtrRev, viewport, forward = true))
-        assertTrue(isBeyondViewport(rightOutside, hLtrRev, viewport, forward = false))
-
-        // Horizontal RTL reverseLayout: double mirror -> forward -> right, backward -> left.
-        val hRtlRev = ViewportAxis(Orientation.Horizontal, reverseLayout = true, LayoutDirection.Rtl)
-        assertTrue(isBeyondViewport(rightOutside, hRtlRev, viewport, forward = true))
-        assertTrue(isBeyondViewport(leftOutside, hRtlRev, viewport, forward = false))
-
-        // Vertical ignores RTL layoutDirection and only flips on reverseLayout.
-        val topOutside = Rect(left = 0f, top = -100f, right = 100f, bottom = 0f)
-        val bottomOutside = Rect(left = 0f, top = 400f, right = 100f, bottom = 500f)
-        val vRtl = ViewportAxis(Orientation.Vertical, reverseLayout = false, LayoutDirection.Rtl)
-        assertTrue(isBeyondViewport(bottomOutside, vRtl, viewport, forward = true))
-        assertTrue(isBeyondViewport(topOutside, vRtl, viewport, forward = false))
-        val vRtlRev = ViewportAxis(Orientation.Vertical, reverseLayout = true, LayoutDirection.Rtl)
-        assertTrue(isBeyondViewport(topOutside, vRtlRev, viewport, forward = true))
-        assertTrue(isBeyondViewport(bottomOutside, vRtlRev, viewport, forward = false))
     }
 
     @Test
@@ -334,8 +325,8 @@ public class NativeLayoutsAndSectionsHardeningTest {
         // Skips 3 non-focusable items (e.g. sticky headers/dividers) and stops on focusable step 4.
         val visited = ArrayList<Pair<Int, Boolean>>()
         val focused =
-            runBeyondBoundsSteps(
-                maxSteps = MAX_BEYOND_BOUNDS_STEPS,
+            FocusNav.runBeyondBoundsSteps(
+                maxSteps = FocusNav.MAX_BEYOND_BOUNDS_STEPS,
                 hasTarget = { step -> step <= 10 },
                 evaluate = { step, hasMore ->
                     visited.add(step to hasMore)
@@ -348,8 +339,8 @@ public class NativeLayoutsAndSectionsHardeningTest {
         // Stops cleanly when hitting end of list before maxSteps, reporting hasMoreContent = false on last item.
         visited.clear()
         val endResult =
-            runBeyondBoundsSteps(
-                maxSteps = MAX_BEYOND_BOUNDS_STEPS,
+            FocusNav.runBeyondBoundsSteps(
+                maxSteps = FocusNav.MAX_BEYOND_BOUNDS_STEPS,
                 hasTarget = { step -> step <= 3 },
                 evaluate = { step, hasMore ->
                     visited.add(step to hasMore)
@@ -362,8 +353,8 @@ public class NativeLayoutsAndSectionsHardeningTest {
         // Caps strictly at MAX_BEYOND_BOUNDS_STEPS (8) when all items are non-focusable.
         visited.clear()
         val capped =
-            runBeyondBoundsSteps(
-                maxSteps = MAX_BEYOND_BOUNDS_STEPS,
+            FocusNav.runBeyondBoundsSteps(
+                maxSteps = FocusNav.MAX_BEYOND_BOUNDS_STEPS,
                 hasTarget = { step -> step <= 100 },
                 evaluate = { step, hasMore ->
                     visited.add(step to hasMore)
@@ -371,7 +362,7 @@ public class NativeLayoutsAndSectionsHardeningTest {
                 },
             )
         assertNull(capped)
-        assertEquals(MAX_BEYOND_BOUNDS_STEPS, visited.size)
+        assertEquals(FocusNav.MAX_BEYOND_BOUNDS_STEPS, visited.size)
         assertTrue(visited.dropLast(1).all { it.second })
         assertFalse(visited.last().second)
 
@@ -396,7 +387,7 @@ public class NativeLayoutsAndSectionsHardeningTest {
 
     @Test
     public fun safeMeasuredContentHandlesZeroOneAndMultipleMeasurables() {
-        val empty = SafeMeasuredContent.fromMeasurables(emptyList(), Constraints.fixedWidth(200))
+        val empty = LayoutPlacementCore.measureItemSafely(stubScope(emptyList()), 0, Constraints.fixedWidth(200))
         assertNull(empty.primary)
         assertNull(empty.extras)
         assertEquals(0, empty.width)
@@ -404,8 +395,9 @@ public class NativeLayoutsAndSectionsHardeningTest {
 
         val spec = ParchmentItemAnimationSpec(fadeInSpec = tween(100), placementSpec = null, fadeOutSpec = null)
         val single =
-            SafeMeasuredContent.fromMeasurables(
-                listOf(FakeMeasurable(width = 120, height = 48, parentData = spec)),
+            LayoutPlacementCore.measureItemSafely(
+                stubScope(listOf(FakeMeasurable(width = 120, height = 48, parentData = spec))),
+                0,
                 Constraints(0, 300, 0, 300),
             )
         assertNotNull(single.primary)
@@ -415,12 +407,15 @@ public class NativeLayoutsAndSectionsHardeningTest {
         assertEquals(spec, single.animationSpec)
 
         val multi =
-            SafeMeasuredContent.fromMeasurables(
-                listOf(
-                    FakeMeasurable(width = 80, height = 40, parentData = null),
-                    FakeMeasurable(width = 150, height = 30, parentData = spec),
-                    FakeMeasurable(width = 100, height = 90, parentData = null),
+            LayoutPlacementCore.measureItemSafely(
+                stubScope(
+                    listOf(
+                        FakeMeasurable(width = 80, height = 40, parentData = null),
+                        FakeMeasurable(width = 150, height = 30, parentData = spec),
+                        FakeMeasurable(width = 100, height = 90, parentData = null),
+                    ),
                 ),
+                0,
                 Constraints(0, 300, 0, 300),
             )
         assertNotNull(multi.primary)
@@ -429,6 +424,14 @@ public class NativeLayoutsAndSectionsHardeningTest {
         assertEquals(90, multi.height)
         assertEquals(spec, multi.animationSpec)
     }
+
+    private fun stubScope(measurables: List<Measurable>): LazyLayoutMeasureScope =
+        Proxy.newProxyInstance(
+            LazyLayoutMeasureScope::class.java.classLoader,
+            arrayOf(LazyLayoutMeasureScope::class.java),
+        ) { _, method, _ ->
+            if (method.name == "compose") measurables else error("Unexpected call: ${method.name}")
+        } as LazyLayoutMeasureScope
 
     @Test
     public fun finiteHealCompensatesUpwardScrollAndRepinsFollowTail() {
@@ -489,20 +492,20 @@ public class NativeLayoutsAndSectionsHardeningTest {
     }
 
     private fun verifyDistantJumpExpandsBounds(
-        surface: SpatialIndexSurface,
+        engine: SpatialIndexEngine,
         itemCount: Int,
         targetIndex: Int,
     ) {
         val viewportHeight = 800
-        val initialTiles = surface.visible(0L, viewportHeight, itemCount)
-        assertTrue(initialTiles.isNotEmpty())
+        val initialCount = engine.queryVisible(0L, viewportHeight.toLong(), itemCount)
+        assertTrue(initialCount > 0)
         val state = ParchmentState()
         state.scrollEngine.onRemeasurementAvailable(
             object : Remeasurement {
                 override fun forceRemeasure() = Unit
             },
         )
-        val initialMax = (surface.knownHeight() - viewportHeight).coerceAtLeast(0L)
+        val initialMax = (engine.totalExtent() - viewportHeight).coerceAtLeast(0L)
         state.scrollEngine.updateBounds(initialMax)
         val resolver =
             object : ScrollTargetResolver {
@@ -512,20 +515,28 @@ public class NativeLayoutsAndSectionsHardeningTest {
                 override fun scrollOffsetForItem(
                     index: Int,
                     edgeFromPadding: Int,
-                ): Long =
-                    resolveSpatialScrollOffset(
-                        state,
-                        surface,
-                        itemCount,
-                        SpatialJumpSpec(index, edgeFromPadding, viewportHeight, 0),
-                    )
+                ): Long {
+                    val bounded = index.coerceIn(0, itemCount - 1)
+                    val top = engine.topOf(bounded, itemCount)
+                    val target = (top + edgeFromPadding.toLong()).coerceAtLeast(0L)
+                    engine.ensureThrough(target + viewportHeight.toLong(), itemCount)
+                    val rawMax = (engine.totalExtent() - viewportHeight.toLong()).coerceAtLeast(0L)
+                    val bound =
+                        if (engine.packedCount() < itemCount) {
+                            maxOf(state.scrollEngine.maximum, rawMax, target + viewportHeight.toLong())
+                        } else {
+                            rawMax
+                        }
+                    state.scrollEngine.updateBounds(bound)
+                    return target.coerceIn(0L, state.scrollEngine.maximum)
+                }
             }
         state.attach(resolver, resolver)
 
         runBlocking {
             state.scrollToItem(targetIndex, 0)
         }
-        val expectedTop = surface.topOf(targetIndex, itemCount)
+        val expectedTop = engine.topOf(targetIndex, itemCount)
         assertTrue(expectedTop > initialMax)
         assertEquals(expectedTop, state.scrollOffsetPixels)
         assertTrue(state.scrollEngine.maximum >= expectedTop)
@@ -533,7 +544,7 @@ public class NativeLayoutsAndSectionsHardeningTest {
         runBlocking {
             state.scrollToItem(itemCount - 1, 0)
         }
-        val finalMax = (surface.knownHeight() - viewportHeight).coerceAtLeast(0L)
+        val finalMax = (engine.totalExtent() - viewportHeight).coerceAtLeast(0L)
         assertEquals(finalMax, state.scrollEngine.maximum)
         assertEquals(finalMax, state.scrollOffsetPixels)
     }

@@ -20,6 +20,7 @@ dependencies {
         testImplementation("com.google.guava:guava:33.8.0-jre")
     }
     testImplementation(project(":parchment-compose"))
+    testImplementation(project(":parchment-compose-native"))
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.foundation)
     testImplementation(libs.activity)

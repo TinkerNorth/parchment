@@ -21,10 +21,34 @@ import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutFlags
 
 /**
  * Native Compose vertical pattern grid backed by Parchment's spatial geometry, 64-bit scroll
- * engine, O(1) stable-ID anchor restoration, lookahead prefetch, semantics, and item animations.
+ * engine, O(1) stable-ID anchor restoration, zero-jump top prepend anchoring, lookahead prefetch,
+ * semantics, and item animations.
+ *
+ * @param pattern vertical [ParchmentPattern] defining repeating tile groups
+ * @param modifier layout modifier applied to the pattern grid surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
+ * @param contentPadding outer padding applied around pattern content
+ * @param reverseLayout whether tiles are laid out and scrolled in reverse direction
+ * @param spacing nonnegative gap in `Dp` between adjacent tiles
+ * @param ratio positive tile height-to-width aspect ratio multiplier
+ * @param circular whether the grid wraps infinitely at both boundaries
+ * @param flingBehavior fling physics applied after touch drags
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
+ * @param overscrollEffect edge overscroll effect (suppressed when [circular] is `true`)
+ * @param clipToPadding whether visible tiles are clipped inside [contentPadding]
+ * @param prependAnchorPolicy policy governing scroll anchoring across top prepends
+ * @param onPrepend optional callback invoked with [ParchmentPrependEvent] when a top prepend holds
+ *   the viewport anchored to an existing item
+ * @param content item builder DSL declaring keyed pattern items or snapshots
  */
 @Composable
 public fun LazyParchmentPattern(
@@ -40,6 +64,8 @@ public fun LazyParchmentPattern(
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
     clipToPadding: Boolean = false,
+    prependAnchorPolicy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
     content: ParchmentPatternScope.() -> Unit,
 ) {
     require(pattern.orientation == Orientation.Vertical) {
@@ -58,14 +84,32 @@ public fun LazyParchmentPattern(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
+        prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend),
         content = content,
     )
 }
 
 /**
  * Native Compose horizontal pattern grid supporting LTR/RTL layout direction, `reverseLayout`,
- * opt-in circular wrapping, 64-bit pixel scrolling, anchor restoration, lookahead prefetch,
- * semantics, and item animations.
+ * opt-in circular wrapping, zero-jump leading prepend anchoring, 64-bit pixel scrolling, anchor
+ * restoration, lookahead prefetch, semantics, and item animations.
+ *
+ * @param pattern horizontal [ParchmentPattern] defining repeating tile groups
+ * @param modifier layout modifier applied to the pattern grid surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
+ * @param contentPadding outer padding applied around pattern content
+ * @param reverseLayout whether tiles are laid out and scrolled in reverse direction
+ * @param spacing nonnegative gap in `Dp` between adjacent tiles
+ * @param ratio positive tile width-to-height aspect ratio multiplier
+ * @param circular whether the grid wraps infinitely at both boundaries
+ * @param flingBehavior fling physics applied after touch drags
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
+ * @param overscrollEffect edge overscroll effect (suppressed when [circular] is `true`)
+ * @param clipToPadding whether visible tiles are clipped inside [contentPadding]
+ * @param prependAnchorPolicy policy governing scroll anchoring across leading prepends
+ * @param onPrepend optional callback invoked with [ParchmentPrependEvent] when a leading prepend holds
+ *   the viewport anchored to an existing item
+ * @param content item builder DSL declaring keyed pattern items or snapshots
  */
 @Composable
 public fun LazyHorizontalParchmentPattern(
@@ -81,6 +125,8 @@ public fun LazyHorizontalParchmentPattern(
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
     clipToPadding: Boolean = false,
+    prependAnchorPolicy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
     content: ParchmentPatternScope.() -> Unit,
 ) {
     require(pattern.orientation == Orientation.Horizontal) {
@@ -99,6 +145,7 @@ public fun LazyHorizontalParchmentPattern(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
+        prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend),
         content = content,
     )
 }
@@ -117,6 +164,7 @@ private fun ParchmentPatternLayout(
     userScrollEnabled: Boolean,
     overscrollEffect: OverscrollEffect?,
     clipToPadding: Boolean,
+    prependOptions: PrependAnchorOptions,
     content: ParchmentPatternScope.() -> Unit,
 ) {
     require(spacing >= 0.dp) { "Pattern spacing must be nonnegative." }
@@ -138,7 +186,7 @@ private fun ParchmentPatternLayout(
         remember(state, providerState) {
             PatternLayoutController(state, providerState, coroutineScope, graphicsContext)
         }
-    val flags = PatternLayoutFlags(reverseLayout, clipToPadding, circular)
+    val flags = PatternLayoutFlags(reverseLayout, clipToPadding, circular, prependOptions)
     val config = PatternLayoutConfig(pattern, spacingPx, ratio, contentPadding, flags)
     controller.sync(config, isInspection, animationsDisabled)
 

@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import android.content.res.Resources
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.input.key.KeyEvent
@@ -25,6 +26,7 @@ import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -38,6 +40,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
+import mobi.parchment.compose.lazy.internal.interactions.GestureInteractions
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.sign
@@ -104,23 +108,30 @@ internal fun buildGestureAccessibilityActions(
     config: ParchmentItemGestureConfig,
     callbacks: ParchmentItemGestureCallbacks,
 ): List<CustomAccessibilityAction> {
+    val node = ParchmentItemGestureNode(key, index, gestureState, config, callbacks)
+    return node.buildAccessibilityActions(null)
+}
+
+private fun ParchmentItemGestureNode.buildAccessibilityActions(resources: Resources?): List<CustomAccessibilityAction> {
     val actions = ArrayList<CustomAccessibilityAction>(MAX_CUSTOM_ACTIONS)
     val onMove = callbacks.onMove
     if (config.dragEnabled && onMove != null) {
         val stateCount = gestureState.state.totalItemsCount
         val totalCount = if (stateCount > 0) stateCount else gestureState.state.currentItemCount()
-        if (index > 0) {
+        if (itemIndex > 0) {
+            val label = ParchmentA11y.string(resources, R.string.parchment_compose_move_earlier, ACTION_MOVE_EARLIER)
             actions.add(
-                CustomAccessibilityAction(ACTION_MOVE_EARLIER) {
-                    onMove(index, index - 1)
+                CustomAccessibilityAction(label) {
+                    onMove(itemIndex, itemIndex - 1)
                     true
                 },
             )
         }
-        if (index + 1 < totalCount) {
+        if (itemIndex + 1 < totalCount) {
+            val label = ParchmentA11y.string(resources, R.string.parchment_compose_move_later, ACTION_MOVE_LATER)
             actions.add(
-                CustomAccessibilityAction(ACTION_MOVE_LATER) {
-                    onMove(index, index + 1)
+                CustomAccessibilityAction(label) {
+                    onMove(itemIndex, itemIndex + 1)
                     true
                 },
             )
@@ -128,18 +139,20 @@ internal fun buildGestureAccessibilityActions(
     }
     val onSwipeStart = callbacks.onSwipeStart
     if (config.swipeStartEnabled && onSwipeStart != null) {
+        val label = ParchmentA11y.string(resources, R.string.parchment_compose_swipe_start, ACTION_SWIPE_START)
         actions.add(
-            CustomAccessibilityAction(ACTION_SWIPE_START) {
-                onSwipeStart(index, key)
+            CustomAccessibilityAction(label) {
+                onSwipeStart(itemIndex, itemKey)
                 true
             },
         )
     }
     val onSwipeEnd = callbacks.onSwipeEnd
     if (config.swipeEndEnabled && onSwipeEnd != null) {
+        val label = ParchmentA11y.string(resources, R.string.parchment_compose_swipe_end, ACTION_SWIPE_END)
         actions.add(
-            CustomAccessibilityAction(ACTION_SWIPE_END) {
-                onSwipeEnd(index, key)
+            CustomAccessibilityAction(label) {
+                onSwipeEnd(itemIndex, itemKey)
                 true
             },
         )
@@ -278,7 +291,8 @@ internal class ParchmentItemGestureNode(
     }
 
     override fun SemanticsPropertyReceiver.applySemantics() {
-        val actions = buildGestureAccessibilityActions(itemKey, itemIndex, gestureState, config, callbacks)
+        val resources = if (isAttached) currentValueOf(LocalContext).resources else null
+        val actions = buildAccessibilityActions(resources)
         if (actions.isNotEmpty()) {
             customActions = actions
         }
@@ -287,7 +301,7 @@ internal class ParchmentItemGestureNode(
     override fun onPreKeyEvent(event: KeyEvent): Boolean = false
 
     override fun onKeyEvent(event: KeyEvent): Boolean =
-        handleItemGestureKeyEvent(
+        GestureInteractions.handleItemGestureKeyEvent(
             node = this,
             event = event,
             layoutDirection = if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr,

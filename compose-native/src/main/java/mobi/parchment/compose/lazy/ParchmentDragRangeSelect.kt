@@ -29,6 +29,7 @@ import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
@@ -41,6 +42,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
+import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
+import mobi.parchment.compose.lazy.internal.focus.FocusNav
+import mobi.parchment.compose.lazy.internal.interactions.GestureInteractions
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -250,7 +256,8 @@ private fun stepLassoAutoScroll(
     if (speed == 0f) return false
     val dtSec = deltaNanos.coerceIn(0L, MAX_LASSO_FRAME_NANOS).toFloat() / NANOS_PER_SECOND
     val rawDelta = speed * dtSec
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, params.layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, params.layoutDirection)
     val signedDelta = if (mirrored) -rawDelta else rawDelta
     val consumed = state.dispatchRawDelta(signedDelta)
     return consumed != 0f
@@ -341,7 +348,15 @@ internal class ParchmentDragRangeSelectNode(
 
     override fun SemanticsPropertyReceiver.applySemantics() {
         if (lassoSession != null || keyboardSession != null) {
-            stateDescription = "${selectionState.count} selected"
+            val resources = if (isAttached) currentValueOf(LocalContext).resources else null
+            val selectedCount = selectionState.count
+            stateDescription =
+                ParchmentA11y.quantityString(
+                    resources = resources,
+                    resId = R.plurals.parchment_compose_selected_count,
+                    quantity = selectedCount,
+                    fallback = "$selectedCount selected",
+                )
         }
     }
 
@@ -426,15 +441,16 @@ internal class ParchmentDragRangeSelectNode(
                 preLassoSelection = selectionState.selectedKeys.toHashSet(),
             )
         lassoSession = session
-        applyDragLassoHit(this, session, lastPointerPosition, invalidate = false)
+        GestureInteractions.applyDragLassoHit(this, session, lastPointerPosition, invalidate = false)
         invalidateSemantics()
         autoScrollJob?.cancel()
         autoScrollJob =
             coroutineScope.launch {
-                var lastNanos = NO_FRAME_NANOS
+                var lastNanos = CriticalSpringDriver.NO_FRAME_NANOS
                 while (lassoSession === session && isAttached) {
                     val frameNanos = withFrameNanos { it }
-                    val elapsed = if (lastNanos != NO_FRAME_NANOS) frameNanos - lastNanos else 0L
+                    val elapsed =
+                        if (lastNanos != CriticalSpringDriver.NO_FRAME_NANOS) frameNanos - lastNanos else 0L
                     lastNanos = frameNanos
                     if (elapsed > 0L) {
                         val density = requireDensity()
@@ -446,7 +462,12 @@ internal class ParchmentDragRangeSelectNode(
                                 layoutDirection = requireLayoutDirection(),
                             )
                         if (stepLassoAutoScroll(state, elapsed, params)) {
-                            applyDragLassoHit(this@ParchmentDragRangeSelectNode, session, lastPointerPosition, true)
+                            GestureInteractions.applyDragLassoHit(
+                                this@ParchmentDragRangeSelectNode,
+                                session,
+                                lastPointerPosition,
+                                true,
+                            )
                         }
                     }
                 }
@@ -476,7 +497,7 @@ private fun handleDragRangeKeyEvent(
     val keys = if (node.config.enabled && event.type == KeyEventType.KeyDown) node.orderedKeys() else emptyList()
     if (keys.isEmpty()) return false
     val key = event.key
-    val direction = mapDirectionKeyToFocus(key)
+    val direction = FocusNav.mapDirectionKeyToFocus(key)
     return when {
         key == Key.Spacebar || key == Key.ButtonX -> {
             val index = resolveKeyboardFocusIndex(node.state, keys, node.keyboardCursorIndex)
@@ -564,7 +585,12 @@ internal fun resolveRangeKeyStep(
 ): Int {
     val vertical = info.orientation == Orientation.Vertical
     val lanes = resolveVisibleLaneCount(info)
-    val mainSign = if (isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)) -1 else 1
+    val mainSign =
+        if (CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)) {
+            -1
+        } else {
+            1
+        }
     val horizontalCrossSign = if (layoutDirection == LayoutDirection.Rtl) -1 else 1
     val rawVert =
         when (key) {

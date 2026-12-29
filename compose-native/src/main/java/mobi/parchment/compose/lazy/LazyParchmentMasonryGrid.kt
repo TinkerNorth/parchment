@@ -21,12 +21,18 @@ import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 
 /**
- * Native Compose staggered masonry grid backed by Parchment's `MasonryIndex` and
- * [ItemAspectRatios], supporting fixed or adaptive lane breakpoints with anchor preservation across
- * width changes, zero-jump top prepend anchoring, 64-bit scrolling, and item animations.
+ * Native Compose staggered masonry grid backed by Parchment's zero-allocation `SpatialIndexEngine`
+ * and [ItemAspectRatios], supporting fixed or adaptive lane breakpoints with anchor preservation
+ * across width changes, zero-jump top prepend anchoring, 64-bit scrolling, and item animations.
  *
  * @param columns fixed or adaptive lane sizing strategy
  * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position
@@ -67,7 +73,7 @@ public fun LazyParchmentMasonryGrid(
     val density = LocalDensity.current
     val config =
         SpatialGridConfig(
-            mode = SpatialGridMode.MASONRY,
+            isMasonry = true,
             aspectRatios = aspectRatios,
             fixedLanes = if (columns is ParchmentGridCells.Fixed) columns.count else 0,
             minLaneOrTargetRowPx =
@@ -95,65 +101,25 @@ public fun LazyParchmentMasonryGrid(
 }
 
 /**
- * Binary-compatibility overload forwarding precompiled callers to [LazyParchmentMasonryGrid] with
- * [ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START].
+ * Native Compose justified photo grid backed by Parchment's Knuth-Plass `SpatialIndexEngine` and
+ * [ItemAspectRatios], preserving the reading anchor across resizes, zero-jump top prepends, and
+ * incremental appends.
  *
- * @param columns fixed or adaptive lane sizing strategy
+ * @param targetRowHeight positive preferred row height in `Dp`
  * @param aspectRatios [ItemAspectRatios] supplying width-to-height aspect ratios per position
- * @param modifier layout modifier applied to the masonry grid surface
- * @param state hoistable, saveable [ParchmentState] owning scroll position
- * @param contentPadding outer padding applied around masonry content
+ * @param modifier layout modifier applied to the justified grid surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
+ * @param contentPadding outer padding applied around justified grid content
  * @param reverseLayout whether tiles are laid out and scrolled in reverse direction
- * @param horizontalSpacing nonnegative horizontal gap in `Dp` between adjacent columns
- * @param verticalSpacing nonnegative vertical gap in `Dp` between stacked tiles
+ * @param spacing nonnegative gap in `Dp` between adjacent tiles and rows
  * @param flingBehavior fling physics applied after touch drags
  * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
  * @param overscrollEffect edge overscroll effect
  * @param clipToPadding whether visible tiles are clipped inside [contentPadding]
- * @param content item builder DSL declaring keyed masonry items or snapshots
- */
-@Deprecated(
-    message = "Binary compatibility overload for callers compiled before prependAnchorPolicy was added.",
-    level = DeprecationLevel.HIDDEN,
-)
-@Composable
-public fun LazyParchmentMasonryGrid(
-    columns: ParchmentGridCells,
-    aspectRatios: ItemAspectRatios,
-    modifier: Modifier = Modifier,
-    state: ParchmentState = rememberParchmentState(),
-    contentPadding: PaddingValues = PaddingValues(0.dp),
-    reverseLayout: Boolean = false,
-    horizontalSpacing: Dp = 0.dp,
-    verticalSpacing: Dp = 0.dp,
-    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
-    userScrollEnabled: Boolean = true,
-    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
-    clipToPadding: Boolean = false,
-    content: ParchmentPatternScope.() -> Unit,
-) {
-    LazyParchmentMasonryGrid(
-        columns = columns,
-        aspectRatios = aspectRatios,
-        modifier = modifier,
-        state = state,
-        contentPadding = contentPadding,
-        reverseLayout = reverseLayout,
-        horizontalSpacing = horizontalSpacing,
-        verticalSpacing = verticalSpacing,
-        flingBehavior = flingBehavior,
-        userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
-        clipToPadding = clipToPadding,
-        prependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
-        onPrepend = null,
-        content = content,
-    )
-}
-
-/**
- * Native Compose justified photo grid backed by Parchment's Knuth-Plass `JustifiedIndex` and
- * [ItemAspectRatios], preserving the reading anchor across resizes and incremental appends.
+ * @param prependAnchorPolicy policy governing scroll anchoring across top prepends
+ * @param onPrepend optional callback invoked with [ParchmentPrependEvent] when a top prepend holds
+ *   the viewport anchored to an existing item
+ * @param content item builder DSL declaring keyed justified items or snapshots
  */
 @Composable
 public fun LazyParchmentJustifiedGrid(
@@ -168,6 +134,8 @@ public fun LazyParchmentJustifiedGrid(
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
     clipToPadding: Boolean = false,
+    prependAnchorPolicy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
     content: ParchmentPatternScope.() -> Unit,
 ) {
     require(targetRowHeight > 0.dp) { "Justified targetRowHeight must be positive." }
@@ -176,7 +144,7 @@ public fun LazyParchmentJustifiedGrid(
     val gapPx = with(density) { spacing.roundToPx() }
     val config =
         SpatialGridConfig(
-            mode = SpatialGridMode.JUSTIFIED,
+            isMasonry = false,
             aspectRatios = aspectRatios,
             fixedLanes = 0,
             minLaneOrTargetRowPx = with(density) { targetRowHeight.roundToPx().coerceAtLeast(1) },
@@ -193,7 +161,7 @@ public fun LazyParchmentJustifiedGrid(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = overscrollEffect,
         clipToPadding = clipToPadding,
-        prependOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
+        prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend),
         content = content,
     )
 }

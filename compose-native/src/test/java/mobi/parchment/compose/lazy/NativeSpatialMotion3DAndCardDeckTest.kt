@@ -31,6 +31,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.layout.ListMeasuredRow
+import mobi.parchment.compose.lazy.internal.layout.MeasuredPage
+import mobi.parchment.compose.lazy.internal.layout.PagerWindowCore
+import mobi.parchment.compose.lazy.internal.layout.placeListRows
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -160,7 +166,7 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         try {
             val animator = ParchmentItemAnimator(scope, graphicsContext = null)
             val pagerBatch =
-                collectPagerPlacements(
+                PagerWindowCore.collectPlacements(
                     measured =
                         listOf(
                             MeasuredPage(0, 10L, -100, 0, placeables[0]),
@@ -168,11 +174,11 @@ public class NativeSpatialMotion3DAndCardDeckTest {
                             MeasuredPage(2, 30L, 300, 0, placeables[2]),
                         ),
                     viewportSize = IntSize(400, 300),
-                    axis = PagerAxisFlags(vertical = false, isRtl = false),
+                    axisMask = 0,
                 )
             assertEquals(3, pagerBatch.placedVisible.size)
             assertSame(spec, pagerBatch.animInputs[1].spec)
-            with(SpatialPlacementScope()) { placeAnimatedItems(pagerBatch.placedVisible, animator) }
+            LayoutPlacementCore.placeAnimatedItems(SpatialPlacementScope(), pagerBatch.placedVisible, animator)
             assertEquals(1f, placeables[1].lastZIndex, 1e-4f)
             assertTrue(placeables[1].lastZIndex > placeables[0].lastZIndex)
             assertTrue(placeables[1].lastZIndex > placeables[2].lastZIndex)
@@ -463,9 +469,14 @@ public class NativeSpatialMotion3DAndCardDeckTest {
         val dismissedLog = ArrayList<Triple<Int, Long, ParchmentCardSwipeDirection>>()
         val topSlot = DeckCardSlotInfo(cardIndex = 0, cardKey = 100L, depth = 0, visibleCount = 4)
         val topActions =
-            buildDeckAccessibilityActions(topSlot, state, horizOnly) { idx, key, dir ->
-                check(dismissedLog.add(Triple(idx, key, dir)))
-            }
+            buildDeckAccessibilityActions(
+                topSlot,
+                state,
+                horizOnly,
+                onDismissed = { idx, key, dir ->
+                    check(dismissedLog.add(Triple(idx, key, dir)))
+                },
+            )
         assertEquals(listOf("Dismiss left", "Dismiss right"), topActions.map { it.label })
         assertTrue(topActions[1].action())
         assertEquals(1, state.topIndex)

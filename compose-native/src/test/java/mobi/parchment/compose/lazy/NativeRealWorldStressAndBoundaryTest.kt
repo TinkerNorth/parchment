@@ -11,7 +11,6 @@ import android.os.Parcel
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -54,15 +53,44 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import mobi.parchment.widget.adapterview.CarouselSurface
-import mobi.parchment.widget.adapterview.CarouselSurfaceSpec
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.layout.CarouselItemInfoStore
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.MAX_CONSECUTIVE_ZERO_EXTENT_ITEMS
+import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
+import mobi.parchment.compose.lazy.internal.layout.MeasuredPage
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutController
+import mobi.parchment.compose.lazy.internal.layout.PagerMeasureFrame
+import mobi.parchment.compose.lazy.internal.layout.PagerViewportSpec
+import mobi.parchment.compose.lazy.internal.layout.PagerWindowCore
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
+import mobi.parchment.compose.lazy.internal.layout.PatternLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.layout.circularCenterSlot
+import mobi.parchment.compose.lazy.internal.layout.circularDataIndex
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
+import mobi.parchment.compose.lazy.internal.layout.nearestCircularSlot
+import mobi.parchment.compose.lazy.internal.layout.resolvePagerHorizontalX
+import mobi.parchment.engine.CarouselEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
-import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -223,7 +251,7 @@ public class NativeRealWorldStressAndBoundaryTest {
                 MeasuredPage(0, 10L, mainStart = 24, crossStart = 0, placeable = StressPlaceable(336, 240)),
                 MeasuredPage(1, 11L, mainStart = 376, crossStart = 0, placeable = StressPlaceable(336, 240)),
             )
-        publishPagerInfo(directState, config, frame, pages, isRtl = true)
+        PagerWindowCore.publishInfo(directState, config, frame, pages, isRtl = true)
         val directVisible = directState.layoutInfo.visibleItemsInfo
         assertEquals(2, directVisible.size)
         assertEquals(resolvePagerHorizontalX(24, 336, 400, isRtl = true), directVisible[0].offset.x)
@@ -240,9 +268,9 @@ public class NativeRealWorldStressAndBoundaryTest {
     public fun sectionScrubberRepeatTapOnSectionZeroWorksAfterIndependentScrollToSectionTwo() {
         val sections =
             ParchmentSectionList.of(
-                SectionScrubber.Section(1L, "A", 0),
-                SectionScrubber.Section(2L, "B", 20),
-                SectionScrubber.Section(3L, "C", 40),
+                ParchmentSection(1L, "A", 0),
+                ParchmentSection(2L, "B", 20),
+                ParchmentSection(3L, "C", 40),
             )
         val state = ParchmentState()
         val resolver =
@@ -504,10 +532,10 @@ private fun verifyGridAndSpatialControllerConfigSync(scope: CoroutineScope) {
     val spatial = SpatialGridController(spatialState, provider, scope, graphicsContext = null)
     val ratios = ItemAspectRatios { 1f }
     val spatialFlags = SpatialGridFlags(PaddingValues(0.dp), false, false, true, true)
-    spatial.sync(SpatialGridConfig(SpatialGridMode.MASONRY, ratios, 2, 0, 0, 0), spatialFlags)
-    spatial.sync(SpatialGridConfig(SpatialGridMode.MASONRY, ratios, 2, 0, 0, 0), spatialFlags)
+    spatial.sync(SpatialGridConfig(true, ratios, 2, 0, 0, 0), spatialFlags)
+    spatial.sync(SpatialGridConfig(true, ratios, 2, 0, 0, 0), spatialFlags)
     assertEquals(0, spatial.layoutConfigVersion)
-    spatial.sync(SpatialGridConfig(SpatialGridMode.MASONRY, ratios, 3, 0, 0, 0), spatialFlags)
+    spatial.sync(SpatialGridConfig(true, ratios, 3, 0, 0, 0), spatialFlags)
     assertEquals(1, spatial.layoutConfigVersion)
     assertEquals(0, spatialCount[0])
     spatial.dispose()
@@ -567,10 +595,10 @@ private fun verifyListPagerPatternAndCarouselConfigSync(scope: CoroutineScope) {
             ),
         )
     val carousel = CarouselLayoutController(carouselState, carouselProvider, scope, null, infoStore)
-    carousel.sync(CarouselLayoutConfig(MaskedCarouselView.Preset.HERO, 180, 48, 0, true))
-    carousel.sync(CarouselLayoutConfig(MaskedCarouselView.Preset.HERO, 180, 48, 0, true))
+    carousel.sync(CarouselLayoutConfig(ParchmentCarouselPreset.HERO, 180, 48, 0, true))
+    carousel.sync(CarouselLayoutConfig(ParchmentCarouselPreset.HERO, 180, 48, 0, true))
     assertEquals(0, carousel.layoutConfigVersion)
-    carousel.sync(CarouselLayoutConfig(MaskedCarouselView.Preset.CENTERED_HERO, 180, 48, 0, true))
+    carousel.sync(CarouselLayoutConfig(ParchmentCarouselPreset.CENTERED_HERO, 180, 48, 0, true))
     assertEquals(1, carousel.layoutConfigVersion)
     assertEquals(0, carouselCount[0])
     carousel.dispose()
@@ -708,7 +736,7 @@ private fun verifySpatialControllerScaleTransitions() {
         state.scrollEngine.onRemeasurementAvailable(NoopRemeasurement())
         state.attach(controller, controller)
         controller.sync(
-            SpatialGridConfig(SpatialGridMode.MASONRY, ratios, fixedLanes = 2, 0, 0, 0),
+            SpatialGridConfig(true, ratios, fixedLanes = 2, 0, 0, 0),
             SpatialGridFlags(PaddingValues(), false, false, isInspection = true, animationsDisabled = true),
         )
         val measureScope = createStressMeasureScope(LayoutDirection.Ltr) { 150 }
@@ -749,7 +777,7 @@ private fun verifySpatialControllerScaleTransitions() {
 }
 
 private fun verifyCarouselAndStateScaleTransitions() {
-    for (preset in MaskedCarouselView.Preset.entries) {
+    for (preset in ParchmentCarouselPreset.entries) {
         verifyCarouselPresetScale(preset)
     }
 
@@ -768,17 +796,16 @@ private fun verifyCarouselAndStateScaleTransitions() {
     assertEmptyState(state)
 }
 
-private fun verifyCarouselPresetScale(preset: MaskedCarouselView.Preset) {
-    val spec = CarouselSurfaceSpec(400, 8, 180, 48, preset, circular = false)
+private fun verifyCarouselPresetScale(preset: ParchmentCarouselPreset) {
     for (count in intArrayOf(0, 1, 2, 100_000, 0, 25)) {
-        val surface = CarouselSurface(spec, count)
+        val surface = CarouselEngine.create(400, 8, 180, 48, preset.enginePreset, count, false)
         if (count == 0) {
-            assertEquals(0L, surface.maxScroll)
+            assertEquals(0L, surface.maxScroll())
             assertEquals(0L, surface.clamp(6_000_000L))
             assertEquals(0L, surface.focalScroll(0))
         } else {
-            assertTrue(surface.fullWidth > 0)
-            assertTrue(surface.maxScroll >= 0L)
+            assertTrue(surface.fullWidth() > 0)
+            assertTrue(surface.maxScroll() >= 0L)
             if (count == 100_000) {
                 val deep = surface.focalScroll(50_000)
                 assertTrue("Expected deep carousel offset > 5M px for $preset", deep > 5_000_000L)
@@ -924,7 +951,7 @@ private fun verifySpatialWithPadding(
         state.scrollEngine.onRemeasurementAvailable(NoopRemeasurement())
         state.attach(controller, controller)
         controller.sync(
-            SpatialGridConfig(SpatialGridMode.MASONRY, ItemAspectRatios { 1.0f }, fixedLanes = 2, 0, 8, 8),
+            SpatialGridConfig(true, ItemAspectRatios { 1.0f }, fixedLanes = 2, 0, 8, 8),
             SpatialGridFlags(padding, false, clip, isInspection = true, animationsDisabled = true),
         )
         val measureScope = createStressMeasureScope(LayoutDirection.Ltr) { 120 }
@@ -990,7 +1017,7 @@ private fun verifyCircularListForCount(
             assertEquals(0L, state.scrollEngine.maximum)
         } else {
             val surface = requireNotNull(controller.currentExtentSurface)
-            val period = listCircularPeriod(surface, 10)
+            val period = (surface.totalContentExtent() + 10L).coerceAtLeast(1L)
             val expectedPeriod = (0 until count).sumOf { variableHeights[it].toLong() + 10L }
             assertEquals(expectedPeriod, period)
             assertTrue(state.scrollEngine.maximum >= period * 1_000L)
@@ -1009,17 +1036,16 @@ private fun verifyCircularListForCount(
 }
 
 private fun verifyCircularCarouselOneTwoThree() {
-    for (preset in MaskedCarouselView.Preset.entries) {
-        val spec = CarouselSurfaceSpec(400, 8, 180, 48, preset, circular = true)
+    for (preset in ParchmentCarouselPreset.entries) {
         for (count in intArrayOf(1, 2, 3)) {
-            val surface = CarouselSurface(spec, count)
-            assertEquals(count, surface.itemCount)
+            val surface = CarouselEngine.create(400, 8, 180, 48, preset.enginePreset, count, true)
+            assertEquals(count, surface.itemCount())
             if (count == 1) {
-                assertFalse("Single item carousel must not activate circular wrap for $preset", surface.isCircular)
-                assertEquals(0L, surface.maxScroll)
+                assertFalse("Single item carousel must not activate circular wrap for $preset", surface.isCircular())
+                assertEquals(0L, surface.maxScroll())
             } else {
-                val focal = surface.nearestFocalScroll(count - 1, surface.centerScrollOffset)
-                assertTrue(focal in 0L..surface.maxScroll)
+                val focal = surface.nearestFocalScroll(count - 1, surface.centerScrollOffset())
+                assertTrue(focal in 0L..surface.maxScroll())
                 val first = surface.firstSlot(focal)
                 val end = surface.endExclusiveSlot(focal)
                 assertTrue(end >= first)
@@ -1029,17 +1055,17 @@ private fun verifyCircularCarouselOneTwoThree() {
 }
 
 private fun verifyCircularMathEdges() {
-    assertEquals(0L, circularVirtualMaxScroll(0L))
-    assertEquals(0L, circularCenterOffset(0L))
-    assertEquals(0L, wrapCircularPosition(42L, 0L))
-    assertEquals(0L, nearestCircularOffset(10L, 0L, 5L, 100L))
+    assertEquals(0L, CircularVirtualSpace.circularVirtualMaxScroll(0L))
+    assertEquals(0L, CircularVirtualSpace.circularCenterOffset(0L))
+    assertEquals(0L, CircularVirtualSpace.wrapCircularPosition(42L, 0L))
+    assertEquals(0L, CircularVirtualSpace.nearestCircularOffset(10L, 0L, 5L, 100L))
 
     for (period in longArrayOf(1L, 280L, 540L)) {
-        val max = circularVirtualMaxScroll(period)
-        val center = circularCenterOffset(period)
-        assertEquals(0L, wrapCircularPosition(center, period))
-        assertEquals(period - 1L, wrapCircularPosition(center - 1L, period))
-        val nearestForward = nearestCircularOffset(center + period - 1L, period, 0L, max)
+        val max = CircularVirtualSpace.circularVirtualMaxScroll(period)
+        val center = CircularVirtualSpace.circularCenterOffset(period)
+        assertEquals(0L, CircularVirtualSpace.wrapCircularPosition(center, period))
+        assertEquals(period - 1L, CircularVirtualSpace.wrapCircularPosition(center - 1L, period))
+        val nearestForward = CircularVirtualSpace.nearestCircularOffset(center + period - 1L, period, 0L, max)
         assertTrue(abs(nearestForward - (center + period - 1L)) <= 1L)
     }
 }
@@ -1078,7 +1104,7 @@ private fun verifyCircularPagerForCount(count: Int) {
             assertEquals(count - 1, circularDataIndex(targetSlot, count))
             val offsetTarget = requireNotNull(controller.scrollOffsetForItem(count - 1, 0))
             val expectedOffset =
-                nearestCircularOffset(
+                CircularVirtualSpace.nearestCircularOffset(
                     currentOffset = centerSlot * 300L,
                     periodLength = count.toLong() * 300L,
                     targetInPeriod = (count - 1).toLong() * 300L,
@@ -1190,18 +1216,16 @@ private fun dispatchTap(
     }
 }
 
-private object OnePixelExtentProvider : ItemExtentProvider {
+private object OnePixelExtentProvider : ParchmentItemExtentProvider {
     override fun getItemExtent(
         position: Int,
-        viewport: ViewGroup?,
         vertical: Boolean,
     ): Int = 1
 
     override fun getItemExtentPrefix(
-        exclusiveEnd: Int,
-        viewport: ViewGroup?,
+        count: Int,
         vertical: Boolean,
-    ): Long = exclusiveEnd.toLong()
+    ): Long = count.toLong()
 }
 
 private class NoopRemeasurement : Remeasurement {

@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.ViewGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,8 +30,17 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.SemanticsCore
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutController
+import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
 import mobi.parchment.widget.adapterview.SnapAlignment
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -135,7 +143,8 @@ public class CircularLayoutAndSnapHardeningTest {
             val scope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = false) { 525 }
             harness.measure(scope, Constraints.fixed(1038, 400))
             val period = 3L * (525L + 32L)
-            harness.state.scrollEngine.setOffsetSilently(circularCenterOffset(period) + period - 21L)
+            val nearWrapOffset = CircularVirtualSpace.circularCenterOffset(period) + period - 21L
+            harness.state.scrollEngine.setOffsetSilently(nearWrapOffset)
             harness.measure(scope, Constraints.fixed(1038, 400))
             val visible = harness.state.layoutInfo.visibleItemsInfo
             assertEquals(listOf(0, 1), visible.map { it.index })
@@ -164,7 +173,7 @@ public class CircularLayoutAndSnapHardeningTest {
 
             assertTrue(harness.controller.isCircular)
             assertEquals(8L * 557L, harness.controller.circularPeriod)
-            val axisRange = createScrollAxisRange(harness.controller)
+            val axisRange = SemanticsCore.createScrollAxisRange(harness.controller)
             assertEquals((8L * 557L).toFloat(), axisRange.maxValue(), 0.01f)
             assertEquals(0f, axisRange.value(), 0.01f)
 
@@ -327,7 +336,7 @@ internal class CircularListHarnessSpec(
     val circular: Boolean,
     val spacingPx: Int = 0,
     val contentPadding: PaddingValues = PaddingValues(0.dp),
-    val extentProvider: ItemExtentProvider? = null,
+    val extentProvider: ParchmentItemExtentProvider? = null,
 )
 
 internal class CircularListTestHarness(
@@ -428,26 +437,23 @@ internal fun buildCircularHardeningListProvider(
         items(count = count, key = { idx -> 100L + idx.toLong() }) { _ -> }
     }
 
-internal fun circularFixedExtentProvider(extentPx: Int): ItemExtentProvider =
-    object : ItemExtentProvider {
+internal fun circularFixedExtentProvider(extentPx: Int): ParchmentItemExtentProvider =
+    object : ParchmentItemExtentProvider {
         override fun getItemExtent(
             position: Int,
-            viewport: ViewGroup?,
             vertical: Boolean,
         ): Int = extentPx
 
         override fun getItemExtentPrefix(
-            exclusiveEnd: Int,
-            viewport: ViewGroup?,
+            count: Int,
             vertical: Boolean,
-        ): Long = exclusiveEnd.toLong() * extentPx.toLong()
+        ): Long = count.toLong() * extentPx.toLong()
     }
 
-private fun circularArrayExtentProvider(extents: IntArray): ItemExtentProvider =
-    object : ItemExtentProvider {
+private fun circularArrayExtentProvider(extents: IntArray): ParchmentItemExtentProvider =
+    object : ParchmentItemExtentProvider {
         override fun getItemExtent(
             position: Int,
-            viewport: ViewGroup?,
             vertical: Boolean,
         ): Int = extents[position]
     }

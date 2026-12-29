@@ -14,6 +14,12 @@ android {
 val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
 val verificationVersion = "0.0.0-compose-test"
 
+// Match :library's Gradle group so @RestrictTo(LIBRARY_GROUP) on mobi.parchment.engine.*
+// recognizes :parchment-compose-native as a same-group sibling in both the composite build
+// (where :library inherits rootProject.name = "parchment") and published Maven verification
+// (where :library resolves as mobi.parchment:parchment).
+group = if (verificationDirectory.isPresent) "mobi.parchment" else "parchment"
+
 dependencies {
     api(libs.parchment.core) {
         if (verificationDirectory.isPresent) {

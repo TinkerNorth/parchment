@@ -3,23 +3,19 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.ViewGroup
 import androidx.compose.ui.unit.dp
-import mobi.parchment.widget.adapterview.CarouselSurface
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.motion.ParallaxPlaneStrip
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSurface
+import mobi.parchment.engine.CarouselEngine
+import mobi.parchment.engine.GridSpanEngine
+import mobi.parchment.engine.SpatialIndexEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.ParallaxOptions
-import mobi.parchment.widget.adapterview.ParallaxPlaneStrip
-import mobi.parchment.widget.adapterview.ParallaxSceneEntry
-import mobi.parchment.widget.adapterview.ParallaxSurface
-import mobi.parchment.widget.adapterview.SpatialIndexSurface
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
-import mobi.parchment.widget.adapterview.gridview.GridSpanSurface
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,18 +29,16 @@ public class NativeLayoutsBridgeTest {
     public fun listExtentBridgeHandlesOneMillionRowPrefixSeekAndDeltaHealing() {
         val rowCount = 1_000_000
         val provider =
-            object : ItemExtentProvider {
+            object : ParchmentItemExtentProvider {
                 override fun getItemExtent(
                     position: Int,
-                    viewport: ViewGroup?,
                     vertical: Boolean,
                 ): Int = 80
 
                 override fun getItemExtentPrefix(
-                    exclusiveEnd: Int,
-                    viewport: ViewGroup?,
+                    count: Int,
                     vertical: Boolean,
-                ): Long = exclusiveEnd.toLong() * 80L
+                ): Long = count.toLong() * 80L
             }
         val surface = ListExtentSurface(rowCount, spacingPx = 10, provider = provider, vertical = true)
         assertEquals(90_000_000L - 10L, surface.totalContentExtent())
@@ -78,15 +72,20 @@ public class NativeLayoutsBridgeTest {
     @Test
     public fun gridSpanBridgeResolvesAdaptiveBreakpointsAndVariableSpans() {
         val lookup = GridSpanSizeLookup { position, lanes -> if (position == 0) lanes else 1 }
-        val narrow =
-            GridSpanSurface(
-                breadthPx = 220,
-                horizontalSpacingPx = 10,
-                fixedLanes = 1,
-                minLaneSizePx = 100,
-                lookup = lookup,
-            )
-        assertEquals(2, narrow.laneCount)
+        val spanLookup =
+            object : GridSpanEngine.SpanLookup {
+                override fun getSpanSize(
+                    position: Int,
+                    laneCount: Int,
+                ): Int = lookup.getSpanSize(position, laneCount)
+
+                override fun getHingeSpanPolicy(
+                    position: Int,
+                    laneCount: Int,
+                ): Int = GridSpanEngine.HINGE_SPAN_ACROSS
+            }
+        val narrow = GridSpanEngine.adaptive(220, 10, 100, spanLookup)
+        assertEquals(2, narrow.laneCount())
         assertEquals(2, narrow.span(0))
         assertEquals(0, narrow.band(0))
         assertEquals(1, narrow.band(1))
@@ -94,15 +93,8 @@ public class NativeLayoutsBridgeTest {
         assertEquals(2, narrow.band(3))
         assertEquals(220, narrow.spanWidth(0, 2))
 
-        val wide =
-            GridSpanSurface(
-                breadthPx = 450,
-                horizontalSpacingPx = 10,
-                fixedLanes = 1,
-                minLaneSizePx = 100,
-                lookup = lookup,
-            )
-        assertEquals(4, wide.laneCount)
+        val wide = GridSpanEngine.adaptive(450, 10, 100, spanLookup)
+        assertEquals(4, wide.laneCount())
         assertEquals(4, wide.span(0))
         assertEquals(1, wide.band(1))
         assertEquals(1, wide.band(4))
@@ -112,67 +104,43 @@ public class NativeLayoutsBridgeTest {
     @Test
     public fun spatialLayoutBridgeMatchesMasonryAndJustifiedEngines() {
         val ratios = ItemAspectRatios { position -> if (position % 2 == 0) 1.5f else 0.75f }
-        val masonry =
-            SpatialIndexSurface.masonry(
-                ratios = ratios,
-                widthPx = 300,
-                columns = 3,
-                horizontalGapPx = 6,
-                verticalGapPx = 6,
-            )
-        val masonryVisible = masonry.visible(0L, 400, itemCount = 30)
-        assertEquals(3, masonry.columnCount)
-        assertTrue(masonryVisible.size >= 6)
-        assertEquals(0, masonryVisible[0].left)
+        val lookup = SpatialIndexEngine.AspectRatioLookup { position -> ratios.getItemAspectRatio(position) }
+        val masonry = SpatialIndexEngine.masonry(lookup, 300, 3, 6, 6)
+        val masonryCount = masonry.queryVisible(0L, 400L, 30)
+        assertEquals(3, masonry.columnCount())
+        assertTrue(masonryCount >= 6)
+        assertEquals(0, masonry.itemCrossStart(masonry.visiblePosition(0)))
 
-        val justified = SpatialIndexSurface.justified(ratios, widthPx = 360, targetRowHeightPx = 120, gapPx = 8)
-        val justifiedVisible = justified.visible(0L, 400, itemCount = 24)
-        assertTrue(justifiedVisible.isNotEmpty())
-        assertTrue(justified.knownHeight() > 0L)
+        val justified = SpatialIndexEngine.justified(lookup, 360, 120, 8)
+        val justifiedCount = justified.queryVisible(0L, 400L, 24)
+        assertTrue(justifiedCount > 0)
+        assertTrue(justified.totalExtent() > 0L)
         justified.invalidateFrom(6)
         assertTrue(justified.packedCount() <= 6)
     }
 
     @Test
     public fun carouselAndParallaxBridgesPreserveGeometryAndReducedMotionCut() {
-        val hero =
-            CarouselSurface(
-                widthPx = 400,
-                spacingPx = 8,
-                preferredCardWidthPx = 180,
-                previewPx = 48,
-                multiBrowse = false,
-                itemCount = 6,
-            )
-        assertEquals(1, hero.largeCount)
-        assertTrue(hero.fullWidth > 200)
-        assertTrue(hero.maxScroll > 0L)
-        assertEquals(hero.maxScroll, hero.clamp(hero.maxScroll + 500L))
+        val hero = CarouselEngine.create(400, 8, 180, 48, ParchmentCarouselPreset.HERO.enginePreset, 6, false)
+        assertEquals(1, hero.largeCount())
+        assertTrue(hero.fullWidth() > 200)
+        assertTrue(hero.maxScroll() > 0L)
+        assertEquals(hero.maxScroll(), hero.clamp(hero.maxScroll() + 500L))
 
-        val multi =
-            CarouselSurface(
-                widthPx = 600,
-                spacingPx = 8,
-                preferredCardWidthPx = 180,
-                previewPx = 48,
-                multiBrowse = true,
-                itemCount = 6,
-            )
-        assertTrue(multi.largeCount >= 2)
+        val multi = CarouselEngine.create(600, 8, 180, 48, ParchmentCarouselPreset.MULTI_BROWSE.enginePreset, 6, false)
+        assertTrue(multi.largeCount() >= 2)
 
         val fgScenes = listOf(ParallaxSceneEntry(1L, 600), ParallaxSceneEntry(2L, 600))
         val bgScenes = listOf(ParallaxSceneEntry(10L, 400), ParallaxSceneEntry(20L, 400))
         val fg = ParallaxPlaneStrip(viewportPx = 400, gapPx = 0, scenes = fgScenes)
         val bg = ParallaxPlaneStrip(viewportPx = 400, gapPx = 0, scenes = bgScenes)
-        val parallax = ParallaxSurface(fg, bg, ParallaxOptions.DEFAULT)
+        val parallax = ParallaxSurface(fg, bg, ParchmentParallaxOptions.Default)
 
-        val continuous = parallax.resolve(scrollOffset = 300L, reducedMotion = false)
-        assertNotNull(continuous)
-        assertFalse(continuous!!.isolated)
+        assertTrue(parallax.resolve(scrollOffset = 300L, reducedMotion = false))
+        assertFalse(parallax.poseIsolated)
 
-        val reduced = parallax.resolve(scrollOffset = 300L, reducedMotion = true)
-        assertNotNull(reduced)
-        assertTrue(reduced!!.isolated)
+        assertTrue(parallax.resolve(scrollOffset = 300L, reducedMotion = true))
+        assertTrue(parallax.poseIsolated)
     }
 
     @Test

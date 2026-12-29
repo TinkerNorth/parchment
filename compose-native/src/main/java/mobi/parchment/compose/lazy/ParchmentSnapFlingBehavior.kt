@@ -33,7 +33,28 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
+import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
+import mobi.parchment.compose.lazy.internal.core.IndexedExtentSource
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
+import mobi.parchment.compose.lazy.internal.layout.PhysicsLoopOptions
+import mobi.parchment.compose.lazy.internal.layout.PhysicsLoopResult
+import mobi.parchment.compose.lazy.internal.layout.SNAP_CENTER_FRACTION
+import mobi.parchment.compose.lazy.internal.layout.SNAP_SETTLE_EPSILON_PX
+import mobi.parchment.compose.lazy.internal.layout.SnapAxisMetrics
+import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.SnapFlingConfig
+import mobi.parchment.compose.lazy.internal.layout.boundaryResidualVelocity
+import mobi.parchment.compose.lazy.internal.layout.coastSpline
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
+import mobi.parchment.compose.lazy.internal.layout.drivePhysicsLoop
+import mobi.parchment.compose.lazy.internal.layout.isJumpStalled
+import mobi.parchment.compose.lazy.internal.layout.projectCoastDistance
+import mobi.parchment.compose.lazy.internal.layout.remainingVelocityOnJumpStall
+import mobi.parchment.compose.lazy.internal.layout.settleToTarget
+import mobi.parchment.engine.ScrollPhysicsEngine
 import mobi.parchment.widget.adapterview.SnapAlignment
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
@@ -135,7 +156,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
         state: ParchmentState,
         alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
         maxCellsPerFling: Int = 0,
-        densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
+        densityDpi: Float = CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI,
         magneticPolicy: ParchmentMagneticSnapPolicy? = null,
     ) : this(
         state = state,
@@ -149,7 +170,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
         state: ParchmentState,
         alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
         maxCellsPerFling: Int = 0,
-        densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
+        densityDpi: Float = CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI,
         magneticPolicy: ParchmentMagneticSnapPolicy? = null,
         layoutDirection: LayoutDirection,
     ) : this(
@@ -164,7 +185,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
         state: ParchmentState,
         alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
         maxCellsPerFling: Int = 0,
-        densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
+        densityDpi: Float = CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI,
         magneticPolicy: ParchmentMagneticSnapPolicy? = null,
         isCircular: Boolean,
     ) : this(
@@ -194,7 +215,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
         state: ParchmentState,
         alignment: SnapAlignment = SnapAlignment(SNAP_CENTER_FRACTION, SNAP_CENTER_FRACTION),
         maxCellsPerFling: Int = 0,
-        densityDpi: Float = DEFAULT_SNAP_DENSITY_DPI,
+        densityDpi: Float = CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI,
         isCircular: Boolean,
         layoutDirection: LayoutDirection,
     ) : this(
@@ -223,24 +244,29 @@ public class ParchmentSnapFlingBehavior internal constructor(
         info: ParchmentLayoutInfo,
         initialVelocity: Float,
     ): Float {
-        val effectiveCircular =
-            config.explicitCircular ?: ((state.targetResolver as? ParchmentSemantics)?.isCircular == true)
-        val physics = ScrollPhysicsSurface()
+        val effectiveCircular = config.explicitCircular ?: (state.targetResolver?.isCircular == true)
+        val physics = ScrollPhysicsEngine()
         val projectedDelta = projectCoastDistance(physics, initialVelocity, config.densityDpi)
-        val viewportMain = viewportMainExtent(info)
+        val viewportMain = ViewportItemMetrics.viewportMainExtent(info)
         val shouldCoast =
             config.maxCellsPerFling == 0 && viewportMain > 0 && abs(projectedDelta) > viewportMain.toDouble()
         return if (shouldCoast) {
             val launch = SnapCoastLaunch(initialVelocity, projectedDelta, viewportMain, effectiveCircular)
             performUnboundedCoastAndSnap(physics, info, launch)
         } else {
-            val launch = SnapDirectLaunch(initialVelocity, projectedDelta, effectiveCircular, NO_FRAME_NANOS)
+            val launch =
+                SnapDirectLaunch(
+                    initialVelocity,
+                    projectedDelta,
+                    effectiveCircular,
+                    CriticalSpringDriver.NO_FRAME_NANOS,
+                )
             performDirectSnapOrCoast(physics, info, launch)
         }
     }
 
     private suspend fun ScrollScope.performUnboundedCoastAndSnap(
-        physics: ScrollPhysicsSurface,
+        physics: ScrollPhysicsEngine,
         initialInfo: ParchmentLayoutInfo,
         launch: SnapCoastLaunch,
     ): Float {
@@ -257,10 +283,10 @@ public class ParchmentSnapFlingBehavior internal constructor(
                     PhysicsLoopOptions(
                         startPhysics = { startNanos ->
                             physics.startFling(
-                                initialVelocityPxPerSec = launch.initialVelocity.toDouble(),
-                                friction = friction,
-                                densityDpi = config.densityDpi,
-                                startNanos = startNanos,
+                                launch.initialVelocity.toDouble(),
+                                friction,
+                                config.densityDpi,
+                                startNanos,
                             )
                         },
                         stopWhenRemainingAtMost = launch.viewportMain.toDouble(),
@@ -272,7 +298,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
     }
 
     private suspend fun ScrollScope.finishCoastAndSnap(
-        physics: ScrollPhysicsSurface,
+        physics: ScrollPhysicsEngine,
         initialInfo: ParchmentLayoutInfo,
         launch: SnapCoastLaunch,
         coastResult: PhysicsLoopResult,
@@ -281,7 +307,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
         return when {
             coastResult.stalled || latestInfo.visibleItemsInfo.isEmpty() -> coastResult.remainingVelocity
             latestInfo === initialInfo -> {
-                if (physics.isFinished()) {
+                if (physics.isFinished) {
                     0f
                 } else {
                     val options = PhysicsLoopOptions(initialDelivered = coastResult.delivered)
@@ -289,7 +315,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
                 }
             }
             else -> {
-                val remainingCoast = if (physics.isFinished()) 0.0 else launch.projectedDelta - coastResult.delivered
+                val remainingCoast = if (physics.isFinished) 0.0 else launch.projectedDelta - coastResult.delivered
                 val direct =
                     SnapDirectLaunch(
                         initialVelocity = coastResult.remainingVelocity,
@@ -331,7 +357,7 @@ public class ParchmentSnapFlingBehavior internal constructor(
     }
 
     private suspend fun ScrollScope.performDirectSnapOrCoast(
-        physics: ScrollPhysicsSurface,
+        physics: ScrollPhysicsEngine,
         info: ParchmentLayoutInfo,
         launch: SnapDirectLaunch,
     ): Float {
@@ -379,7 +405,7 @@ public fun rememberParchmentSnapFlingBehavior(
     magneticPolicy: ParchmentMagneticSnapPolicy? = null,
 ): FlingBehavior {
     val density = LocalDensity.current
-    val densityDpi = density.density * DEFAULT_SNAP_DENSITY_DPI
+    val densityDpi = density.density * CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI
     val layoutDirection = LocalLayoutDirection.current
     return remember(state, alignment, maxCellsPerFling, densityDpi, magneticPolicy, layoutDirection) {
         val config =
@@ -443,13 +469,14 @@ internal fun computeTapToFocusDelta(
     layoutDirection: LayoutDirection = LayoutDirection.Ltr,
 ): Double? {
     val info = state.layoutInfo
-    val viewportMain = viewportMainExtent(info)
+    val viewportMain = ViewportItemMetrics.viewportMainExtent(info)
     val rawDelta =
         if (viewportMain <= 0) {
             null
         } else {
             val paddedExtent = (viewportMain - info.beforeContentPadding - info.afterContentPadding).coerceAtLeast(1)
-            val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+            val mirrored =
+                CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
             val metrics = SnapAxisMetrics(info, alignment, viewportMain, paddedExtent, mirrored)
             val visibleItem = info.findVisibleItem(itemIndex)
             if (visibleItem != null) {
@@ -470,11 +497,11 @@ private fun resolveOffscreenFocusDelta(
 ): Double? {
     val resolver = state.targetResolver ?: return null
     val edgeFromPadding =
-        if (resolver is CarouselLayoutController) {
+        if (resolver is CarouselPageSource && resolver.usesFocalAlignment) {
             0
         } else {
             val refExtent = resolveOffscreenRefExtent(resolver, info, itemIndex, paddedExtent)
-            val alignedEdge = ScrollPhysicsSurface.alignedStart(alignment, paddedExtent, refExtent.toLong())
+            val alignedEdge = CriticalSpringDriver.alignedStart(alignment, paddedExtent, refExtent.toLong())
             (-alignedEdge).coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         }
     val targetOffset = resolver.scrollOffsetForItem(itemIndex, edgeFromPadding)
@@ -487,10 +514,10 @@ private fun resolveOffscreenRefExtent(
     itemIndex: Int,
     paddedExtent: Int,
 ): Int {
-    val listSurface = (resolver as? ListLayoutController)?.currentExtentSurface
+    val indexedExtent = (resolver as? IndexedExtentSource)?.estimatedItemExtent(itemIndex)
     val firstVisible = info.visibleItemsInfo.firstOrNull()
     return when {
-        listSurface != null && itemIndex in 0 until listSurface.itemCount -> listSurface.extentOf(itemIndex)
+        indexedExtent != null -> indexedExtent
         firstVisible == null -> paddedExtent
         info.orientation == Orientation.Vertical -> firstVisible.size.height
         else -> firstVisible.size.width
@@ -516,7 +543,7 @@ internal suspend fun animateTapToFocus(
 ) {
     val delta = computeTapToFocusDelta(state, itemIndex, alignment, layoutDirection)
     if (delta != null && abs(delta) >= SNAP_SETTLE_EPSILON_PX) {
-        val physics = ScrollPhysicsSurface()
+        val physics = ScrollPhysicsEngine()
         state.scroll {
             val residual = settleToTarget(physics, delta, 0f, densityDpi)
             check(residual.isFinite())
@@ -686,7 +713,7 @@ private class ParchmentTapToFocusNode(
     }
 
     private fun launchTapToFocus() {
-        val densityDpi = requireDensity().density * DEFAULT_SNAP_DENSITY_DPI
+        val densityDpi = requireDensity().density * CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI
         val layoutDirection = requireLayoutDirection()
         val targetState = state
         val targetIndex = itemIndex

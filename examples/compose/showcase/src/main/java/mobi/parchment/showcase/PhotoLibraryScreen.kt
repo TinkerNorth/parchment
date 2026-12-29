@@ -1026,7 +1026,7 @@ private object PhotoNativeParts {
                 }
             LazyParchmentCarousel(
                 modifier = carouselMod,
-                preset = stage.carousel.preset.preset,
+                preset = stage.carousel.preset.nativePreset,
                 preferredCardWidth = PHOTO_CAROUSEL_CARD_DP.dp,
                 state = state,
                 spacing = tokens.spacing.sm,

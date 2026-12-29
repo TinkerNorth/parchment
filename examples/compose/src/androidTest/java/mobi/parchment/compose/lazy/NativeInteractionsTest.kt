@@ -39,7 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.widget.adapterview.SectionScrubber
+import mobi.parchment.compose.lazy.ParchmentSection
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import org.junit.Assert.assertEquals
@@ -69,9 +69,9 @@ class NativeInteractionsTest {
             val selection = ParchmentSelectionState()
             val sections =
                 ParchmentSectionList.of(
-                    SectionScrubber.Section(1L, "Alpha", 0),
-                    SectionScrubber.Section(2L, "Beta", 5),
-                    SectionScrubber.Section(3L, "Gamma", 10),
+                    ParchmentSection(1L, "Alpha", 0),
+                    ParchmentSection(2L, "Beta", 5),
+                    ParchmentSection(3L, "Gamma", 10),
                 )
             val selectedSections = mutableListOf<Long>()
             val hintReasons = mutableListOf<WorkloadHintSink.Reason>()
@@ -232,9 +232,9 @@ class NativeInteractionsTest {
         val state = ParchmentState()
         val sections =
             ParchmentSectionList.of(
-                SectionScrubber.Section(1L, "Alpha", 0),
-                SectionScrubber.Section(2L, "Beta", 10),
-                SectionScrubber.Section(3L, "Gamma", 20),
+                ParchmentSection(1L, "Alpha", 0),
+                ParchmentSection(2L, "Beta", 10),
+                ParchmentSection(3L, "Gamma", 20),
             )
         val selectedSections = mutableListOf<Long>()
         withActiveRecomposer(TOUCH_VIEW_W, 360, content = {
@@ -284,7 +284,7 @@ class NativeInteractionsTest {
         sink: WorkloadHintSink,
         onMove: (Int, Int) -> Unit,
         onSwipeStart: (Long) -> Unit,
-        onSectionSelected: (SectionScrubber.Section) -> Unit,
+        onSectionSelected: (ParchmentSection) -> Unit,
     ) {
         val gestures = rememberParchmentItemGestureState(state)
         val snapFling =

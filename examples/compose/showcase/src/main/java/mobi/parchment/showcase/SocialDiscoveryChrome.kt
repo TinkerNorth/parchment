@@ -3,7 +3,6 @@
 
 package mobi.parchment.showcase
 
-import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,7 +32,7 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 
 internal const val SOCIAL_CARD_WIDTH_DP: Int = 156
 internal const val SOCIAL_CARD_PHOTO_EXTRA_DP: Int = 58
@@ -64,18 +63,16 @@ internal enum class SocialToolbarAction {
 @Immutable
 internal class FixedCardExtentProvider(
     private val extentPx: Int,
-) : ItemExtentProvider {
+) : ParchmentItemExtentProvider {
     override fun getItemExtent(
         position: Int,
-        viewport: ViewGroup?,
         vertical: Boolean,
     ): Int = extentPx
 
     override fun getItemExtentPrefix(
-        exclusiveEnd: Int,
-        viewport: ViewGroup?,
+        count: Int,
         vertical: Boolean,
-    ): Long = exclusiveEnd.toLong() * extentPx.toLong()
+    ): Long = count.toLong() * extentPx.toLong()
 }
 
 internal fun resolveSocialCardPlate(

@@ -54,6 +54,8 @@ import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentParallaxLayer
 import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
+import mobi.parchment.compose.lazy.ParchmentParallaxOptions
+import mobi.parchment.compose.lazy.ParchmentParallaxSceneMap
 import mobi.parchment.compose.lazy.ParchmentSceneList
 import mobi.parchment.compose.lazy.ParchmentSceneSpec
 import mobi.parchment.compose.lazy.ParchmentState
@@ -333,6 +335,24 @@ internal object TravelBackdropChrome {
             .presentation(presentation)
             .sceneMap(ParallaxSceneMap.byPosition(targets))
             .build()
+    }
+
+    fun buildNativeSceneOptions(
+        notes: TravelNoteList,
+        motionEnabled: Boolean,
+    ): ParchmentParallaxOptions {
+        val sceneCount = CoastalPlates.AllMeta.size.coerceAtLeast(1)
+        val targets = IntArray(notes.size) { index -> index.mod(sceneCount) }
+        val presentation =
+            if (motionEnabled) {
+                ParchmentParallaxOptions.Presentation.STRIP
+            } else {
+                ParchmentParallaxOptions.Presentation.ONE_SCENE
+            }
+        return ParchmentParallaxOptions(
+            presentation = presentation,
+            sceneMap = ParchmentParallaxSceneMap.byPosition(targets),
+        )
     }
 
     fun buildBackdropLayers(

@@ -8,7 +8,7 @@ If you have not staged the preview artifacts yet, follow [Try the source build](
 
 ## Compare all five Material 3 presets
 
-Both [MaskedCarouselView](/next/api/MaskedCarouselView/) (Android Views) and `LazyParchmentCarousel` (Jetpack Compose Native) share the same `MaskedCarouselView.Preset` enum and geometry engine:
+Both [MaskedCarouselView](/next/api/MaskedCarouselView/) (Android Views, using `MaskedCarouselView.Preset`) and `LazyParchmentCarousel` (Jetpack Compose Native, using `ParchmentCarouselPreset`) share the same carousel geometry engine:
 
 | Preset (`MaskedCarouselView.Preset`) | XML value (`parchment_carouselPreset`) | Layout arrangement                                                                              |
 | ------------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -106,7 +106,7 @@ val autoPlay = rememberParchmentAutoPlayController(
 Column(modifier = Modifier.fillMaxWidth()) {
     LazyParchmentCarousel(
         state = state,
-        preset = MaskedCarouselView.Preset.CENTERED_HERO,
+        preset = ParchmentCarouselPreset.CENTERED_HERO,
         preferredCardWidth = 180.dp,
         spacing = 8.dp,
         cornerRadius = 16.dp,

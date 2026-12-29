@@ -11,6 +11,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import mobi.parchment.compose.lazy.internal.layout.queryPatternVisibleTiles
+import mobi.parchment.compose.lazy.internal.layout.tileConstraints
+import mobi.parchment.engine.PatternViewportEngine
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -74,18 +77,18 @@ public class ParchmentPatternBridgeAndAnimatorTest {
                 ),
             )
         val sparseCount = 262_144
-        val surface = pattern.groupSpec.measureSurface(sparseCount, breadth = 200, spacing = 0, ratio = 1f)
+        val surface = PatternViewportEngine.forChapters(pattern.template, null, sparseCount, 200, 0, 1f)
 
         val deepOffset = surface.scrollForTile(sparseCount - 1, 0, 400)
         assertTrue(deepOffset > 10_000_000L)
-        val visibleDeep = surface.visible(deepOffset, 400)
+        val visibleDeep = queryPatternVisibleTiles(surface, deepOffset, 400)
         assertTrue(visibleDeep.isNotEmpty())
         assertTrue(visibleDeep.any { it.position == sparseCount - 1 })
 
         // Row 1 is a blank gap between row 0 [0, 100) and row 2 [200, 300).
-        val nextEdge = surface.adjacent(100L, forward = true)
+        val nextEdge = surface.adjacentEdge(100L, true)
         assertEquals(200L, nextEdge)
-        val prevEdge = surface.adjacent(200L, forward = false)
+        val prevEdge = surface.adjacentEdge(200L, false)
         assertEquals(99L, prevEdge)
 
         val constraints = surface.tileConstraints(0)
@@ -106,10 +109,10 @@ public class ParchmentPatternBridgeAndAnimatorTest {
                     GridPatternItemDefinition(1, 1, 1, 1),
                 ),
             )
-        val surface = pattern.groupSpec.measureSurface(12, breadth = 200, spacing = 0, ratio = 1f)
-        assertTrue(surface.length > 0L)
+        val surface = PatternViewportEngine.forChapters(pattern.template, null, 12, 200, 0, 1f)
+        assertTrue(surface.totalLength() > 0L)
 
-        val visible = surface.visible(0L, 250)
+        val visible = queryPatternVisibleTiles(surface, 0L, 250)
         assertTrue(visible.size >= 3)
         assertEquals(0, visible[0].position)
         assertEquals(0, visible[0].mainEdge)

@@ -1,0 +1,459 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.compose.lazy.internal.layout
+
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.runtime.State
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.GraphicsContext
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.unit.Constraints
+import kotlinx.coroutines.CoroutineScope
+import mobi.parchment.compose.lazy.ListItemProvider
+import mobi.parchment.compose.lazy.ParchmentAnchor
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
+import mobi.parchment.compose.lazy.ParchmentSnapshot
+import mobi.parchment.compose.lazy.ParchmentState
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ExtentResolveResult
+import mobi.parchment.compose.lazy.internal.core.ExtentReuseMode
+import mobi.parchment.compose.lazy.internal.core.IndexedExtentSource
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorCore
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.SnapshotBoundaryMeta
+import mobi.parchment.compose.lazy.internal.focus.FocusNav
+
+internal class ListLayoutController(
+    state: ParchmentState,
+    private val providerState: State<ListItemProvider>,
+    private val stickyTracker: StickyPinTracker,
+    scope: CoroutineScope,
+    graphicsContext: GraphicsContext?,
+) : BaseParchmentLayoutController(state, scope, graphicsContext),
+    IndexedExtentSource {
+    private var config: ListLayoutConfig? = null
+    private var clipToPadding: Boolean = false
+    private var isInspection: Boolean = false
+    private var animationsDisabled: Boolean = false
+    private val extentCache = ListExtentCache()
+    private var previousCount: Int = 0
+    private var previousMaxScroll: Long = 0L
+    private var circularInitialized: Boolean = false
+    private var pinToTailOnHeal: Boolean = false
+    private var pendingSilentShift: Long = 0L
+    private var pendingPrependAnchorPos: Int = -1
+    private var lastMeasureCommandGeneration: Int = 0
+    private var lastFirstMeasured: Int = -1
+
+    internal val currentExtentSurface: ListExtentSurface?
+        get() = extentCache.current
+
+    val currentProvider: ListItemProvider
+        get() = providerState.value
+
+    override val activeItemProvider: LazyLayoutItemProvider
+        get() = currentProvider
+
+    override val activeSnapshot: ParchmentSnapshot
+        get() = currentProvider
+
+    override val orientation: Orientation
+        get() = config?.orientation ?: Orientation.Vertical
+
+    override val reverseLayout: Boolean
+        get() = config?.reverseLayout ?: false
+
+    override val lineCount: Int
+        get() = currentProvider.itemCount
+
+    override val breadthUnits: Int
+        get() = 1
+
+    override val isCircular: Boolean
+        get() = config?.circular == true && currentProvider.itemCount > 1
+
+    override val circularPeriod: Long
+        get() {
+            val cfg = config ?: return 0L
+            val surface = extentCache.current ?: return 0L
+            val valid = isCircular && surface.itemCount == currentProvider.itemCount
+            return if (valid) cfg.circularPeriod(surface) else 0L
+        }
+
+    override fun estimatedItemExtent(index: Int): Int? {
+        val surface = extentCache.current ?: return null
+        return if (index in 0 until surface.itemCount) surface.extentOf(index) else null
+    }
+
+    fun sync(
+        nextConfig: ListLayoutConfig,
+        clip: Boolean,
+        inspection: Boolean,
+        disableAnimations: Boolean,
+    ) {
+        val prevConfig = config
+        val prevClip = clipToPadding
+        val prevInspection = isInspection
+        if (prevConfig?.circular != nextConfig.circular) {
+            circularInitialized = false
+            wrapTracker.clear()
+        }
+        config = nextConfig
+        clipToPadding = clip
+        isInspection = inspection
+        animationsDisabled = disableAnimations
+        val changed =
+            prevConfig != null &&
+                (!prevConfig.matchesLayout(nextConfig) || prevClip != clip || prevInspection != inspection)
+        if (changed) {
+            layoutConfigVersion++
+        }
+    }
+
+    override fun scrollOffsetForItem(
+        index: Int,
+        edgeFromPadding: Int,
+    ): Long? {
+        val current = extentCache.current
+        val currentConfig = config
+        return if (current == null || currentConfig == null) {
+            null
+        } else if (current.itemCount == 0) {
+            0L
+        } else {
+            val bounded = index.coerceIn(0, current.itemCount - 1)
+            if (currentConfig.circular && current.itemCount > 1) {
+                val period = currentConfig.circularPeriod(current)
+                val targetInPeriod = current.startOf(bounded) + edgeFromPadding.toLong()
+                CircularVirtualSpace.nearestCircularOffset(
+                    state.scrollEngine.offset,
+                    period,
+                    targetInPeriod,
+                    state.scrollEngine.maximum,
+                )
+            } else {
+                (current.startOf(bounded) + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
+            }
+        }
+    }
+
+    override fun canScrollToIndex(position: Int): Boolean {
+        if (extentCache.current == null) return false
+        return super.canScrollToIndex(position)
+    }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
+    ): T? {
+        val visible = state.layoutInfo.visibleItemsInfo
+        val count = currentProvider.itemCount
+        if (visible.isEmpty() || count <= 0) return null
+        val circular = config?.circular == true && count > 1
+        val baseIndex =
+            if (forward) {
+                visible.last().index
+            } else if (lastFirstMeasured >= 0) {
+                lastFirstMeasured
+            } else {
+                visible.first().index
+            }
+        return searchLinearBeyondBounds(forward, maxSteps, baseIndex, circular, block)
+    }
+
+    override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
+        check(layoutConfigVersion >= 0)
+        val currentConfig = checkNotNull(config)
+        val provider = currentProvider
+        val viewportSize = LayoutPlacementCore.resolveViewportSize(this, constraints, isInspection)
+        val vertical = currentConfig.orientation == Orientation.Vertical
+        val padding =
+            LayoutPlacementCore.resolveContentPadding(
+                this,
+                currentConfig.contentPadding,
+                currentConfig.orientation,
+                layoutDirection,
+                currentConfig.reverseLayout,
+            )
+        val viewportMain = if (vertical) viewportSize.height else viewportSize.width
+        val viewportCross = if (vertical) viewportSize.width else viewportSize.height
+        val breadth = (viewportCross - padding.crossTotalPx).coerceAtLeast(0)
+        measuredViewportExtent = if (breadth > 0) viewportMain else 0
+
+        if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
+            pinToTailOnHeal = false
+            lastFirstMeasured = -1
+            stickyTracker.clearParent()
+            stickyTracker.clearChild()
+            if (provider.itemCount == 0) {
+                circularInitialized = false
+                wrapTracker.clear()
+                previousCount = 0
+                previousMaxScroll = 0L
+            }
+            resetEmptyMeasure(provider, animationsDisabled, currentConfig.emptyInfo(padding, viewportSize))
+            return layout(viewportSize.width, viewportSize.height) {}
+        }
+
+        val surface = ensureExtentSurface(currentConfig, provider, viewportMain, breadth, padding)
+        val childConstraints =
+            if (vertical) {
+                Constraints(minWidth = breadth, maxWidth = breadth, minHeight = 0, maxHeight = Constraints.Infinity)
+            } else {
+                Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = breadth, maxHeight = breadth)
+            }
+        val pass = ListMeasurePass(currentConfig, provider, surface, childConstraints, viewportSize, padding)
+        return measureVisibleRows(pass)
+    }
+
+    private fun ensureExtentSurface(
+        currentConfig: ListLayoutConfig,
+        provider: ListItemProvider,
+        viewportMain: Int,
+        breadth: Int,
+        padding: ResolvedContentPadding,
+    ): ListExtentSurface {
+        val previousOffset = state.scrollEngine.offset
+        val previousAnchor = state.anchor
+        val resolved = extentCache.resolve(currentConfig, provider, breadth, previousAnchor)
+        val surface = checkNotNull(extentCache.current)
+        val grew = previousCount > 0 && provider.itemCount > previousCount
+        val isTailGrowth = grew && resolved.mode != ExtentReuseMode.PREPENDED
+        val tailGap = previousMaxScroll - previousOffset
+        val canFollow = !currentConfig.circular && currentConfig.followTailPx > 0
+        val wasNearTail = canFollow && isTailGrowth && tailGap <= currentConfig.followTailPx.toLong()
+        pinToTailOnHeal = wasNearTail
+        val effectiveCircular = currentConfig.circular && provider.itemCount > 1
+        val maxScroll =
+            if (effectiveCircular) {
+                CircularVirtualSpace.circularVirtualMaxScroll(currentConfig.circularPeriod(surface))
+            } else {
+                val contentSpan = surface.totalContentExtent() + padding.beforePx + padding.afterPx
+                (contentSpan - viewportMain).coerceAtLeast(0L)
+            }
+        state.scrollEngine.updateBounds(maxScroll)
+        if (effectiveCircular) {
+            val period = currentConfig.circularPeriod(surface)
+            val preserveOffset = circularInitialized && resolved.mode == ExtentReuseMode.UNCHANGED
+            val before = state.scrollEngine.offset
+            circularInitialized = restoreCircularListOffset(state, provider, surface, period, preserveOffset)
+            pendingSilentShift = if (preserveOffset) 0L else state.scrollEngine.offset - before
+            pendingPrependAnchorPos = -1
+        } else {
+            circularInitialized = false
+            val restoreContext =
+                ListOffsetRestoreContext(
+                    resolveResult = resolved,
+                    previousOffset = previousOffset,
+                    previousAnchor = previousAnchor,
+                    wasNearTail = wasNearTail,
+                    prependOptions = currentConfig.prependOptions,
+                )
+            restoreListOffset(state, provider, surface, restoreContext)
+            pendingSilentShift = restoreContext.silentShift
+            pendingPrependAnchorPos = restoreContext.prependAnchorPosition
+        }
+        previousCount = provider.itemCount
+        previousMaxScroll = state.scrollEngine.maximum
+        return surface
+    }
+
+    private fun LazyLayoutMeasureScope.measureVisibleRows(pass: ListMeasurePass): MeasureResult {
+        val initialOffset = state.scrollEngine.offset
+        val effectiveCircular = pass.config.circular && pass.provider.itemCount > 1
+        pass.pinToTail = pinToTailOnHeal
+        pinToTailOnHeal = false
+        pass.silentOffsetShift += pendingSilentShift
+        val scrollingUpAnchor = pendingPrependAnchorPos
+        pendingSilentShift = 0L
+        pendingPrependAnchorPos = -1
+        val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
+        val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
+        lastMeasureCommandGeneration = jumpGeneration
+        pass.configureUpwardHeal(state, scrollingUpAnchor, programmaticJump, initialOffset)
+
+        with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
+        lastFirstMeasured = pass.firstMeasured
+        val offsetAfterRows = state.scrollEngine.offset
+        val pinned = FocusNav.collectPinnedIndices(state, this@ListLayoutController)
+        with(pass) {
+            placeExtraFocusRow(extraFocusIndex, extraFocusForward, effectiveCircular, offsetAfterRows)
+        }
+        placePinnedListRows(pass, pinned, extraFocusIndex, offsetAfterRows, wrapTracker)
+        applyNestedStickyHeaders(state, pass, stickyTracker, offsetAfterRows)
+
+        val finalOffset = state.scrollEngine.offset
+        previousMaxScroll = state.scrollEngine.maximum
+        val isInitialBind = lastScrollOffset == null || programmaticJump
+        val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
+        lastScrollOffset = finalOffset
+        val shift = pass.scrollShift(layoutDirection, scrollDelta)
+        prepareAnimatorFrame(pass.provider, finalOffset, shift, animationsDisabled, pass.inputs)
+        recordListState(state, pass)
+        if (!isInspection && pass.firstMeasured >= 0 && !effectiveCircular) {
+            val window =
+                PrefetchWindow(
+                    scrollDelta = state.scrollEngine.lastConsumedPixels,
+                    firstVisible = pass.firstMeasured,
+                    lastVisible = pass.lastMeasured,
+                    itemCount = pass.provider.itemCount,
+                    initialBind = isInitialBind,
+                )
+            prefetcher.update(window, state.prefetchConfig) { pass.childConstraints }
+        } else if (effectiveCircular || pass.firstMeasured < 0) {
+            prefetcher.cancelAll()
+        }
+        return layout(pass.viewportSize.width, pass.viewportSize.height) {
+            placeListRows(pass.rows, animator)
+        }
+    }
+}
+
+private class ListExtentCache {
+    var current: ListExtentSurface? = null
+        private set
+    private var providerRef: ParchmentItemExtentProvider? = null
+    private var generation: Long = 0L
+    private var breadthPx: Int = -1
+    private var vertical: Boolean = true
+    private var boundary: SnapshotBoundaryMeta = PrependAnchorCore.EMPTY_BOUNDARY
+
+    fun resolve(
+        config: ListLayoutConfig,
+        provider: ListItemProvider,
+        breadth: Int,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult {
+        val isVertical = config.orientation == Orientation.Vertical
+        val nextGen = config.extentProvider?.getItemExtentGeneration(isVertical) ?: 0L
+        val existing = current
+        if (existing != null && matchesMeta(existing, config, nextGen, breadth, isVertical)) {
+            val resolved = resolveAgainstExisting(existing, config, provider, breadth, anchor)
+            if (resolved != null) return resolved
+        }
+        rebuild(config, provider, nextGen, breadth, isVertical)
+        return ExtentResolveResult(ExtentReuseMode.REBUILT)
+    }
+
+    private fun resolveAgainstExisting(
+        existing: ListExtentSurface,
+        config: ListLayoutConfig,
+        provider: ListItemProvider,
+        breadth: Int,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult? {
+        val unchanged = PrependAnchorCore.isSnapshotUnchanged(provider, boundary, anchor)
+        val footerCount = if (unchanged) -1 else PrependAnchorCore.detectAppendFooterCount(provider, boundary, anchor)
+        val appendedCount = provider.itemCount - boundary.count
+        val canAppend = footerCount >= 0 && existing.canInsertItemsBeforeTail(footerCount, appendedCount)
+        return when {
+            unchanged -> ExtentResolveResult(ExtentReuseMode.UNCHANGED)
+            canAppend -> {
+                existing.insertItemsBeforeTail(footerCount, appendedCount)
+                boundary = PrependAnchorCore.capture(provider)
+                ExtentResolveResult(ExtentReuseMode.APPENDED)
+            }
+            else -> resolvePrependAgainstExisting(existing, config, provider, breadth, anchor)
+        }
+    }
+
+    private fun resolvePrependAgainstExisting(
+        existing: ListExtentSurface,
+        config: ListLayoutConfig,
+        provider: ListItemProvider,
+        breadth: Int,
+        anchor: ParchmentAnchor?,
+    ): ExtentResolveResult? {
+        val packed = PrependAnchorCore.detectPrependPacked(provider, boundary, anchor)
+        if (packed < 0L) return null
+        val insertIndex = PrependAnchorCore.unpackInsertIndex(packed)
+        val prependedCount = PrependAnchorCore.unpackDelta(packed)
+        val oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, boundary)
+        if (trySpliceInsert(existing, provider, insertIndex, prependedCount)) {
+            boundary = PrependAnchorCore.capture(provider)
+        } else {
+            val isVertical = config.orientation == Orientation.Vertical
+            val nextGen = config.extentProvider?.getItemExtentGeneration(isVertical) ?: 0L
+            rebuild(config, provider, nextGen, breadth, isVertical)
+        }
+        return ExtentResolveResult(
+            mode = ExtentReuseMode.PREPENDED,
+            prependedCount = prependedCount,
+            oldFirstId = oldFirstId,
+            hasOldFirstId = true,
+            insertIndex = insertIndex,
+        )
+    }
+
+    private fun rebuild(
+        config: ListLayoutConfig,
+        provider: ListItemProvider,
+        nextGen: Long,
+        breadth: Int,
+        isVertical: Boolean,
+    ) {
+        current =
+            ListExtentSurface(
+                itemCount = provider.itemCount,
+                spacingPx = config.spacingPx,
+                provider = config.extentProvider,
+                vertical = isVertical,
+            )
+        providerRef = config.extentProvider
+        generation = nextGen
+        breadthPx = breadth
+        vertical = isVertical
+        boundary = PrependAnchorCore.capture(provider)
+    }
+
+    private fun matchesMeta(
+        existing: ListExtentSurface,
+        config: ListLayoutConfig,
+        nextGen: Long,
+        breadth: Int,
+        isVertical: Boolean,
+    ): Boolean =
+        providerRef === config.extentProvider &&
+            generation == nextGen &&
+            existing.spacingPx == config.spacingPx &&
+            breadthPx == breadth &&
+            vertical == isVertical
+
+    private fun trySpliceInsert(
+        existing: ListExtentSurface,
+        provider: ListItemProvider,
+        insertIndex: Int,
+        delta: Int,
+    ): Boolean {
+        val trimmedTail = existing.itemCount + delta - provider.itemCount
+        return when {
+            trimmedTail == 0 && existing.canSpliceInsertAt(insertIndex, delta) -> {
+                existing.spliceInsertAt(insertIndex, delta)
+                true
+            }
+            trimmedTail > 0 && existing.canSpliceInsertAt(insertIndex, delta, trimmedTail) -> {
+                existing.spliceInsertAt(insertIndex, delta, trimmedTail)
+                true
+            }
+            trimmedTail < 0 && existing.canSpliceInsertAt(insertIndex, delta) -> {
+                existing.spliceInsertAt(insertIndex, delta)
+                val appendDelta = -trimmedTail
+                if (existing.canInsertItemsBeforeTail(0, appendDelta)) {
+                    existing.insertItemsBeforeTail(0, appendDelta)
+                    true
+                } else {
+                    false
+                }
+            }
+            else -> false
+        }
+    }
+}

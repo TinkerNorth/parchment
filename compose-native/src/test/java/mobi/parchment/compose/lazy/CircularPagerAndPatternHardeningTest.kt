@@ -20,7 +20,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
+import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
+import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.circularCenterSlot
+import mobi.parchment.compose.lazy.internal.layout.circularTotalSlots
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -370,15 +379,15 @@ public class CircularPagerAndPatternHardeningTest {
 
         val centerSlot = circularCenterSlot(3)
         val stride = 1038
-        val bounds =
-            PagerScrollBounds(
-                itemCount = 3,
-                stridePx = stride,
-                circular = true,
-                currentScrollOffset = centerSlot * stride.toLong() + 900L,
-                maxScrollOffset = (circularTotalSlots(3) - 1L) * stride.toLong(),
+        val period = 3L * stride.toLong()
+        val maxScroll = (circularTotalSlots(3) - 1L) * stride.toLong()
+        val resolved =
+            CircularVirtualSpace.nearestCircularOffset(
+                currentOffset = centerSlot * stride.toLong() + 900L,
+                periodLength = period,
+                targetInPeriod = 2L * stride.toLong(),
+                maxScroll = maxScroll,
             )
-        val resolved = resolvePagerScrollOffsetForItem(index = 2, edgeFromPadding = 0, bounds = bounds)
         assertEquals(centerSlot * stride.toLong() + 2L * stride.toLong(), resolved)
     }
 
@@ -390,7 +399,11 @@ public class CircularPagerAndPatternHardeningTest {
             val zProvider = ParchmentZIndexProvider { 7.5f }
             val placeable = CircularHardeningPlaceable(width = 120, height = 120, parentData = zProvider)
             val placements = listOf(MeasuredTilePlacement(1L, placeable, IntOffset(10, 20)))
-            CircularHardeningPlacementScope(LayoutDirection.Ltr).placeMeasuredTiles(placements, animator)
+            LayoutPlacementCore.placeAnimatedItems(
+                CircularHardeningPlacementScope(LayoutDirection.Ltr),
+                placements,
+                animator,
+            )
             assertEquals(7.5f, placeable.lastPlacedZIndex, 1e-4f)
             animator.releaseAll()
         } finally {
@@ -415,7 +428,7 @@ public class CircularPagerAndPatternHardeningTest {
             state.attach(controller, controller)
             val config =
                 CarouselLayoutConfig(
-                    preset = MaskedCarouselView.Preset.HERO,
+                    preset = ParchmentCarouselPreset.HERO,
                     preferredWidthPx = 600,
                     previewPx = 100,
                     spacingPx = 16,
@@ -425,9 +438,9 @@ public class CircularPagerAndPatternHardeningTest {
             val measureScope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = false) { 600 }
             with(controller) { measureScope.measure(Constraints.fixed(1000, 400)) }.placeChildren()
 
-            val surface = requireNotNull(controller.currentSurface)
+            val engine = requireNotNull(controller.currentEngine)
             val offscreenIndex = 8
-            val expectedDelta = (surface.focalScroll(offscreenIndex) - state.scrollOffsetPixels).toDouble()
+            val expectedDelta = (engine.focalScroll(offscreenIndex) - state.scrollOffsetPixels).toDouble()
             val actualDelta = computeTapToFocusDelta(state, offscreenIndex, SnapAlignment.CENTER)
             assertNotNull(actualDelta)
             assertEquals(expectedDelta, requireNotNull(actualDelta), 0.01)
