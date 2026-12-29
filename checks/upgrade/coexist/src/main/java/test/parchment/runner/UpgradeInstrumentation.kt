@@ -26,6 +26,14 @@ private const val TIMEOUT_MS = 15_000L
 private const val POLL_INTERVAL_MS = 25L
 
 internal suspend fun UpgradeActivity.verifyCompanions() {
+    // An idle main looper can precede the first traversal. Only poll the window,
+    // since the frozen client's layout and restoration probes mutate its views.
+    val decor = window.decorView
+    withTimeout(TIMEOUT_MS) {
+        while (!decor.isAttachedToWindow || !decor.isLaidOut || decor.width <= 0 || decor.height <= 0) {
+            delay(POLL_INTERVAL_MS)
+        }
+    }
     verifyRotatedAnchor(0)
     val list = findViewById<ListView<*>>(R.id.foreground)
     val viewport = withTimeout(TIMEOUT_MS) { list.viewportStates().first() }
@@ -55,7 +63,6 @@ class UpgradeInstrumentation : Instrumentation() {
             val intent = Intent(targetContext, UpgradeActivity::class.java)
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val screen = startActivitySync(intent) as UpgradeActivity
-            waitForIdleSync()
             runBlocking(Dispatchers.Main.immediate) {
                 try {
                     screen.verifyCompanions()
