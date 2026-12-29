@@ -162,7 +162,7 @@ public final class ParallaxOptionsEqualityTest {
         mStage.addView(background);
         mStage.addView(foreground);
         mRoot.addView(mStage, VIEWPORT_SIZE, VIEWPORT_SIZE);
-        mStage.setHardwareParallaxBackendForTest(new StubHardwareBackend());
+        mStage.installHardwareParallaxBackendForTest(new StubHardwareBackend());
         mStage.setHardwareBackgroundPlaneEnabled(true);
 
         final ParallaxOptions initial = customizedBuilder().build();

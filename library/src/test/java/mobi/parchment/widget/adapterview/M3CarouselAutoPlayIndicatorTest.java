@@ -625,7 +625,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertEquals(8, indicator.getMeasuredHeight());
         assertEquals("Page 2 of 5", indicator.getContentDescription().toString());
         drawToCanvas(indicator);
-        assertEquals(5, indicator.getLastDrawnDotCountForTest());
+        assertEquals(5, indicator.lastDrawnDotCountForTest());
 
         // 2. EXPANDING_PILL wrap_content sizing (4 * 8 + 20 + 4 * 8 = 84).
         indicator.setStyle(CarouselIndicatorView.Style.EXPANDING_PILL);
@@ -633,7 +633,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertEquals(84, indicator.getMeasuredWidth());
         assertEquals(8, indicator.getMeasuredHeight());
         drawToCanvas(indicator);
-        assertEquals(5, indicator.getLastDrawnDotCountForTest());
+        assertEquals(5, indicator.lastDrawnDotCountForTest());
 
         // 3. SCROLLING_DOTS with 100,000 items renders in strict O(1) draw calls with edge scaling.
         indicator.setStyle(CarouselIndicatorView.Style.SCROLLING_DOTS);
@@ -645,28 +645,28 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertEquals(8, indicator.getMeasuredHeight());
         assertEquals("Page 50001 of 100000", indicator.getContentDescription().toString());
         drawToCanvas(indicator);
-        assertEquals(7, indicator.getLastDrawnDotCountForTest());
+        assertEquals(7, indicator.lastDrawnDotCountForTest());
         assertTrue(
                 "Edge dots should scale down below 0.6",
-                indicator.getLastDrawnMinDotScaleForTest() < 0.6f);
-        assertEquals(1f, indicator.getLastDrawnMaxDotScaleForTest(), 0.001f);
+                indicator.lastDrawnMinDotScaleForTest() < 0.6f);
+        assertEquals(1f, indicator.lastDrawnMaxDotScaleForTest(), 0.001f);
 
         // Mid-transition stays strictly bounded (<= maxVisibleDots + 1).
         indicator.setPageState(100_000, 50_000, 0.5f);
         drawToCanvas(indicator);
-        assertTrue(indicator.getLastDrawnDotCountForTest() <= 8);
+        assertTrue(indicator.lastDrawnDotCountForTest() <= 8);
 
         // Circular wrapping across final-to-first boundary.
         indicator.setCircular(true);
         indicator.setPageState(100_000, 99_999, 0.5f);
         drawToCanvas(indicator);
-        assertTrue(indicator.getLastDrawnDotCountForTest() <= 8);
+        assertTrue(indicator.lastDrawnDotCountForTest() <= 8);
 
         indicator.setStyle(CarouselIndicatorView.Style.WORM);
         indicator.setPageState(5, 4, 0.5f);
         measureWrapContent(indicator);
         drawToCanvas(indicator);
-        assertEquals(5, indicator.getLastDrawnDotCountForTest());
+        assertEquals(5, indicator.lastDrawnDotCountForTest());
 
         // 4. SEGMENTED_BAR synced to CarouselAutoPlayController progress.
         final MaskAwareCards adapter = new MaskAwareCards(4);
@@ -693,7 +693,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
                 View.MeasureSpec.makeMeasureSpec(8, View.MeasureSpec.AT_MOST));
         indicator.layout(0, 0, indicator.getMeasuredWidth(), indicator.getMeasuredHeight());
         drawToCanvas(indicator);
-        assertEquals(4, indicator.getLastDrawnDotCountForTest());
+        assertEquals(4, indicator.lastDrawnDotCountForTest());
 
         // Attaching to carousel tracks exact fractional scroll offset.
         autoPlay.detach();

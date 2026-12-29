@@ -41,8 +41,10 @@ Lmobi/parchment/widget/adapterview/ViewportObservers;
 HSPLmobi/parchment/widget/adapterview/ViewportObservers;->**(**)**
 Lmobi/parchment/widget/adapterview/ScrollAnimator;
 HSPLmobi/parchment/widget/adapterview/ScrollAnimator;->**(**)**
-Lmobi/parchment/widget/adapterview/ScrollPhysics;
-HSPLmobi/parchment/widget/adapterview/ScrollPhysics;->**(**)**
+Lmobi/parchment/engine/ScrollPhysicsEngine;
+HSPLmobi/parchment/engine/ScrollPhysicsEngine;->**(**)**
+Lmobi/parchment/engine/ScrollPhysicsKernel;
+HSPLmobi/parchment/engine/ScrollPhysicsKernel;->**(**)**
 Lmobi/parchment/widget/adapterview/ScrollTrajectoryPredictor;
 HSPLmobi/parchment/widget/adapterview/ScrollTrajectoryPredictor;->**(**)**
 Lmobi/parchment/widget/adapterview/TouchPredictionController;
@@ -164,6 +166,12 @@ HSPLmobi/parchment/engine/GridSpanEngine;->**(**)**
 Lmobi/parchment/widget/adapterview/gridpatternview/GridPatternView;
 Lmobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager;
 HSPLmobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager;->**(**)**
+Lmobi/parchment/engine/PatternIntervalKernel;
+HSPLmobi/parchment/engine/PatternIntervalKernel;->**(**)**
+Lmobi/parchment/engine/PatternChapterKernel;
+HSPLmobi/parchment/engine/PatternChapterKernel;->**(**)**
+Lmobi/parchment/engine/PatternGroupKernel;
+HSPLmobi/parchment/engine/PatternGroupKernel;->**(**)**
 Lmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;
 HSPLmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;->**(**)**
 Lmobi/parchment/widget/adapterview/gridpatternview/PatternChapterIndex;

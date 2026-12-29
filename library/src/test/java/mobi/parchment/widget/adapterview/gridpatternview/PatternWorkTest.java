@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import android.content.Context;
 import android.graphics.Rect;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import androidx.test.core.app.ApplicationProvider;
 import java.lang.reflect.Field;
@@ -220,6 +221,54 @@ public final class PatternWorkTest {
         final GridPatternGroup group = manager.getCell(first);
         assertThat(group.getNumberOfItems()).isEqualTo(3);
         assertThat(group.getView(2).getTag()).isEqualTo(Integer.MAX_VALUE - 1);
+    }
+
+    @Test
+    public void viewportMeasurementKeepsCustomOffsetsAndSizesSeparateFromTheLogicalSnapshot() {
+        mViewport.resize(BREADTH);
+        final GridPatternGroupDefinition source =
+                new GridPatternGroupDefinition(true, Arrays.asList(TILE, TILE));
+        final GridPatternGroupDefinition custom = new CustomMeasurements(source);
+        final PatternGeometry measured = custom.geometry(mViewport, 0, 1f);
+        final PatternGeometry.Tile second = measured.tile(1);
+        assertThat(second.mWidth).isEqualTo(24);
+        assertThat(second.mHeight).isEqualTo(18);
+        assertThat(second.mOccupiedWidth).isEqualTo(29);
+        assertThat(second.mOccupiedHeight).isEqualTo(25);
+        final PatternGeometry logical = custom.geometry(BREADTH, 0, 1f);
+        assertThat(logical.tile(1).mWidth).isEqualTo(BREADTH);
+        assertThat(logical.tile(1).mHeight).isEqualTo(BREADTH);
+        assertThat(custom.geometry(mViewport, 0, 1f)).isSameAs(measured);
+    }
+
+    private static final class CustomMeasurements extends GridPatternGroupDefinition {
+        private CustomMeasurements(final GridPatternGroupDefinition source) {
+            super(source, true);
+        }
+
+        @Override
+        public int getItemWidth(
+                final ViewGroup parent, final int spacing, final float ratio, final int index) {
+            return 23 + index;
+        }
+
+        @Override
+        public int getItemHeight(
+                final ViewGroup parent, final int spacing, final float ratio, final int index) {
+            return 17 + index;
+        }
+
+        @Override
+        public int getLeftOffset(
+                final ViewGroup parent, final int spacing, final float ratio, final int index) {
+            return 5 * index;
+        }
+
+        @Override
+        public int getTopOffset(
+                final ViewGroup parent, final int spacing, final float ratio, final int index) {
+            return 7 * index;
+        }
     }
 
     private static final class CountingViewport extends FrameLayout {

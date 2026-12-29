@@ -682,7 +682,7 @@ public final class CoreHotPathPerfTest {
         final CountingPlaneBackend backend = new CountingPlaneBackend();
         final ParallaxView stage = new ParallaxView(mActivity);
         mStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
 
         // 10 rows of 28 px inside 240 px viewport -> 9 visible rows (> 8) covering [0..252],
         // giving 12 px of captured headroom for pure DPU pan without adding a new child.

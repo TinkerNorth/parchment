@@ -8,6 +8,7 @@ import android.os.SystemClock;
 import android.util.DisplayMetrics;
 import android.view.ViewConfiguration;
 import java.util.Objects;
+import mobi.parchment.engine.ScrollPhysicsEngine;
 
 /** Drives snap, seek, landing, and fling interpolation curves along one scroll axis. */
 public class ScrollAnimator {
@@ -56,7 +57,7 @@ public class ScrollAnimator {
     }
 
     private final boolean mIsVertical;
-    private final ScrollPhysics mPhysics = new ScrollPhysics();
+    private final ScrollPhysicsEngine mPhysics = new ScrollPhysicsEngine();
     private final FrameClock mClock;
     private final float mDensityDpi;
     private final float mSnapMillisecondsPerPixel;
@@ -156,7 +157,7 @@ public class ScrollAnimator {
                 return;
             }
         }
-        final double omega = ScrollPhysics.chooseSnapOmega(target, velocity, mDensityDpi);
+        final double omega = ScrollPhysicsEngine.chooseSnapOmega(target, velocity, mDensityDpi);
         mPhysics.startCriticalSpring(0.0, target, velocity, omega, startNanos);
     }
 

@@ -373,8 +373,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final RecordingArrTarget bgArr = new RecordingArrTarget();
         final FakeThermalSource thermalSource = new FakeThermalSource();
         final ThermalGovernor governor = new ThermalGovernor(thermalSource);
-        host(foreground).setThermalGovernorForTest(governor);
-        host(background).setFrameRateControllerForTest(new FrameRateController(bgArr));
+        host(foreground).installThermalGovernorForTest(governor);
+        host(background).installFrameRateControllerForTest(new FrameRateController(bgArr));
 
         stage.addView(background);
         stage.addView(foreground);
@@ -462,8 +462,8 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         final RecordingArrTarget arr = new RecordingArrTarget();
         final FakeThermalSource thermal = new FakeThermalSource();
         final ThermalGovernor governor = new ThermalGovernor(thermal);
-        host(list).setFrameRateControllerForTest(new FrameRateController(arr));
-        host(list).setThermalGovernorForTest(governor);
+        host(list).installFrameRateControllerForTest(new FrameRateController(arr));
+        host(list).installThermalGovernorForTest(governor);
         list.setItemPrefetchCount(2);
         mount(list, VIEWPORT, VIEWPORT);
 
@@ -682,7 +682,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         foreground.setAdapter(new FixedRows(12, VIEWPORT, 200));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
-        host(background).setFrameRateControllerForTest(new FrameRateController(bgArr));
+        host(background).installFrameRateControllerForTest(new FrameRateController(bgArr));
         stage.addView(background);
         stage.addView(foreground);
         mount(stage, VIEWPORT, VIEWPORT);
@@ -773,7 +773,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         foreground.setAdapter(new FixedRows(4, VIEWPORT, 300));
 
         final RecordingArrTarget bgArr = new RecordingArrTarget();
-        host(background).setFrameRateControllerForTest(new FrameRateController(bgArr));
+        host(background).installFrameRateControllerForTest(new FrameRateController(bgArr));
         stage.addView(background);
         stage.addView(foreground);
         mount(stage, VIEWPORT, VIEWPORT);
@@ -813,7 +813,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
 
         final RecordingArrTarget arr = new RecordingArrTarget();
-        host(list).setFrameRateControllerForTest(new FrameRateController(arr));
+        host(list).installFrameRateControllerForTest(new FrameRateController(arr));
         mount(list, VIEWPORT, VIEWPORT);
 
         // 1. Zero-distance smoothScrollToPosition(0) and seekStableItem(0) never leak HIGH.
@@ -835,7 +835,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         freeList.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget freeArr = new RecordingArrTarget();
-        host(freeList).setFrameRateControllerForTest(new FrameRateController(freeArr));
+        host(freeList).installFrameRateControllerForTest(new FrameRateController(freeArr));
         mount(freeList, VIEWPORT, VIEWPORT);
 
         triggerFling(freeList.mGestureListener, 0f, -1500f);
@@ -895,7 +895,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
 
         for (final float bad :
                 new float[] {Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, Float.NaN, -0.0f}) {
-            host(list).setSubpixelOffsetForTest(bad);
+            host(list).applySubpixelOffsetForTest(bad);
             assertThat(Float.floatToRawIntBits(host(list).subpixelOffset())).isZero();
         }
     }
@@ -976,7 +976,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(stationaryPinned).isNotNull();
         assertThat(pattern.sceneLayout().isPinnedHeadingStationary()).isTrue();
 
-        host(pattern).setSubpixelOffsetForTest(-0.3f);
+        host(pattern).applySubpixelOffsetForTest(-0.3f);
         bgTranslateY.clear();
         overlayTranslateY.clear();
         pattern.mChildCanvasDy.clear();
@@ -986,14 +986,14 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(overlayTranslateY).isNotEmpty().allMatch(dy -> Math.abs(dy + 0.3f) < 1e-4f);
 
         // 2. Pushed-offscreen sticky heading: header 0 pushed above padding edge -> translates 1:1.
-        host(pattern).setSubpixelOffsetForTest(0f);
+        host(pattern).applySubpixelOffsetForTest(0f);
         // Scroll until section 1's header pushes section 0's pinned heading upward.
         boolean foundPushed = false;
         for (int step = 0; step < 80; step++) {
             host(pattern).scrollForInput(-10);
             final View heading = pattern.sceneLayout().getPinnedHeading();
             if (heading != null && !pattern.sceneLayout().isPinnedHeadingStationary()) {
-                host(pattern).setSubpixelOffsetForTest(-0.25f);
+                host(pattern).applySubpixelOffsetForTest(-0.25f);
                 pattern.mChildCanvasDy.clear();
                 overlayTranslateY.clear();
                 pattern.draw(new RecordingCanvas());
@@ -1034,7 +1034,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         nested.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget arr = new RecordingArrTarget();
-        host(nested).setFrameRateControllerForTest(new FrameRateController(arr));
+        host(nested).installFrameRateControllerForTest(new FrameRateController(arr));
         nested.setNestedScrollingEnabled(true);
         nested.setNestedFlingConnection(
                 new NestedFlingConnection() {
@@ -1119,7 +1119,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         host(list).scrollForInput(-115);
 
         divider.reset();
-        host(list).setSubpixelOffsetForTest(0f);
+        host(list).applySubpixelOffsetForTest(0f);
         list.draw(new RecordingCanvas());
         final List<Rect> restBounds = new ArrayList<>(divider.mDrawnBounds);
         final List<Rect> restClips = new ArrayList<>(divider.mClipBounds);
@@ -1128,7 +1128,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
         assertThat(restClips).allMatch(c -> c.top == 0 && c.bottom == VIEWPORT);
 
         divider.reset();
-        host(list).setSubpixelOffsetForTest(-0.35f);
+        host(list).applySubpixelOffsetForTest(-0.35f);
         list.draw(new RecordingCanvas());
         // Exact same divider segments (including inside padding) drawn with identical unclipped
         // padding contract, shifted purely by dy = -0.35f.
@@ -1143,7 +1143,7 @@ public final class NanosecondPhysicsAndArrIntegrationTest {
                 ProbeListView.create(mActivity, true, false, false, SnapPosition.onScreen);
         list.setAdapter(new FixedRows(40, VIEWPORT, CELL_SIZE));
         final RecordingArrTarget arr = new RecordingArrTarget();
-        host(list).setFrameRateControllerForTest(new FrameRateController(arr));
+        host(list).installFrameRateControllerForTest(new FrameRateController(arr));
         mount(list, VIEWPORT, VIEWPORT);
 
         // 1. INVISIBLE view: scrollToPosition and setSelection must NOT emit HIGH.

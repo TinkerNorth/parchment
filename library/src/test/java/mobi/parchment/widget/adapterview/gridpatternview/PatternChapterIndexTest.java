@@ -6,14 +6,62 @@ package mobi.parchment.widget.adapterview.gridpatternview;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import mobi.parchment.engine.PatternViewportEngine;
 import org.junit.Test;
 
 public final class PatternChapterIndexTest {
     private static final int BREADTH = 244;
     private static final int GAP = 2;
+
+    @Test
+    public void recyclerView310CanStillResolveItsTileAndHeaderReturnTypes()
+            throws ReflectiveOperationException {
+        final Class<?> tile = Class.forName(PatternGeometry.class.getName() + "$Tile");
+        final Class<?> heading =
+                Class.forName(PatternChapterIndex.class.getName() + "$PinnedHeader");
+        assertThat(PatternGeometry.class.getDeclaredMethod("tile", int.class).getReturnType())
+                .isEqualTo(tile);
+        assertThat(
+                        PatternChapterIndex.Pixels.class
+                                .getDeclaredMethod("pinnedHeaderAt", long.class)
+                                .getReturnType())
+                .isEqualTo(heading);
+    }
+
+    @Test
+    public void sharedIntervalIndexUsesTheMeasuredTileSnapshotAndCropsPartialGroups() {
+        final List<GridPatternGroupDefinition> definitions = templates(true);
+        final PatternViewportEngine.Intervals geometry = geometries(definitions, BREADTH, GAP)[0];
+        final BitSet visible = new BitSet();
+        geometry.intersecting(82L, 162L, 2, visible);
+        assertThat(visible.cardinality()).isOne();
+        assertThat(visible.get(0)).isTrue();
+        geometry.intersecting(82L, 162L, 3, visible);
+        assertThat(visible.cardinality()).isEqualTo(2);
+        assertThat(visible.get(2)).isTrue();
+    }
+
+    @Test
+    public void sharedChapterIndexRetainsTheOriginalMeasuredGroupAfterAnArrayEdit() {
+        final List<GridPatternGroupDefinition> definitions = templates(false);
+        final PatternChapterIndex.Template template =
+                new PatternChapterIndex.Template(false, definitions);
+        final PatternChapterIndex index = new PatternChapterIndex(template, new int[] {4}, 8);
+        final PatternViewportEngine.Chapters chapters = index;
+        final int firstGroupAfterRestart = chapters.groupForPosition(4);
+        assertThat(firstGroupAfterRestart).isEqualTo(2);
+        final PatternGeometry[] measured = geometries(definitions, BREADTH, GAP);
+        final PatternGeometry original = measured[0];
+        final PatternChapterIndex.Pixels pixels = index.measure(template.measure(measured, GAP));
+        measured[0] = measured[1];
+        assertThat(pixels.geometry(firstGroupAfterRestart)).isSameAs(original);
+        assertThat(pixels.groupForPixel(245L)).isOne();
+        assertThat(pixels.groupForPixel(246L)).isEqualTo(2);
+    }
 
     @Test
     public void severalChaptersCropPartialGroupsAndRestartTheFirstDefinitionOnBothAxes() {

@@ -14,8 +14,8 @@ import android.widget.Adapter;
  * {@link ChildOffsetObserver}, and {@link ChildCacheLifecycleHook} without adding interfaces to
  * {@link AbstractAdapterView}'s public generic class signature.
  */
-final class CollectionHostPort
-        implements LayoutHostPort, ChildOffsetObserver, ChildCacheLifecycleHook {
+final class CollectionHostPort extends DefaultParentBoundCacheHook
+        implements LayoutHostPort, ChildOffsetObserver {
     private final AbstractAdapterView<?, ?> mHost;
     private boolean mHasHostPreviewScale;
     private float mSavedHostScaleX = 1f;
@@ -284,21 +284,6 @@ final class CollectionHostPort
     @Override
     public void endChildOffset(final View previousOffsetChild) {
         mHost.endChildOffset(previousOffsetChild);
-    }
-
-    @Override
-    public void onEnterParentBoundCache(final View view) {
-        ParentBoundCachePreserver.enterParentBoundCache(view);
-    }
-
-    @Override
-    public void onClearRetainedInParentBoundCache(final View view) {
-        ParentBoundCachePreserver.clearRetainedInParentBoundCache(view);
-    }
-
-    @Override
-    public void onTeardownParentBoundCache(final View view) {
-        ParentBoundCachePreserver.teardownParentBoundCache(view);
     }
 
     @Override

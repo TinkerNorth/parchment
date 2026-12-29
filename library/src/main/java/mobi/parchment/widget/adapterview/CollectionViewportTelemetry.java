@@ -128,7 +128,7 @@ final class CollectionViewportTelemetry {
         return effectiveTier;
     }
 
-    void setThermalGovernorForTest(final ThermalGovernor governor) {
+    void installThermalGovernorForTest(final ThermalGovernor governor) {
         if (governor == null) {
             throw new IllegalArgumentException("governor must not be null");
         }
@@ -142,7 +142,7 @@ final class CollectionViewportTelemetry {
         mHost.prefetchCoordinator().applyEffectivePrefetchCount(mThermalGovernor.tier(), false);
     }
 
-    void setFrameRateControllerForTest(final FrameRateController controller) {
+    void installFrameRateControllerForTest(final FrameRateController controller) {
         if (controller == null) {
             throw new IllegalArgumentException("controller must not be null");
         }

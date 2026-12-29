@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.engine.CarouselEngine;
 import mobi.parchment.engine.ExtentSumEngine;
+import mobi.parchment.engine.ScrollPhysicsEngine;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -195,9 +196,9 @@ public final class HotPathAllocationLawsTest {
 
     @Test
     public void scrollPhysicsSteadyStateStepsAndQueriesAllocateZeroBytes() {
-        final ScrollPhysics physics = new ScrollPhysics();
+        final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
         assertZeroBytesAllocated(
-                "ScrollPhysics decelerate/linear/fling/spring step & queries",
+                "ScrollPhysicsEngine decelerate/linear/fling/spring step & queries",
                 () -> {
                     long acc = 0L;
                     final long t0 = 1_000_000_000L;
@@ -224,7 +225,7 @@ public final class HotPathAllocationLawsTest {
                         acc += physics.currentOffsetInt();
                     }
 
-                    final double omega = ScrollPhysics.chooseSnapOmega(320.0, 1_400.0, 420f);
+                    final double omega = ScrollPhysicsEngine.chooseSnapOmega(320.0, 1_400.0, 420f);
                     physics.startCriticalSpring(0.0, 320.0, 1_400.0, omega, t0);
                     for (int f = 1; f <= 20; f++) {
                         final long now = t0 + f * 16_000_000L;

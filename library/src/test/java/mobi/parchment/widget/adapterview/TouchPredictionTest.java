@@ -755,7 +755,7 @@ public final class TouchPredictionTest {
         final ProbeListView list = ProbeListView.create(mActivity, true, false);
         final IncrementalRowsAdapter adapter = new IncrementalRowsAdapter(40, VIEWPORT, CELL_SIZE);
         final FakeThermalSource thermal = new FakeThermalSource();
-        host(list).setThermalGovernorForTest(new ThermalGovernor(thermal));
+        host(list).installThermalGovernorForTest(new ThermalGovernor(thermal));
         list.setAdapter(adapter);
         list.setTouchPredictionEnabled(true);
         mount(list, VIEWPORT, VIEWPORT);
@@ -903,7 +903,7 @@ public final class TouchPredictionTest {
         final ProbeListView orphan = ProbeListView.create(mActivity, true, false);
         orphan.setAdapter(new CountingRowsAdapter(10, VIEWPORT, CELL_SIZE));
         mount(orphan, VIEWPORT, VIEWPORT);
-        host(orphan).setSubpixelOffsetForTest(0.35f);
+        host(orphan).applySubpixelOffsetForTest(0.35f);
         orphan.mInvalidates = 0;
         host(orphan).setSceneHost(null, true);
         assertThat(host(orphan).subpixelOffset()).isZero();

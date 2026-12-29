@@ -2,7 +2,7 @@
 # These rules are applied to consumers of parchment-compose.
 
 # Preserve retained Compose host entry points and configuration value types.
--keepclassmembers,allowshrinking class mobi.parchment.compose.** {
+-keepclassmembers,allowshrinking,allowoptimization class mobi.parchment.compose.** {
     public static <methods>;
     public <init>(...);
 }

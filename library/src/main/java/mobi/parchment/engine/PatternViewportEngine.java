@@ -21,6 +21,57 @@ public final class PatternViewportEngine {
 
     private static final int[] EMPTY_STARTS = new int[0];
 
+    /**
+     * Interval index for hosts that supply their own tile measurements and cache viewport bounds.
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public abstract static class Intervals extends PatternIntervalKernel {
+        /**
+         * Takes ownership of one measured tile array.
+         *
+         * @param breadth cross-axis pixels
+         * @param spacing gap between tiles in pixels
+         * @param ratio scroll-axis stretch ratio
+         * @param tiles measured tiles in adapter order
+         */
+        protected Intervals(
+                final int breadth, final int spacing, final float ratio, final Tile[] tiles) {
+            super(breadth, spacing, ratio, tiles, true);
+        }
+    }
+
+    /** Chapter lookup for hosts that provide their own group and section definitions. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public abstract static class Chapters extends PatternChapterKernel {
+        /**
+         * Indexes chapter restarts with a common template.
+         *
+         * @param template repeating grid definition
+         * @param starts normalized chapter starts
+         * @param itemCount adapter size
+         */
+        protected Chapters(final TemplateIndex template, final int[] starts, final int itemCount) {
+            super(template, starts, itemCount);
+        }
+
+        /**
+         * Indexes sections, omitting empty sections from the result.
+         *
+         * @param <S> host layout policy type
+         * @param fallback default group template
+         * @param counts item counts in adapter order
+         * @param layouts layout for each section, or null entries for the fallback
+         * @param policy host-specific template and band definitions
+         */
+        protected <S> Chapters(
+                final TemplateIndex fallback,
+                final int[] counts,
+                final S[] layouts,
+                final SectionPolicy<S> policy) {
+            super(fallback, counts, layouts, policy);
+        }
+    }
+
     /** Immutable grid-unit placement and span of one tile inside a pattern group. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public static final class TileSpec {
@@ -138,9 +189,9 @@ public final class PatternViewportEngine {
     /** Immutable repeating sequence of {@link GroupSpec} blocks along one scroll axis. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
     public static final class Template {
-        final PatternChapterKernel.TemplateKernel mKernel;
+        final PatternTemplateKernel mKernel;
 
-        private Template(final PatternChapterKernel.TemplateKernel kernel) {
+        private Template(final PatternTemplateKernel kernel) {
             mKernel = kernel;
         }
 
@@ -162,7 +213,7 @@ public final class PatternViewportEngine {
                 kernels[i] =
                         Objects.requireNonNull(groups.get(i), "group").mKernel.forAxis(vertical);
             }
-            return new Template(new PatternChapterKernel.TemplateKernel(vertical, kernels));
+            return new Template(new PatternTemplateKernel(vertical, kernels));
         }
 
         /**
@@ -201,8 +252,8 @@ public final class PatternViewportEngine {
         private final int mHeaderExtentPx;
         private final boolean mPinnedHeader;
         private final int mFooterExtentPx;
-        private volatile PatternChapterKernel.TemplateKernel mVerticalTemplate;
-        private volatile PatternChapterKernel.TemplateKernel mHorizontalTemplate;
+        private volatile PatternTemplateKernel mVerticalTemplate;
+        private volatile PatternTemplateKernel mHorizontalTemplate;
 
         private SectionSpec(
                 final int lanes,
@@ -303,26 +354,17 @@ public final class PatternViewportEngine {
             return mFooterExtentPx;
         }
 
-        int bodyCount(final int count) {
-            final int bands = (mHeaderExtentPx > 0 ? 1 : 0) + (mFooterExtentPx > 0 ? 1 : 0);
-            return Math.max(0, count - bands);
-        }
-
-        boolean hasFooter(final int count) {
-            return mFooterExtentPx > 0 && count > (mHeaderExtentPx > 0 ? 1 : 0);
-        }
-
-        PatternChapterKernel.TemplateKernel template(final boolean vertical, final int count) {
-            final PatternChapterKernel.TemplateKernel previous =
+        PatternTemplateKernel template(final boolean vertical, final int count) {
+            final PatternTemplateKernel previous =
                     vertical ? mVerticalTemplate : mHorizontalTemplate;
             final int occupied = Math.min(mLanes, count);
             if (previous != null && (mGroups != null || previous.firstGroupSize() >= occupied)) {
                 return previous;
             }
-            final PatternChapterKernel.TemplateKernel resolved;
+            final PatternTemplateKernel resolved;
             if (mGroups == null) {
                 resolved =
-                        new PatternChapterKernel.TemplateKernel(
+                        new PatternTemplateKernel(
                                 vertical,
                                 new PatternGroupKernel[] {
                                     PatternGroupKernel.equalLanes(vertical, mLanes, occupied)
@@ -332,7 +374,7 @@ public final class PatternViewportEngine {
                 for (int i = 0; i < mGroups.length; i++) {
                     oriented[i] = mGroups[i].forAxis(vertical);
                 }
-                resolved = new PatternChapterKernel.TemplateKernel(vertical, oriented);
+                resolved = new PatternTemplateKernel(vertical, oriented);
             }
             if (vertical) {
                 mVerticalTemplate = resolved;
@@ -439,7 +481,7 @@ public final class PatternViewportEngine {
         Objects.requireNonNull(sectionCounts, "sectionCounts");
         Objects.requireNonNull(sectionSpecs, "sectionSpecs");
         return new PatternViewportEngine(
-                PatternChapterKernel.sections(fallback.mKernel, sectionCounts, sectionSpecs),
+                PatternTemplateKernel.sections(fallback.mKernel, sectionCounts, sectionSpecs),
                 fallback.isVertical(),
                 breadthPx,
                 spacingPx,

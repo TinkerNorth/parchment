@@ -150,7 +150,7 @@ abstract class ParallaxStage extends FrameLayout {
         return mHardwarePlane != null && mHardwarePlane.isActive();
     }
 
-    final void setHardwareParallaxBackendForTest(final HardwareParallaxPlane.Backend backend) {
+    final void installHardwareParallaxBackendForTest(final HardwareParallaxPlane.Backend backend) {
         mHardwareBackendForTest = backend;
         if (mHardwarePlane != null) {
             mHardwarePlane.onDisabled();

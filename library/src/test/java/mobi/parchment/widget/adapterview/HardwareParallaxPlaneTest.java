@@ -151,7 +151,7 @@ public final class HardwareParallaxPlaneTest {
         final FakeBackend backend = new FakeBackend();
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         stage.setPadding(6, 8, 10, 12);
 
         final List<View> addedEvents = new ArrayList<>();
@@ -728,13 +728,13 @@ public final class HardwareParallaxPlaneTest {
         assertFallbackAndRecover(
                 mounted,
                 backend,
-                () -> bgHost.setThermalGovernorForTest(severe),
-                () -> bgHost.setThermalGovernorForTest(nominal));
+                () -> bgHost.installThermalGovernorForTest(severe),
+                () -> bgHost.installThermalGovernorForTest(nominal));
         assertFallbackAndRecover(
                 mounted,
                 backend,
-                () -> fgHost.setThermalGovernorForTest(severe),
-                () -> fgHost.setThermalGovernorForTest(nominal));
+                () -> fgHost.installThermalGovernorForTest(severe),
+                () -> fgHost.installThermalGovernorForTest(nominal));
 
         // Motion disabled and ANIMATOR_DURATION_SCALE = 0.
         assertFallbackAndRecover(
@@ -1017,7 +1017,7 @@ public final class HardwareParallaxPlaneTest {
                     }
                 };
         mCreatedStages.add(customStage);
-        customStage.setHardwareParallaxBackendForTest(backend);
+        customStage.installHardwareParallaxBackendForTest(backend);
         final TrackingListView background = new TrackingListView(mActivity);
         final ListView<SolidRows> foreground = new ListView<>(mActivity);
         background.setBackgroundColor(Color.BLACK);
@@ -1095,7 +1095,7 @@ public final class HardwareParallaxPlaneTest {
         final SolidRows bgAdapter = new SolidRows(4, VIEWPORT, Color.BLUE);
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         final TrackingListView background = new TrackingListView(mActivity);
         final ListView<SolidRows> foreground = new ListView<>(mActivity);
         background.setBackgroundColor(Color.BLACK);
@@ -1189,7 +1189,7 @@ public final class HardwareParallaxPlaneTest {
 
         // (c) Re-entrant disable + synchronous throw during recordAndDraw also closes retired slot.
         final FakeBackend backend2 = new FakeBackend();
-        mounted.mStage.setHardwareParallaxBackendForTest(backend2);
+        mounted.mStage.installHardwareParallaxBackendForTest(backend2);
         enableAndSignalSurface(mounted, backend2);
         backend2.mOnRecordAndDrawHook =
                 () -> mounted.mStage.setHardwareBackgroundPlaneEnabled(false);
@@ -1206,7 +1206,7 @@ public final class HardwareParallaxPlaneTest {
         final FakeBackend backend = new FakeBackend();
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
 
         final GridPatternView<Adapter> background =
                 View.inflate(mActivity, mobi.parchment.test.R.layout.sticky_pattern_vertical, null)
@@ -1305,7 +1305,7 @@ public final class HardwareParallaxPlaneTest {
                     }
                 };
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         final TrackingListView background = new TrackingListView(mActivity);
         final ListView<SolidRows> foreground = new ListView<>(mActivity);
         background.setBackgroundColor(Color.BLACK);
@@ -1359,7 +1359,7 @@ public final class HardwareParallaxPlaneTest {
         final FakeBackend backend = new FakeBackend();
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         final TrackingListView background = new TrackingListView(mActivity);
         final ListView<SolidRows> foreground = new ListView<>(mActivity);
         background.setBackgroundColor(Color.BLACK);
@@ -1470,7 +1470,7 @@ public final class HardwareParallaxPlaneTest {
         final FakeBackend backend = new FakeBackend();
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         final int layoutDir = rtl ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR;
         stage.setLayoutDirection(layoutDir);
 
@@ -1624,7 +1624,7 @@ public final class HardwareParallaxPlaneTest {
         final FakeBackend hBackend = new FakeBackend();
         final ParallaxView hStage = new ParallaxView(mActivity);
         mCreatedStages.add(hStage);
-        hStage.setHardwareParallaxBackendForTest(hBackend);
+        hStage.installHardwareParallaxBackendForTest(hBackend);
         final ListView<HorizontalSolidRows> hBg = inflateHorizontalList();
         final ListView<HorizontalSolidRows> hFg = inflateHorizontalList();
         hBg.setBackgroundColor(Color.BLACK);
@@ -1954,7 +1954,7 @@ public final class HardwareParallaxPlaneTest {
             final int fgRowH) {
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         final TrackingListView background = new TrackingListView(mActivity);
         final ListView<SolidRows> foreground = new ListView<>(mActivity);
         background.setBackgroundColor(Color.BLACK);
@@ -1972,7 +1972,7 @@ public final class HardwareParallaxPlaneTest {
             final FakeBackend backend, final ViewFactory childFactory) {
         final ParallaxView stage = new ParallaxView(mActivity);
         mCreatedStages.add(stage);
-        stage.setHardwareParallaxBackendForTest(backend);
+        stage.installHardwareParallaxBackendForTest(backend);
         final TrackingListView background = new TrackingListView(mActivity);
         final ListView<SolidRows> foreground = new ListView<>(mActivity);
         background.setBackgroundColor(Color.BLACK);

@@ -9,17 +9,23 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 /** Pure-JVM chapter/section indexing and measured pixel lookup kernel for grid patterns. */
-final class PatternChapterKernel {
+class PatternChapterKernel {
     private static final int[] NO_BAND_EXTENTS = new int[0];
 
-    private final TemplateKernel[] mTemplates;
+    private final TemplateIndex[] mTemplates;
     private final int[] mChapterItems;
     private final Sections mSections;
     private final int[] mChapterGroups;
     private final long[] mChapterLines;
     private final int mBreadth;
 
-    static int[] copyStarts(final int... starts) {
+    /**
+     * Validates chapter restarts before the adapter supplies its item count.
+     *
+     * @param starts strictly increasing chapter starts
+     * @return a defensive copy without the implicit zero start
+     */
+    public static int[] copyStarts(final int... starts) {
         int previous = -1;
         for (int i = 0; i < starts.length; i++) {
             final int start = starts[i];
@@ -33,19 +39,65 @@ final class PatternChapterKernel {
         return Arrays.copyOfRange(starts, first, starts.length);
     }
 
-    PatternChapterKernel(final TemplateKernel template, final int[] starts, final int itemCount) {
-        this(new TemplateKernel[] {template}, chapterItems(starts, itemCount), null);
+    PatternChapterKernel(final TemplateIndex template, final int[] starts, final int itemCount) {
+        this(new TemplateIndex[] {template}, chapterItems(starts, itemCount), null);
     }
 
-    static PatternChapterKernel sections(
-            final TemplateKernel fallback,
+    public interface SectionPolicy<S> {
+        int headerExtent(S layout);
+
+        int footerExtent(S layout);
+
+        boolean pinned(S layout);
+
+        TemplateIndex template(S layout, boolean vertical, int count);
+
+        TemplateIndex band(boolean vertical, int breadth, int extent);
+    }
+
+    <S> PatternChapterKernel(
+            final TemplateIndex fallback,
             final int[] counts,
-            final PatternViewportEngine.SectionSpec[] specs) {
-        if (counts.length != specs.length) {
-            throw new IllegalArgumentException("Supply one section spec per section");
-        }
-        final IdentityHashMap<PatternViewportEngine.SectionSpec, Integer> longest =
-                new IdentityHashMap<>();
+            final S[] specs,
+            final SectionPolicy<S> policy) {
+        this(indexSections(fallback, counts, specs, policy));
+    }
+
+    private PatternChapterKernel(final Sections sections) {
+        this(sections.mTemplates, sections.mItems, sections);
+    }
+
+    /**
+     * Reserves real adapter items for the requested bands.
+     *
+     * @param count section item count
+     * @param header header extent in pixels, or zero
+     * @param footer footer extent in pixels, or zero
+     * @return number of items left for the repeated body template
+     */
+    public static int bodyCount(final int count, final int header, final int footer) {
+        final int bands = (header > 0 ? 1 : 0) + (footer > 0 ? 1 : 0);
+        return Math.max(0, count - bands);
+    }
+
+    /**
+     * Gives the heading priority if one item must serve both roles.
+     *
+     * @param count section item count
+     * @param header header extent in pixels, or zero
+     * @param footer footer extent in pixels, or zero
+     * @return whether an item remains for the footer after reserving a header
+     */
+    public static boolean hasFooter(final int count, final int header, final int footer) {
+        return footer > 0 && count > (header > 0 ? 1 : 0);
+    }
+
+    private static <S> Sections indexSections(
+            final TemplateIndex fallback,
+            final int[] counts,
+            final S[] specs,
+            final SectionPolicy<S> policy) {
+        final IdentityHashMap<S, Integer> longest = new IdentityHashMap<>();
         int runs = 0;
         int occupied = 0;
         int headingCount = 0;
@@ -62,14 +114,16 @@ final class PatternChapterKernel {
                 continue;
             }
             occupied++;
-            final PatternViewportEngine.SectionSpec spec = specs[i];
-            final int body = spec == null ? count : spec.bodyCount(count);
+            final S spec = specs[i];
+            final int header = spec == null ? 0 : policy.headerExtent(spec);
+            final int footer = spec == null ? 0 : policy.footerExtent(spec);
+            final int body = bodyCount(count, header, footer);
             runs += count - body;
-            if (spec != null && spec.headerExtentPx() > 0) {
+            if (header > 0) {
                 headingCount++;
             }
             hasBands |= body < count;
-            hasPinnedHeaders |= spec != null && spec.isPinnedHeader();
+            hasPinnedHeaders |= spec != null && policy.pinned(spec);
             if (body == 0) {
                 continue;
             }
@@ -81,10 +135,10 @@ final class PatternChapterKernel {
                 }
             }
         }
-        final TemplateKernel[] templates = new TemplateKernel[runs];
-        final int[] items = new int[runs + 1];
         final Sections sections =
                 new Sections(occupied, runs, headingCount, hasBands, hasPinnedHeaders);
+        final TemplateIndex[] templates = sections.mTemplates;
+        final int[] items = sections.mItems;
         final int[] extents = hasBands ? new int[runs] : NO_BAND_EXTENTS;
         int run = 0;
         int section = 0;
@@ -95,21 +149,24 @@ final class PatternChapterKernel {
             if (count == 0) {
                 continue;
             }
-            final PatternViewportEngine.SectionSpec spec = specs[i];
+            final S spec = specs[i];
+            final int header = spec == null ? 0 : policy.headerExtent(spec);
+            final int footer = spec == null ? 0 : policy.footerExtent(spec);
             sections.mFirstRuns[section++] = run;
-            if (spec != null && spec.headerExtentPx() > 0) {
+            if (header > 0) {
                 sections.mHeadingPositions[heading++] = items[run];
-                sections.mBands[run] = spec.isPinnedHeader() ? Band.PINNED : Band.HEADER;
-                extents[run] = spec.headerExtentPx();
+                sections.mBands[run] = policy.pinned(spec) ? Band.PINNED : Band.HEADER;
+                extents[run] = header;
                 items[run + 1] = items[run] + 1;
                 run++;
             }
-            final int body = spec == null ? count : spec.bodyCount(count);
+            final int body = bodyCount(count, header, footer);
             if (body > 0) {
-                final TemplateKernel template =
+                final TemplateIndex template =
                         spec == null
                                 ? fallback
-                                : spec.template(fallback.mVertical, longest.get(spec).intValue());
+                                : policy.template(
+                                        spec, fallback.mVertical, longest.get(spec).intValue());
                 templates[run] = template;
                 items[run + 1] = items[run] + body;
                 if (hasBands) {
@@ -117,18 +174,18 @@ final class PatternChapterKernel {
                 }
                 run++;
             }
-            if (spec != null && spec.hasFooter(count)) {
+            if (hasFooter(count, header, footer)) {
                 sections.mBands[run] = Band.FOOTER;
-                extents[run] = spec.footerExtentPx();
+                extents[run] = footer;
                 items[run + 1] = items[run] + 1;
                 run++;
             }
         }
         sections.mFirstRuns[section] = run;
         if (hasBands) {
-            installBands(fallback.mVertical, breadth, templates, extents);
+            installBands(fallback.mVertical, breadth, templates, extents, policy);
         }
-        return new PatternChapterKernel(templates, items, sections);
+        return sections;
     }
 
     private enum Band {
@@ -139,6 +196,8 @@ final class PatternChapterKernel {
 
     private static final class Sections {
         private static final Band[] NO_BANDS = new Band[0];
+        final TemplateIndex[] mTemplates;
+        final int[] mItems;
         final int[] mFirstRuns;
         final int[] mHeadingPositions;
         final Band[] mBands;
@@ -150,6 +209,8 @@ final class PatternChapterKernel {
                 final int headingCount,
                 final boolean hasBands,
                 final boolean hasPinnedHeaders) {
+            mTemplates = new TemplateIndex[runs];
+            mItems = new int[runs + 1];
             mFirstRuns = new int[count + 1];
             mHeadingPositions = new int[headingCount];
             mBands = hasBands ? new Band[runs] : NO_BANDS;
@@ -160,20 +221,19 @@ final class PatternChapterKernel {
     private static void installBands(
             final boolean vertical,
             final int breadth,
-            final TemplateKernel[] templates,
-            final int[] extents) {
-        final Map<Integer, TemplateKernel> byExtent = new HashMap<>();
+            final TemplateIndex[] templates,
+            final int[] extents,
+            final SectionPolicy<?> policy) {
+        final Map<Integer, TemplateIndex> byExtent = new HashMap<>();
         for (int run = 0; run < extents.length; run++) {
             final int extent = extents[run];
             if (extent == 0) {
                 continue;
             }
             final Integer key = Integer.valueOf(extent);
-            TemplateKernel template = byExtent.get(key);
+            TemplateIndex template = byExtent.get(key);
             if (template == null) {
-                final PatternGroupKernel band =
-                        PatternGroupKernel.fullBand(vertical, breadth, extent);
-                template = new TemplateKernel(vertical, new PatternGroupKernel[] {band});
+                template = policy.band(vertical, breadth, extent);
                 byExtent.put(key, template);
             }
             templates[run] = template;
@@ -181,7 +241,7 @@ final class PatternChapterKernel {
     }
 
     private PatternChapterKernel(
-            final TemplateKernel[] templates, final int[] items, final Sections sections) {
+            final TemplateIndex[] templates, final int[] items, final Sections sections) {
         mSections = sections;
         mTemplates = templates;
         mChapterItems = items;
@@ -189,13 +249,13 @@ final class PatternChapterKernel {
         mChapterLines = new long[items.length];
         int breadth = 0;
         for (int chapter = 0; chapter < items.length - 1; chapter++) {
-            final TemplateKernel template = template(chapter);
+            final TemplateIndex template = template(chapter);
             final int length = items[chapter + 1] - items[chapter];
             breadth = Math.max(breadth, template.breadth(length));
             final int lastItem = length - 1;
             final int lastGroup = groupAt(template.mItems, lastItem);
             final int lastTile = lastItem - (int) beforeGroup(template.mItems, lastGroup);
-            final int definition = lastGroup % template.mGroups.length;
+            final int definition = lastGroup % template.groupCount();
             mChapterGroups[chapter + 1] = mChapterGroups[chapter] + lastGroup + 1;
             mChapterLines[chapter + 1] =
                     mChapterLines[chapter]
@@ -205,7 +265,13 @@ final class PatternChapterKernel {
         mBreadth = breadth;
     }
 
-    private TemplateKernel template(final int chapter) {
+    /**
+     * Resolves the shared template or the template selected by a section.
+     *
+     * @param chapter zero-based chapter ordinal
+     * @return template repeated from the start of that chapter
+     */
+    protected final TemplateIndex template(final int chapter) {
         return mTemplates[mTemplates.length == 1 ? 0 : chapter];
     }
 
@@ -221,11 +287,23 @@ final class PatternChapterKernel {
         return items;
     }
 
-    boolean hasChapterHeadings() {
+    /**
+     * Checks whether heading navigation is available.
+     *
+     * @return whether any nonempty section has a heading
+     */
+    public final boolean hasChapterHeadings() {
         return mSections != null && mSections.mHeadingPositions.length > 0;
     }
 
-    int adjacentHeading(final int position, final boolean forward) {
+    /**
+     * Skips the section containing the anchor when seeking a heading.
+     *
+     * @param position anchor adapter position
+     * @param forward whether to seek toward later sections
+     * @return adapter position of the adjacent heading, or -1 if absent
+     */
+    public final int adjacentHeading(final int position, final boolean forward) {
         if (mSections == null || position < 0 || position >= itemCount()) {
             return -1;
         }
@@ -239,20 +317,43 @@ final class PatternChapterKernel {
         return target >= 0 && target < headings.length ? headings[target] : -1;
     }
 
-    boolean isHeader(final int group) {
+    /**
+     * Recognizes both pinned and in-flow headings.
+     *
+     * @param group zero-based group ordinal
+     * @return whether the group is a section heading
+     */
+    public final boolean isHeader(final int group) {
         final Band role = band(group);
         return role == Band.HEADER || role == Band.PINNED;
     }
 
-    boolean isFooter(final int group) {
+    /**
+     * Checks the trailing band of an occupied section.
+     *
+     * @param group zero-based group ordinal
+     * @return whether the group is a section footer
+     */
+    public final boolean isFooter(final int group) {
         return band(group) == Band.FOOTER;
     }
 
-    boolean hasPinnedHeaders() {
+    /**
+     * Checks whether sticky positioning is needed.
+     *
+     * @return whether any nonempty section pins its heading
+     */
+    public final boolean hasPinnedHeaders() {
         return mSections != null && mSections.mHasPinnedHeaders;
     }
 
-    boolean isPinnedHeader(final int group) {
+    /**
+     * Tests the role of a group in its section.
+     *
+     * @param group zero-based group ordinal
+     * @return whether the group is a pinned section heading
+     */
+    public final boolean isPinnedHeader(final int group) {
         return band(group) == Band.PINNED;
     }
 
@@ -266,19 +367,40 @@ final class PatternChapterKernel {
         return mSections.mBands[atOrBefore(mChapterGroups, group)];
     }
 
-    int itemCount() {
+    /**
+     * Counts the adapter items represented by the index.
+     *
+     * @return total indexed item count, including headers and footers
+     */
+    public final int itemCount() {
         return mChapterItems[mChapterItems.length - 1];
     }
 
-    int groupCount() {
+    /**
+     * Counts full and partial groups across all chapter restarts.
+     *
+     * @return total number of occupied groups
+     */
+    public final int groupCount() {
         return mChapterGroups[mChapterGroups.length - 1];
     }
 
-    int breadth() {
+    /**
+     * Measures logical breadth using only the occupied prefix of each template.
+     *
+     * @return maximum occupied cross-axis span in grid units
+     */
+    public final int breadth() {
         return mBreadth;
     }
 
-    int groupForPosition(final int position) {
+    /**
+     * Finds the group that contains an adapter position.
+     *
+     * @param position adapter position, clamped to the final item
+     * @return containing group, or -1 for negative positions or an empty index
+     */
+    public final int groupForPosition(final int position) {
         if (position < 0 || itemCount() == 0) {
             return -1;
         }
@@ -288,7 +410,13 @@ final class PatternChapterKernel {
         return mChapterGroups[chapter] + local;
     }
 
-    int first(final int group) {
+    /**
+     * Maps a group boundary to an adapter boundary.
+     *
+     * @param group group ordinal or the exclusive group count
+     * @return first adapter position, or the item count at the end
+     */
+    public final int first(final int group) {
         if (group == groupCount()) {
             return itemCount();
         }
@@ -297,15 +425,55 @@ final class PatternChapterKernel {
         return mChapterItems[chapter] + (int) local;
     }
 
-    int count(final int group) {
+    /**
+     * Clips the final group at its chapter boundary.
+     *
+     * @param group zero-based group ordinal
+     * @return number of occupied tiles in the group
+     */
+    public final int count(final int group) {
         return first(group + 1) - first(group);
     }
 
-    int definitionIndex(final int chapter, final int group) {
-        return (group - mChapterGroups[chapter]) % template(chapter).mGroups.length;
+    /**
+     * Locates the repeated definition for a global group.
+     *
+     * @param group zero-based group ordinal
+     * @return position of the group within its repeated template
+     */
+    public final int definitionIndex(final int group) {
+        final int chapter = atOrBefore(mChapterGroups, group);
+        return definitionIndex(chapter, group);
     }
 
-    long line(final int group) {
+    /**
+     * Finds the template restart preceding or at a group.
+     *
+     * @param group zero-based group ordinal
+     * @return chapter containing the group
+     */
+    protected final int chapterForGroup(final int group) {
+        return atOrBefore(mChapterGroups, group);
+    }
+
+    /**
+     * Resolves a definition without a second chapter search.
+     *
+     * @param chapter zero-based chapter ordinal
+     * @param group zero-based group ordinal
+     * @return position within the template for the known chapter
+     */
+    protected final int definitionIndex(final int chapter, final int group) {
+        return (group - mChapterGroups[chapter]) % template(chapter).groupCount();
+    }
+
+    /**
+     * Maps a group boundary to a logical row or column.
+     *
+     * @param group group ordinal or the exclusive group count
+     * @return logical scroll-axis line at the group boundary
+     */
+    public final long line(final int group) {
         final int chapter = atOrBefore(mChapterGroups, group);
         if (group == groupCount()) {
             return mChapterLines[chapter];
@@ -315,11 +483,33 @@ final class PatternChapterKernel {
     }
 
     Pixels measure(final int breadth, final int spacing, final float ratio) {
+        return new Pixels(this, measureTemplates(breadth, spacing, ratio));
+    }
+
+    /**
+     * Counts the ranges needed to describe the occupied content.
+     *
+     * @return nonempty section count, or the chapter count without sections
+     */
+    protected final int sectionCount() {
+        return mSections == null ? mChapterItems.length - 1 : mSections.mFirstRuns.length - 1;
+    }
+
+    /**
+     * Reuses matching snapshots across chapter and count changes.
+     *
+     * @param breadth cross-axis size in pixels
+     * @param spacing gap between tiles in pixels
+     * @param ratio scroll-axis stretch ratio
+     * @return measurements in chapter template order
+     */
+    protected final MeasuredTemplate[] measureTemplates(
+            final int breadth, final int spacing, final float ratio) {
         final MeasuredTemplate[] measured = new MeasuredTemplate[mTemplates.length];
         for (int i = 0; i < measured.length; i++) {
             measured[i] = mTemplates[i].measure(breadth, spacing, ratio);
         }
-        return new Pixels(this, measured);
+        return measured;
     }
 
     private static long beforeGroup(final long[] starts, final int group) {
@@ -327,7 +517,14 @@ final class PatternChapterKernel {
         return (group / length) * starts[length] + starts[group % length];
     }
 
-    private static int groupAt(final long[] starts, final long value) {
+    /**
+     * Finds a group by dividing out complete repetitions.
+     *
+     * @param starts group boundaries for one repetition, including its exclusive end
+     * @param value position within the repeating sequence
+     * @return containing group, or zero when the repetition has no length
+     */
+    public static int groupAt(final long[] starts, final long value) {
         final int length = starts.length - 1;
         final long period = starts[length];
         if (period <= 0L) {
@@ -357,32 +554,39 @@ final class PatternChapterKernel {
         return low - 1;
     }
 
-    static final class TemplateKernel {
+    public interface GroupShape<D> {
+        int count(D definition);
+
+        int bottom(D definition, int index);
+
+        int right(D definition, int index);
+    }
+
+    public abstract static class TemplateIndex {
         final boolean mVertical;
-        final PatternGroupKernel[] mGroups;
         final long[] mItems;
         final long[] mLines;
         final int[][] mOccupiedLines;
         final int[][] mOccupiedBreadths;
         private volatile MeasuredTemplate mMeasured;
 
-        TemplateKernel(final boolean vertical, final PatternGroupKernel[] groups) {
+        protected <D> TemplateIndex(
+                final boolean vertical, final D[] groups, final GroupShape<D> shape) {
             mVertical = vertical;
-            mGroups = groups;
             mItems = new long[groups.length + 1];
             mLines = new long[groups.length + 1];
             mOccupiedLines = new int[groups.length][];
             mOccupiedBreadths = new int[groups.length][];
             int breadth = 0;
             for (int group = 0; group < groups.length; group++) {
-                final PatternGroupKernel def = groups[group];
-                final int count = def.itemCount();
+                final D def = groups[group];
+                final int count = shape.count(def);
                 final int[] occupiedLines = new int[count];
                 final int[] occupiedBreadths = new int[count];
                 int lines = 0;
                 for (int index = 0; index < count; index++) {
-                    final int bottom = def.tileTop(index) + def.tileHeight(index);
-                    final int right = def.tileLeft(index) + def.tileWidth(index);
+                    final int bottom = shape.bottom(def, index);
+                    final int right = shape.right(def, index);
                     lines = Math.max(lines, vertical ? bottom : right);
                     breadth = Math.max(breadth, vertical ? right : bottom);
                     occupiedLines[index] = lines;
@@ -395,7 +599,10 @@ final class PatternChapterKernel {
             }
         }
 
-        int firstGroupSize() {
+        protected abstract PatternIntervalKernel geometry(
+                int group, int breadth, int spacing, float ratio);
+
+        public final int firstGroupSize() {
             return mOccupiedLines[0].length;
         }
 
@@ -404,7 +611,7 @@ final class PatternChapterKernel {
         }
 
         int groupCount() {
-            return mGroups.length;
+            return mOccupiedLines.length;
         }
 
         MeasuredTemplate measure(final int breadth, final int spacing, final float ratio) {
@@ -412,13 +619,18 @@ final class PatternChapterKernel {
             if (cached != null && cached.mGeometry[0].matches(breadth, spacing, ratio)) {
                 return cached;
             }
-            final PatternIntervalKernel[] geometries = new PatternIntervalKernel[mGroups.length];
+            final PatternIntervalKernel[] geometries = new PatternIntervalKernel[groupCount()];
             for (int i = 0; i < geometries.length; i++) {
-                geometries[i] = mGroups[i].geometry(breadth, spacing, ratio);
+                geometries[i] = geometry(i, breadth, spacing, ratio);
             }
             final MeasuredTemplate result = new MeasuredTemplate(this, geometries, spacing);
             mMeasured = result;
             return result;
+        }
+
+        public final MeasuredTemplate measure(
+                final PatternViewportEngine.Intervals[] geometries, final int spacing) {
+            return new MeasuredTemplate(this, geometries.clone(), spacing);
         }
 
         int breadth(final int chapterLength) {
@@ -432,14 +644,14 @@ final class PatternChapterKernel {
         }
     }
 
-    static final class MeasuredTemplate {
+    public static final class MeasuredTemplate {
         private final boolean mVertical;
         private final PatternIntervalKernel[] mGeometry;
         private final int mSpacing;
         private final long[] mStarts;
 
         MeasuredTemplate(
-                final TemplateKernel template,
+                final TemplateIndex template,
                 final PatternIntervalKernel[] geometries,
                 final int spacing) {
             mVertical = template.mVertical;
@@ -458,16 +670,94 @@ final class PatternChapterKernel {
         }
     }
 
-    static final class Pixels {
-        private static final PatternPinnedHeader[] NO_HEADERS = new PatternPinnedHeader[0];
+    /** A heading in the measured snapshot, in content coordinates along the scroll axis. */
+    public static class PinnedHeader {
+        public final int mGroup;
+        public final int mPosition;
+        public final long mNaturalStart;
+        public final long mOccupiedEnd;
+        public final int mExtent;
+
+        protected PinnedHeader(
+                final int group,
+                final int position,
+                final long start,
+                final long end,
+                final int extent) {
+            mGroup = group;
+            mPosition = position;
+            mNaturalStart = start;
+            mOccupiedEnd = end;
+            mExtent = extent;
+        }
+
+        /**
+         * Computes the clamped placed leading coordinate for the given viewport leading edge.
+         *
+         * @param leading current viewport leading pixel in content coordinates
+         * @return placed header start pixel in content coordinates
+         */
+        public final long placedStart(final long leading) {
+            return Math.max(mNaturalStart, Math.min(leading, mOccupiedEnd - mExtent));
+        }
+    }
+
+    /**
+     * Creates a descriptor for all runs of one pinned section.
+     *
+     * @param group zero-based group ordinal
+     * @param position adapter position of the heading
+     * @param start natural leading edge in content pixels
+     * @param end exclusive occupied end of the section
+     * @param extent scroll-axis heading size in pixels
+     * @return header descriptor for the host snapshot
+     */
+    protected PinnedHeader createHeader(
+            final int group,
+            final int position,
+            final long start,
+            final long end,
+            final int extent) {
+        return new PatternPinnedHeader(group, position, start, end, extent);
+    }
+
+    static final class Pixels extends PixelIndex<PatternSectionRange> {
+        Pixels(final PatternChapterKernel index, final MeasuredTemplate[] measured) {
+            super(index, measured, new PatternSectionRange[index.sectionCount()]);
+        }
+
+        @Override
+        protected PatternSectionRange createRange(
+                final int ordinal,
+                final int position,
+                final int count,
+                final long start,
+                final long end) {
+            return new PatternSectionRange(position, count, start, end);
+        }
+
+        PatternIntervalKernel geometry(final int group) {
+            return groupGeometry(group);
+        }
+
+        PatternPinnedHeader pinnedHeaderAt(final long leading) {
+            return (PatternPinnedHeader) headerAt(leading);
+        }
+    }
+
+    public abstract static class PixelIndex<R> {
+        private static final PinnedHeader[] NO_HEADERS = new PinnedHeader[0];
 
         private final PatternChapterKernel mIndex;
         private final MeasuredTemplate[] mMeasured;
         private final long[] mChapterStarts;
-        private final PatternPinnedHeader[] mHeaders;
-        private final PatternSectionRange[] mRanges;
+        private final PinnedHeader[] mHeaders;
+        private final R[] mRanges;
 
-        Pixels(final PatternChapterKernel index, final MeasuredTemplate[] measured) {
+        protected PixelIndex(
+                final PatternChapterKernel index,
+                final MeasuredTemplate[] measured,
+                final R[] ranges) {
             mIndex = index;
             mMeasured = measured;
             mChapterStarts = new long[index.mChapterGroups.length];
@@ -486,27 +776,22 @@ final class PatternChapterKernel {
                                 + extent
                                 + template.mSpacing;
             }
-            final int sectionCount =
-                    index.mSections == null
-                            ? mChapterStarts.length - 1
-                            : index.mSections.mFirstRuns.length - 1;
-            mRanges = new PatternSectionRange[sectionCount];
+            mRanges = ranges;
             mHeaders =
                     index.mSections != null && index.mSections.mHasPinnedHeaders
                             ? measureHeaders(index.mSections)
                             : NO_HEADERS;
         }
 
-        private PatternPinnedHeader[] measureHeaders(final Sections sections) {
-            final PatternPinnedHeader[] headers =
-                    new PatternPinnedHeader[mChapterStarts.length - 1];
+        private PinnedHeader[] measureHeaders(final Sections sections) {
+            final PinnedHeader[] headers = new PinnedHeader[mChapterStarts.length - 1];
             for (int section = 0; section < sectionCount(); section++) {
                 final int first = firstRun(section);
                 if (sections.mBands[first] != Band.PINNED) {
                     continue;
                 }
-                final PatternPinnedHeader header =
-                        new PatternPinnedHeader(
+                final PinnedHeader header =
+                        mIndex.createHeader(
                                 mIndex.mChapterGroups[first],
                                 mIndex.mChapterItems[first],
                                 mChapterStarts[first],
@@ -530,12 +815,12 @@ final class PatternChapterKernel {
             return mMeasured[mMeasured.length == 1 ? 0 : chapter];
         }
 
-        PatternIntervalKernel geometry(final int group) {
+        protected final PatternIntervalKernel groupGeometry(final int group) {
             final int chapter = atOrBefore(mIndex.mChapterGroups, group);
             return measured(chapter).mGeometry[mIndex.definitionIndex(chapter, group)];
         }
 
-        long start(final int group) {
+        public final long start(final int group) {
             final int chapter = atOrBefore(mIndex.mChapterGroups, group);
             if (group == mIndex.groupCount()) {
                 return mChapterStarts[chapter];
@@ -544,7 +829,7 @@ final class PatternChapterKernel {
             return mChapterStarts[chapter] + beforeGroup(measured(chapter).mStarts, local);
         }
 
-        long scrollForTile(
+        public final long scrollForTile(
                 final int position, final int edgeFromPadding, final int viewportExtent) {
             if (mIndex.itemCount() == 0) {
                 return 0L;
@@ -552,13 +837,13 @@ final class PatternChapterKernel {
             final int bounded = Math.max(0, Math.min(position, mIndex.itemCount() - 1));
             final int group = mIndex.groupForPosition(bounded);
             final int tile = bounded - mIndex.first(group);
-            final long tileStart = start(group) + geometry(group).tile(tile).mStart;
+            final long tileStart = start(group) + groupGeometry(group).tile(tile).mStart;
             final long content = start(mIndex.groupCount()) - mMeasured[0].mSpacing;
             final long maximum = Math.max(0L, content - Math.max(0, viewportExtent));
             return Math.max(0L, Math.min(maximum, tileStart - edgeFromPadding));
         }
 
-        PatternPinnedHeader pinnedHeaderAt(final long leading) {
+        protected final PinnedHeader headerAt(final long leading) {
             if (mHeaders.length == 0 || leading < 0L) {
                 return null;
             }
@@ -566,15 +851,15 @@ final class PatternChapterKernel {
             if (run >= mHeaders.length) {
                 return null;
             }
-            final PatternPinnedHeader header = mHeaders[run];
-            return header != null && leading < header.occupiedEnd() ? header : null;
+            final PinnedHeader header = mHeaders[run];
+            return header != null && leading < header.mOccupiedEnd ? header : null;
         }
 
-        int sectionCount() {
+        public final int sectionCount() {
             return mRanges.length;
         }
 
-        int firstSectionIntersecting(final long start, final long end) {
+        public final int firstSectionIntersecting(final long start, final long end) {
             if (start >= end) {
                 return -1;
             }
@@ -591,22 +876,25 @@ final class PatternChapterKernel {
             return low < sectionCount() && mChapterStarts[firstRun(low)] < end ? low : -1;
         }
 
-        PatternSectionRange section(final int ordinal) {
-            final PatternSectionRange cached = mRanges[ordinal];
+        protected abstract R createRange(
+                int ordinal, int position, int count, long start, long end);
+
+        public final R section(final int ordinal) {
+            final R cached = mRanges[ordinal];
             if (cached != null) {
                 return cached;
             }
             final int first = firstRun(ordinal);
             final int position = mIndex.mChapterItems[first];
             final int count = mIndex.mChapterItems[firstRun(ordinal + 1)] - position;
-            final PatternSectionRange range =
-                    new PatternSectionRange(
-                            position, count, mChapterStarts[first], occupiedEnd(ordinal));
+            final R range =
+                    createRange(
+                            ordinal, position, count, mChapterStarts[first], occupiedEnd(ordinal));
             mRanges[ordinal] = range;
             return range;
         }
 
-        int groupForPixel(final long pixel) {
+        public final int groupForPixel(final long pixel) {
             final int last = mIndex.groupCount() - 1;
             if (last < 0 || pixel >= start(last)) {
                 return last;

@@ -140,12 +140,11 @@ public final class SectionLayout {
     }
 
     int bodyCount(final int count) {
-        final int bands = (mHeaderExtent > 0 ? 1 : 0) + (mFooterExtent > 0 ? 1 : 0);
-        return Math.max(0, count - bands);
+        return PatternChapterIndex.bodyCount(count, mHeaderExtent, mFooterExtent);
     }
 
     boolean hasFooter(final int count) {
-        return mFooterExtent > 0 && count > (mHeaderExtent > 0 ? 1 : 0);
+        return PatternChapterIndex.hasFooter(count, mHeaderExtent, mFooterExtent);
     }
 
     PatternChapterIndex.Template template(final boolean vertical, final int count) {

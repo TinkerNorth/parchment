@@ -310,7 +310,7 @@ public final class ScrollTrajectoryPredictorTest {
             assertThat(exitSmall).isEqualTo(Long.MAX_VALUE);
         }
 
-        // Verify ZERO mutation of ScrollAnimator / ScrollPhysics state.
+        // Verify ZERO mutation of ScrollAnimator / ScrollPhysicsEngine state.
         assertThat(animator.getCurrentExactOffset()).isEqualTo(offsetBefore);
         assertThat(animator.getCurrentSignedVelocity()).isEqualTo(velBefore);
         assertThat(animator.isFinished()).isEqualTo(finishedBefore);

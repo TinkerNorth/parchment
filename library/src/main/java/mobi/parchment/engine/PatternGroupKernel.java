@@ -6,14 +6,8 @@ package mobi.parchment.engine;
 import java.util.Arrays;
 import java.util.List;
 
-/**
- * Pure-JVM grid-pattern group definition and pixel-edge math matching GridPatternGroupDefinition.
- */
+/** Immutable group definitions and cached measurements for the engine host. */
 final class PatternGroupKernel {
-    private static final int ONE_PIXEL = 1;
-    private static final int LARGEST_SIZE = SpatialKernel.MAX_MEASURED_SIZE_PX;
-    private static final int LAST_PIXEL = LARGEST_SIZE - ONE_PIXEL;
-
     private final boolean mVertical;
     private final int mFixedExtent;
     private final int[] mTops;
@@ -52,7 +46,7 @@ final class PatternGroupKernel {
             final int left = tile.left();
             final int height = tile.height();
             final int width = tile.width();
-            if (isUndrawable(top, left, height, width)) {
+            if (PatternIntervalKernel.isUndrawable(top, left, height, width)) {
                 continue;
             }
             tops[count] = top;
@@ -199,7 +193,9 @@ final class PatternGroupKernel {
             final float ratio,
             final boolean across,
             final int line) {
-        return pixelEdge(breadth, spacing, ratio, across, line, true);
+        final int units = mVertical ? mWidthUnits : mHeightUnits;
+        return PatternIntervalKernel.pixelEdge(
+                units, mFixedExtent, breadth, spacing, ratio, across, line, true);
     }
 
     int pixelSpan(
@@ -209,84 +205,8 @@ final class PatternGroupKernel {
             final boolean across,
             final int start,
             final int count) {
-        final long end = (long) start + count;
-        final int startPixel = pixelEdge(breadth, spacing, ratio, across, start, true);
-        final int endPixel = pixelEdge(breadth, spacing, ratio, across, end, false);
-        return Math.max(0, endPixel - startPixel);
-    }
-
-    static int offsetWithSpacing(final int offset, final int cellSpacing) {
-        final long spaced = (long) offset + cellSpacing;
-        return (int) Math.min(spaced, Integer.MAX_VALUE);
-    }
-
-    private int pixelEdge(
-            final int breadth,
-            final int cellSpacing,
-            final float ratio,
-            final boolean across,
-            final long line,
-            final boolean isStart) {
         final int units = mVertical ? mWidthUnits : mHeightUnits;
-        if (units <= 0 || line == 0L) {
-            return 0;
-        }
-        if (mFixedExtent > 0) {
-            if (!across) {
-                return mFixedExtent;
-            }
-            if (line == units) {
-                return Math.max(0, breadth);
-            }
-        }
-        final long gapCount = units - 1L;
-        final long gaps = gapCount * cellSpacing;
-        final long available = breadth - gaps;
-        final long wholeUnit = available / units;
-        if (across && wholeUnit < ONE_PIXEL) {
-            return proportionalEdge(breadth, units, line, isStart);
-        }
-        final int unit =
-                across
-                        ? boundedPixel(wholeUnit, false)
-                        : scrollUnit(breadth, units, wholeUnit, ratio);
-        final long step = (long) unit + cellSpacing;
-        final long start = line * step;
-        final long position = isStart ? start : start - cellSpacing;
-        return boundedPixel(position, isStart);
-    }
-
-    private static int scrollUnit(
-            final int breadth, final int units, final long wholeUnit, final float ratio) {
-        final float breadthUnit = wholeUnit >= ONE_PIXEL ? wholeUnit : (float) breadth / units;
-        final long scaled = (long) (breadthUnit * ratio);
-        final int size = boundedPixel(scaled, false);
-        return Math.max(ONE_PIXEL, size);
-    }
-
-    private static int proportionalEdge(
-            final int breadth, final int units, final long line, final boolean isStart) {
-        final int pixels = Math.max(0, breadth);
-        final long numerator = line * pixels;
-        final long rounding = isStart ? 0L : units - 1L;
-        final long pixel = (numerator + rounding) / units;
-        return boundedPixel(pixel, isStart);
-    }
-
-    private static int boundedPixel(final long pixel, final boolean isStart) {
-        final int limit = isStart ? LAST_PIXEL : LARGEST_SIZE;
-        final long nonnegative = Math.max(0L, pixel);
-        final long bounded = Math.min(nonnegative, limit);
-        return (int) bounded;
-    }
-
-    private static boolean isUndrawable(
-            final int top, final int left, final int height, final int width) {
-        return top < 0
-                || left < 0
-                || height < 1
-                || width < 1
-                || (long) top + height > Integer.MAX_VALUE
-                || (long) left + width > Integer.MAX_VALUE;
+        return PatternIntervalKernel.pixelSpan(
+                units, mFixedExtent, breadth, spacing, ratio, across, start, count);
     }
 }

@@ -12,6 +12,7 @@ import android.os.Looper;
 import android.view.ViewConfiguration;
 import androidx.test.core.app.ApplicationProvider;
 import java.time.Duration;
+import mobi.parchment.engine.ScrollPhysicsEngine;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -31,7 +32,7 @@ public final class ScrollPhysicsTest {
     @Test
     public void modeLinear_120HzAnd240Hz_producesConstantStepsWithZeroJitter() {
         for (final long frameNanos : new long[] {FRAME_120HZ_NANOS, FRAME_240HZ_NANOS}) {
-            final ScrollPhysics physics = new ScrollPhysics();
+            final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
             final double distance = 1200.0;
             final long durationNanos = 300_000_000L;
             physics.startLinear(distance, durationNanos, BASE_TIME_NANOS);
@@ -65,7 +66,7 @@ public final class ScrollPhysicsTest {
     @Test
     public void modeDecelerate_120HzAnd240Hz_producesConstantSecondDifferenceWithZeroJitter() {
         for (final long frameNanos : new long[] {FRAME_120HZ_NANOS, FRAME_240HZ_NANOS}) {
-            final ScrollPhysics physics = new ScrollPhysics();
+            final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
             final double distance = 500.0;
             final long durationNanos = 298_000_000L;
             physics.startDecelerate(distance, durationNanos, BASE_TIME_NANOS);
@@ -106,7 +107,7 @@ public final class ScrollPhysicsTest {
     @Test
     public void modeSplineFling_120HzAnd240Hz_deceleratesMonotonicallyWithZeroAlternation() {
         for (final long frameNanos : new long[] {FRAME_120HZ_NANOS, FRAME_240HZ_NANOS}) {
-            final ScrollPhysics physics = new ScrollPhysics();
+            final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
             physics.startFling(-2400.0, DEFAULT_FRICTION, XXHDPI_420, BASE_TIME_NANOS);
 
             final long durationNanos = physics.durationNanos();
@@ -147,7 +148,7 @@ public final class ScrollPhysicsTest {
             final double omega = 18.0;
             final double distance = 250.0;
             final double v0 = omega * distance;
-            final ScrollPhysics exponential = new ScrollPhysics();
+            final ScrollPhysicsEngine exponential = new ScrollPhysicsEngine();
             exponential.startCriticalSpring(0.0, distance, v0, omega, BASE_TIME_NANOS);
 
             final double expectedRatio = Math.exp(-omega * frameNanos * 1e-9);
@@ -173,7 +174,7 @@ public final class ScrollPhysicsTest {
             assertThat(exponential.currentOffset()).isEqualTo(distance);
 
             // Release snap from rest (v0 = 0): single smooth acceleration peak, zero oscillation.
-            final ScrollPhysics fromRest = new ScrollPhysics();
+            final ScrollPhysicsEngine fromRest = new ScrollPhysicsEngine();
             fromRest.startCriticalSpring(0.0, 200.0, 0.0, 20.0, BASE_TIME_NANOS);
             prevOffset = 0.0;
             prevDelta = 0.0;
@@ -206,10 +207,10 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void splineFling_at160DpiAndDefaultFriction_matchesAospDuration555AndOffsetMinus194() {
-        final ScrollPhysics physics = new ScrollPhysics();
+        final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
         physics.startFling(-1000.0, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
 
-        assertThat(physics.mode()).isEqualTo(ScrollPhysics.MODE_SPLINE_FLING);
+        assertThat(physics.mode()).isEqualTo(ScrollPhysicsEngine.MODE_SPLINE_FLING);
         assertThat(physics.isFinished()).isFalse();
         assertThat(physics.durationMillis()).isEqualTo(555);
         assertThat(physics.targetOffsetInt()).isEqualTo(-194);
@@ -220,7 +221,7 @@ public final class ScrollPhysicsTest {
         assertThat(physics.currentVelocity()).isZero();
         assertThat(physics.subpixelResidual()).isZero();
 
-        final ScrollPhysics forward = new ScrollPhysics();
+        final ScrollPhysicsEngine forward = new ScrollPhysicsEngine();
         forward.startFling(1000.0, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         assertThat(forward.durationMillis()).isEqualTo(555);
         assertThat(forward.targetOffsetInt()).isEqualTo(194);
@@ -228,8 +229,8 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void splineFling_higherFrictionShortensThrowAndDuration() {
-        final ScrollPhysics low = new ScrollPhysics();
-        final ScrollPhysics high = new ScrollPhysics();
+        final ScrollPhysicsEngine low = new ScrollPhysicsEngine();
+        final ScrollPhysicsEngine high = new ScrollPhysicsEngine();
 
         low.startFling(4800.0, 0.005, MDPI, BASE_TIME_NANOS);
         high.startFling(4800.0, 0.08, MDPI, BASE_TIME_NANOS);
@@ -240,7 +241,7 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void splineFling_setFinalOffset_retargetsAndKeepsDurationUnchanged() {
-        final ScrollPhysics physics = new ScrollPhysics();
+        final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
         physics.startFling(-1000.0, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         final long originalDurationNanos = physics.durationNanos();
 
@@ -259,18 +260,18 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void splineFling_extremeVelocitiesAndBounds_clampSafelyWithinIntRange() {
-        final ScrollPhysics hugePositive = new ScrollPhysics();
+        final ScrollPhysicsEngine hugePositive = new ScrollPhysicsEngine();
         hugePositive.startFling(1e15, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         assertThat(hugePositive.targetOffsetInt()).isEqualTo(Integer.MAX_VALUE);
         assertThat(Double.isFinite(hugePositive.targetOffset())).isTrue();
         assertThat(hugePositive.durationMillis()).isPositive();
 
-        final ScrollPhysics hugeNegative = new ScrollPhysics();
+        final ScrollPhysicsEngine hugeNegative = new ScrollPhysicsEngine();
         hugeNegative.startFling(-1e15, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         assertThat(hugeNegative.targetOffsetInt()).isEqualTo(Integer.MIN_VALUE);
         assertThat(Double.isFinite(hugeNegative.targetOffset())).isTrue();
 
-        final ScrollPhysics maxDouble = new ScrollPhysics();
+        final ScrollPhysicsEngine maxDouble = new ScrollPhysicsEngine();
         maxDouble.startFling(-Double.MAX_VALUE, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         assertThat(maxDouble.targetOffsetInt()).isEqualTo(Integer.MIN_VALUE);
 
@@ -285,14 +286,14 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void splineLut_hasValidEndpointsStrictMonotonicityAndStrictConcavity() {
-        assertThat(ScrollPhysics.splinePositionSample(0)).isEqualTo(0f);
-        assertThat(ScrollPhysics.splinePositionSample(100)).isEqualTo(1f);
+        assertThat(ScrollPhysicsEngine.splinePositionSample(0)).isEqualTo(0f);
+        assertThat(ScrollPhysicsEngine.splinePositionSample(100)).isEqualTo(1f);
 
         float prevPosSlope = Float.POSITIVE_INFINITY;
         for (int i = 0; i < 100; i++) {
             final float posSlope =
-                    ScrollPhysics.splinePositionSample(i + 1)
-                            - ScrollPhysics.splinePositionSample(i);
+                    ScrollPhysicsEngine.splinePositionSample(i + 1)
+                            - ScrollPhysicsEngine.splinePositionSample(i);
             assertThat(posSlope).isPositive().isLessThan(prevPosSlope);
             prevPosSlope = posSlope;
         }
@@ -300,7 +301,7 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void guardrails_backwardClockOverflowAndNonFiniteInputs_areSafe() {
-        final ScrollPhysics physics = new ScrollPhysics();
+        final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
 
         // Non-finite and degenerate inputs finish cleanly at 0.
         physics.startDecelerate(Double.NaN, 200_000_000L, BASE_TIME_NANOS);
@@ -360,7 +361,7 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void criticalSpring_preservesExactC1PositionAndVelocityContinuityAtStart() {
-        final ScrollPhysics spring = new ScrollPhysics();
+        final ScrollPhysicsEngine spring = new ScrollPhysicsEngine();
         final double x0 = 42.75;
         final double target = 310.0;
         final double v0 = 1450.25;
@@ -368,7 +369,7 @@ public final class ScrollPhysicsTest {
 
         spring.startCriticalSpring(x0, target, v0, omega, BASE_TIME_NANOS);
 
-        assertThat(spring.mode()).isEqualTo(ScrollPhysics.MODE_CRITICAL_SPRING);
+        assertThat(spring.mode()).isEqualTo(ScrollPhysicsEngine.MODE_CRITICAL_SPRING);
         assertThat(spring.isFinished()).isFalse();
         assertThat(spring.currentOffset()).isEqualTo(x0);
         assertThat(spring.currentVelocity()).isCloseTo(v0, within(1e-9));
@@ -385,7 +386,7 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void criticalSpring_midFlingHandoff_preservesExactC1Continuity() {
-        final ScrollPhysics physics = new ScrollPhysics();
+        final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
         physics.startFling(-2200.0, DEFAULT_FRICTION, XXHDPI_420, BASE_TIME_NANOS);
 
         final long handoffNanos = BASE_TIME_NANOS + 120_000_000L;
@@ -394,7 +395,7 @@ public final class ScrollPhysicsTest {
         final double handoffVelocity = physics.currentVelocity();
         final double snapTarget = Math.floor(handoffOffset / 192.0) * 192.0 - 192.0;
         final double omega =
-                ScrollPhysics.chooseSnapOmega(
+                ScrollPhysicsEngine.chooseSnapOmega(
                         snapTarget - handoffOffset, handoffVelocity, XXHDPI_420);
 
         physics.startCriticalSpring(
@@ -410,8 +411,8 @@ public final class ScrollPhysicsTest {
     @Test
     public void criticalSpring_movingTowardTarget_approachesMonotonicallyWithoutOvershoot() {
         // Forward direction: |v0| <= omega * |d| guarantees monotonic approach without overshoot.
-        final ScrollPhysics forward = new ScrollPhysics();
-        final double omega = ScrollPhysics.chooseSnapOmega(200.0, 1200.0, MDPI);
+        final ScrollPhysicsEngine forward = new ScrollPhysicsEngine();
+        final double omega = ScrollPhysicsEngine.chooseSnapOmega(200.0, 1200.0, MDPI);
         forward.startCriticalSpring(0.0, 200.0, 1200.0, omega, BASE_TIME_NANOS);
 
         double prev = forward.currentOffset();
@@ -428,8 +429,8 @@ public final class ScrollPhysicsTest {
         assertThat(forward.subpixelResidual()).isZero();
 
         // Negative direction symmetry.
-        final ScrollPhysics backward = new ScrollPhysics();
-        final double negOmega = ScrollPhysics.chooseSnapOmega(-200.0, -1200.0, MDPI);
+        final ScrollPhysicsEngine backward = new ScrollPhysicsEngine();
+        final double negOmega = ScrollPhysicsEngine.chooseSnapOmega(-200.0, -1200.0, MDPI);
         backward.startCriticalSpring(0.0, -200.0, -1200.0, negOmega, BASE_TIME_NANOS);
 
         prev = backward.currentOffset();
@@ -448,8 +449,8 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void criticalSpring_opposingInitialVelocity_turnsAroundSmoothlyAndConverges() {
-        final ScrollPhysics spring = new ScrollPhysics();
-        final double omega = ScrollPhysics.chooseSnapOmega(100.0, -800.0, MDPI);
+        final ScrollPhysicsEngine spring = new ScrollPhysicsEngine();
+        final double omega = ScrollPhysicsEngine.chooseSnapOmega(100.0, -800.0, MDPI);
         spring.startCriticalSpring(0.0, 100.0, -800.0, omega, BASE_TIME_NANOS);
 
         double minOffset = 0.0;
@@ -480,7 +481,7 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void criticalSpring_atTargetWithNonZeroVelocity_doesNotFinishEarlyAndReturns() {
-        final ScrollPhysics spring = new ScrollPhysics();
+        final ScrollPhysicsEngine spring = new ScrollPhysicsEngine();
         spring.startCriticalSpring(50.0, 50.0, 600.0, 18.0, BASE_TIME_NANOS);
 
         assertThat(spring.isFinished()).isFalse();
@@ -501,17 +502,19 @@ public final class ScrollPhysicsTest {
     @Test
     public void criticalSpring_chooseSnapOmega_preventsVelocityBoostAndHighSpeedOvershoot() {
         // Release snap from rest stays within [MIN_SNAP_OMEGA, MAX_SNAP_OMEGA] and settles fast.
-        final double omegaRest = ScrollPhysics.chooseSnapOmega(200.0, 0.0, MDPI);
-        assertThat(omegaRest).isBetween(ScrollPhysics.MIN_SNAP_OMEGA, ScrollPhysics.MAX_SNAP_OMEGA);
-        final ScrollPhysics restSpring = new ScrollPhysics();
+        final double omegaRest = ScrollPhysicsEngine.chooseSnapOmega(200.0, 0.0, MDPI);
+        assertThat(omegaRest)
+                .isBetween(ScrollPhysicsEngine.MIN_SNAP_OMEGA, ScrollPhysicsEngine.MAX_SNAP_OMEGA);
+        final ScrollPhysicsEngine restSpring = new ScrollPhysicsEngine();
         restSpring.startCriticalSpring(0.0, 200.0, 0.0, omegaRest, BASE_TIME_NANOS);
         assertThat(restSpring.durationMillis()).isLessThan(400);
 
         // Same-direction snap caps omega at 2 * |v0| / |d| when >= MIN_SNAP_OMEGA so peak |v| <=
         // |v0| and zero target overshoot occurs.
-        final ScrollPhysics sameDir = new ScrollPhysics();
-        final double omega160 = ScrollPhysics.chooseSnapOmega(-194.0, -1000.0, MDPI);
-        assertThat(omega160).isBetween(ScrollPhysics.MIN_SNAP_OMEGA, ScrollPhysics.MAX_SNAP_OMEGA);
+        final ScrollPhysicsEngine sameDir = new ScrollPhysicsEngine();
+        final double omega160 = ScrollPhysicsEngine.chooseSnapOmega(-194.0, -1000.0, MDPI);
+        assertThat(omega160)
+                .isBetween(ScrollPhysicsEngine.MIN_SNAP_OMEGA, ScrollPhysicsEngine.MAX_SNAP_OMEGA);
         sameDir.startCriticalSpring(0.0, -194.0, -1000.0, omega160, BASE_TIME_NANOS);
         long now = BASE_TIME_NANOS;
         while (!sameDir.isFinished()) {
@@ -523,9 +526,10 @@ public final class ScrollPhysicsTest {
 
         // High-speed short snap exceeds MAX_SNAP_OMEGA up to MAX_HIGH_SPEED_SNAP_OMEGA so B never
         // flips sign and target overshoot stays strictly zero.
-        final double highSpeedOmega = ScrollPhysics.chooseSnapOmega(-100.0, -5000.0, XXHDPI_420);
+        final double highSpeedOmega =
+                ScrollPhysicsEngine.chooseSnapOmega(-100.0, -5000.0, XXHDPI_420);
         assertThat(highSpeedOmega).isCloseTo(50.0, within(1e-9));
-        final ScrollPhysics highSpeed = new ScrollPhysics();
+        final ScrollPhysicsEngine highSpeed = new ScrollPhysicsEngine();
         highSpeed.startCriticalSpring(0.0, -100.0, -5000.0, highSpeedOmega, BASE_TIME_NANOS);
         now = BASE_TIME_NANOS;
         while (!highSpeed.isFinished()) {
@@ -536,34 +540,39 @@ public final class ScrollPhysicsTest {
         }
 
         // Extreme speed/distance ratio clamps cleanly at MAX_HIGH_SPEED_SNAP_OMEGA.
-        assertThat(ScrollPhysics.chooseSnapOmega(-10.0, -50_000.0, XXHDPI_420))
-                .isEqualTo(ScrollPhysics.MAX_HIGH_SPEED_SNAP_OMEGA);
+        assertThat(ScrollPhysicsEngine.chooseSnapOmega(-10.0, -50_000.0, XXHDPI_420))
+                .isEqualTo(ScrollPhysicsEngine.MAX_HIGH_SPEED_SNAP_OMEGA);
 
         // Edge inputs for chooseSnapOmega remain cleanly bounded.
         for (final double omega :
                 new double[] {
-                    ScrollPhysics.chooseSnapOmega(0.0, 0.0, MDPI),
-                    ScrollPhysics.chooseSnapOmega(0.0, 500.0, MDPI),
-                    ScrollPhysics.chooseSnapOmega(2.0, 0.0, MDPI),
-                    ScrollPhysics.chooseSnapOmega(10.0, 0.0, MDPI),
-                    ScrollPhysics.chooseSnapOmega(5000.0, 0.0, XXHDPI_420),
-                    ScrollPhysics.chooseSnapOmega(Double.NaN, Double.POSITIVE_INFINITY, -1f)
+                    ScrollPhysicsEngine.chooseSnapOmega(0.0, 0.0, MDPI),
+                    ScrollPhysicsEngine.chooseSnapOmega(0.0, 500.0, MDPI),
+                    ScrollPhysicsEngine.chooseSnapOmega(2.0, 0.0, MDPI),
+                    ScrollPhysicsEngine.chooseSnapOmega(10.0, 0.0, MDPI),
+                    ScrollPhysicsEngine.chooseSnapOmega(5000.0, 0.0, XXHDPI_420),
+                    ScrollPhysicsEngine.chooseSnapOmega(Double.NaN, Double.POSITIVE_INFINITY, -1f)
                 }) {
-            assertThat(omega).isBetween(ScrollPhysics.MIN_SNAP_OMEGA, ScrollPhysics.MAX_SNAP_OMEGA);
+            assertThat(omega)
+                    .isBetween(
+                            ScrollPhysicsEngine.MIN_SNAP_OMEGA, ScrollPhysicsEngine.MAX_SNAP_OMEGA);
         }
     }
 
     @Test
     public void step_retrogradeTimestampNeverRewindsWhileOracleQueriesStayPureReadOnly() {
-        final ScrollPhysics[] instances = {
-            new ScrollPhysics(), new ScrollPhysics(), new ScrollPhysics(), new ScrollPhysics()
+        final ScrollPhysicsEngine[] instances = {
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine()
         };
         instances[0].startDecelerate(300.0, 260_000_000L, BASE_TIME_NANOS);
         instances[1].startLinear(-450.0, 220_000_000L, BASE_TIME_NANOS);
         instances[2].startFling(-1800.0, DEFAULT_FRICTION, XXHDPI_420, BASE_TIME_NANOS);
         instances[3].startCriticalSpring(15.0, -210.0, -950.0, 18.5, BASE_TIME_NANOS);
 
-        for (final ScrollPhysics physics : instances) {
+        for (final ScrollPhysicsEngine physics : instances) {
             final long t1 = BASE_TIME_NANOS + 80_000_000L;
             final long t2Earlier = BASE_TIME_NANOS + 30_000_000L;
             final long t3Later = BASE_TIME_NANOS + 120_000_000L;
@@ -597,7 +606,7 @@ public final class ScrollPhysicsTest {
     public void criticalSpring_transientSettledWindow_doesNotFinishEarly() {
         // Case 1: starts at target with v0 = 15 > 10; passes transiently inside (0.5, 10) at 20 ms
         // before peaking past 0.55 px at 100 ms.
-        final ScrollPhysics atTarget = new ScrollPhysics();
+        final ScrollPhysicsEngine atTarget = new ScrollPhysicsEngine();
         atTarget.startCriticalSpring(0.0, 0.0, 15.0, 10.0, BASE_TIME_NANOS);
         assertThat(atTarget.durationNanos()).isGreaterThan(100_000_000L);
         assertThat(atTarget.step(BASE_TIME_NANOS + 20_000_000L)).isTrue();
@@ -612,7 +621,7 @@ public final class ScrollPhysicsTest {
         assertThat(atTarget.currentVelocity()).isZero();
 
         // Case 2: overshoots past target across zero-crossing near 54 ms before peaking near 95 ms.
-        final ScrollPhysics crossing = new ScrollPhysics();
+        final ScrollPhysicsEngine crossing = new ScrollPhysicsEngine();
         crossing.startCriticalSpring(0.0, 1.0, 50.0, 15.0, BASE_TIME_NANOS);
         assertThat(crossing.durationNanos()).isGreaterThan(95_000_000L);
         assertThat(crossing.step(BASE_TIME_NANOS + 54_000_000L)).isTrue();
@@ -628,7 +637,7 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void criticalSpring_zeroBBranch_settlesExactlyAtDurationNanos() {
-        final ScrollPhysics spring = new ScrollPhysics();
+        final ScrollPhysicsEngine spring = new ScrollPhysicsEngine();
         // B = omega * A - v0 = 18 * 250 - 4500 = 0.
         spring.startCriticalSpring(0.0, 250.0, 4500.0, 18.0, BASE_TIME_NANOS);
 
@@ -649,25 +658,25 @@ public final class ScrollPhysicsTest {
     @Test
     public void extremeFiniteInputs_overflowAndIntBoundaryOvershoot_staySafeAndBounded() {
         // Huge finite velocity / omega that overflow spring B or omega * B finish cleanly.
-        final ScrollPhysics hugeVel = new ScrollPhysics();
+        final ScrollPhysicsEngine hugeVel = new ScrollPhysicsEngine();
         hugeVel.startCriticalSpring(0.0, 100.0, Double.MAX_VALUE, 10.0, BASE_TIME_NANOS);
         assertThat(hugeVel.isFinished()).isTrue();
         assertThat(hugeVel.currentOffset()).isEqualTo(100.0);
         assertThat(hugeVel.currentVelocity()).isZero();
         assertThat(Float.floatToRawIntBits(hugeVel.subpixelResidual())).isZero();
 
-        final ScrollPhysics hugeOmega = new ScrollPhysics();
+        final ScrollPhysicsEngine hugeOmega = new ScrollPhysicsEngine();
         hugeOmega.startCriticalSpring(0.0, 100.0, 0.0, Double.MAX_VALUE, BASE_TIME_NANOS);
         assertThat(hugeOmega.isFinished()).isTrue();
         assertThat(hugeOmega.currentOffset()).isEqualTo(100.0);
 
-        final ScrollPhysics hugeBMinusV = new ScrollPhysics();
+        final ScrollPhysicsEngine hugeBMinusV = new ScrollPhysicsEngine();
         hugeBMinusV.startCriticalSpring(0.0, 0.0, 1e308, 1.0, BASE_TIME_NANOS);
         assertThat(hugeBMinusV.isFinished()).isTrue();
         assertThat(hugeBMinusV.currentOffset()).isZero();
 
         // Retargeting an active spring into coefficient overflow completes cleanly without NaN.
-        final ScrollPhysics retargetOverflow = new ScrollPhysics();
+        final ScrollPhysicsEngine retargetOverflow = new ScrollPhysicsEngine();
         retargetOverflow.startCriticalSpring(0.0, 100.0, 0.0, 1e300, BASE_TIME_NANOS);
         retargetOverflow.setFinalOffset(1_000_000_000.0);
         assertThat(Double.isFinite(retargetOverflow.currentOffset())).isTrue();
@@ -676,7 +685,7 @@ public final class ScrollPhysicsTest {
 
         // Overshooting spring near Integer.MAX_VALUE / Integer.MIN_VALUE clamps currentOffset so
         // subpixelResidual remains strictly inside [-0.5f, +0.5f] on every frame.
-        final ScrollPhysics nearMax = new ScrollPhysics();
+        final ScrollPhysicsEngine nearMax = new ScrollPhysicsEngine();
         nearMax.startCriticalSpring(
                 Integer.MAX_VALUE, Integer.MAX_VALUE, 5000.0, 15.0, BASE_TIME_NANOS);
         long now = BASE_TIME_NANOS;
@@ -690,7 +699,7 @@ public final class ScrollPhysicsTest {
                     .isBetween((double) Integer.MIN_VALUE, (double) Integer.MAX_VALUE);
         }
 
-        final ScrollPhysics nearMin = new ScrollPhysics();
+        final ScrollPhysicsEngine nearMin = new ScrollPhysicsEngine();
         nearMin.startCriticalSpring(
                 Integer.MIN_VALUE, Integer.MIN_VALUE, -5000.0, 15.0, BASE_TIME_NANOS);
         now = BASE_TIME_NANOS;
@@ -703,7 +712,7 @@ public final class ScrollPhysicsTest {
         }
 
         // Negative underflow fling (-Double.MIN_VALUE) normalizes to +0.0, never -0.0.
-        final ScrollPhysics tinyNegativeFling = new ScrollPhysics();
+        final ScrollPhysicsEngine tinyNegativeFling = new ScrollPhysicsEngine();
         tinyNegativeFling.startFling(-Double.MIN_VALUE, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         assertThat(tinyNegativeFling.isFinished()).isTrue();
         assertThat(Double.doubleToRawLongBits(tinyNegativeFling.currentOffset())).isZero();
@@ -865,7 +874,7 @@ public final class ScrollPhysicsTest {
         };
 
         for (final double[] c : cases) {
-            final ScrollPhysics spring = new ScrollPhysics();
+            final ScrollPhysicsEngine spring = new ScrollPhysicsEngine();
             spring.startCriticalSpring(c[0], c[1], c[2], c[3], BASE_TIME_NANOS);
             final long estimatedNanos = spring.durationNanos();
             assertThat(estimatedNanos).isPositive();
@@ -881,11 +890,11 @@ public final class ScrollPhysicsTest {
         }
 
         // Safety cap terminates extreme low-omega huge-distance spring at MAX_SPRING_SECONDS.
-        final ScrollPhysics slow = new ScrollPhysics();
+        final ScrollPhysicsEngine slow = new ScrollPhysicsEngine();
         slow.startCriticalSpring(0.0, 100_000.0, 0.0, 1.0, BASE_TIME_NANOS);
         assertThat(slow.durationMillis())
-                .isEqualTo((int) (ScrollPhysics.MAX_SPRING_SECONDS * 1000));
-        final long capNanos = Math.round(ScrollPhysics.MAX_SPRING_SECONDS * 1_000_000_000.0);
+                .isEqualTo((int) (ScrollPhysicsEngine.MAX_SPRING_SECONDS * 1000));
+        final long capNanos = Math.round(ScrollPhysicsEngine.MAX_SPRING_SECONDS * 1_000_000_000.0);
         assertThat(slow.step(BASE_TIME_NANOS + capNanos)).isTrue();
         assertThat(slow.isFinished()).isTrue();
         assertThat(slow.currentOffset()).isEqualTo(100_000.0);
@@ -894,15 +903,18 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void subpixelResidual_inAllModes_isBoundedReconstructsOffsetAndZeroesAtRest() {
-        final ScrollPhysics[] instances = {
-            new ScrollPhysics(), new ScrollPhysics(), new ScrollPhysics(), new ScrollPhysics()
+        final ScrollPhysicsEngine[] instances = {
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine()
         };
         instances[0].startDecelerate(213.7, 250_000_000L, BASE_TIME_NANOS);
         instances[1].startLinear(-317.3, 250_000_000L, BASE_TIME_NANOS);
         instances[2].startFling(-1350.0, DEFAULT_FRICTION, MDPI, BASE_TIME_NANOS);
         instances[3].startCriticalSpring(12.3, 240.6, 900.0, 19.0, BASE_TIME_NANOS);
 
-        for (final ScrollPhysics physics : instances) {
+        for (final ScrollPhysicsEngine physics : instances) {
             long now = BASE_TIME_NANOS;
             int activeFractionalFrames = 0;
             while (!physics.isFinished()) {
@@ -925,7 +937,7 @@ public final class ScrollPhysicsTest {
         }
 
         // forceFinished(true) mid-flight immediately zeroes subpixelResidual and velocity.
-        final ScrollPhysics interrupted = new ScrollPhysics();
+        final ScrollPhysicsEngine interrupted = new ScrollPhysicsEngine();
         interrupted.startLinear(100.0, 300_000_000L, BASE_TIME_NANOS);
         assertThat(interrupted.step(BASE_TIME_NANOS + FRAME_120HZ_NANOS)).isTrue();
         assertThat(Math.abs(interrupted.subpixelResidual())).isGreaterThan(0.01f);
@@ -939,15 +951,18 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void oracleQueries_inAllModes_arePureReadOnlyAndMatchStepIdentically() {
-        final ScrollPhysics[] instances = {
-            new ScrollPhysics(), new ScrollPhysics(), new ScrollPhysics(), new ScrollPhysics()
+        final ScrollPhysicsEngine[] instances = {
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine(),
+            new ScrollPhysicsEngine()
         };
         instances[0].startDecelerate(300.0, 260_000_000L, BASE_TIME_NANOS);
         instances[1].startLinear(-450.0, 220_000_000L, BASE_TIME_NANOS);
         instances[2].startFling(-1800.0, DEFAULT_FRICTION, XXHDPI_420, BASE_TIME_NANOS);
         instances[3].startCriticalSpring(15.0, -210.0, -950.0, 18.5, BASE_TIME_NANOS);
 
-        for (final ScrollPhysics physics : instances) {
+        for (final ScrollPhysicsEngine physics : instances) {
             final double initialOffset = physics.currentOffset();
             final double initialVelocity = physics.currentVelocity();
             final boolean initialFinished = physics.isFinished();
@@ -989,9 +1004,9 @@ public final class ScrollPhysicsTest {
 
     @Test
     public void idleMode_reportsZeroOffsetZeroVelocityAndFinished() {
-        final ScrollPhysics physics = new ScrollPhysics();
+        final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
 
-        assertThat(physics.mode()).isEqualTo(ScrollPhysics.MODE_IDLE);
+        assertThat(physics.mode()).isEqualTo(ScrollPhysicsEngine.MODE_IDLE);
         assertThat(physics.isFinished()).isTrue();
         assertThat(physics.currentOffset()).isZero();
         assertThat(physics.currentOffsetInt()).isZero();
@@ -1106,7 +1121,7 @@ public final class ScrollPhysicsTest {
     @Config(sdk = 35)
     public void vsyncFrameScheduler_dispatchFrameForTest_drivesDeterministic120HzAnd240HzPhysics() {
         for (final long intervalNanos : new long[] {FRAME_120HZ_NANOS, FRAME_240HZ_NANOS}) {
-            final ScrollPhysics physics = new ScrollPhysics();
+            final ScrollPhysicsEngine physics = new ScrollPhysicsEngine();
             physics.startLinear(600.0, 200_000_000L, BASE_TIME_NANOS);
             final double expectedStep = 600.0 * ((double) intervalNanos / 200_000_000.0);
 
@@ -1200,14 +1215,15 @@ public final class ScrollPhysicsTest {
     }
 
     private static final class PhysicsDrivingListener implements VsyncFrameScheduler.FrameListener {
-        private final ScrollPhysics mPhysics;
+        private final ScrollPhysicsEngine mPhysics;
         private final double mExpectedStep;
         private VsyncFrameScheduler mScheduler;
         private double mPreviousOffset;
         private int mActiveFrames;
         private int mTotalCallbacks;
 
-        private PhysicsDrivingListener(final ScrollPhysics physics, final double expectedStep) {
+        private PhysicsDrivingListener(
+                final ScrollPhysicsEngine physics, final double expectedStep) {
             mPhysics = physics;
             mExpectedStep = expectedStep;
         }
