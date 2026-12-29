@@ -33,3 +33,9 @@ Lmobi/parchment/coroutines/WorkingRangeEvent;
 Lmobi/parchment/coroutines/WorkingRangeEvent$SnapshotChanged;
 Lmobi/parchment/coroutines/WorkingRangeEvent$ItemEntered;
 Lmobi/parchment/coroutines/WorkingRangeEvent$ItemExited;
+Lmobi/parchment/coroutines/PlaybackFocusFlowKt;
+HSPLmobi/parchment/coroutines/PlaybackFocusFlowKt;->**(**)**
+Lmobi/parchment/coroutines/PlaybackFocusEmitter;
+HSPLmobi/parchment/coroutines/PlaybackFocusEmitter;->onActivePlaybackItemChanged(IJIJZ)V
+Lmobi/parchment/coroutines/PlaybackFocusState;
+Lmobi/parchment/coroutines/PlaybackFocusState$Companion;

@@ -25,7 +25,8 @@ public final class ParchmentIssueRegistry extends IssueRegistry {
                             ParchmentMutatedPatternDefinitionDetector.ISSUE,
                             ParchmentUnclosedAdpfSinkDetector.ISSUE,
                             ParchmentDuplicateHostControllerDetector.ISSUE,
-                            ParchmentMissingStableKeyDetector.ISSUE));
+                            ParchmentMissingStableKeyDetector.ISSUE,
+                            ParchmentTvBlocksDescendantsDetector.ISSUE));
 
     private static final Vendor VENDOR =
             new Vendor(
