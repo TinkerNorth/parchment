@@ -12,8 +12,10 @@ import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
+import android.widget.Button;
 import android.widget.EdgeEffect;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -256,9 +258,132 @@ public final class NestedViewPager2AndAppBarLayoutInteropTest {
         assertThat(parent.mNestedFlingCalls).isZero();
     }
 
+    @Test
+    public void
+            outerVerticalListScrollsWhenDraggingVerticallyOverHorizontalShelfWithShortButtons() {
+        // Reproduces
+        // ShelfHistoryInstrumentedTest#nativeFeedSeparatesPhysicalHorizontalAndVerticalDrags:
+        // a horizontal shelf nested inside an outer vertical ListView contains 44px-tall Buttons
+        // whose TextView.canScrollVertically(+1) returns true despite having no MovementMethod.
+        final ListView<ButtonShelfFeedAdapter> outer = new ListView<>(mActivity);
+        outer.setItemViewCacheSize(0);
+        outer.setItemPrefetchEnabled(false);
+        final ButtonShelfFeedAdapter outerAdapter = new ButtonShelfFeedAdapter(mActivity, this);
+        outer.setAdapter(outerAdapter);
+        mRoot.addView(outer, new FrameLayout.LayoutParams(240, 176));
+        layoutExact(outer, 240, 176);
+
+        final ListView<OverflowButtonCardAdapter> firstShelf = outerAdapter.mShelves.get(0);
+        final ListView<OverflowButtonCardAdapter> secondShelf = outerAdapter.mShelves.get(1);
+        assertThat(firstShelf).isNotNull();
+        assertThat(secondShelf).isNotNull();
+
+        final View button = secondShelf.getChildAt(1).findViewById(android.R.id.button1);
+        assertThat(button).isInstanceOf(Button.class);
+        assertThat(((Button) button).getMovementMethod()).isNull();
+        assertThat(button.canScrollVertically(1)).isTrue();
+
+        // 1. Horizontal drag on first shelf scrolls shelf and leaves outer list at 0.
+        final int outerTopBeforeHorizontal = outer.getChildAt(0).getTop();
+        final int shelf1LeftBefore = firstShelf.getChildAt(0).getLeft();
+        dispatchDrag(outer, 190f, 44f, -136f, 0f, 0L);
+        assertThat(outer.getChildAt(0).getTop()).isEqualTo(outerTopBeforeHorizontal);
+        assertThat(firstShelf.getChildAt(0).getLeft()).isLessThan(shelf1LeftBefore);
+
+        // 2. Vertical drag on second shelf (over its short overflowing Button) must scroll the
+        // outer vertical ListView and leave the touched horizontal shelf untouched.
+        final int outerBeforeVertical =
+                outer.getPositionForView(outer.getChildAt(0)) * 88 - outer.getChildAt(0).getTop();
+        final int shelf2LeftBefore = secondShelf.getChildAt(0).getLeft();
+        dispatchDrag(outer, 128f, 88f + 66f, 0f, -106f, 300L);
+        final int outerAfterVertical =
+                outer.getPositionForView(outer.getChildAt(0)) * 88 - outer.getChildAt(0).getTop();
+        assertThat(secondShelf.getChildAt(0).getLeft()).isEqualTo(shelf2LeftBefore);
+        assertThat(outerAfterVertical).isGreaterThan(outerBeforeVertical);
+    }
+
+    @Test
+    public void disablingNestedScrollOnVerticalListDoesNotDisallowParentInterceptDuringMove() {
+        // Reproduces
+        // NestedVerticalListTest#disablingNestedScrollLeavesTheGestureAvailableToTheColumn:
+        // when nested scrolling is disabled on a scrollable vertical ListView inside a Compose
+        // AndroidViewHolder/LazyColumn-like parent, dragging vertically must NOT call
+        // parent.requestDisallowInterceptTouchEvent(true), leaving the gesture available to parent.
+        final RecordingPagerParent composeLikeParent =
+                new RecordingPagerParent(mActivity, false, true);
+        final ListView<AxisAdapter> child = new ListView<>(mActivity);
+        child.setAdapter(new AxisAdapter(mActivity, 40, ITEM_EXTENT, true));
+        composeLikeParent.addView(child, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        mRoot.addView(composeLikeParent, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        layoutExact(composeLikeParent, WIDTH, HEIGHT);
+
+        child.setNestedScrollingEnabled(false);
+        assertThat(child.canScrollVertically(1)).isTrue();
+
+        final float dragPastSlop = mTouchSlop + 48f;
+        dispatch(child, MotionEvent.ACTION_DOWN, 0L, 200f, 320f);
+        dispatch(child, MotionEvent.ACTION_MOVE, 16L, 200f, 320f - dragPastSlop);
+        dispatch(child, MotionEvent.ACTION_MOVE, 32L, 200f, 320f - dragPastSlop * 2f);
+        assertThat(composeLikeParent.mDisallowHistory).doesNotContain(true);
+        dispatch(child, MotionEvent.ACTION_CANCEL, 48L, 200f, 320f - dragPastSlop * 2f);
+
+        // Re-enabling nested scrolling restores normal drag-claim disallow on scrollable moves.
+        composeLikeParent.mDisallowHistory.clear();
+        child.setNestedScrollingEnabled(true);
+        dispatch(child, MotionEvent.ACTION_DOWN, 100L, 200f, 320f);
+        dispatch(child, MotionEvent.ACTION_MOVE, 116L, 200f, 320f - dragPastSlop);
+        assertThat(composeLikeParent.mDisallowHistory).contains(true);
+        dispatch(child, MotionEvent.ACTION_UP, 132L, 200f, 320f - dragPastSlop);
+    }
+
+    private static void dispatchDrag(
+            final View target,
+            final float startX,
+            final float startY,
+            final float dx,
+            final float dy,
+            final long downTime) {
+        final MotionEvent down =
+                MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, startX, startY, 0);
+        try {
+            target.dispatchTouchEvent(down);
+        } finally {
+            down.recycle();
+        }
+        for (int step = 6; step <= 12; step++) {
+            final float fraction = step / 12f;
+            final MotionEvent move =
+                    MotionEvent.obtain(
+                            downTime,
+                            downTime + step * 16L,
+                            MotionEvent.ACTION_MOVE,
+                            startX + dx * fraction,
+                            startY + dy * fraction,
+                            0);
+            try {
+                target.dispatchTouchEvent(move);
+            } finally {
+                move.recycle();
+            }
+        }
+        final MotionEvent up =
+                MotionEvent.obtain(
+                        downTime,
+                        downTime + 250L,
+                        MotionEvent.ACTION_UP,
+                        startX + dx,
+                        startY + dy,
+                        0);
+        try {
+            target.dispatchTouchEvent(up);
+        } finally {
+            up.recycle();
+        }
+    }
+
     @SuppressWarnings("unchecked")
-    private ListView<AxisAdapter> inflateHorizontalList() {
-        return (ListView<AxisAdapter>)
+    private <T extends BaseAdapter> ListView<T> inflateHorizontalList() {
+        return (ListView<T>)
                 View.inflate(mActivity, R.layout.attribute_parsing_inflated_horizontal, null);
     }
 
@@ -509,6 +634,106 @@ public final class NestedViewPager2AndAppBarLayoutInteropTest {
             row.setText("Outer " + position);
             row.setLayoutParams(
                     new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 200));
+            return row;
+        }
+    }
+
+    private static final class OverflowingShortButton extends Button {
+        OverflowingShortButton(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public boolean canScrollVertically(final int direction) {
+            // Simulates API 35 xxhdpi Button (44px tall) where
+            // TextView.computeVerticalScrollRange()
+            // exceeds computeVerticalScrollExtent() despite having getMovementMethod() == null.
+            return direction > 0;
+        }
+    }
+
+    private static final class OverflowButtonCardAdapter extends BaseAdapter {
+        private final Context mContext;
+
+        OverflowButtonCardAdapter(final Context context) {
+            mContext = context;
+        }
+
+        @Override
+        public int getCount() {
+            return 20;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position + 1L;
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            final LinearLayout card;
+            if (convertView instanceof LinearLayout) {
+                card = (LinearLayout) convertView;
+            } else {
+                card = new LinearLayout(mContext);
+                card.setOrientation(LinearLayout.VERTICAL);
+                card.setLayoutParams(new ViewGroup.LayoutParams(80, 88));
+                final OverflowingShortButton primary = new OverflowingShortButton(mContext);
+                primary.setId(android.R.id.button1);
+                primary.setText("Card " + position);
+                card.addView(primary, new LinearLayout.LayoutParams(80, 44));
+                final OverflowingShortButton secondary = new OverflowingShortButton(mContext);
+                secondary.setId(android.R.id.button2);
+                secondary.setText("More");
+                card.addView(secondary, new LinearLayout.LayoutParams(48, 44));
+            }
+            return card;
+        }
+    }
+
+    private static final class ButtonShelfFeedAdapter extends BaseAdapter {
+        private final Context mContext;
+        private final NestedViewPager2AndAppBarLayoutInteropTest mTest;
+        final List<ListView<OverflowButtonCardAdapter>> mShelves = new ArrayList<>();
+
+        ButtonShelfFeedAdapter(
+                final Context context, final NestedViewPager2AndAppBarLayoutInteropTest test) {
+            mContext = context;
+            mTest = test;
+        }
+
+        @Override
+        public int getCount() {
+            return 8;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return (position + 1L) * 101L;
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            final FrameLayout row = new FrameLayout(mContext);
+            row.setLayoutParams(new ViewGroup.LayoutParams(240, 88));
+            final ListView<OverflowButtonCardAdapter> shelf = mTest.inflateHorizontalList();
+            shelf.setUseLogicalDirection(true);
+            shelf.setAdapter(new OverflowButtonCardAdapter(mContext));
+            row.addView(shelf, new FrameLayout.LayoutParams(240, 88));
+            while (mShelves.size() <= position) {
+                mShelves.add(null);
+            }
+            mShelves.set(position, shelf);
             return row;
         }
     }

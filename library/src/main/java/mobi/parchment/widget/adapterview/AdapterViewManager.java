@@ -24,7 +24,6 @@ public class AdapterViewManager {
     private final PreparedJobPool mJobs;
     private final PreparedRowPipeline mPipeline;
     private final AdapterViewObtainCoordinator mObtain;
-    private final AdapterSwapCoordinator mSwap;
     private AdapterBindingStrategy mStrategy = AdapterBindingStrategy.EMPTY;
     private DataSetObserver mSharedObserverTarget;
     private SharedDataSetObserverHost mSharedObserverHost;
@@ -37,13 +36,13 @@ public class AdapterViewManager {
 
     AdapterViewManager(final boolean exactItemDimensions) {
         mExactItemDimensions = exactItemDimensions;
-        final RecyclerEnvironment env = new AdapterViewManagerEnvironment(this);
-        mCache = new BoundAndUpdateCache(env, mScrap);
-        mMeasure = new RowMeasureCache(env, mCache, mScrap);
-        mJobs = new PreparedJobPool(env, mCache, mMeasure, mScrap);
-        mPipeline = new PreparedRowPipeline(env, mCache, mMeasure, mScrap, mJobs);
-        mObtain = new AdapterViewObtainCoordinator(env, mCache, mMeasure, mScrap, mJobs);
-        mSwap = new AdapterSwapCoordinator(env, mCache, mScrap, mJobs, mDataSetObserverManager);
+        mCache = new BoundAndUpdateCache(this, mScrap);
+        mMeasure = new RowMeasureCache(this, mCache, mScrap);
+        mJobs = new PreparedJobPool(this, mCache, mMeasure, mScrap);
+        mPipeline = new PreparedRowPipeline(this, mCache, mMeasure, mScrap, mJobs);
+        mObtain =
+                new AdapterViewObtainCoordinator(
+                        this, mCache, mMeasure, mScrap, mJobs, mDataSetObserverManager);
     }
 
     /**
@@ -57,6 +56,10 @@ public class AdapterViewManager {
 
     static boolean usesExactItemDimensions(final AdapterViewManager manager) {
         return manager.mExactItemDimensions;
+    }
+
+    boolean exactItemDimensions() {
+        return mExactItemDimensions;
     }
 
     boolean tracksLayoutDirection() {
@@ -664,11 +667,11 @@ public class AdapterViewManager {
     }
 
     void onConfigurationChanged() {
-        mSwap.onConfigurationChanged(mStrategy);
+        mObtain.onConfigurationChanged(mStrategy);
     }
 
     int updateBoundViews(final AdapterUpdate update) {
-        return mSwap.updateBoundViews(mStrategy, update);
+        return mObtain.updateBoundViews(mStrategy, update);
     }
 
     int reflowPosition(
@@ -703,7 +706,7 @@ public class AdapterViewManager {
     }
 
     void invalidateBoundViews() {
-        mSwap.invalidateBoundViews();
+        mObtain.invalidateBoundViews();
     }
 
     void recyclePassiveOutgoing(
@@ -712,7 +715,7 @@ public class AdapterViewManager {
             final int incomingLast,
             final boolean incomingWraps,
             final boolean protectVictim) {
-        mSwap.recyclePassiveOutgoing(
+        mObtain.recyclePassiveOutgoing(
                 view, incomingFirst, incomingLast, incomingWraps, protectVictim);
     }
 
@@ -883,16 +886,16 @@ public class AdapterViewManager {
     }
 
     boolean setAdapter(final Adapter adapter, final boolean preserveRecycledViews) {
-        return mSwap.swapAdapter(mStrategy, adapter, preserveRecycledViews);
+        return mObtain.swapAdapter(mStrategy, adapter, preserveRecycledViews);
     }
 
     /** Releases all cached, prefetched, and scrap views held by this manager. */
     public void clearRecycledViews() {
-        mSwap.clearRecycledViews();
+        mObtain.clearRecycledViews();
     }
 
     void detach() {
-        mSwap.detach();
+        mObtain.detach();
     }
 
     /**

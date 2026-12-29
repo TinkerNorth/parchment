@@ -71,10 +71,10 @@ final class ParentBoundCachePreserver {
         if (view == null || !view.isAttachedToWindow()) {
             return;
         }
-        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterView(view);
+        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(view);
         if (nested != null) {
-            if (nested.boundCachePreserver().canEnterParentBoundCache()) {
-                nested.boundCachePreserver().mRetainedInParentBoundCache = true;
+            if (nested.mBoundCachePreserver.canEnterParentBoundCache()) {
+                nested.mBoundCachePreserver.mRetainedInParentBoundCache = true;
             }
             return;
         }
@@ -91,9 +91,9 @@ final class ParentBoundCachePreserver {
         if (view == null) {
             return;
         }
-        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterView(view);
+        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(view);
         if (nested != null) {
-            nested.boundCachePreserver().mRetainedInParentBoundCache = false;
+            nested.mBoundCachePreserver.mRetainedInParentBoundCache = false;
             return;
         }
         if (view instanceof ViewGroup) {
@@ -109,9 +109,9 @@ final class ParentBoundCachePreserver {
         if (view == null) {
             return;
         }
-        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterView(view);
+        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(view);
         if (nested != null) {
-            nested.boundCachePreserver().teardownPreservedParentBoundCache();
+            nested.mBoundCachePreserver.teardownPreservedParentBoundCache();
             return;
         }
         if (view instanceof ViewGroup) {
@@ -125,7 +125,7 @@ final class ParentBoundCachePreserver {
 
     static int prepareNestedCollectionsForReattach(final View root) {
         if (root == null) return LayoutManager.REATTACH_NONE;
-        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterView(root);
+        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(root);
         if (nested != null) {
             return nested.prepareForParentReattach();
         }

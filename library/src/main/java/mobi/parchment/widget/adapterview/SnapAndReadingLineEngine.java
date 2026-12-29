@@ -319,14 +319,9 @@ final class SnapAndReadingLineEngine<Cell> {
     int getViewPagerScrollDistance(final Move move) {
         if (mLayout.mCells.isEmpty()) return 0;
         final int animDisp = mLayout.windowDriver().animationDisplacement();
-        switch (move) {
-            case forward:
-                return -mLayout.mViewPageDistanceForward - animDisp;
-            case back:
-            case none:
-            default:
-                return mLayout.mViewPageDistanceBack - animDisp;
-        }
+        return move == Move.forward
+                ? -mLayout.mViewPageDistanceForward - animDisp
+                : mLayout.mViewPageDistanceBack - animDisp;
     }
 
     boolean hasFlingSnapPosition() {

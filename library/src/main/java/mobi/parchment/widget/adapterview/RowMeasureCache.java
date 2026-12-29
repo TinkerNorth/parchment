@@ -15,12 +15,12 @@ import android.view.ViewGroup.LayoutParams;
  * re-measurement.
  */
 final class RowMeasureCache {
-    private final RecyclerEnvironment mEnv;
+    private final AdapterViewManager mEnv;
     private final BoundAndUpdateCache mCache;
     private final ScrapPoolRegistry mScrap;
 
     RowMeasureCache(
-            final RecyclerEnvironment env,
+            final AdapterViewManager env,
             final BoundAndUpdateCache cache,
             final ScrapPoolRegistry scrap) {
         mEnv = env;

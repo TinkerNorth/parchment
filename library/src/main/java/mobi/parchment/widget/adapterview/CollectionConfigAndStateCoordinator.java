@@ -40,7 +40,7 @@ final class CollectionConfigAndStateCoordinator {
     }
 
     void onConfigurationChanged(@Nullable final Configuration newConfig) {
-        mHost.framePipeline().onDisplayConfigurationChanged();
+        mHost.mFramePipeline.mTelemetry.onDisplayConfigurationChanged();
         if (newConfig == null) {
             return;
         }
@@ -52,7 +52,7 @@ final class CollectionConfigAndStateCoordinator {
     }
 
     void clearRecycledViews() {
-        mHost.framePipeline().discardFlingLayers(true);
+        mHost.mFramePipeline.mTelemetry.discardFlingLayers(true);
         final AdapterViewInitializer<?> initializer = mHost.mAdapterViewInitializer;
         if (initializer == null) {
             return;
@@ -104,11 +104,11 @@ final class CollectionConfigAndStateCoordinator {
         }
         final LayoutManager<?> layout = initializer.getLayoutManager();
         final AdapterViewManager recycler = initializer.getAdapterViewManager();
-        mHost.boundCachePreserver().clearPreAttachFlags();
-        mHost.touchCoordinator().resetOnConfigurationChange();
+        mHost.mBoundCachePreserver.clearPreAttachFlags();
+        mHost.mTouchCoordinator.resetOnConfigurationChange();
         mHost.prefetchCoordinator().cancelPrefetch();
-        mHost.framePipeline().discardFlingLayers(true);
-        final ItemTransitions transitions = mHost.itemTransitions();
+        mHost.mFramePipeline.mTelemetry.discardFlingLayers(true);
+        final ItemTransitions transitions = mHost.mItemTransitions;
         if (transitions != null) {
             transitions.cancel();
         }

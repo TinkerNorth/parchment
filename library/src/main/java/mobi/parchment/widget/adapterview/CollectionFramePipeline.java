@@ -5,9 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
 import android.os.Build;
-import android.view.View;
 import android.widget.AdapterView;
-import androidx.annotation.Nullable;
 
 /**
  * Drives VSync animation scheduling, layout-frame execution with integer re-entrancy depth ({@code
@@ -22,8 +20,8 @@ final class CollectionFramePipeline {
     private final AbstractAdapterView<?, ?> mHost;
     private final VsyncFrameScheduler mVsyncScheduler;
     private final ScrollListenerDispatcher mScrollListenerDispatcher;
-    private final CollectionViewportTelemetry mTelemetry;
-    private final CollectionProgrammaticScrollDriver mScrollDriver;
+    final CollectionViewportTelemetry mTelemetry;
+    final CollectionProgrammaticScrollDriver mScrollDriver;
 
     private boolean mAnimationFrameRequested;
     private boolean mHasActiveVsyncFrame;
@@ -87,14 +85,6 @@ final class CollectionFramePipeline {
         return mLastLayoutFrameAborted;
     }
 
-    boolean wasMovingForWorkloadHint() {
-        return mTelemetry.wasMovingForWorkloadHint();
-    }
-
-    void markMovingForWorkloadHint() {
-        mTelemetry.markMovingForWorkloadHint();
-    }
-
     boolean hasPendingDataSetChange() {
         return mHasPendingDataSetChange;
     }
@@ -125,81 +115,6 @@ final class CollectionFramePipeline {
 
     void clearStagedDragPrediction() {
         mStagedDragPredictionOffset = 0f;
-    }
-
-    FlingLayerCache flingLayerCache() {
-        return mTelemetry.flingLayerCache();
-    }
-
-    boolean isFlingLayerCachingEnabled() {
-        return mTelemetry.isFlingLayerCachingEnabled();
-    }
-
-    int getCachedFlingLayerCount() {
-        return mTelemetry.getCachedFlingLayerCount();
-    }
-
-    ThermalGovernor.Tier currentThermalTier() {
-        return mTelemetry.currentThermalTier();
-    }
-
-    ThermalGovernor.Tier updateThermalTier() {
-        return mTelemetry.updateThermalTierAndApplyPrefetch();
-    }
-
-    ThermalGovernor.Tier syncPassiveThermalTier(final ThermalGovernor.Tier foregroundTier) {
-        return mTelemetry.syncPassiveThermalTier(foregroundTier);
-    }
-
-    void setThermalGovernorForTest(final ThermalGovernor governor) {
-        mTelemetry.setThermalGovernorForTest(governor);
-    }
-
-    void setFrameRateControllerForTest(final FrameRateController controller) {
-        mTelemetry.setFrameRateControllerForTest(controller);
-    }
-
-    void reportPassiveVelocity(final float velocityPxPerSec, final ThermalGovernor.Tier tier) {
-        mTelemetry.reportPassiveVelocity(velocityPxPerSec, tier);
-    }
-
-    void onIdleFrameRate() {
-        mTelemetry.onIdleFrameRate();
-    }
-
-    void setWorkloadHintSink(@Nullable final WorkloadHintSink sink) {
-        mTelemetry.setWorkloadHintSink(sink);
-    }
-
-    @Nullable
-    WorkloadHintSink getWorkloadHintSink() {
-        return mTelemetry.getWorkloadHintSink();
-    }
-
-    void setGpuWorkloadHintsEnabled(final boolean enabled) {
-        mTelemetry.setGpuWorkloadHintsEnabled(enabled);
-    }
-
-    boolean isGpuWorkloadHintsEnabled() {
-        return mTelemetry.isGpuWorkloadHintsEnabled();
-    }
-
-    void notifyGpuWorkloadIncrease(final long durationNanos) {
-        mTelemetry.notifyGpuWorkloadIncrease(durationNanos);
-    }
-
-    void setHapticDetentConfig(@Nullable final HapticDetentConfig config) {
-        mTelemetry.setHapticDetentConfig(config);
-    }
-
-    @Nullable
-    HapticDetentConfig getHapticDetentConfig() {
-        return mTelemetry.getHapticDetentConfig();
-    }
-
-    @Nullable
-    HapticDetentController getHapticDetentController() {
-        return mTelemetry.getHapticDetentController();
     }
 
     long currentFrameTimeNanos() {
@@ -234,14 +149,6 @@ final class CollectionFramePipeline {
                         : ScrollAnimator.defaultNowNanos();
     }
 
-    long displayFrameIntervalNanos() {
-        return mTelemetry.displayFrameIntervalNanos();
-    }
-
-    void onAttachedToWindow() {
-        mTelemetry.onAttachedToWindow();
-    }
-
     void onDetachedFromWindow() {
         mTelemetry.onDetachedFromWindow();
         mVsyncScheduler.cancel();
@@ -251,10 +158,6 @@ final class CollectionFramePipeline {
         mDragPredictionOffset = 0f;
         mStagedDragPredictionOffset = 0f;
         mRenderOffsetChanged = false;
-    }
-
-    void onDisplayConfigurationChanged() {
-        mTelemetry.onDisplayConfigurationChanged();
     }
 
     void onVisibilityHidden() {
@@ -306,22 +209,6 @@ final class CollectionFramePipeline {
         if (hasEnabledScrollBar()) {
             mHost.invalidate();
         }
-    }
-
-    void setFlingLayerCachingEnabled(final boolean enabled) {
-        mTelemetry.setFlingLayerCachingEnabled(enabled);
-    }
-
-    void onChildAttachedForFlingCache(final View child) {
-        mTelemetry.onChildAttachedForFlingCache(child);
-    }
-
-    void removeChildFromFlingCache(final View view) {
-        mTelemetry.removeChildFromFlingCache(view);
-    }
-
-    void discardFlingLayers(final boolean clearSlots) {
-        mTelemetry.discardFlingLayers(clearSlots);
     }
 
     void requestAnimationFrame() {
@@ -395,8 +282,8 @@ final class CollectionFramePipeline {
             mHasPendingDataSetChange = false;
             mLastLaidOutAdapterCount = mHost.getCount();
         }
-        mHost.motionHost().applyItemMotionPolicyIfNeeded();
-        final CardDeckTouchController cardDeck = mHost.cardDeckController();
+        mHost.mMotionHost.applyItemMotionPolicyIfNeeded();
+        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
         if (cardDeck != null) {
             cardDeck.onHostLayoutComplete();
         }
@@ -419,32 +306,6 @@ final class CollectionFramePipeline {
                         !needsMeasure);
         invalidateAfterLayoutFrame(needsMeasure, applied != 0);
         return -applied;
-    }
-
-    int scrollForInput(
-            final int displacement, final boolean measurePixels, final boolean repeating) {
-        return mScrollDriver.scrollForInput(displacement, measurePixels, repeating);
-    }
-
-    void stopScroll() {
-        mScrollDriver.stopScroll();
-    }
-
-    void reveal(final int position, final Integer edgeFromPadding) {
-        mScrollDriver.reveal(position, edgeFromPadding);
-    }
-
-    boolean seekStableItem(
-            final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
-        return mScrollDriver.seekStableItem(itemId, alignment, completion);
-    }
-
-    boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
-        return mScrollDriver.smoothScrollToPosition(position, completion);
-    }
-
-    void setSelection(final int position) {
-        mScrollDriver.setSelection(position);
     }
 
     void clearScrollBarAwakenedThisFrame() {
@@ -502,38 +363,6 @@ final class CollectionFramePipeline {
         }
     }
 
-    void onFlingStarted(final float launchVelocityPxPerSec) {
-        mTelemetry.onFlingStarted(launchVelocityPxPerSec);
-    }
-
-    void onDrawFinishedForJumpVote() {
-        mTelemetry.onDrawFinishedForJumpVote();
-    }
-
-    void runClearJumpVote() {
-        mTelemetry.runClearJumpVote();
-    }
-
-    void dispatchPendingScrollAccessibilityEvent() {
-        mTelemetry.dispatchPendingScrollAccessibilityEvent();
-    }
-
-    void addOnViewportChangedListener(final OnViewportChangedListener listener) {
-        mTelemetry.addOnViewportChangedListener(listener);
-    }
-
-    void removeOnViewportChangedListener(final OnViewportChangedListener listener) {
-        mTelemetry.removeOnViewportChangedListener(listener);
-    }
-
-    ViewportState getViewportState() {
-        return mTelemetry.getViewportState();
-    }
-
-    ScrollItemState getScrollItemState() {
-        return mTelemetry.getScrollItemState();
-    }
-
     boolean needsParentRedrawOnMove(final int sdkInt) {
         if (sdkInt < Build.VERSION_CODES.M
                 || mHost.isVerticalFadingEdgeEnabled()
@@ -545,11 +374,11 @@ final class CollectionFramePipeline {
         final FlingLayerCache flingCache = mTelemetry.flingLayerCache();
         return (mHost.mPassive && layoutManager.isPassiveSceneIsolated())
                 || (flingCache != null && flingCache.isActive())
-                || mHost.motionHost().needsParentRedrawForMotion()
+                || mHost.mMotionHost.needsParentRedrawForMotion()
                 || cellDivider.hasDivider()
                 || layoutManager.hasVisibleSectionDecorations()
                 || mHost.edges().isActive()
-                || (mHost.itemGestures() != null && mHost.itemGestures().hasActiveDropTarget())
+                || (mHost.mItemGestures != null && mHost.mItemGestures.hasActiveDropTarget())
                 || (hasEnabledScrollBar() && !mScrollBarAwakenedThisFrame);
     }
 
@@ -592,7 +421,7 @@ final class CollectionFramePipeline {
         final ChildTouchGestureListener childTouchListener =
                 mHost.mAdapterViewInitializer.getChildTouchListener();
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
-        final CollectionTouchCoordinator touch = mHost.touchCoordinator();
+        final CollectionTouchCoordinator touch = mHost.mTouchCoordinator;
 
         final boolean useActiveVsync = mHasActiveVsyncFrame;
         final boolean usePendingVsync = !useActiveVsync && mHasPendingVsyncFrame;
@@ -682,26 +511,17 @@ final class CollectionFramePipeline {
         if (state != AdapterAnimator.State.flinging) {
             nestedDrag.completeFling();
         }
-        switch (state) {
-            case animatingTo:
-            case flinging:
-            case jumpingTo:
-            case snapingTo:
-            case seekingTo:
-                mHost.requestAnimationFrame();
-                if (frameDisplacement != 0 && hasEnabledScrollBar()) {
-                    mScrollBarAwakenedThisFrame = mHost.awakenScrollBarsInternal();
-                }
-                break;
-            case scrolling:
-                if (frameDisplacement != 0 && hasEnabledScrollBar()) {
-                    mScrollBarAwakenedThisFrame = mHost.awakenScrollBarsInternal();
-                }
-                break;
-            case notMoving:
-            default:
-                if (layoutManager != null) layoutManager.reportTheSelectionAtRest();
-                break;
+        if (state == AdapterAnimator.State.notMoving) {
+            if (layoutManager != null) layoutManager.reportTheSelectionAtRest();
+        } else if (state == AdapterAnimator.State.scrolling) {
+            if (frameDisplacement != 0 && hasEnabledScrollBar()) {
+                mScrollBarAwakenedThisFrame = mHost.awakenScrollBarsInternal();
+            }
+        } else {
+            mHost.requestAnimationFrame();
+            if (frameDisplacement != 0 && hasEnabledScrollBar()) {
+                mScrollBarAwakenedThisFrame = mHost.awakenScrollBarsInternal();
+            }
         }
         final ScrollState scrollStateDuringTheFrame = ScrollState.from(stateDuringTheFrame);
         final ScrollState scrollStateAtTheEnd = ScrollState.from(state);
@@ -790,7 +610,7 @@ final class CollectionFramePipeline {
         final float previousSubpixel = mSubpixelOffset;
         final boolean supportsSubpixel =
                 !mHost.mPassive
-                        && mHost.motionHost().getItemMotionPolicy() == null
+                        && mHost.mMotionHost.getItemMotionPolicy() == null
                         && layoutManager.supportsSubpixelCanvasTranslation();
         final boolean preConsumed =
                 requestedDisplacement != 0 && animation.getDisplacement() != requestedDisplacement;
@@ -843,12 +663,12 @@ final class CollectionFramePipeline {
                 recycler.endSceneBindings();
             }
         }
-        final ItemTransitions transitions = mHost.itemTransitions();
+        final ItemTransitions transitions = mHost.mItemTransitions;
         if (transitions != null) transitions.finishWhenLaidOut();
         final int applied = layoutManager.getFrameDisplacement();
         final int physicalApplied = layoutManager.axisDelta(applied);
         mLastPhysicalFrameDisplacement = physicalApplied;
-        final CollectionTouchCoordinator touch = mHost.touchCoordinator();
+        final CollectionTouchCoordinator touch = mHost.mTouchCoordinator;
         if (!mHost.mPassive
                 && isDragFrame
                 && physicalApplied != 0

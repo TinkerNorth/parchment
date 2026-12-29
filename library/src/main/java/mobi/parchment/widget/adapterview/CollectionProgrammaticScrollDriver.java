@@ -59,7 +59,7 @@ final class CollectionProgrammaticScrollDriver {
         mHost.prefetchCoordinator().applyEffectivePrefetchCount(thermalTier, false);
         final Animation animation = motion.discreteScroll(displacement, outcome);
         mPipeline.clearPendingVsyncFrame();
-        mHost.touchCoordinator().clearCoalescedDragPending();
+        mHost.mTouchCoordinator.clearCoalescedDragPending();
         mTelemetry.clearPendingProgrammaticJumpVote();
         mPipeline.setDragPredictionOffset(0f);
         final int frame =
@@ -101,7 +101,7 @@ final class CollectionProgrammaticScrollDriver {
         if (moved && mPipeline.hasEnabledScrollBar()) {
             mPipeline.setScrollBarAwakenedThisFrame(mHost.awakenScrollBarsInternal());
         }
-        if (!mHost.touchCoordinator().isPointerDown()) {
+        if (!mHost.mTouchCoordinator.isPointerDown()) {
             if (repeating && moved) {
                 mTelemetry.armProgrammaticJumpVote(true);
             } else {
@@ -116,7 +116,7 @@ final class CollectionProgrammaticScrollDriver {
         mTelemetry.scheduleScrollAccessibilityEvent(applied != 0 ? applied : frame);
         mScrollListenerDispatcher.dispatch(mHost, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(mHost);
-        mHost.motionHost().applyItemMotionPolicyIfNeeded();
+        mHost.mMotionHost.applyItemMotionPolicyIfNeeded();
         mPipeline.invalidateAfterLayoutFrame(false, moved);
         return applied;
     }
@@ -130,7 +130,7 @@ final class CollectionProgrammaticScrollDriver {
         layout.clearSettlingLandingZone();
         layout.clearPlannedCandidates();
         mHost.trajectoryPredictor().reset();
-        mHost.touchCoordinator().resetOnAdapterOrDataChange();
+        mHost.mTouchCoordinator.resetOnAdapterOrDataChange();
         mPipeline.clearStagedDragPrediction();
         layout.setDragAdmissionMargins(0, 0);
         mPipeline.clearDragPredictionAndInvalidateIfNeeded();
@@ -141,7 +141,7 @@ final class CollectionProgrammaticScrollDriver {
                 mHost.currentScrollState() != ScrollState.idle
                         || mTelemetry.wasMovingForWorkloadHint();
         if (motion.isAFingerDown()) {
-            mHost.touchCoordinator().cancelTouchMotion();
+            mHost.mTouchCoordinator.cancelTouchMotion();
         } else {
             mHost.prefetchCoordinator().cancelPrefetch();
             motion.discreteScroll(0);
@@ -150,7 +150,7 @@ final class CollectionProgrammaticScrollDriver {
         if (hadAdmissionMargins
                 && mHost.isAttachedToWindow()
                 && (mHost.isLaidOut() || mHost.hasDrawnCells())) {
-            mHost.touchCoordinator().flushAdmissionMarginsForStopScroll(layout);
+            mHost.mTouchCoordinator.flushAdmissionMarginsForStopScroll(layout);
             mPipeline.setDragPredictionOffset(0f);
         }
         final ScrollState state = ScrollState.from(motion.getState());
@@ -158,7 +158,7 @@ final class CollectionProgrammaticScrollDriver {
             if (wasMoving || mTelemetry.wasMovingForWorkloadHint()) {
                 mTelemetry.recordMotionEndedForWorkloadHint(mPipeline.nowFrameTimeNanos());
             }
-            mHost.touchCoordinator().clearPointerDown();
+            mHost.mTouchCoordinator.clearPointerDown();
             mTelemetry.clearPendingProgrammaticJumpVote();
             mPipeline.clearPendingVsyncFrame();
             mTelemetry.onIdleFrameRate();
@@ -248,7 +248,7 @@ final class CollectionProgrammaticScrollDriver {
         }
         final boolean hasPendingJump = layoutManager.hasPendingJump();
         if (!hasPendingJump
-                && !mHost.touchCoordinator().isPointerDown()
+                && !mHost.mTouchCoordinator.isPointerDown()
                 && mHost.currentScrollState() == ScrollState.idle
                 && (wasMoving || mTelemetry.wasMovingForWorkloadHint())) {
             mTelemetry.recordMotionEndedForWorkloadHint(mPipeline.nowFrameTimeNanos());
@@ -269,7 +269,7 @@ final class CollectionProgrammaticScrollDriver {
             mTelemetry.markSettlingStart(animator.nowNanos());
             mTelemetry.maybeNotifyWorkloadIncrease(
                     WorkloadHintSink.Reason.PROGRAMMATIC_JUMP, thermalTier, nowNanos);
-        } else if (!mHost.touchCoordinator().isPointerDown()) {
+        } else if (!mHost.mTouchCoordinator.isPointerDown()) {
             if (wasMoving || mTelemetry.wasMovingForWorkloadHint()) {
                 mTelemetry.recordMotionEndedForWorkloadHint(mPipeline.nowFrameTimeNanos());
             }

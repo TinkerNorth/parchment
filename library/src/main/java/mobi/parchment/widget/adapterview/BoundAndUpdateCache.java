@@ -20,7 +20,7 @@ final class BoundAndUpdateCache {
 
     static volatile ChildCacheLifecycleHook sDefaultParentBoundCacheHook;
 
-    private final RecyclerEnvironment mEnv;
+    private final AdapterViewManager mEnv;
     private final ScrapPoolRegistry mScrap;
     final Map<View, AdapterViewManager.Entry> mAttached = new IdentityHashMap<>();
     List<AdapterViewManager.Entry> mViewportEntries = new ArrayList<>();
@@ -53,7 +53,7 @@ final class BoundAndUpdateCache {
     private ChildCacheLifecycleHook mLifecycleHook;
     private DeferredMeasurementHook mDeferredMeasurement;
 
-    BoundAndUpdateCache(final RecyclerEnvironment env, final ScrapPoolRegistry scrap) {
+    BoundAndUpdateCache(final AdapterViewManager env, final ScrapPoolRegistry scrap) {
         mEnv = env;
         mScrap = scrap;
     }
@@ -81,6 +81,10 @@ final class BoundAndUpdateCache {
     int advanceConfigGeneration() {
         mConfigGeneration++;
         return mConfigGeneration;
+    }
+
+    boolean canRetainPrefetch(final AdapterViewManager.BindingGeneration generation) {
+        return generation.isCurrent() && mPrefetchCount != 0;
     }
 
     int capacity() {
@@ -404,7 +408,7 @@ final class BoundAndUpdateCache {
         unbind(entry.mView);
         entry.mPrefetchMeasured = false;
         entry.mDisplayListWarmed = false;
-        if (!generation.isCurrent() || entry.mConfigGeneration != mConfigGeneration) {
+        if (!generation.isCurrent()) {
             retireUnboundEntry(entry);
             return;
         }

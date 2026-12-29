@@ -272,7 +272,7 @@ final class CollectionViewportTelemetry {
         if (mPendingProgrammaticJumpVote) {
             clearPendingProgrammaticJumpVote();
             if (mHost.mAdapterViewInitializer != null
-                    && !mHost.touchCoordinator().isPointerDown()
+                    && !mHost.mTouchCoordinator.isPointerDown()
                     && mHost.currentScrollState() == ScrollState.idle) {
                 mFrameRateController.onIdle();
             }
@@ -420,7 +420,7 @@ final class CollectionViewportTelemetry {
     void onDrawFinishedForJumpVote() {
         if (mPendingProgrammaticJumpVote
                 && mHost.currentScrollState() == ScrollState.idle
-                && !mHost.touchCoordinator().isPointerDown()) {
+                && !mHost.mTouchCoordinator.isPointerDown()) {
             mPendingProgrammaticJumpVote = false;
             mHost.removeCallbacks(mClearJumpVoteRunnable);
             if (mHost.isAttachedToWindow()) {
@@ -433,7 +433,7 @@ final class CollectionViewportTelemetry {
 
     void runClearJumpVote() {
         if (mHost.currentScrollState() == ScrollState.idle
-                && !mHost.touchCoordinator().isPointerDown()
+                && !mHost.mTouchCoordinator.isPointerDown()
                 && !mPendingProgrammaticJumpVote) {
             mFrameRateController.onIdle();
         }
@@ -452,7 +452,7 @@ final class CollectionViewportTelemetry {
                 maybeNotifyWorkloadIncrease(
                         WorkloadHintSink.Reason.PROGRAMMATIC_JUMP, thermalTier, nowNanos);
             }
-        } else if (!mHost.touchCoordinator().isPointerDown()
+        } else if (!mHost.mTouchCoordinator.isPointerDown()
                 && mHost.currentScrollState() == ScrollState.idle) {
             mFrameRateController.onIdle();
         }

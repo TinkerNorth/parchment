@@ -47,7 +47,7 @@ final class CollectionDetachedChildHost {
                     !mHost.isAttachedToWindow()
                             || view.hasTransientState()
                             || view.getAnimation() != null
-                            || mHost.itemTransitions() != null;
+                            || mHost.mItemTransitions != null;
             if (mustRemoveNow) {
                 removeViewInAdapterView(view);
                 return;
@@ -55,20 +55,20 @@ final class CollectionDetachedChildHost {
         }
         prepareForChildRemoval(view, removalReason != RemovalReason.UPDATE_REBUILD);
         if (view.getParent() != mHost) {
-            mHost.motionHost().onChildRemoved(view);
+            mHost.mMotionHost.onChildRemoved(view);
             mHost.notifyCardDeckChildRemoved(view);
             return;
         }
         mHost.detachViewFromParentInternal(view);
         mDetachedViews.add(view);
-        mHost.motionHost().onChildRemoved(view);
+        mHost.mMotionHost.onChildRemoved(view);
         mHost.markChildrenChanged();
         mHost.notifyCardDeckChildRemoved(view);
         if (mHost.mAdapterViewInitializer != null
                 && !mHost.mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
                 && !mDetachedCleanupPosted) {
             mDetachedCleanupPosted = true;
-            if (mHost.isInMeasurePass()) {
+            if (mHost.mInMeasurePass) {
                 mHost.post(mCleanupRunnable);
             } else {
                 mHost.postOnAnimation(mScheduleCleanupRunnable);
@@ -141,7 +141,7 @@ final class CollectionDetachedChildHost {
 
     boolean addViewInAdapterView(
             final View child, final int index, final ViewGroup.LayoutParams layoutParams) {
-        final ItemTransitions transitions = mHost.itemTransitions();
+        final ItemTransitions transitions = mHost.mItemTransitions;
         if (transitions != null) transitions.beforeAttach(child);
         ItemAccessibilityDelegate.bind(child);
         final int childCount = mHost.getChildCount();
@@ -157,7 +157,7 @@ final class CollectionDetachedChildHost {
             added = mHost.addViewInLayoutInternal(child, drawPosition, layoutParams, true);
         }
         if (added) {
-            mHost.framePipeline().onChildAttachedForFlingCache(child);
+            mHost.mFramePipeline.mTelemetry.onChildAttachedForFlingCache(child);
         }
         return added;
     }
@@ -177,9 +177,9 @@ final class CollectionDetachedChildHost {
         } else {
             mHost.removeViewInLayoutInternal(view);
         }
-        mHost.motionHost().onChildRemoved(view);
+        mHost.mMotionHost.onChildRemoved(view);
         mHost.notifyCardDeckChildRemoved(view);
-        final ItemTransitions transitions = mHost.itemTransitions();
+        final ItemTransitions transitions = mHost.mItemTransitions;
         final boolean inOverlay = transitions != null && transitions.removed(view);
         // ViewGroup continues to draw a removed child until its legacy Animation finishes.
         if ((inOverlay || view.getAnimation() != null) && mHost.mAdapterViewInitializer != null) {
@@ -192,12 +192,12 @@ final class CollectionDetachedChildHost {
         if (mHost.mAdapterViewInitializer != null) {
             mHost.mAdapterViewInitializer.getLayoutManager().clearPressedView(view);
         }
-        mHost.framePipeline().removeChildFromFlingCache(view);
+        mHost.mFramePipeline.mTelemetry.removeChildFromFlingCache(view);
         if (notifyItemGestures) {
             mHost.notifyItemGesturesRemoved(view);
         }
-        mHost.motionHost().clearSkippedPinnedHeadingIfMatches(view);
-        mHost.inputRouter().clearConfirmTargetIfMatches(view);
+        mHost.mMotionHost.clearSkippedPinnedHeadingIfMatches(view);
+        mHost.mInputRouter.clearConfirmTargetIfMatches(view);
         if (mHost.getCheckedItems() != null) {
             view.setActivated(false);
         }

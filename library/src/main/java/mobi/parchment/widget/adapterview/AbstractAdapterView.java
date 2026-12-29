@@ -78,31 +78,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final ScrollListenerDispatcher mScrollListenerDispatcher =
             new ScrollListenerDispatcher();
     private final ItemUpdateObserver mDataSetObserver = new AdapterDataSetObserver(this);
-    private final ParentBoundCachePreserver mBoundCachePreserver =
-            new ParentBoundCachePreserver(this, mHostCallbacks);
-    private final CollectionDetachedChildHost mDetachedHost =
-            new CollectionDetachedChildHost(
-                    this,
-                    new ScheduledAction(this, ACTION_SCHEDULE_DETACHED_CLEANUP),
-                    new ScheduledAction(this, ACTION_DETACHED_CLEANUP));
-    private final CollectionMotionAndDrawHost mMotionHost = new CollectionMotionAndDrawHost(this);
+    final CollectionMotionAndDrawHost mMotionHost = new CollectionMotionAndDrawHost(this);
     private final CollectionPrefetchCoordinator mPrefetchCoordinator =
             new CollectionPrefetchCoordinator(this);
-    private final CollectionFocusCoordinator mFocusCoordinator =
-            new CollectionFocusCoordinator(this);
-    private final CollectionInputRouter mInputRouter = new CollectionInputRouter(this);
 
-    private CollectionFramePipeline mFramePipeline;
-    private CollectionTouchCoordinator mTouchCoordinator;
+    ParentBoundCachePreserver mBoundCachePreserver;
+    private CollectionDetachedChildHost mDetachedHost;
+    CollectionFocusCoordinator mFocusCoordinator;
+    CollectionInputRouter mInputRouter;
+    CollectionFramePipeline mFramePipeline;
+    CollectionTouchCoordinator mTouchCoordinator;
     private CollectionConfigAndStateCoordinator mConfigAndState;
     private ScrollTrajectoryPredictor mTrajectoryPredictor;
-    private CollectionNavigation mNavigation;
+    CollectionNavigation mNavigation;
     private CollectionAccessibility mAccessibility;
     private NestedDrag mNestedDrag;
-    private GenericScrollInput mGenericScroll;
+    GenericScrollInput mGenericScroll;
     private CollectionEdges mEdges;
 
-    private OnItemSelectedListener mOnItemSelectedListener;
+    OnItemSelectedListener mOnItemSelectedListener;
     private ADAPTER mAdapter;
     private ShelfStateStore.Binding mShelfBinding;
     private ShelfStateStore.Binding mInstallingShelfBinding;
@@ -112,7 +106,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mDeferredLayoutRequested;
     private boolean mInSetLayoutParams;
     private boolean mRequestedLayoutDuringOnLayout;
-    private boolean mInMeasurePass;
+    boolean mInMeasurePass;
     private View mOffsettingChild;
     private boolean mPositionOnlyPassiveInvalidation;
     private long mLastPassiveBindGeneration;
@@ -122,11 +116,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
     @Nullable private ArrayList<OnCheckedItemsChangedListener> mCheckedListeners;
-    private ItemGestures mItemGestures;
-    private CardDeckTouchController mCardDeckController;
+    ItemGestures mItemGestures;
+    CardDeckTouchController mCardDeckController;
     private GridPinchZoomController mPinchZoomController;
     private DragRangeSelectController mDragRangeSelectController;
-    private ItemTransitions mItemTransitions;
+    ItemTransitions mItemTransitions;
     private AccessibilityManager mAccessibilityManager;
     private AccessibilityDelegate mAccessibilityDelegate;
     private boolean mHasAccessibilityDelegate;
@@ -167,6 +161,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void initialize(
             final Context context, final AttributeSet attributeSet, final int defStyle) {
+        mBoundCachePreserver = new ParentBoundCachePreserver(this, mHostCallbacks);
+        mDetachedHost =
+                new CollectionDetachedChildHost(
+                        this,
+                        new ScheduledAction(this, ACTION_SCHEDULE_DETACHED_CLEANUP),
+                        new ScheduledAction(this, ACTION_DETACHED_CLEANUP));
+        mFocusCoordinator = new CollectionFocusCoordinator(this);
+        mInputRouter = new CollectionInputRouter(this);
         mAccessibilityManager =
                 (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         final ViewConfiguration viewConfiguration = ViewConfiguration.get(context);
@@ -303,16 +305,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mHostPort;
     }
 
-    final ParentBoundCachePreserver boundCachePreserver() {
-        return mBoundCachePreserver;
-    }
-
     final CollectionDetachedChildHost detachedHost() {
         return mDetachedHost;
-    }
-
-    final CollectionMotionAndDrawHost motionHost() {
-        return mMotionHost;
     }
 
     final CollectionPrefetchCoordinator prefetchCoordinator() {
@@ -323,20 +317,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mFocusCoordinator;
     }
 
-    final CollectionInputRouter inputRouter() {
-        return mInputRouter;
-    }
-
     final CollectionFramePipeline framePipeline() {
         return mFramePipeline;
-    }
-
-    final CollectionTouchCoordinator touchCoordinator() {
-        return mTouchCoordinator;
-    }
-
-    final CollectionNavigation navigation() {
-        return mNavigation;
     }
 
     final CollectionAccessibility accessibility() {
@@ -347,32 +329,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mNestedDrag;
     }
 
-    final GenericScrollInput genericScroll() {
-        return mGenericScroll;
-    }
-
     final CollectionEdges edges() {
         return mEdges;
-    }
-
-    final ItemGestures itemGestures() {
-        return mItemGestures;
-    }
-
-    final CardDeckTouchController cardDeckController() {
-        return mCardDeckController;
-    }
-
-    final ItemTransitions itemTransitions() {
-        return mItemTransitions;
-    }
-
-    final OnItemSelectedListener itemSelectedListener() {
-        return mOnItemSelectedListener;
-    }
-
-    final boolean isInMeasurePass() {
-        return mInMeasurePass;
     }
 
     final void markChildrenChanged() {
@@ -737,11 +695,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final ThermalGovernor.Tier currentThermalTier() {
-        return mFramePipeline.currentThermalTier();
+        return mFramePipeline.mTelemetry.currentThermalTier();
     }
 
     final ThermalGovernor.Tier updateThermalTier() {
-        return mFramePipeline.updateThermalTier();
+        return mFramePipeline.mTelemetry.updateThermalTierAndApplyPrefetch();
     }
 
     final long currentFrameTimeNanos() {
@@ -793,7 +751,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final ThermalGovernor.Tier syncPassiveThermalTier(final ThermalGovernor.Tier foregroundTier) {
-        return mFramePipeline.syncPassiveThermalTier(foregroundTier);
+        return mFramePipeline.mTelemetry.syncPassiveThermalTier(foregroundTier);
     }
 
     final void cancelPassiveScenePrefetch() {
@@ -838,7 +796,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void reportPassiveVelocity(
             final float velocityPxPerSec, final ThermalGovernor.Tier tier) {
-        mFramePipeline.reportPassiveVelocity(velocityPxPerSec, tier);
+        mFramePipeline.mTelemetry.reportPassiveVelocity(velocityPxPerSec, tier);
     }
 
     final int configuredPrefetchCount() {
@@ -854,11 +812,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void setThermalGovernorForTest(final ThermalGovernor governor) {
-        mFramePipeline.setThermalGovernorForTest(governor);
+        mFramePipeline.mTelemetry.setThermalGovernorForTest(governor);
     }
 
     final void setFrameRateControllerForTest(final FrameRateController controller) {
-        mFramePipeline.setFrameRateControllerForTest(controller);
+        mFramePipeline.mTelemetry.setFrameRateControllerForTest(controller);
     }
 
     final VsyncFrameScheduler vsyncSchedulerForTest() {
@@ -874,11 +832,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final FlingLayerCache flingLayerCacheForTest() {
-        return mFramePipeline.flingLayerCache();
+        return mFramePipeline.mTelemetry.flingLayerCache();
     }
 
     final long displayFrameIntervalNanos() {
-        return mFramePipeline.displayFrameIntervalNanos();
+        return mFramePipeline.mTelemetry.displayFrameIntervalNanos();
     }
 
     final View beginChildOffset(final View child) {
@@ -1041,14 +999,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return ActivePlaybackFocusController.observe(this, config, eligibility, listener);
     }
 
-    final boolean isPositionEnabled(final int position) {
-        return mInputRouter.isPositionEnabled(position);
-    }
-
-    final boolean isRowViewEnabled(final View view) {
-        return mInputRouter.isRowViewEnabled(view);
-    }
-
     final boolean isItemEnabled(final View view) {
         return mInputRouter.isItemEnabled(view);
     }
@@ -1090,7 +1040,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return immutable viewport snapshot, or {@link ViewportState#EMPTY} when unavailable
      */
     public ViewportState getViewportState() {
-        return mFramePipeline.getViewportState();
+        return mFramePipeline.mTelemetry.getViewportState();
     }
 
     /**
@@ -1099,7 +1049,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param listener viewport observer to add
      */
     public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
-        mFramePipeline.addOnViewportChangedListener(listener);
+        mFramePipeline.mTelemetry.addOnViewportChangedListener(listener);
     }
 
     /**
@@ -1108,7 +1058,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param listener viewport observer to remove
      */
     public void removeOnViewportChangedListener(final OnViewportChangedListener listener) {
-        mFramePipeline.removeOnViewportChangedListener(listener);
+        mFramePipeline.mTelemetry.removeOnViewportChangedListener(listener);
     }
 
     /**
@@ -1117,7 +1067,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return immutable scroll-item snapshot
      */
     public ScrollItemState getScrollItemState() {
-        return mFramePipeline.getScrollItemState();
+        return mFramePipeline.mTelemetry.getScrollItemState();
     }
 
     /**
@@ -1201,7 +1151,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param config haptic detent configuration, or {@code null} to disable
      */
     public final void setHapticDetentConfig(@Nullable final HapticDetentConfig config) {
-        mFramePipeline.setHapticDetentConfig(config);
+        mFramePipeline.mTelemetry.setHapticDetentConfig(config);
     }
 
     /**
@@ -1211,12 +1161,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     @Nullable
     public final HapticDetentConfig getHapticDetentConfig() {
-        return mFramePipeline.getHapticDetentConfig();
+        return mFramePipeline.mTelemetry.getHapticDetentConfig();
     }
 
     @Nullable
     final HapticDetentController getHapticDetentController() {
-        return mFramePipeline.getHapticDetentController();
+        return mFramePipeline.mTelemetry.getHapticDetentController();
     }
 
     /**
@@ -1252,7 +1202,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param position target adapter position
      */
     public void scrollToPosition(final int position) {
-        mFramePipeline.reveal(position, null);
+        mFramePipeline.mScrollDriver.reveal(position, null);
     }
 
     /**
@@ -1263,7 +1213,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param edgeFromPadding signed offset in pixels from the padded leading edge
      */
     public void scrollToPositionWithOffset(final int position, final int edgeFromPadding) {
-        mFramePipeline.reveal(position, edgeFromPadding);
+        mFramePipeline.mScrollDriver.reveal(position, edgeFromPadding);
     }
 
     /**
@@ -1319,7 +1269,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         long remaining = distance;
         while (remaining != 0 && request == layout.viewportRequest()) {
             final int step = (int) Math.max(-limit, Math.min(limit, remaining));
-            final int consumed = -mFramePipeline.scrollForInput(-step, true, false);
+            final int consumed = -mFramePipeline.mScrollDriver.scrollForInput(-step, true, false);
             remaining -= consumed;
             if (consumed != step) break;
         }
@@ -1328,7 +1278,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     /** Stops the current drag, fling, seek or pending reveal at the committed viewport. */
     public void stopScroll() {
-        mFramePipeline.stopScroll();
+        mFramePipeline.mScrollDriver.stopScroll();
     }
 
     /**
@@ -1339,7 +1289,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return {@code true} if the scroll request was accepted
      */
     protected final boolean seekStableItem(final long itemId, final SnapAlignment alignment) {
-        return mFramePipeline.seekStableItem(itemId, alignment, null);
+        return mFramePipeline.mScrollDriver.seekStableItem(itemId, alignment, null);
     }
 
     /**
@@ -1352,7 +1302,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     protected final boolean seekStableItem(
             final long itemId, final SnapAlignment alignment, final ScrollCompletion completion) {
-        return mFramePipeline.seekStableItem(itemId, alignment, completion);
+        return mFramePipeline.mScrollDriver.seekStableItem(itemId, alignment, completion);
     }
 
     /**
@@ -1361,7 +1311,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param position target adapter position
      */
     public void smoothScrollToPosition(final int position) {
-        mFramePipeline.smoothScrollToPosition(position, null);
+        mFramePipeline.mScrollDriver.smoothScrollToPosition(position, null);
     }
 
     /**
@@ -1372,7 +1322,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return {@code true} if the scroll request was accepted
      */
     public boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
-        return mFramePipeline.smoothScrollToPosition(position, completion);
+        return mFramePipeline.mScrollDriver.smoothScrollToPosition(position, completion);
     }
 
     /**
@@ -1556,7 +1506,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public void setSelection(final int position) {
-        mFramePipeline.setSelection(position);
+        mFramePipeline.mScrollDriver.setSelection(position);
     }
 
     @Override
@@ -1568,7 +1518,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        mFramePipeline.onAttachedToWindow();
+        mFramePipeline.mTelemetry.onAttachedToWindow();
         mMotionHost.onAttachedToWindow();
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
@@ -1750,7 +1700,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param enabled {@code true} to enable fast-fling layer caching, {@code false} to disable it
      */
     public void setFlingLayerCachingEnabled(final boolean enabled) {
-        mFramePipeline.setFlingLayerCachingEnabled(enabled);
+        mFramePipeline.mTelemetry.setFlingLayerCachingEnabled(enabled);
     }
 
     /**
@@ -1759,7 +1709,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return {@code true} if fling layer caching is enabled, {@code false} otherwise
      */
     public boolean isFlingLayerCachingEnabled() {
-        return mFramePipeline.isFlingLayerCachingEnabled();
+        return mFramePipeline.mTelemetry.isFlingLayerCachingEnabled();
     }
 
     /**
@@ -1768,7 +1718,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return number of child views currently holding a live cached fling layer
      */
     public int getCachedFlingLayerCount() {
-        return mFramePipeline.getCachedFlingLayerCount();
+        return mFramePipeline.mTelemetry.getCachedFlingLayerCount();
     }
 
     /**
@@ -1777,7 +1727,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param sink workload hint sink, or {@code null} to disable
      */
     public void setWorkloadHintSink(@Nullable final WorkloadHintSink sink) {
-        mFramePipeline.setWorkloadHintSink(sink);
+        mFramePipeline.mTelemetry.setWorkloadHintSink(sink);
     }
 
     /**
@@ -1787,7 +1737,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     @Nullable
     public WorkloadHintSink getWorkloadHintSink() {
-        return mFramePipeline.getWorkloadHintSink();
+        return mFramePipeline.mTelemetry.getWorkloadHintSink();
     }
 
     /**
@@ -1796,7 +1746,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param enabled {@code true} to include GPU workload hints, {@code false} for CPU-only hints
      */
     public void setGpuWorkloadHintsEnabled(final boolean enabled) {
-        mFramePipeline.setGpuWorkloadHintsEnabled(enabled);
+        mFramePipeline.mTelemetry.setGpuWorkloadHintsEnabled(enabled);
     }
 
     /**
@@ -1805,7 +1755,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @return {@code true} when GPU workload hints are enabled, {@code false} otherwise
      */
     public boolean isGpuWorkloadHintsEnabled() {
-        return mFramePipeline.isGpuWorkloadHintsEnabled();
+        return mFramePipeline.mTelemetry.isGpuWorkloadHintsEnabled();
     }
 
     /**
@@ -1825,13 +1775,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @throws IllegalArgumentException if {@code durationNanos} is negative
      */
     public void notifyGpuWorkloadIncrease(final long durationNanos) {
-        mFramePipeline.notifyGpuWorkloadIncrease(durationNanos);
+        mFramePipeline.mTelemetry.notifyGpuWorkloadIncrease(durationNanos);
     }
 
     @Override
     public void onDescendantInvalidated(@NonNull final View child, @NonNull final View target) {
         final FlingLayerCache flingCache =
-                mFramePipeline != null ? mFramePipeline.flingLayerCache() : null;
+                mFramePipeline != null ? mFramePipeline.mTelemetry.flingLayerCache() : null;
         if (flingCache != null && !(mOffsettingChild == child && child == target)) {
             if (flingCache.onDescendantInvalidated(child)) {
                 invalidate();
@@ -1846,7 +1796,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void setLayerType(final int layerType, final Paint paint) {
         super.setLayerType(layerType, paint);
         if (layerType == View.LAYER_TYPE_SOFTWARE && mFramePipeline != null) {
-            mFramePipeline.discardFlingLayers(false);
+            mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
     }
 
@@ -2091,7 +2041,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void onAdapterItemsUpdated(final AdapterUpdate update) {
         mBoundCachePreserver.clearPreAttachFlags();
-        mFramePipeline.discardFlingLayers(true);
+        mFramePipeline.mTelemetry.discardFlingLayers(true);
         if (mItemGestures != null) mItemGestures.cancel();
         mPrefetchCoordinator.cancelPrefetch();
         if (!update.changesStructure()) return;
@@ -2199,7 +2149,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected void onWindowVisibilityChanged(final int visibility) {
         super.onWindowVisibilityChanged(visibility);
         if (visibility != View.VISIBLE && mFramePipeline != null) {
-            mFramePipeline.discardFlingLayers(false);
+            mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
     }
 
@@ -2246,7 +2196,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mEdges != null) mEdges.finish();
             cancelItemInteractions();
             if (mTouchCoordinator != null) mTouchCoordinator.cancelActiveTouchOnDisable();
-            if (mFramePipeline != null) mFramePipeline.discardFlingLayers(false);
+            if (mFramePipeline != null) mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
         super.setEnabled(enabled);
     }
@@ -2383,20 +2333,20 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final int[] acquireHitTestOrder(final int childCount) {
-        return mMotionHost.acquireHitTestOrder(childCount);
+        return mMotionHost.mHitTestRouter.acquireHitTestOrder(childCount);
     }
 
     final void releaseHitTestOrder(@NonNull final int[] order) {
-        mMotionHost.releaseHitTestOrder(order);
+        mMotionHost.mHitTestRouter.releaseHitTestOrder(order);
     }
 
     @Nullable
     final View childAtOrderedIndex(final int childCount, final int childIndex) {
-        return mMotionHost.childAtOrderedIndex(childCount, childIndex);
+        return mMotionHost.mHitTestRouter.childAtOrderedIndex(childCount, childIndex);
     }
 
     final View childInDrawingOrder(final int childCount, final int drawingPosition) {
-        return mMotionHost.childInDrawingOrder(childCount, drawingPosition);
+        return mMotionHost.mHitTestRouter.childInDrawingOrder(childCount, drawingPosition);
     }
 
     @Override
@@ -2410,7 +2360,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final boolean isMotionCulledChild(@Nullable final View child) {
-        return mMotionHost.isMotionCulledChild(child);
+        return mMotionHost.mHitTestRouter.isMotionCulledChild(child);
     }
 
     @Override
@@ -2418,7 +2368,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPassive) return;
         final int start = children.size();
         super.addChildrenForAccessibility(children);
-        mMotionHost.removeMotionCulledViews(children, start);
+        mMotionHost.mHitTestRouter.removeMotionCulledViews(children, start);
     }
 
     @Override
@@ -2427,7 +2377,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPassive) return;
         final int start = results.size();
         super.findViewsWithText(results, text, flags);
-        mMotionHost.removeMotionCulledViews(results, start);
+        mMotionHost.mHitTestRouter.removeMotionCulledViews(results, start);
     }
 
     @Override
@@ -2524,31 +2474,27 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final int scrollForInput(final int displacement) {
         sceneLayout().clearReveal();
-        return mFramePipeline.scrollForInput(displacement, false, false);
+        return mFramePipeline.mScrollDriver.scrollForInput(displacement, false, false);
     }
 
     final int scrollForInput(
             final int displacement, final boolean measurePixels, final boolean repeating) {
-        return mFramePipeline.scrollForInput(displacement, measurePixels, repeating);
-    }
-
-    final int layoutTouchDrag() {
-        return mFramePipeline.layoutTouchDrag();
+        return mFramePipeline.mScrollDriver.scrollForInput(displacement, measurePixels, repeating);
     }
 
     @Override
     public boolean dispatchHoverEvent(final MotionEvent event) {
-        return mMotionHost.dispatchHoverEvent(event);
+        return mMotionHost.mHitTestRouter.dispatchHoverEvent(event);
     }
 
     @Override
     protected boolean dispatchGenericPointerEvent(final MotionEvent event) {
-        return mMotionHost.dispatchGenericPointerEvent(event);
+        return mMotionHost.mHitTestRouter.dispatchGenericPointerEvent(event);
     }
 
     @Override
     protected boolean dispatchGenericFocusedEvent(final MotionEvent event) {
-        return mMotionHost.dispatchGenericFocusedEvent(event);
+        return mMotionHost.mHitTestRouter.dispatchGenericFocusedEvent(event);
     }
 
     @Override
@@ -2581,18 +2527,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public void requestDisallowInterceptTouchEvent(final boolean disallowIntercept) {
         mTouchCoordinator.requestDisallowInterceptTouchEvent(disallowIntercept);
-    }
-
-    final boolean coalesceTouchDragFrame() {
-        return mTouchCoordinator.coalesceTouchDragFrame();
-    }
-
-    final void flushPendingCoalescedDrag() {
-        mTouchCoordinator.flushPendingCoalescedDrag();
-    }
-
-    final void clearDragPredictionOnNestedConsumption() {
-        mTouchCoordinator.clearDragPredictionOnNestedConsumption();
     }
 
     @Override
@@ -2654,7 +2588,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void onFlingStarted(final float launchVelocityPxPerSec) {
-        mFramePipeline.onFlingStarted(launchVelocityPxPerSec);
+        mFramePipeline.mTelemetry.onFlingStarted(launchVelocityPxPerSec);
     }
 
     final void detachViewForLayout(final View view) {
@@ -2787,10 +2721,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     final void runScheduledAction(final int action) {
         switch (action) {
             case ACTION_CLEAR_JUMP_VOTE:
-                mFramePipeline.runClearJumpVote();
+                mFramePipeline.mTelemetry.runClearJumpVote();
                 break;
             case ACTION_SCROLL_ACCESSIBILITY:
-                mFramePipeline.dispatchPendingScrollAccessibilityEvent();
+                mFramePipeline.mTelemetry.dispatchPendingScrollAccessibilityEvent();
                 break;
             case ACTION_SCHEDULE_DETACHED_CLEANUP:
                 mDetachedHost.runScheduleCleanup();
@@ -2932,12 +2866,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Nullable
-    static AbstractAdapterView<?, ?> asAdapterView(@Nullable final View view) {
+    static AbstractAdapterView<?, ?> asAdapterViewFromView(@Nullable final View view) {
         return view instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) view : null;
     }
 
     @Nullable
-    static AbstractAdapterView<?, ?> asAdapterView(@Nullable final ViewParent parent) {
+    static AbstractAdapterView<?, ?> asAdapterViewFromParent(@Nullable final ViewParent parent) {
         return parent instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) parent : null;
     }
 
@@ -2950,11 +2884,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final boolean wasMovingForWorkloadHintForTest() {
-        return mFramePipeline.wasMovingForWorkloadHint();
-    }
-
-    final ItemTransitions itemTransitionsForTest() {
-        return mItemTransitions;
+        return mFramePipeline.mTelemetry.wasMovingForWorkloadHint();
     }
 
     private static final class DefaultParentBoundCacheHook implements ChildCacheLifecycleHook {

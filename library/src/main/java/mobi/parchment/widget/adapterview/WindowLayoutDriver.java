@@ -866,15 +866,11 @@ final class WindowLayoutDriver<Cell> {
                             : mLayout.mViewPageDistanceBack;
             if (Math.abs(mAnimationDisplacement) > pageDistance) return -displacement;
         }
-        switch (mLayout.getMove(displacement)) {
-            case none:
-            case back:
-                return getMoveBackwardOverDrawAdjust(size, displacement);
-            case forward:
-                return getMoveForwardOverDrawAdjust(size, displacement);
-            default:
-                return 0;
+        final Move move = mLayout.getMove(displacement);
+        if (move == Move.forward) {
+            return getMoveForwardOverDrawAdjust(size, displacement);
         }
+        return getMoveBackwardOverDrawAdjust(size, displacement);
     }
 
     private int getMoveBackwardOverDrawAdjust(final int size, final int displacement) {

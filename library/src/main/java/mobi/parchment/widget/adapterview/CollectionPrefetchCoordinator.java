@@ -130,7 +130,7 @@ final class CollectionPrefetchCoordinator {
             recycler.cancelAllPreparedJobs();
             cancelPrefetch();
             mHost.framePipeline().clearDragPredictionAndInvalidateIfNeeded();
-            mHost.framePipeline().discardFlingLayers(false);
+            mHost.mFramePipeline.mTelemetry.discardFlingLayers(false);
         }
         final int effective = ThermalGovernor.clampPrefetchCount(tier, mConfiguredPrefetchCount);
         if (forceReset || effective != mEffectivePrefetchCount) {
@@ -576,7 +576,7 @@ final class CollectionPrefetchCoordinator {
         final AdapterViewManager recycler = mHost.mAdapterViewInitializer.getAdapterViewManager();
         final ScrollAnimator oracle = animator.scrollAnimator();
         final double currentSpeed = Math.abs(animator.predictVelocityAtNanos(physicsTimeNanos));
-        final long frameIntervalNanos = mHost.displayFrameIntervalNanos();
+        final long frameIntervalNanos = mHost.mFramePipeline.mTelemetry.displayFrameIntervalNanos();
         final int leadingRemainingPx = layoutManager.leadingEdgeRemainingPx(adapterDir);
         final boolean forward = adapterDir >= 0;
         final boolean circular = layoutManager.isCircular();

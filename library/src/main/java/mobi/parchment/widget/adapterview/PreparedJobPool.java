@@ -95,7 +95,7 @@ final class PreparedJobPool {
         }
     }
 
-    private final RecyclerEnvironment mEnv;
+    private final AdapterViewManager mEnv;
     private final BoundAndUpdateCache mCache;
     private final RowMeasureCache mMeasure;
     private final ScrapPoolRegistry mScrap;
@@ -107,7 +107,7 @@ final class PreparedJobPool {
     private ItemPreparations<?, ?> mPreparations;
 
     PreparedJobPool(
-            final RecyclerEnvironment env,
+            final AdapterViewManager env,
             final BoundAndUpdateCache cache,
             final RowMeasureCache measure,
             final ScrapPoolRegistry scrap) {
@@ -746,14 +746,12 @@ final class PreparedJobPool {
         mCache.mBoundCache.recordEviction(donor.mPosition);
         mCache.onTeardownParentBoundCache(donor.mView);
         mCache.finalizeDetached(donor.mView);
-        if (!(generation.isCurrent() && mCache.mPrefetchCount != 0)
-                || donor.mView.hasTransientState()) {
+        if (!mCache.canRetainPrefetch(generation) || donor.mView.hasTransientState()) {
             mCache.retireBoundEntry(donor);
             return false;
         }
         BoundAndUpdateCache.unbind(donor.mView);
-        if (!(generation.isCurrent() && mCache.mPrefetchCount != 0)
-                || donor.mView.hasTransientState()) {
+        if (!mCache.canRetainPrefetch(generation) || donor.mView.hasTransientState()) {
             mCache.retireUnboundEntry(donor);
             return false;
         }

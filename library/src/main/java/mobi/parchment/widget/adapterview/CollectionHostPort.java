@@ -154,7 +154,7 @@ final class CollectionHostPort
     public boolean isUserActivelyScrolling() {
         final AdapterViewInitializer<?> init = mHost.mAdapterViewInitializer;
         final boolean fingerDown = init != null && init.getChildTouchListener().isAFingerDown();
-        return mHost.touchCoordinator().isPointerDown()
+        return mHost.mTouchCoordinator.isPointerDown()
                 || fingerDown
                 || mHost.currentScrollState() != ScrollState.idle;
     }
@@ -179,7 +179,8 @@ final class CollectionHostPort
         for (ViewParent parent = mHost.getParent();
                 parent instanceof View;
                 parent = parent.getParent()) {
-            final AbstractAdapterView<?, ?> host = AbstractAdapterView.asAdapterView(parent);
+            final AbstractAdapterView<?, ?> host =
+                    AbstractAdapterView.asAdapterViewFromParent(parent);
             if (host != null && host.isInCollectionLayoutPass()) {
                 return host;
             }
@@ -197,7 +198,8 @@ final class CollectionHostPort
         for (ViewParent parent = descendant == null ? null : descendant.getParent();
                 parent != null && parent != row && parent != mHost;
                 parent = parent.getParent()) {
-            final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterView(parent);
+            final AbstractAdapterView<?, ?> nested =
+                    AbstractAdapterView.asAdapterViewFromParent(parent);
             if (nested != null && nested.shelfBinding() != null) {
                 return nested.hostPort();
             }
@@ -265,7 +267,7 @@ final class CollectionHostPort
     private static LayoutHostPort findFirstBoundNestedShelfRecursive(
             final View view, final View exclude) {
         if (view == null) return null;
-        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterView(view);
+        final AbstractAdapterView<?, ?> nested = AbstractAdapterView.asAdapterViewFromView(view);
         if (nested != null && nested != exclude && nested.shelfBinding() != null) {
             return nested.hostPort();
         }

@@ -12,7 +12,7 @@ import java.util.concurrent.Executor;
  * work within per-frame deadlines.
  */
 final class PreparedRowPipeline {
-    private final RecyclerEnvironment mEnv;
+    private final AdapterViewManager mEnv;
     private final BoundAndUpdateCache mCache;
     private final RowMeasureCache mMeasure;
     private final ScrapPoolRegistry mScrap;
@@ -20,7 +20,7 @@ final class PreparedRowPipeline {
     private Executor mStagedPrepareExecutor;
 
     PreparedRowPipeline(
-            final RecyclerEnvironment env,
+            final AdapterViewManager env,
             final BoundAndUpdateCache cache,
             final RowMeasureCache measure,
             final ScrapPoolRegistry scrap,

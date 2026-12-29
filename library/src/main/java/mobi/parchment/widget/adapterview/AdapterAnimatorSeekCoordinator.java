@@ -5,7 +5,6 @@ package mobi.parchment.widget.adapterview;
 
 import android.os.Handler;
 import android.os.Looper;
-import android.view.ViewGroup;
 
 /**
  * Coordinates programmatic position and stable-ID seeks, completion delivery, and seek-step
@@ -13,31 +12,7 @@ import android.view.ViewGroup;
  */
 final class AdapterAnimatorSeekCoordinator {
 
-    interface Host {
-        ViewGroup viewGroup();
-
-        LayoutManagerBridge bridge();
-
-        ScrollAnimator scroller();
-
-        AnimationFrameScheduler frameScheduler();
-
-        Animation animation();
-
-        AdapterAnimator.State state();
-
-        void setState(AdapterAnimator.State state);
-
-        void setItemTarget(int target);
-
-        void setKeepItemAlignment(boolean keep);
-
-        void resetMotion(int displacement);
-
-        void clearCaughtMomentum();
-    }
-
-    private final Host mHost;
+    private final AdapterAnimator mAnimator;
     private int mScrollToPosition;
     private StableSeek mStableSeek;
     private long mItemCommand;
@@ -45,8 +20,8 @@ final class AdapterAnimatorSeekCoordinator {
     private boolean mPositionChanged;
     private Handler mCompletionHandler;
 
-    AdapterAnimatorSeekCoordinator(final Host host) {
-        mHost = host;
+    AdapterAnimatorSeekCoordinator(final AdapterAnimator animator) {
+        mAnimator = animator;
     }
 
     long currentCommand() {
@@ -67,8 +42,8 @@ final class AdapterAnimatorSeekCoordinator {
 
     boolean smoothScrollToPosition(final int position, final ScrollCompletion completion) {
         final long command = mItemCommand;
-        final LayoutManagerBridge bridge = mHost.bridge();
-        if (mHost.state() == AdapterAnimator.State.scrolling || !bridge.hasAScrollTarget()) {
+        final LayoutManagerBridge bridge = mAnimator.mLayoutManagerBridge;
+        if (mAnimator.mState == AdapterAnimator.State.scrolling || !bridge.hasAScrollTarget()) {
             return false;
         }
         final int target = bridge.clampToAdapter(position);
@@ -83,8 +58,8 @@ final class AdapterAnimatorSeekCoordinator {
     boolean smoothScrollToItemId(
             final long id, final SnapAlignment alignment, final ScrollCompletion completion) {
         final long command = mItemCommand;
-        final LayoutManagerBridge bridge = mHost.bridge();
-        if (mHost.state() == AdapterAnimator.State.scrolling || !bridge.hasAScrollTarget()) {
+        final LayoutManagerBridge bridge = mAnimator.mLayoutManagerBridge;
+        if (mAnimator.mState == AdapterAnimator.State.scrolling || !bridge.hasAScrollTarget()) {
             return false;
         }
         final StableSeek request = new StableSeek(bridge, id);
@@ -93,7 +68,7 @@ final class AdapterAnimatorSeekCoordinator {
         mCompletion = completion;
         mStableSeek = request;
         bridge.beginStableSeek(alignment);
-        mHost.setKeepItemAlignment(true);
+        mAnimator.mKeepItemAlignment = true;
         aimAtStableSeek(request);
         return true;
     }
@@ -104,29 +79,31 @@ final class AdapterAnimatorSeekCoordinator {
         final int mapped =
                 update == null ? mScrollToPosition : update.mapPosition(mScrollToPosition);
         final boolean removed =
-                mapped < 0 || (update == null && mapped >= mHost.bridge().adapterCount());
+                mapped < 0
+                        || (update == null
+                                && mapped >= mAnimator.mLayoutManagerBridge.adapterCount());
         if (!isCurrentCommand(command)) return;
         if (removed) {
             cancelItemSeek(ScrollCompletion.Outcome.TARGET_REMOVED);
         } else {
             mScrollToPosition = mapped;
-            mHost.setItemTarget(mapped);
+            mAnimator.mItemTarget = mapped;
             mPositionChanged = true;
         }
-        mHost.frameScheduler().requestAnimationFrame();
+        mAnimator.mFrameScheduler.requestAnimationFrame();
     }
 
     void cancelItemSeek(final ScrollCompletion.Outcome outcome) {
-        mHost.clearCaughtMomentum();
+        mAnimator.clearCaughtMomentum();
         mItemCommand++;
-        mHost.setKeepItemAlignment(false);
+        mAnimator.mKeepItemAlignment = false;
         mPositionChanged = false;
         final boolean tracked = mCompletion != null;
         finishRequest(outcome);
         final StableSeek request = mStableSeek;
         mStableSeek = null;
-        if (request != null) mHost.bridge().clearStableSeekLine();
-        if (request != null || tracked) mHost.resetMotion(0);
+        if (request != null) mAnimator.mLayoutManagerBridge.clearStableSeekLine();
+        if (request != null || tracked) mAnimator.resetMotion(0);
     }
 
     boolean handleFrameLaidOutBeforeStateSwitch() {
@@ -145,7 +122,7 @@ final class AdapterAnimatorSeekCoordinator {
     }
 
     void finishFrameLaidOutAfterStateSwitch() {
-        if (mHost.state() == AdapterAnimator.State.notMoving && mStableSeek != null) {
+        if (mAnimator.mState == AdapterAnimator.State.notMoving && mStableSeek != null) {
             completeStableSeek();
         } else {
             completePositionAtRest();
@@ -153,16 +130,16 @@ final class AdapterAnimatorSeekCoordinator {
     }
 
     int clampSeekDisplacement(final int step) {
-        final LayoutManagerBridge bridge = mHost.bridge();
+        final LayoutManagerBridge bridge = mAnimator.mLayoutManagerBridge;
         if (!bridge.hasAScrollTarget()) return 0;
-        final int stepLimit = bridge.getSeekStepLimit(mHost.viewGroup(), mScrollToPosition);
+        final int stepLimit = bridge.getSeekStepLimit(mAnimator.mViewGroup, mScrollToPosition);
         if (Math.abs(step) > Math.abs(stepLimit)) return stepLimit;
         return step;
     }
 
     void continueTheSeek() {
         final long command = mItemCommand;
-        final LayoutManagerBridge bridge = mHost.bridge();
+        final LayoutManagerBridge bridge = mAnimator.mLayoutManagerBridge;
         final boolean hasTarget = bridge.hasAScrollTarget();
         if (!isCurrentCommand(command)) return;
         if (!hasTarget) {
@@ -179,23 +156,24 @@ final class AdapterAnimatorSeekCoordinator {
             return;
         }
 
-        final boolean seekMoved = mHost.animation().getDisplacement() != 0;
+        final boolean seekMoved = mAnimator.mAnimation.getDisplacement() != 0;
         final boolean nothingMoved = bridge.getFrameDisplacement() == 0;
         if (seekMoved && nothingMoved) {
             interruptUnreachedSeek();
             return;
         }
 
-        final int runway = bridge.getSeekRunway(mHost.viewGroup());
-        if (mHost.scroller().getRemainingDistance() < runway) seekTheTarget();
+        final int runway = bridge.getSeekRunway(mAnimator.mViewGroup);
+        if (mAnimator.mScrollAnimator.getRemainingDistance() < runway) seekTheTarget();
     }
 
     private void refreshStableSeek(final StableSeek request) {
-        final boolean valid = request.resolve() && mHost.bridge().hasAScrollTarget();
+        final boolean valid =
+                request.resolve() && mAnimator.mLayoutManagerBridge.hasAScrollTarget();
         if (request != mStableSeek) return;
         if (!valid) {
             cancelItemSeek(ScrollCompletion.Outcome.TARGET_REMOVED);
-            mHost.setKeepItemAlignment(true);
+            mAnimator.mKeepItemAlignment = true;
             return;
         }
         aimAtStableSeek(request);
@@ -203,7 +181,7 @@ final class AdapterAnimatorSeekCoordinator {
 
     private void aimAtStableSeek(final StableSeek request) {
         beginSeekTo(request.mPosition);
-        if (mHost.state() == AdapterAnimator.State.notMoving && mStableSeek == request) {
+        if (mAnimator.mState == AdapterAnimator.State.notMoving && mStableSeek == request) {
             completeStableSeek();
         }
     }
@@ -211,18 +189,18 @@ final class AdapterAnimatorSeekCoordinator {
     private void completeStableSeek() {
         final StableSeek request = mStableSeek;
         if (!request.isCurrent()) {
-            mHost.frameScheduler().requestAnimationFrame();
+            mAnimator.mFrameScheduler.requestAnimationFrame();
             return;
         }
         mStableSeek = null;
         finishRequest(ScrollCompletion.Outcome.COMPLETED);
-        mHost.bridge().finishStableSeek(request.mPosition);
+        mAnimator.mLayoutManagerBridge.finishStableSeek(request.mPosition);
     }
 
     private void completePositionAtRest() {
         if (mStableSeek == null
                 && !mPositionChanged
-                && mHost.state() == AdapterAnimator.State.notMoving) {
+                && mAnimator.mState == AdapterAnimator.State.notMoving) {
             finishRequest(ScrollCompletion.Outcome.COMPLETED);
         }
     }
@@ -230,7 +208,7 @@ final class AdapterAnimatorSeekCoordinator {
     private void beginSeekTo(final int position) {
         final long command = mItemCommand;
         mScrollToPosition = position;
-        final boolean isDrawn = mHost.bridge().isPositionDrawn(position);
+        final boolean isDrawn = mAnimator.mLayoutManagerBridge.isPositionDrawn(position);
         if (!isCurrentCommand(command)) return;
         if (isDrawn) landOnTheTarget();
         else seekTheTarget();
@@ -239,34 +217,36 @@ final class AdapterAnimatorSeekCoordinator {
     private void landOnTheTarget() {
         final long command = mItemCommand;
         final int distance =
-                mHost.bridge().getScrollToPositionDistance(mHost.viewGroup(), mScrollToPosition);
+                mAnimator.mLayoutManagerBridge.getScrollToPositionDistance(
+                        mAnimator.mViewGroup, mScrollToPosition);
         if (!isCurrentCommand(command)) return;
         if (distance == 0) {
-            if (mHost.state() != AdapterAnimator.State.notMoving) {
-                mHost.setState(AdapterAnimator.State.notMoving);
+            if (mAnimator.mState != AdapterAnimator.State.notMoving) {
+                mAnimator.setState(AdapterAnimator.State.notMoving);
             }
             return;
         }
-        mHost.setState(AdapterAnimator.State.animatingTo);
-        mHost.setItemTarget(mScrollToPosition);
-        mHost.scroller().landBy(distance);
-        mHost.frameScheduler().requestAnimationFrame();
+        mAnimator.setState(AdapterAnimator.State.animatingTo);
+        mAnimator.mItemTarget = mScrollToPosition;
+        mAnimator.mScrollAnimator.landBy(distance);
+        mAnimator.mFrameScheduler.requestAnimationFrame();
     }
 
     private void seekTheTarget() {
         final long command = mItemCommand;
         final int seekDistance =
-                mHost.bridge().getSeekDistance(mHost.viewGroup(), mScrollToPosition);
+                mAnimator.mLayoutManagerBridge.getSeekDistance(
+                        mAnimator.mViewGroup, mScrollToPosition);
         if (!isCurrentCommand(command)) return;
-        mHost.setState(AdapterAnimator.State.seekingTo);
-        mHost.setItemTarget(mScrollToPosition);
-        mHost.scroller().seekBy(seekDistance);
-        mHost.frameScheduler().requestAnimationFrame();
+        mAnimator.setState(AdapterAnimator.State.seekingTo);
+        mAnimator.mItemTarget = mScrollToPosition;
+        mAnimator.mScrollAnimator.seekBy(seekDistance);
+        mAnimator.mFrameScheduler.requestAnimationFrame();
     }
 
     private void interruptUnreachedSeek() {
         cancelItemSeek(ScrollCompletion.Outcome.INTERRUPTED);
-        mHost.setState(AdapterAnimator.State.notMoving);
+        mAnimator.setState(AdapterAnimator.State.notMoving);
     }
 
     private void finishRequest(final ScrollCompletion.Outcome outcome) {

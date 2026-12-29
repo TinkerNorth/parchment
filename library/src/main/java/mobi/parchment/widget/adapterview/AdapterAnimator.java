@@ -45,11 +45,6 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         }
     }
 
-    private enum SettlePolicy {
-        AUTO_SNAP,
-        KEEP_ALIGNMENT
-    }
-
     private static final long MOMENTUM_CHAIN_WINDOW_NANOS = 350_000_000L;
     private static final float MOMENTUM_CHAIN_FACTOR = 0.65f;
     private static final float MIN_CHAIN_VELOCITY_PX_PER_SEC = 200f;
@@ -58,11 +53,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private final int mScaledTouchSlop;
     private final int mMaxFlingVelocity;
     private final boolean mIsVerticalScroll;
-    private final Animation mAnimation = new Animation();
-    private final ScrollAnimator mScrollAnimator;
-    private final ViewGroup mViewGroup;
-    private final AnimationFrameScheduler mFrameScheduler;
-    private final LayoutManagerBridge mLayoutManagerBridge;
+    final Animation mAnimation = new Animation();
+    final ScrollAnimator mScrollAnimator;
+    final ViewGroup mViewGroup;
+    final AnimationFrameScheduler mFrameScheduler;
+    final LayoutManagerBridge mLayoutManagerBridge;
     private final ScrollListenerDispatcher mScrollListenerDispatcher;
     private final AdapterAnimatorSeekCoordinator mSeek;
     private final boolean mIsViewPager;
@@ -71,11 +66,11 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private boolean mIsInsideAFrame;
     private float mCaughtFlingVelocity;
     private long mCaughtFlingTimeNanos;
-    private int mItemTarget = LayoutManager.INVALID_POSITION;
+    int mItemTarget = LayoutManager.INVALID_POSITION;
     private int mPreviousDisplacement;
     private int mPendingScrollDisplacement;
-    private State mState = State.notMoving;
-    private SettlePolicy mSettlePolicy = SettlePolicy.AUTO_SNAP;
+    State mState = State.notMoving;
+    boolean mKeepItemAlignment;
     private MagneticSnapPolicy mMagneticSnapPolicy;
     private int mConsecutiveSnaps;
     private boolean mComputedOffsetReady;
@@ -109,7 +104,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         mScrollAnimator = new ScrollAnimator(view.getContext(), isVerticalScroll);
         mScaledTouchSlop = viewConfiguration.getScaledTouchSlop();
         mMaxFlingVelocity = viewConfiguration.getScaledMaximumFlingVelocity();
-        mSeek = new AdapterAnimatorSeekCoordinator(new SeekHost(this));
+        mSeek = new AdapterAnimatorSeekCoordinator(this);
     }
 
     @Override
@@ -352,12 +347,12 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         clearCaughtMomentum();
         mTouchSlopExceeded = false;
         if (getState() != State.notMoving || !mScrollAnimator.isFinished()) {
-            final SettlePolicy previous = mSettlePolicy;
-            mSettlePolicy = SettlePolicy.KEEP_ALIGNMENT;
+            final boolean previous = mKeepItemAlignment;
+            mKeepItemAlignment = true;
             try {
                 setState(State.notMoving);
             } finally {
-                mSettlePolicy = previous;
+                mKeepItemAlignment = previous;
             }
         }
     }
@@ -411,9 +406,7 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
         else if (state != State.notMoving) mConsecutiveSnaps = 0;
         if (state != State.scrolling) mPendingScrollDisplacement = 0;
 
-        if (state != State.notMoving
-                || mLayoutManagerBridge == null
-                || mSettlePolicy == SettlePolicy.KEEP_ALIGNMENT) {
+        if (state != State.notMoving || mLayoutManagerBridge == null || mKeepItemAlignment) {
             if (state == State.notMoving) mConsecutiveSnaps = 0;
             return;
         }
@@ -779,69 +772,6 @@ public class AdapterAnimator implements OnGestureListener, AnimationStoppedListe
     private void updateXTouchSlop(final MotionEvent e1, final MotionEvent e2) {
         if (!mTouchSlopExceeded) {
             mTouchSlopExceeded = getXTouchSlop(e1, e2) > mScaledTouchSlop;
-        }
-    }
-
-    private static final class SeekHost implements AdapterAnimatorSeekCoordinator.Host {
-        private final AdapterAnimator mOwner;
-
-        SeekHost(final AdapterAnimator owner) {
-            mOwner = owner;
-        }
-
-        @Override
-        public ViewGroup viewGroup() {
-            return mOwner.mViewGroup;
-        }
-
-        @Override
-        public LayoutManagerBridge bridge() {
-            return mOwner.mLayoutManagerBridge;
-        }
-
-        @Override
-        public ScrollAnimator scroller() {
-            return mOwner.mScrollAnimator;
-        }
-
-        @Override
-        public AnimationFrameScheduler frameScheduler() {
-            return mOwner.mFrameScheduler;
-        }
-
-        @Override
-        public Animation animation() {
-            return mOwner.mAnimation;
-        }
-
-        @Override
-        public State state() {
-            return mOwner.mState;
-        }
-
-        @Override
-        public void setState(final State state) {
-            mOwner.setState(state);
-        }
-
-        @Override
-        public void setItemTarget(final int target) {
-            mOwner.mItemTarget = target;
-        }
-
-        @Override
-        public void setKeepItemAlignment(final boolean keep) {
-            mOwner.mSettlePolicy = keep ? SettlePolicy.KEEP_ALIGNMENT : SettlePolicy.AUTO_SNAP;
-        }
-
-        @Override
-        public void resetMotion(final int displacement) {
-            mOwner.resetMotion(displacement);
-        }
-
-        @Override
-        public void clearCaughtMomentum() {
-            mOwner.clearCaughtMomentum();
         }
     }
 }

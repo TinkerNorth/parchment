@@ -6,11 +6,9 @@ package mobi.parchment.widget.adapterview;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.os.Build;
-import android.view.MotionEvent;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import java.util.ArrayList;
 
 /**
  * Coordinates per-item visual motion policies, 3D spatial draw ordering, and canvas drawing for
@@ -23,8 +21,7 @@ final class CollectionMotionAndDrawHost {
     private static final boolean[] EMPTY_BOOLEAN_ARRAY = new boolean[0];
 
     private final AbstractAdapterView<?, ?> mHost;
-    private final CollectionMotionHitTestRouter mHitTestRouter;
-    private final CollectionMotionOverlayRenderer mOverlayRenderer;
+    final CollectionMotionHitTestRouter mHitTestRouter;
     private final MotionTransform3D mMotionScratch = new MotionTransform3D();
     private final Rect mPassiveSceneClipScratch = new Rect();
 
@@ -46,7 +43,6 @@ final class CollectionMotionAndDrawHost {
     CollectionMotionAndDrawHost(final AbstractAdapterView<?, ?> host) {
         mHost = host;
         mHitTestRouter = new CollectionMotionHitTestRouter(host, this);
-        mOverlayRenderer = new CollectionMotionOverlayRenderer(host);
     }
 
     void setItemMotionPolicy(@Nullable final ItemMotionPolicy policy) {
@@ -192,47 +188,6 @@ final class CollectionMotionAndDrawHost {
         return layoutManager.getChildDrawingOrder(childCount, drawingPosition);
     }
 
-    int[] acquireHitTestOrder(final int childCount) {
-        return mHitTestRouter.acquireHitTestOrder(childCount);
-    }
-
-    void releaseHitTestOrder(@NonNull final int[] order) {
-        mHitTestRouter.releaseHitTestOrder(order);
-    }
-
-    @Nullable
-    View childAtOrderedIndex(final int childCount, final int childIndex) {
-        return mHitTestRouter.childAtOrderedIndex(childCount, childIndex);
-    }
-
-    View childInDrawingOrder(final int childCount, final int drawingPosition) {
-        return mHitTestRouter.childInDrawingOrder(childCount, drawingPosition);
-    }
-
-    boolean isMotionCulledChild(@Nullable final View child) {
-        return mHitTestRouter.isMotionCulledChild(child);
-    }
-
-    void removeMotionCulledViews(final ArrayList<View> views, final int start) {
-        mHitTestRouter.removeMotionCulledViews(views, start);
-    }
-
-    boolean dispatchTouchWithCulling(final MotionEvent event, final int action) {
-        return mHitTestRouter.dispatchTouchWithCulling(event, action);
-    }
-
-    boolean dispatchHoverEvent(final MotionEvent event) {
-        return mHitTestRouter.dispatchHoverEvent(event);
-    }
-
-    boolean dispatchGenericPointerEvent(final MotionEvent event) {
-        return mHitTestRouter.dispatchGenericPointerEvent(event);
-    }
-
-    boolean dispatchGenericFocusedEvent(final MotionEvent event) {
-        return mHitTestRouter.dispatchGenericFocusedEvent(event);
-    }
-
     void applyItemMotionPolicyIfNeeded() {
         final ItemMotionPolicy policy = mItemMotionPolicy;
         if (policy == null || mHost.mAdapterViewInitializer == null) {
@@ -290,8 +245,8 @@ final class CollectionMotionAndDrawHost {
                         ? (InternalItemMotionPolicy) policy
                         : null;
         final float velocity = resolveItemMotionVelocity(internalPolicy != null);
-        final ItemTransitions itemTransitions = mHost.itemTransitions();
-        final CardDeckTouchController cardDeck = mHost.cardDeckController();
+        final ItemTransitions itemTransitions = mHost.mItemTransitions;
+        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
         if (internalPolicy != null) {
             final float viewportExtent = Math.max(0f, (float) (viewportEnd - viewportStart));
             final float halfViewport = viewportExtent * 0.5f;
@@ -346,7 +301,7 @@ final class CollectionMotionAndDrawHost {
 
     void dispatchDraw(final Canvas canvas) {
         final CollectionFramePipeline pipeline = mHost.framePipeline();
-        final FlingLayerCache flingCache = pipeline.flingLayerCache();
+        final FlingLayerCache flingCache = pipeline.mTelemetry.flingLayerCache();
         if (flingCache != null) {
             flingCache.beginDispatchDraw();
         }
@@ -398,13 +353,13 @@ final class CollectionMotionAndDrawHost {
                     cellDivider.draw(canvas, layoutManager);
                 }
                 layoutManager.drawSectionDecorations(canvas, true, dx, dy, pinnedDelta);
-                final ItemGestures gestures = mHost.itemGestures();
+                final ItemGestures gestures = mHost.mItemGestures;
                 if (gestures != null) gestures.drawDropTarget(canvas);
             } finally {
                 if (passive) canvas.restoreToCount(save);
             }
             if (!mHost.mPassive) mHost.edges().draw(canvas);
-            pipeline.onDrawFinishedForJumpVote();
+            pipeline.mTelemetry.onDrawFinishedForJumpVote();
         } finally {
             if (flingCache != null) {
                 flingCache.endDispatchDraw();
@@ -433,14 +388,16 @@ final class CollectionMotionAndDrawHost {
                         : 0f;
         final CollectionFramePipeline pipeline = mHost.framePipeline();
         final float specularIntensity =
-                pipeline.currentThermalTier() == ThermalGovernor.Tier.SEVERE ? 0f : rawSpecular;
+                pipeline.mTelemetry.currentThermalTier() == ThermalGovernor.Tier.SEVERE
+                        ? 0f
+                        : rawSpecular;
         final boolean hasMotionOverlay = dimAlpha > 0f || specularIntensity > 0f;
 
         final float renderOffset = pipeline.totalRenderOffset();
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
         final boolean isPinnedHeading =
                 layoutManager != null && child == layoutManager.getPinnedHeading();
-        final FlingLayerCache flingCache = pipeline.flingLayerCache();
+        final FlingLayerCache flingCache = pipeline.mTelemetry.flingLayerCache();
         if (isPinnedHeading) {
             if (flingCache != null) {
                 flingCache.discardChild(child);
@@ -458,7 +415,7 @@ final class CollectionMotionAndDrawHost {
         }
         if (renderOffset == 0f) {
             if (hasMotionOverlay) {
-                return mOverlayRenderer.drawChildWithMotionOverlay(
+                return mHitTestRouter.drawChildWithMotionOverlay(
                         canvas, child, drawingTime, dimAlpha, specularIntensity);
             }
             return mHost.superDrawChild(canvas, child, drawingTime);
@@ -480,7 +437,7 @@ final class CollectionMotionAndDrawHost {
                 canvas.translate(childOffset, 0f);
             }
             if (hasMotionOverlay) {
-                return mOverlayRenderer.drawChildWithMotionOverlay(
+                return mHitTestRouter.drawChildWithMotionOverlay(
                         canvas, child, drawingTime, dimAlpha, specularIntensity);
             }
             return mHost.superDrawChild(canvas, child, drawingTime);
@@ -502,7 +459,7 @@ final class CollectionMotionAndDrawHost {
             final int childCount = mHost.getChildCount();
             final boolean clipChildren = mHost.getClipChildren();
             for (int drawingPosition = 0; drawingPosition < childCount; drawingPosition++) {
-                final View child = childInDrawingOrder(childCount, drawingPosition);
+                final View child = mHitTestRouter.childInDrawingOrder(childCount, drawingPosition);
                 if (child == null || child.getVisibility() != View.VISIBLE) {
                     continue;
                 }
@@ -608,8 +565,8 @@ final class CollectionMotionAndDrawHost {
         final float halfViewport = viewportExtent * 0.5f;
         final float viewportCenter = viewportStart + halfViewport;
         final float density = ItemMotionPose.displayDensity(mHost);
-        final ItemTransitions itemTransitions = mHost.itemTransitions();
-        final CardDeckTouchController cardDeck = mHost.cardDeckController();
+        final ItemTransitions itemTransitions = mHost.mItemTransitions;
+        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
         final MotionTransform3D scratch = mMotionScratch;
         final View focusedChild = mHost.getFocusedChild();
 
@@ -746,7 +703,7 @@ final class CollectionMotionAndDrawHost {
         }
 
         if (hasOverlay) {
-            mOverlayRenderer.ensureOverlayPaint();
+            mHitTestRouter.ensureOverlayPaint();
         }
 
         mMotionChildCount = count;

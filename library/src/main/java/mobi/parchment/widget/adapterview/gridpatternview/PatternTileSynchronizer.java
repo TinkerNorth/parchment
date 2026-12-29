@@ -24,20 +24,17 @@ final class PatternTileSynchronizer {
 
     private final GridPatternLayoutManager mLayout;
     private final ViewGroup mViewGroup;
-    private final PatternStickyHeadingController mSticky;
-    private final PatternDrawOrderHelper mDrawOrder;
+    private final PatternViewportQueries mQueries;
     private final TransformedTiles mTransformedTiles;
     private final List<View> mPinned = new ArrayList<>();
 
     PatternTileSynchronizer(
             final GridPatternLayoutManager layout,
             final ViewGroup viewGroup,
-            final PatternStickyHeadingController sticky,
-            final PatternDrawOrderHelper drawOrder) {
+            final PatternViewportQueries queries) {
         mLayout = layout;
         mViewGroup = viewGroup;
-        mSticky = sticky;
-        mDrawOrder = drawOrder;
+        mQueries = queries;
         mTransformedTiles = new TransformedTiles(viewGroup);
     }
 
@@ -77,7 +74,7 @@ final class PatternTileSynchronizer {
                         && chapters.hasPinnedHeaders()
                         && chapters.isPinnedHeader(
                                 chapters.groupForPosition(leaving.firstPosition()));
-        final View stickyView = mSticky.stickyView();
+        final View stickyView = mQueries.stickyView();
         for (int child = leaving.getNumberOfItems() - 1; child >= 0; child--) {
             final View view = leaving.getView(child);
             if (view != stickyView
@@ -93,8 +90,8 @@ final class PatternTileSynchronizer {
     }
 
     void releasePinnedChildren() {
-        mSticky.resetAll();
-        mDrawOrder.clearCustomDrawingOrder(false);
+        mQueries.resetAll();
+        mQueries.clearCustomDrawingOrder(false);
         for (int index = 0; index < mPinned.size(); index++) {
             mLayout.patternReleaseViewportView(mPinned.get(index));
         }
@@ -109,7 +106,7 @@ final class PatternTileSynchronizer {
     }
 
     View takePinnedChildForUpdate() {
-        mSticky.clearHeadingZ();
+        mQueries.clearHeadingZ();
         return mPinned.isEmpty() ? null : mPinned.remove(mPinned.size() - 1);
     }
 
@@ -164,9 +161,9 @@ final class PatternTileSynchronizer {
         final int sticky =
                 passive
                         ? LayoutManager.INVALID_POSITION
-                        : mSticky.resolvePinnedHeader(cells, hasSectionLookup, circular);
-        final View previousSticky = mSticky.stickyView();
-        mSticky.clearHeadingZIfStickyChanged(sticky);
+                        : mQueries.resolvePinnedHeader(cells, hasSectionLookup, circular);
+        final View previousSticky = mQueries.stickyView();
+        mQueries.clearHeadingZIfStickyChanged(sticky);
 
         for (int cell = 0; cell < cells.size(); cell++) {
             final GridPatternGroup group = cells.get(cell);
@@ -236,7 +233,7 @@ final class PatternTileSynchronizer {
                 if (child == group.getNumberOfItems() || group.tileIndex(child) != index) {
                     final PatternGeometry.Tile tile = geometry.tile(index);
                     final int position = first + index;
-                    final int targetStart = position == sticky ? mSticky.stickyStart() : start;
+                    final int targetStart = position == sticky ? mQueries.stickyStart() : start;
                     View view = takePinned(position);
                     final Placement placement;
                     if (view == null) {
@@ -268,26 +265,26 @@ final class PatternTileSynchronizer {
             childStart += child;
         }
         if (passive) {
-            mDrawOrder.clearCustomDrawingOrder(true);
+            mQueries.clearCustomDrawingOrder(true);
             mLayout.commitPatternSectionDecorations();
             return;
         }
         positionPinnedChildren(cells, childStart, sticky, generation, clearCount, circular);
         if (!mLayout.patternIsViewportPassValid(generation, clearCount)) return;
-        mSticky.updateStickyView(
+        mQueries.updateStickyView(
                 sticky == LayoutManager.INVALID_POSITION
                         ? null
                         : mLayout.patternViewForPosition(sticky));
         if (cells.isEmpty()) {
-            mDrawOrder.clearCustomDrawingOrder(true);
+            mQueries.clearCustomDrawingOrder(true);
         } else if (hadPins
                 || !mPinned.isEmpty()
                 || previousSticky != null
-                || mSticky.stickyView() != null
-                || mDrawOrder.hasCustomDrawingOrder()) {
-            mDrawOrder.restoreDrawingOrder(cells, mPinned, mSticky.stickyView());
+                || mQueries.stickyView() != null
+                || mQueries.hasCustomDrawingOrder()) {
+            mQueries.restoreDrawingOrder(cells, mPinned, mQueries.stickyView());
         }
-        mSticky.placeHeadingZ();
+        mQueries.placeHeadingZ();
         mTransformedTiles.endLayout();
         mLayout.commitPatternSectionDecorations();
     }
@@ -446,7 +443,7 @@ final class PatternTileSynchronizer {
             final int cell = mLayout.getCellPosition(position);
             final int cellStart;
             if (position == sticky) {
-                cellStart = mSticky.stickyStart();
+                cellStart = mQueries.stickyStart();
             } else {
                 long relative = mLayout.patternIndexedCellStart(cell) - origin;
                 if (circular) {

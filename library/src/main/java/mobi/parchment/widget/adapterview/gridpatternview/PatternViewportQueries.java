@@ -3,18 +3,37 @@
 
 package mobi.parchment.widget.adapterview.gridpatternview;
 
+import android.graphics.Canvas;
+import android.view.View;
 import android.view.ViewGroup;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.BitSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import mobi.parchment.widget.adapterview.LayoutManager;
 
 /**
- * Viewport range, pixel-window, and entering-tile geometry queries for {@link
+ * Viewport range, pixel-window, entering-tile geometry queries, custom drawing-order tracking,
+ * sticky pinned-heading state, and section decoration rendering for {@link
  * GridPatternLayoutManager}.
  */
 final class PatternViewportQueries {
+    private static final int CHILD_INDEX_MAP_THRESHOLD = 8;
+
     private final GridPatternLayoutManager mLayout;
     private final ViewGroup mViewGroup;
+    private final List<View> mDrawingOrder = new ArrayList<>();
+    private final PinnedHeadingZ mHeadingZ = new PinnedHeadingZ();
+    private IdentityHashMap<View, Integer> mChildIndexScratch;
+    private int[] mChildDrawingIndices;
+    private boolean[] mSeenChildIndices;
+    private int mCustomDrawingOrderCount;
+    private SectionDecorations mDecorations;
+    private View mStickyView;
+    private int mStickyStart;
+    private PatternChapterIndex.PinnedHeader mStickyHeader;
+    private long mStickyLeading;
 
     PatternViewportQueries(final GridPatternLayoutManager layout, final ViewGroup viewGroup) {
         mLayout = layout;
@@ -385,5 +404,323 @@ final class PatternViewportQueries {
             }
         }
         return LayoutManager.INVALID_POSITION;
+    }
+
+    boolean hasCustomDrawingOrder() {
+        return mCustomDrawingOrderCount != 0;
+    }
+
+    int getChildDrawingOrder(
+            final int childCount, final int drawingPosition, final View stickyView) {
+        if (drawingPosition < 0 || drawingPosition >= childCount) return drawingPosition;
+        if (mCustomDrawingOrderCount == childCount && mChildDrawingIndices != null) {
+            final int mapped = mChildDrawingIndices[drawingPosition];
+            if (mapped >= 0 && mapped < childCount) return mapped;
+        }
+        if (stickyView != null) {
+            final int stickyIndex = mViewGroup.indexOfChild(stickyView);
+            if (stickyIndex >= 0 && stickyIndex < childCount) {
+                if (drawingPosition == childCount - 1) return stickyIndex;
+                return drawingPosition < stickyIndex ? drawingPosition : drawingPosition + 1;
+            }
+        }
+        return drawingPosition;
+    }
+
+    void clearCustomDrawingOrder(final boolean invalidateIfActive) {
+        final boolean wasActive = mCustomDrawingOrderCount != 0;
+        mCustomDrawingOrderCount = 0;
+        mLayout.setPatternCustomDrawingOrderEnabled(false);
+        if (invalidateIfActive && wasActive) mViewGroup.invalidate();
+    }
+
+    void restoreDrawingOrder(
+            final List<GridPatternGroup> cells, final List<View> pinned, final View stickyView) {
+        for (int index = 1; index < pinned.size(); index++) {
+            final View child = pinned.get(index);
+            int slot = index;
+            while (slot > 0 && precedes(child, pinned.get(slot - 1))) {
+                pinned.set(slot, pinned.get(slot - 1));
+                slot--;
+            }
+            pinned.set(slot, child);
+        }
+        int pin = 0;
+        while (pin < pinned.size() && mLayout.patternViewStart(pinned.get(pin)) < 0) {
+            mDrawingOrder.add(pinned.get(pin++));
+        }
+        for (int cell = 0; cell < cells.size(); cell++) {
+            final GridPatternGroup group = cells.get(cell);
+            for (int child = 0; child < group.getNumberOfItems(); child++) {
+                mDrawingOrder.add(group.getView(child));
+            }
+        }
+        while (pin < pinned.size()) mDrawingOrder.add(pinned.get(pin++));
+        if (mLayout.supportsPatternCustomDrawingOrder()) {
+            applyCustomDrawingOrder(stickyView);
+        } else {
+            if (stickyView != null && mDrawingOrder.remove(stickyView)) {
+                mDrawingOrder.add(stickyView);
+            }
+            int index = 0;
+            while (index < mDrawingOrder.size()
+                    && mViewGroup.getChildAt(index) == mDrawingOrder.get(index)) index++;
+            for (; index < mDrawingOrder.size(); index++) {
+                mViewGroup.bringChildToFront(mDrawingOrder.get(index));
+            }
+        }
+        mDrawingOrder.clear();
+    }
+
+    private void applyCustomDrawingOrder(final View stickyView) {
+        final int childCount = mViewGroup.getChildCount();
+        if (childCount <= 1) {
+            clearCustomDrawingOrder(true);
+            return;
+        }
+        final int previousCount = mCustomDrawingOrderCount;
+        if (mChildDrawingIndices == null || mChildDrawingIndices.length < childCount) {
+            mChildDrawingIndices = new int[childCount];
+        }
+        if (mSeenChildIndices == null || mSeenChildIndices.length < childCount) {
+            mSeenChildIndices = new boolean[childCount];
+        } else {
+            Arrays.fill(mSeenChildIndices, 0, childCount, false);
+        }
+        IdentityHashMap<View, Integer> childIndices = null;
+        if (childCount > CHILD_INDEX_MAP_THRESHOLD) {
+            childIndices = mChildIndexScratch;
+            if (childIndices == null) {
+                childIndices = new IdentityHashMap<>(childCount);
+                mChildIndexScratch = childIndices;
+            } else {
+                childIndices.clear();
+            }
+            for (int i = 0; i < childCount; i++) {
+                final View child = mViewGroup.getChildAt(i);
+                if (child != null) childIndices.put(child, i);
+            }
+        }
+        final int stickyIndex;
+        if (stickyView == null) {
+            stickyIndex = LayoutManager.INVALID_POSITION;
+        } else if (childIndices != null) {
+            final Integer mapped = childIndices.get(stickyView);
+            stickyIndex = mapped != null ? mapped.intValue() : LayoutManager.INVALID_POSITION;
+        } else {
+            stickyIndex = mViewGroup.indexOfChild(stickyView);
+        }
+        final boolean hasStickyChild = stickyIndex >= 0 && stickyIndex < childCount;
+        final int nonStickyCount = hasStickyChild ? childCount - 1 : childCount;
+        if (hasStickyChild) mSeenChildIndices[stickyIndex] = true;
+        int out = 0;
+        boolean identity = true;
+        boolean changed = previousCount != childCount;
+        for (int index = 0; index < mDrawingOrder.size() && out < nonStickyCount; index++) {
+            final View target = mDrawingOrder.get(index);
+            final int childIndex;
+            if (childIndices != null) {
+                final Integer mapped = target != null ? childIndices.get(target) : null;
+                childIndex = mapped != null ? mapped.intValue() : LayoutManager.INVALID_POSITION;
+            } else {
+                childIndex = mViewGroup.indexOfChild(target);
+            }
+            if (childIndex < 0 || childIndex >= childCount || mSeenChildIndices[childIndex]) {
+                continue;
+            }
+            mSeenChildIndices[childIndex] = true;
+            if (childIndex != out) identity = false;
+            if (!changed && mChildDrawingIndices[out] != childIndex) changed = true;
+            mChildDrawingIndices[out++] = childIndex;
+        }
+        if (childIndices != null) childIndices.clear();
+        if (out < nonStickyCount) {
+            for (int childIndex = 0; childIndex < childCount; childIndex++) {
+                if (mSeenChildIndices[childIndex]) continue;
+                if (childIndex != out) identity = false;
+                if (!changed && mChildDrawingIndices[out] != childIndex) changed = true;
+                mChildDrawingIndices[out++] = childIndex;
+            }
+        }
+        if (hasStickyChild) {
+            if (stickyIndex != out) identity = false;
+            if (!changed && mChildDrawingIndices[out] != stickyIndex) changed = true;
+            mChildDrawingIndices[out] = stickyIndex;
+        }
+        if (identity) {
+            clearCustomDrawingOrder(true);
+            return;
+        }
+        mCustomDrawingOrderCount = childCount;
+        mLayout.setPatternCustomDrawingOrderEnabled(true);
+        if (changed) mViewGroup.invalidate();
+    }
+
+    private boolean precedes(final View first, final View second) {
+        final int firstPosition = mLayout.getPosition(first);
+        final int secondPosition = mLayout.getPosition(second);
+        if (mLayout.getCellPosition(firstPosition) == mLayout.getCellPosition(secondPosition)) {
+            return firstPosition < secondPosition;
+        }
+        return mLayout.patternViewStart(first) < mLayout.patternViewStart(second);
+    }
+
+    View stickyView() {
+        return mStickyView;
+    }
+
+    int stickyStart() {
+        return mStickyStart;
+    }
+
+    void clearDecorations() {
+        if (mDecorations != null) mDecorations.clear();
+    }
+
+    void clearHeadingZ() {
+        mHeadingZ.clear();
+    }
+
+    void resetAll() {
+        clearDecorations();
+        mHeadingZ.clear();
+        mStickyView = null;
+        mStickyHeader = null;
+        mStickyLeading = 0L;
+    }
+
+    void clearHeadingZIfStickyChanged(final int stickyPosition) {
+        if (mStickyView != null && mLayout.getPosition(mStickyView) != stickyPosition) {
+            mHeadingZ.clear();
+        }
+    }
+
+    void updateStickyView(final View stickyView) {
+        mStickyView = stickyView;
+        if (mStickyView == null) {
+            mStickyHeader = null;
+        } else {
+            final int delta = mStickyStart - mLayout.patternViewStart(mStickyView);
+            if (delta != 0) mLayout.patternDirection().offsetView(mStickyView, delta);
+        }
+    }
+
+    void placeHeadingZ() {
+        mHeadingZ.place(mViewGroup, mStickyView);
+    }
+
+    int resolvePinnedHeader(
+            final List<GridPatternGroup> cells,
+            final boolean hasSectionLookup,
+            final boolean circular) {
+        mStickyHeader = null;
+        if (!hasSectionLookup
+                || cells.isEmpty()
+                || mLayout.getCellSpacing() < 0
+                || !mLayout.chapters().hasPinnedHeaders()) {
+            return LayoutManager.INVALID_POSITION;
+        }
+        final GridPatternGroup first = cells.get(0);
+        long leading = mLayout.contentLeading(first);
+        if (circular) {
+            final long cycle = mLayout.patternIndexedCellStart(mLayout.patternCellCount());
+            if (cycle <= 0) return LayoutManager.INVALID_POSITION;
+            leading %= cycle;
+            if (leading < 0) leading += cycle;
+        }
+        final PatternChapterIndex.Pixels pixels = mLayout.chapterPixels();
+        final PatternChapterIndex.PinnedHeader header = pixels.pinnedHeaderAt(leading);
+        if (header == null) return LayoutManager.INVALID_POSITION;
+        mStickyHeader = header;
+        mStickyLeading = leading;
+        mStickyStart =
+                (int) (mLayout.patternStartSizePadding() + (header.placedStart(leading) - leading));
+        return header.mPosition;
+    }
+
+    void commitSectionDecorations(
+            final List<GridPatternGroup> cells,
+            final boolean hasSectionLookup,
+            final PatternChapterIndex chapters,
+            final boolean circular) {
+        if (!hasSectionLookup
+                || chapters == null
+                || !chapters.hasDecorations()
+                || cells.isEmpty()
+                || mLayout.getCellSpacing() < 0) {
+            clearDecorations();
+            return;
+        }
+        final GridPatternGroup first = cells.get(0);
+        final long leading = mLayout.contentLeading(first);
+        final long cycle =
+                circular ? mLayout.patternIndexedCellStart(mLayout.patternCellCount()) : 0;
+        if (mDecorations == null) mDecorations = new SectionDecorations();
+        mDecorations.commit(
+                mViewGroup,
+                mLayout.chapterPixels(),
+                mLayout.isVerticalScroll(),
+                leading,
+                cycle,
+                mLayout.getCellStart(first),
+                mLayout.getCellEnd(cells.get(cells.size() - 1)),
+                mLayout.patternDirection().reversed(),
+                mLayout.patternLeadingAdmissionMargin(),
+                mLayout.patternTrailingAdmissionMargin());
+    }
+
+    void drawSectionDecorations(
+            final Canvas canvas,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final boolean stationaryPinnedHeading,
+            final boolean hasCells) {
+        if (mDecorations != null && hasCells) {
+            mDecorations.draw(
+                    canvas, mStickyView, overlay, subpixelDx, subpixelDy, stationaryPinnedHeading);
+        }
+    }
+
+    void drawSectionDecorations(
+            final Canvas canvas,
+            final boolean overlay,
+            final float subpixelDx,
+            final float subpixelDy,
+            final float pinnedHeadingDelta,
+            final boolean hasCells) {
+        if (mDecorations != null && hasCells) {
+            mDecorations.draw(
+                    canvas, mStickyView, overlay, subpixelDx, subpixelDy, pinnedHeadingDelta);
+        }
+    }
+
+    boolean isPinnedHeadingStationary() {
+        return mStickyView != null && mStickyStart == mLayout.patternStartSizePadding();
+    }
+
+    float getPinnedHeadingVisualDelta(final float renderOffset) {
+        if (mStickyView == null || renderOffset == 0f || !Float.isFinite(renderOffset)) return 0f;
+        final PatternChapterIndex.PinnedHeader header = mStickyHeader;
+        if (header == null) return isPinnedHeadingStationary() ? 0f : renderOffset;
+        final int axisSign = mLayout.patternDirection().reversed() ? -1 : 1;
+        final double logicalRenderOffset = (double) axisSign * (double) renderOffset;
+        final double predictedLeading = (double) mStickyLeading - logicalRenderOffset;
+        final double minStart = (double) header.mNaturalStart;
+        final double maxStart = (double) (header.mOccupiedEnd - header.mExtent);
+        final double clamped = Math.max(minStart, Math.min(predictedLeading, maxStart));
+        final double predictedLogicalStickyStart =
+                (double) mLayout.patternStartSizePadding() + (clamped - predictedLeading);
+        final double logicalDelta = predictedLogicalStickyStart - (double) mStickyStart;
+        final float physicalDelta = (float) ((double) axisSign * logicalDelta);
+        return (Float.isFinite(physicalDelta) && physicalDelta != 0f) ? physicalDelta : 0f;
+    }
+
+    boolean consumeSectionDecorationRedraw() {
+        return mDecorations != null && mDecorations.consumeRedrawNeeded();
+    }
+
+    boolean hasVisibleSectionDecorations() {
+        return mDecorations != null && mDecorations.hasVisibleDecorations();
     }
 }

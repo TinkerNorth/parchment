@@ -539,6 +539,12 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         final boolean canScroll;
         if (nested) {
             canScroll = true;
+        } else if (!viewGroup.isNestedScrollingEnabled()
+                && (isVertical()
+                        || !CollectionTouchCoordinator.hasHorizontallyScrollableAncestor(parent))) {
+            // Respect explicit nested-scrolling opt-out outside horizontal pager ancestors so
+            // parents such as Compose AndroidViewHolder/LazyColumn can observe and claim the drag.
+            canScroll = false;
         } else if (mHostPort != null) {
             canScroll =
                     mHostPort.hasHostNestedScrollingParent()

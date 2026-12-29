@@ -21,10 +21,8 @@ import mobi.parchment.widget.adapterview.SnapPosition;
 public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     private final BitSet mVisibleTiles = new BitSet();
-    private final PatternStickyHeadingController mSticky;
-    private final PatternDrawOrderHelper mDrawOrder;
-    private final PatternTileSynchronizer mTileSync;
     private final PatternViewportQueries mQueries;
+    private final PatternTileSynchronizer mTileSync;
     private final PatternChapterCoordinator mChapters;
     private final GridPatternLayoutManagerAttributes mGridPatternLayoutManagerAttributes;
 
@@ -44,10 +42,8 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
         super(viewGroup, onSelectedListener, adapterViewManager, layoutManagerAttributes);
         mGridPatternLayoutManagerAttributes =
                 (GridPatternLayoutManagerAttributes) layoutManagerAttributes;
-        mSticky = new PatternStickyHeadingController(this, viewGroup);
-        mDrawOrder = new PatternDrawOrderHelper(this, viewGroup);
-        mTileSync = new PatternTileSynchronizer(this, viewGroup, mSticky, mDrawOrder);
         mQueries = new PatternViewportQueries(this, viewGroup);
+        mTileSync = new PatternTileSynchronizer(this, viewGroup, mQueries);
         mChapters =
                 new PatternChapterCoordinator(this, viewGroup, mGridPatternLayoutManagerAttributes);
     }
@@ -133,7 +129,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected void invalidatePixelIndex() {
-        mSticky.clearDecorations();
+        mQueries.clearDecorations();
         mChapters.invalidatePixelIndex();
         super.invalidatePixelIndex();
     }
@@ -401,7 +397,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     public void destroy() {
-        mDrawOrder.clearCustomDrawingOrder(false);
+        mQueries.clearCustomDrawingOrder(false);
         super.destroy();
     }
 
@@ -510,7 +506,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final float subpixelDx,
             final float subpixelDy,
             final boolean stationaryPinnedHeading) {
-        mSticky.drawSectionDecorations(
+        mQueries.drawSectionDecorations(
                 canvas,
                 overlay,
                 subpixelDx,
@@ -526,33 +522,33 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
             final float subpixelDx,
             final float subpixelDy,
             final float pinnedHeadingDelta) {
-        mSticky.drawSectionDecorations(
+        mQueries.drawSectionDecorations(
                 canvas, overlay, subpixelDx, subpixelDy, pinnedHeadingDelta, !mCells.isEmpty());
     }
 
     @Override
     protected boolean isPinnedHeadingStationary() {
-        return mSticky.isPinnedHeadingStationary();
+        return mQueries.isPinnedHeadingStationary();
     }
 
     @Override
     protected float getPinnedHeadingVisualDelta(final float renderOffset) {
-        return mSticky.getPinnedHeadingVisualDelta(renderOffset);
+        return mQueries.getPinnedHeadingVisualDelta(renderOffset);
     }
 
     @Override
     protected boolean consumeSectionDecorationRedraw() {
-        return mSticky.consumeSectionDecorationRedraw();
+        return mQueries.consumeSectionDecorationRedraw();
     }
 
     @Override
     protected boolean hasVisibleSectionDecorations() {
-        return mSticky.hasVisibleSectionDecorations();
+        return mQueries.hasVisibleSectionDecorations();
     }
 
     @Override
     protected View getPinnedHeading() {
-        return mSticky.stickyView();
+        return mQueries.stickyView();
     }
 
     @Override
@@ -564,7 +560,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
 
     @Override
     protected int getChildDrawingOrder(final int childCount, final int drawingPosition) {
-        return mDrawOrder.getChildDrawingOrder(childCount, drawingPosition, mSticky.stickyView());
+        return mQueries.getChildDrawingOrder(childCount, drawingPosition, mQueries.stickyView());
     }
 
     @Override
@@ -735,7 +731,7 @@ public class GridPatternLayoutManager extends LayoutManager<GridPatternGroup> {
     void commitPatternSectionDecorations() {
         final boolean hasLookup = mChapters.hasSectionLookup();
         final PatternChapterIndex chapters = hasLookup ? mChapters.chapters() : null;
-        mSticky.commitSectionDecorations(
+        mQueries.commitSectionDecorations(
                 mCells,
                 hasLookup,
                 chapters,
