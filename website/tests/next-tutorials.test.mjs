@@ -256,13 +256,16 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
             "attach",
             "canUndo",
             "undoLastDismiss",
+            "saveState",
+            "restoreState",
         ]) {
             assert.match(deckJava, new RegExp(`public [A-Za-z0-9_<>]+ ${method}\\(`));
             assert.ok(javaCode.includes(`.${method}(`), method);
         }
-        // CardDeckTouchController intentionally has no saveState/restoreState methods.
-        assert.doesNotMatch(deckJava, /public .* (saveState|restoreState)\(/);
-        assert.doesNotMatch(javaCode, /\bdeck\.(saveState|restoreState)\(/);
+        assert.match(deckJava, /public Bundle saveState\(\)/);
+        assert.match(deckJava, /public void restoreState\([^)]*Bundle\b/);
+        assert.ok(javaCode.includes("deck.saveState()"));
+        assert.ok(javaCode.includes("deck.restoreState("));
 
         const deckKt = readRepo(
             "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentCardDeck.kt",

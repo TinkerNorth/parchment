@@ -634,12 +634,17 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
             "CardTransformPresets.cardDeckStack()",
             "setTapBackgroundToFocusEnabled(true)",
             "undoLastDismiss()",
+            "deck.saveState()",
+            "deck.restoreState(",
             "setItemMaskParallaxFactor(0.5f)",
             "setTapToFocusEnabled(true)",
             "CarouselIndicatorView.Style.SEGMENTED_BAR",
             "CarouselAutoPlayController",
         ):
             self.assertIn(token, tutorial_java)
+        head_tutorial_java = fixtures.next_tutorial_fragments(preview, "HEAD")
+        self.assertIn("final CardDeckTouchController deck,", head_tutorial_java)
+        self.assertNotIn("interface DeckStateController", head_tutorial_java)
 
     def test_full_consumer_staging_consumes_every_block_for_both_tracks(self):
         for is_preview in (False, True):

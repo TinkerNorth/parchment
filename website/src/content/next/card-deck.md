@@ -93,23 +93,22 @@ How each gesture behaves:
 - **Peeking background card tap-to-focus:** With `setTapBackgroundToFocusEnabled(true)` (enabled by default), tapping any visible card stacked behind the top card invokes `bringToFront(position)` and notifies `OnCardFocusListener.onCardFocused(position, itemId)`.
 - **Programmatic actions and accessibility:** Call `deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT)` (or `LEFT` / `UP` / `DOWN`) from toolbar buttons, `deck.undoLastDismiss()` to pop the O(1) bounded ring buffer (`DEFAULT_UNDO_CAPACITY = 64`), and `deck.detach()` in `onDestroy()`. TalkBack exposes directional dismiss and undo actions automatically.
 
-### 3. Persist deck order and undo history across recreation
+### 3. State restoration across configuration changes
 
-`CardDeckTouchController` keeps its bounded O(1) undo ring buffer in memory for the live host session, so persist your adapter’s remaining card IDs and undo stack inside `onSaveInstanceState(Bundle)` and restore them in `onCreate(Bundle)` (the same pattern used in `SpatialGalleryActivity`):
+`CardDeckTouchController` serializes its bounded O(1) undo history and focused card position into a `Bundle` via `saveState()` and restores it via `restoreState(Bundle)`. Pair `deck.saveState()` / `deck.restoreState(...)` with your adapter’s remaining card order inside `onSaveInstanceState(Bundle)` and `onCreate(Bundle)`:
 
 ```java
-static void saveDeckState(
-        final Bundle outState, final long[] deckOrderIds, final long[] undoIds) {
-    outState.putLongArray("deckOrder", deckOrderIds);
-    outState.putLongArray("deckUndo", undoIds);
-}
+// Inside onSaveInstanceState(Bundle outState):
+outState.putBundle("deckController", deck.saveState());
+outState.putLongArray("deckOrder", deckOrderIds);
 
-static long[] restoreDeckOrder(final Bundle savedInstanceState, final long[] defaultOrder) {
-    if (savedInstanceState == null) {
-        return defaultOrder;
+// Inside onCreate(Bundle savedInstanceState), after creating deck:
+if (savedInstanceState != null) {
+    final long[] restoredOrder = savedInstanceState.getLongArray("deckOrder");
+    if (restoredOrder != null) {
+        deckOrderIds = restoredOrder;
     }
-    final long[] restored = savedInstanceState.getLongArray("deckOrder");
-    return restored != null ? restored : defaultOrder;
+    deck.restoreState(savedInstanceState.getBundle("deckController"));
 }
 ```
 

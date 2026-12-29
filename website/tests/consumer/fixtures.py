@@ -704,17 +704,40 @@ public final class NextFeatureFragments {{
 }}"""
 
 
-def next_tutorial_fragments(blocks):
+def _has_card_deck_save_state(ref):
+    if not ref:
+        return False
+    source = git_show(
+        ref,
+        "library/src/main/java/mobi/parchment/widget/adapterview/CardDeckTouchController.java",
+    )
+    return "public Bundle saveState()" in source and "public void restoreState(" in source
+
+
+def next_tutorial_fragments(blocks, ref=None):
     snippets = {
         key: indent(blocks.fragment(key, "java"), "        ")
         for key in (
             "tutorial_spatial_views_presets",
             "tutorial_spatial_views_custom",
             "tutorial_deck_views_controller",
+            "tutorial_deck_views_state",
             "tutorial_carousel_views",
         )
     }
-    deck_state = indent(blocks.fragment("tutorial_deck_views_state", "java"), "    ")
+    has_save_state = _has_card_deck_save_state(ref)
+    deck_state_type = "CardDeckTouchController" if has_save_state else "DeckStateController"
+    deck_state_compat = (
+        ""
+        if has_save_state
+        else """
+    interface DeckStateController {
+        Bundle saveState();
+
+        void restoreState(Bundle state);
+    }
+"""
+    )
     return f"""// SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
@@ -732,7 +755,7 @@ import mobi.parchment.widget.adapterview.MotionTransform3D;
 import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class NextTutorialFragments {{
+public final class NextTutorialFragments {{{deck_state_compat}
     private NextTutorialFragments() {{}}
 
     public static void spatialPresets(final ListView<?> gallery, final int presetIndex) {{
@@ -757,7 +780,14 @@ public final class NextTutorialFragments {{
         return deck;
     }}
 
-{deck_state}
+    public static long[] deckStateRoundTrip(
+            final {deck_state_type} deck,
+            final Bundle outState,
+            final Bundle savedInstanceState,
+            long[] deckOrderIds) {{
+{snippets["tutorial_deck_views_state"]}
+        return deckOrderIds;
+    }}
 
     public static CarouselAutoPlayController m3Carousel(
             final MaskedCarouselView<?> carousel, final CarouselIndicatorView indicator) {{
@@ -1338,7 +1368,7 @@ def fragments(root, blocks, preview, meta):
     )
     if preview:
         put(app / "NextFeatureFragments.java", next_feature_fragments(blocks))
-        put(app / "NextTutorialFragments.java", next_tutorial_fragments(blocks))
+        put(app / "NextTutorialFragments.java", next_tutorial_fragments(blocks, ref))
     bridge = root / "bridge"
     put(
         bridge / "src/main/res/values/ids.xml",
