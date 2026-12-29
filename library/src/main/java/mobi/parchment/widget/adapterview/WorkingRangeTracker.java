@@ -214,6 +214,23 @@ final class WorkingRangeTracker {
                 position, mLandingFirst, mLandingLast, mLandingWrapFirst, mLandingWrapLast);
     }
 
+    boolean containsAnyWorkingPosition(final int position) {
+        return containsInSegments(
+                        position, mVisibleFirst, mVisibleLast, mVisibleWrapFirst, mVisibleWrapLast)
+                || containsInSegments(
+                        position, mDisplayFirst, mDisplayLast, mDisplayWrapFirst, mDisplayWrapLast)
+                || containsInSegments(
+                        position, mPreloadFirst, mPreloadLast, mPreloadWrapFirst, mPreloadWrapLast)
+                || containsInSegments(
+                        position,
+                        mTrailingFirst,
+                        mTrailingLast,
+                        mTrailingWrapFirst,
+                        mTrailingWrapLast)
+                || containsInSegments(
+                        position, mLandingFirst, mLandingLast, mLandingWrapFirst, mLandingWrapLast);
+    }
+
     boolean contains(final int position, final WorkingRangeTier tier) {
         Objects.requireNonNull(tier, "tier");
         switch (tier) {

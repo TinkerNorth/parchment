@@ -30,11 +30,25 @@ public final class CatalogActivity extends Activity {
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_catalog);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
-        final String topic = getIntent().getStringExtra(TOPIC);
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(true);
+        }
+        final Intent intent = getIntent();
+        final Topic topic = parseTopic(intent == null ? null : intent.getStringExtra(TOPIC));
         final List<Catalog.Entry> entries = new Catalog(this).entries();
         if (topic == null) search(entries);
-        else browse(Topic.valueOf(topic), entries);
+        else browse(topic, entries);
+    }
+
+    private static Topic parseTopic(final String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return Topic.valueOf(raw);
+        } catch (final IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     @Override

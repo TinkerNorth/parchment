@@ -14,6 +14,7 @@ import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
@@ -30,10 +31,14 @@ private const val VIEW_DEFAULT_HEIGHT_DP: Int = 72
 private const val VIEW_DEFAULT_INSET_DP: Int = 3
 private const val VIEW_SELECTED_BORDER_DP: Int = 2
 private const val VIEW_TITLE_MAX_LINES: Int = 2
+private const val VIEW_BADGE_PAD_H_DP: Int = 8
+private const val VIEW_BADGE_PAD_V_DP: Int = 4
+private const val VIEW_BADGE_CORNER_DP: Int = 8
+private const val VIEW_BADGE_SP: Float = 11f
 
 @Stable
 internal class ShowcaseViewAdapter(
-    private val rows: ViewRowSpecList,
+    rows: ViewRowSpecList,
     private val artworkCache: CoastalArtworkCache? = null,
     private val fixedWidthPx: Int = 0,
     private val fixedHeightPx: Int = 0,
@@ -42,6 +47,14 @@ internal class ShowcaseViewAdapter(
 ) : BaseAdapter(),
     ItemAspectRatios,
     ItemExtentProvider {
+    var rows: ViewRowSpecList = rows
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyDataSetChanged()
+            }
+        }
+
     override fun getCount(): Int = rows.size
 
     override fun getItem(position: Int): Any = rows[position]
@@ -87,7 +100,8 @@ internal class ShowcaseViewAdapter(
         val width = if (fixedWidthPx > 0) fixedWidthPx else ViewGroup.LayoutParams.MATCH_PARENT
         val height = if (fixedHeightPx > 0) fixedHeightPx else coastalDpToPx(context, VIEW_DEFAULT_HEIGHT_DP)
         return if (getItemViewType(position) == VIEW_TYPE_FULL_BLEED) {
-            bindFullBleedCard(convertView, parent, cache, spec, ViewGroup.LayoutParams(width, height))
+            val layout = FullBleedCardLayout(ViewGroup.LayoutParams(width, height), horizontalInsetDp, verticalInsetDp)
+            bindFullBleedCard(convertView, parent, cache, spec, layout)
         } else {
             val holder =
                 (convertView?.tag as? CoastalRowViewHolder)
@@ -98,12 +112,19 @@ internal class ShowcaseViewAdapter(
     }
 }
 
+@Immutable
+private data class FullBleedCardLayout(
+    val targetParams: ViewGroup.LayoutParams,
+    val horizontalInsetDp: Int,
+    val verticalInsetDp: Int,
+)
+
 private fun bindFullBleedCard(
     convertView: View?,
     parent: ViewGroup,
     cache: CoastalArtworkCache,
     spec: ViewRowSpec,
-    targetParams: ViewGroup.LayoutParams,
+    layout: FullBleedCardLayout,
 ): View {
     val context = parent.context
     val container =
@@ -120,10 +141,12 @@ private fun bindFullBleedCard(
             }
     val card = container.getChildAt(0) as? CoastalPlateCardView
     card?.bind(spec)
-    val inset = coastalDpToPx(context, VIEW_DEFAULT_INSET_DP)
-    container.setPadding(inset, inset, inset, inset)
+    val insetH = if (layout.horizontalInsetDp > 0) coastalDpToPx(context, layout.horizontalInsetDp) else 0
+    val insetV = if (layout.verticalInsetDp > 0) coastalDpToPx(context, layout.verticalInsetDp) else 0
+    container.setPadding(insetH, insetV, insetH, insetV)
     container.contentDescription = card?.contentDescription ?: spec.label
     val existing = container.layoutParams
+    val targetParams = layout.targetParams
     if (existing == null || existing.width != targetParams.width || existing.height != targetParams.height) {
         container.layoutParams = targetParams
     }
@@ -136,6 +159,7 @@ private class CoastalRowViewHolder(
     private val thumbnail: CoastalPlateImageView,
     private val titleView: TextView,
     private val subtitleView: TextView,
+    private val badgeView: TextView,
 ) {
     fun bind(
         spec: ViewRowSpec,
@@ -158,13 +182,44 @@ private class CoastalRowViewHolder(
         } else {
             subtitleView.visibility = View.GONE
         }
+        bindBadge(context, spec)
         root.contentDescription =
-            if (spec.subtitle.isNotEmpty()) "${spec.label}. ${spec.subtitle}" else spec.label
+            buildString {
+                append(spec.label)
+                if (spec.subtitle.isNotEmpty()) {
+                    append(". ")
+                    append(spec.subtitle)
+                }
+                if (spec.badge.isNotEmpty()) {
+                    append(". ")
+                    append(spec.badge)
+                }
+            }
         applySurface(context, spec, horizontalInsetDp, verticalInsetDp)
         val existing = root.layoutParams
         if (existing == null || existing.width != widthPx || existing.height != heightPx) {
             root.layoutParams = ViewGroup.LayoutParams(widthPx, heightPx)
         }
+    }
+
+    private fun bindBadge(
+        context: Context,
+        spec: ViewRowSpec,
+    ) {
+        if (spec.badge.isEmpty()) {
+            badgeView.visibility = View.GONE
+            return
+        }
+        badgeView.visibility = View.VISIBLE
+        badgeView.text = spec.badge
+        badgeView.setTextColor(spec.badgeInkHex.toInt())
+        badgeView.background =
+            createCoastalRoundedBackground(
+                context = context,
+                fillColor = spec.badgeFillHex.toInt(),
+                strokeColor = spec.badgeBorderHex.toInt(),
+                cornerDp = VIEW_BADGE_CORNER_DP,
+            )
     }
 
     private fun applySurface(
@@ -217,12 +272,34 @@ private class CoastalRowViewHolder(
                 }
             val titleView = createRowTitleView(context)
             val subtitleView = createRowSubtitleView(context)
+            val badgeView = createRowBadgeView(context)
             val textColumn = createTextColumn(context, titleView, subtitleView)
             root.addView(thumbnail, thumbParams)
             root.addView(textColumn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val holder = CoastalRowViewHolder(root, thumbnail, titleView, subtitleView)
+            val badgeParams =
+                LinearLayout
+                    .LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        marginStart = coastalDpToPx(context, SHOWCASE_GAP_SM_DP)
+                    }
+            root.addView(badgeView, badgeParams)
+            val holder = CoastalRowViewHolder(root, thumbnail, titleView, subtitleView, badgeView)
             root.tag = holder
             return holder
+        }
+
+        private fun createRowBadgeView(context: Context): TextView {
+            val padH = coastalDpToPx(context, VIEW_BADGE_PAD_H_DP)
+            val padV = coastalDpToPx(context, VIEW_BADGE_PAD_V_DP)
+            return TextView(context).apply {
+                typeface = Typeface.MONOSPACE
+                textSize = VIEW_BADGE_SP
+                setPadding(padH, padV, padH, padV)
+                maxLines = 1
+                visibility = View.GONE
+            }
         }
 
         private fun createRowTitleView(context: Context): TextView =

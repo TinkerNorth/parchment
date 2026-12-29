@@ -196,8 +196,7 @@ internal fun restoreSpatialOffset(
     val event = prepend?.event
     if (prepend != null && event != null) {
         state.anchor = ParchmentAnchor(event.anchorKey, prepend.anchorPosition, prepend.anchorEdgeFromPadding)
-        val callback = frame.flags.prependOptions.onPrepend
-        callback?.invoke(event)
+        dispatchPrependEvent(frame.flags.prependOptions.onPrepend, event)
     }
     return state.scrollEngine.offset - previousOffset
 }

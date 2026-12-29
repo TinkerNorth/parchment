@@ -19,7 +19,9 @@ import mobi.parchment.widget.adapterview.ViewportState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
 final class ChapterPrints extends IncrementalAdapter
-        implements View.OnClickListener, ViewTreeObserver.OnGlobalLayoutListener {
+        implements View.OnClickListener,
+                ViewTreeObserver.OnGlobalLayoutListener,
+                View.OnAttachStateChangeListener {
     private static final int[] AUTUMN = {3, 9, 15, 4};
     private static final int[] WINTER = {2, 8, 14, 16};
     private static final int EXTRA_PRINT = 1;
@@ -28,8 +30,13 @@ final class ChapterPrints extends IncrementalAdapter
     private boolean mExtra;
     private DemoStatus mStatus;
     private ChapterNavigation mNavigation;
+    private ViewTreeObserver mObservedTree;
+    private boolean mClosed;
 
     void bindScrubber(final SectionScrubber control) {
+        if (mNavigation != null) {
+            mNavigation.close();
+        }
         mNavigation = new ChapterNavigation(mGrid, control);
         mNavigation.update(winterStart());
     }
@@ -46,6 +53,11 @@ final class ChapterPrints extends IncrementalAdapter
             mScrubber = scrubber;
             mScrubber.setOnSectionScrubListener(this);
             mGrid.addOnViewportChangedListener(this);
+        }
+
+        void close() {
+            mGrid.removeOnViewportChangedListener(this);
+            mScrubber.setOnSectionScrubListener(null);
         }
 
         void update(final int winterStart) {
@@ -76,6 +88,43 @@ final class ChapterPrints extends IncrementalAdapter
         mGrid = grid;
         mExtra = extra;
         mGrid.setPatternChapterStarts(winterStart());
+        mGrid.addOnAttachStateChangeListener(this);
+    }
+
+    void close() {
+        if (mClosed) return;
+        mClosed = true;
+        removeGlobalLayoutListener();
+        mGrid.removeOnAttachStateChangeListener(this);
+        if (mNavigation != null) {
+            mNavigation.close();
+            mNavigation = null;
+        }
+    }
+
+    private void removeGlobalLayoutListener() {
+        if (mObservedTree != null && mObservedTree.isAlive()) {
+            mObservedTree.removeOnGlobalLayoutListener(this);
+        }
+        final ViewTreeObserver gridTree = mGrid.getViewTreeObserver();
+        if (gridTree != mObservedTree && gridTree.isAlive()) {
+            gridTree.removeOnGlobalLayoutListener(this);
+        }
+        mObservedTree = null;
+    }
+
+    @Override
+    public void onViewAttachedToWindow(final View view) {}
+
+    @Override
+    public void onViewDetachedFromWindow(final View view) {
+        if (view == mGrid) {
+            removeGlobalLayoutListener();
+            if (mNavigation != null) {
+                mNavigation.close();
+                mNavigation = null;
+            }
+        }
     }
 
     void returnToWinterOpening() {
@@ -107,15 +156,20 @@ final class ChapterPrints extends IncrementalAdapter
         if (mNavigation != null) mNavigation.update(winter);
         showAction((Button) view);
         mStatus.refreshAfterEdit(getCount(), mGrid.getSelectedItemPosition());
+        removeGlobalLayoutListener();
         final ViewTreeObserver observer = mGrid.getViewTreeObserver();
-        observer.removeOnGlobalLayoutListener(this);
-        observer.addOnGlobalLayoutListener(this);
+        if (observer.isAlive()) {
+            mObservedTree = observer;
+            observer.addOnGlobalLayoutListener(this);
+        }
     }
 
     @Override
     public void onGlobalLayout() {
-        mGrid.getViewTreeObserver().removeOnGlobalLayoutListener(this);
-        mGrid.smoothScrollToPosition(winterStart());
+        removeGlobalLayoutListener();
+        if (!mClosed) {
+            mGrid.smoothScrollToPosition(winterStart());
+        }
     }
 
     private void showAction(final Button button) {

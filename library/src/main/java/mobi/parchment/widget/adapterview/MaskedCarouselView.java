@@ -119,10 +119,23 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
         final int preferred, spacing;
         final float cornerRadius;
         try {
-            preset =
-                    presetFromXml(
-                            values.getInt(
-                                    R.styleable.MaskedCarouselView_parchment_carouselPreset, 0));
+            switch (values.getInt(R.styleable.MaskedCarouselView_parchment_carouselPreset, 0)) {
+                case 1:
+                    preset = Preset.MULTI_BROWSE;
+                    break;
+                case 2:
+                    preset = Preset.CENTERED_HERO;
+                    break;
+                case 3:
+                    preset = Preset.UNCONTAINED;
+                    break;
+                case 4:
+                    preset = Preset.FULL_SCREEN;
+                    break;
+                default:
+                    preset = Preset.HERO;
+                    break;
+            }
             preferred =
                     values.getDimensionPixelSize(
                             R.styleable.MaskedCarouselView_parchment_preferredCardWidth,
@@ -148,21 +161,6 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
                         cornerRadius);
         mCarouselLayout = manager;
         return createAdapterViewInitializer(context, false, recycler, manager, false, null, 0);
-    }
-
-    private static Preset presetFromXml(final int value) {
-        switch (value) {
-            case 1:
-                return Preset.MULTI_BROWSE;
-            case 2:
-                return Preset.CENTERED_HERO;
-            case 3:
-                return Preset.UNCONTAINED;
-            case 4:
-                return Preset.FULL_SCREEN;
-            default:
-                return Preset.HERO;
-        }
     }
 
     @Override
@@ -197,10 +195,26 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     }
 
     @Override
+    boolean willConsumeClickForFocus(final View row, final int position) {
+        if (mCarouselLayout == null
+                || !mCarouselLayout.isTapToFocusEnabled()
+                || !isItemEnabled(row, position)) {
+            return false;
+        }
+        final View windowRow =
+                row instanceof CarouselWindow ? row : mCarouselLayout.getViewForPosition(position);
+        if (windowRow == null || !isItemEnabled(windowRow, position)) {
+            return false;
+        }
+        return mCarouselLayout.isNonFocalPreview(windowRow, position);
+    }
+
+    @Override
     public boolean performItemClick(final View row, final int position, final long id) {
-        if (mCarouselLayout != null
-                && mCarouselLayout.isTapToFocusEnabled()
-                && mCarouselLayout.isNonFocalPreview(row, position)) {
+        if (!isItemEnabled(row, position)) {
+            return false;
+        }
+        if (willConsumeClickForFocus(row, position)) {
             if (mDispatchTouchDepth > 0) {
                 mPendingTapToFocusPosition = position;
                 return true;
@@ -483,6 +497,10 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     boolean readIndicatorPageState(final int[] outCountAndPage, final float[] outOffsetFraction) {
         return mCarouselLayout != null
                 && mCarouselLayout.readIndicatorPageState(outCountAndPage, outOffsetFraction);
+    }
+
+    int getAutoPlayStopCount() {
+        return mCarouselLayout != null ? mCarouselLayout.getReachableStopCount() : getCount();
     }
 
     boolean hasSoftwareLayerInHierarchy() {

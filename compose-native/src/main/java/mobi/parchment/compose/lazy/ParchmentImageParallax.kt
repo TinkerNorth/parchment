@@ -65,11 +65,13 @@ public fun Modifier.parchmentImageParallax(
     return this.then(ImageParallaxElement(state, itemIndex, speed, maxTravelPx))
 }
 
-private data class ImageParallaxElement(
-    val state: ParchmentState,
-    val itemIndex: Int,
-    val speed: Float,
-    val maxTravelPx: Float,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+private class ImageParallaxElement(
+    private val state: ParchmentState,
+    private val itemIndex: Int,
+    private val speed: Float,
+    private val maxTravelPx: Float,
 ) : ModifierNodeElement<ImageParallaxNode>() {
     override fun create(): ImageParallaxNode = ImageParallaxNode(state, itemIndex, speed, maxTravelPx)
 
@@ -82,6 +84,22 @@ private data class ImageParallaxElement(
         properties["itemIndex"] = itemIndex
         properties["speed"] = speed
         properties["maxTravelPx"] = maxTravelPx
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ImageParallaxElement &&
+            state == other.state &&
+            itemIndex == other.itemIndex &&
+            speed == other.speed &&
+            maxTravelPx == other.maxTravelPx
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + itemIndex
+        result = ELEMENT_HASH_MULTIPLIER * result + speed.hashCode()
+        return ELEMENT_HASH_MULTIPLIER * result + maxTravelPx.hashCode()
     }
 }
 

@@ -11,7 +11,9 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.unit.LayoutDirection
 
 private const val HASH_MULTIPLIER = 31
 
@@ -78,8 +80,9 @@ internal fun computeSlotDecorationState(
     itemIndex: Int,
     itemKey: Long,
     isFocused: Boolean,
+    isRtl: Boolean,
 ): ParchmentSlotDecorationState {
-    val pose = ParchmentMotionPose.compute(state.layoutInfo, itemIndex, reducedMotion = false)
+    val pose = ParchmentMotionPose.compute(state.layoutInfo, itemIndex, reducedMotion = false, isRtl = isRtl)
     return ParchmentSlotDecorationState(
         index = itemIndex,
         key = itemKey,
@@ -89,11 +92,11 @@ internal fun computeSlotDecorationState(
     )
 }
 
-private data class SlotDecorationElement(
-    val state: ParchmentState,
-    val itemIndex: Int,
-    val itemKey: Long,
-    val decoration: ParchmentSlotDecoration,
+private class SlotDecorationElement(
+    private val state: ParchmentState,
+    private val itemIndex: Int,
+    private val itemKey: Long,
+    private val decoration: ParchmentSlotDecoration,
 ) : ModifierNodeElement<SlotDecorationNode>() {
     override fun create(): SlotDecorationNode = SlotDecorationNode(state, itemIndex, itemKey, decoration)
 
@@ -105,6 +108,23 @@ private data class SlotDecorationElement(
         name = "parchmentSlotDecoration"
         properties["itemIndex"] = itemIndex
         properties["itemKey"] = itemKey
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is SlotDecorationElement) return false
+        return state == other.state &&
+            itemIndex == other.itemIndex &&
+            itemKey == other.itemKey &&
+            decoration == other.decoration
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = HASH_MULTIPLIER * result + itemIndex
+        result = HASH_MULTIPLIER * result + itemKey.hashCode()
+        result = HASH_MULTIPLIER * result + decoration.hashCode()
+        return result
     }
 }
 
@@ -140,7 +160,8 @@ private class SlotDecorationNode(
     }
 
     override fun ContentDrawScope.draw() {
-        val slotState = computeSlotDecorationState(state, itemIndex, itemKey, isFocused)
+        val isRtl = requireLayoutDirection() == LayoutDirection.Rtl
+        val slotState = computeSlotDecorationState(state, itemIndex, itemKey, isFocused, isRtl)
         with(decoration) {
             drawSlot(slotState)
         }

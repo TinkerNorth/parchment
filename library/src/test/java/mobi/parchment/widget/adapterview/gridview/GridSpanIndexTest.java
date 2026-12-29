@@ -7,6 +7,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Random;
+import mobi.parchment.widget.adapterview.HingeSpanPolicy;
 import org.junit.Test;
 
 public final class GridSpanIndexTest {
@@ -97,6 +98,87 @@ public final class GridSpanIndexTest {
         assertEquals(1, index.bandCount(sizes.length));
         sizes[1] = 4;
         index.invalidateChanges(1, 2);
+    }
+
+    @Test
+    public void hingeSpanPoliciesClampToPanesAndNeverStraddleVerticalBoundary() {
+        // 4 total lanes split 2 left [0..1] | 2 right [2..3]
+        final int[] sizes = {4, 4, 4, 1, 2, 1, 2};
+        final HingeSpanPolicy[] policies = {
+            HingeSpanPolicy.SPAN_ACROSS, // pos 0: band 0, lane 0, span 4 (full banner across hinge)
+            HingeSpanPolicy.LEFT_PANE_ONLY, // pos 1: band 1, lane 0, span 2 (clamped to left pane)
+            HingeSpanPolicy.RIGHT_PANE_ONLY, // pos 2: band 1, lane 2, span 2 (right pane same band)
+            HingeSpanPolicy.LEFT_PANE_ONLY, // pos 3: band 2, lane 0, span 1 (left pane)
+            HingeSpanPolicy.LEFT_PANE_ONLY, // pos 4: doesn't fit remaining 1 left lane -> band 3,
+            // lane 0, span 2
+            HingeSpanPolicy.RIGHT_PANE_ONLY, // pos 5: band 3, lane 2, span 1 (jumps to right pane)
+            HingeSpanPolicy.RIGHT_PANE_ONLY, // pos 6: doesn't fit remaining 1 right lane -> band 4,
+            // lane 2, span 2
+        };
+        final PolicyLookup lookup = new PolicyLookup(sizes, policies);
+        final GridSpanIndex index = new GridSpanIndex(lookup, 4, 2);
+
+        assertEquals(0, index.band(0));
+        assertEquals(0, index.lane(0));
+        assertEquals(4, index.span(0));
+
+        assertEquals(1, index.band(1));
+        assertEquals(0, index.lane(1));
+        assertEquals(2, index.span(1));
+
+        assertEquals(1, index.band(2));
+        assertEquals(2, index.lane(2));
+        assertEquals(2, index.span(2));
+
+        assertEquals(2, index.band(3));
+        assertEquals(0, index.lane(3));
+        assertEquals(1, index.span(3));
+
+        assertEquals(3, index.band(4));
+        assertEquals(0, index.lane(4));
+        assertEquals(2, index.span(4));
+
+        assertEquals(3, index.band(5));
+        assertEquals(2, index.lane(5));
+        assertEquals(1, index.span(5));
+
+        assertEquals(4, index.band(6));
+        assertEquals(2, index.lane(6));
+        assertEquals(2, index.span(6));
+
+        assertEquals(5, index.bandCount(sizes.length));
+        assertEquals(0, index.first(0, sizes.length));
+        assertEquals(1, index.first(1, sizes.length));
+        assertEquals(3, index.first(2, sizes.length));
+        assertEquals(4, index.first(3, sizes.length));
+        assertEquals(6, index.first(4, sizes.length));
+
+        // Changing policy on cached item invalidates from that position cleanly.
+        policies[1] = HingeSpanPolicy.RIGHT_PANE_ONLY;
+        assertTrue(index.invalidateChanges(1, 2));
+        assertEquals(1, index.band(1));
+        assertEquals(2, index.lane(1));
+        assertEquals(2, index.span(1));
+    }
+
+    private static final class PolicyLookup implements GridSpanSizeLookup {
+        private final int[] mSizes;
+        private final HingeSpanPolicy[] mPolicies;
+
+        private PolicyLookup(final int[] sizes, final HingeSpanPolicy[] policies) {
+            mSizes = sizes;
+            mPolicies = policies;
+        }
+
+        @Override
+        public int getSpanSize(final int position, final int laneCount) {
+            return mSizes[position];
+        }
+
+        @Override
+        public HingeSpanPolicy getHingeSpanPolicy(final int position, final int laneCount) {
+            return mPolicies[position];
+        }
     }
 
     private static final class CountingLookup implements GridSpanSizeLookup {

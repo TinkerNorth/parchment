@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +28,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -74,6 +77,10 @@ private const val PUBLICATION_PREFETCH_LOOKAHEAD: Int = 4
 private const val HERO_SPACER_CONTENT_TYPE: String = "pub_hero_spacer"
 private const val MILLION_CONTENT_TYPE: String = "pub_million_row"
 private const val FOUNDATION_ARTICLE_CONTENT_TYPE: String = "pub_foundation_article"
+private const val KEY_PUB_HAS_PREFACE: String = "pub_has_preface"
+private const val KEY_PUB_REMOVED_CH2: String = "pub_removed_ch2"
+private const val KEY_PUB_MILLION_MODE: String = "pub_million_mode"
+private const val KEY_PUB_LAST_JUMP: String = "pub_last_jump"
 
 @Immutable
 private data class PendingPublicationViewJump(
@@ -131,6 +138,34 @@ private class PublicationIssueUiState(
     var pendingViewJump: PendingPublicationViewJump? by mutableStateOf(null)
     private var jumpGeneration: Int = 0
 
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putBoolean(KEY_PUB_HAS_PREFACE, articles.items.any { it.id == PREFACE_ID })
+            putBoolean(KEY_PUB_REMOVED_CH2, articles.items.none { it.chapter == REMOVABLE_CHAPTER })
+            putBoolean(KEY_PUB_MILLION_MODE, millionMode)
+            putString(KEY_PUB_LAST_JUMP, lastJump)
+        }
+
+    fun restoreFromBundle(
+        bundle: Bundle,
+        baseArticles: PublicationArticleList,
+    ) {
+        val hasPreface = bundle.getBoolean(KEY_PUB_HAS_PREFACE, false)
+        val removedCh2 = bundle.getBoolean(KEY_PUB_REMOVED_CH2, false)
+        val filtered =
+            if (removedCh2) {
+                baseArticles.items.filterNot { it.chapter == REMOVABLE_CHAPTER }
+            } else {
+                baseArticles.items
+            }
+        articles =
+            PublicationArticleList(
+                if (hasPreface) listOf(PublicationOps.buildPrefaceArticle()) + filtered else filtered,
+            )
+        millionMode = bundle.getBoolean(KEY_PUB_MILLION_MODE, false)
+        lastJump = bundle.getString(KEY_PUB_LAST_JUMP) ?: "idle"
+    }
+
     fun enqueueViewJump(
         millionMode: Boolean,
         targetIndex: Int,
@@ -168,6 +203,12 @@ private class PublicationIssueUiState(
     }
 }
 
+private fun publicationIssueUiStateSaver(baseArticles: PublicationArticleList): Saver<PublicationIssueUiState, Bundle> =
+    Saver(
+        save = { it.saveToBundle() },
+        restore = { bundle -> PublicationIssueUiState(baseArticles).apply { restoreFromBundle(bundle, baseArticles) } },
+    )
+
 @Composable
 internal fun PublicationIssueScreen(
     chrome: ShowcaseStageChromeState,
@@ -176,7 +217,10 @@ internal fun PublicationIssueScreen(
     val initialArticles = remember { buildPublicationIssue() }
     val initialChapterKeys =
         remember(initialArticles) { groupPublicationChapters(initialArticles).items.map { it.key }.toSet() }
-    val uiState = remember(initialArticles) { PublicationIssueUiState(initialArticles) }
+    val uiState =
+        rememberSaveable(initialArticles, saver = publicationIssueUiStateSaver(initialArticles)) {
+            PublicationIssueUiState(initialArticles)
+        }
     val nativeStates = NativePublicationStates(rememberParchmentState(), rememberParchmentState())
     val viewControllers =
         ViewPublicationControllers(rememberParchmentListController(), rememberParchmentListController())
@@ -311,7 +355,11 @@ private fun NativeIssueAccordionStage(
             )
         }
 
-    PublicationOps.ArticlePrefetchEffect(listState = nativeState, articles = articles)
+    PublicationOps.ArticlePrefetchEffect(
+        listState = nativeState,
+        chapters = chapters,
+        expandedKeys = PinnedIdSet(expandedKeys),
+    )
 
     Row(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
@@ -466,17 +514,19 @@ private object PublicationOps {
     @Composable
     fun ArticlePrefetchEffect(
         listState: ParchmentState,
-        articles: PublicationArticleList,
+        chapters: PublicationChapterList,
+        expandedKeys: PinnedIdSet,
     ) {
         val artworkCache = LocalCoastalArtworkCache.current
         val density = LocalDensity.current
 
-        LaunchedEffect(listState, articles, artworkCache, density) {
+        LaunchedEffect(listState, chapters, expandedKeys, artworkCache, density) {
             val thumbPx = with(density) { PUBLICATION_THUMB_DP.dp.roundToPx() }
+            val slotArticles = buildSlotArticleTable(chapters, expandedKeys)
             val observer =
                 ParchmentWorkingRangeObserver { entered, _, _ ->
                     if (artworkCache != null) {
-                        prewarmEnteredArticles(artworkCache, articles, entered, thumbPx)
+                        prewarmEnteredArticles(artworkCache, slotArticles, entered, thumbPx)
                     }
                 }
             listState.prefetchConfig = ParchmentPrefetchConfig(PUBLICATION_PREFETCH_LOOKAHEAD, observer)
@@ -566,22 +616,23 @@ private object PublicationOps {
         }
     }
 
+    fun buildPrefaceArticle(): PublicationArticle =
+        PublicationArticle(
+            id = PREFACE_ID,
+            chapter = PREFACE_CHAPTER,
+            subChapter = "0.1 Note",
+            title = "Preface",
+            summary = "Opening field note from Signal Point archive.",
+            artworkRes = R.drawable.atlas_light,
+            framing = CoastFraming.Top,
+        )
+
     private fun addPreface(
         uiState: PublicationIssueUiState,
         holders: PublicationScrollHolders,
     ) {
         if (uiState.articles.items.none { it.id == PREFACE_ID }) {
-            val preface =
-                PublicationArticle(
-                    id = PREFACE_ID,
-                    chapter = PREFACE_CHAPTER,
-                    subChapter = "0.1 Note",
-                    title = "Preface",
-                    summary = "Opening field note from Signal Point archive.",
-                    artworkRes = R.drawable.atlas_light,
-                    framing = CoastFraming.Top,
-                )
-            uiState.articles = PublicationArticleList(listOf(preface) + uiState.articles.items)
+            uiState.articles = PublicationArticleList(listOf(buildPrefaceArticle()) + uiState.articles.items)
             holders.accordionState.expand(chapterKeyFor(PREFACE_CHAPTER))
             uiState.lastJump = "preface"
         }
@@ -610,16 +661,34 @@ private object PublicationOps {
             }
         }
 
+    private fun buildSlotArticleTable(
+        chapters: PublicationChapterList,
+        expandedKeys: PinnedIdSet,
+    ): List<PublicationArticle?> =
+        buildList {
+            repeat(HERO_SPACER_COUNT) { add(null) }
+            for (chapter in chapters.items) {
+                add(null)
+                if (chapter.key !in expandedKeys) continue
+                var lastSub = ""
+                for (article in chapter.articles.items) {
+                    if (article.subChapter != lastSub) {
+                        lastSub = article.subChapter
+                        add(null)
+                    }
+                    add(article)
+                }
+            }
+        }
+
     private fun prewarmEnteredArticles(
         cache: CoastalArtworkCache,
-        articles: PublicationArticleList,
+        slotArticles: List<PublicationArticle?>,
         entered: IntArray,
         thumbPx: Int,
     ) {
-        if (articles.isEmpty()) return
-        for (index in entered) {
-            val articleIndex = index.coerceIn(0, articles.size - 1)
-            val article = articles[articleIndex]
+        for (rawIndex in entered) {
+            val article = slotArticles.getOrNull(rawIndex) ?: continue
             cache.prewarm(article.artworkRes, article.framing, thumbPx, thumbPx)
         }
     }

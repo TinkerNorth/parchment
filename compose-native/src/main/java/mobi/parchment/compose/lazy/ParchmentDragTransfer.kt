@@ -12,6 +12,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -280,12 +281,14 @@ public fun ParchmentDragHost(
         if (payload != null && dragOverlay != null) {
             Box(
                 modifier =
-                    Modifier.graphicsLayer {
-                        val pos = dragState.dragPositionInRoot
-                        val origin = dragState.hostOriginInRoot
-                        translationX = pos.x - origin.x - size.width * HALF
-                        translationY = pos.y - origin.y - size.height * HALF
-                    },
+                    Modifier
+                        .align(AbsoluteAlignment.TopLeft)
+                        .graphicsLayer {
+                            val pos = dragState.dragPositionInRoot
+                            val origin = dragState.hostOriginInRoot
+                            translationX = pos.x - origin.x - size.width * HALF
+                            translationY = pos.y - origin.y - size.height * HALF
+                        },
             ) {
                 dragOverlay(payload)
             }

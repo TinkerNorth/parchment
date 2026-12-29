@@ -325,7 +325,15 @@ internal fun resolveTapToFocusIndex(
         val insideX = x >= left && x <= left + item.size.width.toFloat()
         val insideY = y >= top && y <= top + item.size.height.toFloat()
         if (insideX && insideY) {
-            val exposed = if (vertical) item.size.height else item.size.width
+            val itemStart = if (vertical) item.offset.y else item.offset.x
+            val itemExtent = if (vertical) item.size.height else item.size.width
+            val viewportExtent = if (vertical) info.viewportSize.height else info.viewportSize.width
+            val exposed =
+                if (viewportExtent > 0) {
+                    (minOf(itemStart + itemExtent, viewportExtent) - maxOf(itemStart, 0)).coerceAtLeast(0)
+                } else {
+                    itemExtent
+                }
             hitIndex = if (exposed < fullExtentPx) item.index else -1
             break
         }
@@ -784,9 +792,12 @@ internal class CarouselLayoutController(
         val geometry = surfaceCache.resolve(mainExtent, currentConfig, provider.itemCount)
         val reusable = geometry === previousSurface
         state.scrollEngine.updateBounds(if (crossExtent > 0) geometry.maxScroll else 0L)
-        if (geometry.isCircular && !circularInitialized) {
+        if (!geometry.isCircular) {
+            circularInitialized = false
+            restoreCarouselScrollOffset(state, provider, geometry, reusable)
+        } else if (!circularInitialized) {
             restoreCarouselScrollOffset(state, provider, geometry, reusable = false)
-            if (state.anchor == null && state.scrollOffsetPixels == 0L) {
+            if (state.scrollOffsetPixels == 0L) {
                 state.scrollEngine.setOffsetSilently(geometry.centerScrollOffset)
             }
             circularInitialized = true
@@ -890,7 +901,8 @@ private class CarouselMeasurePass(
     ) {
         if (exposed <= 0 || !measuredIndices.add(index)) return
         val key = provider.idAt(index)
-        infoStore.update(key, exposed, fullExtent)
+        val visibleExposed = (minOf(start + exposed, mainExtent) - maxOf(start, 0)).coerceAtLeast(0)
+        infoStore.update(key, visibleExposed, fullExtent)
         activeKeys += key
         val cardBounds = buildCardConstraints(exposed)
         val measurables = scope.compose(index)
@@ -992,7 +1004,7 @@ private class CarouselMeasurePass(
         val firstFocal = first?.let { focalFor(it.index, offset) } ?: offset
         val firstOffset = if (first != null) (offset - firstFocal).toInt().coerceAtLeast(0) else 0
         val anchor =
-            resolveCarouselAnchorItem(infos, vertical)?.let { item ->
+            resolveCarouselAnchorItem(infos, vertical, mainExtent)?.let { item ->
                 ParchmentAnchor(item.key, item.index, (focalFor(item.index, offset) - offset).toInt())
             }
         val info =
@@ -1063,13 +1075,21 @@ internal fun restoreCarouselScrollOffset(
 private fun resolveCarouselAnchorItem(
     infos: List<ParchmentItemInfo>,
     vertical: Boolean,
+    viewportExtent: Int,
 ): ParchmentItemInfo? {
     if (infos.isEmpty()) return null
     var best = infos[0]
-    var bestExtent = if (vertical) best.size.height else best.size.width
-    for (i in 1 until infos.size) {
+    var bestExtent = -1
+    for (i in infos.indices) {
         val candidate = infos[i]
-        val extent = if (vertical) candidate.size.height else candidate.size.width
+        val start = if (vertical) candidate.offset.y else candidate.offset.x
+        val rawExtent = if (vertical) candidate.size.height else candidate.size.width
+        val extent =
+            if (viewportExtent > 0) {
+                (minOf(start + rawExtent, viewportExtent) - maxOf(start, 0)).coerceAtLeast(0)
+            } else {
+                rawExtent
+            }
         if (extent > bestExtent) {
             best = candidate
             bestExtent = extent

@@ -199,6 +199,7 @@ final class ItemPreparations<K, V> {
     }
 
     void cancelOutside(
+            @androidx.annotation.Nullable final WorkingRangeTracker tracker,
             final int keepFirst,
             final int keepLast,
             final int landingFirst,
@@ -209,9 +210,15 @@ final class ItemPreparations<K, V> {
                 final Job<K, V> job = mItems.get(index);
                 if (job.mBinding) continue;
                 final int pos = job.mPosition;
-                final boolean inKeep = keepFirst >= 0 && pos >= keepFirst && pos <= keepLast;
+                final boolean inKeep =
+                        tracker != null
+                                ? tracker.containsAnyWorkingPosition(pos)
+                                : keepFirst >= 0 && pos >= keepFirst && pos <= keepLast;
                 final boolean inLanding =
-                        landingFirst >= 0 && pos >= landingFirst && pos <= landingLast;
+                        landingFirst >= 0
+                                && landingLast >= landingFirst
+                                && pos >= landingFirst
+                                && pos <= landingLast;
                 if (!inKeep && !inLanding) {
                     if (discarded == null) discarded = new ArrayList<>();
                     discarded.add(mItems.remove(index));
@@ -263,7 +270,7 @@ final class ItemPreparations<K, V> {
         }
     }
 
-    private void drain(final Worker worker) {
+    void drain(final Worker worker) {
         boolean completed = false;
         try {
             final boolean background = Thread.currentThread() != Looper.getMainLooper().getThread();
@@ -294,7 +301,7 @@ final class ItemPreparations<K, V> {
     private static final class Worker implements Runnable {
         private final WeakReference<ItemPreparations<?, ?>> mOwner;
 
-        private boolean mScheduled;
+        boolean mScheduled;
 
         Worker(final ItemPreparations<?, ?> owner) {
             mOwner = new WeakReference<>(owner);
@@ -308,16 +315,16 @@ final class ItemPreparations<K, V> {
     }
 
     private static final class Job<K, V> {
-        private final Worker mWorker;
-        private final int mPosition;
-        private final K mKey;
-        private final int mWidth;
-        private final int mHeight;
-        private final CancellationSignal mStop = new CancellationSignal();
-        private boolean mStarted;
-        private boolean mBinding;
-        private V mContent;
-        private volatile boolean mDone;
+        final Worker mWorker;
+        final int mPosition;
+        final K mKey;
+        final int mWidth;
+        final int mHeight;
+        final CancellationSignal mStop = new CancellationSignal();
+        boolean mStarted;
+        boolean mBinding;
+        V mContent;
+        volatile boolean mDone;
 
         Job(
                 final int position,

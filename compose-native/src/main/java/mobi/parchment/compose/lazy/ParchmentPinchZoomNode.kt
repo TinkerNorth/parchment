@@ -120,11 +120,13 @@ internal fun buildPinchZoomAccessibilityActions(
     return actions
 }
 
-internal data class PinchZoomElement(
-    val state: ParchmentState,
-    val zoomState: ParchmentPinchZoomState,
-    val enabled: Boolean,
-    val onTierChanged: ((Int) -> Unit)?,
+private const val PINCH_HASH_MULTIPLIER = 31
+
+internal class PinchZoomElement(
+    private val state: ParchmentState,
+    private val zoomState: ParchmentPinchZoomState,
+    private val enabled: Boolean,
+    private val onTierChanged: ((Int) -> Unit)?,
 ) : ModifierNodeElement<PinchZoomNode>() {
     override fun create(): PinchZoomNode = PinchZoomNode(state, zoomState, enabled, onTierChanged)
 
@@ -137,6 +139,23 @@ internal data class PinchZoomElement(
         properties["enabled"] = enabled
         properties["columnCount"] = zoomState.columnCount
         properties["columnTiers"] = zoomState.columnTiers
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PinchZoomElement) return false
+        return state == other.state &&
+            zoomState == other.zoomState &&
+            enabled == other.enabled &&
+            onTierChanged == other.onTierChanged
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = PINCH_HASH_MULTIPLIER * result + zoomState.hashCode()
+        result = PINCH_HASH_MULTIPLIER * result + enabled.hashCode()
+        result = PINCH_HASH_MULTIPLIER * result + (onTierChanged?.hashCode() ?: 0)
+        return result
     }
 }
 
@@ -151,6 +170,7 @@ internal class PinchZoomNode(
     SemanticsModifierNode {
     private var trackingPinch: Boolean = false
     private var lastSpanPx: Float = 0f
+    private var lastPressedCount: Int = 0
     private var activeFocal: PinchFocalAnchor? = null
     private var settleJob: Job? = null
 
@@ -186,6 +206,7 @@ internal class PinchZoomNode(
         if (trackingPinch || zoomState.isPinching || zoomState.visualScale != 1f) {
             trackingPinch = false
             lastSpanPx = 0f
+            lastPressedCount = 0
             activeFocal = null
             zoomState.finishSettle()
         }
@@ -277,9 +298,15 @@ internal class PinchZoomNode(
             settleJob = null
             trackingPinch = true
             lastSpanPx = span
+            lastPressedCount = pressedCount
             val direction = if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr
             activeFocal = findPinchFocalAnchor(state.layoutInfo, centroidX, centroidY, direction)
             zoomState.beginPinch(activeFocal?.key, pivotX, pivotY)
+            return
+        }
+        if (pressedCount != lastPressedCount) {
+            lastPressedCount = pressedCount
+            lastSpanPx = span
             return
         }
         val validScale = lastSpanPx > MIN_PINCH_SPAN_PX && span > MIN_PINCH_SPAN_PX
@@ -297,6 +324,7 @@ internal class PinchZoomNode(
     private fun finishActivePinch() {
         trackingPinch = false
         lastSpanPx = 0f
+        lastPressedCount = 0
         activeFocal = null
         val reducedMotion = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
         val startScale = zoomState.visualScale
