@@ -47,7 +47,8 @@ internal class ParallaxSurface(
     options: ParallaxOptions,
 ) {
     private val engine: ParallaxProjectionEngine = ParallaxProjectionEngine()
-    private val engineConfig: ParallaxProjectionEngine.Config = options.applyTo(ParallaxProjectionEngine.Config())
+    private val engineConfig: ParallaxProjectionEngine.Config =
+        ParallaxOptions.Projection.configure(options, ParallaxProjectionEngine.Config())
 
     val poseSceneIndex: Int
         get() = engine.scene()

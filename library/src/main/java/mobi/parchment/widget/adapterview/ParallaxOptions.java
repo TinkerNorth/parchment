@@ -122,99 +122,106 @@ public final class ParallaxOptions {
         mSceneMap = builder.mSceneMap;
     }
 
-    /**
-     * Copies every placement policy and the immutable scene mapping into a reusable projection
-     * configuration shared by the Views and Compose implementations.
-     *
-     * @param target caller-owned engine configuration to overwrite
-     * @return the supplied configuration
-     */
+    /** Adapts the shared options to the engine configuration used by library hosts. */
     @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
-    @NonNull
-    public ParallaxProjectionEngine.Config applyTo(
-            @NonNull final ParallaxProjectionEngine.Config target) {
-        return target.set(
-                toEnginePresentation(mPresentation),
-                toEngineAlignment(mAlignment),
-                toEngineEdges(mEdges),
-                toEngineUnderfill(mUnderfill),
-                toEngineFallback(mFallback),
-                toEngineSeam(mSeam),
-                toEngineInterior(mInterior),
-                toEngineCurve(mCurve),
-                mHandoff,
-                mSceneMap == null ? null : mSceneMap.mMapping,
-                mSceneMap);
-    }
+    public static final class Projection {
+        private Projection() {}
 
-    private static int toEnginePresentation(final Presentation value) {
-        return value == Presentation.ONE_SCENE
-                ? ParallaxProjectionEngine.PRESENTATION_ONE_SCENE
-                : ParallaxProjectionEngine.PRESENTATION_STRIP;
-    }
-
-    private static int toEngineAlignment(final Alignment value) {
-        switch (value) {
-            case START:
-                return ParallaxProjectionEngine.ALIGNMENT_START;
-            case CENTER:
-                return ParallaxProjectionEngine.ALIGNMENT_CENTER;
-            case END:
-                return ParallaxProjectionEngine.ALIGNMENT_END;
-            default:
-                return ParallaxProjectionEngine.ALIGNMENT_SNAP;
+        /**
+         * Copies every placement policy and the immutable scene mapping into a reusable projection
+         * configuration shared by the Views and Compose implementations.
+         *
+         * @param options immutable placement options supplied by the host
+         * @param target caller-owned engine configuration to overwrite
+         * @return the supplied configuration
+         */
+        @NonNull
+        public static ParallaxProjectionEngine.Config configure(
+                @NonNull final ParallaxOptions options,
+                @NonNull final ParallaxProjectionEngine.Config target) {
+            return target.set(
+                    toEnginePresentation(options.mPresentation),
+                    toEngineAlignment(options.mAlignment),
+                    toEngineEdges(options.mEdges),
+                    toEngineUnderfill(options.mUnderfill),
+                    toEngineFallback(options.mFallback),
+                    toEngineSeam(options.mSeam),
+                    toEngineInterior(options.mInterior),
+                    toEngineCurve(options.mCurve),
+                    options.mHandoff,
+                    options.mSceneMap == null ? null : options.mSceneMap.mMapping,
+                    options.mSceneMap);
         }
-    }
 
-    private static int toEngineEdges(final Edges value) {
-        switch (value) {
-            case GUTTERS:
-                return ParallaxProjectionEngine.EDGES_GUTTERS;
-            case ENDS_TOGETHER:
-                return ParallaxProjectionEngine.EDGES_ENDS_TOGETHER;
-            default:
-                return ParallaxProjectionEngine.EDGES_CONTENT;
+        private static int toEnginePresentation(final Presentation value) {
+            return value == Presentation.ONE_SCENE
+                    ? ParallaxProjectionEngine.PRESENTATION_ONE_SCENE
+                    : ParallaxProjectionEngine.PRESENTATION_STRIP;
         }
-    }
 
-    private static int toEngineUnderfill(final Gravity value) {
-        switch (value) {
-            case START:
-                return ParallaxProjectionEngine.GRAVITY_START;
-            case END:
-                return ParallaxProjectionEngine.GRAVITY_END;
-            default:
-                return ParallaxProjectionEngine.GRAVITY_CENTER;
+        private static int toEngineAlignment(final Alignment value) {
+            switch (value) {
+                case START:
+                    return ParallaxProjectionEngine.ALIGNMENT_START;
+                case CENTER:
+                    return ParallaxProjectionEngine.ALIGNMENT_CENTER;
+                case END:
+                    return ParallaxProjectionEngine.ALIGNMENT_END;
+                default:
+                    return ParallaxProjectionEngine.ALIGNMENT_SNAP;
+            }
         }
-    }
 
-    private static int toEngineFallback(final Fallback value) {
-        return value == Fallback.MEASURE
-                ? ParallaxProjectionEngine.FALLBACK_MEASURE
-                : ParallaxProjectionEngine.FALLBACK_LOCAL;
-    }
-
-    private static int toEngineSeam(final Seam value) {
-        switch (value) {
-            case CUT:
-                return ParallaxProjectionEngine.SEAM_CUT;
-            case HOLD:
-                return ParallaxProjectionEngine.SEAM_HOLD;
-            default:
-                return ParallaxProjectionEngine.SEAM_WRAP;
+        private static int toEngineEdges(final Edges value) {
+            switch (value) {
+                case GUTTERS:
+                    return ParallaxProjectionEngine.EDGES_GUTTERS;
+                case ENDS_TOGETHER:
+                    return ParallaxProjectionEngine.EDGES_ENDS_TOGETHER;
+                default:
+                    return ParallaxProjectionEngine.EDGES_CONTENT;
+            }
         }
-    }
 
-    private static int toEngineInterior(final Interior value) {
-        return value == Interior.LANDMARK
-                ? ParallaxProjectionEngine.INTERIOR_LANDMARK
-                : ParallaxProjectionEngine.INTERIOR_PAN;
-    }
+        private static int toEngineUnderfill(final Gravity value) {
+            switch (value) {
+                case START:
+                    return ParallaxProjectionEngine.GRAVITY_START;
+                case END:
+                    return ParallaxProjectionEngine.GRAVITY_END;
+                default:
+                    return ParallaxProjectionEngine.GRAVITY_CENTER;
+            }
+        }
 
-    private static int toEngineCurve(final Curve value) {
-        return value == Curve.SMOOTHSTEP
-                ? ParallaxProjectionEngine.CURVE_SMOOTHSTEP
-                : ParallaxProjectionEngine.CURVE_LINEAR;
+        private static int toEngineFallback(final Fallback value) {
+            return value == Fallback.MEASURE
+                    ? ParallaxProjectionEngine.FALLBACK_MEASURE
+                    : ParallaxProjectionEngine.FALLBACK_LOCAL;
+        }
+
+        private static int toEngineSeam(final Seam value) {
+            switch (value) {
+                case CUT:
+                    return ParallaxProjectionEngine.SEAM_CUT;
+                case HOLD:
+                    return ParallaxProjectionEngine.SEAM_HOLD;
+                default:
+                    return ParallaxProjectionEngine.SEAM_WRAP;
+            }
+        }
+
+        private static int toEngineInterior(final Interior value) {
+            return value == Interior.LANDMARK
+                    ? ParallaxProjectionEngine.INTERIOR_LANDMARK
+                    : ParallaxProjectionEngine.INTERIOR_PAN;
+        }
+
+        private static int toEngineCurve(final Curve value) {
+            return value == Curve.SMOOTHSTEP
+                    ? ParallaxProjectionEngine.CURVE_SMOOTHSTEP
+                    : ParallaxProjectionEngine.CURVE_LINEAR;
+        }
     }
 
     /** Constructs independent, immutable configurations. */

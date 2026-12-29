@@ -130,7 +130,7 @@ final class ParallaxProjection {
         mEngine.clear();
         mForegroundBridge.mPlane = null;
         mBackgroundBridge.mPlane = null;
-        ParallaxOptions.DEFAULT.applyTo(mConfig);
+        ParallaxOptions.Projection.configure(ParallaxOptions.DEFAULT, mConfig);
         mWrap = false;
         mSubpixel = 0.0;
         mForegroundFirstCell = -1;
@@ -183,7 +183,7 @@ final class ParallaxProjection {
             final boolean reducedMotion) {
         mForegroundBridge.mPlane = foreground;
         mBackgroundBridge.mPlane = background;
-        options.applyTo(mConfig);
+        ParallaxOptions.Projection.configure(options, mConfig);
         final boolean resolved =
                 mEngine.resolve(
                         mForegroundBridge,
