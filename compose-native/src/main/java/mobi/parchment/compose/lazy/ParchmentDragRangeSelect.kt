@@ -316,11 +316,13 @@ private class ParchmentDragRangeSelectNode(
         pass: PointerEventPass,
         bounds: IntSize,
     ) {
-        if (pass != PointerEventPass.Main || !config.enabled) return
+        if (!config.enabled) return
         val session = lassoSession
         if (session != null) {
-            handleActivePointerEvent(pointerEvent, session)
-        } else {
+            if (pass == PointerEventPass.Initial) {
+                handleActivePointerEvent(pointerEvent, session)
+            }
+        } else if (pass == PointerEventPass.Main) {
             handleIdlePointerEvent(pointerEvent)
         }
     }
@@ -337,7 +339,7 @@ private class ParchmentDragRangeSelectNode(
         val changes = pointerEvent.changes
         val activeId = trackedPointerId
         if (activeId == null) {
-            val down = changes.firstOrNull { it.pressed && !it.previousPressed && !it.isConsumed }
+            val down = changes.firstOrNull { it.pressed && !it.previousPressed }
             if (down != null && changes.size == 1) {
                 trackedPointerId = down.id
                 downPosition = down.position
