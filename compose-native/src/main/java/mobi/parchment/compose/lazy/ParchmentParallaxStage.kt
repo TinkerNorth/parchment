@@ -160,23 +160,23 @@ public fun ParchmentParallaxStage(
 }
 
 internal class StageEnvironment(
-    val isInspection: Boolean,
-    val hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None,
+    @JvmField val isInspection: Boolean,
+    @JvmField val hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None,
 )
 
 internal class StageLayoutParams(
-    val fgEntries: List<ParallaxSceneEntry>,
-    val bgEntries: List<ParallaxSceneEntry>,
-    val fgGapPx: Int,
-    val bgGapPx: Int,
-    val options: ParallaxOptions,
-    val environment: StageEnvironment,
+    @JvmField val fgEntries: List<ParallaxSceneEntry>,
+    @JvmField val bgEntries: List<ParallaxSceneEntry>,
+    @JvmField val fgGapPx: Int,
+    @JvmField val bgGapPx: Int,
+    @JvmField val options: ParallaxOptions,
+    @JvmField val environment: StageEnvironment,
 )
 
 internal class StageRenderers(
-    val reducedMotion: Boolean,
-    val backgroundContent: @Composable (Long) -> Unit,
-    val foregroundContent: @Composable (Long) -> Unit,
+    @JvmField val reducedMotion: Boolean,
+    @JvmField val backgroundContent: @Composable (Long) -> Unit,
+    @JvmField val foregroundContent: @Composable (Long) -> Unit,
 )
 
 internal class ParallaxPlaneConfig(
@@ -246,9 +246,9 @@ internal class TwoPlaneParallaxCache {
 }
 
 internal class TwoPlaneStageHost(
-    val state: ParchmentState,
-    val resolver: ParallaxStageResolver,
-    val cache: TwoPlaneParallaxCache,
+    @JvmField val state: ParchmentState,
+    @JvmField val resolver: ParallaxStageResolver,
+    @JvmField val cache: TwoPlaneParallaxCache,
 )
 
 private fun parallaxEntriesMatch(
@@ -270,9 +270,9 @@ private fun parallaxEntriesMatch(
 }
 
 internal class StageSlotKey(
-    val decorative: Boolean,
-    val sceneId: Long,
-    val layerId: Int = 0,
+    @JvmField val decorative: Boolean,
+    @JvmField val sceneId: Long,
+    @JvmField val layerId: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -290,9 +290,9 @@ internal class StageSlotKey(
 }
 
 internal class StagePlacedChild(
-    val placeable: Placeable,
-    val y: Int,
-    val subpixel: Float,
+    @JvmField val placeable: Placeable,
+    @JvmField val y: Int,
+    @JvmField val subpixel: Float,
 )
 
 internal class ParallaxStageResolver(
@@ -531,18 +531,18 @@ internal fun SubcomposeMeasureScope.measureParallaxStage(
 }
 
 internal class PlaneMeasureTarget(
-    val out: MutableList<StagePlacedChild>,
-    val outInfos: MutableList<ParchmentItemInfo>?,
-    val paneWindow: TabletopPaneWindow?,
+    @JvmField val out: MutableList<StagePlacedChild>,
+    @JvmField val outInfos: MutableList<ParchmentItemInfo>?,
+    @JvmField val paneWindow: TabletopPaneWindow?,
 )
 
 internal class PlaneMeasureSpec(
-    val strip: ParallaxPlaneStrip,
-    val pose: ParallaxPoseResult,
+    @JvmField val strip: ParallaxPlaneStrip,
+    @JvmField val pose: ParallaxPoseResult,
     val viewport: IntSize,
-    val decorative: Boolean,
-    val layerId: Int = 0,
-    val extraFocusIndex: Int = -1,
+    @JvmField val decorative: Boolean,
+    @JvmField val layerId: Int = 0,
+    @JvmField val extraFocusIndex: Int = -1,
 ) {
     var pinnedItems: LazyLayoutPinnedItemList? = null
         private set

@@ -7,9 +7,14 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusProperties
+import androidx.compose.ui.focus.FocusPropertiesModifierNode
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
@@ -24,12 +29,15 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
+import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
 private const val HALF_CARD_EXTENT = 0.5f
 private const val MIN_LAYER_CAMERA_DISTANCE = 1f
 private const val CAMERA_DISTANCE_UNIT_PX = 72f
 private const val CAMERA_CLEARANCE_BOUNDS_FACTOR = 1.6f
+private const val INITIAL_SPATIAL_CACHE_CAPACITY = 16
+internal const val FOCUS_Z_INDEX_BOOST: Float = 50f
 
 /**
  * Applies a [ParchmentCardTransformPolicy] to an item inside its graphics layer and z-order during
@@ -61,6 +69,7 @@ internal class CardTransformElement(
     val policy: Any,
     val candidateOverscanPx: Int,
     val cullOffscreen: Boolean,
+    val clipShape: Shape? = null,
 ) : ModifierNodeElement<CardTransformNode>() {
     override fun create(): CardTransformNode =
         CardTransformNode(
@@ -69,9 +78,11 @@ internal class CardTransformElement(
             policy,
             candidateOverscanPx,
             cullOffscreen,
+            clipShape,
         )
 
     override fun update(node: CardTransformNode) {
+        node.clipShape = clipShape
         node.updateTarget(state, itemIndex, policy, candidateOverscanPx, cullOffscreen)
     }
 
@@ -87,7 +98,10 @@ internal class CardTransformElement(
         if (this === other) return true
         if (other !is CardTransformElement) return false
         val targetMatch = state == other.state && itemIndex == other.itemIndex && policy == other.policy
-        return targetMatch && candidateOverscanPx == other.candidateOverscanPx && cullOffscreen == other.cullOffscreen
+        return targetMatch &&
+            candidateOverscanPx == other.candidateOverscanPx &&
+            cullOffscreen == other.cullOffscreen &&
+            clipShape == other.clipShape
     }
 
     override fun hashCode(): Int {
@@ -95,7 +109,8 @@ internal class CardTransformElement(
         result = HASH_MULTIPLIER * result + itemIndex
         result = HASH_MULTIPLIER * result + policy.hashCode()
         result = HASH_MULTIPLIER * result + candidateOverscanPx
-        return HASH_MULTIPLIER * result + cullOffscreen.hashCode()
+        result = HASH_MULTIPLIER * result + cullOffscreen.hashCode()
+        return HASH_MULTIPLIER * result + (clipShape?.hashCode() ?: 0)
     }
 }
 
@@ -105,14 +120,18 @@ internal class CardTransformNode(
     private var policy: Any,
     private var candidateOverscanPx: Int,
     private var cullOffscreen: Boolean,
+    internal var clipShape: Shape? = null,
 ) : Modifier.Node(),
     LayoutModifierNode,
     ParentDataModifierNode,
+    FocusEventModifierNode,
+    FocusPropertiesModifierNode,
     ParchmentZIndexProvider {
-    private val reusableScope: ParchmentMotionTransformScope = ParchmentMotionTransformScope()
     private val reusablePose: MutableSpatialPose = MutableSpatialPose()
     private var lastLayoutDirection: LayoutDirection = LayoutDirection.Ltr
     private var lastDensity: Float = 1f
+    private var isFocused: Boolean = false
+    private var appliedClipShape: Shape? = clipShape
 
     fun updateTarget(
         nextState: ParchmentState,
@@ -123,18 +142,56 @@ internal class CardTransformNode(
     ) {
         val zOrderTargetChanged = state !== nextState || itemIndex != nextItemIndex || policy != nextPolicy
         val changed =
-            zOrderTargetChanged || candidateOverscanPx != nextOverscanPx || cullOffscreen != nextCullOffscreen
+            zOrderTargetChanged ||
+                candidateOverscanPx != nextOverscanPx ||
+                cullOffscreen != nextCullOffscreen ||
+                appliedClipShape != clipShape
         val previousState = state
         state = nextState
         itemIndex = nextItemIndex
         policy = nextPolicy
         candidateOverscanPx = nextOverscanPx
         cullOffscreen = nextCullOffscreen
+        appliedClipShape = clipShape
         if (changed && isAttached) {
             invalidatePlacement()
             if (zOrderTargetChanged) {
                 notifyParentZIndexChanged(previousState, nextState)
             }
+        }
+    }
+
+    override fun onFocusEvent(focusState: FocusState) {
+        val nextFocused = focusState.isFocused || focusState.hasFocus
+        if (isFocused != nextFocused) {
+            isFocused = nextFocused
+            if (isAttached) {
+                notifyParentZIndexChanged(state, state)
+            }
+        }
+    }
+
+    override fun onDetach() {
+        if (isFocused) {
+            isFocused = false
+            notifyParentZIndexChanged(state, state)
+        }
+    }
+
+    override fun applyFocusProperties(focusProperties: FocusProperties) {
+        val currentPolicy = policy
+        val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+        if (reduced || currentPolicy is DirectLayerTransformPolicy) return
+        val info = Snapshot.withoutReadObservation { state.layoutInfo }
+        val item = info.findVisibleItem(itemIndex) ?: return
+        val velocity = Snapshot.withoutReadObservation { readLiveScrollVelocity(state) }
+        val densityVal = if (isAttached) requireDensity().density else lastDensity
+        val rtlVal = (if (isAttached) requireLayoutDirection() else lastLayoutDirection) == LayoutDirection.Rtl
+        val signedDensity = encodeSignedDensity(densityVal, rtlVal)
+        val cache = state.scrollEngine.spatialEvalCache
+        val scope = cache.evaluateCached(info, item, currentPolicy, velocity, signedDensity)
+        if (!scope.visible) {
+            focusProperties.canFocus = false
         }
     }
 
@@ -150,28 +207,32 @@ internal class CardTransformNode(
         val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
         val info = if (reduced) null else Snapshot.withoutReadObservation { state.layoutInfo }
         val item = info?.findVisibleItem(itemIndex)
-        val resolved =
-            if (info == null || item == null) {
-                0f
-            } else {
+        return when {
+            reduced -> if (isFocused) FOCUS_Z_INDEX_BOOST else 0f
+            info == null || item == null -> 0f
+            else -> {
                 val velocity = Snapshot.withoutReadObservation { readLiveScrollVelocity(state) }
-                reusablePose.density = sanitizeDensity(currentDensity())
-                populateSpatialPose(
-                    info = info,
-                    item = item,
-                    velocityPxPerSec = velocity,
-                    target = reusablePose,
-                    isRtl = currentIsRtl(),
-                )
+                val densityVal = if (isAttached) requireDensity().density else lastDensity
+                val rtlVal = (if (isAttached) requireLayoutDirection() else lastLayoutDirection) == LayoutDirection.Rtl
                 val current = policy
+                val resolved: Float
+                val isVisible: Boolean
                 if (current is DirectLayerTransformPolicy) {
-                    current.resolveZIndex(reusablePose)
+                    reusablePose.density = sanitizeDensity(densityVal)
+                    populateSpatialPose(info, item, velocity, reusablePose, isRtl = rtlVal)
+                    resolved = current.resolveZIndex(reusablePose)
+                    isVisible = true
                 } else {
-                    evaluatePolicyIntoScope(current, reusablePose, reusableScope)
-                    reusableScope.zIndex
+                    val signedDensity = encodeSignedDensity(densityVal, rtlVal)
+                    val scope =
+                        state.scrollEngine.spatialEvalCache.evaluateCached(info, item, current, velocity, signedDensity)
+                    resolved = scope.zIndex
+                    isVisible = scope.visible
                 }
+                val safeZ = if (resolved.isFinite()) resolved else 0f
+                if (isFocused && isVisible) safeZ + FOCUS_Z_INDEX_BOOST else safeZ
             }
-        return if (resolved.isFinite()) resolved else 0f
+        }
     }
 
     override fun MeasureScope.measure(
@@ -183,35 +244,12 @@ internal class CardTransformNode(
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             if (!cullOffscreen) {
-                if (isCardVisibleForPlacement()) {
-                    placeable.placeWithLayer(0, 0) {
-                        applyDeferredLayerTransform()
-                    }
+                placeable.placeWithLayer(0, 0) {
+                    applyDeferredLayerTransform()
                 }
             } else {
                 placeWithCulling(placeable)
             }
-        }
-    }
-
-    private fun isCardVisibleForPlacement(): Boolean {
-        val currentPolicy = policy
-        val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
-        val info = if (currentPolicy is DirectLayerTransformPolicy || reduced) null else state.layoutInfo
-        val item = info?.findVisibleItem(itemIndex)
-        return if (info == null || item == null) {
-            true
-        } else {
-            reusablePose.density = sanitizeDensity(currentDensity())
-            populateSpatialPose(
-                info = info,
-                item = item,
-                velocityPxPerSec = readLiveScrollVelocity(state),
-                target = reusablePose,
-                isRtl = currentIsRtl(),
-            )
-            evaluatePolicyIntoScope(currentPolicy, reusablePose, reusableScope)
-            reusableScope.visible
         }
     }
 
@@ -220,25 +258,22 @@ internal class CardTransformNode(
         val info = if (reduced) null else state.layoutInfo
         val item = info?.findVisibleItem(itemIndex)
         if (info == null || item == null) {
-            CardTransformHelpers.applyTransformResult(this, ParchmentTransformResult.Identity)
+            CardTransformHelpers.applyTransformResult(this, ParchmentTransformResult.Identity, clipShape)
             return
         }
         val velocity = readLiveScrollVelocity(state)
-        reusablePose.density = sanitizeDensity(density)
-        populateSpatialPose(
-            info = info,
-            item = item,
-            velocityPxPerSec = velocity,
-            target = reusablePose,
-            isRtl = currentIsRtl(),
-        )
+        val rtlVal = (if (isAttached) requireLayoutDirection() else lastLayoutDirection) == LayoutDirection.Rtl
         val currentPolicy = policy
         if (currentPolicy is DirectLayerTransformPolicy) {
-            CardTransformHelpers.applyTransformResult(this, ParchmentTransformResult.Identity)
+            reusablePose.density = sanitizeDensity(density)
+            populateSpatialPose(info, item, velocity, reusablePose, isRtl = rtlVal)
+            CardTransformHelpers.applyTransformResult(this, ParchmentTransformResult.Identity, clipShape)
             currentPolicy.applyDirect(this, reusablePose)
         } else {
-            evaluatePolicyIntoScope(currentPolicy, reusablePose, reusableScope)
-            CardTransformHelpers.applyScopeToLayer(this, reusableScope)
+            val signedDensity = encodeSignedDensity(density, rtlVal)
+            val scope =
+                state.scrollEngine.spatialEvalCache.evaluateCached(info, item, currentPolicy, velocity, signedDensity)
+            CardTransformHelpers.applyScopeToLayer(this, scope, clipShape)
         }
     }
 
@@ -246,26 +281,28 @@ internal class CardTransformNode(
         val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
         val info = state.layoutInfo
         val item = if (reduced) null else info.findVisibleItem(itemIndex)
-        val density = currentDensity()
+        val densityVal = if (isAttached) requireDensity().density else lastDensity
+        val rtlVal = (if (isAttached) requireLayoutDirection() else lastLayoutDirection) == LayoutDirection.Rtl
         val result =
             if (item != null) {
-                reusablePose.density = sanitizeDensity(density)
-                populateSpatialPose(
-                    info = info,
-                    item = item,
-                    velocityPxPerSec = readLiveScrollVelocity(state),
-                    target = reusablePose,
-                    isRtl = currentIsRtl(),
-                )
-                evaluatePolicyIntoScope(policy, reusablePose, reusableScope)
-                ParchmentTransformResult(reusableScope)
+                val signedDensity = encodeSignedDensity(densityVal, rtlVal)
+                val scope =
+                    state.scrollEngine.spatialEvalCache.evaluateCached(
+                        info = info,
+                        item = item,
+                        policy = policy,
+                        velocity = readLiveScrollVelocity(state),
+                        signedDensity = signedDensity,
+                    )
+                ParchmentTransformResult(scope)
             } else {
                 ParchmentTransformResult.Identity
             }
-        val culled = item != null && (!result.visible || shouldCullCard(info, item, placeable, result, density))
+        val culled = item != null && (!result.visible || shouldCullCard(info, item, placeable, result, densityVal))
         if (!culled) {
-            placeable.placeWithLayer(0, 0, zIndex = result.zIndex) {
-                CardTransformHelpers.applyTransformResult(this, result)
+            val effectiveZ = if (isFocused && result.visible) result.zIndex + FOCUS_Z_INDEX_BOOST else result.zIndex
+            placeable.placeWithLayer(0, 0, zIndex = effectiveZ) {
+                CardTransformHelpers.applyTransformResult(this, result, clipShape)
             }
         }
     }
@@ -296,13 +333,6 @@ internal class CardTransformNode(
             )
         return !visibleAfterProjection
     }
-
-    private fun currentIsRtl(): Boolean {
-        val direction = if (isAttached) requireLayoutDirection() else lastLayoutDirection
-        return direction == LayoutDirection.Rtl
-    }
-
-    private fun currentDensity(): Float = if (isAttached) requireDensity().density else lastDensity
 }
 
 internal fun notifyParentZIndexChanged(
@@ -347,6 +377,77 @@ internal fun resolveSafeLayerCameraDistance(
 }
 
 internal fun sanitizeDensity(density: Float): Float = if (density.isFinite() && density > 1f) density else 1f
+
+internal fun encodeSignedDensity(
+    density: Float,
+    isRtl: Boolean,
+): Float {
+    val safe = sanitizeDensity(density)
+    return if (isRtl) -safe else safe
+}
+
+internal class SpatialMotionFrameCache {
+    private var cachedInfo: ParchmentLayoutInfo? = null
+    private var cachedVelocity: Float = Float.NaN
+    private var count: Int = 0
+    private var indices: IntArray = IntArray(INITIAL_SPATIAL_CACHE_CAPACITY)
+    private var policies: Array<Any?> = arrayOfNulls(INITIAL_SPATIAL_CACHE_CAPACITY)
+    private var signedDensities: FloatArray = FloatArray(INITIAL_SPATIAL_CACHE_CAPACITY)
+    private var scopes: Array<ParchmentMotionTransformScope?> = arrayOfNulls(INITIAL_SPATIAL_CACHE_CAPACITY)
+    private val reusablePose: MutableSpatialPose = MutableSpatialPose()
+
+    fun evaluateCached(
+        info: ParchmentLayoutInfo,
+        item: ParchmentItemInfo,
+        policy: Any,
+        velocity: Float,
+        signedDensity: Float,
+    ): ParchmentMotionTransformScope {
+        if (cachedInfo !== info || cachedVelocity != velocity) {
+            cachedInfo = info
+            cachedVelocity = velocity
+            count = 0
+        } else {
+            for (i in 0 until count) {
+                val match =
+                    indices[i] == item.index &&
+                        policies[i] === policy &&
+                        signedDensities[i] == signedDensity
+                val hit = if (match) scopes[i] else null
+                if (hit != null) return hit
+            }
+        }
+        val slot = ensureSlot()
+        val scope = scopes[slot] ?: ParchmentMotionTransformScope().also { scopes[slot] = it }
+        reusablePose.density = abs(signedDensity)
+        populateSpatialPose(info, item, velocity, reusablePose, isRtl = signedDensity < 0f)
+        evaluatePolicyIntoScope(policy, reusablePose, scope)
+        indices[slot] = item.index
+        policies[slot] = policy
+        signedDensities[slot] = signedDensity
+        count = slot + 1
+        return scope
+    }
+
+    fun clear() {
+        cachedInfo = null
+        cachedVelocity = Float.NaN
+        count = 0
+        policies.fill(null)
+    }
+
+    private fun ensureSlot(): Int {
+        val slot = count
+        if (slot >= indices.size) {
+            val nextSize = indices.size * 2
+            indices = indices.copyOf(nextSize)
+            policies = policies.copyOf(nextSize)
+            signedDensities = signedDensities.copyOf(nextSize)
+            scopes = scopes.copyOf(nextSize)
+        }
+        return slot
+    }
+}
 
 internal fun populateSpatialPose(
     info: ParchmentLayoutInfo,
@@ -450,6 +551,7 @@ private object CardTransformHelpers {
     fun applyScopeToLayer(
         layer: GraphicsLayerScope,
         scope: ParchmentMotionTransformScope,
+        clipShape: Shape? = null,
     ) {
         layer.scaleX = scope.scaleX.coerceAtLeast(0f)
         layer.scaleY = scope.scaleY.coerceAtLeast(0f)
@@ -462,12 +564,18 @@ private object CardTransformHelpers {
         layer.transformOrigin = scope.transformOrigin
         layer.cameraDistance = resolveSafeLayerCameraDistance(scope.cameraDistance, layer.density, layer.size)
         layer.shadowElevation = if (scope.shadowElevation.isFinite()) scope.shadowElevation.coerceAtLeast(0f) else 0f
-        layer.clip = scope.clip
+        if (clipShape != null) {
+            layer.shape = clipShape
+            layer.clip = true
+        } else {
+            layer.clip = scope.clip
+        }
     }
 
     fun applyTransformResult(
         layer: GraphicsLayerScope,
         result: ParchmentTransformResult,
+        clipShape: Shape? = null,
     ) {
         layer.scaleX = result.scaleX
         layer.scaleY = result.scaleY
@@ -480,6 +588,11 @@ private object CardTransformHelpers {
         layer.transformOrigin = result.transformOrigin
         layer.cameraDistance = resolveSafeLayerCameraDistance(result.cameraDistance, layer.density, layer.size)
         layer.shadowElevation = result.shadowElevation
-        layer.clip = result.clip
+        if (clipShape != null) {
+            layer.shape = clipShape
+            layer.clip = true
+        } else {
+            layer.clip = result.clip
+        }
     }
 }

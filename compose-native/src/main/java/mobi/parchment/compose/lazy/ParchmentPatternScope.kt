@@ -165,7 +165,7 @@ internal class PatternContentCollector : ParchmentPatternScope {
     ): ParchmentSnapshot {
         val direct = if (copied.size == 1) copied[0].backingSnapshot else null
         return when {
-            count == 0 -> IntervalSnapshot.Empty
+            count == 0 -> EMPTY_INTERVAL_SNAPSHOT
             direct != null -> direct
             else -> SegmentedSnapshot(copied, count)
         }
@@ -198,8 +198,19 @@ internal class PatternItemProvider(
     ) {
         val segment = findSegment(segments, index)
         val pinned = pinnedItems
+        val morphFocus = LocalMorphFocusRegistry.current
         if (pinned != null) {
             LazyLayoutPinnableItem(key, index, pinned) {
+                if (morphFocus != null) {
+                    MorphFocusItemSlot(morphFocus, key) {
+                        segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+                    }
+                } else {
+                    segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+                }
+            }
+        } else if (morphFocus != null) {
+            MorphFocusItemSlot(morphFocus, key) {
                 segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
             }
         } else {

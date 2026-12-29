@@ -243,7 +243,7 @@ private class GridSurfaceCache {
     private var fixedLanes: Int = 0
     private var minLanePx: Int = 0
     private var lookup: GridSpanSizeLookup? = null
-    private var boundary: SnapshotBoundaryMeta = SnapshotBoundaryMeta.Empty
+    private var boundary: SnapshotBoundaryMeta = EMPTY_SNAPSHOT_BOUNDARY
 
     fun resolve(
         config: GridLayoutConfig,
@@ -289,7 +289,7 @@ private class GridSurfaceCache {
         if (prependDelta <= 0) return null
         val oldFirstId = boundary.firstId
         if (trySpliceBands(config, provider, prependDelta)) {
-            boundary = SnapshotBoundaryMeta.capture(provider)
+            boundary = captureSnapshotBoundary(provider)
         } else {
             rebuild(config, provider, breadth)
         }
@@ -343,7 +343,7 @@ private class GridSurfaceCache {
         val appended = canExpand && bandDelta >= 0 && currentBands.canAppend(bandDelta)
         if (appended) {
             if (bandDelta > 0) currentBands.appendItems(bandDelta)
-            boundary = SnapshotBoundaryMeta.capture(provider)
+            boundary = captureSnapshotBoundary(provider)
         }
         return appended
     }
@@ -367,7 +367,7 @@ private class GridSurfaceCache {
         fixedLanes = config.fixedLanes
         minLanePx = config.minLanePx
         lookup = config.spanSizeLookup
-        boundary = SnapshotBoundaryMeta.capture(provider)
+        boundary = captureSnapshotBoundary(provider)
     }
 
     private fun matchesGeometry(

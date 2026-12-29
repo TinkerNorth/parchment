@@ -139,7 +139,7 @@ private fun LazyLayoutMeasureScope.measurePageAt(
     val primary = measurables[0].measure(childConstraints)
     val flags =
         if (measurables.size == 1) {
-            if (isFocusExtra) MeasuredPageFlags.FocusExtra else MeasuredPageFlags.Normal
+            if (isFocusExtra) FOCUS_EXTRA_MEASURED_PAGE_FLAGS else NORMAL_MEASURED_PAGE_FLAGS
         } else {
             val extras = List(measurables.size - 1) { idx -> measurables[idx + 1].measure(childConstraints) }
             MeasuredPageFlags(extraPlaceables = extras, isFocusExtra = isFocusExtra)

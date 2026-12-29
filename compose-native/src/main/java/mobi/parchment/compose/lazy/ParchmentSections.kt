@@ -56,14 +56,14 @@ public class ParchmentSectionDecoration(
 }
 
 internal class StickyHeaderEntry(
-    val position: Int,
-    val level: Int,
+    @JvmField val position: Int,
+    @JvmField val level: Int,
 )
 
 internal class SectionDecorationRange(
-    val startIndex: Int,
-    val endIndex: Int,
-    val decoration: ParchmentSectionDecoration,
+    @JvmField val startIndex: Int,
+    @JvmField val endIndex: Int,
+    @JvmField val decoration: ParchmentSectionDecoration,
 )
 
 internal class StickyPinTracker {

@@ -19,18 +19,18 @@ private const val PACK_INDEX_SHIFT = 32
 private const val LOW_INT_MASK = 0xFFFF_FFFFL
 
 internal class ListLayoutFlags(
-    val reverseLayout: Boolean,
-    val circular: Boolean = false,
-    val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
+    @JvmField val reverseLayout: Boolean,
+    @JvmField val circular: Boolean = false,
+    @JvmField val prependOptions: PrependAnchorOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
 )
 
 internal class ListLayoutConfig(
-    val orientation: Orientation,
-    val spacingPx: Int,
-    val extentProvider: ItemExtentProvider?,
-    val followTailPx: Int,
-    val contentPadding: PaddingValues,
-    val flags: ListLayoutFlags,
+    @JvmField val orientation: Orientation,
+    @JvmField val spacingPx: Int,
+    @JvmField val extentProvider: ItemExtentProvider?,
+    @JvmField val followTailPx: Int,
+    @JvmField val contentPadding: PaddingValues,
+    @JvmField val flags: ListLayoutFlags,
 ) {
     val reverseLayout: Boolean
         get() = flags.reverseLayout
@@ -52,12 +52,12 @@ internal class ListLayoutConfig(
 }
 
 internal class ListMeasuredRow(
-    val position: Int,
-    val key: Long,
-    val placeable: Placeable,
+    @JvmField val position: Int,
+    @JvmField val key: Long,
+    @JvmField val placeable: Placeable,
     val offset: IntOffset,
-    val zIndex: Float = 0f,
-    val extraPlaceables: List<Placeable>? = null,
+    @JvmField val zIndex: Float = 0f,
+    @JvmField val extraPlaceables: List<Placeable>? = null,
 ) {
     val width: Int
         get() = maxAxisDimension(placeable.width, extraPlaceables, vertical = false)
@@ -81,29 +81,44 @@ internal class ListMeasuredRow(
 }
 
 internal class ListMeasurePass(
-    val config: ListLayoutConfig,
-    val provider: ListItemProvider,
-    val surface: ListExtentSurface,
+    @JvmField val config: ListLayoutConfig,
+    @JvmField val provider: ListItemProvider,
+    @JvmField val surface: ListExtentSurface,
     val childConstraints: Constraints,
     val viewportSize: IntSize,
-    val padding: ResolvedContentPadding,
+    @JvmField val padding: ResolvedContentPadding,
 ) {
-    val vertical: Boolean = config.orientation == Orientation.Vertical
-    val viewportMain: Int = if (vertical) viewportSize.height else viewportSize.width
-    val rows: MutableList<ListMeasuredRow> = ArrayList()
-    val infos: MutableList<ParchmentItemInfo> = ArrayList()
-    val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
-    var firstMeasured: Int = -1
-    var lastMeasured: Int = -1
-    var circularMeasuredCount: Int = 0
-    var firstCircularMainCoord: Int? = null
-    var firstVisibleCircular: Long = -1L
-    var circularAnchorIndex: Int = -1
-    var circularAnchorMainCoord: Int = 0
-    var windowClipToPadding: Boolean = false
-    var pinToTail: Boolean = false
-    var upwardAnchorPosition: Int = -1
-    var silentOffsetShift: Long = 0L
+    @JvmField val vertical: Boolean = config.orientation == Orientation.Vertical
+
+    @JvmField val viewportMain: Int = if (vertical) viewportSize.height else viewportSize.width
+
+    @JvmField val rows: MutableList<ListMeasuredRow> = ArrayList()
+
+    @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
+
+    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+
+    @JvmField var firstMeasured: Int = -1
+
+    @JvmField var lastMeasured: Int = -1
+
+    @JvmField var circularMeasuredCount: Int = 0
+
+    @JvmField var firstCircularMainCoord: Int? = null
+
+    @JvmField var firstVisibleCircular: Long = -1L
+
+    @JvmField var circularAnchorIndex: Int = -1
+
+    @JvmField var circularAnchorMainCoord: Int = 0
+
+    @JvmField var windowClipToPadding: Boolean = false
+
+    @JvmField var pinToTail: Boolean = false
+
+    @JvmField var upwardAnchorPosition: Int = -1
+
+    @JvmField var silentOffsetShift: Long = 0L
 
     fun itemOffset(
         layoutDirection: LayoutDirection,

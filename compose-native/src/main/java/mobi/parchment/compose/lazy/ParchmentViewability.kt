@@ -142,11 +142,11 @@ public class ParchmentViewabilityConfig(
 }
 
 private class TrackedViewabilityEntry(
-    var index: Int,
-    val enteredAtMillis: Long,
-    var lastFraction: Float,
-    var impressionCommitted: Boolean = false,
-    var seenInPass: Boolean = true,
+    @JvmField var index: Int,
+    @JvmField val enteredAtMillis: Long,
+    @JvmField var lastFraction: Float,
+    @JvmField var impressionCommitted: Boolean = false,
+    @JvmField var seenInPass: Boolean = true,
 )
 
 /**

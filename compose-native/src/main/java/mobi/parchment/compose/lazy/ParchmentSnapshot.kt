@@ -105,7 +105,7 @@ public class ParchmentAnchor(
 }
 
 @Immutable
-internal class IntervalSnapshot private constructor(
+internal class IntervalSnapshot(
     private val ids: LongArray,
     private val indexById: LongIntMap,
 ) : ParchmentSnapshot {
@@ -115,29 +115,27 @@ internal class IntervalSnapshot private constructor(
     override fun idAt(position: Int): Long = ids[position]
 
     override fun positionForStableId(stableId: Long): Int = indexById.getOrDefault(stableId, NO_POSITION)
+}
 
-    companion object {
-        val Empty: IntervalSnapshot = IntervalSnapshot(LongArray(0), MutableLongIntMap(0))
+internal val EMPTY_INTERVAL_SNAPSHOT: IntervalSnapshot = IntervalSnapshot(LongArray(0), MutableLongIntMap(0))
 
-        fun build(
-            count: Int,
-            idAt: (Int) -> Long,
-        ): IntervalSnapshot {
-            require(count >= 0) { "Snapshot item count must be nonnegative." }
-            if (count == 0) return Empty
-            val ids = LongArray(count)
-            val indexById = MutableLongIntMap(count)
-            for (index in 0 until count) {
-                val id = idAt(index)
-                require(!indexById.containsKey(id)) {
-                    "Duplicate stable key $id at positions ${indexById[id]} and $index."
-                }
-                ids[index] = id
-                indexById[id] = index
-            }
-            return IntervalSnapshot(ids, indexById)
+internal fun buildIntervalSnapshot(
+    count: Int,
+    idAt: (Int) -> Long,
+): IntervalSnapshot {
+    require(count >= 0) { "Snapshot item count must be nonnegative." }
+    if (count == 0) return EMPTY_INTERVAL_SNAPSHOT
+    val ids = LongArray(count)
+    val indexById = MutableLongIntMap(count)
+    for (index in 0 until count) {
+        val id = idAt(index)
+        require(!indexById.containsKey(id)) {
+            "Duplicate stable key $id at positions ${indexById[id]} and $index."
         }
+        ids[index] = id
+        indexById[id] = index
     }
+    return IntervalSnapshot(ids, indexById)
 }
 
 @Immutable

@@ -15,12 +15,12 @@ import mobi.parchment.widget.adapterview.gridview.GridSpanSurface
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 
 internal class GridLayoutConfig(
-    val fixedLanes: Int,
-    val minLanePx: Int,
-    val horizontalSpacingPx: Int,
-    val verticalSpacingPx: Int,
-    val spanSizeLookup: GridSpanSizeLookup?,
-    val contentPadding: PaddingValues,
+    @JvmField val fixedLanes: Int,
+    @JvmField val minLanePx: Int,
+    @JvmField val horizontalSpacingPx: Int,
+    @JvmField val verticalSpacingPx: Int,
+    @JvmField val spanSizeLookup: GridSpanSizeLookup?,
+    @JvmField val contentPadding: PaddingValues,
 ) {
     var hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None
         private set
@@ -41,11 +41,11 @@ internal class GridLayoutConfig(
 }
 
 internal class GridLayoutFlags(
-    val reverseLayout: Boolean = false,
-    val clipToPadding: Boolean = false,
-    val isInspection: Boolean = false,
-    val animationsDisabled: Boolean = false,
-    val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
+    @JvmField val reverseLayout: Boolean = false,
+    @JvmField val clipToPadding: Boolean = false,
+    @JvmField val isInspection: Boolean = false,
+    @JvmField val animationsDisabled: Boolean = false,
+    @JvmField val prependOptions: PrependAnchorOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
 ) {
     fun matchesLayout(other: GridLayoutFlags): Boolean =
         reverseLayout == other.reverseLayout &&
@@ -54,31 +54,36 @@ internal class GridLayoutFlags(
 }
 
 internal class GridOffsetRestoreContext(
-    val resolveResult: ExtentResolveResult,
-    val previousOffset: Long,
-    val previousAnchor: ParchmentAnchor?,
-    val prependOptions: PrependAnchorOptions,
+    @JvmField val resolveResult: ExtentResolveResult,
+    @JvmField val previousOffset: Long,
+    @JvmField val previousAnchor: ParchmentAnchor?,
+    @JvmField val prependOptions: PrependAnchorOptions,
 )
 
 internal class GridOffsetRestoreOutcome(
-    val silentShift: Long = 0L,
-    val prependAnchorBand: Int = -1,
+    @JvmField val silentShift: Long = 0L,
+    @JvmField val prependAnchorBand: Int = -1,
 )
 
 internal class GridMeasurePass(
-    val provider: PatternItemProvider,
-    val spans: GridSpanSurface,
-    val bands: ListExtentSurface,
+    @JvmField val provider: PatternItemProvider,
+    @JvmField val spans: GridSpanSurface,
+    @JvmField val bands: ListExtentSurface,
     val viewportSize: IntSize,
-    val padding: ResolvedContentPadding,
-    val reversed: Boolean,
+    @JvmField val padding: ResolvedContentPadding,
+    @JvmField val reversed: Boolean,
 ) {
-    val placed: MutableList<MeasuredTilePlacement> = ArrayList()
-    val infos: MutableList<ParchmentItemInfo> = ArrayList()
-    val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
-    var upwardAnchorBand: Int = -1
-    var silentOffsetShift: Long = 0L
-    var paneGeometry: GridPaneGeometry? = null
+    @JvmField val placed: MutableList<MeasuredTilePlacement> = ArrayList()
+
+    @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
+
+    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+
+    @JvmField var upwardAnchorBand: Int = -1
+
+    @JvmField var silentOffsetShift: Long = 0L
+
+    @JvmField var paneGeometry: GridPaneGeometry? = null
 
     fun laneLeft(lane: Int): Int = paneGeometry?.laneLeft(lane) ?: spans.laneLeft(lane)
 

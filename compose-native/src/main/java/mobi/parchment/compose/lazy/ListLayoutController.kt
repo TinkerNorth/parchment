@@ -368,7 +368,7 @@ private class ListExtentCache {
     private var generation: Long = 0L
     private var breadthPx: Int = -1
     private var vertical: Boolean = true
-    private var boundary: SnapshotBoundaryMeta = SnapshotBoundaryMeta.Empty
+    private var boundary: SnapshotBoundaryMeta = EMPTY_SNAPSHOT_BOUNDARY
 
     fun resolve(
         config: ListLayoutConfig,
@@ -399,7 +399,7 @@ private class ListExtentCache {
                 ExtentResolveResult(ExtentReuseMode.UNCHANGED)
             canAppend(existing, provider, anchor) -> {
                 existing.appendItems(provider.itemCount - existing.itemCount)
-                boundary = SnapshotBoundaryMeta.capture(provider)
+                boundary = captureSnapshotBoundary(provider)
                 ExtentResolveResult(ExtentReuseMode.APPENDED)
             }
             else -> resolvePrependAgainstExisting(existing, spec, provider, anchor)
@@ -415,7 +415,7 @@ private class ListExtentCache {
         if (prependDelta <= 0) return null
         val oldFirstId = boundary.firstId
         if (trySplicePrepend(existing, provider, prependDelta)) {
-            boundary = SnapshotBoundaryMeta.capture(provider)
+            boundary = captureSnapshotBoundary(provider)
         } else {
             rebuild(spec, provider)
         }
@@ -442,7 +442,7 @@ private class ListExtentCache {
         generation = spec.generation
         breadthPx = spec.breadth
         vertical = spec.vertical
-        boundary = SnapshotBoundaryMeta.capture(provider)
+        boundary = captureSnapshotBoundary(provider)
     }
 
     private fun matchesMeta(

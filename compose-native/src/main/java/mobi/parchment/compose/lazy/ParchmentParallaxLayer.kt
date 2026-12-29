@@ -245,30 +245,30 @@ internal class MultiLayerParallaxCache {
 }
 
 private class MultiLayerStageHost(
-    val state: ParchmentState,
-    val resolver: ParallaxStageResolver,
-    val cache: MultiLayerParallaxCache,
+    @JvmField val state: ParchmentState,
+    @JvmField val resolver: ParallaxStageResolver,
+    @JvmField val cache: MultiLayerParallaxCache,
 )
 
 private class PreparedParallaxLayer(
-    val layerId: Int,
-    val depthFactor: Float,
-    val entries: List<ParallaxSceneEntry>,
-    val gapPx: Int,
-    val content: @Composable (Long) -> Unit,
+    @JvmField val layerId: Int,
+    @JvmField val depthFactor: Float,
+    @JvmField val entries: List<ParallaxSceneEntry>,
+    @JvmField val gapPx: Int,
+    @JvmField val content: @Composable (Long) -> Unit,
 )
 
 private class MultiLayerFlags(
-    val isInspection: Boolean,
-    val reducedMotion: Boolean,
+    @JvmField val isInspection: Boolean,
+    @JvmField val reducedMotion: Boolean,
 )
 
 private class MultiLayerStageParams(
-    val fgEntries: List<ParallaxSceneEntry>,
-    val fgGapPx: Int,
-    val layers: List<PreparedParallaxLayer>,
-    val options: ParallaxOptions,
-    val flags: MultiLayerFlags,
+    @JvmField val fgEntries: List<ParallaxSceneEntry>,
+    @JvmField val fgGapPx: Int,
+    @JvmField val layers: List<PreparedParallaxLayer>,
+    @JvmField val options: ParallaxOptions,
+    @JvmField val flags: MultiLayerFlags,
 )
 
 private fun SubcomposeMeasureScope.measureMultiLayerStage(

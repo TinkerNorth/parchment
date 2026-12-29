@@ -28,12 +28,12 @@ private const val HALF = 0.5f
 private const val CORNER_QUANTIZE_STEPS = 2f
 
 internal class BackReturnGeometry(
-    val scaleX: Float,
-    val scaleY: Float,
-    val translationX: Float,
-    val translationY: Float,
-    val cornerRadiusPx: Float,
-    val alpha: Float = 1f,
+    @JvmField val scaleX: Float,
+    @JvmField val scaleY: Float,
+    @JvmField val translationX: Float,
+    @JvmField val translationY: Float,
+    @JvmField val cornerRadiusPx: Float,
+    @JvmField val alpha: Float = 1f,
 )
 
 internal class BackReturnShapeCache {

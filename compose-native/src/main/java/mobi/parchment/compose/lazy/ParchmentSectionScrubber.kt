@@ -3,7 +3,9 @@
 
 package mobi.parchment.compose.lazy
 
+import android.view.SoundEffectConstants
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.runtime.Composable
@@ -19,11 +21,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +51,8 @@ private const val HASH_MULTIPLIER = 31
 private const val HALF = 0.5f
 private const val TRACK_WIDTH_DP = 4
 private const val THUMB_RADIUS_DP = 8
+private const val FOCUS_RING_PADDING_DP = 3
+private const val FOCUS_RING_STROKE_DP = 2
 private const val TICK_RADIUS_DP = 2
 private const val MIN_TICK_SPACING_MULTIPLIER = 3f
 private const val DEFAULT_TRACK_COLOR = 0x33000000L
@@ -209,11 +221,19 @@ public fun ParchmentSectionScrubber(
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragIndex by remember { mutableIntStateOf(0) }
+    val keyNavIndex = remember(sections, state) { mutableIntStateOf(-1) }
+    var focused by remember { mutableStateOf(false) }
+    val view = LocalView.current
     val maxIndex = (sections.size - 1).coerceAtLeast(0)
     val interactive = enabled && sections.size > 0
     val activeIndex by remember(sections, state) {
         derivedStateOf {
-            val raw = if (dragging) dragIndex else sections.indexForPosition(state.firstVisibleItemIndex)
+            val raw =
+                when {
+                    dragging -> dragIndex
+                    keyNavIndex.intValue >= 0 -> keyNavIndex.intValue
+                    else -> sections.indexForPosition(state.firstVisibleItemIndex)
+                }
             raw.coerceIn(0, maxIndex)
         }
     }
@@ -223,14 +243,22 @@ public fun ParchmentSectionScrubber(
             state = state,
             interactive = interactive,
             onSectionSelected = onSectionSelected,
-            onDraggingChanged = { dragging = it },
+            onDraggingChanged = {
+                dragging = it
+                if (it) keyNavIndex.intValue = -1
+            },
             onDragIndexChanged = { dragIndex = it },
         )
     val scrubberModifier =
         modifier
             .scrubberSemantics(sections, activeIndex, interactive) { target ->
                 callbacksState.value.onTap(target)
-            }.scrubberGestures(
+            }.onFocusChanged { focusState ->
+                focused = focusState.isFocused
+                if (!focusState.isFocused) keyNavIndex.intValue = -1
+            }.scrubberKeyNavigation(sections, state, activeIndex, keyNavIndex, interactive, callbacksState, view)
+            .focusable(enabled = interactive)
+            .scrubberGestures(
                 sections = sections,
                 state = state,
                 interactive = interactive,
@@ -242,7 +270,77 @@ public fun ParchmentSectionScrubber(
             activeIndex = activeIndex,
             colors = colors,
             reverseLayout = state.layoutInfo.reverseLayout,
+            focused = focused,
         )
+    }
+}
+
+@Suppress("LongParameterList")
+private fun Modifier.scrubberKeyNavigation(
+    sections: ParchmentSectionList,
+    state: ParchmentState,
+    activeIndex: Int,
+    keyNavIndex: androidx.compose.runtime.MutableIntState,
+    interactive: Boolean,
+    callbacksState: State<ScrubberGestureCallbacks>,
+    view: android.view.View,
+): Modifier =
+    onKeyEvent { event ->
+        val current = if (keyNavIndex.intValue >= 0) keyNavIndex.intValue else activeIndex
+        val target =
+            if (interactive) {
+                resolveScrubberKeyTarget(
+                    key = event.key,
+                    type = event.type,
+                    activeIndex = current,
+                    sectionCount = sections.size,
+                    reverseLayout = state.layoutInfo.reverseLayout,
+                )
+            } else {
+                -1
+            }
+        if (target >= 0) {
+            keyNavIndex.intValue = target
+            if (view.isSoundEffectsEnabled) {
+                val sound =
+                    if (target >= current) {
+                        SoundEffectConstants.NAVIGATION_DOWN
+                    } else {
+                        SoundEffectConstants.NAVIGATION_UP
+                    }
+                view.playSoundEffect(sound)
+            }
+            callbacksState.value.onTap(target)
+            true
+        } else {
+            false
+        }
+    }
+
+internal fun resolveScrubberKeyTarget(
+    key: Key,
+    type: KeyEventType,
+    activeIndex: Int,
+    sectionCount: Int,
+    reverseLayout: Boolean,
+): Int {
+    if (type != KeyEventType.KeyDown || sectionCount <= 0) return -1
+    val last = sectionCount - 1
+    val clamped = activeIndex.coerceIn(0, last)
+    return when (key) {
+        Key.DirectionUp -> {
+            val next = clamped + if (reverseLayout) 1 else -1
+            if (next in 0..last) next else -1
+        }
+        Key.DirectionDown -> {
+            val next = clamped + if (reverseLayout) -1 else 1
+            if (next in 0..last) next else -1
+        }
+        Key.PageUp, Key.ChannelUp -> (clamped - 1).coerceAtLeast(0)
+        Key.PageDown, Key.ChannelDown -> (clamped + 1).coerceAtMost(last)
+        Key.MoveHome -> 0
+        Key.MoveEnd -> last
+        else -> -1
     }
 }
 
@@ -389,6 +487,7 @@ private fun DrawScope.drawScrubberRail(
     activeIndex: Int,
     colors: ParchmentScrubberColors,
     reverseLayout: Boolean = false,
+    focused: Boolean = false,
 ) {
     if (sectionCount <= 0) return
     val maxIndex = (sectionCount - 1).coerceAtLeast(0)
@@ -415,7 +514,16 @@ private fun DrawScope.drawScrubberRail(
     }
     val rawActiveFraction = if (maxIndex == 0) 0f else activeIndex.toFloat() / maxIndex.toFloat()
     val activeFraction = if (reverseLayout) 1f - rawActiveFraction else rawActiveFraction
-    drawCircle(colors.thumbColor, radius = thumbRadius, center = Offset(centerX, topY + span * activeFraction))
+    val thumbCenter = Offset(centerX, topY + span * activeFraction)
+    drawCircle(colors.thumbColor, radius = thumbRadius, center = thumbCenter)
+    if (focused) {
+        drawCircle(
+            color = colors.thumbColor,
+            radius = thumbRadius + FOCUS_RING_PADDING_DP.dp.toPx(),
+            center = thumbCenter,
+            style = Stroke(width = FOCUS_RING_STROKE_DP.dp.toPx()),
+        )
+    }
 }
 
 internal fun computeScrubberTickStep(

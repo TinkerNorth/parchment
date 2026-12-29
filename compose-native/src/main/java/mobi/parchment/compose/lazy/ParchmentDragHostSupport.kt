@@ -26,10 +26,10 @@ import kotlinx.coroutines.launch
 import kotlin.math.hypot
 
 internal class RegisteredDropZone(
-    val collectionId: Any,
-    var boundsInRoot: Rect,
-    var state: ParchmentState,
-    var onTransfer: ((payload: ParchmentDragPayload, targetIndex: Int) -> Unit)?,
+    @JvmField val collectionId: Any,
+    @JvmField var boundsInRoot: Rect,
+    @JvmField var state: ParchmentState,
+    @JvmField var onTransfer: ((payload: ParchmentDragPayload, targetIndex: Int) -> Unit)?,
 )
 
 internal class DragHostOriginElement(
