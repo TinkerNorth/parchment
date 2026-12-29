@@ -296,6 +296,29 @@ internal class AsyncListAdapterAwaitTest {
     }
 
     @Test
+    fun submitListAndAwaitNullClearsAdapterIdenticallyToEmptyList() {
+        val executor = QueuedDiffExecutor()
+        val adapter = DiffTestAdapter(executor)
+
+        val initial = scope.async { adapter.submitListAndAwait(listOf(DiffRow(1L, "A"), DiffRow(2L, "B"))) }
+        executor.drain()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(runBlocking(worker) { withTimeout(5_000L) { initial.await() } })
+        assertEquals(2, adapter.count)
+
+        val cleared = scope.async { adapter.submitListAndAwait(null) }
+        executor.drain()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue(runBlocking(worker) { withTimeout(5_000L) { cleared.await() } })
+        assertEquals(0, adapter.count)
+
+        val emptyNullNoOp = scope.async { adapter.submitListAndAwait(null) }
+        assertTrue(emptyNullNoOp.isCompleted)
+        assertTrue(runBlocking(worker) { withTimeout(5_000L) { emptyNullNoOp.await() } })
+        assertEquals(0, executor.pendingCount)
+    }
+
+    @Test
     fun asDiffExecutorDispatchesAsyncListAdapterDiffOntoCoroutineDispatcher() {
         val dispatcher = RecordingQueueDispatcher()
         val adapter = DiffTestAdapter(dispatcher.asDiffExecutor())

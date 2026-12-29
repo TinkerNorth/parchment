@@ -27,7 +27,8 @@ public fun CoroutineDispatcher.asDiffExecutor(): Executor = asExecutor()
 
 /**
  * Submits [items] to this [AsyncListAdapter] on the main looper and suspends until the snapshot
- * is committed, superseded, or rejected.
+ * is committed, superseded, or rejected. Passing `null` clears the adapter identically to passing
+ * an empty list.
  *
  * Returns `true` when [items] commits as the active adapter contents (including empty-to-empty
  * and identical-content commits) and `false` if a newer submission supersedes this request before
@@ -37,10 +38,10 @@ public fun CoroutineDispatcher.asDiffExecutor(): Executor = asExecutor()
  * without cancelling the adapter's background diff.
  *
  * @param T immutable item model type
- * @param items ordered list of items to diff and publish
+ * @param items ordered list of items to diff and publish, or `null` to clear the adapter
  * @return `true` if [items] committed, or `false` if superseded before publication
  */
-public suspend fun <T> AsyncListAdapter<T>.submitListAndAwait(items: List<T>): Boolean =
+public suspend fun <T> AsyncListAdapter<T>.submitListAndAwait(items: List<T>?): Boolean =
     withContext(Dispatchers.Main.immediate) {
         ensureActive()
         val receipt = ListSubmissionReceipt()

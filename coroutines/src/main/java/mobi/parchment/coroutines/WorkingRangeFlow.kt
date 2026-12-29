@@ -62,44 +62,55 @@ public fun AbstractAdapterView<*, *>.workingRangeSnapshots(): Flow<WorkingRangeS
  * @return cold un-conflated flow of [WorkingRangeEvent] notifications
  */
 public fun AbstractAdapterView<*, *>.workingRangeEvents(): Flow<WorkingRangeEvent> =
-    workingRangeEvents(
-        capacity = Channel.UNLIMITED,
-        onBufferOverflow = BufferOverflow.SUSPEND,
-    )
+    rawWorkingRangeEvents()
+        .buffer(capacity = Channel.UNLIMITED)
+        .flowOn(Dispatchers.Main.immediate)
 
 /**
  * Emits ordered [WorkingRangeEvent] updates (snapshot changes, tier entries, and tier exits) for
- * each collector with configurable channel buffering by wrapping
+ * each collector with bounded non-suspending channel buffering by wrapping
  * [AbstractAdapterView.observeWorkingRange] on the main looper.
  *
- * Pass a bounded [capacity] and [BufferOverflow.DROP_OLDEST] (or [BufferOverflow.DROP_LATEST]) on
+ * Pass a positive [capacity] and [BufferOverflow.DROP_OLDEST] (or [BufferOverflow.DROP_LATEST]) on
  * memory-constrained devices such as Android TV sticks so rapid D-pad repeat scrolling cannot grow
- * the event channel unboundedly while a slow collector catches up. Note that dropping events may
- * skip individual [WorkingRangeEvent.ItemEntered] or [WorkingRangeEvent.ItemExited] transitions;
- * use [workingRangeSnapshots] or [Channel.UNLIMITED] when strict entry/exit pairing is required.
+ * the event channel unboundedly while a slow collector catches up. Because native UI callbacks push
+ * events synchronously via [SendChannel.trySend], [BufferOverflow.SUSPEND] is rejected fail-fast;
+ * use the zero-argument [workingRangeEvents] overload for lossless unbounded buffering or
+ * [workingRangeSnapshots] when only the latest working-range bounds are needed.
  *
  * Each collection owns an independent [mobi.parchment.widget.adapterview.WorkingRangeSubscription]
  * that is closed automatically when collection ends or is cancelled. Closing a subscription does
  * not emit synthetic [WorkingRangeEvent.ItemExited] events for active items, so callers should
  * release any started work in a `finally` block.
  *
- * @param capacity buffer capacity forwarded to [kotlinx.coroutines.flow.buffer], defaulting to
- *   [Channel.UNLIMITED]
- * @param onBufferOverflow overflow policy applied when [capacity] is exceeded, defaulting to
- *   [BufferOverflow.SUSPEND]
+ * @param capacity positive bounded buffer capacity forwarded to [kotlinx.coroutines.flow.buffer]
+ * @param onBufferOverflow non-suspending overflow policy applied when [capacity] is exceeded,
+ *   defaulting to [BufferOverflow.DROP_OLDEST]
  * @return cold flow of [WorkingRangeEvent] notifications buffered with [capacity] and
  *   [onBufferOverflow]
  */
 public fun AbstractAdapterView<*, *>.workingRangeEvents(
-    capacity: Int = Channel.UNLIMITED,
-    onBufferOverflow: BufferOverflow = BufferOverflow.SUSPEND,
-): Flow<WorkingRangeEvent> =
+    capacity: Int,
+    onBufferOverflow: BufferOverflow = BufferOverflow.DROP_OLDEST,
+): Flow<WorkingRangeEvent> {
+    require(capacity > 0 && capacity != Channel.UNLIMITED) {
+        "Bounded workingRangeEvents capacity must be positive and finite; " +
+            "use 0-arg workingRangeEvents() for lossless buffering."
+    }
+    require(onBufferOverflow != BufferOverflow.SUSPEND) {
+        "Bounded workingRangeEvents does not support BufferOverflow.SUSPEND; use DROP_OLDEST or DROP_LATEST."
+    }
+    return rawWorkingRangeEvents()
+        .buffer(capacity = capacity, onBufferOverflow = onBufferOverflow)
+        .flowOn(Dispatchers.Main.immediate)
+}
+
+private fun AbstractAdapterView<*, *>.rawWorkingRangeEvents(): Flow<WorkingRangeEvent> =
     callbackFlow {
         ensureActive()
         val subscription = observeWorkingRange(WorkingRangeEventEmitter(channel))
         awaitClose { subscription.close() }
-    }.buffer(capacity = capacity, onBufferOverflow = onBufferOverflow)
-        .flowOn(Dispatchers.Main.immediate)
+    }
 
 private class WorkingRangeSnapshotEmitter(
     private val snapshots: SendChannel<WorkingRangeSnapshot>,

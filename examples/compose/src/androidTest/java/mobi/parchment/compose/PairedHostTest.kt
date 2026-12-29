@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.isEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.listview.ListView
@@ -124,9 +123,9 @@ class PairedHostTest {
         var edge = 0
 
         fun observe(screen: ShelfConsumerActivity) {
-            stage = screen.findViewById(R.id.parchment_compose_pair)
-            back = stage.findViewById(R.id.parchment_compose_background)
-            front = stage.findViewById(R.id.parchment_compose_foreground)
+            stage = requireNotNull(screen.findFirstHostView<ParallaxView>())
+            back = stage.backgroundPlane()
+            front = stage.foregroundPlane()
             stage.viewTreeObserver.addOnPreDrawListener(this)
             stage.invalidate()
         }
@@ -142,7 +141,7 @@ class PairedHostTest {
         }
 
         fun capture(screen: ShelfConsumerActivity) {
-            assertSame(stage, screen.findViewById<View>(R.id.parchment_compose_pair))
+            assertSame(stage, screen.findFirstHostView<ParallaxView>())
             assertEquals(options, stage.options)
             assertSame(art, back.adapter)
             assertSame(chapters, front.adapter)

@@ -21,7 +21,7 @@ import mobi.parchment.widget.adapterview.PlaybackFocusConfig
  * @property isScrollingTooFast `true` when live scroll velocity exceeds
  *   [PlaybackFocusConfig.getMaxScrollVelocityPxPerSec] and switching is suppressed
  */
-public data class PlaybackFocusState(
+public class PlaybackFocusState(
     public val activePosition: Int = AdapterView.INVALID_POSITION,
     public val activeStableId: Long = AdapterView.INVALID_ROW_ID,
     public val nextCandidatePosition: Int = AdapterView.INVALID_POSITION,
@@ -31,6 +31,34 @@ public data class PlaybackFocusState(
     /** Whether a valid adapter position is currently selected for active playback. */
     public val hasActiveItem: Boolean
         get() = activePosition != AdapterView.INVALID_POSITION
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is PlaybackFocusState) return false
+        return activePosition == other.activePosition &&
+            activeStableId == other.activeStableId &&
+            nextCandidatePosition == other.nextCandidatePosition &&
+            nextCandidateStableId == other.nextCandidateStableId &&
+            isScrollingTooFast == other.isScrollingTooFast
+    }
+
+    override fun hashCode(): Int {
+        var result = activePosition
+        result = 31 * result + activeStableId.hashCode()
+        result = 31 * result + nextCandidatePosition
+        result = 31 * result + nextCandidateStableId.hashCode()
+        result = 31 * result + isScrollingTooFast.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "PlaybackFocusState(" +
+            "activePosition=$activePosition, " +
+            "activeStableId=$activeStableId, " +
+            "nextCandidatePosition=$nextCandidatePosition, " +
+            "nextCandidateStableId=$nextCandidateStableId, " +
+            "isScrollingTooFast=$isScrollingTooFast" +
+            ")"
 
     public companion object {
         /** Paused / empty playback focus state with no active winner or pre-buffer candidate. */

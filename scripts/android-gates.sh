@@ -30,7 +30,7 @@ case "${1:-}" in
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
       -PparchmentComposeMetrics=true \
       checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
-      :parchment-compose:assembleRelease \
+      :parchment-compose:testDebugUnitTest --rerun :parchment-compose:assembleRelease \
       :parchment-compose-native:testDebugUnitTest --rerun \
       :parchment-compose-native:compileReleaseKotlin --rerun :parchment-compose-native:assembleRelease \
       :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \

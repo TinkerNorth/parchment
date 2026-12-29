@@ -19,6 +19,7 @@ import mobi.parchment.compose.ParchmentComposeRow
 import mobi.parchment.compose.ParchmentGrid
 import mobi.parchment.compose.ParchmentGridController
 import mobi.parchment.compose.ParchmentHostController
+import mobi.parchment.compose.ParchmentHostPrefetchConfig
 import mobi.parchment.compose.ParchmentItemCallbacks
 import mobi.parchment.compose.ParchmentJustifiedGrid
 import mobi.parchment.compose.ParchmentJustifiedGridController
@@ -31,7 +32,7 @@ import mobi.parchment.compose.ParchmentParallax
 import mobi.parchment.compose.ParchmentParallaxController
 import mobi.parchment.compose.ParchmentPatternGrid
 import mobi.parchment.compose.ParchmentPatternGridController
-import mobi.parchment.compose.ParchmentPrefetchConfig
+import mobi.parchment.compose.ParchmentPlaybackFocusHandle
 import mobi.parchment.compose.ParchmentShelf
 import mobi.parchment.compose.ParchmentShelfController
 import mobi.parchment.compose.carouselStyle
@@ -47,6 +48,7 @@ import mobi.parchment.compose.rememberParchmentShelfController
 import mobi.parchment.compose.rememberShelfStateStore
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
+import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener
 import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
@@ -116,7 +118,15 @@ fun GridReader(
     ParchmentGrid(gridId = id, adapter = adapter, columns = columns, state = rememberShelfStateStore())
     val controller: ParchmentGridController = rememberParchmentGridController()
     val shared: ParchmentGridController = rememberParchmentGridController(state)
-    ParchmentGrid(id, adapter, columns, controller, modifier = modifier, callbacks = ParchmentItemCallbacks.None)
+    ParchmentGrid(
+        id,
+        adapter,
+        columns,
+        controller,
+        modifier = modifier,
+        callbacks = ParchmentItemCallbacks.None,
+        nestedScroll = ParchmentNestedScroll.DRAG_AND_FLING,
+    )
     ParchmentGrid(gridId = id, adapter = adapter, columns = columns, controller = shared)
 }
 
@@ -132,7 +142,15 @@ fun PatternGridReader(
     ParchmentPatternGrid(gridId = id, adapter = adapter, layout = layout, state = rememberShelfStateStore())
     val controller: ParchmentPatternGridController = rememberParchmentPatternGridController()
     val shared: ParchmentPatternGridController = rememberParchmentPatternGridController(state)
-    ParchmentPatternGrid(id, adapter, layout, controller, modifier = modifier, callbacks = ParchmentItemCallbacks.None)
+    ParchmentPatternGrid(
+        id,
+        adapter,
+        layout,
+        controller,
+        modifier = modifier,
+        callbacks = ParchmentItemCallbacks.None,
+        nestedScroll = ParchmentNestedScroll.DRAG_AND_FLING,
+    )
     ParchmentPatternGrid(gridId = id, adapter = adapter, layout = layout, controller = shared)
 }
 
@@ -148,7 +166,15 @@ fun MasonryGridReader(
     ParchmentMasonryGrid(gridId = id, adapter = adapter, columns = columns, state = rememberShelfStateStore())
     val controller: ParchmentMasonryGridController = rememberParchmentMasonryGridController()
     val shared: ParchmentMasonryGridController = rememberParchmentMasonryGridController(state)
-    ParchmentMasonryGrid(id, adapter, columns, controller, modifier = modifier, callbacks = ParchmentItemCallbacks.None)
+    ParchmentMasonryGrid(
+        id,
+        adapter,
+        columns,
+        controller,
+        modifier = modifier,
+        callbacks = ParchmentItemCallbacks.None,
+        nestedScroll = ParchmentNestedScroll.DRAG_AND_FLING,
+    )
     ParchmentMasonryGrid(gridId = id, adapter = adapter, columns = columns, controller = shared)
 }
 
@@ -170,9 +196,25 @@ fun JustifiedGridReader(
     )
     val controller: ParchmentJustifiedGridController = rememberParchmentJustifiedGridController()
     val shared: ParchmentJustifiedGridController = rememberParchmentJustifiedGridController(state)
-    ParchmentJustifiedGrid(id, adapter, targetRowHeightPx, controller, modifier, ParchmentItemCallbacks.None)
+    ParchmentJustifiedGrid(
+        id,
+        adapter,
+        targetRowHeightPx,
+        controller,
+        modifier,
+        ParchmentItemCallbacks.None,
+        ParchmentNestedScroll.DRAG_AND_FLING,
+    )
     ParchmentJustifiedGrid(id, adapter, targetRowHeight, state, modifier = modifier)
-    ParchmentJustifiedGrid(id, adapter, targetRowHeight, shared, modifier, ParchmentItemCallbacks.None)
+    ParchmentJustifiedGrid(
+        id,
+        adapter,
+        targetRowHeight,
+        shared,
+        modifier,
+        ParchmentItemCallbacks.None,
+        ParchmentNestedScroll.DRAG,
+    )
 }
 
 @Composable
@@ -201,7 +243,15 @@ fun CarouselReader(
         )
     val controller: ParchmentCarouselController = rememberParchmentCarouselController()
     val shared: ParchmentCarouselController = rememberParchmentCarouselController(state)
-    ParchmentCarousel(id, adapter, dpStyle, controller, modifier = modifier, callbacks = ParchmentItemCallbacks.None)
+    ParchmentCarousel(
+        id,
+        adapter,
+        dpStyle,
+        controller,
+        modifier = modifier,
+        callbacks = ParchmentItemCallbacks.None,
+        nestedScroll = ParchmentNestedScroll.DRAG_AND_FLING,
+    )
     ParchmentCarousel(carouselId = id, adapter = adapter, style = manualStyle, controller = shared)
 }
 
@@ -222,35 +272,75 @@ fun ParallaxReader(
     ParchmentParallax(pairId = id, layers = layers, controller = shared)
 }
 
-suspend fun probeControllers(state: ShelfStateStore): List<ScrollCompletion.Outcome?> {
-    val host: ParchmentHostController = ParchmentShelfController(state)
-    val list = ParchmentListController(state)
-    val grid = ParchmentGridController(state)
-    val pattern = ParchmentPatternGridController(state)
-    val masonry = ParchmentMasonryGridController(state)
-    val justified = ParchmentJustifiedGridController(state)
-    val carousel = ParchmentCarouselController(state)
-    val parallax = ParchmentParallaxController(state)
-    host.scrollToPosition(0)
-    host.scrollToPositionWithOffset(0, 0)
-    val moved = host.scrollByPixels(0)
-    host.stopScroll()
-    host.selectPosition(0)
-    host.setItemChecked(0, false)
-    host.restoreCheckedItemIds(longArrayOf())
-    host.clearChoices()
-    host.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 1)
-    host.prefetchConfig = ParchmentPrefetchConfig.Disabled
-    host.prefetchConfig = null
-    list.setFollowTailThreshold(0)
-    list.clearFollowTailThreshold()
-    list.setSnapAlignment(null)
-    grid.setMinLaneSize(1)
-    grid.setSpanSizeLookup(null)
-    grid.setSnapAlignment(SnapAlignment(0.0, 0.0))
-    pattern.setSnapAlignment(null)
-    val checks =
-        listOf(
+suspend fun probeControllers(state: ShelfStateStore): List<ScrollCompletion.Outcome?> = ControllerProbe.probe(state)
+
+private object ControllerProbe {
+    suspend fun probe(state: ShelfStateStore): List<ScrollCompletion.Outcome?> {
+        val host: ParchmentHostController = ParchmentShelfController(state)
+        val list = ParchmentListController(state)
+        val grid = ParchmentGridController(state)
+        val pattern = ParchmentPatternGridController(state)
+        val parallax = ParchmentParallaxController(state)
+        val moved = exerciseDetachedCommands(host, list, grid, pattern, parallax)
+        return if (verifyDetachedDefaults(host, state, grid, parallax, moved)) {
+            listOf(
+                host.smoothScrollToPosition(0),
+                list.smoothScrollToItemId(0L, null),
+                grid.smoothScrollToItemId(0L, SnapAlignment(0.0, 0.0)),
+                pattern.smoothScrollToItemId(0L, null),
+                parallax.smoothScrollToItemId(0L, null),
+            )
+        } else {
+            emptyList()
+        }
+    }
+
+    private fun exerciseDetachedCommands(
+        host: ParchmentHostController,
+        list: ParchmentListController,
+        grid: ParchmentGridController,
+        pattern: ParchmentPatternGridController,
+        parallax: ParchmentParallaxController,
+    ): Int {
+        host.scrollToPosition(0)
+        host.scrollToPositionWithOffset(0, 0)
+        val moved = host.scrollByPixels(0)
+        host.stopScroll()
+        host.selectPosition(0)
+        host.setItemChecked(0, false)
+        host.restoreCheckedItemIds(longArrayOf())
+        host.clearChoices()
+        host.prefetchConfig = ParchmentHostPrefetchConfig(itemPrefetchCount = 1)
+        host.prefetchConfig = ParchmentHostPrefetchConfig.Disabled
+        host.prefetchConfig = null
+        val playbackHandle: ParchmentPlaybackFocusHandle =
+            host.observePlaybackFocus(listener = OnActivePlaybackItemListener { _, _, _, _, _ -> })
+        playbackHandle.close()
+        list.followTailThresholdPx = 0
+        list.followTailThresholdPx = null
+        list.snapAlignment = null
+        list.useLogicalDirection = false
+        grid.minLaneSizePx = 1
+        grid.minLaneSizePx = null
+        grid.spanSizeLookup = null
+        grid.snapAlignment = SnapAlignment(0.0, 0.0)
+        pattern.snapAlignment = null
+        parallax.snapAlignment = null
+        return moved
+    }
+
+    private fun verifyDetachedDefaults(
+        host: ParchmentHostController,
+        state: ShelfStateStore,
+        grid: ParchmentGridController,
+        parallax: ParchmentParallaxController,
+        moved: Int,
+    ): Boolean {
+        val masonry = ParchmentMasonryGridController(state)
+        val justified = ParchmentJustifiedGridController(state)
+        val carousel = ParchmentCarouselController(state)
+        val focalOffset: Long = carousel.focalOffsetForPosition(0)
+        return listOf(
             !host.isAttached,
             host.viewport.itemCount >= 0,
             host.firstVisiblePosition >= -1,
@@ -267,17 +357,9 @@ suspend fun probeControllers(state: ShelfStateStore): List<ScrollCompletion.Outc
             masonry.laneCount >= 0,
             justified.targetRowHeightPx >= 0,
             !carousel.isHardwareShaderMaskingActive,
+            focalOffset == 0L,
             !parallax.isHardwareBackgroundPlaneActive,
-        )
-    return if (checks.all { it }) {
-        listOf(
-            host.smoothScrollToPosition(0),
-            list.smoothScrollToItemId(0L, null),
-            grid.smoothScrollToItemId(0L, SnapAlignment(0.0, 0.0)),
-            pattern.smoothScrollToItemId(0L, null),
-        )
-    } else {
-        emptyList()
+        ).all { it }
     }
 }
 

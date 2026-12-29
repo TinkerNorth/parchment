@@ -17,7 +17,12 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 
-private val masonryHost = CollectionHost(::createMasonryGrid, ::applyMasonryColumns)
+private val masonryHost =
+    CollectionHost<MasonryGridView<Adapter>, Int, ParchmentMasonryGridController>(
+        create = ::createMasonryGrid,
+        configure = ::applyMasonryColumns,
+        release = ::releaseMasonryGrid,
+    )
 
 /**
  * Hosts a Parchment [MasonryGridView] with [columns] lanes backed by [state].
@@ -36,11 +41,13 @@ public fun ParchmentMasonryGrid(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
+    require(columns > 0) { "Column count must be positive." }
     masonryHost.Content(gridId, adapter, state, columns, modifier)
 }
 
 /**
- * Hosts a controller-managed Parchment [MasonryGridView] with [columns] lanes.
+ * Hosts a controller-managed Parchment [MasonryGridView] with [columns] lanes, optional item
+ * callbacks, and same-axis nested scroll handoff.
  *
  * @param gridId stable state key for reading position restoration
  * @param adapter adapter supplying views and optional [mobi.parchment.widget.adapterview.ItemAspectRatios]
@@ -48,6 +55,7 @@ public fun ParchmentMasonryGrid(
  * @param controller single-owner controller attached to this masonry grid
  * @param modifier layout modifier applied to the host
  * @param callbacks optional item click, long-click, and multi-select callbacks
+ * @param nestedScroll opt-in same-axis nested drag/fling sharing mode
  */
 @Composable
 public fun ParchmentMasonryGrid(
@@ -57,8 +65,10 @@ public fun ParchmentMasonryGrid(
     controller: ParchmentMasonryGridController,
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+    nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
 ) {
-    masonryHost.Content(gridId, adapter, controller, columns, modifier, callbacks)
+    require(columns > 0) { "Column count must be positive." }
+    masonryHost.Content(gridId, adapter, controller, columns, modifier, callbacks, nestedScroll)
 }
 
 /**
@@ -111,6 +121,7 @@ public fun rememberParchmentMasonryGridController(state: ShelfStateStore): Parch
 
 private fun createMasonryGrid(context: Context): MasonryGridView<Adapter> =
     MasonryGridView<Adapter>(context).apply {
+        isSaveEnabled = false
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
     }
 
@@ -119,4 +130,9 @@ private fun applyMasonryColumns(
     columns: Int,
 ) {
     grid.setFixedLaneCount(columns)
+}
+
+private fun releaseMasonryGrid(grid: MasonryGridView<Adapter>) {
+    grid.setFixedLaneCount(1)
+    releaseCollection(grid)
 }

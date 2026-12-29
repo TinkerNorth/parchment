@@ -38,7 +38,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.HapticDetentConfig
@@ -99,15 +98,17 @@ class ComposeBridgeStabilityAndModernBindingsTest {
             screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
             awaitCondition { controller.isAttached }
 
-            val list = screen.findViewById<ListView<*>>(R.id.parchment_compose_list)
+            val list = requireNotNull(screen.findFirstHostView<ListView<*>>())
             val customSpec = WorkingRangeSpec.Builder().preloadLeadingScreens(2.0f).build()
-            controller.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 0, workingRangeSpec = customSpec)
+            controller.prefetchConfig =
+                ParchmentHostPrefetchConfig(itemPrefetchCount = 0, workingRangeSpec = customSpec)
             assertEquals(customSpec, list.workingRangeSpec)
 
-            controller.prefetchConfig = ParchmentPrefetchConfig.Disabled
+            controller.prefetchConfig = ParchmentHostPrefetchConfig.Disabled
             assertEquals(WorkingRangeSpec.DEFAULT, list.workingRangeSpec)
 
-            controller.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 0, workingRangeSpec = customSpec)
+            controller.prefetchConfig =
+                ParchmentHostPrefetchConfig(itemPrefetchCount = 0, workingRangeSpec = customSpec)
             assertEquals(customSpec, list.workingRangeSpec)
 
             controller.prefetchConfig = null
@@ -165,7 +166,7 @@ class ComposeBridgeStabilityAndModernBindingsTest {
             }
             screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
             awaitCondition {
-                val list = screen.findViewById<ListView<*>>(R.id.parchment_compose_list)
+                val list = screen.findFirstHostView<ListView<*>>()
                 controller.isAttached && list != null && list.isNotEmpty() && !list.isLayoutRequested
             }
 
@@ -244,7 +245,7 @@ class ComposeBridgeStabilityAndModernBindingsTest {
             motionEnabled.value = true
             reuseKey.intValue = 1
             awaitFrame()
-            assertNotNull(screen.findViewById<ParallaxView>(R.id.parchment_compose_pair))
+            assertNotNull(screen.findFirstHostView<ParallaxView>())
             screen.setContentView(View(screen))
         }
 
@@ -297,7 +298,7 @@ class ComposeBridgeStabilityAndModernBindingsTest {
     ) {
         val gridController = ParchmentGridController(ShelfStateStore())
         val observedLanes = mutableListOf<Int>()
-        val observedPrefetch = mutableListOf<ParchmentPrefetchConfig?>()
+        val observedPrefetch = mutableListOf<ParchmentHostPrefetchConfig?>()
         val lanesJob = scope.launch { snapshotFlow { gridController.resolvedLaneCount }.collect(observedLanes::add) }
         val prefetchJob = scope.launch { snapshotFlow { gridController.prefetchConfig }.collect(observedPrefetch::add) }
         try {
@@ -311,10 +312,10 @@ class ComposeBridgeStabilityAndModernBindingsTest {
             screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
             awaitCondition { gridController.isAttached && 2 in observedLanes }
 
-            gridController.setMinLaneSize(60)
+            gridController.minLaneSizePx = 60
             awaitCondition { 4 in observedLanes }
 
-            val config = ParchmentPrefetchConfig(itemPrefetchCount = 1)
+            val config = ParchmentHostPrefetchConfig(itemPrefetchCount = 1)
             gridController.prefetchConfig = config
             awaitCondition { config in observedPrefetch }
 
@@ -415,10 +416,10 @@ class ComposeBridgeStabilityAndModernBindingsTest {
 
         val configured =
             ParchmentGridController(ShelfStateStore()).apply {
-                setItemMotionPolicy(policy)
-                setHapticDetentConfig(haptics)
-                setPrependAnchorPolicy(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP)
-                setFoldHingeBounds(hinge)
+                itemMotionPolicy = policy
+                hapticDetentConfig = haptics
+                prependAnchorPolicy = PrependAnchorPolicy.PIN_TOP_IF_AT_TOP
+                foldHingeBounds = hinge
             }
         val fresh = ParchmentGridController(ShelfStateStore())
         val activeController = mutableStateOf(configured)
@@ -438,7 +439,7 @@ class ComposeBridgeStabilityAndModernBindingsTest {
         screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
         awaitCondition { configured.isAttached }
 
-        val grid = screen.findViewById<GridView<*>>(R.id.parchment_compose_grid)
+        val grid = requireNotNull(screen.findFirstHostView<GridView<*>>())
         assertSame(policy, grid.itemMotionPolicy)
         assertEquals(haptics, grid.hapticDetentConfig)
         assertEquals(PrependAnchorPolicy.PIN_TOP_IF_AT_TOP, grid.prependAnchorPolicy)
@@ -465,10 +466,10 @@ class ComposeBridgeStabilityAndModernBindingsTest {
     private suspend fun verifyShelfParityAndCarouselFocalFeatures(screen: ShelfConsumerActivity) {
         val rows = AppendableShelfRows(12)
         val shelfController = ParchmentShelfController(ShelfStateStore())
-        assertThrows(IllegalArgumentException::class.java) { shelfController.setFollowTailThreshold(-1) }
+        assertThrows(IllegalArgumentException::class.java) { shelfController.followTailThresholdPx = -1 }
         assertNull(shelfController.smoothScrollToItemId(1L))
-        shelfController.setFollowTailThreshold(48)
-        shelfController.setSnapAlignment(SnapAlignment(0.0, 0.0))
+        shelfController.followTailThresholdPx = 48
+        shelfController.snapAlignment = SnapAlignment(0.0, 0.0)
 
         val host = ComposeView(screen)
         host.setContent { ParchmentShelf(1L, rows, shelfController, Modifier.fillMaxSize()) }
@@ -476,13 +477,13 @@ class ComposeBridgeStabilityAndModernBindingsTest {
         awaitCondition { shelfController.isAttached && shelfController.itemCount == 12 }
 
         assertEquals(Outcome.COMPLETED, shelfController.smoothScrollToItemId(rows.getItemId(6)))
-        shelfController.clearFollowTailThreshold()
-        shelfController.setSnapAlignment(null)
+        shelfController.followTailThresholdPx = null
+        shelfController.snapAlignment = null
 
         val photos = Photos(CollectionRows(9_000L))
         val carouselController = ParchmentCarouselController(ShelfStateStore())
         assertEquals(AbstractAdapterView.INVALID_POSITION, carouselController.currentFocalPosition)
-        assertEquals(0, carouselController.focalOffsetForPosition(2))
+        assertEquals(0L, carouselController.focalOffsetForPosition(2))
         val focalStyle = CarouselStyle(MaskedCarouselView.Preset.HERO, 140, focalSnap = true)
         val mounted = mutableStateOf(true)
         val carouselHost = ComposeView(screen)

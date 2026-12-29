@@ -11,12 +11,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.allViews
 import mobi.parchment.compose.LazyMosaic
 import mobi.parchment.compose.MosaicAnchor
 import mobi.parchment.compose.ParchmentPatternGrid
 import mobi.parchment.compose.keyedMosaicGroups
-import mobi.parchment.compose.library.R
 import mobi.parchment.compose.rememberShelfStateStore
+import mobi.parchment.widget.adapterview.Orientation
+import mobi.parchment.widget.adapterview.SnapPosition
 
 internal const val SPARSE_BASE = 4_294_967_296L
 private const val CAPACITY = 64
@@ -45,8 +47,8 @@ internal class SparseWorkload(
     val trace: SparseTrace,
     private val move: suspend (MosaicAnchor) -> Unit,
 ) {
-    val grid: GridPatternView<Adapter>?
-        get() = host.findViewById(R.id.parchment_compose_pattern_grid)
+    val grid: GridPatternView<*>?
+        get() = host.allViews.filterIsInstance<GridPatternView<*>>().firstOrNull()
 
     suspend fun run(observe: suspend (String) -> MosaicAnchor) {
         suspend fun jump(
@@ -102,17 +104,13 @@ private fun ComponentActivity.gridTrial(
                 setContent { ParchmentPatternGrid(GRID_ID, rows, policy, rememberShelfStateStore()) }
             }
         } else {
-            val parent = findViewById<ViewGroup>(android.R.id.content)
-            val grid =
-                layoutInflater
-                    .inflate(R.layout.parchment_compose_pattern_grid, parent, false)
-                    .findViewById<GridPatternView<Adapter>>(R.id.parchment_compose_pattern_grid)
+            val grid = GridPatternView<Adapter>(this, Orientation.vertical, SnapPosition.onScreen)
             grid.setSectionLayoutLookup { policy }
             grid.adapter = rows
             grid
         }
     return SparseWorkload(renderer, host, trace) { target ->
-        val grid = host.findViewById<GridPatternView<Adapter>>(R.id.parchment_compose_pattern_grid)
+        val grid = requireNotNull(host.allViews.filterIsInstance<GridPatternView<*>>().firstOrNull())
         grid.scrollToPositionWithOffset(target.position, target.edgeFromPadding)
     }
 }

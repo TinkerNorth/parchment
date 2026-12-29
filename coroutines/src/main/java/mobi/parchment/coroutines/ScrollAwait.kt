@@ -30,6 +30,47 @@ public suspend fun AbstractAdapterView<*, *>.awaitSmoothScrollToPosition(positio
     awaitScroll { receipt -> smoothScrollToPosition(position, receipt) }
 
 /**
+ * Starts an animated scroll to [position] on the main looper using [alignment] (or the configured
+ * snap rule when `null`) and awaits its [Outcome].
+ *
+ * When [alignment] is `null`, this delegates directly to [awaitSmoothScrollToPosition] for any
+ * [AbstractAdapterView]. When [alignment] is non-null, [position] is clamped to the adapter bounds
+ * and resolved through the adapter's stable ID on [ListView], [GridView], or [GridPatternView];
+ * returns `null` if the view is detached, has no stable-ID adapter, does not support aligned
+ * stable seeks, or rejects the request.
+ *
+ * Cancellation before main-thread dispatch skips the request. After submission, cancellation stops
+ * only this wait. Native motion can finish or be replaced by another request.
+ *
+ * @param position target adapter position
+ * @param alignment reading-line alignment for this scroll, or `null` to use the configured rule
+ * @return terminal [Outcome], or `null` when detached, unsupported, or rejected
+ */
+public suspend fun AbstractAdapterView<*, *>.awaitSmoothScrollToPosition(
+    position: Int,
+    alignment: SnapAlignment?,
+): Outcome? {
+    if (alignment == null) {
+        return awaitSmoothScrollToPosition(position)
+    }
+    return awaitScroll { receipt ->
+        val boundAdapter = adapter ?: return@awaitScroll false
+        val itemCount = boundAdapter.count
+        if (itemCount <= 0 || !boundAdapter.hasStableIds()) {
+            return@awaitScroll false
+        }
+        val targetPosition = position.coerceIn(0, itemCount - 1)
+        val itemId = boundAdapter.getItemId(targetPosition)
+        when (this) {
+            is ListView<*> -> smoothScrollToItemId(itemId, alignment, receipt)
+            is GridView<*> -> smoothScrollToItemId(itemId, alignment, receipt)
+            is GridPatternView<*> -> smoothScrollToItemId(itemId, alignment, receipt)
+            else -> false
+        }
+    }
+}
+
+/**
  * Starts an animated scroll to stable [itemId] on the main looper using [alignment] (or the
  * configured snap rule when `null`) and awaits its [Outcome]. Returns `null` immediately if the
  * list is detached from a window or rejects the request.
