@@ -291,7 +291,7 @@ internal fun PhotoControlsSection(
 @Stable
 internal class PhotoFocusRegistry {
     private val requesters: HashMap<Long, FocusRequester> = HashMap()
-    private val attachedIds: HashSet<Long> = HashSet()
+    private val attachCounts: HashMap<Long, Int> = HashMap()
 
     fun requesterFor(id: Long): FocusRequester = requesters.getOrPut(id) { FocusRequester() }
 
@@ -299,18 +299,20 @@ internal class PhotoFocusRegistry {
         id: Long,
         attached: Boolean,
     ) {
+        val current = attachCounts[id] ?: 0
         if (attached) {
-            val added = attachedIds.add(id)
-            if (!added) return
+            attachCounts[id] = current + 1
+        } else if (current <= 1) {
+            attachCounts.remove(id)
         } else {
-            val removed = attachedIds.remove(id)
-            if (!removed) return
+            attachCounts[id] = current - 1
         }
     }
 
     fun tryRequestFocus(id: Long?): Boolean {
         val requester = id?.let { requesters[it] }
-        return id != null && requester != null && id in attachedIds && requester.requestFocus()
+        val isAttached = id != null && (attachCounts[id] ?: 0) > 0
+        return isAttached && requester != null && requester.requestFocus()
     }
 
     fun requestFocusIfAttached(id: Long?) {

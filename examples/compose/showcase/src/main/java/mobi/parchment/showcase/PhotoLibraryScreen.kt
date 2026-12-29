@@ -42,6 +42,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
@@ -432,14 +433,16 @@ private fun PhotoStageSurface(
 ) {
     val tvConfig = LocalShowcaseTvConfig.current
     val focusHost = LocalShowcaseTvFocusHost.current
+    var stageHasFocus by remember { mutableStateOf(false) }
+    var modeFocusEpoch by remember { mutableIntStateOf(0) }
     val stage =
         PhotoStageInput(
-            mode = uiState.mode,
-            photos = uiState.photos,
-            selectedId = uiState.selectedId,
-            carousel = uiState.carousel,
-            interactions = interactions,
-            focusRegistry = focusRegistry,
+            uiState.mode,
+            uiState.photos,
+            uiState.selectedId,
+            uiState.carousel,
+            interactions,
+            focusRegistry,
         )
 
     DisposableEffect(focusHost) {
@@ -448,42 +451,36 @@ private fun PhotoStageSurface(
     }
     val firstPhoto = uiState.photos.items.firstOrNull()
     val initialPhotoId = uiState.selectedId ?: firstPhoto?.id
-    PhotoStageKeyOps.InitialTvContentFocusEffect(
-        isTv = tvConfig.isTv,
-        engine = chrome.engine,
-        blocked = chrome.controlsOpen || uiState.detailOpen,
+    PhotoStageKeyOps.StageContentFocusEffect(
+        chrome = chrome,
+        detailOpen = uiState.detailOpen,
+        focusEpoch = modeFocusEpoch,
         targetPhotoId = initialPhotoId,
         focusRegistry = focusRegistry,
-        focusHost = focusHost,
+        stageHasFocus = { stageHasFocus },
     )
 
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
-                .showcasePreviewKeyDownHandler { key -> PhotoStageKeyOps.handleStageKey(key, uiState) },
+                .showcasePreviewKeyDownHandler { key ->
+                    PhotoStageKeyOps.handleStageKey(key, uiState) {
+                        if (tvConfig.isTv || stageHasFocus) modeFocusEpoch++
+                    }
+                },
     ) {
-        if (!chrome.stageOnly) {
-            PhotoModeSelectorBar(
-                activeMode = uiState.mode,
-                onModeChange = { uiState.mode = it },
-            )
-        }
+        if (!chrome.stageOnly) PhotoModeSelectorBar(activeMode = uiState.mode, onModeChange = { uiState.mode = it })
         Box(
             modifier =
                 Modifier
                     .weight(1f)
                     .fillMaxWidth()
                     .focusRequester(focusHost.stagePrimaryRequester)
-                    .focusGroup(),
+                    .focusGroup()
+                    .onFocusChanged { stageHasFocus = it.hasFocus },
         ) {
-            PhotoStageHost(
-                engine = chrome.engine,
-                loadState = chrome.loadState,
-                stage = stage,
-                onSelect = onActivatePhoto,
-                onRestore = onRestoreReady,
-            )
+            PhotoStageHost(chrome.engine, chrome.loadState, stage, onActivatePhoto, onRestoreReady)
         }
     }
 }
@@ -723,22 +720,30 @@ private fun PhotoFoundationCarousel(
 
 @Immutable
 private object PhotoStageKeyOps {
+    @Suppress("LongParameterList")
     @Composable
-    fun InitialTvContentFocusEffect(
-        isTv: Boolean,
-        engine: ShowcaseEngine,
-        blocked: Boolean,
+    fun StageContentFocusEffect(
+        chrome: ShowcaseStageChromeState,
+        detailOpen: Boolean,
+        focusEpoch: Int,
         targetPhotoId: Long?,
         focusRegistry: PhotoFocusRegistry,
-        focusHost: ShowcaseTvFocusHost,
+        stageHasFocus: () -> Boolean,
     ) {
-        LaunchedEffect(isTv, engine) {
-            if (!isTv || blocked) return@LaunchedEffect
+        val isTv = LocalShowcaseTvConfig.current.isTv
+        val focusHost = LocalShowcaseTvFocusHost.current
+        LaunchedEffect(isTv, chrome.engine, focusEpoch) {
+            if (!isTv || chrome.controlsOpen || detailOpen) return@LaunchedEffect
+            var acquired = false
             repeat(PHOTO_FOCUS_RETRY_FRAMES) {
                 withFrameNanos { }
-                if (focusRegistry.tryRequestFocus(targetPhotoId)) return@LaunchedEffect
+                if (focusRegistry.tryRequestFocus(targetPhotoId)) {
+                    acquired = true
+                    withFrameNanos { }
+                    if (stageHasFocus() || focusRegistry.tryRequestFocus(targetPhotoId)) return@LaunchedEffect
+                }
             }
-            if (!focusHost.requestStageContentFocus()) return@LaunchedEffect
+            if (!acquired && !focusHost.requestStageContentFocus()) return@LaunchedEffect
         }
     }
 
@@ -764,14 +769,17 @@ private object PhotoStageKeyOps {
     fun handleStageKey(
         key: Key,
         uiState: PhotoLibraryUiState,
+        onModeChanged: () -> Unit,
     ): Boolean =
         when (key) {
             Key.ButtonR1 -> {
                 uiState.mode = nextMorphMode(uiState.mode)
+                onModeChanged()
                 true
             }
             Key.ButtonL1 -> {
                 uiState.mode = prevMorphMode(uiState.mode)
+                onModeChanged()
                 true
             }
             Key.ChannelUp, Key.ButtonR2 -> {
@@ -779,6 +787,7 @@ private object PhotoStageKeyOps {
                     uiState.carousel = uiState.carousel.copy(preset = uiState.carousel.preset.next())
                 } else {
                     uiState.mode = nextMorphMode(uiState.mode)
+                    onModeChanged()
                 }
                 true
             }
@@ -787,6 +796,7 @@ private object PhotoStageKeyOps {
                     uiState.carousel = uiState.carousel.copy(preset = uiState.carousel.preset.previous())
                 } else {
                     uiState.mode = prevMorphMode(uiState.mode)
+                    onModeChanged()
                 }
                 true
             }
