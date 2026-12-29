@@ -513,6 +513,8 @@ Review the lockfile diff, the [consumer graphs](checks/consumers/) and
   layout compiler.
 - [`upgrade.yml`](.github/workflows/upgrade.yml) covers changes to the upgrade
   fixtures, modules and build inputs. It also runs on dispatch and gates releases.
+  The private repository stages the preview version from `website/versions.json`
+  without its `-local` suffix. A release tag must match that version.
   The [upgrade checks](checks/upgrade/README.md) freeze Java and Kotlin clients
   against 2.4.0, 3.0.0 and 3.1.0, swap in candidate binaries and recompile.
   The 3.1.0 checks include ADPF and the host-side layout compiler. Robolectric
@@ -701,7 +703,12 @@ node website/tests/consumer/preview.mjs --verify-companions
   Central against the verified bundle. It skips byte-identical publications
   and schedules only wholly absent ones. A partial module, missing marker
   alongside a published compiler, mismatched bytes or unresolved HTTP error
-  stops the run. Investigate before retrying. Never delete or force-move a
+  stops the run. Investigate before retrying. After the uploads, the workflow
+  reads each file back from Central and compares it with the signed bundle
+  before publishing the GitHub release. During propagation it retries missing
+  files for up to 15 minutes. A checksum mismatch stops verification immediately.
+  If a group has already appeared on Central, leave it there while checking
+  the remaining coordinates. Never delete or force-move a
   pushed version tag after external systems or Sigstore Rekor transparency
   logs observe it. For a defective commit, leave the tag intact, mark any
   draft accordingly and cut the next version from a fixed commit.
