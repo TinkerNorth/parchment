@@ -214,15 +214,17 @@ internal class ListMeasurePass(
 
     fun configureUpwardHeal(
         state: ParchmentState,
-        prependAnchorPos: Int,
+        restoredAnchorPos: Int,
         programmaticJump: Boolean,
         initialOffset: Long,
     ) {
         val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
         upwardAnchorPosition =
             when {
-                prependAnchorPos >= 0 -> prependAnchorPos
-                scrollingUp && !programmaticJump -> state.anchor?.position ?: -1
+                restoredAnchorPos >= 0 -> restoredAnchorPos
+                programmaticJump && config.circular -> -1
+                programmaticJump -> state.pendingJumpIndex.coerceAtMost(provider.itemCount - 1)
+                scrollingUp -> state.anchor?.position ?: -1
                 else -> -1
             }
     }
@@ -379,7 +381,7 @@ internal class ListOffsetRestoreContext(
 ) {
     @JvmField var silentShift: Long = 0L
 
-    @JvmField var prependAnchorPosition: Int = -1
+    @JvmField var anchorPosition: Int = -1
 
     fun applyPrepend(
         state: ParchmentState,
@@ -407,7 +409,7 @@ internal class ListOffsetRestoreContext(
                 PrependAnchorCore.dispatchPrependEvent(prependOptions.onPrepend, event)
             }
             silentShift = state.scrollEngine.offset - before
-            prependAnchorPosition = target.anchorPosition
+            anchorPosition = target.anchorPosition
         }
     }
 }
@@ -423,6 +425,7 @@ internal fun restoreListOffset(
         pending != null -> {
             state.pendingTarget = null
             val bounded = pending.index.coerceIn(0, provider.itemCount - 1)
+            context.anchorPosition = bounded
             state.scrollEngine.setOffsetSilently(surface.startOf(bounded) + pending.scrollOffset.toLong())
         }
         context.wasNearTail -> state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)
@@ -432,6 +435,7 @@ internal fun restoreListOffset(
             val resolved = saved?.positionIn(provider)
             if (saved != null && resolved != null && resolved >= 0) {
                 val before = state.scrollEngine.offset
+                context.anchorPosition = resolved
                 state.scrollEngine.setOffsetSilently(surface.startOf(resolved) - saved.edgeFromPadding.toLong())
                 context.silentShift = state.scrollEngine.offset - before
             }
@@ -498,7 +502,8 @@ internal fun observeFiniteHeal(
     val updatedMax = (totalSpan - pass.viewportMain).coerceAtLeast(0L)
     state.scrollEngine.updateBounds(updatedMax)
     val diff = measuredMain.toLong() - prevExtent.toLong()
-    val aboveLead = start < previousOffset || (pass.upwardAnchorPosition >= 0 && cursor < pass.upwardAnchorPosition)
+    val anchor = pass.upwardAnchorPosition
+    val aboveLead = if (anchor >= 0) cursor < anchor else start < previousOffset
     val compensateUpward = !pass.pinToTail && diff != 0L && aboveLead
     if (pass.pinToTail) {
         state.scrollEngine.setOffsetSilently(state.scrollEngine.maximum)

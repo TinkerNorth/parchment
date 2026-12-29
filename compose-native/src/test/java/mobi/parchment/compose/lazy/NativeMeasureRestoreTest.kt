@@ -75,6 +75,80 @@ internal class NativeMeasureRestoreTest {
     fun carouselSurvivesLoadingAndCollapsedMeasuresUntilLiveClear() = verifyRestore(Surface.CAROUSEL)
 
     @Test
+    fun listJumpKeepsTheRequestedEdgeWhenTheTargetMeasuresShorterOrTaller() = verifyMeasuredJump(Surface.LIST)
+
+    @Test
+    fun gridJumpKeepsTheRequestedEdgeWhenTheTargetBandMeasuresShorterOrTaller() = verifyMeasuredJump(Surface.GRID)
+
+    @Test
+    fun listJumpsCompensateForMeasurementsBeforeTheRequestedItem() = verifySignedJumps(Surface.LIST)
+
+    @Test
+    fun gridJumpsCompensateForMeasurementsBeforeTheRequestedBand() = verifySignedJumps(Surface.GRID)
+
+    private fun verifySignedJumps(surface: Surface) {
+        for (extent in listOf(64, 144)) {
+            val state = ParchmentState()
+            state.candidateOverscanPx = 96
+            RestoreHost(surface, state, itemExtent = extent).use { host ->
+                host.measure(ids)
+                for ((index, offset) in listOf(24 to -7, 12 to 7)) {
+                    runBlocking { state.scrollToItem(index, offset) }
+                    repeat(2) {
+                        host.measure(ids)
+                        val target = state.layoutInfo.visibleItemsInfo.single { it.index == index }
+                        assertEquals(surface.name, -offset, target.offset.y)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun fixedGeometryDoesNotApplyMeasuredContentHeightToTheJump() {
+        for (surface in Surface.entries - setOf(Surface.LIST, Surface.GRID)) {
+            verifyMeasuredJump(surface)
+        }
+    }
+
+    private fun verifyMeasuredJump(surface: Surface) {
+        for (extent in listOf(64, 144)) {
+            val state = ParchmentState()
+            RestoreHost(surface, state, itemExtent = extent).use { host ->
+                host.measure(ids)
+                runBlocking { state.scrollToItem(12, 7) }
+                repeat(2) {
+                    host.measure(ids)
+                    assertEquals(surface.name, ParchmentAnchor(112L, 12, -7), state.anchor)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun savedListAnchorSurvivesFirstMeasurementAndRebuild() = verifyMeasuredRestore(Surface.LIST)
+
+    @Test
+    fun savedGridAnchorSurvivesFirstMeasurementAndRebuild() = verifyMeasuredRestore(Surface.GRID)
+
+    private fun verifyMeasuredRestore(surface: Surface) {
+        for (extent in listOf(64, 144)) {
+            val queued = roundTrip(ParchmentState(12, 7))
+            val restored = savedState(surface)
+            for (state in listOf(queued, restored)) {
+                RestoreHost(surface, state, itemExtent = extent).use { host ->
+                    host.measure(emptyList())
+                    host.measure(ids, height = 0)
+                    host.measure(ids)
+                    assertEquals(surface.name, ParchmentAnchor(112L, 12, -7), state.anchor)
+                    host.measure(ids, width = 120)
+                    assertEquals(surface.name, ParchmentAnchor(112L, 12, -7), state.anchor)
+                }
+            }
+        }
+    }
+
+    @Test
     fun circularControllersResumeAtTheSavedKeyAndRestartInTheMiddleAfterClear() {
         for (surface in listOf(Surface.LIST, Surface.PATTERN, Surface.PAGER, Surface.CAROUSEL)) {
             verifyRestore(surface, circular = true)
@@ -370,6 +444,7 @@ private class RestoreHost(
     private val state: ParchmentState,
     private val circular: Boolean = false,
     private val followTail: Int = 0,
+    itemExtent: Int = 96,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private var currentIds: List<Long> = emptyList()
@@ -377,7 +452,7 @@ private class RestoreHost(
     private val list = mutableStateOf(ListItemProvider.collect(tracker) {})
     private val patterns = mutableStateOf(PatternItemProvider.collect {})
     private val carousel = mutableStateOf(MaskedCarouselItemProvider(patterns.value, RectangleShape))
-    private val measureScope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) { 96 }
+    private val measureScope = createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = true) { itemExtent }
     private val pattern = parchmentPattern(Orientation.Vertical) { group(GridPatternItemDefinition(0, 0, 1, 1)) }
     private val ratios = ItemAspectRatios { 1f }
     private val controller: BaseParchmentLayoutController =

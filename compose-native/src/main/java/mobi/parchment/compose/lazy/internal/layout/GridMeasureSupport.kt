@@ -78,7 +78,7 @@ internal class GridOffsetRestoreContext(
 ) {
     @JvmField var silentShift: Long = 0L
 
-    @JvmField var prependAnchorBand: Int = -1
+    @JvmField var anchorBand: Int = -1
 }
 
 private fun Long.clampedCoordinate(): Int = coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
@@ -112,22 +112,17 @@ internal class GridMeasurePass(
 
     fun configureUpwardHeal(
         state: ParchmentState,
-        prependBand: Int,
+        restoredBand: Int,
         programmaticJump: Boolean,
         initialOffset: Long,
     ) {
         val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
-        val savedAnchor = state.anchor
-        val anchorBand =
-            if (savedAnchor != null) {
-                spans.band(savedAnchor.position.coerceIn(0, provider.itemCount - 1))
-            } else {
-                -1
-            }
+        val index = if (programmaticJump) state.pendingJumpIndex else state.anchor?.position ?: -1
         upwardAnchorBand =
             when {
-                prependBand >= 0 -> prependBand
-                scrollingUp && !programmaticJump -> anchorBand
+                restoredBand >= 0 -> restoredBand
+                (programmaticJump || scrollingUp) && index >= 0 ->
+                    spans.band(index.coerceAtMost(provider.itemCount - 1))
                 else -> -1
             }
     }
@@ -248,7 +243,8 @@ private fun observeGridBandHeal(
     val prevOffset = state.scrollEngine.offset
     val contentSpan = pass.bands.totalContentExtent() + pass.padding.beforePx + pass.padding.afterPx
     state.scrollEngine.updateBounds((contentSpan - pass.viewportSize.height).coerceAtLeast(0L))
-    val aboveLead = bandStart < prevOffset || (pass.upwardAnchorBand >= 0 && band < pass.upwardAnchorBand)
+    val anchor = pass.upwardAnchorBand
+    val aboveLead = if (anchor >= 0) band < anchor else bandStart < prevOffset
     if (deltaPx != 0 && aboveLead) {
         val compensated = (prevOffset + deltaPx.toLong()).coerceIn(0L, state.scrollEngine.maximum)
         state.scrollEngine.setOffsetSilently(compensated)
@@ -342,6 +338,7 @@ internal fun restoreGridOffset(
         pending != null -> {
             state.pendingTarget = null
             val band = spans.band(pending.index.coerceIn(0, provider.itemCount - 1))
+            context.anchorBand = band
             state.scrollEngine.setOffsetSilently(bands.startOf(band) + pending.scrollOffset.toLong())
         }
         context.resolveResult.mode == ExtentReuseMode.PREPENDED ->
@@ -351,7 +348,8 @@ internal fun restoreGridOffset(
             val resolved = saved?.positionIn(provider)
             if (saved != null && resolved != null && resolved >= 0) {
                 val before = state.scrollEngine.offset
-                val target = bands.startOf(spans.band(resolved)) - saved.edgeFromPadding.toLong()
+                context.anchorBand = spans.band(resolved)
+                val target = bands.startOf(context.anchorBand) - saved.edgeFromPadding.toLong()
                 state.scrollEngine.setOffsetSilently(target)
                 context.silentShift = state.scrollEngine.offset - before
             }
@@ -388,7 +386,7 @@ private fun applyGridPrependAnchor(
             PrependAnchorCore.dispatchPrependEvent(context.prependOptions.onPrepend, event)
         }
         context.silentShift = state.scrollEngine.offset - before
-        context.prependAnchorBand = anchorBand
+        context.anchorBand = anchorBand
     }
 }
 

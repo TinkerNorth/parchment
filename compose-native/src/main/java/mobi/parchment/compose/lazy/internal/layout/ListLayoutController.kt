@@ -48,7 +48,7 @@ internal class ListLayoutController(
     private var circularInitialized: Boolean = false
     private var pinToTailOnHeal: Boolean = false
     private var pendingSilentShift: Long = 0L
-    private var pendingPrependAnchorPos: Int = -1
+    private var pendingAnchorPos: Int = -1
     private var lastMeasureCommandGeneration: Int = 0
     private var lastFirstMeasured: Int = -1
 
@@ -263,7 +263,7 @@ internal class ListLayoutController(
             val before = state.scrollEngine.offset
             circularInitialized = restoreCircularListOffset(state, provider, surface, period, preserveOffset)
             pendingSilentShift = if (preserveOffset) 0L else state.scrollEngine.offset - before
-            pendingPrependAnchorPos = -1
+            pendingAnchorPos = -1
         } else {
             circularInitialized = false
             val restoreContext =
@@ -276,7 +276,7 @@ internal class ListLayoutController(
                 )
             restoreListOffset(state, provider, surface, restoreContext)
             pendingSilentShift = restoreContext.silentShift
-            pendingPrependAnchorPos = restoreContext.prependAnchorPosition
+            pendingAnchorPos = restoreContext.anchorPosition
         }
         previousCount = provider.itemCount
         previousMaxScroll = state.scrollEngine.maximum
@@ -289,13 +289,13 @@ internal class ListLayoutController(
         pass.pinToTail = pinToTailOnHeal
         pinToTailOnHeal = false
         pass.silentOffsetShift += pendingSilentShift
-        val scrollingUpAnchor = pendingPrependAnchorPos
+        val restoredAnchorPos = pendingAnchorPos
         pendingSilentShift = 0L
-        pendingPrependAnchorPos = -1
+        pendingAnchorPos = -1
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        pass.configureUpwardHeal(state, scrollingUpAnchor, programmaticJump, initialOffset)
+        pass.configureUpwardHeal(state, restoredAnchorPos, programmaticJump, initialOffset)
 
         with(pass) { measureWindow(state, clipToPadding, effectiveCircular) }
         lastFirstMeasured = pass.firstMeasured

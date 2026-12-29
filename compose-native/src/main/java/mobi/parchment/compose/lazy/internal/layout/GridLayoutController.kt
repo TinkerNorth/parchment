@@ -45,7 +45,7 @@ internal class GridLayoutController(
     private var bandExtents: ListExtentSurface? by mutableStateOf(null)
     private val surfaceCache = GridSurfaceCache()
     private var pendingSilentShift: Long = 0L
-    private var pendingPrependAnchorBand: Int = -1
+    private var pendingAnchorBand: Int = -1
     private var lastMeasureCommandGeneration: Int = 0
     private var extraFocusBand: Int = -1
 
@@ -198,20 +198,20 @@ internal class GridLayoutController(
             )
         restoreGridOffset(state, provider, spans, bands, restoreContext)
         pendingSilentShift = restoreContext.silentShift
-        pendingPrependAnchorBand = restoreContext.prependAnchorBand
+        pendingAnchorBand = restoreContext.anchorBand
         return spans
     }
 
     private fun LazyLayoutMeasureScope.measureVisibleBands(pass: GridMeasurePass): MeasureResult {
         val initialOffset = state.scrollEngine.offset
         pass.silentOffsetShift += pendingSilentShift
-        val prependBand = pendingPrependAnchorBand
+        val restoredBand = pendingAnchorBand
         pendingSilentShift = 0L
-        pendingPrependAnchorBand = -1
+        pendingAnchorBand = -1
         val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
         val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
         lastMeasureCommandGeneration = jumpGeneration
-        pass.configureUpwardHeal(state, prependBand, programmaticJump, initialOffset)
+        pass.configureUpwardHeal(state, restoredBand, programmaticJump, initialOffset)
 
         val visibleBands = measureGridWindow(state, pass, flags.clipToPadding, extraFocusBand)
         val pinned = FocusNav.collectPinnedIndices(state, this@GridLayoutController)

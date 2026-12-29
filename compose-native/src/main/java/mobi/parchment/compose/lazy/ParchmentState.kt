@@ -75,6 +75,11 @@ public class ParchmentState(
     internal var totalItemsCount: Int by mutableIntStateOf(0)
     internal var scrollCommandGeneration: Int by mutableIntStateOf(0)
     internal var programmaticJumpGeneration: Int = 0
+
+    // A signed offset can leave the previous row visible, so the first visible index is ambiguous.
+    internal var pendingJumpIndex: Int = -1
+        private set
+
     internal var targetResolver: ScrollTargetResolver? = null
     internal var pendingTarget: PendingScrollTarget? =
         if (initialFirstVisibleItemIndex > 0 || initialFirstVisibleItemScrollOffset != 0) {
@@ -152,6 +157,7 @@ public class ParchmentState(
             val resolver = targetResolver?.takeIf { it.itemCount > 0 && it.viewportExtent > 0 }
             val target = resolver?.scrollOffsetForItem(index, scrollOffset)
             pendingRestore = null
+            pendingJumpIndex = if (target != null && !animate) index else -1
             if (target == null) {
                 anchor = null
                 pendingTarget = PendingScrollTarget(index, scrollOffset)
@@ -220,6 +226,7 @@ public class ParchmentState(
     ) {
         pendingRestore = null
         pendingTarget = null
+        pendingJumpIndex = -1
         focusMemory.updateInsets(info)
         layoutInfo = info
         totalItemsCount = info.totalItemsCount
