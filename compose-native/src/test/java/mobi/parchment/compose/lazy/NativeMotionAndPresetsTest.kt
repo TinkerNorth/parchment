@@ -7,6 +7,10 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import mobi.parchment.compose.lazy.internal.layout.circularCenterSlot
+import mobi.parchment.compose.lazy.internal.layout.circularDataIndex
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
+import mobi.parchment.compose.lazy.internal.layout.nearestCircularSlot
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

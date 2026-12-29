@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.packFloats
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawElement
 
 private const val DEFAULT_SPATIAL_CAMERA_DISTANCE = 8f
 
@@ -162,27 +163,6 @@ public fun Modifier.parchmentSpatialMotion(
                 clipShape = clipShape,
             ),
         ).then(CardSurfaceDrawElement(state, itemIndex, policy, clipShape))
-
-/**
- * Binary-compatibility overload forwarding precompiled callers to [parchmentSpatialMotion] with
- * `clipShape = null`.
- *
- * @param state hoisted [ParchmentState] owning scroll and viewport layout info
- * @param itemIndex zero-based item index within the layout
- * @param policy zero-allocation [ParchmentSpatialMotionPolicy] computing 3D transforms and shading
- * @param cullOffscreen whether projected offscreen or back-face culled cards skip placement
- * @return modified [Modifier] applying 3D transforms and surface shading
- */
-@Deprecated(
-    message = "Binary compatibility overload for callers compiled before clipShape was added.",
-    level = DeprecationLevel.HIDDEN,
-)
-public fun Modifier.parchmentSpatialMotion(
-    state: ParchmentState,
-    itemIndex: Int,
-    policy: ParchmentSpatialMotionPolicy,
-    cullOffscreen: Boolean = false,
-): Modifier = parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen, clipShape = null)
 
 /** Returns a copy of this transform with updated [transformOrigin]. */
 public fun ParchmentTransformResult.withTransformOrigin(transformOrigin: TransformOrigin): ParchmentTransformResult =

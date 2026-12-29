@@ -36,6 +36,8 @@ public final class ConsumerCompilationTest {
     private static final String CLASS_SUFFIX = ".class";
     private static final int MIN_PUBLIC_LIBRARY_TYPES = 100;
     private static final int BUFFER_SIZE = 4096;
+    private static final String PARALLAX_PROJECTION =
+            "mobi.parchment.widget.adapterview.ParallaxOptions.Projection";
     private static final String PATTERN_BRIDGE =
             "mobi.parchment.widget.adapterview.PatternTileBridge";
     private static final Set<String> RESTRICTED_BRIDGE_TYPES =
@@ -45,6 +47,7 @@ public final class ConsumerCompilationTest {
                                     "mobi.parchment.widget.adapterview.FocusKeylineController",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge",
                                     "mobi.parchment.widget.adapterview.MediaForecastBridge.Source",
+                                    PARALLAX_PROJECTION,
                                     PATTERN_BRIDGE,
                                     "mobi.parchment.widget.adapterview.TileExposureBridge",
                                     "mobi.parchment.widget.adapterview.TileExposureBridge.Source",
@@ -74,6 +77,7 @@ public final class ConsumerCompilationTest {
                 + "import mobi.parchment.widget.adapterview.OnUpcomingMediaListener;\n"
                 + "import mobi.parchment.widget.adapterview.OnViewportChangedListener;\n"
                 + "import mobi.parchment.widget.adapterview.OnWorkingRangeListener;\n"
+                + "import mobi.parchment.widget.adapterview.ParallaxOptions;\n"
                 + "import mobi.parchment.widget.adapterview.ParallaxView;\n"
                 + "import mobi.parchment.widget.adapterview.SectionAdapter;\n"
                 + "import mobi.parchment.widget.adapterview.SectionScrubber;\n"
@@ -148,6 +152,7 @@ public final class ConsumerCompilationTest {
                 + "        }\n"
                 + "        downsampled.close();\n"
                 + "        final ParallaxView parallax = new ParallaxView(context);\n"
+                + "        parallax.setOptions(new ParallaxOptions.Builder().build());\n"
                 + "        parallax.setHardwareBackgroundPlaneEnabled(false);\n"
                 + "        final boolean hwcParallaxEnabled =\n"
                 + "                parallax.isHardwareBackgroundPlaneEnabled();\n"
@@ -405,6 +410,20 @@ public final class ConsumerCompilationTest {
             assertThat(restricted.mExitCode).isNotZero();
             assertThat(restricted.mOutput).contains("Scope.LIBRARY_GROUP");
 
+            // Only the nested engine adapter is restricted. Loading the shared options and
+            // constructing them from a plain Java client must remain warning-free.
+            final CompileResult projection =
+                    compile(
+                            javac,
+                            classpath,
+                            workDir,
+                            outDir,
+                            "AllPublicTypesConsumer.java",
+                            buildExhaustiveConsumerSource(
+                                    Collections.singletonList(PARALLAX_PROJECTION)));
+            assertThat(projection.mExitCode).isNotZero();
+            assertThat(projection.mOutput).contains("Scope.LIBRARY_GROUP");
+
             final CompileResult patternBridge =
                     compile(
                             javac,
@@ -453,7 +472,12 @@ public final class ConsumerCompilationTest {
             assertThat(engineRestricted.mExitCode).isNotZero();
             assertThat(engineRestricted.mOutput).contains("Scope.LIBRARY_GROUP");
             assertThat(publicLibraryTypes.size()).isGreaterThanOrEqualTo(MIN_PUBLIC_LIBRARY_TYPES);
-            assertThat(publicLibraryTypes).contains(CheckedItemsState.class.getCanonicalName());
+            assertThat(publicLibraryTypes)
+                    .contains(
+                            CheckedItemsState.class.getCanonicalName(),
+                            ParallaxOptions.class.getCanonicalName(),
+                            ParallaxOptions.Builder.class.getCanonicalName(),
+                            ParallaxSceneMap.class.getCanonicalName());
             final CompileResult exhaustive =
                     compile(
                             javac,

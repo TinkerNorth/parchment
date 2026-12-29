@@ -11,7 +11,6 @@ import android.os.VibratorManager
 import android.view.HapticFeedbackConstants
 import android.view.SoundEffectConstants
 import android.view.View
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -25,14 +24,36 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.HapticDetentConfig
-import mobi.parchment.widget.adapterview.HapticDetentType
+import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
 import kotlin.math.abs
 
 private const val HASH_MULTIPLIER = 31
 private const val MIN_VELOCITY_DT_NANOS = 1_000_000L
 private const val NANOS_PER_SECOND = 1_000_000_000f
-private const val HALF = 0.5f
+
+/**
+ * Semantic categories of tactile haptic detents emitted by Parchment Compose interactions.
+ */
+@Immutable
+public enum class ParchmentHapticDetentType {
+    /** Discrete tick emitted when crossing a snap reading line or item boundary. */
+    SNAP_TICK,
+
+    /** Frequent tick emitted when scrubbing across chapter or section boundaries. */
+    SCRUB_TICK,
+
+    /** Tactile cue emitted when a drag-to-reorder or lasso selection gesture begins. */
+    DRAG_START,
+
+    /** Tactile cue emitted when a swipe gesture crosses its activation threshold. */
+    SWIPE_THRESHOLD,
+
+    /** Positive confirmation detent emitted when a gesture or action commits. */
+    CONFIRM,
+
+    /** Negative rejection detent emitted when an action is blocked or cancelled. */
+    REJECT,
+}
 
 /**
  * Immutable configuration for velocity-aware, cooldown-throttled haptic detents in native
@@ -42,8 +63,8 @@ private const val HALF = 0.5f
  * @property minIntervalMillis Minimum cooldown interval in milliseconds between consecutive detents.
  * @property maxVelocityPxPerSec Maximum scroll or scrub speed in pixels per second above which
  * tick detents (`SNAP_TICK` and `SCRUB_TICK`) are suppressed to prevent buzz during fast flings.
- * @property snapTickEnabled Whether boundary-crossing [HapticDetentType.SNAP_TICK] detents are enabled.
- * @property scrubTickEnabled Whether scrubber [HapticDetentType.SCRUB_TICK] detents are enabled.
+ * @property snapTickEnabled Whether boundary-crossing [ParchmentHapticDetentType.SNAP_TICK] detents are enabled.
+ * @property scrubTickEnabled Whether scrubber [ParchmentHapticDetentType.SCRUB_TICK] detents are enabled.
  * @property gestureDetentsEnabled Whether drag and swipe gesture detents are enabled.
  * @property soundFallbackEnabled Whether audible [SoundEffectConstants] cues play on devices
  * without a vibrator (such as Android TV) or whenever [View.performHapticFeedback] returns `false`.
@@ -52,67 +73,19 @@ private const val HALF = 0.5f
 @Suppress("LongParameterList")
 public class ParchmentHapticDetentConfig(
     public val enabled: Boolean = true,
-    public val minIntervalMillis: Long = HapticDetentConfig.DEFAULT_MIN_INTERVAL_MS,
-    public val maxVelocityPxPerSec: Float = HapticDetentConfig.DEFAULT_MAX_VELOCITY_PX_PER_SEC,
+    public val minIntervalMillis: Long = DEFAULT_MIN_INTERVAL_MILLIS,
+    public val maxVelocityPxPerSec: Float = DEFAULT_MAX_VELOCITY_PX_PER_SEC,
     public val snapTickEnabled: Boolean = true,
     public val scrubTickEnabled: Boolean = true,
     public val gestureDetentsEnabled: Boolean = true,
     public val soundFallbackEnabled: Boolean = false,
 ) {
-    /**
-     * Binary-compatibility constructor for callers compiled before [soundFallbackEnabled] was
-     * added.
-     *
-     * @param enabled Master switch enabling or disabling all tactile detents.
-     * @param minIntervalMillis Minimum cooldown interval in milliseconds.
-     * @param maxVelocityPxPerSec Maximum scroll or scrub speed in pixels per second.
-     * @param snapTickEnabled Whether boundary-crossing [HapticDetentType.SNAP_TICK] detents are enabled.
-     * @param scrubTickEnabled Whether scrubber [HapticDetentType.SCRUB_TICK] detents are enabled.
-     * @param gestureDetentsEnabled Whether drag and swipe gesture detents are enabled.
-     */
-    @Deprecated(
-        message = "Binary compatibility constructor for callers compiled before soundFallbackEnabled was added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    public constructor(
-        enabled: Boolean = true,
-        minIntervalMillis: Long = HapticDetentConfig.DEFAULT_MIN_INTERVAL_MS,
-        maxVelocityPxPerSec: Float = HapticDetentConfig.DEFAULT_MAX_VELOCITY_PX_PER_SEC,
-        snapTickEnabled: Boolean = true,
-        scrubTickEnabled: Boolean = true,
-        gestureDetentsEnabled: Boolean = true,
-    ) : this(
-        enabled = enabled,
-        minIntervalMillis = minIntervalMillis,
-        maxVelocityPxPerSec = maxVelocityPxPerSec,
-        snapTickEnabled = snapTickEnabled,
-        scrubTickEnabled = scrubTickEnabled,
-        gestureDetentsEnabled = gestureDetentsEnabled,
-        soundFallbackEnabled = false,
-    )
-
     init {
         require(minIntervalMillis >= 0L) { "minIntervalMillis must be nonnegative." }
         require(maxVelocityPxPerSec.isFinite() && maxVelocityPxPerSec >= 0f) {
             "maxVelocityPxPerSec must be finite and nonnegative."
         }
     }
-
-    /**
-     * Converts this Compose configuration into an equivalent core [HapticDetentConfig].
-     *
-     * @return Immutable core [HapticDetentConfig] matching all property values.
-     */
-    public fun toLibraryConfig(): HapticDetentConfig =
-        HapticDetentConfig
-            .Builder()
-            .setEnabled(enabled)
-            .setMinIntervalMs(minIntervalMillis)
-            .setMaxVelocityPxPerSec(maxVelocityPxPerSec)
-            .setSnapTickEnabled(snapTickEnabled)
-            .setScrubTickEnabled(scrubTickEnabled)
-            .setGestureDetentsEnabled(gestureDetentsEnabled)
-            .build()
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -145,6 +118,12 @@ public class ParchmentHapticDetentConfig(
             "soundFallbackEnabled=$soundFallbackEnabled)"
 
     public companion object {
+        /** Default minimum cooldown interval between consecutive detents in milliseconds (`28L`). */
+        public const val DEFAULT_MIN_INTERVAL_MILLIS: Long = 28L
+
+        /** Default maximum scroll or scrub velocity in pixels per second (`4500f`). */
+        public const val DEFAULT_MAX_VELOCITY_PX_PER_SEC: Float = 4_500f
+
         /** Default enabled haptic detent configuration. */
         public val Default: ParchmentHapticDetentConfig = ParchmentHapticDetentConfig()
 
@@ -154,7 +133,7 @@ public class ParchmentHapticDetentConfig(
 }
 
 /**
- * Velocity-aware, cooldown-throttled haptic detent controller wrapping core [HapticDetentController].
+ * Velocity-aware, cooldown-throttled haptic detent controller for native Parchment Compose layouts.
  *
  * @property config Immutable [ParchmentHapticDetentConfig] governing velocity and cooldown gates.
  */
@@ -175,13 +154,13 @@ public class ParchmentHapticDetentController(
      * is `true` and the device lacks a vibrator or [View.performHapticFeedback] returns `false`.
      *
      * @param view Android [View] host on which to dispatch platform haptic or sound feedback.
-     * @param type Semantic [HapticDetentType] category to emit.
+     * @param type Semantic [ParchmentHapticDetentType] category to emit.
      * @param velocityPxPerSec Instantaneous scroll or scrub velocity in pixels per second.
      * @return `true` if all enabled, velocity, and cooldown gates passed and feedback fired.
      */
     public fun trigger(
         view: View,
-        type: HapticDetentType,
+        type: ParchmentHapticDetentType,
         velocityPxPerSec: Float = 0f,
     ): Boolean {
         val nowMs = SystemClock.uptimeMillis()
@@ -221,7 +200,7 @@ public class ParchmentHapticDetentController(
 
     internal fun dispatch(
         view: View?,
-        type: HapticDetentType,
+        type: ParchmentHapticDetentType,
         velocityPxPerSec: Float = 0f,
     ) {
         if (view != null && trigger(view, type, velocityPxPerSec)) {
@@ -236,19 +215,20 @@ public class ParchmentHapticDetentController(
     }
 
     private fun passesGates(
-        type: HapticDetentType,
+        type: ParchmentHapticDetentType,
         velocityPxPerSec: Float,
         nowMs: Long,
     ): Boolean {
         val categoryEnabled =
-            if (type == HapticDetentType.SNAP_TICK) {
+            if (type == ParchmentHapticDetentType.SNAP_TICK) {
                 config.snapTickEnabled
-            } else if (type == HapticDetentType.SCRUB_TICK) {
+            } else if (type == ParchmentHapticDetentType.SCRUB_TICK) {
                 config.scrubTickEnabled
             } else {
                 config.gestureDetentsEnabled
             }
-        val velocityGated = type == HapticDetentType.SNAP_TICK || type == HapticDetentType.SCRUB_TICK
+        val velocityGated =
+            type == ParchmentHapticDetentType.SNAP_TICK || type == ParchmentHapticDetentType.SCRUB_TICK
         val velocityAllowed =
             !velocityGated || (velocityPxPerSec.isFinite() && abs(velocityPxPerSec) <= config.maxVelocityPxPerSec)
         val cooldownAllowed =
@@ -267,10 +247,10 @@ internal fun queryDeviceHasVibrator(context: Context): Boolean =
         vibrator?.hasVibrator() == true
     }
 
-internal fun resolveFallbackSoundEffect(type: HapticDetentType): Int =
-    if (type == HapticDetentType.SNAP_TICK || type == HapticDetentType.SCRUB_TICK) {
+internal fun resolveFallbackSoundEffect(type: ParchmentHapticDetentType): Int =
+    if (type == ParchmentHapticDetentType.SNAP_TICK || type == ParchmentHapticDetentType.SCRUB_TICK) {
         SoundEffectConstants.NAVIGATION_DOWN
-    } else if (type == HapticDetentType.REJECT) {
+    } else if (type == ParchmentHapticDetentType.REJECT) {
         SoundEffectConstants.NAVIGATION_UP
     } else {
         SoundEffectConstants.CLICK
@@ -307,7 +287,7 @@ private val ACTIVE_HAPTIC_TABLE: IntArray =
             )
     }
 
-private fun resolveHapticFeedbackConstant(type: HapticDetentType): Int {
+private fun resolveHapticFeedbackConstant(type: ParchmentHapticDetentType): Int {
     val idx = type.ordinal
     return if (idx in ACTIVE_HAPTIC_TABLE.indices) {
         ACTIVE_HAPTIC_TABLE[idx]
@@ -329,7 +309,7 @@ public fun rememberParchmentHapticDetentController(
 
 /**
  * Observes scroll cell boundary crossings on [state] without triggering recomposition and emits
- * velocity-gated, cooldown-throttled [HapticDetentType.SNAP_TICK] detents on `LocalView`.
+ * velocity-gated, cooldown-throttled [ParchmentHapticDetentType.SNAP_TICK] detents on `LocalView`.
  *
  * @param state Hoisted [ParchmentState] driving the native Parchment lazy layout.
  * @param config Immutable [ParchmentHapticDetentConfig] controlling velocity ceiling and cooldown.
@@ -352,27 +332,7 @@ internal fun computeBoundaryVelocityPxPerSec(
 internal fun resolveHapticBoundaryIndex(
     state: ParchmentState,
     info: ParchmentLayoutInfo,
-): Int {
-    val leadingIndex = state.firstVisibleItemIndex
-    val visible = info.visibleItemsInfo
-    if (visible.isEmpty()) return leadingIndex
-    val vertical = info.orientation == Orientation.Vertical
-    val viewportExtent = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val viewportCenter = viewportExtent.toFloat() * HALF
-    var bestIndex = leadingIndex
-    var bestDist = Float.POSITIVE_INFINITY
-    for (i in visible.indices) {
-        val item = visible[i]
-        val start = if (vertical) item.offset.y.toFloat() else item.offset.x.toFloat()
-        val extent = if (vertical) item.size.height.toFloat() else item.size.width.toFloat()
-        val dist = abs(start + extent * HALF - viewportCenter)
-        if (dist < bestDist) {
-            bestDist = dist
-            bestIndex = item.index
-        }
-    }
-    return bestIndex
-}
+): Int = ViewportItemMetrics.findCenterMostItemIndex(info, fallbackIndex = state.firstVisibleItemIndex)
 
 private class HapticScrollSample(
     val boundaryIndex: Int,
@@ -482,7 +442,11 @@ internal class ParchmentHapticDetentsNode(
                     if (sample.isScrolling && crossed) {
                         val deltaOffset = sample.scrollOffsetPixels - lastOffset
                         val velocity = computeBoundaryVelocityPxPerSec(deltaOffset, nowNanos - lastNanos)
-                        activeController.dispatch(currentValueOf(LocalView), HapticDetentType.SNAP_TICK, velocity)
+                        activeController.dispatch(
+                            currentValueOf(LocalView),
+                            ParchmentHapticDetentType.SNAP_TICK,
+                            velocity,
+                        )
                     }
                     lastBoundary = sample.boundaryIndex
                     lastOffset = sample.scrollOffsetPixels

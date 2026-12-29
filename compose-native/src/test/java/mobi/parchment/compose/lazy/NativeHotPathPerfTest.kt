@@ -3,7 +3,6 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.ViewGroup
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.snapshots.Snapshot
@@ -22,10 +21,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.MeasuredTilePlacement
+import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
+import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
+import mobi.parchment.compose.lazy.internal.layout.ListMeasuredRow
+import mobi.parchment.compose.lazy.internal.layout.placeListRows
+import mobi.parchment.engine.GridSpanEngine
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
-import mobi.parchment.widget.adapterview.gridview.GridSpanSurface
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -222,7 +226,8 @@ public class NativeHotPathPerfTest {
             val fastReads = ArrayList<Any>()
             Snapshot.observe(readObserver = { fastReads += it }) {
                 with(placementScope) {
-                    placeAnimatedItems(
+                    LayoutPlacementCore.placeAnimatedItems(
+                        this,
                         listOf(MeasuredTilePlacement(1L, primary, IntOffset(10, 20), listOf(extra))),
                         animator,
                     )
@@ -272,12 +277,12 @@ public class NativeHotPathPerfTest {
         assertTrue(incremental.observeMeasured(7, 210))
         assertTrue(incremental.observeMeasured(9, 44))
 
-        assertTrue(incremental.canAppend(5))
-        incremental.appendItems(5)
+        assertTrue(incremental.canInsertItemsBeforeTail(0, 5))
+        incremental.insertItemsBeforeTail(0, 5)
         assertEquals(15, incremental.itemCount)
         assertTrue(incremental.observeMeasured(12, 180))
 
-        incremental.appendItems(85)
+        incremental.insertItemsBeforeTail(0, 85)
         assertEquals(100, incremental.itemCount)
 
         val rebuilt = ListExtentSurface(itemCount = 100, spacingPx = 8, provider = null, true, defaultExtentPx = 60)
@@ -297,23 +302,21 @@ public class NativeHotPathPerfTest {
         assertEquals(60, incremental.extentOf(99))
 
         val prefixProvider =
-            object : ItemExtentProvider {
+            object : ParchmentItemExtentProvider {
                 override fun getItemExtent(
                     position: Int,
-                    viewport: ViewGroup?,
                     vertical: Boolean,
                 ): Int = 50
 
                 override fun getItemExtentPrefix(
-                    exclusiveEnd: Int,
-                    viewport: ViewGroup?,
+                    count: Int,
                     vertical: Boolean,
-                ): Long = exclusiveEnd.toLong() * 50L
+                ): Long = count.toLong() * 50L
             }
         val prefixSurface = ListExtentSurface(itemCount = 10, spacingPx = 4, provider = prefixProvider, vertical = true)
         assertTrue(prefixSurface.observeMeasured(2, 120))
-        assertTrue(prefixSurface.canAppend(40))
-        prefixSurface.appendItems(40)
+        assertTrue(prefixSurface.canInsertItemsBeforeTail(0, 40))
+        prefixSurface.insertItemsBeforeTail(0, 40)
         assertEquals(50, prefixSurface.itemCount)
         assertEquals(120, prefixSurface.extentOf(2))
         assertEquals(50L * 54L + 70L - 4L, prefixSurface.totalContentExtent())
@@ -322,8 +325,20 @@ public class NativeHotPathPerfTest {
     @Test
     public fun gridSpanSurfaceAppendPreservationAndClosedFormLaneGeometry() {
         val lookup = GridSpanSizeLookup { pos, lanes -> if (pos % 5 == 0) lanes else 1 }
-        val surface = GridSpanSurface(223, horizontalSpacingPx = 7, fixedLanes = 4, minLaneSizePx = 0, lookup = lookup)
-        assertEquals(4, surface.laneCount)
+        val spanLookup =
+            object : GridSpanEngine.SpanLookup {
+                override fun getSpanSize(
+                    position: Int,
+                    laneCount: Int,
+                ): Int = lookup.getSpanSize(position, laneCount)
+
+                override fun getHingeSpanPolicy(
+                    position: Int,
+                    laneCount: Int,
+                ): Int = GridSpanEngine.HINGE_SPAN_ACROSS
+            }
+        val surface = GridSpanEngine.fixed(223, 7, 4, spanLookup)
+        assertEquals(4, surface.laneCount())
         assertEquals(223, surface.laneLeft(3) + surface.spanWidth(3, 1))
         for (lane in 0 until 3) {
             assertEquals(surface.laneLeft(lane) + surface.spanWidth(lane, 1) + 7, surface.laneLeft(lane + 1))
@@ -337,7 +352,7 @@ public class NativeHotPathPerfTest {
 
         val bands50 = surface.bandCount(50)
         assertTrue(bands50 > bands10)
-        bandSurface.appendItems(bands50 - bands10)
+        bandSurface.insertItemsBeforeTail(0, bands50 - bands10)
         assertEquals(bands50, bandSurface.itemCount)
         assertEquals(150, bandSurface.extentOf(0))
         assertEquals(110, bandSurface.extentOf(1))

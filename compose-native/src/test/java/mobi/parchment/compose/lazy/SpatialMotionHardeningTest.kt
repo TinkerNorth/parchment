@@ -68,6 +68,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -19,11 +19,10 @@ to try every layout, 3D preset, interaction, and foldable posture on a device or
 ## Architecture and runtime boundary
 
 `:parchment-compose-native` is a pure Jetpack Compose `LazyLayout` engine
-targeting Android API 24+. It shares Parchment's pure-Java `:library` geometry,
-scroll physics, and layout solvers (`ExtentSumTree`, `GridLaneSizing`,
-`GridSpanIndex`, `MasonryIndex`, `JustifiedIndex`, `MaskedCarouselLayout`,
-`ParallaxProjection`, and `ScrollPhysics`) with zero `AndroidView` wrapper
-overhead.
+targeting Android API 24+. It uses the pure JVM geometry and scroll engines in
+`:library` through `mobi.parchment.engine`. These engines are private to the
+library group. Applications use the Compose types in `mobi.parchment.compose.lazy`
+without wrapping an Android View.
 
 - **Clean dependency graph:** Depends on `:library` (`mobi.parchment:parchment`)
   and Jetpack Compose (`runtime`, `ui`, `foundation`, `runtime-saveable`,
@@ -54,12 +53,12 @@ insertion, move, and removal animations (`fadeInSpec`, `placementSpec`,
 | Composable | Axis / Scope | Highlights |
 | --- | --- | --- |
 | `LazyParchmentList` | Vertical (`ParchmentListScope`) | 2-level progress-aware `stickyHeader` / `nestedStickyHeader` (`StickyHeaderState`), `sectionFooter`, draw-phase `sectionDecoration` (`ParchmentSectionDecoration`), `extentProvider`, `followTailThreshold`, `circular`, `prependAnchorPolicy` / `onPrepend` |
-| `LazyParchmentShelf` | Horizontal (`ParchmentListScope`) | LTR/RTL layout direction, `ItemExtentProvider`, 64-bit scrolling, `circular` |
+| `LazyParchmentShelf` | Horizontal (`ParchmentListScope`) | LTR/RTL layout direction, `ParchmentItemExtentProvider`, 64-bit scrolling, `circular` |
 | `LazyParchmentGrid` | Vertical (`ParchmentPatternScope`) | `ParchmentGridCells.Fixed(count)` or `ParchmentGridCells.Adaptive(minSize)`, variable `spanSizeLookup` (`GridSpanSizeLookup`), `verticalSpacing`, `horizontalSpacing`, `prependAnchorPolicy` / `onPrepend`, foldable book-posture hinge split |
 | `LazyParchmentMasonryGrid` | Vertical (`ParchmentPatternScope`) | Staggered masonry backed by `MasonryIndex` and `ItemAspectRatios`, fixed or adaptive `ParchmentGridCells`, anchor preservation across width breakpoints, `prependAnchorPolicy` / `onPrepend` |
 | `LazyParchmentJustifiedGrid` | Vertical (`ParchmentPatternScope`) | Balanced Knuth-Plass photo rows backed by `JustifiedIndex`, `targetRowHeight: Dp`, `aspectRatios: ItemAspectRatios`, `spacing: Dp = 0.dp` |
 | `LazyParchmentPattern` / `LazyHorizontalParchmentPattern` | Vertical / Horizontal (`ParchmentPatternScope`) | Repeating multi-group mosaics via `ParchmentPattern` (`ParchmentPattern.vertical`, `ParchmentPattern.horizontal`, `ParchmentPattern.groups`, or `parchmentPattern { group(...) }` with `GridPatternItemDefinition`), `spacing`, `ratio = 1f`, `circular` |
-| `LazyParchmentCarousel` | Horizontal or Vertical (`ParchmentPatternScope`) | All five Material 3 `MaskedCarouselView.Preset` modes, `preferredCardWidth = 180.dp`, `cornerRadius`, `focalSnap`, `ParchmentCarouselOptions` |
+| `LazyParchmentCarousel` | Horizontal or Vertical (`ParchmentPatternScope`) | All five Material 3 `ParchmentCarouselPreset` modes, `preferredCardWidth = 180.dp`, `cornerRadius`, `focalSnap`, `ParchmentCarouselOptions` |
 | `LazyParchmentPager` | Horizontal or Vertical (`ParchmentPatternScope`) | Full-viewport paging with `circular`, `pageSpacing`, and critically-damped `rememberParchmentSnapFlingBehavior(..., maxCellsPerFling = 1)` |
 | `LazyParchmentCardDeck` | Stacked 3D deck (`ParchmentCardDeckScope`) | Lazily composes only the top `visibleDepth + 1` cards with 2D drag peels, spring settle/snap-back, multi-step undo, and peeking card tap-to-focus |
 | `ParchmentParallaxStage` + `ParchmentDepthBackdrop` | Vertical / Multi-layer | Two-plane (`ParchmentSceneList`) and multi-layer (`ParchmentParallaxLayerList` of `ParchmentParallaxLayer`) parallax stages with passive backgrounds and tabletop hinge splitting, plus zero-recomposition placement-phase `ParchmentDepthBackdrop` (`ParchmentDepthLayerList` of `ParchmentDepthLayer(speed, phaseWrapPx = 0f)`) |
@@ -116,17 +115,15 @@ across two active layouts throws `IllegalStateException`), and persists both its
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
   returns `COMPLETED`, `INTERRUPTED`, `REPLACED`, or `TARGET_REMOVED`.
-- **1,000,000-row `O(log K)` jumps with `ItemExtentProvider` / `FixedItemExtentProvider`:**
-  Pass an `ItemExtentProvider` to `LazyParchmentList` or `LazyParchmentShelf`
-  via `extentProvider`. When `getItemExtentPrefix(exclusiveEnd, viewport, vertical)`
-  supplies exact cumulative sums (for instance `exclusiveEnd.toLong() * rowHeightPx`
-  for uniform rows—the native Compose equivalent of core's
-  `FixedItemExtentProvider` adapter contract—or a section prefix table),
-  Parchment switches to prefix mode backed by a sparse residual-delta B+ SumTree
-  (`ExtentSumTree.SparseDeltaTree`), otherwise using a run-length compressed
-  `ExtentSumTree`. Cold jumps, top prepends, trims, and measured-extent healing
-  across 1,000,000+ rows complete in `O(log K)` time (where `K` is the count of
-  sparse measured deltas or compressed runs) without composing intermediate rows.
+- **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
+  `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
+  main-axis size in pixels in `getItemExtent(position, vertical)`. For fast
+  jumps, return an exact sum for the first `count` items from
+  `getItemExtentPrefix(count, vertical)`, excluding spacing. For uniform
+  rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
+  With exact prefixes, the engine stores only measured differences. Without
+  them it indexes runs of equal extents. Both paths avoid composing the
+  intermediate rows.
 - **Critically-damped snap fling and tap-to-focus:** Configure snapping on any
   list, shelf, grid, pattern, or pager with
   `rememberParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.5, 0.5), maxCellsPerFling = 0, magneticPolicy = null)`
@@ -203,7 +200,7 @@ wallet decks that lazily compose only the top `visibleDepth + 1` cards:
 ## Material 3 carousels, indicators, and auto-play
 
 `LazyParchmentCarousel` implements all five Material 3
-`MaskedCarouselView.Preset` arrangements (`HERO` default, `MULTI_BROWSE`,
+`ParchmentCarouselPreset` arrangements (`HERO` default, `MULTI_BROWSE`,
 `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN`) with
 `preferredCardWidth: Dp = 180.dp`, `spacing: Dp = 0.dp`,
 `cornerRadius: Dp = 0.dp`, and `focalSnap: Boolean = false` (snapping flings
@@ -273,7 +270,7 @@ inside the placement/graphics-layer phase.
   and `"Expanded"` / `"Collapsed"` TalkBack state descriptions.
 - **Section scrubber rail:** Bind
   `ParchmentSectionScrubber(sections: ParchmentSectionList, state: ParchmentState, enabled = true, colors = ParchmentScrubberColors.Default, onSectionSelected = null)`
-  two-way to `state` using core `SectionScrubber.Section` descriptors without
+  two-way to `state` using `ParchmentSection` descriptors without
   scroll feedback loops, exposing `ProgressBarRangeInfo` accessibility semantics.
 - **Pinch-to-zoom column morphing:** Hoist `ParchmentPinchZoomState` via
   `rememberParchmentPinchZoomState(columnTiers = intArrayOf(1, 2, 3, 4, 5), initialColumns = 3)`
@@ -328,7 +325,7 @@ inside the placement/graphics-layer phase.
 - **Foldable hinge bounds:** Provide host-local hinge geometry through
   `LocalParchmentHingeBounds` using dependency-free `ParchmentHingeBounds`
   (`ParchmentHingeBounds.None`, `computeBookPaneSplit`, `preferredSnapAlignment`,
-  `toFoldHingeBounds`, `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits
+  `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits
   columns cleanly around vertical book-posture hinges and
   `ParchmentParallaxStage` splits background and foreground panes across
   horizontal tabletop hinges.

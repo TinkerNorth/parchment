@@ -28,8 +28,8 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.widget.adapterview.MaskedCarouselView
-import mobi.parchment.widget.adapterview.SectionScrubber
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
+import mobi.parchment.compose.lazy.ParchmentSection
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -65,7 +65,7 @@ class NativeTvCarouselDeckAnd3DTest {
                 Box(Modifier.size(40.dp).focusRequester(outsideReq).focusable())
                 LazyParchmentCarousel(
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    preset = MaskedCarouselView.Preset.HERO,
+                    preset = ParchmentCarouselPreset.HERO,
                     preferredCardWidth = 220.dp,
                     state = state,
                     overscrollEffect = null,
@@ -465,9 +465,9 @@ private fun Tv6KeyboardAndScrubberScene(
     val cbs = ParchmentItemGestureCallbacks(onMove = onMove, onSwipeStart = { _, key -> onSwipe(key) })
     val sections =
         ParchmentSectionList.of(
-            SectionScrubber.Section(1L, "A", 0),
-            SectionScrubber.Section(2L, "B", 4),
-            SectionScrubber.Section(3L, "C", 7),
+            ParchmentSection(1L, "A", 0),
+            ParchmentSection(2L, "B", 4),
+            ParchmentSection(3L, "C", 7),
         )
     Box(Modifier.fillMaxSize()) {
         LazyParchmentList(

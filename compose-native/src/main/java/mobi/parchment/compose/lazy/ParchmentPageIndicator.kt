@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import android.content.res.Resources
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Composable
@@ -16,6 +17,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -28,6 +30,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.packFloats
 import androidx.compose.ui.util.unpackFloat1
 import androidx.compose.ui.util.unpackFloat2
+import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
+import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -181,21 +187,22 @@ public fun ParchmentPageIndicator(
     dimensions: ParchmentIndicatorDimensions = ParchmentIndicatorDimensions.Default,
 ) {
     val layoutDirection = LocalLayoutDirection.current
+    val resources = LocalResources.current
     val indicatorModifier =
         modifier
-            .indicatorSemantics(state, circular, layoutDirection)
+            .indicatorSemantics(state, circular, layoutDirection, resources)
             .indicatorIntrinsicSize(state, style, dimensions)
     Canvas(modifier = indicatorModifier) {
         val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
         if (progress.pageCount > 0) {
-            when (style) {
-                ParchmentIndicatorStyle.WORM ->
+            when {
+                style == ParchmentIndicatorStyle.WORM ->
                     IndicatorDrawer.run { drawWorm(progress, circular, colors, dimensions) }
-                ParchmentIndicatorStyle.EXPANDING_PILL ->
+                style == ParchmentIndicatorStyle.EXPANDING_PILL ->
                     IndicatorDrawer.run { drawExpandingPill(progress, circular, colors, dimensions) }
-                ParchmentIndicatorStyle.SCROLLING_DOTS ->
+                style == ParchmentIndicatorStyle.SCROLLING_DOTS ->
                     IndicatorDrawer.run { drawScrollingDots(progress, circular, colors, dimensions) }
-                ParchmentIndicatorStyle.SEGMENTED_BAR ->
+                else ->
                     IndicatorDrawer.run { drawSegmentedBar(progress, circular, autoPlayProgress(), colors, dimensions) }
             }
         }
@@ -241,12 +248,20 @@ private fun Modifier.indicatorSemantics(
     state: ParchmentState,
     circular: Boolean,
     layoutDirection: LayoutDirection,
+    resources: Resources?,
 ): Modifier =
     semantics {
         val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
         if (progress.pageCount > 0) {
             val activeNumber = IndicatorMath.resolveActiveSegmentIndex(progress, circular) + 1
-            contentDescription = "Page $activeNumber of ${progress.pageCount}"
+            contentDescription =
+                ParchmentA11y.formattedString(
+                    resources = resources,
+                    resId = R.string.parchment_compose_page_indicator_description,
+                    firstArg = activeNumber,
+                    secondArg = progress.pageCount,
+                    fallback = "Page $activeNumber of ${progress.pageCount}",
+                )
         }
     }
 
@@ -276,17 +291,6 @@ private fun computeIndicatorPreferredWidthPx(
     }
 }
 
-private fun logicalItemStart(
-    item: ParchmentItemInfo,
-    vertical: Boolean,
-    viewportMain: Int,
-    mirrored: Boolean,
-): Int {
-    val physical = if (vertical) item.offset.y else item.offset.x
-    val extent = if (vertical) item.size.height else item.size.width
-    return if (mirrored) viewportMain - physical - extent else physical
-}
-
 internal class IndicatorProgress(
     val pageCount: Int,
     val exactPage: Float,
@@ -310,19 +314,18 @@ internal object IndicatorMath {
         layoutDirection: LayoutDirection = LayoutDirection.Ltr,
     ): IndicatorProgress {
         val info = state.layoutInfo
-        val carousel = state.targetResolver as? CarouselLayoutController
-        val surface = carousel?.currentSurface
-        return if (surface != null && surface.step > 0 && surface.itemCount > 0) {
-            val effectiveCircular = circular || surface.isCircular
+        val carousel = state.targetResolver as? CarouselPageSource
+        return if (carousel != null && carousel.carouselStep > 0 && carousel.carouselItemCount > 0) {
+            val effectiveCircular = circular || carousel.carouselIsCircular
             val rawPage =
                 if (effectiveCircular) {
-                    val period = surface.itemCount.toLong() * surface.step.toLong()
-                    val inPeriod = wrapCircularPosition(info.viewportStartOffset, period)
-                    (inPeriod.toDouble() / surface.step.toDouble()).toFloat()
+                    val period = carousel.carouselItemCount.toLong() * carousel.carouselStep.toLong()
+                    val inPeriod = CircularVirtualSpace.wrapCircularPosition(info.viewportStartOffset, period)
+                    (inPeriod.toDouble() / carousel.carouselStep.toDouble()).toFloat()
                 } else {
-                    (info.viewportStartOffset.toDouble() / surface.step.toDouble()).toFloat()
+                    (info.viewportStartOffset.toDouble() / carousel.carouselStep.toDouble()).toFloat()
                 }
-            normalizePageProgress(rawPage, surface.itemCount, effectiveCircular)
+            normalizePageProgress(rawPage, carousel.carouselItemCount, effectiveCircular)
         } else {
             resolveProgressFromLayoutInfo(info, circular, layoutDirection)
         }
@@ -341,13 +344,14 @@ internal object IndicatorMath {
 
         val vertical = info.orientation == Orientation.Vertical
         val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-        val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+        val mirrored =
+            CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
         val first = visible[0]
-        val firstStart = logicalItemStart(first, vertical, viewportMain, mirrored)
+        val firstStart = ViewportItemMetrics.logicalItemStart(first, vertical, viewportMain, mirrored)
         val firstExtent = if (vertical) first.size.height else first.size.width
         val stride =
             if (visible.size >= 2) {
-                val secondStart = logicalItemStart(visible[1], vertical, viewportMain, mirrored)
+                val secondStart = ViewportItemMetrics.logicalItemStart(visible[1], vertical, viewportMain, mirrored)
                 abs(secondStart - firstStart).coerceAtLeast(1)
             } else {
                 firstExtent.coerceAtLeast(1)

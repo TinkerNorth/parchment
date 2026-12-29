@@ -21,7 +21,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import mobi.parchment.widget.adapterview.HapticDetentType
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
+import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
 
 private const val HASH_MULTIPLIER = 31
 private const val DEFAULT_SWIPE_THRESHOLD_DP = 72
@@ -185,7 +187,7 @@ public class ParchmentItemGestureState(
             } else {
                 Float.NaN
             }
-        hapticController?.dispatch(hapticHostView, HapticDetentType.DRAG_START)
+        hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.DRAG_START)
     }
 
     internal fun advanceDrag(
@@ -246,7 +248,11 @@ public class ParchmentItemGestureState(
         var consumed = 0f
         if (rawDelta != 0f) {
             val mirrored =
-                isEffectiveReverseScrolling(info.orientation, info.reverseLayout, activeDragLayoutDirection)
+                CircularVirtualSpace.isEffectiveReverseScrolling(
+                    info.orientation,
+                    info.reverseLayout,
+                    activeDragLayoutDirection,
+                )
             val signedDelta = if (mirrored) -rawDelta else rawDelta
             consumed = state.dispatchRawDelta(signedDelta)
             if (consumed != 0f) {
@@ -260,11 +266,11 @@ public class ParchmentItemGestureState(
     }
 
     internal suspend fun runDragAutoScrollLoop() {
-        var lastFrameNanos = NO_FRAME_NANOS
+        var lastFrameNanos = CriticalSpringDriver.NO_FRAME_NANOS
         while (activeDragKey != null) {
             val frameNanos = withFrameNanos { it }
             val deltaNanos =
-                if (lastFrameNanos != NO_FRAME_NANOS) {
+                if (lastFrameNanos != CriticalSpringDriver.NO_FRAME_NANOS) {
                     (frameNanos - lastFrameNanos).coerceAtLeast(0L)
                 } else {
                     0L
@@ -300,7 +306,7 @@ public class ParchmentItemGestureState(
         val threshold = activeSwipeThresholdPx
         if (threshold > 0f && !swipeThresholdTriggered && kotlin.math.abs(next) >= threshold) {
             swipeThresholdTriggered = true
-            hapticController?.dispatch(hapticHostView, HapticDetentType.SWIPE_THRESHOLD)
+            hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.SWIPE_THRESHOLD)
         }
     }
 
@@ -320,10 +326,10 @@ public class ParchmentItemGestureState(
         val resolvedIndex = visible.firstOrNull { it.key == key }?.index ?: index
         val logicalOffset = if (layoutDirection == LayoutDirection.Rtl) -offset else offset
         if (logicalOffset <= -thresholdPx) {
-            hapticController?.dispatch(hapticHostView, HapticDetentType.CONFIRM)
+            hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.CONFIRM)
             callbacks.onSwipeStart?.invoke(resolvedIndex, key)
         } else if (logicalOffset >= thresholdPx) {
-            hapticController?.dispatch(hapticHostView, HapticDetentType.CONFIRM)
+            hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.CONFIRM)
             callbacks.onSwipeEnd?.invoke(resolvedIndex, key)
         }
     }
@@ -338,7 +344,7 @@ public class ParchmentItemGestureState(
         val centerY = currentItem.offset.y.toFloat() + dragOffsetY + currentItem.size.height.toFloat() * HALF
         val target = resolveDragTarget(info, key, centerX, centerY)
         if (target >= 0 && target != currentItem.index) {
-            hapticController?.dispatch(hapticHostView, HapticDetentType.SNAP_TICK)
+            hapticController?.dispatch(hapticHostView, ParchmentHapticDetentType.SNAP_TICK)
             onMove?.invoke(currentItem.index, target)
             dragOffsetX = 0f
             dragOffsetY = 0f
@@ -376,7 +382,7 @@ private fun computeFrameAutoScrollDelta(
     deltaNanos: Long,
 ): Float {
     if (deltaNanos <= 0L) return 0f
-    val viewportExtent = viewportMainExtent(info)
+    val viewportExtent = ViewportItemMetrics.viewportMainExtent(info)
     val speed = computeQuadraticEdgeAutoScrollSpeed(pointerMain, viewportExtent, zonePx, maxSpeedPxPerSec)
     val dtSec = deltaNanos.coerceIn(0L, MAX_AUTO_SCROLL_FRAME_NANOS).toFloat() / NANOS_PER_SECOND
     return speed * dtSec

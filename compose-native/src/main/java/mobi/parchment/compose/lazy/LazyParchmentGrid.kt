@@ -22,12 +22,18 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 
 /**
- * Native Compose fixed or adaptive multi-lane grid backed by Parchment's `GridLaneSizing` and
- * `GridSpanIndex`, supporting variable item spans, anchor preservation across width breakpoints,
- * zero-jump top prepend anchoring, 64-bit scrolling, and item animations.
+ * Native Compose fixed or adaptive multi-lane grid backed by Parchment's `GridSpanEngine`,
+ * supporting variable item spans, anchor preservation across width breakpoints, zero-jump top
+ * prepend anchoring, 64-bit scrolling, and item animations.
  *
  * @param columns fixed or adaptive lane sizing strategy
  * @param modifier layout modifier applied to the grid surface
@@ -109,60 +115,3 @@ public fun LazyParchmentGrid(
 
 private fun Density.resolveGridMinLanePx(columns: ParchmentGridCells): Int =
     if (columns is ParchmentGridCells.Adaptive) columns.minSize.roundToPx().coerceAtLeast(1) else 0
-
-/**
- * Binary-compatibility overload forwarding precompiled callers to [LazyParchmentGrid] with
- * [ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START].
- *
- * @param columns fixed or adaptive lane sizing strategy
- * @param modifier layout modifier applied to the grid surface
- * @param state hoistable, saveable [ParchmentState] owning scroll position
- * @param contentPadding outer padding applied around grid content
- * @param reverseLayout whether grid rows are laid out and scrolled in reverse direction
- * @param verticalSpacing nonnegative vertical gap in `Dp` between adjacent rows
- * @param horizontalSpacing nonnegative horizontal gap in `Dp` between adjacent lanes
- * @param spanSizeLookup optional [GridSpanSizeLookup] assigning multi-lane spans per position
- * @param flingBehavior fling physics applied after touch drags
- * @param userScrollEnabled whether user touch/wheel gestures can scroll this grid
- * @param overscrollEffect edge overscroll effect
- * @param clipToPadding whether visible tiles are clipped inside [contentPadding]
- * @param content item builder DSL declaring keyed grid items or snapshots
- */
-@Deprecated(
-    message = "Binary compatibility overload for callers compiled before prependAnchorPolicy was added.",
-    level = DeprecationLevel.HIDDEN,
-)
-@Composable
-public fun LazyParchmentGrid(
-    columns: ParchmentGridCells,
-    modifier: Modifier = Modifier,
-    state: ParchmentState = rememberParchmentState(),
-    contentPadding: PaddingValues = PaddingValues(0.dp),
-    reverseLayout: Boolean = false,
-    verticalSpacing: Dp = 0.dp,
-    horizontalSpacing: Dp = 0.dp,
-    spanSizeLookup: GridSpanSizeLookup? = null,
-    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
-    userScrollEnabled: Boolean = true,
-    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
-    clipToPadding: Boolean = false,
-    content: ParchmentPatternScope.() -> Unit,
-) {
-    LazyParchmentGrid(
-        columns = columns,
-        modifier = modifier,
-        state = state,
-        contentPadding = contentPadding,
-        reverseLayout = reverseLayout,
-        verticalSpacing = verticalSpacing,
-        horizontalSpacing = horizontalSpacing,
-        spanSizeLookup = spanSizeLookup,
-        flingBehavior = flingBehavior,
-        userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
-        clipToPadding = clipToPadding,
-        prependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
-        onPrepend = null,
-        content = content,
-    )
-}

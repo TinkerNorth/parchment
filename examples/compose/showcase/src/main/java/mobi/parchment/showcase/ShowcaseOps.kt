@@ -5,10 +5,10 @@ package mobi.parchment.showcase
 
 import androidx.compose.runtime.Immutable
 import mobi.parchment.compose.lazy.ParchmentPattern
+import mobi.parchment.compose.lazy.ParchmentSection
 import mobi.parchment.compose.lazy.ParchmentSectionList
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.parchmentPattern
-import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
@@ -128,7 +128,7 @@ internal fun buildPublicationSections(
                     listPosition++
                 }
             }
-            SectionScrubber.Section(SECTION_KEY_BASE + idx, chapter.title, sectionStart)
+            ParchmentSection(SECTION_KEY_BASE + idx, chapter.title, sectionStart)
         }
     return ParchmentSectionList(sections)
 }

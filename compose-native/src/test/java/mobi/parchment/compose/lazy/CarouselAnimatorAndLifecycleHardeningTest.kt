@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Recomposer
@@ -61,8 +62,19 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.layout.resolveTapToFocusIndex
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,6 +87,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
 
@@ -93,7 +106,7 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
             val spacing = with(density) { 8.toDp() }
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.UNCONTAINED,
+                preset = ParchmentCarouselPreset.UNCONTAINED,
                 preferredCardWidth = preferredWidth,
                 state = state,
                 spacing = spacing,
@@ -154,7 +167,7 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
         withMountedLifecycleHost(width = 400, height = 240, content = {
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.FULL_SCREEN,
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
                 state = state,
                 overscrollEffect = null,
                 options = ParchmentCarouselOptions(itemMaskParallaxFactor = 0.5f),
@@ -196,24 +209,27 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
         val compositeOrderB = ParchmentZIndexParentData(zProvider, animSpec)
 
         val singleA =
-            SafeMeasuredContent.fromMeasurables(
-                listOf(ParentDataTestMeasurable(compositeOrderA)),
+            LayoutPlacementCore.measureItemSafely(
+                stubMeasureScope(listOf(ParentDataTestMeasurable(compositeOrderA))),
+                0,
                 Constraints.fixed(100, 100),
             )
         assertSame(animSpec, singleA.animationSpec)
-        assertEquals(6.5f, resolvePlacedZIndex(requireNotNull(singleA.primary)), 1e-4f)
+        assertEquals(6.5f, LayoutPlacementCore.resolvePlacedZIndex(requireNotNull(singleA.primary)), 1e-4f)
 
         val singleB =
-            SafeMeasuredContent.fromMeasurables(
-                listOf(ParentDataTestMeasurable(compositeOrderB)),
+            LayoutPlacementCore.measureItemSafely(
+                stubMeasureScope(listOf(ParentDataTestMeasurable(compositeOrderB))),
+                0,
                 Constraints.fixed(100, 100),
             )
         assertSame(animSpec, singleB.animationSpec)
-        assertEquals(6.5f, resolvePlacedZIndex(requireNotNull(singleB.primary)), 1e-4f)
+        assertEquals(6.5f, LayoutPlacementCore.resolvePlacedZIndex(requireNotNull(singleB.primary)), 1e-4f)
 
         val multi =
-            SafeMeasuredContent.fromMeasurables(
-                listOf(ParentDataTestMeasurable(null), ParentDataTestMeasurable(compositeOrderB)),
+            LayoutPlacementCore.measureItemSafely(
+                stubMeasureScope(listOf(ParentDataTestMeasurable(null), ParentDataTestMeasurable(compositeOrderB))),
+                0,
                 Constraints.fixed(100, 100),
             )
         assertSame(animSpec, multi.animationSpec)
@@ -222,6 +238,14 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
         verifyMountedGridCombinedAnimateAndSpatialMotion()
         verifyMountedPatternCombinedAnimateAndSpatialMotion()
     }
+
+    private fun stubMeasureScope(measurables: List<Measurable>): LazyLayoutMeasureScope =
+        Proxy.newProxyInstance(
+            LazyLayoutMeasureScope::class.java.classLoader,
+            arrayOf(LazyLayoutMeasureScope::class.java),
+        ) { _, method, _ ->
+            if (method.name == "compose") measurables else error("Unexpected call: ${method.name}")
+        } as LazyLayoutMeasureScope
 
     @Test
     public fun itemAnimatorAppliesInitialOffsetAndAlphaSynchronouslyOnFrameOneWithoutFlash() {
@@ -552,7 +576,7 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
         try {
             state.scrollEngine.onRemeasurementAvailable(LifecycleNoopRemeasurement)
             state.attach(controller, controller)
-            val config = SpatialGridConfig(SpatialGridMode.MASONRY, ItemAspectRatios { 1f }, 2, 0, 0, 0)
+            val config = SpatialGridConfig(true, ItemAspectRatios { 1f }, 2, 0, 0, 0)
             controller.sync(config, SpatialGridFlags(PaddingValues(0.dp), false, false, false, false))
             val measureScope = createLifecycleMeasureScope(100, animSpec)
 
@@ -587,7 +611,7 @@ public class CarouselAnimatorAndLifecycleHardeningTest {
         withMountedLifecycleHost(width = 400, height = 240, content = {
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.HERO,
+                preset = ParchmentCarouselPreset.HERO,
                 state = state,
                 overscrollEffect = null,
                 options = ParchmentCarouselOptions(circular = true),

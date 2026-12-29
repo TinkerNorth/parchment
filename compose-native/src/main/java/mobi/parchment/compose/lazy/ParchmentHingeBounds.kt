@@ -3,15 +3,14 @@
 
 package mobi.parchment.compose.lazy
 
-import android.graphics.Rect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.compositionLocalOf
-import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.SnapAlignment
 import kotlin.math.roundToInt
 
 private const val HASH_MULTIPLIER = 31
+private const val HALF_FRACTION = 0.5
 
 /**
  * Immutable partition of multi-lane grid geometry around a vertical separating fold hinge in
@@ -116,20 +115,6 @@ public class ParchmentHingeBounds(
             }
 
     /**
-     * Converts this Compose-native value into the core `:library` [FoldHingeBounds] geometry
-     * representation.
-     *
-     * @return [FoldHingeBounds.NONE] when [isEmpty] is `true`, otherwise a matching
-     *   [FoldHingeBounds] instance
-     */
-    public fun toFoldHingeBounds(): FoldHingeBounds =
-        if (isEmpty) {
-            FoldHingeBounds.NONE
-        } else {
-            FoldHingeBounds(Rect(leftPx, topPx, rightPx, bottomPx), isVerticalHinge, isSeparating)
-        }
-
-    /**
      * Computes how [totalLanes] grid lanes partition across the left and right panes of a
      * separating vertical hinge within [hostWidthPx].
      *
@@ -188,8 +173,11 @@ public class ParchmentHingeBounds(
 
     /**
      * Resolves the recommended [SnapAlignment] for a viewport of size [hostWidthPx] by
-     * [hostHeightPx] under this hinge posture, delegating to
-     * [FoldHingeBounds.snapAlignmentForHinge].
+     * [hostHeightPx] under this hinge posture so items avoid centering directly on the fold hinge.
+     *
+     * For a horizontal tabletop hinge, aligns cells to the center of the upper pane. For a
+     * vertical book hinge, aligns cells to the center of the larger pane (preferring the left pane
+     * on equal splits). Returns [SnapAlignment.CENTER] when [isEmpty] is `true`.
      *
      * @param hostWidthPx host viewport width in pixels
      * @param hostHeightPx host viewport height in pixels
@@ -199,7 +187,34 @@ public class ParchmentHingeBounds(
     public fun preferredSnapAlignment(
         hostWidthPx: Int,
         hostHeightPx: Int,
-    ): SnapAlignment = FoldHingeBounds.snapAlignmentForHinge(toFoldHingeBounds(), hostWidthPx, hostHeightPx)
+    ): SnapAlignment {
+        if (isEmpty) return SnapAlignment.CENTER
+        return if (!isVerticalHinge) {
+            val topHeight = if (hostHeightPx > 0) topPx.coerceIn(0, hostHeightPx) else 0
+            if (topHeight <= 0) {
+                SnapAlignment.CENTER
+            } else {
+                val fraction = clampUnitFraction((topHeight.toDouble() * HALF_FRACTION) / hostHeightPx.toDouble())
+                SnapAlignment(fraction, HALF_FRACTION)
+            }
+        } else {
+            val leftWidth = if (hostWidthPx > 0) leftPx.coerceIn(0, hostWidthPx) else 0
+            val rightStart = if (hostWidthPx > 0) rightPx.coerceIn(0, hostWidthPx) else 0
+            val rightWidth = (hostWidthPx - rightStart).coerceAtLeast(0)
+            if (hostWidthPx <= 0 || (leftWidth <= 0 && rightWidth <= 0)) {
+                SnapAlignment.CENTER
+            } else {
+                val centerPx =
+                    if (rightWidth > leftWidth) {
+                        rightStart.toDouble() + rightWidth.toDouble() * HALF_FRACTION
+                    } else {
+                        leftWidth.toDouble() * HALF_FRACTION
+                    }
+                val fraction = clampUnitFraction(centerPx / hostWidthPx.toDouble())
+                SnapAlignment(fraction, HALF_FRACTION)
+            }
+        }
+    }
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -239,6 +254,8 @@ public class ParchmentHingeBounds(
             )
     }
 }
+
+private fun clampUnitFraction(value: Double): Double = if (value.isFinite()) value.coerceIn(0.0, 1.0) else HALF_FRACTION
 
 /**
  * CompositionLocal supplying foldable hinge or crease bounds in host-local pixels to

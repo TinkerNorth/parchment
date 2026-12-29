@@ -69,7 +69,7 @@ val autoPlay = rememberParchmentAutoPlayController(
 
 LazyParchmentCarousel(
     state = state,
-    preset = MaskedCarouselView.Preset.HERO,
+    preset = ParchmentCarouselPreset.HERO,
     options = ParchmentCarouselOptions(
         circular = true,
         itemMaskParallaxFactor = 0.5f,
@@ -225,12 +225,11 @@ listView.scrollToPosition(749_999);`;
 
 const millionComposeCode = `val state = rememberParchmentState()
 val extentProvider = remember(rowHeightPx) {
-    object : ItemExtentProvider {
-        override fun getItemExtent(pos: Int, viewport: ViewGroup?, vertical: Boolean) =
-            rowHeightPx
+    object : ParchmentItemExtentProvider {
+        override fun getItemExtent(position: Int, vertical: Boolean): Int = rowHeightPx
 
-        override fun getItemExtentPrefix(end: Int, viewport: ViewGroup?, vertical: Boolean) =
-            end.toLong() * rowHeightPx
+        override fun getItemExtentPrefix(count: Int, vertical: Boolean): Long =
+            count.toLong() * rowHeightPx
     }
 }
 

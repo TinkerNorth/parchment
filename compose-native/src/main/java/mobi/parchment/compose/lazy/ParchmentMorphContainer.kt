@@ -13,7 +13,6 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -21,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -33,6 +31,10 @@ import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemDecorator
+import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 
 private const val MORPH_SETTLE_DELAY_MS = 300L
 private const val SUBPIXEL_ROUND_LIMIT = 0.5
@@ -99,9 +101,6 @@ internal class MorphTransitionState(
     fun requesterFor(key: Long): FocusRequester? = itemRequesters[key]
 }
 
-internal val LocalMorphFocusRegistry: ProvidableCompositionLocal<MorphTransitionState?> =
-    staticCompositionLocalOf { null }
-
 @Composable
 internal fun MorphFocusItemSlot(
     registry: MorphTransitionState,
@@ -133,6 +132,18 @@ internal class MorphAnchorSnapshot(
     @JvmField val anchor: ParchmentAnchor?,
     @JvmField val subpixelFraction: Double,
 )
+
+private class MorphItemDecorator(
+    private val transitionState: MorphTransitionState,
+) : ParchmentItemDecorator {
+    @Composable
+    override fun Decorate(
+        key: Any,
+        content: @Composable () -> Unit,
+    ) {
+        MorphFocusItemSlot(transitionState, key, content)
+    }
+}
 
 /**
  * Receiver scope provided inside [ParchmentMorphContainer] for observing live morph state and
@@ -221,7 +232,8 @@ internal fun synthesizeLeadingAnchor(
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
     val itemCoord = if (vertical) first.offset.y else first.offset.x
     val itemExtent = if (vertical) first.size.height else first.size.width
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
     val mainCoord = if (mirrored) viewportMain - itemCoord - itemExtent else itemCoord
     val edgeFromPadding = mainCoord - info.beforeContentPadding
     return ParchmentAnchor(itemId = first.key, position = first.index, edgeFromPadding = edgeFromPadding)
@@ -248,6 +260,7 @@ public fun ParchmentMorphContainer(
     val reduced = LocalInspectionMode.current || coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val transitionState = remember(state) { MorphTransitionState(mode) }
     MorphContainerEffects(state, mode, reduced, transitionState)
+    val itemDecorator = remember(transitionState) { MorphItemDecorator(transitionState) }
     Box(
         modifier =
             modifier
@@ -256,7 +269,7 @@ public fun ParchmentMorphContainer(
                 }.focusRequester(transitionState.containerFocusRequester)
                 .focusGroup(),
     ) {
-        CompositionLocalProvider(LocalMorphFocusRegistry provides transitionState) {
+        CompositionLocalProvider(LayoutPlacementCore.LocalItemDecorator provides itemDecorator) {
             LookaheadScope {
                 val morphScope =
                     remember(this, reduced, transitionState) {

@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,7 +32,7 @@ public class NativeModifiersAndScrubberHardeningTest {
                         idx == 501 || idx == 502 -> 500 * 10
                         else -> idx * 10
                     }
-                SectionScrubber.Section(idx.toLong() + 1L, "S$idx", start)
+                ParchmentSection(idx.toLong() + 1L, "S$idx", start)
             }
         val sections = ParchmentSectionList(raw)
 
@@ -72,8 +71,8 @@ public class NativeModifiersAndScrubberHardeningTest {
         // All-empty section list returns 0 for nonnegative positions and -1 for negative.
         val allEmpty =
             ParchmentSectionList.of(
-                SectionScrubber.Section(1L, "E0", -1),
-                SectionScrubber.Section(2L, "E1", -1),
+                ParchmentSection(1L, "E0", -1),
+                ParchmentSection(2L, "E1", -1),
             )
         assertEquals(0, allEmpty.indexForPosition(0))
         assertEquals(0, allEmpty.indexForPosition(100))

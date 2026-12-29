@@ -44,7 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -342,7 +342,7 @@ class NativeCompletenessTest {
                 mountCompose(screen, 400, 200) {
                     LazyParchmentCarousel(
                         modifier = Modifier.fillMaxSize(),
-                        preset = MaskedCarouselView.Preset.HERO,
+                        preset = ParchmentCarouselPreset.HERO,
                         state = heroState,
                         focalSnap = true,
                         overscrollEffect = null,
@@ -360,7 +360,7 @@ class NativeCompletenessTest {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         LazyParchmentCarousel(
                             modifier = Modifier.fillMaxSize(),
-                            preset = MaskedCarouselView.Preset.MULTI_BROWSE,
+                            preset = ParchmentCarouselPreset.MULTI_BROWSE,
                             preferredCardWidth = 140.dp,
                             state = rtlState,
                             focalSnap = true,

@@ -8,6 +8,7 @@ import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
 
 /**
  * Deterministic outcome returned by [ParchmentState.revealItem].
@@ -131,7 +132,12 @@ internal fun ParchmentState.isItemVisibleInViewport(key: Long): Boolean {
     val start = if (vertical) item.offset.y else item.offset.x
     val extent = if (vertical) item.size.height else item.size.width
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, scrollEngine.layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(
+            info.orientation,
+            info.reverseLayout,
+            scrollEngine.layoutDirection,
+        )
     val contentStart = if (mirrored) info.afterContentPadding else info.beforeContentPadding
     val contentEnd = viewportMain - if (mirrored) info.beforeContentPadding else info.afterContentPadding
     return start + extent.coerceAtLeast(1) > contentStart && start < contentEnd
@@ -144,7 +150,12 @@ internal fun ParchmentState.isItemCompletelyVisible(key: Long): Boolean {
     val start = if (vertical) item.offset.y else item.offset.x
     val extent = if (vertical) item.size.height else item.size.width
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, scrollEngine.layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(
+            info.orientation,
+            info.reverseLayout,
+            scrollEngine.layoutDirection,
+        )
     val contentStart = if (mirrored) info.afterContentPadding else info.beforeContentPadding
     val contentEnd = viewportMain - if (mirrored) info.beforeContentPadding else info.afterContentPadding
     return start >= contentStart && start + extent <= contentEnd

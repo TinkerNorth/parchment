@@ -58,25 +58,11 @@ DEFAULT_MAX_SHRUNK_DEX_BYTES = 2_662_400  # 2,600 KiB
 
 REQUIRED_MAPPING_KEEPS = (
     "mobi.parchment.adpf.AdpfNativeBridge -> mobi.parchment.adpf.AdpfNativeBridge:",
-    "mobi.parchment.widget.adapterview.CarouselGeometry -> mobi.parchment.widget.adapterview.CarouselGeometry:",
-    "mobi.parchment.widget.adapterview.JustifiedIndex -> mobi.parchment.widget.adapterview.JustifiedIndex:",
-    "mobi.parchment.widget.adapterview.MasonryIndex -> mobi.parchment.widget.adapterview.MasonryIndex:",
-    "mobi.parchment.widget.adapterview.ParallaxProjection -> mobi.parchment.widget.adapterview.ParallaxProjection:",
-    "mobi.parchment.widget.adapterview.gridpatternview.PatternChapterIndex -> "
-    "mobi.parchment.widget.adapterview.gridpatternview.PatternChapterIndex:",
-    "mobi.parchment.widget.adapterview.gridpatternview.PatternGeometry -> "
-    "mobi.parchment.widget.adapterview.gridpatternview.PatternGeometry:",
 )
 REQUIRED_DEX_MARKERS = (
     b"R8_SMOKE_OK",
     b"R8_COMPOSE_NATIVE_OK",
     b"Lmobi/parchment/adpf/AdpfNativeBridge;",
-    b"Lmobi/parchment/widget/adapterview/MasonryIndex;",
-    b"Lmobi/parchment/widget/adapterview/JustifiedIndex;",
-    b"Lmobi/parchment/widget/adapterview/CarouselGeometry;",
-    b"Lmobi/parchment/widget/adapterview/ParallaxProjection;",
-    b"Lmobi/parchment/widget/adapterview/gridpatternview/PatternChapterIndex;",
-    b"Lmobi/parchment/widget/adapterview/gridpatternview/PatternGeometry;",
 )
 REPACKAGE_RE = re.compile(r"^\S+ -> obf\.[A-Za-z0-9_$]+:$", re.MULTILINE)
 

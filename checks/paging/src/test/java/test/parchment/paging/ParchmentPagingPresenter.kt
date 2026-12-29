@@ -86,21 +86,41 @@ internal open class ParchmentPagingPresenter<T : Any>(
     }
 
     private fun presentDropPrepend(event: PagingDataEvent.DropPrepend<T>) {
-        val placeholderDelta = event.newPlaceholdersBefore - event.oldPlaceholdersBefore
-        val delta = placeholderDelta - event.dropCount
+        presentDropPrependCounts(
+            dropCount = event.dropCount,
+            newPlaceholdersBefore = event.newPlaceholdersBefore,
+            oldPlaceholdersBefore = event.oldPlaceholdersBefore,
+        )
+    }
+
+    internal fun presentDropPrependCounts(
+        dropCount: Int,
+        newPlaceholdersBefore: Int,
+        oldPlaceholdersBefore: Int,
+    ) {
+        val placeholderDelta = newPlaceholdersBefore - oldPlaceholdersBefore
+        val delta = placeholderDelta - dropCount
         if (delta > 0) {
-            emitRangeInserted(event.oldPlaceholdersBefore, delta)
-            if (event.dropCount > 0) {
-                emitRangeChanged(event.oldPlaceholdersBefore + delta, event.dropCount)
+            // Never emit INSERT at index 0 during a DropPrepend so OnPrependAnchorListener is not falsely triggered.
+            if (oldPlaceholdersBefore == 0 && dropCount == 0) {
+                emitDataSetChanged()
+            } else if (oldPlaceholdersBefore == 0) {
+                emitRangeInserted(dropCount, delta)
+                emitRangeChanged(0, dropCount)
+            } else {
+                emitRangeInserted(oldPlaceholdersBefore, delta)
+                if (dropCount > 0) {
+                    emitRangeChanged(oldPlaceholdersBefore + delta, dropCount)
+                }
             }
         } else if (delta < 0) {
-            val removeStart = minOf(event.oldPlaceholdersBefore, event.newPlaceholdersBefore)
+            val removeStart = minOf(oldPlaceholdersBefore, newPlaceholdersBefore)
             emitRangeRemoved(removeStart, -delta)
             if (placeholderDelta > 0) {
-                emitRangeChanged(event.oldPlaceholdersBefore, placeholderDelta)
+                emitRangeChanged(oldPlaceholdersBefore, placeholderDelta)
             }
-        } else if (event.dropCount > 0) {
-            emitRangeChanged(event.oldPlaceholdersBefore, event.dropCount)
+        } else if (dropCount > 0) {
+            emitRangeChanged(oldPlaceholdersBefore, dropCount)
         }
     }
 

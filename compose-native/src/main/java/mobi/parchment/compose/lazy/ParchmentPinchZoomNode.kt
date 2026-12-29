@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import android.content.res.Resources
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -14,15 +15,18 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.SemanticsModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidatePlacement
 import androidx.compose.ui.node.invalidateSemantics
 import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.customActions
@@ -31,7 +35,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
+import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
+import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
+import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
+import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.math.abs
 import kotlin.math.hypot
 
@@ -41,7 +48,6 @@ private const val HALF = 0.5f
 private const val MIN_PINCH_SPAN_PX = 1f
 private const val SETTLE_EPSILON = 0.001f
 private const val SPRING_SCALE_UNIT = 1_000.0
-private const val PINCH_SETTLE_LEAD_NANOS = 8_000_000L
 
 internal class PinchFocalAnchor(
     val key: Long,
@@ -101,18 +107,21 @@ internal fun buildPinchZoomAccessibilityActions(
     zoomState: ParchmentPinchZoomState,
     layoutDirection: LayoutDirection,
     onTierChanged: ((Int) -> Unit)?,
+    resources: Resources? = null,
 ): List<CustomAccessibilityAction> {
     val actions = ArrayList<CustomAccessibilityAction>(2)
     if (zoomState.canZoomIn) {
+        val label = ParchmentA11y.string(resources, R.string.parchment_compose_zoom_in, ACTION_ZOOM_IN)
         actions.add(
-            CustomAccessibilityAction(ACTION_ZOOM_IN) {
+            CustomAccessibilityAction(label) {
                 applyAccessibilityZoom(state, zoomState, layoutDirection, zoomIn = true, onTierChanged = onTierChanged)
             },
         )
     }
     if (zoomState.canZoomOut) {
+        val label = ParchmentA11y.string(resources, R.string.parchment_compose_zoom_out, ACTION_ZOOM_OUT)
         actions.add(
-            CustomAccessibilityAction(ACTION_ZOOM_OUT) {
+            CustomAccessibilityAction(label) {
                 applyAccessibilityZoom(state, zoomState, layoutDirection, zoomIn = false, onTierChanged = onTierChanged)
             },
         )
@@ -167,7 +176,8 @@ internal class PinchZoomNode(
 ) : Modifier.Node(),
     PointerInputModifierNode,
     LayoutModifierNode,
-    SemanticsModifierNode {
+    SemanticsModifierNode,
+    CompositionLocalConsumerModifierNode {
     private var trackingPinch: Boolean = false
     private var lastSpanPx: Float = 0f
     private var lastPressedCount: Int = 0
@@ -267,7 +277,8 @@ internal class PinchZoomNode(
     override fun SemanticsPropertyReceiver.applySemantics() {
         if (!enabled) return
         val direction = if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr
-        val actions = buildPinchZoomAccessibilityActions(state, zoomState, direction, onTierChanged)
+        val resources = if (isAttached) currentValueOf(LocalContext).resources else null
+        val actions = buildPinchZoomAccessibilityActions(state, zoomState, direction, onTierChanged, resources)
         if (actions.isNotEmpty()) {
             customActions = actions
         }
@@ -338,7 +349,7 @@ internal class PinchZoomNode(
             return
         }
         zoomState.endPinch(settleImmediately = false)
-        val densityDpi = requireDensity().density * DEFAULT_SNAP_DENSITY_DPI
+        val densityDpi = requireDensity().density * CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI
         val targetState = zoomState
         settleJob?.cancel()
         settleJob =
@@ -399,15 +410,15 @@ private suspend fun animatePinchSettle(
     targetProgress: Float,
     densityDpi: Float,
 ) {
-    val physics = ScrollPhysicsSurface()
+    val physics = ScrollPhysicsEngine()
     val startDisplacement = (startScale - 1f).toDouble() * SPRING_SCALE_UNIT
-    val omega = physics.chooseSnapOmega(abs(startDisplacement), 0.0, densityDpi)
+    val omega = ScrollPhysicsEngine.chooseSnapOmega(abs(startDisplacement), 0.0, densityDpi)
     var started = false
     try {
-        while (!started || !physics.isFinished()) {
+        while (!started || !physics.isFinished) {
             val frameNanos = withFrameNanos { it }
             if (!started) {
-                val leadNanos = computePinchSpringLeadNanos(frameNanos)
+                val leadNanos = CriticalSpringDriver.computeInitialFrameLeadNanos(frameNanos)
                 physics.startCriticalSpring(startDisplacement, 0.0, 0.0, omega, leadNanos)
                 started = true
             }
@@ -428,10 +439,3 @@ private suspend fun animatePinchSettle(
         zoomState.finishSettle()
     }
 }
-
-private fun computePinchSpringLeadNanos(frameNanos: Long): Long =
-    if (frameNanos > Long.MIN_VALUE + PINCH_SETTLE_LEAD_NANOS) {
-        frameNanos - PINCH_SETTLE_LEAD_NANOS
-    } else {
-        frameNanos
-    }

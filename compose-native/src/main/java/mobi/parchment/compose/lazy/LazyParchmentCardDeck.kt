@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import android.content.res.Resources
 import android.view.SoundEffectConstants
 import android.view.View
 import androidx.compose.foundation.focusGroup
@@ -61,6 +62,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
@@ -75,7 +77,9 @@ import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.ScrollPhysicsSurface
+import mobi.parchment.compose.lazy.internal.core.CriticalSpringDriver
+import mobi.parchment.compose.lazy.internal.core.ParchmentA11y
+import mobi.parchment.engine.ScrollPhysicsEngine
 import kotlin.coroutines.coroutineContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -93,7 +97,6 @@ private const val DECK_CARD_MAX_DIM_ALPHA = 0.22f
 private const val DECK_HALF_SCALE_FACTOR = 0.5f
 private const val DECK_MAX_HEADROOM_DIVISOR = 2
 private const val DECK_EXIT_DISTANCE_MULTIPLIER = 1.45f
-private const val DECK_INITIAL_FRAME_LEAD_NANOS = 8_000_000L
 private const val DECK_MAX_CUSTOM_ACTIONS = 5
 private const val ACTION_DISMISS_LEFT = "Dismiss left"
 private const val ACTION_DISMISS_RIGHT = "Dismiss right"
@@ -110,13 +113,20 @@ private val ALL_DECK_SWIPE_DIRECTIONS: Set<ParchmentCardSwipeDirection> =
         ParchmentCardSwipeDirection.DOWN,
     )
 
-private val SWIPE_ACTION_LABELS: List<Pair<ParchmentCardSwipeDirection, String>> =
-    listOf(
-        ParchmentCardSwipeDirection.LEFT to ACTION_DISMISS_LEFT,
-        ParchmentCardSwipeDirection.RIGHT to ACTION_DISMISS_RIGHT,
-        ParchmentCardSwipeDirection.UP to ACTION_DISMISS_UP,
-        ParchmentCardSwipeDirection.DOWN to ACTION_DISMISS_DOWN,
-    )
+private fun resolveDeckDismissLabel(
+    resources: Resources?,
+    direction: ParchmentCardSwipeDirection,
+): String =
+    when {
+        direction == ParchmentCardSwipeDirection.LEFT ->
+            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_left, ACTION_DISMISS_LEFT)
+        direction == ParchmentCardSwipeDirection.RIGHT ->
+            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_right, ACTION_DISMISS_RIGHT)
+        direction == ParchmentCardSwipeDirection.UP ->
+            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_up, ACTION_DISMISS_UP)
+        else ->
+            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_dismiss_down, ACTION_DISMISS_DOWN)
+    }
 
 /**
  * Receiver scope used to declare lazily composed cards for [LazyParchmentCardDeck].
@@ -233,7 +243,7 @@ public inline fun <T> ParchmentCardDeckScope.itemsIndexed(
  * `visibleDepth + 1` cards, reserves bottom stack headroom inside its layout bounds, drives
  * zero-recomposition 2D drag peels gated by [allowedDirections] with torque tilt and real-time
  * underlying stack reveal, settles flings and snap-backs through Parchment's critically-damped
- * [ScrollPhysicsSurface] spring, supports tap-to-focus on peeking background cards, respects
+ * `ScrollPhysicsEngine` spring, supports tap-to-focus on peeking background cards, respects
  * reduced motion, and exposes TalkBack custom accessibility actions.
  *
  * @param modifier layout modifier applied to the deck container
@@ -286,7 +296,7 @@ public fun LazyParchmentCardDeck(
             allowedDirections,
             { latestOnDismissed.value },
             coroutineScope,
-            density.density * DEFAULT_SNAP_DENSITY_DPI,
+            density.density * CriticalSpringDriver.DEFAULT_SNAP_DENSITY_DPI,
             reducedMotion,
             handles,
         )
@@ -323,53 +333,6 @@ public fun LazyParchmentCardDeck(
     SideEffect { state.syncItemCount(provider.itemCount) }
 }
 
-/**
- * Binary-compatibility overload forwarding precompiled callers to [LazyParchmentCardDeck] with
- * `cardShape = null`.
- *
- * @param modifier layout modifier applied to the deck container
- * @param state hoistable, saveable [ParchmentCardDeckState] controlling top card and undo stack
- * @param visibleDepth number of cards visibly stacked at rest (`>= 1`)
- * @param scaleStep per-depth scale decrement in `0f..0.5f`
- * @param offsetStep vertical peeking step in `Dp` exposed below each preceding card
- * @param fanRotationDeg alternating Z-rotation angle in degrees applied per background depth
- * @param dismissThresholdFraction normalized distance fraction in `0.1f..0.95f` required to commit
- * @param allowedDirections set of swipe directions permitted for drag gestures and dismiss commits
- * @param onCardDismissed optional callback invoked after a card commits a dismiss gesture
- * @param content DSL block declaring lazily composed deck cards
- */
-@Deprecated(
-    message = "Binary compatibility overload for callers compiled before cardShape was added.",
-    level = DeprecationLevel.HIDDEN,
-)
-@Composable
-public fun LazyParchmentCardDeck(
-    modifier: Modifier = Modifier,
-    state: ParchmentCardDeckState = rememberParchmentCardDeckState(),
-    visibleDepth: Int = DEFAULT_CARD_DECK_VISIBLE_DEPTH,
-    scaleStep: Float = DEFAULT_CARD_DECK_SCALE_STEP,
-    offsetStep: Dp = DEFAULT_CARD_DECK_OFFSET_STEP_DP.dp,
-    fanRotationDeg: Float = DEFAULT_CARD_DECK_FAN_ROTATION_DEG,
-    dismissThresholdFraction: Float = DEFAULT_DECK_DISMISS_THRESHOLD_FRACTION,
-    allowedDirections: Set<ParchmentCardSwipeDirection> = ALL_DECK_SWIPE_DIRECTIONS,
-    onCardDismissed: ((index: Int, key: Long, direction: ParchmentCardSwipeDirection) -> Unit)? = null,
-    content: ParchmentCardDeckScope.() -> Unit,
-) {
-    LazyParchmentCardDeck(
-        modifier = modifier,
-        state = state,
-        visibleDepth = visibleDepth,
-        scaleStep = scaleStep,
-        offsetStep = offsetStep,
-        fanRotationDeg = fanRotationDeg,
-        dismissThresholdFraction = dismissThresholdFraction,
-        allowedDirections = allowedDirections,
-        onCardDismissed = onCardDismissed,
-        cardShape = null,
-        content = content,
-    )
-}
-
 @Composable
 private fun DeckCardSlot(
     slot: DeckCardSlotInfo,
@@ -378,6 +341,7 @@ private fun DeckCardSlot(
     visualConfig: DeckVisualConfig,
     runtime: DeckGestureRuntime,
 ) {
+    val resources = LocalResources.current
     val layerPaint = remember(visualConfig.cardShape == null) { if (visualConfig.cardShape == null) Paint() else null }
     val zOrder = (slot.visibleCount - slot.depth).toFloat()
     if (slot.depth == 0) {
@@ -421,6 +385,7 @@ private fun DeckCardSlot(
                     state = state,
                     allowedDirections = runtime.allowedDirections,
                     onDismissed = runtime.onDismissedProvider(),
+                    resources = resources,
                 )
             if (actions.isNotEmpty()) {
                 customActions = actions
@@ -524,11 +489,11 @@ internal fun resolveDeckExitTarget(
     deckWidthPx: Float,
     deckHeightPx: Float,
 ): Pair<Float, Float> =
-    when (direction) {
-        ParchmentCardSwipeDirection.LEFT -> (-deckWidthPx * DECK_EXIT_DISTANCE_MULTIPLIER) to currentY
-        ParchmentCardSwipeDirection.RIGHT -> (deckWidthPx * DECK_EXIT_DISTANCE_MULTIPLIER) to currentY
-        ParchmentCardSwipeDirection.UP -> currentX to (-deckHeightPx * DECK_EXIT_DISTANCE_MULTIPLIER)
-        ParchmentCardSwipeDirection.DOWN -> currentX to (deckHeightPx * DECK_EXIT_DISTANCE_MULTIPLIER)
+    when {
+        direction == ParchmentCardSwipeDirection.LEFT -> (-deckWidthPx * DECK_EXIT_DISTANCE_MULTIPLIER) to currentY
+        direction == ParchmentCardSwipeDirection.RIGHT -> (deckWidthPx * DECK_EXIT_DISTANCE_MULTIPLIER) to currentY
+        direction == ParchmentCardSwipeDirection.UP -> currentX to (-deckHeightPx * DECK_EXIT_DISTANCE_MULTIPLIER)
+        else -> currentX to (deckHeightPx * DECK_EXIT_DISTANCE_MULTIPLIER)
     }
 
 internal fun buildDeckAccessibilityActions(
@@ -536,21 +501,24 @@ internal fun buildDeckAccessibilityActions(
     state: ParchmentCardDeckState,
     allowedDirections: Set<ParchmentCardSwipeDirection>,
     onDismissed: ((Int, Long, ParchmentCardSwipeDirection) -> Unit)?,
+    resources: Resources? = null,
 ): List<CustomAccessibilityAction> {
     if (slot.depth > 0) {
+        val label =
+            ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_bring_to_front, ACTION_BRING_TO_FRONT)
         return listOf(
-            CustomAccessibilityAction(ACTION_BRING_TO_FRONT) {
+            CustomAccessibilityAction(label) {
                 state.bringToFront(slot.cardIndex)
                 true
             },
         )
     }
     val actions = ArrayList<CustomAccessibilityAction>(DECK_MAX_CUSTOM_ACTIONS)
-    for (entry in SWIPE_ACTION_LABELS) {
-        val dir = entry.first
+    for (dir in ParchmentCardSwipeDirection.entries) {
         if (dir in allowedDirections) {
+            val label = resolveDeckDismissLabel(resources, dir)
             actions +=
-                CustomAccessibilityAction(entry.second) {
+                CustomAccessibilityAction(label) {
                     if (state.topIndex == slot.cardIndex) {
                         state.dismiss(dir)
                         onDismissed?.invoke(slot.cardIndex, slot.cardKey, dir)
@@ -562,7 +530,8 @@ internal fun buildDeckAccessibilityActions(
         }
     }
     if (state.canUndo) {
-        actions += CustomAccessibilityAction(ACTION_UNDO) { state.undo() }
+        val undoLabel = ParchmentA11y.string(resources, R.string.parchment_compose_card_deck_undo, ACTION_UNDO)
+        actions += CustomAccessibilityAction(undoLabel) { state.undo() }
     }
     return actions
 }
@@ -922,8 +891,8 @@ internal object DeckSpringDriver {
         bounds: DeckBoundsHolder,
         densityDpi: Float,
     ): Boolean {
-        val physicsX = ScrollPhysicsSurface()
-        val physicsY = ScrollPhysicsSurface()
+        val physicsX = ScrollPhysicsEngine()
+        val physicsY = ScrollPhysicsEngine()
         var started = false
         var running = true
         var completed = true
@@ -948,7 +917,7 @@ internal object DeckSpringDriver {
                 expectedX = state.dragOffsetX
                 expectedY = state.dragOffsetY
                 val inactive = !activeX && !activeY
-                val finished = physicsX.isFinished() && physicsY.isFinished()
+                val finished = physicsX.isFinished && physicsY.isFinished
                 if (inactive || finished) running = false
             }
         }
@@ -956,18 +925,17 @@ internal object DeckSpringDriver {
     }
 
     private fun startSprings(
-        physicsX: ScrollPhysicsSurface,
-        physicsY: ScrollPhysicsSurface,
+        physicsX: ScrollPhysicsEngine,
+        physicsY: ScrollPhysicsEngine,
         motion: DeckSpringMotion,
         densityDpi: Float,
         frameNanos: Long,
     ) {
         val deltaX = (motion.targetX - motion.startX).toDouble()
         val deltaY = (motion.targetY - motion.startY).toDouble()
-        val omegaX = physicsX.chooseSnapOmega(deltaX, motion.velocityX.toDouble(), densityDpi)
-        val omegaY = physicsY.chooseSnapOmega(deltaY, motion.velocityY.toDouble(), densityDpi)
-        val leadAllowed = frameNanos > Long.MIN_VALUE + DECK_INITIAL_FRAME_LEAD_NANOS
-        val startNanos = if (leadAllowed) frameNanos - DECK_INITIAL_FRAME_LEAD_NANOS else frameNanos
+        val omegaX = ScrollPhysicsEngine.chooseSnapOmega(deltaX, motion.velocityX.toDouble(), densityDpi)
+        val omegaY = ScrollPhysicsEngine.chooseSnapOmega(deltaY, motion.velocityY.toDouble(), densityDpi)
+        val startNanos = CriticalSpringDriver.computeInitialFrameLeadNanos(frameNanos)
         physicsX.startCriticalSpring(
             motion.startX.toDouble(),
             motion.targetX.toDouble(),

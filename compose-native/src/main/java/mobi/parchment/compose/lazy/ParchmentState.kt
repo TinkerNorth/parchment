@@ -19,30 +19,14 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
 import kotlin.math.abs
 
 private const val DEFAULT_GLIDE_VIEWPORT_PX = 800
 private const val GLIDE_VIEWPORT_MULTIPLIER = 2L
 private const val MAX_CONVERGENCE_PASSES = 2
-
-internal interface ScrollTargetResolver {
-    val viewportExtent: Int
-    val itemCount: Int
-
-    fun indexForKey(key: Any): Int = -1
-
-    fun onDetached() {}
-
-    fun scrollOffsetForItem(
-        index: Int,
-        edgeFromPadding: Int,
-    ): Long?
-}
-
-internal class PendingScrollTarget(
-    @JvmField val index: Int,
-    @JvmField val scrollOffset: Int,
-)
 
 /**
  * Hoistable, saveable scroll state for native Parchment lazy layouts.

@@ -102,9 +102,10 @@ class VerifyR8ConsumersTest(unittest.TestCase):
     def test_rejects_corrupt_dex_header(self) -> None:
         mapping_dir, apk = self._write_valid_outputs()
         with zipfile.ZipFile(apk, "w") as archive:
-            archive.writestr("classes.dex", b"\x00".join(REQUIRED_DEX_MARKERS))
+            archive.writestr("classes.dex", b"BAD!" + (b"\x00" * 0x70) + b"\x00".join(REQUIRED_DEX_MARKERS))
         with self.assertRaisesRegex(ValueError, "DEX magic"):
-            verify_r8_outputs(mapping_dir, apk)
+            verify_r8_consumers_out = verify_r8_outputs(mapping_dir, apk)
+            self.assertIsNone(verify_r8_consumers_out)
 
     def test_rejects_non_empty_missing_rules(self) -> None:
         mapping_dir, apk = self._write_valid_outputs()

@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
 
 private const val NO_POSITION = -1
 
@@ -172,12 +173,18 @@ internal class PatternContentCollector : ParchmentPatternScope {
     }
 }
 
+internal interface SnapshotItemProvider :
+    LazyLayoutItemProvider,
+    ParchmentSnapshot {
+    val snapshot: ParchmentSnapshot
+}
+
 @Immutable
 internal class PatternItemProvider(
     private val segments: List<PatternSegment>,
-    val snapshot: ParchmentSnapshot,
+    override val snapshot: ParchmentSnapshot,
     private val pinnedItems: LazyLayoutPinnedItemList? = null,
-) : LazyLayoutItemProvider,
+) : SnapshotItemProvider,
     ParchmentSnapshot by snapshot {
     override val itemCount: Int
         get() = snapshot.itemCount
@@ -198,19 +205,19 @@ internal class PatternItemProvider(
     ) {
         val segment = findSegment(segments, index)
         val pinned = pinnedItems
-        val morphFocus = LocalMorphFocusRegistry.current
+        val decorator = LayoutPlacementCore.LocalItemDecorator.current
         if (pinned != null) {
             LazyLayoutPinnableItem(key, index, pinned) {
-                if (morphFocus != null) {
-                    MorphFocusItemSlot(morphFocus, key) {
+                if (decorator != null) {
+                    decorator.Decorate(key) {
                         segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
                     }
                 } else {
                     segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
                 }
             }
-        } else if (morphFocus != null) {
-            MorphFocusItemSlot(morphFocus, key) {
+        } else if (decorator != null) {
+            decorator.Decorate(key) {
                 segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
             }
         } else {
