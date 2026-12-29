@@ -758,7 +758,7 @@
         {
             "id": "coverflow",
             "sample": "spatial-3d-gallery",
-            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
                 "activity": "mobi.parchment.SpatialGalleryActivity",
                 "extraKey": "mode",
@@ -816,7 +816,7 @@
         {
             "id": "deck",
             "sample": "spatial-3d-gallery",
-            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
                 "activity": "mobi.parchment.SpatialGalleryActivity",
                 "extraKey": "mode",
@@ -875,7 +875,7 @@
         {
             "id": "cube",
             "sample": "spatial-3d-gallery",
-            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
                 "activity": "mobi.parchment.SpatialGalleryActivity",
                 "extraKey": "mode",
@@ -933,7 +933,7 @@
         {
             "id": "carousel-m3",
             "sample": "coastal-carousel",
-            "sampleRef": "a810c4bd5b46dd1bab41dfd8b27fe43009126f5c",
+            "sampleRef": "8a434a260017330edfc906aed58e3a4722f5b05f",
             "scene": {
                 "activity": "mobi.parchment.DemoActivity",
                 "extraKey": "preset",

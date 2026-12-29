@@ -144,6 +144,12 @@ CATALOG = {
             "setItemChecked": "Change the checked state of an enabled row while multi-selection is active.",
             "clearChoices": "Clear checked IDs and any pending range.",
             "setOnCheckedItemsChangedListener": "Observe changes after input, accessibility actions or item removal.",
+            "addOnCheckedItemsChangedListener":
+                "Subscribe an additional listener notified of checked-item changes without replacing the primary listener. "
+                "Duplicate registration of the same instance delivers each event once.",
+            "removeOnCheckedItemsChangedListener":
+                "Remove a listener previously registered via addOnCheckedItemsChangedListener. "
+                "A primary listener installed with setOnCheckedItemsChangedListener remains active.",
             "isMultiSelectEnabled": "Check whether the host maintains an independent set of checked IDs.",
             "setSelection": "Set the primary adapter position. Use scrolling APIs to move independently of selection.",
             "setEdgeEffectFactory": "Customize feedback at finite edges. Pass null to restore the platform effect.",
@@ -929,7 +935,32 @@ CATALOG = {
             "getItem": "Read an item from the published snapshot.",
             "getItemId": "Read the stable ID of the item in the published snapshot.",
             "positionForStableId": LOOKUP,
-        }, stable=True,
+        },
+        stable=True,
+        next_contracts={
+            "submitList(List<? extends T>, AsyncListAdapter.OnListSubmittedListener)":
+                "Submit on the UI thread and invoke listener once on the main looper with the terminal "
+                "SubmitOutcome (COMMITTED, SUPERSEDED, or REJECTED).",
+        },
+    ),
+    "AsyncListAdapter.SubmitOutcome": Entry(
+        ADAPTERS,
+        "Identify the terminal publication outcome reported for an AsyncListAdapter.submitList request.",
+        {
+            "COMMITTED": "The submitted snapshot was published as the active adapter contents.",
+            "SUPERSEDED": "A newer submitList call replaced this submission before publication.",
+            "REJECTED": "The submission was rejected due to duplicate stable IDs or worker execution failure.",
+        },
+        stable=False,
+    ),
+    "AsyncListAdapter.OnListSubmittedListener": Entry(
+        ADAPTERS,
+        "Receive one terminal SubmitOutcome callback on the main looper for an AsyncListAdapter.submitList request.",
+        {
+            "onListSubmitted":
+                "Called once on the main looper when the submission commits, is superseded, or is rejected.",
+        },
+        stable=False,
     ),
     "StableIdLookup": Entry(
         ADAPTERS, "Find the current adapter position of a model by its stable ID.",
@@ -1288,6 +1319,10 @@ CATALOG = {
                 "Returns null when empty.",
             "bringToFront":
                 "Bring the card at position to the front of the deck and notify OnCardFocusListener. Returns false when invalid or detached.",
+            "saveState":
+                "Capture the ordered undo ring buffer and focused position into a Bundle for configuration changes or process state restoration.",
+            "restoreState":
+                "Restore the ordered undo ring buffer and focused position previously captured by saveState(). Passing null is a no-op.",
             "getDismissActionId":
                 "Return the accessibility action ID for dismissing in direction, or 0 for SwipeDirection.NONE. Rejects null with NullPointerException.",
             "getUndoActionId": "Return the accessibility action ID registered for undoLastDismiss().",
@@ -1374,6 +1409,10 @@ CATALOG = {
             "getZoomOutActionId": "Read the custom accessibility action ID registered for zoomOut().",
             "installAccessibilityActions":
                 "Install Zoom in and Zoom out accessibility actions on the host view, chaining any existing AccessibilityDelegate until close().",
+            "saveState":
+                "Save the active column count and tier index into a Bundle for configuration-change or process-death persistence.",
+            "restoreState":
+                "Restore the previously saved column tier from state if attached and valid, matching by saved column count first. Passing null is a no-op.",
             "close":
                 "Detach touch interception, restore any chained AccessibilityDelegate, cancel settle animations and restore neutral scale. Idempotent.",
         },
@@ -1419,6 +1458,9 @@ CATALOG = {
                 "Extend or contract an active lasso to currentPosition, applying the target state inside [min(anchor, current)..max(anchor, current)] "
                 "and restoring items outside to their pre-lasso snapshot.",
             "endSelection": "End the active lasso selection, stop edge auto-scrolling and release touch ownership.",
+            "cancelSelection":
+                "Cancel the active lasso selection, restore the pre-lasso checked state filtered against live items, "
+                "stop edge auto-scrolling and release touch ownership.",
             "isActive": "Return true while a lasso range selection gesture is active.",
             "getAnchorPosition": "Read the starting anchor adapter position of the active lasso, or INVALID_POSITION when inactive.",
             "getCurrentPosition": "Read the current pointer adapter position of the active lasso, or INVALID_POSITION when inactive.",
@@ -2065,6 +2107,17 @@ XML_CONTRACTS = {
     "carouselPreset": "Choose the card arrangement for a masked carousel.",
     "preferredCardWidth": "Set the preferred width of a multi-browse card.",
     "cardCornerRadius": "Set the rounded card corner radius for a masked carousel. Defaults to 0 (rectangular clipping).",
+    "indicatorStyle":
+        "Choose the CarouselIndicatorView geometry: worm, expandingPill, scrollingDots, or segmentedBar.",
+    "indicatorActiveColor": "Set the ARGB fill color for the active indicator dot, pill, or progress bar.",
+    "indicatorInactiveColor": "Set the ARGB fill color for inactive indicator dots or bar tracks.",
+    "indicatorDotSize": "Set the positive base dot diameter or bar height for CarouselIndicatorView.",
+    "indicatorDotSpacing": "Set the nonnegative gap between neighboring dots or segments in CarouselIndicatorView.",
+    "indicatorPillWidthMultiplier":
+        "Set the width multiplier applied to the expanded active pill in EXPANDING_PILL style.",
+    "indicatorMaxVisibleDots":
+        "Set the bounded sliding-window dot count (5..9) used in SCROLLING_DOTS style.",
+    "indicatorCircular": "Enable circular wraparound indicator interpolation for looping carousels.",
 }
 
 NEXT_XML_CONTRACTS = {
