@@ -35,6 +35,7 @@ java {
 
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(libs.versions.java.get().toInt())
+    options.isDebug = false
     options.compilerArgs.addAll(listOf("-Xlint:all", "-Werror"))
 }
 
