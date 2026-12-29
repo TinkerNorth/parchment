@@ -50,6 +50,7 @@ case "${1:-}" in
     python3 -B scripts/check_aar_extras.py --aar adpf/build/outputs/aar/adpf-release.aar --require-lint
     python3 -B scripts/check_aar_extras.py --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint
+    python3 -B scripts/check_aar_extras.py --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint
     python3 -B scripts/check_footprint_budgets.py --check
     python3 -B scripts/verify_compose_native_consumer.py
     PATH="$analyzer_path" python3 -B scripts/verify_compose_consumer.py

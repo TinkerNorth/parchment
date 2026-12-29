@@ -114,12 +114,13 @@ val publishing = screenScope.launch {
 }
 ```
 
-`submitListAndAwait` returns `true` when `items` is published (or already
-matches the currently published contents) and `false` if a newer submission
-supersedes the request or invalidates the adapter before publication.
-Cancelling before main-thread dispatch skips submission; cancelling afterward
-unregisters the internal observer without cancelling the adapter's background
-diff.
+`submitListAndAwait` returns `true` when `items` commits as the active adapter
+contents (including empty-to-empty and identical-content commits) and `false` if
+a newer submission supersedes the request before publication. Duplicate stable
+IDs reject the submission with `IllegalArgumentException`, and synchronous
+worker failures propagate directly. Cancelling before main-thread dispatch skips
+submission; cancelling afterward ends only this wait without cancelling the
+adapter's background diff.
 
 ## Checked item IDs
 
@@ -136,11 +137,10 @@ val selection = screenScope.launch {
 }
 ```
 
-Because `AbstractAdapterView.setOnCheckedItemsChangedListener` exposes a single
-listener slot, concurrent `checkedItemIds()` collectors share an internal
-multiplexing listener on the host and clear it when the last collector cancels.
-Avoid installing a separate `OnCheckedItemsChangedListener` directly while
-collecting this flow.
+Each collector registers an independent additive listener through
+`AbstractAdapterView.addOnCheckedItemsChangedListener` and removes it on
+cancellation, leaving any primary `setOnCheckedItemsChangedListener` callback
+and other active collectors undisturbed.
 
 ## Working ranges and upcoming media
 

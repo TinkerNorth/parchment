@@ -489,8 +489,12 @@ class CoroutinesArchiveTest(ArchiveFixture):
         super().setUp()
         self.enterContext(patch("verify_compose_consumer.ROOT", self.root))
         self.filenames = {
+            "mobi/parchment/coroutines/AsyncListAdapterAwaitKt.class",
+            "mobi/parchment/coroutines/CheckedItemsFlowKt.class",
             "mobi/parchment/coroutines/ScrollAwaitKt.class",
             "mobi/parchment/coroutines/ViewportFlowKt.class",
+            "mobi/parchment/coroutines/WorkingRangeEvent.class",
+            "mobi/parchment/coroutines/WorkingRangeFlowKt.class",
             "META-INF/test.kotlin_module",
         }
         self.entries = {}

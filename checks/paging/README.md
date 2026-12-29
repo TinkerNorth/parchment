@@ -17,6 +17,10 @@ The second test starts on the last page. A failed prepend offers a retry.
 The first row stays disabled while the earlier page loads. After the retry,
 tapping that same position opens photo zero. The last page stays visible.
 
-The presenter only uses a range update for an append that exactly replaces
-existing slots. Other events trigger a full refresh. A row position can
-refer to a different photo after a refresh.
+The presenter translates all five sealed `PagingDataEvent` subtypes into
+`IncrementalAdapter` notifications: `Append`, `Prepend`, `DropPrepend`, and
+`DropAppend` emit granular `notifyItemRangeInserted`, `notifyItemRangeRemoved`,
+and `notifyItemRangeChanged` calls (structural edits before range changes so
+attached views remap before rebinding), while `Refresh` emits
+`notifyDataSetChanged()`. A row position can refer to a different photo after a
+refresh.
