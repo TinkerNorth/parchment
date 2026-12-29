@@ -8,14 +8,8 @@ import android.os.Looper;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.Executor;
-import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Compares immutable items on the supplied worker executor and publishes the newest list on main.
@@ -47,14 +41,13 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
         void onListSubmitted(@NonNull SubmitOutcome outcome);
     }
 
-    private final Executor mWorker;
+    private static final SubmitOutcome[] OUTCOMES =
+            new SubmitOutcome[] {
+                SubmitOutcome.COMMITTED, SubmitOutcome.SUPERSEDED, SubmitOutcome.REJECTED
+            };
+
     final Handler mMain = new Handler(Looper.getMainLooper());
-    Map<Long, Integer> mPositions = Collections.emptyMap();
-    List<T> mItems = Collections.emptyList();
-    private final PendingComparison<T> mPending = new PendingComparison<>();
-    volatile long mGeneration;
-    @Nullable private OnListSubmittedListener mPendingListener;
-    private long mPendingListenerGeneration;
+    private final AsyncSubmissionMachine<T> mMachine;
 
     /**
      * Creates an asynchronous diffing list adapter.
@@ -62,7 +55,12 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
      * @param worker background executor running list comparisons and payload creation
      */
     protected AsyncListAdapter(final Executor worker) {
-        mWorker = worker;
+        mMachine =
+                new AsyncSubmissionMachine<>(
+                        worker,
+                        new MainHandlerDispatcher(mMain),
+                        new AdapterDiffer<>(this),
+                        new AdapterPublishSink(this));
     }
 
     /**
@@ -123,57 +121,9 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
     public final void submitList(
             @Nullable final List<? extends T> items,
             @Nullable final OnListSubmittedListener listener) {
-        final List<T> snapshot =
-                items == null || items.isEmpty() ? Collections.emptyList() : new ArrayList<>(items);
-        final long previousGeneration = mGeneration;
-        final long generation = previousGeneration + 1L;
-        final OnListSubmittedListener superseded = mPendingListener;
-        final long previousListenerGeneration = mPendingListenerGeneration;
-        mGeneration = generation;
-
-        if (mItems.isEmpty() && snapshot.isEmpty()) {
-            mPending.mLatest.set(null);
-            mPendingListener = null;
-            mPendingListenerGeneration = 0L;
-            if (superseded != null) {
-                superseded.onListSubmitted(SubmitOutcome.SUPERSEDED);
-            }
-            if (listener != null) {
-                listener.onListSubmitted(SubmitOutcome.COMMITTED);
-            }
-            return;
-        }
-
-        mPendingListener = listener;
-        mPendingListenerGeneration = listener == null ? 0L : generation;
-        final Compare<T> comparison = new Compare<>(this, mItems, snapshot, generation);
-        try {
-            mPending.submit(mWorker, comparison);
-        } catch (final RuntimeException | Error failure) {
-            if (mPending.rollback(comparison)) {
-                mGeneration = previousGeneration;
-                mPendingListener = superseded;
-                mPendingListenerGeneration = previousListenerGeneration;
-                if (listener != null) {
-                    listener.onListSubmitted(SubmitOutcome.REJECTED);
-                }
-            }
-            throw failure;
-        }
-        if (superseded != null) {
-            superseded.onListSubmitted(SubmitOutcome.SUPERSEDED);
-        }
-    }
-
-    @Nullable
-    OnListSubmittedListener takePendingListener(final long generation) {
-        if (mPendingListener == null || mPendingListenerGeneration != generation) {
-            return null;
-        }
-        final OnListSubmittedListener listener = mPendingListener;
-        mPendingListener = null;
-        mPendingListenerGeneration = 0L;
-        return listener;
+        final AsyncSubmissionMachine.OutcomeListener adapterListener =
+                listener == null ? null : new OutcomeAdapter(listener);
+        mMachine.submitList(items, adapterListener);
     }
 
     @Override
@@ -183,12 +133,12 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
 
     @Override
     public final int getCount() {
-        return mItems.size();
+        return mMachine.getCount();
     }
 
     @Override
     public final T getItem(final int position) {
-        return mItems.get(position);
+        return mMachine.getItem(position);
     }
 
     @Override
@@ -198,239 +148,80 @@ public abstract class AsyncListAdapter<T> extends IncrementalAdapter implements 
 
     @Override
     public final int positionForStableId(final long id) {
-        final Integer position = mPositions.get(id);
-        return position == null ? LayoutManager.INVALID_POSITION : position;
+        return mMachine.positionForStableId(id);
     }
 
-    private static final class PendingComparison<T> implements Runnable {
-        final AtomicReference<Compare<T>> mLatest = new AtomicReference<>();
-
-        PendingComparison() {}
-
-        void submit(final Executor worker, final Compare<T> comparison) {
-            final Compare<T> replaced = mLatest.getAndSet(comparison);
-            if (replaced != null) return;
-            worker.execute(this);
+    void publishDifference(final ListDiffEngine.Difference difference) {
+        if (difference.mStructureChanged || difference.mContentChanged) {
+            dispatchUpdate(difference);
         }
+    }
 
-        boolean rollback(final Compare<T> comparison) {
-            return mLatest.compareAndSet(comparison, null);
+    private static final class MainHandlerDispatcher
+            implements AsyncSubmissionMachine.MainDispatcher {
+        private final Handler mHandler;
+
+        MainHandlerDispatcher(final Handler handler) {
+            mHandler = handler;
         }
 
         @Override
-        public void run() {
-            final Compare<T> latest = mLatest.getAndSet(null);
-            if (latest != null) latest.run();
+        public void post(final Runnable task) {
+            mHandler.post(task);
         }
     }
 
-    private static final class Compare<T> implements Runnable {
+    private static final class AdapterDiffer<T> implements ListDiffEngine.ItemDiffer<T> {
         private final AsyncListAdapter<T> mAdapter;
-        private final Map<Long, Integer> mPreviousPositions;
-        private final List<T> mPrevious;
-        private final List<T> mNext;
-        private final long mGeneration;
 
-        Compare(
-                final AsyncListAdapter<T> adapter,
-                final List<T> previous,
-                final List<T> next,
-                final long generation) {
+        AdapterDiffer(final AsyncListAdapter<T> adapter) {
             mAdapter = adapter;
-            mPrevious = previous;
-            mPreviousPositions = adapter.mPositions;
-            mNext = next;
-            mGeneration = generation;
         }
 
         @Override
-        public void run() {
-            if (isSuperseded()) return;
-            final int oldSize = mPrevious.size();
-            final int nextSize = mNext.size();
-            final Map<Long, Integer> nextPositions = new HashMap<>();
-            final Difference difference = new Difference(oldSize, nextSize);
-            int changedStart = Integer.MAX_VALUE;
-            int changedEnd = 0;
-            for (int index = 0; index < nextSize; index++) {
-                if (isSuperseded()) return;
-                final T next = mNext.get(index);
-                final long id = mAdapter.getStableId(next);
-                final Integer existing = nextPositions.put(id, index);
-                if (existing != null) {
-                    if (!isSuperseded()) {
-                        final RejectDuplicateId<T> rejection =
-                                new RejectDuplicateId<>(mAdapter, mGeneration, id);
-                        mAdapter.mMain.post(rejection);
-                    }
-                    return;
-                }
-                final Integer previous = mPreviousPositions.get(id);
-                if (previous == null) {
-                    difference.mStructureChanged = true;
-                    if (index < changedStart) changedStart = index;
-                    if (index + 1 > changedEnd) changedEnd = index + 1;
-                    continue;
-                }
-                final int previousIndex = previous;
-                difference.mPositions[previousIndex] = index;
-                if (previousIndex != index) {
-                    difference.mStructureChanged = true;
-                    final int low = Math.min(previousIndex, index);
-                    final int high = Math.max(previousIndex, index) + 1;
-                    if (low < changedStart) changedStart = low;
-                    if (high > changedEnd) changedEnd = high;
-                }
-                final T old = mPrevious.get(previousIndex);
-                if (mAdapter.areContentsTheSame(old, next)) continue;
-                if (isSuperseded()) return;
-                difference.mPayloads[index] = mAdapter.getChangePayload(old, next);
-                difference.mContentChanged = true;
-                if (index < changedStart) changedStart = index;
-                if (index + 1 > changedEnd) changedEnd = index + 1;
-            }
-
-            if (isSuperseded()) return;
-            if (difference.mStructureChanged) {
-                for (int oldIndex = 0; oldIndex < oldSize; oldIndex++) {
-                    if (difference.mPositions[oldIndex] == LayoutManager.INVALID_POSITION) {
-                        if (oldIndex < changedStart) changedStart = oldIndex;
-                        if (oldIndex + 1 > changedEnd) changedEnd = oldIndex + 1;
-                    }
-                }
-            }
-            int prependedCount = 0;
-            if (!difference.mContentChanged && nextSize > oldSize) {
-                final int delta = nextSize - oldSize;
-                boolean purePrepend = true;
-                for (int oldIndex = 0; oldIndex < oldSize; oldIndex++) {
-                    if (difference.mPositions[oldIndex] != oldIndex + delta) {
-                        purePrepend = false;
-                        break;
-                    }
-                }
-                if (purePrepend) {
-                    prependedCount = delta;
-                }
-            }
-            difference.mChangedStart = changedStart == Integer.MAX_VALUE ? 0 : changedStart;
-            difference.mChangedEnd = changedEnd;
-            difference.mPrependedCount = prependedCount;
-
-            if (isSuperseded()) return;
-            final Publish<T> publish =
-                    new Publish<>(mAdapter, mNext, nextPositions, difference, mGeneration);
-            mAdapter.mMain.post(publish);
+        public long getStableId(final T item) {
+            return mAdapter.getStableId(item);
         }
 
-        private boolean isSuperseded() {
-            return mAdapter.mGeneration != mGeneration;
+        @Override
+        public boolean areContentsTheSame(final T previous, final T next) {
+            return mAdapter.areContentsTheSame(previous, next);
+        }
+
+        @Override
+        public Object getChangePayload(final T previous, final T next) {
+            return mAdapter.getChangePayload(previous, next);
         }
     }
 
-    private static final class Difference implements AdapterUpdate {
-        final int[] mPositions;
-        final Object[] mPayloads;
-        boolean mStructureChanged;
-        boolean mContentChanged;
-        int mChangedStart;
-        int mChangedEnd;
-        int mPrependedCount;
+    private static final class AdapterPublishSink implements AsyncSubmissionMachine.PublishSink {
+        private final AsyncListAdapter<?> mAdapter;
 
-        Difference(final int oldSize, final int newSize) {
-            mPositions = new int[oldSize];
-            Arrays.fill(mPositions, LayoutManager.INVALID_POSITION);
-            mPayloads = new Object[newSize];
-            Arrays.fill(mPayloads, UNCHANGED);
-            mStructureChanged = oldSize != newSize;
+        AdapterPublishSink(final AsyncListAdapter<?> adapter) {
+            mAdapter = adapter;
         }
 
         @Override
-        public boolean changesStructure() {
-            return mStructureChanged;
+        public void onSnapshotPublished(final ListDiffEngine.Difference difference) {
+            mAdapter.publishDifference(difference);
         }
 
         @Override
-        public int mapPosition(final int previous) {
-            return mPositions[previous];
-        }
-
-        @Override
-        public Object payloadAt(final int position) {
-            return mPayloads[position];
-        }
-
-        @Override
-        public int changedStart() {
-            return mChangedStart;
-        }
-
-        @Override
-        public int changedEnd() {
-            return mChangedEnd;
-        }
-
-        @Override
-        public int prependedCount() {
-            return mPrependedCount;
+        public void onDuplicateIdRejected(final long duplicateId) {
+            throw new IllegalArgumentException(DUPLICATE_ID_ERROR + duplicateId);
         }
     }
 
-    private static final class Publish<T> implements Runnable {
-        private final AsyncListAdapter<T> mAdapter;
-        private final List<T> mNext;
-        private final Map<Long, Integer> mPositions;
-        private final Difference mDifference;
-        private final long mGeneration;
+    private static final class OutcomeAdapter implements AsyncSubmissionMachine.OutcomeListener {
+        private final OnListSubmittedListener mListener;
 
-        Publish(
-                final AsyncListAdapter<T> adapter,
-                final List<T> next,
-                final Map<Long, Integer> positions,
-                final Difference difference,
-                final long generation) {
-            mAdapter = adapter;
-            mNext = next;
-            mDifference = difference;
-            mPositions = positions;
-            mGeneration = generation;
+        OutcomeAdapter(final OnListSubmittedListener listener) {
+            mListener = listener;
         }
 
         @Override
-        public void run() {
-            if (mGeneration != mAdapter.mGeneration) return;
-            final OnListSubmittedListener listener = mAdapter.takePendingListener(mGeneration);
-            mAdapter.mItems = mNext;
-            mAdapter.mPositions = mPositions;
-            if (mDifference.mStructureChanged || mDifference.mContentChanged) {
-                mAdapter.dispatchUpdate(mDifference);
-            }
-            if (listener != null) {
-                listener.onListSubmitted(SubmitOutcome.COMMITTED);
-            }
-        }
-    }
-
-    private static final class RejectDuplicateId<T> implements Runnable {
-        private final AsyncListAdapter<T> mAdapter;
-        private final long mGeneration;
-        private final long mDuplicateId;
-
-        RejectDuplicateId(
-                final AsyncListAdapter<T> adapter, final long generation, final long duplicateId) {
-            mAdapter = adapter;
-            mGeneration = generation;
-            mDuplicateId = duplicateId;
-        }
-
-        @Override
-        public void run() {
-            if (mGeneration != mAdapter.mGeneration) return;
-            final OnListSubmittedListener listener = mAdapter.takePendingListener(mGeneration);
-            if (listener != null) {
-                listener.onListSubmitted(SubmitOutcome.REJECTED);
-            }
-            throw new IllegalArgumentException(DUPLICATE_ID_ERROR + mDuplicateId);
+        public void onOutcome(final int outcome) {
+            mListener.onListSubmitted(OUTCOMES[outcome]);
         }
     }
 }

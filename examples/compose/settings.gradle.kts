@@ -1,20 +1,45 @@
 pluginManagement {
+    includeBuild("../../build-logic")
     repositories {
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
         google {
             content {
-                includeGroupByRegex("com\\.android.*")
                 includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
             }
         }
         gradlePluginPortal()
         mavenCentral()
     }
 }
+plugins {
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
 dependencyResolutionManagement {
-    versionCatalogs { create("shared") { from(files("../../gradle/libs.versions.toml")) } }
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    versionCatalogs {
+        create("libs") {
+            from(files("../../gradle/libs.versions.toml"))
+        }
+    }
     repositories {
-        google()
+        exclusiveContent {
+            forRepository { google() }
+            filter {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        google {
+            content {
+                includeGroupByRegex("com\\.google.*")
+            }
+        }
         mavenCentral()
     }
 }

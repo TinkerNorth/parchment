@@ -269,20 +269,41 @@ final class ItemExtentIndex {
                 tree.invalidateRange(
                         start,
                         clampedEnd,
-                        new ExtentSumTree.StepProvider() {
-                            @Override
-                            public long stepAt(final int position) {
-                                final int extent =
-                                        mProvider.getItemExtent(position, mViewport, mVertical);
-                                if (!mutation.mCurrent || extent <= 0) {
-                                    return NO_START;
-                                }
-                                final long step = (long) extent + mSpacing;
-                                return step > 0L ? step : NO_START;
-                            }
-                        });
+                        new RangeRefreshStepProvider(
+                                mProvider, mViewport, mVertical, mSpacing, mutation));
         if (!updated && mutation.mCurrent) {
             invalidateKnownExtents();
+        }
+    }
+
+    private static final class RangeRefreshStepProvider implements ExtentSumTree.StepProvider {
+        private final ItemExtentProvider mProvider;
+        private final ViewGroup mViewport;
+        private final boolean mVertical;
+        private final int mSpacing;
+        private final Mutation mMutation;
+
+        RangeRefreshStepProvider(
+                final ItemExtentProvider provider,
+                final ViewGroup viewport,
+                final boolean vertical,
+                final int spacing,
+                final Mutation mutation) {
+            mProvider = provider;
+            mViewport = viewport;
+            mVertical = vertical;
+            mSpacing = spacing;
+            mMutation = mutation;
+        }
+
+        @Override
+        public long stepAt(final int position) {
+            final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
+            if (!mMutation.mCurrent || extent <= 0) {
+                return NO_START;
+            }
+            final long step = (long) extent + mSpacing;
+            return step > 0L ? step : NO_START;
         }
     }
 

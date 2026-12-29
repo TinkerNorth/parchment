@@ -3,8 +3,7 @@
 The core `:library` (`mobi.parchment:parchment`) has no runtime dependencies.
 Compile-time, optional companion, source-staged Jetpack/Lint, test, sample,
 build, and documentation-site dependencies below are resolved at the versions
-pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml),
-[`examples/compose/gradle/libs.versions.toml`](examples/compose/gradle/libs.versions.toml),
+pinned in [`gradle/libs.versions.toml`](gradle/libs.versions.toml)
 and [`website/package.json`](website/package.json).
 
 ## Core library (`:library`, compile-time only)

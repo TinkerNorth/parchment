@@ -364,6 +364,20 @@ public class AsyncListAdapterTest {
         commitLatest();
     }
 
+    @Test
+    public void differenceBoundsChecksOutOfRangePositionsAndDetectsBoundedEvictionPrepend() {
+        mLabels.registerDataSetObserver(mChanges);
+        submit("cherry", "date", "elder");
+        assertThat(mChanges.mUpdate.mapPosition(-1)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(mChanges.mUpdate.mapPosition(50)).isEqualTo(LayoutManager.INVALID_POSITION);
+        assertThat(mChanges.mUpdate.payloadAt(-1)).isSameAs(AdapterUpdate.UNCHANGED);
+        assertThat(mChanges.mUpdate.payloadAt(50)).isSameAs(AdapterUpdate.UNCHANGED);
+
+        // Bounded-eviction prepend keeping list size constant (prepend "apple", evict "elder").
+        submit("apple", "cherry", "date");
+        assertThat(mChanges.mUpdate.prependedCount()).isEqualTo(1);
+    }
+
     private void submit(final String... labels) {
         mLabels.submitList(Arrays.asList(labels));
         mTasks.run(0);

@@ -14,4 +14,11 @@
     <issue id="DiscouragedPrivateApi">
         <ignore path="src/main/java/mobi/parchment/widget/adapterview/ItemAccessibilityDelegate.java"/>
     </issue>
+    <!-- Public custom-view <declare-styleable> names in attrs.xml match their View class names
+         for binary/XML ABI compatibility; every <attr> inside attrs.xml already carries the
+         parchment_ prefix, and all other resource files in :library enforce
+         resourcePrefix = "parchment_". -->
+    <issue id="ResourceName">
+        <ignore path="src/main/res/values/attrs.xml"/>
+    </issue>
 </lint>

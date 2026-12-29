@@ -225,51 +225,106 @@ def _read_build_file(repo_root: Path, candidates: Sequence[str]) -> str:
     raise FileNotFoundError(f"Missing build file; tried: {', '.join(candidates)}")
 
 
-def _parse_compile_sdk(build_text: str, shared_compile_sdk: str) -> str:
-    release_block = re.search(
-        r"compileSdk\s*\{\s*version\s*=\s*release\(\s*(\d+)\s*\)\s*\{\s*minorApiLevel\s*=\s*(\d+)\s*\}\s*\}",
-        build_text,
-        re.DOTALL,
-    )
-    if release_block:
-        return f"{release_block.group(1)}.{release_block.group(2)}"
-    if re.search(r"compileSdk\s*=\s*(?:libs|shared)\.versions\.compileSdk\b", build_text, re.DOTALL):
-        return shared_compile_sdk
-    literal = re.search(r"compileSdk\s*=\s*(\d+)\b", build_text)
-    if literal:
-        return literal.group(1)
+def _read_optional_source(repo_root: Path, rel: str) -> str:
+    path = repo_root / rel
+    if path.is_file():
+        return _strip_kotlin_comments(path.read_text(encoding="utf-8"))
+    return ""
+
+
+def _effective_build_sources(repo_root: Path, build_text: str) -> tuple[str, ...]:
+    """Return module build text followed by any applied build-logic convention plugin sources."""
+    sources = [build_text]
+    if 'id("parchment.compose-library")' in build_text:
+        plugin_src = _read_optional_source(
+            repo_root,
+            "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentKotlinAndroidPlugin.kt",
+        )
+        if plugin_src:
+            sources.append(plugin_src)
+        base_src = _read_optional_source(
+            repo_root,
+            "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentAndroidLibraryPlugin.kt",
+        )
+        if base_src:
+            sources.append(base_src)
+    elif 'id("parchment.kotlin-android")' in build_text or 'id("parchment.android-library")' in build_text:
+        if 'id("parchment.android-library")' in build_text:
+            base_src = _read_optional_source(
+                repo_root,
+                "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentAndroidLibraryPlugin.kt",
+            )
+            if base_src:
+                sources.append(base_src)
+        if 'id("parchment.kotlin-android")' in build_text:
+            kotlin_src = _read_optional_source(
+                repo_root,
+                "build-logic/src/main/kotlin/mobi/parchment/buildlogic/ParchmentKotlinAndroidPlugin.kt",
+            )
+            if kotlin_src:
+                sources.append(kotlin_src)
+    return tuple(sources)
+
+
+def _parse_compile_sdk(build_sources: Sequence[str], shared_compile_sdk: str) -> str:
+    for build_text in build_sources:
+        release_block = re.search(
+            r"compileSdk\s*\{\s*version\s*=\s*release\(\s*(\d+)\s*\)\s*\{\s*minorApiLevel\s*=\s*(\d+)\s*\}\s*\}",
+            build_text,
+            re.DOTALL,
+        )
+        if release_block:
+            return f"{release_block.group(1)}.{release_block.group(2)}"
+        if re.search(
+            r'(?:compileSdk\s*=\s*(?:libs|shared)\.versions\.compileSdk\b|libs\.findVersion\(\s*"compileSdk"\s*\))',
+            build_text,
+            re.DOTALL,
+        ):
+            return shared_compile_sdk
+        literal = re.search(r"compileSdk\s*=\s*(\d+)\b", build_text)
+        if literal:
+            return literal.group(1)
     raise ValueError("Unable to determine compileSdk from build.gradle.kts")
 
 
-def _parse_min_sdk(build_text: str, shared_min_sdk: str) -> str:
-    if re.search(r"minSdk\s*=\s*(?:libs|shared)\.versions\.minSdk\b", build_text, re.DOTALL):
-        return shared_min_sdk
-    literal = re.search(r"minSdk\s*=\s*(\d+)\b", build_text)
-    if literal:
-        return literal.group(1)
+def _parse_min_sdk(build_sources: Sequence[str], shared_min_sdk: str) -> str:
+    for build_text in build_sources:
+        if re.search(
+            r'(?:minSdk\s*=\s*(?:libs|shared)\.versions\.minSdk\b|libs\.findVersion\(\s*"minSdk"\s*\))',
+            build_text,
+            re.DOTALL,
+        ):
+            return shared_min_sdk
+        literal = re.search(r"minSdk\s*=\s*(\d+)\b", build_text)
+        if literal:
+            return literal.group(1)
     raise ValueError("Unable to determine minSdk from build.gradle.kts")
 
 
-def _parse_java_target(build_text: str, shared_java: str) -> str:
-    if re.search(r"JavaVersion\.toVersion\(\s*(?:libs|shared)\.versions\.java\b", build_text):
-        return shared_java
-    if re.search(r"JavaLanguageVersion\.of\(\s*(?:libs|shared)\.versions\.java\b", build_text):
-        return shared_java
-    if re.search(r"options\.release\.set\(\s*(?:libs|shared)\.versions\.java\b", build_text):
-        return shared_java
-    jvm_target = re.search(r"JvmTarget\.JVM_(\d+)\b", build_text)
-    java_ver = re.search(r"JavaVersion\.VERSION_(\d+)\b", build_text)
-    if jvm_target and java_ver and jvm_target.group(1) != java_ver.group(1):
-        raise ValueError(
-            f"Conflicting Java target in build script: JVM_{jvm_target.group(1)} vs VERSION_{java_ver.group(1)}"
-        )
-    if jvm_target:
-        return jvm_target.group(1)
-    if java_ver:
-        return java_ver.group(1)
-    lang_literal = re.search(r"JavaLanguageVersion\.of\(\s*(\d+)\s*\)", build_text)
-    if lang_literal:
-        return lang_literal.group(1)
+def _parse_java_target(build_sources: Sequence[str], shared_java: str) -> str:
+    for build_text in build_sources:
+        if re.search(
+            r'(?:JavaVersion\.toVersion\(\s*(?:libs|shared)\.versions\.java\b|libs\.findVersion\(\s*"java"\s*\))',
+            build_text,
+        ):
+            return shared_java
+        if re.search(r"JavaLanguageVersion\.of\(\s*(?:libs|shared)\.versions\.java\b", build_text):
+            return shared_java
+        if re.search(r"options\.release\.set\(\s*(?:libs|shared)\.versions\.java\b", build_text):
+            return shared_java
+        jvm_target = re.search(r"JvmTarget\.JVM_(\d+)\b", build_text)
+        java_ver = re.search(r"JavaVersion\.VERSION_(\d+)\b", build_text)
+        if jvm_target and java_ver and jvm_target.group(1) != java_ver.group(1):
+            raise ValueError(
+                f"Conflicting Java target in build script: JVM_{jvm_target.group(1)} vs VERSION_{java_ver.group(1)}"
+            )
+        if jvm_target:
+            return jvm_target.group(1)
+        if java_ver:
+            return java_ver.group(1)
+        lang_literal = re.search(r"JavaLanguageVersion\.of\(\s*(\d+)\s*\)", build_text)
+        if lang_literal:
+            return lang_literal.group(1)
     raise ValueError("Unable to determine Java bytecode target from build.gradle.kts")
 
 
@@ -333,10 +388,6 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
     """Extract ground-truth SDK, toolchain, and artifact metadata from the repository."""
     root_toml = tomllib.loads((repo_root / "gradle/libs.versions.toml").read_text(encoding="utf-8"))
     root_versions = root_toml["versions"]
-    compose_toml = tomllib.loads(
-        (repo_root / "examples/compose/gradle/libs.versions.toml").read_text(encoding="utf-8")
-    )
-    compose_versions = compose_toml["versions"]
     versions_json = json.loads((repo_root / "website/versions.json").read_text(encoding="utf-8"))
 
     stable_version = str(versions_json["stable"]["version"])
@@ -362,6 +413,14 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
     )
     _read_build_file(repo_root, ("bom/build.gradle.kts",))
 
+    library_sources = _effective_build_sources(repo_root, library_build)
+    rv_sources = _effective_build_sources(repo_root, rv_build)
+    adpf_sources = _effective_build_sources(repo_root, adpf_build)
+    lc_sources = _effective_build_sources(repo_root, lc_build)
+    coroutines_sources = _effective_build_sources(repo_root, coroutines_build)
+    compose_sources = _effective_build_sources(repo_root, compose_build)
+    compose_native_sources = _effective_build_sources(repo_root, compose_native_build)
+
     adpf_ndk_summary, adpf_abis = _parse_adpf_native_policy(adpf_build)
 
     toolchain = MappingProxyType(
@@ -370,10 +429,10 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
             "gradle": gradle_version,
             "agp": str(root_versions["agp"]),
             "javaTarget": shared_java,
-            "kotlin": str(compose_versions["kotlin"]),
-            "coroutinesStdlib": str(compose_versions["coroutinesStdlib"]),
-            "coroutines": str(compose_versions["coroutines"]),
-            "composeBom": str(compose_versions["composeBom"]),
+            "kotlin": str(root_versions["kotlin"]),
+            "coroutinesStdlib": str(root_versions["coroutinesStdlib"]),
+            "coroutines": str(root_versions["coroutines"]),
+            "composeBom": str(root_versions["composeBom"]),
             "adpfNdk": adpf_ndk_summary,
         }
     )
@@ -382,23 +441,23 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
         {
             "parchment": ArtifactBuildTruth(
                 artifact="parchment",
-                min_sdk=_parse_min_sdk(library_build, shared_min_sdk),
-                compile_sdk=_parse_compile_sdk(library_build, shared_compile_sdk),
-                java_target=_parse_java_target(library_build, shared_java),
+                min_sdk=_parse_min_sdk(library_sources, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(library_sources, shared_compile_sdk),
+                java_target=_parse_java_target(library_sources, shared_java),
                 published=True,
             ),
             "parchment-recyclerview": ArtifactBuildTruth(
                 artifact="parchment-recyclerview",
-                min_sdk=_parse_min_sdk(rv_build, shared_min_sdk),
-                compile_sdk=_parse_compile_sdk(rv_build, shared_compile_sdk),
-                java_target=_parse_java_target(rv_build, shared_java),
+                min_sdk=_parse_min_sdk(rv_sources, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(rv_sources, shared_compile_sdk),
+                java_target=_parse_java_target(rv_sources, shared_java),
                 published=True,
             ),
             "parchment-adpf": ArtifactBuildTruth(
                 artifact="parchment-adpf",
-                min_sdk=_parse_min_sdk(adpf_build, shared_min_sdk),
-                compile_sdk=_parse_compile_sdk(adpf_build, shared_compile_sdk),
-                java_target=_parse_java_target(adpf_build, shared_java),
+                min_sdk=_parse_min_sdk(adpf_sources, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(adpf_sources, shared_compile_sdk),
+                java_target=_parse_java_target(adpf_sources, shared_java),
                 published=True,
                 adpf_abis=adpf_abis,
             ),
@@ -406,29 +465,29 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
                 artifact="parchment-layout-compiler",
                 min_sdk="N/A",
                 compile_sdk="N/A",
-                java_target=_parse_java_target(lc_build, shared_java),
+                java_target=_parse_java_target(lc_sources, shared_java),
                 published=True,
             ),
             "parchment-coroutines": ArtifactBuildTruth(
                 artifact="parchment-coroutines",
-                min_sdk=_parse_min_sdk(coroutines_build, shared_min_sdk),
-                compile_sdk=_parse_compile_sdk(coroutines_build, shared_compile_sdk),
-                java_target=_parse_java_target(coroutines_build, shared_java),
+                min_sdk=_parse_min_sdk(coroutines_sources, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(coroutines_sources, shared_compile_sdk),
+                java_target=_parse_java_target(coroutines_sources, shared_java),
                 published=False,
                 kotlin_language_version=_parse_kotlin_language_version(coroutines_build),
             ),
             "parchment-compose": ArtifactBuildTruth(
                 artifact="parchment-compose",
-                min_sdk=_parse_min_sdk(compose_build, shared_min_sdk),
-                compile_sdk=_parse_compile_sdk(compose_build, shared_compile_sdk),
-                java_target=_parse_java_target(compose_build, shared_java),
+                min_sdk=_parse_min_sdk(compose_sources, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(compose_sources, shared_compile_sdk),
+                java_target=_parse_java_target(compose_sources, shared_java),
                 published=False,
             ),
             "parchment-compose-native": ArtifactBuildTruth(
                 artifact="parchment-compose-native",
-                min_sdk=_parse_min_sdk(compose_native_build, shared_min_sdk),
-                compile_sdk=_parse_compile_sdk(compose_native_build, shared_compile_sdk),
-                java_target=_parse_java_target(compose_native_build, shared_java),
+                min_sdk=_parse_min_sdk(compose_native_sources, shared_min_sdk),
+                compile_sdk=_parse_compile_sdk(compose_native_sources, shared_compile_sdk),
+                java_target=_parse_java_target(compose_native_sources, shared_java),
                 published=False,
             ),
             "parchment-bom": ArtifactBuildTruth(
@@ -441,11 +500,13 @@ def extract_repo_truth(repo_root: Path) -> RepoBuildTruth:
         }
     )
 
+    pooling_version = str(root_versions.get("poolingContainer", root_versions.get("poolingcontainer")))
+
     return RepoBuildTruth(
         toolchain=toolchain,
         artifacts=artifacts,
         recyclerview_version=str(root_versions["recyclerview"]),
-        poolingcontainer_version=str(root_versions["poolingcontainer"]),
+        poolingcontainer_version=pooling_version,
     )
 
 

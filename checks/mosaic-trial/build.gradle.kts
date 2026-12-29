@@ -2,10 +2,12 @@ import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import org.jlleitschuh.gradle.ktlint.tasks.KtLintCheckTask
 
 plugins {
-    // The standalone root already loads AGP through shared.plugins.android.library.
     id("com.android.application")
-    alias(libs.plugins.compose.compiler)
-    alias(libs.plugins.ktlint)
+    id("parchment.compose-library")
+}
+
+parchmentKotlin {
+    explicitApi.set(true)
 }
 
 val runtimeScopes = listOf("debugRuntimeClasspath", "releaseRuntimeClasspath")
@@ -26,48 +28,22 @@ val sharedRoots =
 
 android {
     namespace = "mobi.parchment.measurement.mosaic"
-    compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
         applicationId = "mobi.parchment.measurement.mosaic"
         minSdk = 31
         targetSdk =
-            shared.versions.targetSdk
+            libs.versions.targetSdk
                 .get()
                 .toInt()
     }
     sourceSets {
         getByName("main").kotlin.directories.addAll(sharedRoots.map { it.relativeTo(projectDir).path })
     }
-    buildFeatures { compose = true }
     buildTypes.getByName("release") {
         isDebuggable = false
         signingConfig = signingConfigs.getByName("debug")
     }
     testOptions.unitTests.isIncludeAndroidResources = true
-    lint {
-        abortOnError = true
-        checkReleaseBuilds = true
-        checkTestSources = true
-        warningsAsErrors = true
-    }
-    kotlin {
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-            allWarningsAsErrors.set(true)
-            extraWarnings.set(true)
-            freeCompilerArgs.addAll("-Xreturn-value-checker=check", "-Xexplicit-api=strict")
-        }
-    }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-}
-
-ktlint {
-    version.set(libs.versions.ktlint.get())
-    android.set(true)
-    verbose.set(true)
 }
 
 dependencies {
@@ -78,8 +54,8 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.activity)
     implementation(libs.coroutines.android)
-    testImplementation(shared.junit)
-    testImplementation(shared.robolectric)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
 }
 
 val checkMosaicTrialInputs =

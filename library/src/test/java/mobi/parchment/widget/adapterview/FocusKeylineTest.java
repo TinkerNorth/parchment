@@ -107,6 +107,62 @@ public final class FocusKeylineTest {
         assertThat(mShelf.getFirstVisiblePosition()).isZero();
     }
 
+    @Test
+    public void explicitPinnedHeadingOverloadWorksOnPlainViewGroupWithoutAbstractAdapterView() {
+        final FrameLayout plainHost = new FrameLayout(mActivity);
+        plainHost.setPadding(0, 10, 0, 10);
+        final View pinnedHeader = new View(mActivity);
+        final View focusedItem = new View(mActivity);
+        plainHost.addView(pinnedHeader, new FrameLayout.LayoutParams(200, 40));
+        plainHost.addView(focusedItem, new FrameLayout.LayoutParams(200, 50));
+        plainHost.measure(
+                View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(300, View.MeasureSpec.EXACTLY));
+        plainHost.layout(0, 0, 200, 300);
+        pinnedHeader.layout(0, 10, 200, 50);
+        focusedItem.layout(0, 120, 200, 170);
+
+        final ExplicitKeylineController startKeyline =
+                new ExplicitKeylineController(SnapAlignment.START);
+        // Normal (not reversed): leading becomes pinnedHeader.getBottom() = 50 -> 120 - 50 = 70.
+        assertThat(
+                        startKeyline.measureDistance(
+                                plainHost, focusedItem, true, false, pinnedHeader, false))
+                .isEqualTo(70);
+
+        // Reversed: pinned header sits at trailing edge [250..290]; trailing becomes 250.
+        pinnedHeader.layout(0, 250, 200, 290);
+        // fromEnd=true, START offset=0 -> desired = 250 - 50 = 200 -> actual 120 - 200 = -80.
+        assertThat(
+                        startKeyline.measureDistance(
+                                plainHost, focusedItem, true, true, pinnedHeader, true))
+                .isEqualTo(-80);
+    }
+
+    private static final class ExplicitKeylineController extends FocusKeylineController {
+        ExplicitKeylineController(final SnapAlignment alignment) {
+            super(alignment);
+        }
+
+        int measureDistance(
+                final ViewGroup host,
+                final View focused,
+                final boolean vertical,
+                final boolean fromEnd,
+                final View pinnedHeading,
+                final boolean reversed) {
+            return distance(host, focused, vertical, fromEnd, pinnedHeading, reversed);
+        }
+
+        @Override
+        protected int distance(final ViewGroup host, final View focus) {
+            return 0;
+        }
+
+        @Override
+        protected void scroll(final ViewGroup host, final int distance) {}
+    }
+
     private Button note(final int position) {
         final AbstractAdapterView<?, ?> host = mShelf;
         return host.sceneLayout().getViewForPosition(position).findViewById(NOTE);
