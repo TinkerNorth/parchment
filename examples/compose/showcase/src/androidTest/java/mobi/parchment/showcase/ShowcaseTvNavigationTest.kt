@@ -16,6 +16,7 @@ import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.isNotEmpty
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -437,7 +438,7 @@ class ShowcaseTvNavigationTest {
                 val adapterViews = ArrayList<AbstractAdapterView<*, *>>()
                 collectAdapterViews(activity.window.decorView, adapterViews)
                 for (adapterView in adapterViews) {
-                    if (adapterView.childCount > 0) {
+                    if (adapterView.isNotEmpty()) {
                         val child = adapterView.getChildAt(0)
                         val hasRing = child.foreground is StateListDrawable || child.foreground is InsetDrawable
                         lastReport = "child=${child.javaClass.simpleName} focusable=${child.isFocusable} ring=$hasRing"
