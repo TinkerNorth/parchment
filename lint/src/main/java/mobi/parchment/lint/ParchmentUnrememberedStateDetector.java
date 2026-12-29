@@ -15,11 +15,8 @@ import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiType;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
@@ -27,9 +24,9 @@ import org.jetbrains.uast.UastCallKind;
 
 /**
  * Warns when {@code ParchmentState}, {@code ShelfStateStore}, {@code ParchmentSelectionState},
- * {@code ParchmentPattern}, {@code ParchmentViewabilityTracker}, a {@code Parchment*State}, or a
- * {@code Parchment*Controller} is constructed directly inside a {@code @Composable} function
- * outside {@code remember} / {@code rememberSaveable}.
+ * {@code ParchmentPattern}, {@code StickyHeaderState}, {@code ParchmentViewabilityTracker}, a
+ * {@code Parchment*State}, or a {@code Parchment*Controller} is constructed directly inside a
+ * {@code @Composable} function outside {@code remember} / {@code rememberSaveable}.
  */
 public final class ParchmentUnrememberedStateDetector extends Detector
         implements SourceCodeScanner {
@@ -40,7 +37,8 @@ public final class ParchmentUnrememberedStateDetector extends Detector
                     "Parchment state, pattern, tracker, or controller allocated without remember in"
                             + " Composable",
                     "Constructing ParchmentState, ShelfStateStore, ParchmentSelectionState,"
-                            + " ParchmentPattern, ParchmentCardDeckState, ParchmentAccordionState,"
+                            + " ParchmentPattern, StickyHeaderState, ParchmentSlotDecorationState,"
+                            + " ParchmentCardDeckState, ParchmentAccordionState,"
                             + " ParchmentBackReturnState, ParchmentChromeScrollState,"
                             + " ParchmentCrossCollectionDragState, ParchmentItemGestureState,"
                             + " ParchmentPinchZoomState, ParchmentPlaybackFocusState,"
@@ -56,69 +54,8 @@ public final class ParchmentUnrememberedStateDetector extends Detector
                     new Implementation(
                             ParchmentUnrememberedStateDetector.class, Scope.JAVA_FILE_SCOPE));
 
-    private static final Set<String> TRACKED_STATE_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.compose.lazy.ParchmentState",
-                                    "mobi.parchment.widget.adapterview.ShelfStateStore",
-                                    "mobi.parchment.compose.lazy.ParchmentSelectionState",
-                                    "mobi.parchment.compose.lazy.ParchmentPattern",
-                                    "mobi.parchment.compose.lazy.ParchmentCardDeckState",
-                                    "mobi.parchment.compose.lazy.ParchmentAccordionState",
-                                    "mobi.parchment.compose.lazy.ParchmentBackReturnState",
-                                    "mobi.parchment.compose.lazy.ParchmentChromeScrollState",
-                                    "mobi.parchment.compose.lazy.ParchmentCrossCollectionDragState",
-                                    "mobi.parchment.compose.lazy.ParchmentItemGestureState",
-                                    "mobi.parchment.compose.lazy.ParchmentPinchZoomState",
-                                    "mobi.parchment.compose.lazy.ParchmentPlaybackFocusState",
-                                    "mobi.parchment.compose.lazy.ParchmentViewabilityTracker",
-                                    "mobi.parchment.compose.lazy.ParchmentAutoPlayController",
-                                    "mobi.parchment.compose.lazy.ParchmentHapticDetentController",
-                                    "mobi.parchment.compose.ParchmentHostController",
-                                    "mobi.parchment.compose.ParchmentListController",
-                                    "mobi.parchment.compose.ParchmentShelfController",
-                                    "mobi.parchment.compose.ParchmentGridController",
-                                    "mobi.parchment.compose.ParchmentPatternGridController",
-                                    "mobi.parchment.compose.ParchmentMasonryGridController",
-                                    "mobi.parchment.compose.ParchmentJustifiedGridController",
-                                    "mobi.parchment.compose.ParchmentCarouselController",
-                                    "mobi.parchment.compose.ParchmentParallaxController",
-                                    "ParchmentState",
-                                    "ShelfStateStore",
-                                    "ParchmentSelectionState",
-                                    "ParchmentPattern",
-                                    "ParchmentCardDeckState",
-                                    "ParchmentAccordionState",
-                                    "ParchmentBackReturnState",
-                                    "ParchmentChromeScrollState",
-                                    "ParchmentCrossCollectionDragState",
-                                    "ParchmentItemGestureState",
-                                    "ParchmentPinchZoomState",
-                                    "ParchmentPlaybackFocusState",
-                                    "ParchmentViewabilityTracker",
-                                    "ParchmentAutoPlayController",
-                                    "ParchmentHapticDetentController",
-                                    "ParchmentHostController",
-                                    "ParchmentListController",
-                                    "ParchmentShelfController",
-                                    "ParchmentGridController",
-                                    "ParchmentPatternGridController",
-                                    "ParchmentMasonryGridController",
-                                    "ParchmentJustifiedGridController",
-                                    "ParchmentCarouselController",
-                                    "ParchmentParallaxController")));
-
-    private static final Set<String> PATTERN_FACTORY_METHODS =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(Arrays.asList("vertical", "horizontal", "groups")));
-
-    private static final Set<String> PATTERN_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.compose.lazy.ParchmentPattern",
-                                    "ParchmentPattern")));
+    private static final String PATTERN_SIMPLE_NAME =
+            ParchmentSymbolCatalog.simpleNameOf(ParchmentSymbolCatalog.PARCHMENT_PATTERN_FQCN);
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
@@ -131,30 +68,34 @@ public final class ParchmentUnrememberedStateDetector extends Detector
     }
 
     private static String matchedAllocationName(final UCallExpression call) {
-        final String name = ParchmentLintSupport.callName(call);
+        final String name = UastCallAndSetterResolver.callName(call);
         if (name == null || "super".equals(name) || "this".equals(name)) {
             return null;
         }
         if ("parchmentPattern".equals(name)) {
             final PsiType returnType = call.getReturnType();
             if (returnType == null
-                    || ParchmentLintSupport.isTypeAssignableTo(returnType, PATTERN_TYPES)) {
-                return "ParchmentPattern";
+                    || UastComposeAndSymbolSupport.isTypeAssignableTo(
+                            returnType, ParchmentSymbolCatalog.PATTERN_TYPES)) {
+                return PATTERN_SIMPLE_NAME;
             }
             return null;
         }
-        if (PATTERN_FACTORY_METHODS.contains(name) && isParchmentPatternFactory(call)) {
-            return "ParchmentPattern";
+        if (ParchmentSymbolCatalog.PATTERN_FACTORY_METHODS.contains(name)
+                && isParchmentPatternFactory(call)) {
+            return PATTERN_SIMPLE_NAME;
         }
         if (!isConstructorOrFactoryAllocation(call, name)) {
             return null;
         }
         final PsiType returnType = call.getReturnType();
         if (returnType != null
-                && ParchmentLintSupport.isTypeAssignableTo(returnType, TRACKED_STATE_TYPES)) {
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        returnType, ParchmentSymbolCatalog.TRACKED_STATE_TYPES)) {
             return name;
         }
-        if (TRACKED_STATE_TYPES.contains(name) || isParchmentControllerName(name)) {
+        if (ParchmentSymbolCatalog.TRACKED_STATE_TYPES.contains(name)
+                || isParchmentControllerName(name)) {
             return name;
         }
         return null;
@@ -179,7 +120,8 @@ public final class ParchmentUnrememberedStateDetector extends Detector
     private static boolean isParchmentPatternFactory(final UCallExpression call) {
         final PsiType returnType = call.getReturnType();
         if (returnType != null
-                && ParchmentLintSupport.isTypeAssignableTo(returnType, PATTERN_TYPES)) {
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        returnType, ParchmentSymbolCatalog.PATTERN_TYPES)) {
             return true;
         }
         final PsiMethod resolved = call.resolve();
@@ -187,16 +129,15 @@ public final class ParchmentUnrememberedStateDetector extends Detector
             final PsiClass owner = resolved.getContainingClass();
             if (owner != null) {
                 final String qualified = owner.getQualifiedName();
-                if (qualified != null && qualified.contains("ParchmentPattern")) {
+                if (qualified != null && qualified.contains(PATTERN_SIMPLE_NAME)) {
                     return true;
                 }
             }
         }
-        final UExpression receiver = call.getReceiver();
+        final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(call);
         if (receiver != null) {
             final String text = receiver.asSourceString();
-            return "ParchmentPattern".equals(text)
-                    || "mobi.parchment.compose.lazy.ParchmentPattern".equals(text);
+            return ParchmentSymbolCatalog.PATTERN_TYPES.contains(text);
         }
         return false;
     }
@@ -214,7 +155,7 @@ public final class ParchmentUnrememberedStateDetector extends Detector
             if (allocated == null) {
                 return;
             }
-            if (!ParchmentLintSupport.isInsideComposable(node)) {
+            if (!UastComposeAndSymbolSupport.isInsideComposable(node)) {
                 return;
             }
             mContext.report(

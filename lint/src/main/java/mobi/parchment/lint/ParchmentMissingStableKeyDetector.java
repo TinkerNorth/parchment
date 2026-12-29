@@ -16,17 +16,13 @@ import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiType;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.jetbrains.kotlin.psi.KtExpression;
 import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
 import org.jetbrains.uast.ULambdaExpression;
-import org.jetbrains.uast.ULiteralExpression;
 import org.jetbrains.uast.UNamedExpression;
 import org.jetbrains.uast.visitor.AbstractUastVisitor;
 
@@ -50,53 +46,6 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
                     new Implementation(
                             ParchmentMissingStableKeyDetector.class, Scope.JAVA_FILE_SCOPE));
 
-    private static final Set<String> PARCHMENT_SCOPE_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.compose.lazy.ParchmentPatternScope",
-                                    "mobi.parchment.compose.lazy.ParchmentListScope",
-                                    "mobi.parchment.compose.lazy.ParchmentGridScope",
-                                    "mobi.parchment.compose.lazy.ParchmentSpatialScope",
-                                    "mobi.parchment.compose.lazy.ParchmentCarouselScope",
-                                    "mobi.parchment.compose.lazy.ParchmentPagerScope",
-                                    "ParchmentPatternScope",
-                                    "ParchmentListScope",
-                                    "ParchmentGridScope",
-                                    "ParchmentSpatialScope",
-                                    "ParchmentCarouselScope",
-                                    "ParchmentPagerScope")));
-
-    private static final Set<String> NESTED_LAZY_BOUNDARIES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "items",
-                                    "itemsIndexed",
-                                    "item",
-                                    "snapshot",
-                                    "LazyParchmentPattern",
-                                    "LazyHorizontalParchmentPattern",
-                                    "LazyParchmentList",
-                                    "LazyParchmentShelf",
-                                    "LazyParchmentGrid",
-                                    "LazyParchmentMasonryGrid",
-                                    "LazyParchmentJustifiedGrid",
-                                    "LazyParchmentCarousel",
-                                    "LazyParchmentPager",
-                                    "LazyParchmentCardDeck",
-                                    "LazyColumn",
-                                    "LazyRow",
-                                    "LazyVerticalGrid",
-                                    "LazyHorizontalGrid",
-                                    "TvLazyColumn",
-                                    "TvLazyRow",
-                                    "TvLazyVerticalGrid",
-                                    "TvLazyHorizontalGrid",
-                                    "NavigationDrawer",
-                                    "ModalNavigationDrawer",
-                                    "ImmersiveList")));
-
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
         return Collections.<Class<? extends UElement>>singletonList(UCallExpression.class);
@@ -108,18 +57,19 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
     }
 
     private static boolean isParchmentLazyItemsCall(final UCallExpression call) {
-        final String name = ParchmentLintSupport.callName(call);
+        final String name = UastCallAndSetterResolver.callName(call);
         if (!"items".equals(name) && !"itemsIndexed".equals(name)) {
             return false;
         }
         final PsiType receiverType = call.getReceiverType();
         if (receiverType != null) {
-            return ParchmentLintSupport.isTypeAssignableTo(receiverType, PARCHMENT_SCOPE_TYPES);
+            return UastComposeAndSymbolSupport.isTypeAssignableTo(
+                    receiverType, ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
         }
-        final UExpression receiver = call.getReceiver();
+        final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(call);
         if (receiver != null && receiver.getExpressionType() != null) {
-            return ParchmentLintSupport.isTypeAssignableTo(
-                    receiver.getExpressionType(), PARCHMENT_SCOPE_TYPES);
+            return UastComposeAndSymbolSupport.isTypeAssignableTo(
+                    receiver.getExpressionType(), ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
         }
         final PsiMethod resolved = call.resolve();
         if (resolved != null) {
@@ -127,17 +77,17 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
             if (owner != null) {
                 final String qualified = owner.getQualifiedName();
                 final String simple = owner.getName();
-                if (PARCHMENT_SCOPE_TYPES.contains(qualified)
-                        || PARCHMENT_SCOPE_TYPES.contains(simple)) {
+                if (ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES.contains(qualified)
+                        || ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES.contains(simple)) {
                     return true;
                 }
             }
-            // Kotlin extension functions (e.g., ParchmentPatternScope.items / itemsIndexed) pass
-            // the receiver scope as the first JVM parameter.
+            // Kotlin extension functions (e.g., ParchmentPatternScope.items / itemsIndexed or
+            // ParchmentCardDeckScope.items / itemsIndexed) pass the scope receiver as JVM param 0.
             final PsiParameter[] params = resolved.getParameterList().getParameters();
             if (params.length > 0) {
-                return ParchmentLintSupport.isTypeAssignableTo(
-                        params[0].getType(), PARCHMENT_SCOPE_TYPES);
+                return UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        params[0].getType(), ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
             }
             return false;
         }
@@ -147,11 +97,12 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
         while (current != null) {
             if (current instanceof ULambdaExpression) {
                 final UCallExpression enclosingCall =
-                        ParchmentLintSupport.enclosingCallForLambda((ULambdaExpression) current);
+                        UastCallAndSetterResolver.enclosingCallForLambda(
+                                (ULambdaExpression) current);
                 if (enclosingCall != null) {
-                    final String hostName = ParchmentLintSupport.callName(enclosingCall);
+                    final String hostName = UastCallAndSetterResolver.callName(enclosingCall);
                     return hostName != null
-                            && ParchmentLintSupport.NATIVE_LAZY_HOSTS.contains(hostName);
+                            && ParchmentSymbolCatalog.NATIVE_LAZY_HOSTS.contains(hostName);
                 }
                 return false;
             }
@@ -164,9 +115,9 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
         // 1. Inspect Kotlin caller source PSI named arguments directly (survives K2 UAST
         // unwrapping and compiled .class dependencies with synthetic p0/p1 parameter names).
         final KtExpression ktKey =
-                ParchmentLintSupport.findKotlinNamedArgumentExpression(call, "key");
+                UastCallAndSetterResolver.findKotlinNamedArgumentExpression(call, "key");
         if (ktKey != null) {
-            return !ParchmentLintSupport.isKotlinNullLiteral(ktKey);
+            return !UastCallAndSetterResolver.isKotlinNullLiteral(ktKey);
         }
 
         // 2. Inspect UAST UNamedExpression wrappers when present.
@@ -175,7 +126,8 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
             final UExpression arg = args.get(i);
             if (arg instanceof UNamedExpression
                     && "key".equals(((UNamedExpression) arg).getName())) {
-                return !isNullLiteral(ParchmentLintSupport.unwrapArgument(arg));
+                return !UastCallAndSetterResolver.isNullLiteral(
+                        UastCallAndSetterResolver.unwrapArgument(arg));
             }
         }
 
@@ -187,25 +139,26 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
                 if ("key".equals(params[i].getName())) {
                     final UExpression mapped = call.getArgumentForParameter(i);
                     return mapped != null
-                            && !isNullLiteral(ParchmentLintSupport.unwrapArgument(mapped));
+                            && !UastCallAndSetterResolver.isNullLiteral(
+                                    UastCallAndSetterResolver.unwrapArgument(mapped));
                 }
             }
-            if (ParchmentLintSupport.isCompiledPsi(resolved)) {
+            if (UastCallAndSetterResolver.isCompiledPsi(resolved)) {
                 final int keySlot = compiledKeyParameterSlot(params);
                 if (keySlot >= 0) {
                     final UExpression mapped = call.getArgumentForParameter(keySlot);
                     return mapped != null
-                            && !isNullLiteral(ParchmentLintSupport.unwrapArgument(mapped));
+                            && !UastCallAndSetterResolver.isNullLiteral(
+                                    UastCallAndSetterResolver.unwrapArgument(mapped));
                 }
             }
             return false;
         }
 
         // 4. Unresolved positional fallback: items(countOrList, key, itemContent) has >= 3 args.
-        if (args.size() >= 3
-                && !(args.get(1) instanceof UNamedExpression)
-                && ParchmentLintSupport.kotlinArgumentName(call, args.get(1)) == null) {
-            return !isNullLiteral(ParchmentLintSupport.unwrapArgument(args.get(1)));
+        if (args.size() >= 3 && !UastCallAndSetterResolver.isNamedArgument(call, args.get(1))) {
+            return !UastCallAndSetterResolver.isNullLiteral(
+                    UastCallAndSetterResolver.unwrapArgument(args.get(1)));
         }
         return false;
     }
@@ -215,8 +168,8 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
         // Static extension items($this$scope, list, key, contentType, itemContent) -> slot 2.
         final boolean isExtension =
                 params.length >= 4
-                        && ParchmentLintSupport.isTypeAssignableTo(
-                                params[0].getType(), PARCHMENT_SCOPE_TYPES);
+                        && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                                params[0].getType(), ParchmentSymbolCatalog.PARCHMENT_SCOPE_TYPES);
         final int slot = isExtension ? 2 : 1;
         if (slot >= params.length - 1) {
             return -1;
@@ -225,24 +178,20 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
         return canonicalType.startsWith("kotlin.jvm.functions.Function") ? slot : -1;
     }
 
-    private static boolean isNullLiteral(final UExpression expr) {
-        return expr instanceof ULiteralExpression && ((ULiteralExpression) expr).isNull();
-    }
-
     private static ULambdaExpression findItemContentLambda(final UCallExpression call) {
         final List<UExpression> args = call.getValueArguments();
         for (int i = 0; i < args.size(); i++) {
             final UExpression arg = args.get(i);
-            final String paramName = ParchmentLintSupport.parameterNameForArgument(call, arg);
+            final String paramName = UastCallAndSetterResolver.parameterNameForArgument(call, arg);
             if ("itemContent".equals(paramName) || "content".equals(paramName)) {
-                final UExpression unwrapped = ParchmentLintSupport.unwrapArgument(arg);
+                final UExpression unwrapped = UastCallAndSetterResolver.unwrapArgument(arg);
                 if (unwrapped instanceof ULambdaExpression) {
                     return (ULambdaExpression) unwrapped;
                 }
             }
         }
         for (int i = args.size() - 1; i >= 0; i--) {
-            final UExpression unwrapped = ParchmentLintSupport.unwrapArgument(args.get(i));
+            final UExpression unwrapped = UastCallAndSetterResolver.unwrapArgument(args.get(i));
             if (unwrapped instanceof ULambdaExpression) {
                 return (ULambdaExpression) unwrapped;
             }
@@ -262,12 +211,12 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
             if (mFound) {
                 return true;
             }
-            final String name = ParchmentLintSupport.callName(node);
+            final String name = UastCallAndSetterResolver.callName(node);
             if ("animateItem".equals(name)) {
                 mFound = true;
                 return true;
             }
-            if (name != null && NESTED_LAZY_BOUNDARIES.contains(name)) {
+            if (name != null && ParchmentSymbolCatalog.NESTED_LAZY_BOUNDARIES.contains(name)) {
                 return true;
             }
             return false;
@@ -296,7 +245,7 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
             final AnimateItemFinder finder = new AnimateItemFinder();
             contentLambda.getBody().accept(finder);
             if (finder.isFound()) {
-                final String name = ParchmentLintSupport.callName(node);
+                final String name = UastCallAndSetterResolver.callName(node);
                 mContext.report(
                         ISSUE,
                         node,
