@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.SaverScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import mobi.parchment.compose.lazy.internal.core.PendingScrollTarget
 import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
@@ -166,6 +168,7 @@ public class ParchmentState(
     ) {
         require(index >= 0) { "Target index must be nonnegative." }
         scrollCommandGeneration++
+        val caller = currentCoroutineContext()[Job]
         scroll {
             val resolver = targetResolver?.takeIf { it.itemCount > 0 && it.viewportExtent > 0 }
             val target = resolver?.scrollOffsetForItem(index, scrollOffset)
@@ -180,8 +183,13 @@ public class ParchmentState(
             }
             pendingTarget = null
             if (animate) {
-                animateToTarget(this@ParchmentState, target, resolver.viewportExtent) {
-                    targetResolver?.scrollOffsetForItem(index, scrollOffset)
+                scrollEngine.animationOwner = caller
+                try {
+                    animateToTarget(this@ParchmentState, target, resolver.viewportExtent) {
+                        targetResolver?.scrollOffsetForItem(index, scrollOffset)
+                    }
+                } finally {
+                    scrollEngine.animationOwner = null
                 }
             } else {
                 scrollEngine.jumpTo(target)

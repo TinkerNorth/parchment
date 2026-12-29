@@ -26,6 +26,12 @@ import androidx.compose.ui.focus.FocusEventModifierNode
 import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
@@ -291,6 +297,7 @@ private class CarouselZIndexForwarderNode(
     @JvmField var infoStore: CarouselItemInfoStore,
 ) : Modifier.Node(),
     ParentDataModifierNode,
+    KeyInputModifierNode,
     FocusEventModifierNode {
     private var wasFocused: Boolean = false
 
@@ -299,6 +306,21 @@ private class CarouselZIndexForwarderNode(
             parentData = parentData,
             provider = forwarder,
         )
+
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+
+    override fun onKeyEvent(event: KeyEvent): Boolean {
+        if (event.type == KeyEventType.KeyDown) {
+            val axis =
+                when (event.key) {
+                    Key.DirectionLeft, Key.DirectionRight -> Orientation.Horizontal
+                    Key.DirectionUp, Key.DirectionDown -> Orientation.Vertical
+                    else -> return false
+                }
+            infoStore.focusController?.finishFocusAlignment(index, axis)
+        }
+        return false
+    }
 
     override fun onFocusEvent(focusState: FocusState) {
         val focused = focusState.isFocused || focusState.hasFocus

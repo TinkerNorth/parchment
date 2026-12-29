@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.unit.LayoutDirection
+import kotlinx.coroutines.Job
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import kotlin.math.roundToLong
 
@@ -166,6 +167,9 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     @JvmField internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
 
     @JvmField internal var motionFrameCache: StateFrameCache? = null
+
+    // The mutex can hand scrolling to a drag before the cancelled animation's caller resumes.
+    @JvmField internal var animationOwner: Job? = null
 
     val scrollVelocityPxPerSec: Float
         get() = velocityTracker.velocityPxPerSec
