@@ -210,23 +210,38 @@ internal class ListMeasurePass(
 
     fun LazyLayoutMeasureScope.placeExtraFocusRow(
         focusIndex: Int,
+        forward: Boolean,
         circular: Boolean,
         offset: Long,
     ) {
-        if (focusIndex !in 0 until provider.itemCount || wasMeasured(focusIndex, circular)) return
-        val measured = measureItemSafely(focusIndex, childConstraints)
-        val primary = measured.primary ?: return
-        val baseOffset =
-            if (circular) {
-                wrapCircularPosition(offset, listCircularPeriod(surface, config.spacingPx))
-            } else {
-                offset
+        if (focusIndex !in 0 until provider.itemCount) return
+        if (wasMeasured(focusIndex, circular)) {
+            val existingIdx = if (circular) rows.indexOfFirst { it.position == focusIndex } else -1
+            if (existingIdx >= 0) {
+                val row = rows[existingIdx]
+                val measuredMain = if (vertical) row.height else row.width
+                val mainEdge = if (forward) viewportMain else -measuredMain
+                val posOffset = itemOffset(layoutDirection, mainEdge, row.width, row.height)
+                rows[existingIdx] =
+                    ListMeasuredRow(row.position, row.key, row.placeable, posOffset, row.zIndex, row.extraPlaceables)
             }
-        val rawMain = surface.startOf(focusIndex) - baseOffset + padding.beforePx.toLong()
-        val mainCoord = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
-        val posOffset = itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
-        val key = provider.idAt(focusIndex)
-        rows.add(ListMeasuredRow(focusIndex, key, primary, posOffset, extraPlaceables = measured.extras))
+            return
+        }
+        val measured = measureItemSafely(focusIndex, childConstraints)
+        val primary = measured.primary
+        if (primary != null) {
+            val measuredMain = if (vertical) measured.height else measured.width
+            val mainCoord =
+                if (circular) {
+                    if (forward) viewportMain else -measuredMain
+                } else {
+                    val rawMain = surface.startOf(focusIndex) - offset + padding.beforePx.toLong()
+                    val clamped = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+                    if (forward) maxOf(clamped, viewportMain) else minOf(clamped, -measuredMain)
+                }
+            val posOffset = itemOffset(layoutDirection, mainCoord, measured.width, measured.height)
+            rows.add(ListMeasuredRow(focusIndex, provider.idAt(focusIndex), primary, posOffset, 0f, measured.extras))
+        }
     }
 
     fun selectFirstCircular(): ParchmentItemInfo? {
@@ -475,11 +490,6 @@ internal fun LazyLayoutMeasureScope.measureCircularListWindow(
     CircularListWindowMeasurer(state, pass, clipToPadding).measure(this)
 }
 
-private fun nextZeroProgress(
-    current: Int,
-    step: Int,
-): Int = if (step <= 0) current + 1 else 0
-
 private class CircularMeasuredStep(
     val measured: SafeMeasuredContent,
     val measuredMain: Int,
@@ -583,7 +593,7 @@ private class CircularListWindowMeasurer(
                 )
             recordForwardCandidate(entries, candidate)
             val stepPx = measuredStep.measuredMain + spacingPx
-            zeroProgress = nextZeroProgress(zeroProgress, stepPx)
+            zeroProgress = if (stepPx <= 0) zeroProgress + 1 else 0
             mainCoord += stepPx
             cursor++
             iterations++
@@ -644,7 +654,8 @@ private class CircularListWindowMeasurer(
                     backfilled.add(entry)
                 }
             }
-            zeroProgress = nextZeroProgress(zeroProgress, measuredStep.measuredMain + spacingPx)
+            val backStepPx = measuredStep.measuredMain + spacingPx
+            zeroProgress = if (backStepPx <= 0) zeroProgress + 1 else 0
             leadingEdge = backMain
             backCursor--
             visited++
@@ -770,23 +781,10 @@ internal fun Placeable.PlacementScope.placeListRows(
         val row = rows[index]
         val z = resolvePlacedZIndex(row.placeable, row.zIndex)
         val animated = animator.placementFor(row.key, row.offset)
-        val layer = animated.layer
-        if (layer != null) {
-            layer.alpha = animated.alpha
-            row.placeable.placeWithLayer(animated.offset, layer, zIndex = z)
-        } else if (animated.alpha < 1f) {
-            row.placeable.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
-        } else {
-            row.placeable.place(animated.offset, zIndex = z)
-        }
+        placeSingleAnimated(row.placeable, animated, z)
         val extras = row.extraPlaceables ?: continue
         for (i in extras.indices) {
-            val extra = extras[i]
-            if (animated.alpha < 1f) {
-                extra.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
-            } else {
-                extra.place(animated.offset, zIndex = z)
-            }
+            placeExtraAnimated(extras[i], animated, z)
         }
     }
 }

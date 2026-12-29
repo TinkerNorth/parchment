@@ -7,6 +7,7 @@ mobi/parchment/compose/lazy/BackReturnElement.class
 mobi/parchment/compose/lazy/BackReturnGeometry.class
 mobi/parchment/compose/lazy/BackReturnNode.class
 mobi/parchment/compose/lazy/BackReturnShapeCache.class
+mobi/parchment/compose/lazy/BaseParchmentLayoutController.class
 mobi/parchment/compose/lazy/BeyondBoundsNavigator$DefaultImpls.class
 mobi/parchment/compose/lazy/BeyondBoundsNavigator.class
 mobi/parchment/compose/lazy/BookFlipPolicy.class
@@ -18,7 +19,6 @@ mobi/parchment/compose/lazy/CardTransformElement.class
 mobi/parchment/compose/lazy/CardTransformHelpers.class
 mobi/parchment/compose/lazy/CardTransformNode.class
 mobi/parchment/compose/lazy/CarouselFocalSnapFlingBehavior.class
-mobi/parchment/compose/lazy/CarouselFocusPlacement.class
 mobi/parchment/compose/lazy/CarouselItemInfoStore.class
 mobi/parchment/compose/lazy/CarouselLayoutConfig.class
 mobi/parchment/compose/lazy/CarouselLayoutController.class
@@ -29,6 +29,7 @@ mobi/parchment/compose/lazy/CarouselSurfaceCache.class
 mobi/parchment/compose/lazy/CarouselZIndexForwarder.class
 mobi/parchment/compose/lazy/CarouselZIndexForwarderElement.class
 mobi/parchment/compose/lazy/CarouselZIndexForwarderNode.class
+mobi/parchment/compose/lazy/CircularFocusWrapTracker.class
 mobi/parchment/compose/lazy/CircularListWindowMeasurer.class
 mobi/parchment/compose/lazy/CircularMeasuredEntry.class
 mobi/parchment/compose/lazy/CircularMeasuredStep.class
@@ -109,20 +110,14 @@ mobi/parchment/compose/lazy/LazyParchmentCardDeckKt$itemsIndexed$2.class
 mobi/parchment/compose/lazy/LazyParchmentCardDeckKt$itemsIndexed$3.class
 mobi/parchment/compose/lazy/LazyParchmentCardDeckKt$itemsIndexed$4.class
 mobi/parchment/compose/lazy/LazyParchmentCardDeckKt.class
-mobi/parchment/compose/lazy/LazyParchmentCarouselKt$LazyParchmentCarousel_PEZoR2k$lambda$6$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentCarouselKt$carouselTapToFocus$2$1$1.class
 mobi/parchment/compose/lazy/LazyParchmentCarouselKt$carouselTapToFocus$2$1.class
 mobi/parchment/compose/lazy/LazyParchmentCarouselKt$carouselTapToFocus$lambda$1$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentCarouselKt.class
-mobi/parchment/compose/lazy/LazyParchmentGridKt$LazyParchmentGrid_tF6eJdM$lambda$6$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentGridKt.class
-mobi/parchment/compose/lazy/LazyParchmentListKt$ParchmentListLayout_KvZTPKw$lambda$7$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentListKt.class
-mobi/parchment/compose/lazy/LazyParchmentMasonryGridKt$SpatialGridLayout$lambda$2$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentMasonryGridKt.class
-mobi/parchment/compose/lazy/LazyParchmentPagerKt$LazyParchmentPager_Fsagccs$lambda$4$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentPagerKt.class
-mobi/parchment/compose/lazy/LazyParchmentPatternKt$ParchmentPatternLayout_lYrZsNM$lambda$5$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/LazyParchmentPatternKt.class
 mobi/parchment/compose/lazy/ListCollectorScope.class
 mobi/parchment/compose/lazy/ListExtentCache.class
@@ -139,7 +134,7 @@ mobi/parchment/compose/lazy/ListOffsetRestoreContext.class
 mobi/parchment/compose/lazy/ListOffsetRestoreOutcome.class
 mobi/parchment/compose/lazy/MaskClipFadeElement.class
 mobi/parchment/compose/lazy/MaskClipFadeNode.class
-mobi/parchment/compose/lazy/MaskedCarouselItemProvider$Item$2$1.class
+mobi/parchment/compose/lazy/MaskedCarouselItemProvider$MaskedCardHost$2$1.class
 mobi/parchment/compose/lazy/MaskedCarouselItemProvider.class
 mobi/parchment/compose/lazy/MeasuredPage.class
 mobi/parchment/compose/lazy/MeasuredPageFlags$Companion.class
@@ -196,7 +191,6 @@ mobi/parchment/compose/lazy/ParchmentBeyondBoundsElement.class
 mobi/parchment/compose/lazy/ParchmentBeyondBoundsFocusKt.class
 mobi/parchment/compose/lazy/ParchmentBeyondBoundsNode$ExhaustedScope.class
 mobi/parchment/compose/lazy/ParchmentBeyondBoundsNode$MoreContentScope.class
-mobi/parchment/compose/lazy/ParchmentBeyondBoundsNode$layout$1.class
 mobi/parchment/compose/lazy/ParchmentBeyondBoundsNode.class
 mobi/parchment/compose/lazy/ParchmentCardDeckScope.class
 mobi/parchment/compose/lazy/ParchmentCardDeckState$Companion$Saver$1.class
@@ -309,11 +303,9 @@ mobi/parchment/compose/lazy/ParchmentMotionTransformScope.class
 mobi/parchment/compose/lazy/ParchmentPageIndicatorKt$WhenMappings.class
 mobi/parchment/compose/lazy/ParchmentPageIndicatorKt.class
 mobi/parchment/compose/lazy/ParchmentParallaxLayer.class
-mobi/parchment/compose/lazy/ParchmentParallaxLayerKt$ParchmentParallaxStage_zadm560$lambda$3$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/ParchmentParallaxLayerKt.class
 mobi/parchment/compose/lazy/ParchmentParallaxLayerList$Companion.class
 mobi/parchment/compose/lazy/ParchmentParallaxLayerList.class
-mobi/parchment/compose/lazy/ParchmentParallaxStageKt$ParchmentParallaxStage_9xOw6hg$lambda$6$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/ParchmentParallaxStageKt.class
 mobi/parchment/compose/lazy/ParchmentPattern$Companion.class
 mobi/parchment/compose/lazy/ParchmentPattern.class
@@ -336,6 +328,7 @@ mobi/parchment/compose/lazy/ParchmentPinchZoomNodeKt$animatePinchSettle$1.class
 mobi/parchment/compose/lazy/ParchmentPinchZoomNodeKt.class
 mobi/parchment/compose/lazy/ParchmentPinchZoomState$Companion.class
 mobi/parchment/compose/lazy/ParchmentPinchZoomState.class
+mobi/parchment/compose/lazy/ParchmentPivotBringIntoViewSpec.class
 mobi/parchment/compose/lazy/ParchmentPlaybackFocusConfig$Companion.class
 mobi/parchment/compose/lazy/ParchmentPlaybackFocusConfig.class
 mobi/parchment/compose/lazy/ParchmentPlaybackFocusKt$PlaybackFocusEffects$2$1.class
@@ -376,8 +369,6 @@ mobi/parchment/compose/lazy/ParchmentSectionScrubberKt$rememberScrubberCallbacks
 mobi/parchment/compose/lazy/ParchmentSectionScrubberKt$scrubberGestures$1.class
 mobi/parchment/compose/lazy/ParchmentSectionScrubberKt$scrubberGestures$2.class
 mobi/parchment/compose/lazy/ParchmentSectionScrubberKt.class
-mobi/parchment/compose/lazy/ParchmentSectionsKt$applyNestedStickyHeaders$childSlot$1.class
-mobi/parchment/compose/lazy/ParchmentSectionsKt$applyNestedStickyHeaders$parentSlotIdx$1.class
 mobi/parchment/compose/lazy/ParchmentSectionsKt.class
 mobi/parchment/compose/lazy/ParchmentSelectionState$Companion$Saver$1.class
 mobi/parchment/compose/lazy/ParchmentSelectionState$Companion.class
@@ -389,7 +380,6 @@ mobi/parchment/compose/lazy/ParchmentSemanticsElement.class
 mobi/parchment/compose/lazy/ParchmentSemanticsKt$scrollSurfaceByOffset$1.class
 mobi/parchment/compose/lazy/ParchmentSemanticsKt$scrollSurfaceByOffset$2.class
 mobi/parchment/compose/lazy/ParchmentSemanticsKt.class
-mobi/parchment/compose/lazy/ParchmentSemanticsNode$applySemantics$2.class
 mobi/parchment/compose/lazy/ParchmentSemanticsNode$applySemantics$5.class
 mobi/parchment/compose/lazy/ParchmentSemanticsNode.class
 mobi/parchment/compose/lazy/ParchmentSlotDecoration.class
@@ -414,7 +404,6 @@ mobi/parchment/compose/lazy/ParchmentState$animateScrollToItem$3.class
 mobi/parchment/compose/lazy/ParchmentState$animateToTarget$1.class
 mobi/parchment/compose/lazy/ParchmentState$runGlideAnimation$1.class
 mobi/parchment/compose/lazy/ParchmentState$scrollToItem$3.class
-mobi/parchment/compose/lazy/ParchmentState$scrollableState$1.class
 mobi/parchment/compose/lazy/ParchmentState.class
 mobi/parchment/compose/lazy/ParchmentStateKt.class
 mobi/parchment/compose/lazy/ParchmentTapToFocusElement.class
@@ -441,13 +430,10 @@ mobi/parchment/compose/lazy/ParchmentWorkingRangeObserver.class
 mobi/parchment/compose/lazy/ParchmentWorkloadHintsKt.class
 mobi/parchment/compose/lazy/ParchmentZIndexParentData.class
 mobi/parchment/compose/lazy/ParchmentZIndexProvider.class
-mobi/parchment/compose/lazy/PatternBeyondBoundsTraversal.class
-mobi/parchment/compose/lazy/PatternContentCollector$snapshot$2.class
 mobi/parchment/compose/lazy/PatternContentCollector.class
 mobi/parchment/compose/lazy/PatternItemProvider$Companion.class
 mobi/parchment/compose/lazy/PatternItemProvider.class
 mobi/parchment/compose/lazy/PatternLayoutConfig.class
-mobi/parchment/compose/lazy/PatternLayoutController$measureAndPlaceTiles$2.class
 mobi/parchment/compose/lazy/PatternLayoutController.class
 mobi/parchment/compose/lazy/PatternLayoutFlags.class
 mobi/parchment/compose/lazy/PatternMeasureSupportKt.class
@@ -480,7 +466,6 @@ mobi/parchment/compose/lazy/ScenePaneClip.class
 mobi/parchment/compose/lazy/ScrollSurfaceOptions.class
 mobi/parchment/compose/lazy/ScrollTargetResolver$DefaultImpls.class
 mobi/parchment/compose/lazy/ScrollTargetResolver.class
-mobi/parchment/compose/lazy/ScrollVelocityTracker$clockNanos$1.class
 mobi/parchment/compose/lazy/ScrollVelocityTracker.class
 mobi/parchment/compose/lazy/ScrollingDotWindow.class
 mobi/parchment/compose/lazy/ScrubberGestureCallbacks.class
@@ -507,6 +492,7 @@ mobi/parchment/compose/lazy/SpatialJumpSpec.class
 mobi/parchment/compose/lazy/SpatialMeasureFrame.class
 mobi/parchment/compose/lazy/SpatialMeasureSupportKt.class
 mobi/parchment/compose/lazy/SpatialScrollEngine.class
+mobi/parchment/compose/lazy/SpatialScrollEngineKt$BindParchmentResolver$lambda$0$0$$inlined$onDispose$1.class
 mobi/parchment/compose/lazy/SpatialScrollEngineKt.class
 mobi/parchment/compose/lazy/SpatialSurfaceCache.class
 mobi/parchment/compose/lazy/SpatialTargetResolution.class
@@ -519,6 +505,7 @@ mobi/parchment/compose/lazy/StageSlotKey.class
 mobi/parchment/compose/lazy/StickyHeaderBounds.class
 mobi/parchment/compose/lazy/StickyHeaderEntry.class
 mobi/parchment/compose/lazy/StickyHeaderState.class
+mobi/parchment/compose/lazy/StickyInsetBringIntoViewSpec.class
 mobi/parchment/compose/lazy/StickyPinTracker.class
 mobi/parchment/compose/lazy/TabletopBgEntriesCache.class
 mobi/parchment/compose/lazy/TabletopPaneWindow.class

@@ -126,43 +126,7 @@ internal fun Placeable.PlacementScope.placeMeasuredTiles(
     placed: List<MeasuredTilePlacement>,
     animator: ParchmentItemAnimator,
 ) {
-    if (!animator.hasActiveAnimations) {
-        for (i in placed.indices) {
-            val item = placed[i]
-            val z = resolvePlacedZIndex(item.placeable)
-            item.placeable.place(item.offset, zIndex = z)
-            val extras = item.extraPlaceables ?: continue
-            for (j in extras.indices) {
-                extras[j].place(item.offset, zIndex = z)
-            }
-        }
-        return
-    }
-    val revision = animator.frameRevision
-    check(revision >= 0)
-    for (i in placed.indices) {
-        val item = placed[i]
-        val z = resolvePlacedZIndex(item.placeable)
-        val animated = animator.placementFor(item.key, item.offset)
-        val layer = animated.layer
-        if (layer != null) {
-            layer.alpha = animated.alpha
-            item.placeable.placeWithLayer(animated.offset, layer, zIndex = z)
-        } else if (animated.alpha < 1f) {
-            item.placeable.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
-        } else {
-            item.placeable.place(animated.offset, zIndex = z)
-        }
-        val extras = item.extraPlaceables ?: continue
-        for (index in extras.indices) {
-            val extra = extras[index]
-            if (animated.alpha < 1f) {
-                extra.placeWithLayer(animated.offset, zIndex = z) { alpha = animated.alpha }
-            } else {
-                extra.place(animated.offset, zIndex = z)
-            }
-        }
-    }
+    placeAnimatedItems(placed, animator)
 }
 
 internal class PlacementContext(
@@ -199,6 +163,103 @@ internal class PlacementContext(
             IntOffset(0, if (reverseLayout) clamped else -clamped)
         } else {
             IntOffset(if (mirrorHorizontal) clamped else -clamped, 0)
+        }
+    }
+
+    fun collectExtraTiles(
+        controller: PatternLayoutController,
+        visible: List<PatternVisibleTile>,
+        window: PatternViewportSurface,
+        pinnedIndices: IntArray,
+    ): List<PatternVisibleTile> {
+        val focusEdge = controller.activeExtraFocusEdge
+        if (focusEdge == null && pinnedIndices.isEmpty()) return emptyList()
+        val seen = HashSet<Int>(visible.size + pinnedIndices.size)
+        for (slot in visible) {
+            seen.add(slot.position)
+        }
+        val extras = ArrayList<PatternVisibleTile>()
+        if (focusEdge != null) {
+            appendEdgeExtras(controller, window, seen, extras)
+        }
+        appendPinnedExtras(controller, window, pinnedIndices, seen, extras)
+        return extras
+    }
+
+    private fun queryExtentPx(): Int {
+        val viewportMain = if (vertical) viewportSize.height else viewportSize.width
+        return if (clipToPadding) (viewportMain - padding.beforePx - padding.afterPx).coerceAtLeast(0) else viewportMain
+    }
+
+    private fun baseOffsetPx(controller: PatternLayoutController): Long {
+        val queryOffset = if (clipToPadding) controller.scrollOffset else controller.scrollOffset - padding.beforePx
+        val period = controller.circularPeriod
+        return if (period > 0L) wrapCircularPosition(queryOffset, period) else queryOffset
+    }
+
+    private fun resolveExtraMain(
+        controller: PatternLayoutController,
+        delta: Long,
+        tileMain: Int,
+        preferredForward: Boolean?,
+    ): Int {
+        val period = controller.circularPeriod
+        return if (period > 0L) {
+            controller.activeWrapTracker.resolvePinnedMainCoord(
+                period,
+                delta,
+                tileMain,
+                queryExtentPx(),
+                preferredForward,
+            )
+        } else {
+            delta.toInt()
+        }
+    }
+
+    private fun appendEdgeExtras(
+        controller: PatternLayoutController,
+        window: PatternViewportSurface,
+        seen: HashSet<Int>,
+        extras: MutableList<PatternVisibleTile>,
+    ) {
+        val focusEdge = controller.activeExtraFocusEdge ?: return
+        val baseOffset = baseOffsetPx(controller)
+        for (slot in window.visible(focusEdge, 1)) {
+            if (seen.add(slot.position)) {
+                val delta = focusEdge + slot.mainEdge.toLong() - baseOffset
+                val tileMain = if (vertical) slot.height else slot.width
+                val main = resolveExtraMain(controller, delta, tileMain, controller.activeExtraFocusForward)
+                extras.add(PatternVisibleTile(slot.position, slot.width, slot.height, main, slot.crossEdge))
+            }
+        }
+    }
+
+    private fun appendPinnedExtras(
+        controller: PatternLayoutController,
+        window: PatternViewportSurface,
+        pinnedIndices: IntArray,
+        seen: HashSet<Int>,
+        extras: MutableList<PatternVisibleTile>,
+    ) {
+        val baseOffset = baseOffsetPx(controller)
+        val period = controller.circularPeriod
+        for (i in pinnedIndices.indices) {
+            val pos = pinnedIndices[i]
+            val tileStart = window.tileStart(pos)
+            val slot = if (seen.add(pos)) window.visible(tileStart, 1).firstOrNull { it.position == pos } else null
+            if (slot != null) {
+                val tileMain = if (vertical) slot.height else slot.width
+                val clearDist = (tileMain / 2).coerceAtLeast(1).toLong()
+                val preferred =
+                    if (period > 0L) {
+                        controller.activeWrapTracker.preferredForwardFor(pos, controller.scrollOffset, clearDist)
+                    } else {
+                        null
+                    }
+                val main = resolveExtraMain(controller, tileStart - baseOffset, tileMain, preferred)
+                extras.add(PatternVisibleTile(slot.position, slot.width, slot.height, main, slot.crossEdge))
+            }
         }
     }
 }
@@ -387,25 +448,49 @@ internal fun queryCircularPatternTiles(
     }
 }
 
-internal fun appendFocusTiles(
-    visible: List<PatternVisibleTile>,
+internal const val PATTERN_SEARCH_FORWARD: Int = 1
+internal const val PATTERN_SEARCH_CIRCULAR: Int = 2
+
+internal fun <T> runPatternBeyondBounds(
     window: PatternViewportSurface,
-    queryOffset: Long,
-    extraFocusEdge: Long?,
-): List<PatternVisibleTile> {
-    val extra = if (extraFocusEdge != null) window.visible(extraFocusEdge, 1) else emptyList()
-    if (extraFocusEdge == null || extra.isEmpty()) return visible
-    val seen = HashSet<Int>(visible.size + extra.size)
-    val merged = ArrayList<PatternVisibleTile>(visible.size + extra.size)
-    for (slot in visible) {
-        seen.add(slot.position)
-        merged.add(slot)
-    }
-    for (slot in extra) {
-        if (seen.add(slot.position)) {
-            val adjustedMain = (extraFocusEdge - queryOffset + slot.mainEdge.toLong()).toInt()
-            merged.add(PatternVisibleTile(slot.position, slot.width, slot.height, adjustedMain, slot.crossEdge))
+    startEdge: Long,
+    maxSteps: Int,
+    modeFlags: Int,
+    stepAction: (targetEdge: Long?, hasMoreContent: Boolean) -> T?,
+): T? {
+    val forward = (modeFlags and PATTERN_SEARCH_FORWARD) != 0
+    val circular = (modeFlags and PATTERN_SEARCH_CIRCULAR) != 0
+    val limit = maxSteps.coerceAtLeast(1)
+    var searchEdge = startEdge
+    var result: T? = null
+    var step = 1
+    try {
+        while (step <= limit && result == null) {
+            val direct = window.adjacent(searchEdge, forward)
+            val target =
+                when {
+                    direct != null -> direct
+                    !circular -> null
+                    forward -> window.adjacent(0L, true)
+                    else -> window.adjacent(window.length, false)
+                } ?: break
+            val nextEdge = if (forward) target + 1L else target
+            val nextTarget =
+                window.adjacent(nextEdge, forward)
+                    ?: if (!circular) {
+                        null
+                    } else if (forward) {
+                        window.adjacent(0L, true)
+                    } else {
+                        window.adjacent(window.length, false)
+                    }
+            result = stepAction(target, step < limit && nextTarget != null)
+            searchEdge = nextEdge
+            step++
         }
+    } finally {
+        val cleared = stepAction(null, false)
+        check(cleared == null)
     }
-    return merged
+    return result
 }

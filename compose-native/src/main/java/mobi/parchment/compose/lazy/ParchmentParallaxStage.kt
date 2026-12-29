@@ -8,10 +8,10 @@ import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -134,18 +134,8 @@ public fun ParchmentParallaxStage(
     val hingeBounds = LocalParchmentHingeBounds.current
     val stageParams =
         StageLayoutParams(
-            fgEntries =
-                remember(foregroundScenes, density) {
-                    foregroundScenes.scenes.map { spec ->
-                        ParallaxSceneEntry(spec.id, with(density) { spec.height.roundToPx().coerceAtLeast(1) })
-                    }
-                },
-            bgEntries =
-                remember(backgroundScenes, density) {
-                    backgroundScenes.scenes.map { spec ->
-                        ParallaxSceneEntry(spec.id, with(density) { spec.height.roundToPx().coerceAtLeast(1) })
-                    }
-                },
+            fgEntries = rememberSceneEntries(foregroundScenes, density),
+            bgEntries = rememberSceneEntries(backgroundScenes, density),
             fgGapPx = with(density) { foregroundSpacing.roundToPx() },
             bgGapPx = with(density) { backgroundSpacing.roundToPx() },
             options = options,
@@ -155,23 +145,9 @@ public fun ParchmentParallaxStage(
     val reducedMotion = (coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f) == 0f
     val host = remember(state) { TwoPlaneStageHost(state, ParallaxStageResolver(state), TwoPlaneParallaxCache()) }
 
-    DisposableEffect(state, host.resolver) {
-        state.attach(host.resolver, host.resolver)
-        onDispose { state.detach(host.resolver) }
-    }
-
     val scrollOptions =
         ScrollSurfaceOptions(Orientation.Vertical, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
-    val surfaceModifier =
-        modifier
-            .parchmentScrollSurface(
-                state = state,
-                engine = state.scrollEngine,
-                interactionSource = state.interactionSource,
-                contentPadding = PaddingValues(0.dp),
-                options = scrollOptions,
-            ).then(ParchmentBeyondBoundsElement(host.resolver, Orientation.Vertical, false))
-            .parchmentSemantics(host.resolver)
+    val surfaceModifier = modifier.parchmentParallaxSurface(state, host.resolver, scrollOptions)
 
     SubcomposeLayout(modifier = surfaceModifier) { constraints ->
         measureParallaxStage(
@@ -404,33 +380,37 @@ internal class ParallaxStageResolver(
         forward: Boolean,
         focusedBounds: () -> Rect?,
         block: () -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        maxSteps: Int,
+        block: (hasMoreContent: Boolean) -> T?,
     ): T? {
-        val host = state.scrollEngine.host
         val strip = foreground
         val visible = state.layoutInfo.visibleItemsInfo
-        val target =
-            if (strip == null || visible.isEmpty()) {
-                -1
-            } else if (forward) {
-                visible.last().index + 1
-            } else {
-                visible.first().index - 1
-            }
-        if (host == null || strip == null || target !in strip.entries.indices) return null
-        extraFocusIndex = target
-        return try {
-            host.forceRemeasure()
-            val previous = focusedBounds()
-            val result = block()
-            val next = focusedBounds()?.takeUnless { it == previous }
-            if (next != null) {
-                scrollOffsetForItem(target, 0)?.let { state.scrollEngine.jumpTo(it) }
-            }
-            result
-        } finally {
-            extraFocusIndex = -1
-            host.forceRemeasure()
-        }
+        if (strip == null || visible.isEmpty() || strip.entries.isEmpty()) return null
+        val baseIndex = if (forward) visible.last().index else visible.first().index
+        return runBeyondBoundsFocusSearch(
+            host = state.scrollEngine.host,
+            maxSteps = maxSteps,
+            hasTarget = { step ->
+                val candidate = if (forward) baseIndex + step else baseIndex - step
+                candidate in strip.entries.indices
+            },
+            onStep = { step ->
+                extraFocusIndex =
+                    if (step == 0) {
+                        -1
+                    } else if (forward) {
+                        baseIndex + step
+                    } else {
+                        baseIndex - step
+                    }
+            },
+            block = block,
+        )
     }
 }
 
@@ -534,7 +514,7 @@ internal fun SubcomposeMeasureScope.measureParallaxStage(
             fgViewport,
             decorative = false,
             extraFocusIndex = host.resolver.pendingFocusSceneIndex,
-        )
+        ).withPinned(host.state.pinnedItems, collectPinnedIndices(host.state, host.resolver))
     val fgInfos = ArrayList<ParchmentItemInfo>()
     val fgWindow = tabletop?.lowerWindow(size.height, host.cache.paneClips)
     measurePlane(fgSpec, renderers.foregroundContent, children, fgInfos, paneWindow = fgWindow)
@@ -564,6 +544,39 @@ internal class PlaneMeasureSpec(
     val layerId: Int = 0,
     val extraFocusIndex: Int = -1,
 ) {
+    var pinnedItems: LazyLayoutPinnedItemList? = null
+        private set
+
+    var pinnedIndices: IntArray = EMPTY_PINNED_INDICES
+        private set
+
+    fun withPinned(
+        items: LazyLayoutPinnedItemList,
+        indices: IntArray,
+    ): PlaneMeasureSpec {
+        pinnedItems = items
+        pinnedIndices = indices
+        return this
+    }
+
+    fun SubcomposeMeasureScope.measureExtras(
+        visibleRange: IntRange,
+        origin: Long,
+        content: @Composable (Long) -> Unit,
+        target: PlaneMeasureTarget,
+    ) {
+        val indices = strip.entries.indices
+        if (extraFocusIndex in indices && extraFocusIndex !in visibleRange) {
+            measureSceneAt(extraFocusIndex, origin, content, target)
+        }
+        for (i in pinnedIndices.indices) {
+            val pinnedIdx = pinnedIndices[i]
+            if (pinnedIdx in indices && pinnedIdx !in visibleRange && pinnedIdx != extraFocusIndex) {
+                measureSceneAt(pinnedIdx, origin, content, target)
+            }
+        }
+    }
+
     fun SubcomposeMeasureScope.measureSceneAt(
         index: Int,
         origin: Long,
@@ -577,7 +590,8 @@ internal class PlaneMeasureSpec(
         val slot = StageSlotKey(decorative, sceneId, layerId)
         val subpixel = pose.subpixel.toFloat()
         val paneClip = target.paneWindow?.updateClip(slot, placedY, subpixel, extent)
-        val measurables = subcompose(slot) { StageSceneBox(decorative, sceneId, paneClip, content) }
+        val pinned = if (decorative) null else pinnedItems
+        val measurables = subcompose(slot) { StageSceneBox(decorative, sceneId, index, pinned, paneClip, content) }
         if (measurables.isEmpty()) return
         val childConstraints = Constraints.fixed(viewport.width, extent)
         for (i in measurables.indices) {
@@ -655,10 +669,8 @@ internal fun SubcomposeMeasureScope.measurePlane(
     for (index in range) {
         with(spec) { measureSceneAt(index, origin, content, visibleTarget) }
     }
-    val focusIndex = spec.extraFocusIndex
-    if (!spec.decorative && focusIndex in strip.entries.indices && focusIndex !in range) {
-        val focusTarget = PlaneMeasureTarget(out, outInfos = null, paneWindow)
-        with(spec) { measureSceneAt(focusIndex, origin, content, focusTarget) }
+    if (!spec.decorative) {
+        with(spec) { measureExtras(range, origin, content, PlaneMeasureTarget(out, outInfos = null, paneWindow)) }
     }
 }
 
@@ -666,6 +678,8 @@ internal fun SubcomposeMeasureScope.measurePlane(
 private fun StageSceneBox(
     decorative: Boolean,
     sceneId: Long,
+    index: Int,
+    pinnedItems: LazyLayoutPinnedItemList?,
     paneClip: ScenePaneClip?,
     content: @Composable (Long) -> Unit,
 ) {
@@ -685,5 +699,11 @@ private fun StageSceneBox(
         } else {
             baseModifier
         }
-    Box(modifier = modifier, propagateMinConstraints = true) { content(sceneId) }
+    if (pinnedItems != null) {
+        LazyLayoutPinnableItem(sceneId, index, pinnedItems) {
+            Box(modifier = modifier, propagateMinConstraints = true) { content(sceneId) }
+        }
+    } else {
+        Box(modifier = modifier, propagateMinConstraints = true) { content(sceneId) }
+    }
 }

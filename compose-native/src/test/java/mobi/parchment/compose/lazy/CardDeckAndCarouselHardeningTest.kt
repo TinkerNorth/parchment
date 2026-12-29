@@ -450,7 +450,6 @@ public class CardDeckAndCarouselHardeningTest {
         state.attach(controller, controller)
         try {
             remeasurement.forceRemeasure()
-            val surface = requireNotNull(controller.currentSurface)
             assertEquals(circular, controller.isCircular)
             assertEquals(
                 0,
@@ -473,7 +472,11 @@ public class CardDeckAndCarouselHardeningTest {
             if (circular) {
                 assertEquals("wrapped-focus", result)
                 assertTrue("Expected index 4 composed during backward wrap, got $composedIndices", 4 in composedIndices)
-                assertEquals(initialOffset - surface.step.toLong(), state.scrollOffsetPixels)
+                assertEquals(
+                    "searchBeyondBounds must defer scrolling to BringIntoView instead of synchronous jumpTo",
+                    initialOffset,
+                    state.scrollOffsetPixels,
+                )
             } else {
                 assertNull("Finite carousel must not wrap backward past index 0", result)
                 assertEquals(initialOffset, state.scrollOffsetPixels)

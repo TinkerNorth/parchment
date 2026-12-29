@@ -83,6 +83,35 @@ internal class SpatialMeasureFrame(
             placed.add(MeasuredTilePlacement(provider.idAt(slot.position), primary, posOffset, measured.extras))
         }
     }
+
+    fun LazyLayoutMeasureScope.placeSpatialExtraRange(
+        focusRange: IntRange,
+        seen: HashSet<Int>,
+        indexSurface: SpatialIndexSurface,
+        queryOffset: Long,
+        placed: MutableList<MeasuredTilePlacement>,
+    ) {
+        for (pos in focusRange) {
+            if (seen.add(pos)) {
+                placeExtraFocusTile(pos, indexSurface, queryOffset, placed)
+            }
+        }
+    }
+
+    fun LazyLayoutMeasureScope.placeSpatialPinnedList(
+        pinnedIndices: IntArray,
+        seen: HashSet<Int>,
+        indexSurface: SpatialIndexSurface,
+        queryOffset: Long,
+        placed: MutableList<MeasuredTilePlacement>,
+    ) {
+        for (i in pinnedIndices.indices) {
+            val pos = pinnedIndices[i]
+            if (seen.add(pos)) {
+                placeExtraFocusTile(pos, indexSurface, queryOffset, placed)
+            }
+        }
+    }
 }
 
 internal class SpatialSurfaceCache(

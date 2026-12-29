@@ -8,17 +8,14 @@ import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -221,7 +218,10 @@ private fun SpatialGridLayout(
     val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
     val animationsDisabled = isInspection || motionScale == 0f
     val latestContent = rememberUpdatedState(content)
-    val providerState = remember(latestContent) { derivedStateOf { PatternItemProvider.collect(latestContent.value) } }
+    val providerState =
+        remember(latestContent, state) {
+            derivedStateOf { PatternItemProvider.collect(state.pinnedItems, latestContent.value) }
+        }
     val controller =
         remember(state, providerState) {
             SpatialGridController(state, providerState, coroutineScope, graphicsContext)
@@ -237,14 +237,6 @@ private fun SpatialGridLayout(
         )
     controller.sync(config, flags)
 
-    DisposableEffect(state, controller) {
-        state.attach(controller, controller)
-        onDispose {
-            controller.dispose()
-            state.detach(controller)
-        }
-    }
-
     val scrollOptions =
         ScrollSurfaceOptions(
             Orientation.Vertical,
@@ -254,22 +246,5 @@ private fun SpatialGridLayout(
             overscrollEffect,
             clipToPadding,
         )
-    val surfaceModifier =
-        modifier
-            .parchmentScrollSurface(state, state.scrollEngine, state.interactionSource, contentPadding, scrollOptions)
-            .then(ParchmentBeyondBoundsElement(controller, Orientation.Vertical, reverseLayout))
-            .parchmentSemantics(controller)
-            .drawWithContent {
-                val revision = controller.animator.frameRevision
-                check(revision >= 0)
-                drawContent()
-                controller.animator.drawDisappearing(this)
-            }
-
-    LazyLayout(
-        itemProvider = { controller.currentProvider },
-        modifier = surfaceModifier,
-        prefetchState = controller.prefetcher.prefetchState,
-        measurePolicy = controller,
-    )
+    ParchmentLazyHost(state, controller, modifier, contentPadding, scrollOptions)
 }

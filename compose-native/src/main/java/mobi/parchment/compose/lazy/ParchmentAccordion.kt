@@ -5,14 +5,19 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -188,14 +193,39 @@ public fun ParchmentListScope.expandableSection(
     header: @Composable ParchmentItemScope.(isExpanded: Boolean) -> Unit,
     content: ParchmentListScope.() -> Unit,
 ) {
+    val collector = this as? ListCollectorScope
+    val tracker = collector?.accordionTracker
     val headerContent: @Composable ParchmentItemScope.() -> Unit = {
         val itemScope = this
+        val focusRequester = remember(sectionKey) { FocusRequester() }
+        if (tracker != null && !expanded) {
+            val view = LocalView.current
+            SideEffect {
+                if (tracker.isPendingHeaderFocus(sectionKey)) {
+                    val focused = runCatching { focusRequester.requestFocus() }.getOrDefault(false)
+                    if (focused) {
+                        tracker.clearPendingHeaderFocus(sectionKey)
+                    } else {
+                        view.post {
+                            if (tracker.isPendingHeaderFocus(sectionKey)) {
+                                val posted = runCatching { focusRequester.requestFocus() }.getOrDefault(false)
+                                if (posted || !tracker.isPendingHeaderFocus(sectionKey)) {
+                                    tracker.clearPendingHeaderFocus(sectionKey)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         Box(
             modifier =
-                Modifier.semantics {
-                    role = Role.Button
-                    stateDescription = if (expanded) ACCORDION_STATE_EXPANDED else ACCORDION_STATE_COLLAPSED
-                },
+                Modifier
+                    .focusRequester(focusRequester)
+                    .semantics {
+                        role = Role.Button
+                        stateDescription = if (expanded) ACCORDION_STATE_EXPANDED else ACCORDION_STATE_COLLAPSED
+                    },
             propagateMinConstraints = true,
         ) {
             itemScope.header(expanded)
@@ -211,7 +241,11 @@ public fun ParchmentListScope.expandableSection(
         }
     }
     if (expanded) {
+        val startChildIndex = collector?.currentItemCount ?: -1
         content()
+        if (collector != null && startChildIndex >= 0) {
+            collector.recordExpandedSection(sectionKey, startChildIndex)
+        }
     }
 }
 
