@@ -3,28 +3,25 @@
 
 package mobi.parchment;
 
-import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.data.SetupPage;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.playground.PlaygroundForm;
+import mobi.parchment.ui.widget.CoastImage;
 
-public final class PlaygroundActivity extends Activity {
+public final class PlaygroundActivity extends BaseSampleActivity {
 
-    private static final String PAGE = "page";
+    public static final String PAGE = "page";
     private static final String EXPANDED = "expanded";
     private PlaygroundForm mForm;
-
-    static Intent intentFor(final Context context) {
-        return new Intent(context, PlaygroundActivity.class);
-    }
-
-    static Intent intentFor(final Context context, final SetupPage page) {
-        return intentFor(context).putExtra(PAGE, page.name());
-    }
 
     @Override
     protected void onCreate(final Bundle savedInstanceState) {
@@ -32,9 +29,6 @@ public final class PlaygroundActivity extends Activity {
         setContentView(R.layout.activity_playground);
         final Intent intent = getIntent();
         final SetupPage page = parsePage(intent == null ? null : intent.getStringExtra(PAGE));
-        if (getActionBar() != null) {
-            getActionBar().setDisplayHomeAsUpEnabled(true);
-        }
         mForm = new PlaygroundForm(this);
         if (page == null) showDesigner();
         else showPage(page, savedInstanceState);
@@ -42,7 +36,6 @@ public final class PlaygroundActivity extends Activity {
             mForm.show(page == null ? new PlaygroundOptions.Builder().build() : page.mOptions);
         findViewById(R.id.playground_show).setOnClickListener(new ShowDemo(mForm));
         findViewById(R.id.custom_parallax).setOnClickListener(new PairWithBackground(mForm));
-        TvMode.applyOverscanToActivityRoot(this);
     }
 
     private static SetupPage parsePage(final String raw) {
@@ -62,10 +55,20 @@ public final class PlaygroundActivity extends Activity {
         this.<CoastImage>findViewById(R.id.custom_hero_print).showCentered(R.drawable.atlas_stacks);
     }
 
+    private void bringForward(final int[] panels) {
+        final ViewGroup form = findViewById(R.id.setup_form);
+        final ViewGroup otherSettings = findViewById(R.id.setup_other);
+        for (int index = 0; index < panels.length; index++) {
+            final View panel = otherSettings.findViewById(panels[index]);
+            otherSettings.removeView(panel);
+            form.addView(panel, index);
+        }
+    }
+
     private void showPage(final SetupPage page, final Bundle state) {
         setTitle(page.mTitle);
         findViewById(R.id.custom_hero).setVisibility(View.GONE);
-        page.bringForward(findViewById(R.id.setup_form), findViewById(R.id.setup_other));
+        bringForward(page.panels());
         if (state != null && state.getBoolean(EXPANDED)) return;
         final View expand = findViewById(R.id.setup_expand);
         final View other = findViewById(R.id.setup_other);
@@ -100,14 +103,6 @@ public final class PlaygroundActivity extends Activity {
         mForm.refresh();
     }
 
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        if (UpIsBack.handles(this, item)) {
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
     private static final class PairWithBackground implements View.OnClickListener {
 
         private final PlaygroundForm mForm;
@@ -119,7 +114,7 @@ public final class PlaygroundActivity extends Activity {
         @Override
         public void onClick(final View view) {
             final Context context = view.getContext();
-            context.startActivity(AtlasSetupActivity.intentFor(context, mForm.read()));
+            SampleNavigator.open(context, SampleDestination.atlasSetup(mForm.read()));
         }
     }
 
@@ -135,7 +130,7 @@ public final class PlaygroundActivity extends Activity {
         public void onClick(final View view) {
             final Context context = view.getContext();
             final PlaygroundOptions options = mForm.read();
-            context.startActivity(DemoActivity.intentFor(context, options));
+            SampleNavigator.open(context, SampleDestination.demo(options));
         }
     }
 }

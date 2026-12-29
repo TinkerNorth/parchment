@@ -19,8 +19,11 @@ import android.view.inputmethod.InputConnection;
 import android.widget.Adapter;
 import android.widget.EditText;
 import java.time.Duration;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.demo.FieldNotes;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -175,8 +178,9 @@ public final class EditableFieldNotesTest {
     private static ActivityController<DemoActivity> open() {
         return Robolectric.buildActivity(
                         DemoActivity.class,
-                        DemoActivity.intentFor(
-                                RuntimeEnvironment.getApplication(), Preset.editableFieldNotes))
+                        SampleNavigator.intent(
+                                RuntimeEnvironment.getApplication(),
+                                SampleDestination.demo(Preset.editableFieldNotes)))
                 .setup();
     }
 

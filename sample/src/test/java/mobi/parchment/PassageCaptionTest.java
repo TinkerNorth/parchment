@@ -15,6 +15,9 @@ import android.view.View;
 import android.view.ViewTreeObserver;
 import androidx.test.core.app.ApplicationProvider;
 import java.time.Duration;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import org.junit.Test;
@@ -31,7 +34,7 @@ public final class PassageCaptionTest {
         final ActivityController<ParallaxGalleryActivity> controller =
                 Robolectric.buildActivity(
                         ParallaxGalleryActivity.class,
-                        ParallaxGalleryActivity.intentFor(app, AtlasWalk.PASSAGE));
+                        SampleNavigator.intent(app, SampleDestination.atlas(AtlasWalk.PASSAGE)));
         final Inflations inflations = new Inflations();
         controller.get().getLayoutInflater().setFactory2(inflations);
         controller.create();

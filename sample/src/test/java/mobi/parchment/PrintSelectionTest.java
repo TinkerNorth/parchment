@@ -29,8 +29,11 @@ import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
 import java.time.Duration;
+import mobi.parchment.data.CoastalCatalog;
 import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 import org.junit.Test;
@@ -411,7 +414,7 @@ public final class PrintSelectionTest {
             final boolean activated,
             final boolean pressed) {
         tile.setClipToOutline(true);
-        tile.<CoastImage>findViewById(R.id.demo_artwork).show(AtlasAdapter.PRINTS[0], 0);
+        tile.<CoastImage>findViewById(R.id.demo_artwork).show(CoastalCatalog.artwork(0), 0);
         tile.<TextView>findViewById(R.id.demo_caption).setText("Fog Arch");
         tile.<TextView>findViewById(R.id.demo_index)
                 .setText(screen.getString(R.string.demo_index, 1));

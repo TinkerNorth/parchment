@@ -9,7 +9,7 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_view" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_view_kind"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_grid_pattern_view"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         style="@style/ControlHint"
@@ -49,7 +49,7 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_orientation" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_orientation"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -68,7 +68,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_vertical"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         style="@style/ControlHint"
@@ -82,7 +82,7 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_cell_spacing" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_cell_spacing"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -108,7 +108,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_cell_spacing_large"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         style="@style/ControlHint"

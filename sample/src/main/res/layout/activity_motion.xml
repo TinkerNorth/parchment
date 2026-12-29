@@ -3,11 +3,10 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
     style="@style/CollectionWindow"
     android:baselineAligned="false">
 
-    <mobi.parchment.MotionInstructions
+    <mobi.parchment.ui.widget.MotionInstructions
         android:id="@+id/demo_instructions"
         style="@style/CollectionInstructions">
 
@@ -16,7 +15,7 @@
             android:layout_height="wrap_content"
             android:orientation="vertical">
 
-            <mobi.parchment.AdaptiveChoices
+            <mobi.parchment.ui.widget.AdaptiveChoices
                 android:id="@+id/motion_edges"
                 android:layout_width="match_parent"
                 android:layout_marginStart="@dimen/suite_space_lg"
@@ -44,7 +43,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="@string/motion_handoff" />
-            </mobi.parchment.AdaptiveChoices>
+            </mobi.parchment.ui.widget.AdaptiveChoices>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -119,9 +118,9 @@
                 android:layout_marginBottom="@dimen/suite_space_md"
                 android:accessibilityLiveRegion="polite" />
         </LinearLayout>
-    </mobi.parchment.MotionInstructions>
+    </mobi.parchment.ui.widget.MotionInstructions>
 
-    <mobi.parchment.MotionPage
+    <mobi.parchment.ui.widget.MotionPage
         android:id="@+id/motion_page"
         style="@style/CollectionViewport"
         android:layout_marginStart="@dimen/suite_space_lg"
@@ -172,5 +171,5 @@
                     android:text="@string/motion_top" />
             </LinearLayout>
         </LinearLayout>
-    </mobi.parchment.MotionPage>
+    </mobi.parchment.ui.widget.MotionPage>
 </LinearLayout>

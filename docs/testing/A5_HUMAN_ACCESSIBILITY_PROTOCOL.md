@@ -252,7 +252,7 @@ gamepad**, first with TV TalkBack off and then with TV TalkBack enabled
       Moving `DPAD_UP` beneath a pinned section header reveals the focused row
       completely below the heading.
 - [ ] **Non-intrusive sound effects & earcons:** Directional
-      `SoundEffectConstants` and `:sample`'s 48 kHz `TvAudioFeedback` earcons
+      `SoundEffectConstants` and `:sample`'s 48 kHz `TvAudioEngine` earcons
       remain silent at boundary no-ops, honor system **System sounds** and the
       in-app Sound toggle (`KEYCODE_M`), never duplicate click audio, and never
       steal audio focus from background media or TV TalkBack speech.

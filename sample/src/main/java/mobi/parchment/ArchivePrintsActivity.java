@@ -3,82 +3,53 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
-import android.graphics.Canvas;
 import android.graphics.drawable.Drawable;
 import android.os.Bundle;
 import android.view.KeyEvent;
-import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
-import android.widget.LinearLayout;
 import android.widget.TextView;
-import androidx.annotation.Nullable;
-import java.util.ArrayList;
+import mobi.parchment.domain.archive.ArchiveOrderState;
 import mobi.parchment.generated.ArchivePrintRowFactory;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.sample.R;
-import mobi.parchment.widget.adapterview.IncrementalAdapter;
-import mobi.parchment.widget.adapterview.OnItemGestureListener;
-import mobi.parchment.widget.adapterview.TypedViewFactory;
+import mobi.parchment.ui.feature.archive.ArchivePrintsAdapter;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class ArchivePrintsActivity extends Activity implements View.OnClickListener {
-    private static final int NONE = -1;
-    private final ArrayList<Integer> mOrder = new ArrayList<>();
-    private final Prints mPrints =
-            new Prints(R.layout.archive_print_row, ArchivePrintRowFactory.INSTANCE);
+public final class ArchivePrintsActivity extends BaseSampleActivity
+        implements ArchivePrintsAdapter.Actions {
+    private static final int NONE = ArchiveOrderState.NONE;
+    private ArchiveOrderState mOrder;
+    private ArchivePrintsAdapter mPrints;
     private String[] mTitles;
-    private Drawable mInsertionLine;
-    private int mOpen = NONE;
     private boolean mAnimate;
-    private int mArchived = NONE;
-    private int mNext = NONE;
-    private int mReorderingPrint = NONE;
     private Button mMoveModeButton;
-    @Nullable private TvAudioFeedback mAudio;
-    @Nullable private TvControllerHintBar mHintBar;
-    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_archive_prints);
-        final boolean tvMode = TvMode.isTelevision(this);
-        final ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            if (tvMode) {
-                actionBar.hide();
-            } else {
-                actionBar.setDisplayHomeAsUpEnabled(true);
-            }
-        }
-        mAudio = new TvAudioFeedback(this);
-        mInsertionLine = getDrawable(R.drawable.archive_insertion);
+        final boolean tvMode = isTv();
         mTitles = getResources().getStringArray(R.array.atlas_details);
-        if (state == null) {
-            for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
-        } else {
-            final ArrayList<Integer> savedOrder = state.getIntegerArrayList("order");
-            if (savedOrder != null) {
-                mOrder.addAll(savedOrder);
-            } else {
-                for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
-            }
+        mOrder = new ArchiveOrderState(mTitles.length);
+        if (state != null) {
             mAnimate = state.getBoolean("animate");
-            mOpen = state.getInt("open", NONE);
-            mArchived = state.getInt("archived", NONE);
-            mNext = state.getInt("next", NONE);
-            mReorderingPrint = state.getInt("reordering", NONE);
-            if (mReorderingPrint != NONE && !mOrder.contains(mReorderingPrint)) {
-                mReorderingPrint = NONE;
-            }
+            mOrder.restore(
+                    state.getIntegerArrayList("order"),
+                    state.getInt("open", NONE),
+                    state.getInt("archived", NONE),
+                    state.getInt("next", NONE),
+                    state.getInt("reordering", NONE));
         }
-        final ListView<Prints> list = findViewById(R.id.parchment_view);
+        final ListView<ArchivePrintsAdapter> list = findViewById(R.id.parchment_view);
+        final Drawable line = getDrawable(R.drawable.archive_insertion);
+        mPrints =
+                new ArchivePrintsAdapter(
+                        list, mOrder, mTitles, line, this, ArchivePrintRowFactory.INSTANCE);
         list.setAdapter(mPrints);
         list.setOnItemGestureListener(mPrints);
         list.setItemAnimationsEnabled(mAnimate);
@@ -87,96 +58,29 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         mMoveModeButton.setOnClickListener(this);
         if (tvMode) {
             mMoveModeButton.setVisibility(View.VISIBLE);
-            final LinearLayout root = findViewById(R.id.archive_root);
             TvMode.applyHorizontalOverscanPadding(findViewById(R.id.archive_header));
             TvMode.applyHorizontalOverscanPadding(list);
             TvMode.applyHorizontalOverscanPadding(findViewById(R.id.archive_result));
-            mAudio.manageSystemSoundSuppression(list);
-            mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_archive, mAudio);
         }
         updateMoveModeChrome();
         showUndo();
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        if (mAudio != null) {
-            mAudio.onStart();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mAudio != null) {
-            mAudio.onResume();
-        }
-        if (mHintBar != null) {
-            mHintBar.refreshSoundChip();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        if (mAudio != null) {
-            mAudio.onStop();
-        }
-        super.onStop();
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (mAudio != null) {
-            mAudio.release();
-            mAudio = null;
-        }
-        super.onDestroy();
-    }
-
-    @Override
     protected void onSaveInstanceState(final Bundle state) {
         super.onSaveInstanceState(state);
-        state.putIntegerArrayList("order", new ArrayList<>(mOrder));
-        state.putInt("open", mOpen);
+        state.putIntegerArrayList("order", mOrder.snapshot());
+        state.putInt("open", mOrder.open());
         state.putBoolean("animate", mAnimate);
-        state.putInt("archived", mArchived);
-        state.putInt("next", mNext);
-        state.putInt("reordering", mReorderingPrint);
+        state.putInt("archived", mOrder.archived());
+        state.putInt("next", mOrder.next());
+        state.putInt("reordering", mOrder.moving());
     }
 
     @Override
-    public boolean dispatchKeyEvent(final KeyEvent event) {
-        final int keyCode = event.getKeyCode();
-        final int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
-            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
-        }
-        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
-            if (handleArchiveKeyDown(keyCode, event)) {
-                mHandledKeyCode = keyCode;
-                return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    private boolean handleArchiveKeyDown(final int keyCode, final KeyEvent event) {
+    protected boolean onSampleKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_M) {
-            if (!repeating && mAudio != null) {
-                final boolean on = mAudio.toggleUserEnabled();
-                if (mHintBar != null) {
-                    mHintBar.refreshSoundChip();
-                }
-                if (on) {
-                    mAudio.playSelectChime();
-                }
-            }
-            return true;
-        }
-        if (mReorderingPrint != NONE) {
+        if (mOrder.moving() != NONE) {
             if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
                 moveReorderingPrint(-1);
                 return true;
@@ -207,18 +111,18 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
                 final int pos = resolveFocusedRowPosition();
                 if (pos >= 0 && pos < mOrder.size()) {
                     archive(pos);
-                    if (mAudio != null) {
-                        mAudio.playDeckNope();
+                    if (tvAudio() != null) {
+                        tvAudio().playDeckNope();
                     }
                 }
             }
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_L1) {
-            if (!repeating && mArchived != NONE) {
+            if (!repeating && mOrder.archived() != NONE) {
                 undo();
-                if (mAudio != null) {
-                    mAudio.playDeckUndo();
+                if (tvAudio() != null) {
+                    tvAudio().playDeckUndo();
                 }
             }
             return true;
@@ -228,7 +132,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
 
     private int resolveFocusedRowPosition() {
         final ListView<?> list = findViewById(R.id.parchment_view);
-        if (list == null || mOrder.isEmpty()) {
+        if (list == null || mOrder.size() == 0) {
             return NONE;
         }
         final View focused = list.findFocus();
@@ -250,17 +154,17 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         if (position < 0 || position >= mOrder.size()) {
             return;
         }
-        mReorderingPrint = mOrder.get(position);
+        mOrder.startMoving(position);
         mPrints.notifyItemRangeChanged(position, 1, null);
         updateMoveModeChrome();
-        if (mAudio != null) {
-            mAudio.playSelectChime();
+        if (tvAudio() != null) {
+            tvAudio().playSelectChime();
         }
     }
 
     private void exitReorderMode() {
-        final int previous = mReorderingPrint;
-        mReorderingPrint = NONE;
+        final int previous = mOrder.moving();
+        mOrder.finishMoving();
         if (previous != NONE) {
             final int pos = mOrder.indexOf(previous);
             if (pos >= 0) {
@@ -268,13 +172,13 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
             }
         }
         updateMoveModeChrome();
-        if (mAudio != null) {
-            mAudio.playSelectChime();
+        if (tvAudio() != null) {
+            tvAudio().playSelectChime();
         }
     }
 
     private void moveReorderingPrint(final int delta) {
-        final int from = mOrder.indexOf(mReorderingPrint);
+        final int from = mOrder.indexOf(mOrder.moving());
         if (from < 0) {
             exitReorderMode();
             return;
@@ -285,8 +189,8 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         }
         mPrints.onMove(from, to);
         focusRowAtPosition(to);
-        if (mAudio != null) {
-            mAudio.playFocusTick();
+        if (tvAudio() != null) {
+            tvAudio().playFocusTick();
         }
     }
 
@@ -313,31 +217,30 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     private void updateMoveModeChrome() {
         if (mMoveModeButton != null) {
             mMoveModeButton.setText(
-                    mReorderingPrint == NONE
+                    mOrder.moving() == NONE
                             ? R.string.archive_move_mode
                             : R.string.archive_move_done);
         }
         final TextView instructions = findViewById(R.id.archive_instructions_view);
         if (instructions != null) {
-            if (mReorderingPrint != NONE) {
+            if (mOrder.moving() != NONE) {
                 instructions.setText(
-                        getString(R.string.archive_moving_status, mTitles[mReorderingPrint]));
+                        getString(R.string.archive_moving_status, mTitles[mOrder.moving()]));
             } else {
                 instructions.setText(R.string.archive_instructions);
             }
         }
-        if (mHintBar != null) {
-            if (mReorderingPrint != NONE) {
-                mHintBar.setHintText(
-                        getString(R.string.tv_hint_archive_moving, mTitles[mReorderingPrint]));
+        if (isTv()) {
+            if (mOrder.moving() != NONE) {
+                setTvHint(getString(R.string.tv_hint_archive_moving, mTitles[mOrder.moving()]));
             } else {
-                mHintBar.setHintText(R.string.tv_hint_archive);
+                setTvHint(R.string.tv_hint_archive);
             }
         }
     }
 
     boolean isReorderingForTest() {
-        return mReorderingPrint != NONE;
+        return mOrder.moving() != NONE;
     }
 
     @Override
@@ -359,7 +262,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
             showAnimationAction(item);
             return true;
         }
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
+        return super.onOptionsItemSelected(item);
     }
 
     @Override
@@ -369,7 +272,7 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
             return;
         }
         if (control.getId() == R.id.archive_move_mode) {
-            if (mReorderingPrint != NONE) {
+            if (mOrder.moving() != NONE) {
                 exitReorderMode();
             } else {
                 enterReorderModeForFocused();
@@ -383,17 +286,18 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         else toggle(print);
     }
 
-    private void toggle(final int print) {
-        final int previous = mOpen;
-        mOpen = mOpen == print ? NONE : print;
+    @Override
+    public void toggle(final int print) {
+        final int previous = mOrder.open();
+        mOrder.toggle(print);
         if (previous != NONE) {
             final int previousIndex = mOrder.indexOf(previous);
             if (previousIndex >= 0) {
                 mPrints.notifyItemRangeChanged(previousIndex, 1, null);
             }
         }
-        if (mOpen != NONE) {
-            final int openIndex = mOrder.indexOf(mOpen);
+        if (mOrder.open() != NONE) {
+            final int openIndex = mOrder.indexOf(mOrder.open());
             if (openIndex >= 0) {
                 mPrints.notifyItemRangeChanged(openIndex, 1, null);
             }
@@ -405,176 +309,28 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
                         list, list, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
     }
 
-    private boolean isRtl() {
-        final View list = findViewById(R.id.parchment_view);
-        if (list != null) {
-            return list.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        }
-        return getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-    }
-
     private void archive(final int position) {
-        mArchived = mOrder.remove(position);
-        mNext = position < mOrder.size() ? mOrder.get(position) : NONE;
-        mOpen = NONE;
+        mOrder.archive(position);
+        updateMoveModeChrome();
         mPrints.notifyItemRangeRemoved(position, 1);
         if (mOrder.size() == 1) mPrints.notifyItemRangeChanged(0, 1, null);
         showUndo();
     }
 
     private void undo() {
-        if (mArchived == NONE) return;
-        final int next = mOrder.indexOf(mNext);
-        final int position = next < 0 ? mOrder.size() : next;
-        mOrder.add(position, mArchived);
-        mArchived = NONE;
-        mNext = NONE;
+        final int position = mOrder.undo();
+        if (position == NONE) return;
         mPrints.notifyItemRangeInserted(position, 1);
         if (mOrder.size() == 2) mPrints.notifyItemRangeChanged(1 - position, 1, null);
         showUndo();
     }
 
     private void showUndo() {
-        final boolean available = mArchived != NONE;
+        final boolean available = mOrder.archived() != NONE;
         findViewById(R.id.archive_result).setVisibility(available ? View.VISIBLE : View.GONE);
         if (available) {
             this.<TextView>findViewById(R.id.archive_status)
-                    .setText(getString(R.string.archive_status, mTitles[mArchived]));
-        }
-    }
-
-    private final class Prints extends IncrementalAdapter implements OnItemGestureListener {
-        private final int mLayout;
-        @Nullable private final TypedViewFactory mViewFactory;
-
-        Prints(final int layout, @Nullable final TypedViewFactory viewFactory) {
-            mLayout = layout;
-            mViewFactory = viewFactory;
-        }
-
-        @Override
-        public int getCount() {
-            return mOrder.size();
-        }
-
-        @Override
-        public Integer getItem(final int position) {
-            return mOrder.get(position);
-        }
-
-        @Override
-        public long getItemId(final int position) {
-            return getItem(position);
-        }
-
-        @Override
-        public boolean hasStableIds() {
-            return true;
-        }
-
-        @Override
-        public View getView(final int position, final View convert, final ViewGroup parent) {
-            final View row;
-            if (convert != null) {
-                row = convert;
-            } else if (mViewFactory != null) {
-                row = mViewFactory.createView(parent.getContext(), parent, 0);
-            } else {
-                row = LayoutInflater.from(parent.getContext()).inflate(mLayout, parent, false);
-            }
-            final int print = getItem(position);
-            final boolean open = mOpen == print;
-            final boolean moving = mReorderingPrint == print;
-            row.setActivated(moving);
-            row.findViewById(R.id.archive_grip)
-                    .setVisibility(showsGrip(position) ? View.VISIBLE : View.GONE);
-            row.<TextView>findViewById(R.id.archive_print_title).setText(mTitles[print]);
-            final Button toggle = row.findViewById(R.id.archive_toggle);
-            toggle.setText(open ? R.string.archive_cancel : R.string.archive_actions);
-            toggle.setContentDescription(
-                    getString(
-                            open ? R.string.archive_hide_named : R.string.archive_show_named,
-                            mTitles[print]));
-            toggle.setOnClickListener(ArchivePrintsActivity.this);
-            toggle.setTag(print);
-            final Button archive = row.findViewById(R.id.archive_confirm);
-            archive.setVisibility(open ? View.VISIBLE : View.GONE);
-            archive.setContentDescription(
-                    getString(R.string.archive_confirm_named, mTitles[print]));
-            archive.setOnClickListener(ArchivePrintsActivity.this);
-            archive.setTag(print);
-            return row;
-        }
-
-        @Override
-        public boolean canDrag(final int position) {
-            final int count = getCount();
-            return count > 1 && position >= 0 && position < count;
-        }
-
-        private boolean showsGrip(final int position) {
-            return canDrag(position) && mOpen != getItem(position);
-        }
-
-        @Override
-        public View getDragHandle(final View row, final int position) {
-            return showsGrip(position) ? row.findViewById(R.id.archive_grip) : null;
-        }
-
-        @Override
-        public void onDrawDropTarget(
-                final Canvas canvas, final View target, final int from, final int to) {
-            final int height = mInsertionLine.getIntrinsicHeight();
-            final int top = to < from ? 0 : target.getHeight() - height;
-            final int left = target.getPaddingLeft() + height;
-            mInsertionLine.setBounds(
-                    left, top, left + mInsertionLine.getIntrinsicWidth(), top + height);
-            mInsertionLine.draw(canvas);
-        }
-
-        private int openSwipeDirection() {
-            return isRtl() ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
-        }
-
-        private int closeSwipeDirection() {
-            return isRtl() ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
-        }
-
-        @Override
-        public boolean canSwipe(final int position, final int direction) {
-            if (position < 0 || position >= mOrder.size()) return false;
-            final boolean open = mOpen == getItem(position);
-            return direction == (open ? closeSwipeDirection() : openSwipeDirection());
-        }
-
-        @Override
-        public CharSequence getSwipeActionLabel(final int position, final int direction) {
-            final int print = getItem(position);
-            return getString(
-                    direction == openSwipeDirection()
-                            ? R.string.archive_show_named
-                            : R.string.archive_hide_named,
-                    mTitles[print]);
-        }
-
-        @Override
-        public boolean onSwipe(final int position, final int direction) {
-            toggle(getItem(position));
-            return true;
-        }
-
-        @Override
-        public boolean onMove(final int from, final int to) {
-            final ListView<?> list = findViewById(R.id.parchment_view);
-            final View first = list.getChildAt(0);
-            final int anchor = first == null ? NONE : list.getPositionForView(first);
-            final int top = first == null ? 0 : first.getTop() - list.getPaddingTop();
-            mOrder.add(to, mOrder.remove(from));
-            notifyItemRangeMoved(from, to, 1);
-            if (anchor >= Math.min(from, to) && anchor <= Math.max(from, to)) {
-                list.scrollToPositionWithOffset(anchor, top);
-            }
-            return true;
+                    .setText(getString(R.string.archive_status, mTitles[mOrder.archived()]));
         }
     }
 }

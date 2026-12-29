@@ -32,9 +32,24 @@ import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import com.bumptech.glide.Glide;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.CinemaClip;
+import mobi.parchment.data.Guide;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.data.TvBrowseCatalog;
+import mobi.parchment.domain.spatial.SpatialMode;
+import mobi.parchment.host.SampleNavigator;
+import mobi.parchment.host.TvAudioEngine;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.home.TvBrowseHome;
+import mobi.parchment.ui.feature.recycling.TideChartsAdapter;
+import mobi.parchment.ui.widget.CoastImage;
+import mobi.parchment.ui.widget.SpatialHostViews;
+import mobi.parchment.ui.widget.TvFocusHelper;
 import mobi.parchment.widget.adapterview.CardDeckTouchController;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -62,7 +77,7 @@ public final class TvExperienceTest {
         TvMode.setOverrideForTest(null);
         Glide.tearDown();
         final Context app = ApplicationProvider.getApplicationContext();
-        app.getSharedPreferences(TvAudioFeedback.PREFS_NAME, Context.MODE_PRIVATE)
+        app.getSharedPreferences(TvAudioEngine.PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .clear()
                 .commit();
@@ -158,7 +173,7 @@ public final class TvExperienceTest {
             final MenuActivity activity = controller.get();
             final TvBrowseHome tvHome = activity.tvHomeForTest();
             assertThat(tvHome).isNotNull();
-            assertThat(tvHome.railsForTest()).hasSize(TvBrowseHome.RAIL_COUNT);
+            assertThat(tvHome.railsForTest()).hasSize(6);
 
             // S1 & S4: Clipping container separates shelves from Hero Banner and opaque Hint Bar;
             // no duplicate top-right sound button; all Rail 0 cards use distinct coastal plates.
@@ -174,7 +189,7 @@ public final class TvExperienceTest {
                             ((android.view.ViewGroup) activity.findViewById(R.id.tv_home_header))
                                     .getChildCount())
                     .isEqualTo(3);
-            final List<TvBrowseHome.BrowseItem> rail0Items = tvHome.railsForTest().get(0).mItems;
+            final List<TvBrowseCatalog.BrowseItem> rail0Items = tvHome.railsForTest().get(0).mItems;
             for (int index = 1; index < rail0Items.size(); index++) {
                 assertThat(rail0Items.get(index).mArtworkRes)
                         .as(
@@ -184,7 +199,7 @@ public final class TvExperienceTest {
             }
 
             final ListView<?> outer = tvHome.outerShelvesForTest();
-            assertThat(outer.getCount()).isEqualTo(TvBrowseHome.RAIL_COUNT);
+            assertThat(outer.getCount()).isEqualTo(6);
             assertThat(outer.getClipChildren()).isFalse();
             assertThat(outer.getClipToPadding()).isFalse();
             assertThat(outer.getChildCount()).isPositive();
@@ -267,7 +282,9 @@ public final class TvExperienceTest {
         launchWithNoActionBar(
                 CollectionLoadStatesActivity.class,
                 new Intent(app, CollectionLoadStatesActivity.class));
-        launchWithNoActionBar(FieldNoteActivity.class, FieldNoteActivity.intentFor(app, 0));
+        launchWithNoActionBar(
+                FieldNoteActivity.class,
+                SampleNavigator.intent(app, SampleDestination.fieldNote(0)));
     }
 
     @Test
@@ -277,7 +294,7 @@ public final class TvExperienceTest {
         try {
             shadowOf(Looper.getMainLooper()).idle();
             final SpatialGalleryActivity activity = controller.get();
-            assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.COVER_FLOW_3D);
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
 
             // S5a & S5c: Cold launch focuses Card 0 inside spatial_stage and applies 48dp/27dp
             // overscan.
@@ -299,17 +316,16 @@ public final class TvExperienceTest {
             // R1 / L1 cycle through all 7 modes.
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_R1);
             shadowOf(Looper.getMainLooper()).idle();
-            assertThat(activity.currentMode())
-                    .isEqualTo(SpatialGalleryActivity.Mode.CYLINDRICAL_WHEEL);
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.CYLINDRICAL_WHEEL);
 
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_L1);
             shadowOf(Looper.getMainLooper()).idle();
-            assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.COVER_FLOW_3D);
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
 
             // Wrapping backward from COVER_FLOW_3D reaches CARD_DECK directly.
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_L1);
             shadowOf(Looper.getMainLooper()).idle();
-            assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.CARD_DECK);
+            assertThat(activity.currentMode()).isEqualTo(SpatialMode.CARD_DECK);
 
             // Card Deck width is clamped to balanced editorial proportions, never 912dp pancake.
             final float density = activity.getResources().getDisplayMetrics().density;
@@ -342,6 +358,11 @@ public final class TvExperienceTest {
             assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 2);
 
             dispatchKey(activity, KeyEvent.KEYCODE_DPAD_UP);
+            advanceDeck(activity.deckController());
+            assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 2);
+            assertThat(activity.<View>findViewById(R.id.spatial_mode_strip).hasFocus()).isTrue();
+            assertThat(deckHost.getChildAt(0).requestFocus()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_Y);
             advanceDeck(activity.deckController());
             assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 3);
 
@@ -570,7 +591,8 @@ public final class TvExperienceTest {
         final Application app = RuntimeEnvironment.getApplication();
         final ActivityController<GuideActivity> guideController =
                 Robolectric.buildActivity(
-                                GuideActivity.class, GuideActivity.intentFor(app, Guide.COMPOSE))
+                                GuideActivity.class,
+                                SampleNavigator.intent(app, SampleDestination.guide(Guide.COMPOSE)))
                         .setup();
         try {
             final GuideActivity guide = guideController.get();
@@ -592,7 +614,8 @@ public final class TvExperienceTest {
         final ActivityController<DemoActivity> carouselController =
                 Robolectric.buildActivity(
                                 DemoActivity.class,
-                                DemoActivity.intentFor(app, Preset.coastalCarousel))
+                                SampleNavigator.intent(
+                                        app, SampleDestination.demo(Preset.coastalCarousel)))
                         .setup();
         try {
             shadowOf(Looper.getMainLooper()).idle();
@@ -639,7 +662,8 @@ public final class TvExperienceTest {
         final ActivityController<DemoActivity> shelvesController =
                 Robolectric.buildActivity(
                                 DemoActivity.class,
-                                DemoActivity.intentFor(app, Preset.coastalShelves))
+                                SampleNavigator.intent(
+                                        app, SampleDestination.demo(Preset.coastalShelves)))
                         .setup();
         try {
             shadowOf(Looper.getMainLooper()).idle();
@@ -660,7 +684,8 @@ public final class TvExperienceTest {
         final ActivityController<ParallaxGalleryActivity> parallaxController =
                 Robolectric.buildActivity(
                                 ParallaxGalleryActivity.class,
-                                ParallaxGalleryActivity.intentFor(app, AtlasWalk.PASSAGE))
+                                SampleNavigator.intent(
+                                        app, SampleDestination.atlas(AtlasWalk.PASSAGE)))
                         .setup();
         try {
             final ParallaxGalleryActivity atlas = parallaxController.get();
@@ -676,11 +701,97 @@ public final class TvExperienceTest {
     }
 
     @Test
+    public void catalogShortcutOnlyConsumesUnmodifiedMOutsideTextEditors() {
+        final ActivityController<CatalogActivity> controller =
+                Robolectric.buildActivity(CatalogActivity.class).setup();
+        try {
+            final CatalogActivity activity = controller.get();
+            final TextView toggle = activity.findViewById(R.id.tv_sound_toggle);
+            assertThat(toggle).isNotNull();
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_on));
+            final EditText query = activity.findViewById(R.id.catalog_query);
+            assertThat(query.requestFocus()).isTrue();
+            // Test dispatch independently of the Robolectric keyboard's character map.
+            final EditorKeyRecorder keys = new EditorKeyRecorder();
+            query.setOnKeyListener(keys);
+            assertThat(query.hasFocus()).isTrue();
+            dispatchKey(activity, KeyEvent.KEYCODE_M);
+            assertThat(keys.mActions).containsExactly(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP);
+            assertThat(query.getText().toString()).isEqualTo("m");
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_on));
+            toggle.setFocusableInTouchMode(true);
+            assertThat(toggle.requestFocus()).isTrue();
+            final KeyEvent modified =
+                    new KeyEvent(
+                            0,
+                            1,
+                            KeyEvent.ACTION_DOWN,
+                            KeyEvent.KEYCODE_M,
+                            0,
+                            KeyEvent.META_CTRL_ON);
+            activity.dispatchKeyEvent(modified);
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_on));
+            final KeyEvent press = new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M);
+            final KeyEvent repeat = new KeyEvent(0, 2, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_M, 1);
+            assertThat(activity.dispatchKeyEvent(press)).isTrue();
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_off));
+            assertThat(activity.dispatchKeyEvent(repeat)).isTrue();
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_off));
+            final KeyEvent release = new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_M);
+            assertThat(activity.dispatchKeyEvent(release)).isTrue();
+            assertThat(toggle.performClick()).isTrue();
+            assertThat(toggle.getText().toString())
+                    .isEqualTo(activity.getString(R.string.tv_sound_on));
+        } finally {
+            controller.pause().stop().destroy();
+        }
+    }
+
+    @Test
+    public void simultaneousTvScreensShareAudioAndReleaseItOnlyWithLastOwner() {
+        final ActivityController<SpatialGalleryActivity> first =
+                Robolectric.buildActivity(SpatialGalleryActivity.class).setup();
+        final TvAudioEngine audio = first.get().tvAudio();
+        final ActivityController<SpatialGalleryActivity> second =
+                Robolectric.buildActivity(SpatialGalleryActivity.class).setup();
+        try {
+            assertThat(second.get().tvAudio()).isSameAs(audio);
+            dispatchKey(second.get(), KeyEvent.KEYCODE_M);
+            final TextView firstToggle = first.get().findViewById(R.id.tv_sound_toggle);
+            assertThat(firstToggle.getText().toString())
+                    .isEqualTo(first.get().getString(R.string.tv_sound_off));
+            dispatchKey(first.get(), KeyEvent.KEYCODE_M);
+            second.pause().stop();
+            assertThat(audio.isReleased()).isFalse();
+            audio.markAllLoadedForTest();
+            final int played = audio.getPlayCountForTest();
+            audio.playSelectChime();
+            assertThat(audio.getPlayCountForTest()).isEqualTo(played + 1);
+            first.pause().stop();
+            audio.playSelectChime();
+            assertThat(audio.getPlayCountForTest()).isEqualTo(played + 1);
+            first.restart().start().resume();
+            audio.playSelectChime();
+            assertThat(audio.getPlayCountForTest()).isEqualTo(played + 2);
+        } finally {
+            second.destroy();
+            assertThat(audio.isReleased()).isFalse();
+            first.pause().stop().destroy();
+        }
+        assertThat(audio.isReleased()).isTrue();
+    }
+
+    @Test
     public void tvAudioFeedbackUsesSonificationHonorsGatesSuppressesSystemSoundAndReleases() {
         final ActivityController<SpatialGalleryActivity> controller =
                 Robolectric.buildActivity(SpatialGalleryActivity.class).setup();
         final SpatialGalleryActivity activity = controller.get();
-        final TvAudioFeedback audio = activity.audioForTest();
+        final TvAudioEngine audio = activity.tvAudio();
         assertThat(audio).isNotNull();
 
         // AudioAttributes use USAGE_ASSISTANCE_SONIFICATION + CONTENT_TYPE_SONIFICATION.
@@ -708,7 +819,7 @@ public final class TvExperienceTest {
         assertThat(audio.isActive()).isTrue();
         Settings.System.putInt(
                 activity.getContentResolver(), Settings.System.SOUND_EFFECTS_ENABLED, 0);
-        audio.onResume();
+        controller.pause().resume();
         assertThat(audio.isSystemSoundEffectsEnabled()).isFalse();
         assertThat(audio.isActive()).isFalse();
         audio.playSelectChime();
@@ -752,20 +863,20 @@ public final class TvExperienceTest {
             controller.pause().stop().destroy();
         }
 
-        // RecyclingActivity.Tides reuses its 160 KB pixel buffer across repeated chart binds.
-        RecyclingActivity.Tides.resetBufferAllocationCountForTest();
+        // TideChartsAdapter reuses its 160 KB pixel buffer across repeated chart binds.
+        TideChartsAdapter.resetBufferAllocationCountForTest();
         final ActivityController<RecyclingActivity> recyclingController =
                 Robolectric.buildActivity(RecyclingActivity.class).setup();
         try {
             shadowOf(Looper.getMainLooper()).idle();
-            final ListView<RecyclingActivity.Tides> strip =
+            final ListView<TideChartsAdapter> strip =
                     recyclingController.get().findViewById(R.id.parchment_view);
-            final RecyclingActivity.Tides adapter = strip.getAdapter();
+            final TideChartsAdapter adapter = strip.getAdapter();
             for (int day = 0; day < 8; day++) {
                 final Object bitmap = adapter.prepareItem(day);
                 assertThat(bitmap).isInstanceOf(Bitmap.class);
             }
-            assertThat(RecyclingActivity.Tides.getBufferAllocationCountForTest()).isEqualTo(1);
+            assertThat(TideChartsAdapter.getBufferAllocationCountForTest()).isEqualTo(1);
             recyclingController.get().onTrimMemory(Activity.TRIM_MEMORY_UI_HIDDEN);
         } finally {
             recyclingController.pause().stop().destroy();
@@ -793,6 +904,17 @@ public final class TvExperienceTest {
             }
         }
         throw new AssertionError("Missing <uses-feature> declaration for " + featureName);
+    }
+
+    private static final class EditorKeyRecorder implements View.OnKeyListener {
+        private final List<Integer> mActions = new ArrayList<>();
+
+        @Override
+        public boolean onKey(final View view, final int keyCode, final KeyEvent event) {
+            assertThat(keyCode).isEqualTo(KeyEvent.KEYCODE_M);
+            mActions.add(event.getAction());
+            return false;
+        }
     }
 
     private static void dispatchKey(final Activity activity, final int keyCode) {

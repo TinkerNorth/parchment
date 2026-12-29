@@ -10,14 +10,14 @@
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?android:attr/colorControlHighlight" />
-            <stroke android:width="3dp" android:color="@color/suite_accent" />
+            <stroke android:width="@dimen/coastal_tv_focus_stroke" android:color="@color/suite_accent" />
             <corners android:radius="@dimen/suite_radius_card" />
         </shape>
     </item>
     <item android:state_selected="true">
         <shape>
             <solid android:color="@android:color/transparent" />
-            <stroke android:width="3dp" android:color="@color/suite_accent" />
+            <stroke android:width="@dimen/coastal_tv_focus_stroke" android:color="@color/suite_accent" />
             <corners android:radius="@dimen/suite_radius_card" />
         </shape>
     </item>

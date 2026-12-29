@@ -5,7 +5,7 @@
             <item android:state_focused="true">
                 <shape>
                     <corners android:radius="@dimen/suite_radius_card" />
-                    <stroke android:width="3dp" android:color="@color/suite_gold" />
+                    <stroke android:width="@dimen/coastal_tv_focus_stroke" android:color="@color/suite_gold" />
                 </shape>
             </item>
             <item android:drawable="@android:color/transparent" />

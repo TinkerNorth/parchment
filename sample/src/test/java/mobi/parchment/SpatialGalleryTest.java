@@ -16,8 +16,11 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.time.Duration;
+import mobi.parchment.domain.spatial.SpatialMode;
 import mobi.parchment.generated.SpatialGalleryCardFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.spatial.SpatialCardAdapter;
+import mobi.parchment.ui.widget.SpatialHostViews;
 import mobi.parchment.widget.adapterview.CardDeckTouchController;
 import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
@@ -42,7 +45,7 @@ public final class SpatialGalleryTest {
         shadowOf(Looper.getMainLooper()).idle();
 
         // 1. Cover Flow 3D default
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.COVER_FLOW_3D);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.COVER_FLOW_3D);
         final SpatialHostViews.BaseSpatialHostView coverFlow = activity.activeHost();
         assertThat(coverFlow).isInstanceOf(SpatialHostViews.ShelfHostView.class);
         assertThat(coverFlow.getItemMotionPolicy()).isInstanceOf(SpatialMotionPolicy.class);
@@ -63,7 +66,7 @@ public final class SpatialGalleryTest {
         // 2. Cylindrical Wheel (circular + aligned so card 0 starts centered at 0 degrees)
         activity.findViewById(R.id.spatial_mode_cylinder).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.CYLINDRICAL_WHEEL);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.CYLINDRICAL_WHEEL);
         final SpatialHostViews.BaseSpatialHostView cylinder = activity.activeHost();
         assertThat(cylinder).isInstanceOf(SpatialHostViews.CircularWheelHostView.class);
         final View cylinderZero = findChildByPosition(cylinder, 0);
@@ -74,7 +77,7 @@ public final class SpatialGalleryTest {
         // 3. Card Cube (pager)
         activity.findViewById(R.id.spatial_mode_cube).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.CARD_CUBE);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.CARD_CUBE);
         final SpatialHostViews.BaseSpatialHostView cube = activity.activeHost();
         assertThat(cube).isInstanceOf(SpatialHostViews.PagerHostView.class);
         assertThat(Math.abs(findChildByPosition(cube, 0).getRotationY())).isLessThan(0.5f);
@@ -82,7 +85,7 @@ public final class SpatialGalleryTest {
         // 4. Book Flip (pager)
         activity.findViewById(R.id.spatial_mode_book).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.BOOK_FLIP);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.BOOK_FLIP);
         final SpatialHostViews.BaseSpatialHostView book = activity.activeHost();
         assertThat(book).isInstanceOf(SpatialHostViews.PagerHostView.class);
         assertThat(Math.abs(findChildByPosition(book, 0).getRotationY())).isLessThan(0.5f);
@@ -90,7 +93,7 @@ public final class SpatialGalleryTest {
         // 5. Accordion Fold (0dp spacing so creases meet cleanly)
         activity.findViewById(R.id.spatial_mode_accordion).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.ACCORDION_FOLD);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.ACCORDION_FOLD);
         final SpatialHostViews.BaseSpatialHostView accordion = activity.activeHost();
         assertThat(accordion).isInstanceOf(SpatialHostViews.AccordionHostView.class);
         final View accZero = findChildByPosition(accordion, 0);
@@ -100,7 +103,7 @@ public final class SpatialGalleryTest {
         // 6. Helix Depth
         activity.findViewById(R.id.spatial_mode_helix).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.HELIX_DEPTH);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.HELIX_DEPTH);
         final SpatialHostViews.BaseSpatialHostView helix = activity.activeHost();
         assertThat(helix).isInstanceOf(SpatialHostViews.ShelfHostView.class);
         assertThat(Math.abs(findChildByPosition(helix, 0).getRotationY())).isLessThan(0.5f);
@@ -109,7 +112,7 @@ public final class SpatialGalleryTest {
         // 7. Card Deck
         activity.findViewById(R.id.spatial_mode_deck).performClick();
         shadowOf(Looper.getMainLooper()).idle();
-        assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.CARD_DECK);
+        assertThat(activity.currentMode()).isEqualTo(SpatialMode.CARD_DECK);
         final SpatialHostViews.BaseSpatialHostView deck = activity.activeHost();
         assertThat(deck).isInstanceOf(SpatialHostViews.DeckHostView.class);
         assertThat(activity.<View>findViewById(R.id.spatial_deck_controls).getVisibility())
@@ -161,7 +164,7 @@ public final class SpatialGalleryTest {
         controller.recreate();
         shadowOf(Looper.getMainLooper()).idle();
         final SpatialGalleryActivity restored = controller.get();
-        assertThat(restored.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.CARD_DECK);
+        assertThat(restored.currentMode()).isEqualTo(SpatialMode.CARD_DECK);
         assertThat(restored.pinnedCount()).isEqualTo(1);
         final TextView restoredStatus = restored.findViewById(R.id.spatial_status);
         assertThat(restoredStatus.getText().toString()).contains("1 pinned");

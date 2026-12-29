@@ -3,23 +3,22 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
 import android.content.ActivityNotFoundException;
-import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.MenuItem;
 import android.view.View;
 import android.widget.TextView;
 import java.util.regex.Pattern;
+import mobi.parchment.data.Guide;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.sample.BuildConfig;
 import mobi.parchment.sample.R;
 
-public final class GuideActivity extends Activity implements View.OnClickListener {
-    private static final String EXTRA_GUIDE = "guide";
+public final class GuideActivity extends BaseSampleActivity implements View.OnClickListener {
+    public static final String EXTRA_GUIDE = "guide";
     private static final String EXTRA_REVISION = "revision";
     private static final String STATE_OFFLINE = "offline";
     private static final String REPOSITORY = "https://github.com/TinkerNorth/parchment/blob/";
@@ -30,18 +29,6 @@ public final class GuideActivity extends Activity implements View.OnClickListene
     private Guide mGuide;
     private String mRevision;
     private boolean mOffline;
-
-    static Intent intentFor(final Context context, final Guide guide) {
-        final Intent intent = new Intent(context, GuideActivity.class);
-        intent.putExtra(EXTRA_GUIDE, guide.name());
-        return intent;
-    }
-
-    static Intent intentFor(final Context context, final Guide guide, final String revision) {
-        final Intent intent = intentFor(context, guide);
-        intent.putExtra(EXTRA_REVISION, revision);
-        return intent;
-    }
 
     static String resolveRevision(final Intent intent) {
         if (intent == null) {
@@ -75,21 +62,16 @@ public final class GuideActivity extends Activity implements View.OnClickListene
         mRevision = resolveRevision(intent);
         setContentView(R.layout.activity_guide);
         setTitle(mGuide.mTitle);
-        enableUpNavigation();
         bindGuideContent();
         bindCommandSection();
         bindDeviceCaption();
         bindRepositoryAction(state);
-        if (TvMode.isTelevision(this)) {
+        if (isTv()) {
             adaptForTelevision();
         }
     }
 
     private void adaptForTelevision() {
-        final View scroll = findViewById(R.id.guide_scroll);
-        if (scroll != null) {
-            TvMode.applyOverscanPadding(scroll);
-        }
         final TextView sourceView = findViewById(R.id.guide_source);
         sourceView.setTextIsSelectable(false);
         sourceView.setFocusable(false);
@@ -113,15 +95,6 @@ public final class GuideActivity extends Activity implements View.OnClickListene
     }
 
     @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        final boolean handledByUp = UpIsBack.handles(this, item);
-        if (handledByUp) {
-            return true;
-        }
-        return super.onOptionsItemSelected(item);
-    }
-
-    @Override
     public void onClick(final View button) {
         final boolean cannotOpenRepository = mGuide == null || mRevision.isEmpty();
         if (cannotOpenRepository) {
@@ -129,9 +102,8 @@ public final class GuideActivity extends Activity implements View.OnClickListene
         }
         final String sourceUrl = buildSourceUrl();
         final Uri sourceUri = Uri.parse(sourceUrl);
-        final Intent viewIntent = new Intent(Intent.ACTION_VIEW, sourceUri);
         try {
-            startActivity(viewIntent);
+            SampleNavigator.openSource(this, sourceUri);
         } catch (final ActivityNotFoundException unavailable) {
             showOfflineFallback(sourceUrl);
         }
@@ -166,13 +138,6 @@ public final class GuideActivity extends Activity implements View.OnClickListene
             return candidate;
         }
         return "";
-    }
-
-    private void enableUpNavigation() {
-        final ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
-        }
     }
 
     private void bindGuideContent() {

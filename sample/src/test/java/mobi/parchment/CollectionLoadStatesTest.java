@@ -11,6 +11,7 @@ import android.widget.Spinner;
 import android.widget.TextView;
 import java.time.Duration;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Test;
 import org.junit.runner.RunWith;

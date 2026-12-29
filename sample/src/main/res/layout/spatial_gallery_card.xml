@@ -7,7 +7,7 @@
     android:foreground="@drawable/gallery_focus"
     android:importantForAccessibility="yes">
 
-    <mobi.parchment.CoastImage
+    <mobi.parchment.ui.widget.CoastImage
         android:id="@+id/spatial_card_art"
         android:layout_width="match_parent"
         android:layout_height="match_parent"

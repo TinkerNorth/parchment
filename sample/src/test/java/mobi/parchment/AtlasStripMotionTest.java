@@ -13,6 +13,9 @@ import android.view.MenuItem;
 import android.view.MotionEvent;
 import android.view.View;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import org.junit.Test;
@@ -46,8 +49,9 @@ public final class AtlasStripMotionTest {
     @Config(qualifiers = "w393dp-h851dp-port-mdpi")
     public void reducedMotionHoldsThePrintWhileTheCaptionMovesEvenAfterRecreation() {
         final Intent intent =
-                ParallaxGalleryActivity.intentFor(
-                        ApplicationProvider.getApplicationContext(), AtlasWalk.PASSAGE);
+                SampleNavigator.intent(
+                        ApplicationProvider.getApplicationContext(),
+                        SampleDestination.atlas(AtlasWalk.PASSAGE));
         final ActivityController<ParallaxGalleryActivity> controller =
                 Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
         final ParallaxGalleryActivity screen = controller.get();
@@ -71,8 +75,8 @@ public final class AtlasStripMotionTest {
 
     private static void roundTrip(final AtlasWalk walk) {
         final Intent intent =
-                ParallaxGalleryActivity.intentFor(
-                        ApplicationProvider.getApplicationContext(), walk);
+                SampleNavigator.intent(
+                        ApplicationProvider.getApplicationContext(), SampleDestination.atlas(walk));
         final ActivityController<ParallaxGalleryActivity> controller =
                 Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
         try {

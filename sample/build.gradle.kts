@@ -43,13 +43,6 @@ android {
 
     sourceSets.getByName("main").res.directories.add("src/coastalTokens/res")
 
-    if (usbArtwork.get()) {
-        sourceSets.getByName("debug") {
-            manifest.srcFile("src/usbArtwork/AndroidManifest.xml")
-            res.directories.add("src/usbArtwork/res")
-        }
-    }
-
     namespace = "mobi.parchment.sample"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
@@ -117,6 +110,10 @@ parchmentLayoutCompiler {
 
 extensions.configure<ApplicationAndroidComponentsExtension> {
     onVariants(selector().withBuildType("debug")) { variant ->
+        if (usbArtwork.get()) {
+            variant.sources.manifests.addStaticManifestFile("src/usbArtwork/AndroidManifest.xml")
+            variant.sources.res?.addStaticSourceDirectory("src/usbArtwork/res")
+        }
         val unitTest = variant.hostTests[HostTestBuilder.UNIT_TEST_TYPE] ?: return@onVariants
         val fixtureLayoutDir = layout.projectDirectory.dir("src/debug/res/layout")
         val fixtureTask =
@@ -153,6 +150,12 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
             GenerateLayoutFactoriesTask::getOutputDirectory,
         )
     }
+}
+
+tasks.withType<Test>().configureEach {
+    inputs.files(fileTree("src/main") { include("**/*.java", "**/*.xml", "**/tv_banner.png") })
+    inputs.files(fileTree("src/debug/java") { include("**/*.java") })
+    inputs.files(fileTree("../examples/compose/showcase/src/main/java") { include("**/*.kt") })
 }
 
 dependencies {

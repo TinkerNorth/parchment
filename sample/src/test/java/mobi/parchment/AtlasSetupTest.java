@@ -15,6 +15,9 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.data.AtlasPair;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.playground.PatternOption;
 import mobi.parchment.playground.PlaygroundOptions;
@@ -22,6 +25,7 @@ import mobi.parchment.playground.RatioOption;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.playground.ViewsPerCellOption;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.atlas.AtlasAdapter;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 import org.junit.Test;
@@ -257,7 +261,8 @@ public class AtlasSetupTest {
     private static ActivityController<AtlasSetupActivity> editor(final PlaygroundOptions front) {
         final Context context = ApplicationProvider.getApplicationContext();
         return Robolectric.buildActivity(
-                        AtlasSetupActivity.class, AtlasSetupActivity.intentFor(context, front))
+                        AtlasSetupActivity.class,
+                        SampleNavigator.intent(context, SampleDestination.atlasSetup(front)))
                 .setup();
     }
 

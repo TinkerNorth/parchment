@@ -23,7 +23,7 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_view_pager_hint_needs_snapping" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_view_pager_interval"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -49,7 +49,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_interval_two"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         style="@style/ControlHint"

@@ -1,338 +1,325 @@
 <?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- 16:9 split with a 45% hero and controls beside a 55% playlist. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:parchment="http://schemas.android.com/apk/res-auto"
     android:id="@+id/cinema_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true">
+    android:baselineAligned="false"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:orientation="horizontal"
+    android:paddingStart="@dimen/suite_space_md"
+    android:paddingTop="@dimen/suite_space_sm"
+    android:paddingEnd="@dimen/suite_space_md"
+    android:paddingBottom="@dimen/suite_space_sm">
 
-    <mobi.parchment.TvControllerHintBar
-        android:id="@+id/tv_hint_bar"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
-        android:visibility="gone" />
-
-    <!-- 16:9 side-by-side split: left ~45% hero player + controls, right ~55% playlist -->
-    <LinearLayout
-        android:layout_width="match_parent"
+    <RelativeLayout
+        android:layout_width="0dp"
         android:layout_height="match_parent"
-        android:layout_above="@id/tv_hint_bar"
-        android:layout_alignParentTop="true"
-        android:baselineAligned="false"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:orientation="horizontal"
-        android:paddingStart="@dimen/suite_space_md"
-        android:paddingTop="@dimen/suite_space_sm"
-        android:paddingEnd="@dimen/suite_space_md"
-        android:paddingBottom="@dimen/suite_space_sm">
+        android:layout_marginEnd="@dimen/suite_space_md"
+        android:layout_weight="45">
 
-        <RelativeLayout
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_marginEnd="@dimen/suite_space_md"
-            android:layout_weight="45">
+        <CheckBox
+            android:id="@+id/cinema_offline"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_alignParentBottom="true"
+            android:layout_marginTop="2dp"
+            android:minHeight="36dp"
+            android:paddingStart="@dimen/suite_space_xs"
+            android:paddingEnd="@dimen/suite_space_xs"
+            android:text="@string/cinema_offline"
+            android:textColor="@color/suite_text"
+            android:textSize="13sp" />
 
-            <CheckBox
-                android:id="@+id/cinema_offline"
-                android:layout_width="match_parent"
+        <LinearLayout
+            android:id="@+id/cinema_controls_secondary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/cinema_offline"
+            android:layout_marginTop="@dimen/suite_space_xs"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/cinema_next_page"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_alignParentBottom="true"
-                android:layout_marginTop="2dp"
-                android:minHeight="36dp"
-                android:paddingStart="@dimen/suite_space_xs"
-                android:paddingEnd="@dimen/suite_space_xs"
-                android:text="@string/cinema_offline"
-                android:textColor="@color/suite_text"
-                android:textSize="13sp" />
-
-            <LinearLayout
-                android:id="@+id/cinema_controls_secondary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_above="@id/cinema_offline"
-                android:layout_marginTop="@dimen/suite_space_xs"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/cinema_next_page"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="6dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="6dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_next_page"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/cinema_simulate_error"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1.2"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="6dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="6dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_simulate_error"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/cinema_clear_playlist"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1.15"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="6dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="6dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_clear_playlist"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/cinema_controls_primary"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_above="@id/cinema_controls_secondary"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <Button
-                    android:id="@+id/cinema_seek_15"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="4dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="4dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_seek_15"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/cinema_seek_30"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="4dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="4dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_seek_30"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/cinema_flush_seek"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1.15"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="4dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="4dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_flush_seek"
-                    android:textSize="12sp" />
-
-                <Button
-                    android:id="@+id/cinema_replace_src"
-                    style="@style/SuiteSecondaryButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="4dp"
-                    android:layout_weight="1.25"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:minHeight="38dp"
-                    android:paddingStart="4dp"
-                    android:paddingTop="4dp"
-                    android:paddingEnd="4dp"
-                    android:paddingBottom="4dp"
-                    android:text="@string/cinema_replace_src"
-                    android:textSize="12sp" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/cinema_status"
-                style="@style/SuiteCaption"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_above="@id/cinema_controls_primary"
-                android:accessibilityLiveRegion="polite"
+                android:layout_weight="1"
                 android:ellipsize="end"
-                android:maxLines="2"
-                android:paddingTop="@dimen/suite_space_xs"
-                android:paddingBottom="@dimen/suite_space_xs"
-                android:textColor="@color/suite_accent" />
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="6dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_next_page"
+                android:textSize="12sp" />
 
-            <FrameLayout
-                android:id="@+id/cinema_player_header"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_above="@id/cinema_status"
-                android:layout_alignParentTop="true"
-                android:background="@drawable/demo_card"
-                android:minHeight="148dp">
+            <Button
+                android:id="@+id/cinema_simulate_error"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1.2"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="6dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_simulate_error"
+                android:textSize="12sp" />
 
-                <mobi.parchment.CoastImage
-                    android:id="@+id/cinema_poster_art"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:importantForAccessibility="no" />
+            <Button
+                android:id="@+id/cinema_clear_playlist"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1.15"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="6dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="6dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_clear_playlist"
+                android:textSize="12sp" />
+        </LinearLayout>
 
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_gravity="bottom"
-                    android:background="@drawable/demo_caption_scrim"
-                    android:orientation="vertical"
-                    android:paddingStart="@dimen/suite_space_md"
-                    android:paddingTop="24dp"
-                    android:paddingEnd="@dimen/suite_space_md"
-                    android:paddingBottom="@dimen/suite_space_sm">
+        <LinearLayout
+            android:id="@+id/cinema_controls_primary"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/cinema_controls_secondary"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-                    <TextView
-                        android:id="@+id/cinema_poster_badge"
-                        style="@style/SuiteMonoFace"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="@string/cinema_badge_paused"
-                        android:textColor="@color/suite_gold"
-                        android:textSize="14sp" />
+            <Button
+                android:id="@+id/cinema_seek_15"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_seek_15"
+                android:textSize="12sp" />
 
-                    <TextView
-                        android:id="@+id/cinema_poster_title"
-                        style="@style/SuiteHeading"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:ellipsize="end"
-                        android:maxLines="2"
-                        android:text="@string/cinema_poster_paused"
-                        android:textColor="@android:color/white" />
+            <Button
+                android:id="@+id/cinema_seek_30"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_seek_30"
+                android:textSize="12sp" />
 
-                    <TextView
-                        android:id="@+id/cinema_timecode"
-                        style="@style/SuiteMonoFace"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="2dp"
-                        android:textColor="@color/suite_accent"
-                        android:textSize="14sp" />
-                </LinearLayout>
-            </FrameLayout>
-        </RelativeLayout>
+            <Button
+                android:id="@+id/cinema_flush_seek"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1.15"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_flush_seek"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/cinema_replace_src"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="4dp"
+                android:layout_weight="1.25"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="38dp"
+                android:paddingStart="4dp"
+                android:paddingTop="4dp"
+                android:paddingEnd="4dp"
+                android:paddingBottom="4dp"
+                android:text="@string/cinema_replace_src"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/cinema_status"
+            style="@style/SuiteCaption"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_above="@id/cinema_controls_primary"
+            android:accessibilityLiveRegion="polite"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:paddingTop="@dimen/suite_space_xs"
+            android:paddingBottom="@dimen/suite_space_xs"
+            android:textColor="@color/suite_accent" />
 
         <FrameLayout
-            android:layout_width="0dp"
+            android:id="@+id/cinema_player_header"
+            android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_weight="55"
-            android:clipChildren="false"
-            android:clipToPadding="false">
+            android:layout_above="@id/cinema_status"
+            android:layout_alignParentTop="true"
+            android:background="@drawable/demo_card"
+            android:minHeight="148dp">
 
-            <mobi.parchment.widget.adapterview.listview.ListView
-                android:id="@+id/parchment_view"
+            <mobi.parchment.ui.widget.CoastImage
+                android:id="@+id/cinema_poster_art"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:paddingStart="@dimen/suite_space_xs"
-                android:paddingTop="@dimen/suite_space_xs"
-                android:paddingEnd="@dimen/suite_space_xs"
-                android:paddingBottom="@dimen/suite_space_sm"
-                parchment:parchment_cellSpacing="@dimen/suite_space_sm"
-                parchment:parchment_orientation="vertical"
-                parchment:parchment_snapPosition="onScreen" />
+                android:importantForAccessibility="no" />
 
             <LinearLayout
-                android:id="@+id/cinema_error_panel"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:background="@drawable/demo_caption_scrim"
                 android:orientation="vertical"
-                android:padding="@dimen/suite_space_xl"
-                android:visibility="gone">
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="24dp"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="@dimen/suite_space_sm">
 
                 <TextView
-                    style="@style/SuiteBody"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:text="@string/cinema_error_message" />
-
-                <Button
-                    android:id="@+id/cinema_retry"
-                    style="@style/SuitePrimaryButton"
+                    android:id="@+id/cinema_poster_badge"
+                    style="@style/SuiteMonoFace"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/suite_space_md"
-                    android:minHeight="48dp"
-                    android:text="@string/cinema_retry" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:id="@+id/cinema_empty_panel"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:orientation="vertical"
-                android:padding="@dimen/suite_space_xl"
-                android:visibility="gone">
+                    android:text="@string/cinema_badge_paused"
+                    android:textColor="@color/suite_gold"
+                    android:textSize="14sp" />
 
                 <TextView
-                    style="@style/SuiteBody"
+                    android:id="@+id/cinema_poster_title"
+                    style="@style/SuiteHeading"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:gravity="center"
-                    android:text="@string/cinema_empty_message" />
+                    android:layout_marginTop="2dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:text="@string/cinema_poster_paused"
+                    android:textColor="@android:color/white" />
 
-                <Button
-                    android:id="@+id/cinema_restore"
-                    style="@style/SuitePrimaryButton"
-                    android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/cinema_timecode"
+                    style="@style/SuiteMonoFace"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/suite_space_md"
-                    android:minHeight="48dp"
-                    android:text="@string/cinema_restore" />
+                    android:layout_marginTop="2dp"
+                    android:textColor="@color/suite_accent"
+                    android:textSize="14sp" />
             </LinearLayout>
         </FrameLayout>
-    </LinearLayout>
-</RelativeLayout>
+    </RelativeLayout>
+
+    <FrameLayout
+        android:layout_width="0dp"
+        android:layout_height="match_parent"
+        android:layout_weight="55"
+        android:clipChildren="false"
+        android:clipToPadding="false">
+
+        <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/parchment_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingStart="@dimen/suite_space_xs"
+            android:paddingTop="@dimen/suite_space_xs"
+            android:paddingEnd="@dimen/suite_space_xs"
+            android:paddingBottom="@dimen/suite_space_sm"
+            parchment:parchment_cellSpacing="@dimen/suite_space_sm"
+            parchment:parchment_orientation="vertical"
+            parchment:parchment_snapPosition="onScreen" />
+
+        <LinearLayout
+            android:id="@+id/cinema_error_panel"
+            android:background="@color/coastal_error_surface"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="@dimen/suite_space_xl"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/SuiteBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/cinema_error_message"
+                android:textColor="@color/coastal_error_ink" />
+
+            <Button
+                android:id="@+id/cinema_retry"
+                style="@style/SuitePrimaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/suite_space_md"
+                android:minHeight="48dp"
+                android:text="@string/cinema_retry" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/cinema_empty_panel"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:padding="@dimen/suite_space_xl"
+            android:visibility="gone">
+
+            <TextView
+                style="@style/SuiteBody"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/cinema_empty_message" />
+
+            <Button
+                android:id="@+id/cinema_restore"
+                style="@style/SuitePrimaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/suite_space_md"
+                android:minHeight="48dp"
+                android:text="@string/cinema_restore" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

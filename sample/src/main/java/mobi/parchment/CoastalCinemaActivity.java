@@ -3,9 +3,6 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
-import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.Menu;
@@ -15,29 +12,31 @@ import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-import androidx.annotation.Nullable;
-import com.bumptech.glide.Glide;
-import com.bumptech.glide.RequestManager;
-import com.bumptech.glide.request.target.Target;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.data.CinemaClip;
+import mobi.parchment.data.SampleBundleCodecs;
+import mobi.parchment.domain.cinema.CinemaFeedState;
+import mobi.parchment.domain.cinema.CinemaPlaybackSnapshot;
+import mobi.parchment.domain.cinema.CinemaSeekCoalescer;
 import mobi.parchment.generated.CinemaClipRowFactory;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.cinema.CinemaAdapter;
+import mobi.parchment.ui.feature.cinema.CinemaMediaPrefetcher;
+import mobi.parchment.ui.feature.cinema.CinemaUiMapper;
+import mobi.parchment.ui.widget.TvFocusHelper;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ActivePlaybackFocusController;
 import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
 import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.MediaForecastSubscription;
-import mobi.parchment.widget.adapterview.MediaTarget;
 import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener;
 import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.OnTileExposureListener;
-import mobi.parchment.widget.adapterview.OnUpcomingMediaListener;
 import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate;
 import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
 import mobi.parchment.widget.adapterview.ScrollState;
@@ -46,13 +45,7 @@ import mobi.parchment.widget.adapterview.TileExposure;
 import mobi.parchment.widget.adapterview.TileExposureSubscription;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
-public final class CoastalCinemaActivity extends Activity {
-    private enum FeedState {
-        READY,
-        ERROR,
-        EMPTY
-    }
-
+public final class CoastalCinemaActivity extends BaseSampleActivity {
     private static final String STATE_FEED = "feedState";
     private static final String STATE_OFFLINE = "offlineCache";
     private static final String STATE_PAGES = "loadedPages";
@@ -68,19 +61,12 @@ public final class CoastalCinemaActivity extends Activity {
     private static final float FOCUS_MIN_VISIBLE_FRACTION = 0.5f;
     private static final long SEEK_SHORT_MS = 15_000L;
     private static final long SEEK_LONG_MS = 30_000L;
-    private static final long MILLIS_PER_SECOND = 1_000L;
-    private static final long SECONDS_PER_MINUTE = 60L;
-    private static final float FALLBACK_ART_WIDTH_DP = 96f;
-    private static final float FALLBACK_ART_HEIGHT_DP = 88f;
-    private static final long POSTER_DEBOUNCE_MS = 120L;
     private static final int MENU_CLEAR_PLAYLIST_ID = 1001;
 
     private final CinemaSeekCoalescer mSeekCoalescer = new CinemaSeekCoalescer();
     private final LinkedHashSet<Long> mImpressedIds = new LinkedHashSet<>();
-    private final LinkedHashMap<MediaTarget, Target<Bitmap>> mPrefetchTargets =
-            new LinkedHashMap<>();
 
-    private FeedState mFeedState = FeedState.READY;
+    private CinemaFeedState mFeedState = CinemaFeedState.READY;
     private boolean mOfflineCache;
     private boolean mManuallyPaused;
     private int mLoadedPages = 1;
@@ -89,35 +75,19 @@ public final class CoastalCinemaActivity extends Activity {
     private boolean mScrollingTooFast;
     private boolean mWasScrolling;
     private int mPrefetchCount;
-    private int mFallbackArtWidthPx;
-    private int mFallbackArtHeightPx;
-    private boolean mPosterInitialized;
-    private int mPendingPosterArtRes;
-    private int mPendingPosterCrop = -1;
-    private int mDisplayedPosterArtRes;
-    private int mDisplayedPosterCrop = -1;
-    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     private ListView<CinemaAdapter> mList;
     private CinemaAdapter mAdapter;
-    private TextView mStatusView;
-    private View mPlayerHeader;
-    private CoastImage mPosterArt;
-    private TextView mPosterTitle;
-    private TextView mPosterBadge;
-    private TextView mTimecodeView;
+    private CinemaUiMapper mUi;
+    private CinemaMediaPrefetcher mPrefetcher;
     private CheckBox mOfflineToggle;
     private View mErrorPanel;
     private View mEmptyPanel;
-    private RequestManager mImageRequests;
-    @Nullable private TvAudioFeedback mAudio;
-    @Nullable private TvControllerHintBar mHintBar;
-    private final Runnable mPosterArtRunnable = new PosterArtRunnable(this);
 
     private ActivePlaybackFocusController mPlaybackFocus;
     private TileExposureSubscription mTileExposure;
     private MediaForecastSubscription mMediaForecast;
-    private AsyncPoolWarmer mPoolWarmer;
+    private AsyncPoolWarmer mCinemaWarmer;
     private AdpfWorkloadHintSink mAdpfSink;
     private OnScrollListener mScrollListener;
 
@@ -126,29 +96,11 @@ public final class CoastalCinemaActivity extends Activity {
         super.onCreate(savedState);
         setContentView(R.layout.activity_coastal_cinema);
         setTitle(R.string.coastal_cinema_title);
-        final boolean tvMode = TvMode.isTelevision(this);
-        final ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            if (tvMode) {
-                actionBar.hide();
-            } else {
-                actionBar.setDisplayHomeAsUpEnabled(true);
-            }
-        }
-        mAudio = new TvAudioFeedback(this);
-
-        final float density = Math.max(1f, getResources().getDisplayMetrics().density);
-        mFallbackArtWidthPx = Math.round(FALLBACK_ART_WIDTH_DP * density);
-        mFallbackArtHeightPx = Math.round(FALLBACK_ART_HEIGHT_DP * density);
+        final boolean tvMode = isTv();
 
         restoreSavedState(savedState);
 
-        mStatusView = findViewById(R.id.cinema_status);
-        mPlayerHeader = findViewById(R.id.cinema_player_header);
-        mPosterArt = findViewById(R.id.cinema_poster_art);
-        mPosterTitle = findViewById(R.id.cinema_poster_title);
-        mPosterBadge = findViewById(R.id.cinema_poster_badge);
-        mTimecodeView = findViewById(R.id.cinema_timecode);
+        mUi = new CinemaUiMapper(this, mSeekCoalescer);
         mOfflineToggle = findViewById(R.id.cinema_offline);
         mErrorPanel = findViewById(R.id.cinema_error_panel);
         mEmptyPanel = findViewById(R.id.cinema_empty_panel);
@@ -174,24 +126,8 @@ public final class CoastalCinemaActivity extends Activity {
             final View root = findViewById(R.id.cinema_root);
             TvFocusHelper.disableClippingForFocus(mList);
             mList.setFocusAlignment(SnapAlignment.keyline(0.25, 0));
-            mAudio.manageSystemSoundSuppression(mList);
-            final TvControllerHintBar existingBar = findViewById(R.id.tv_hint_bar);
-            if (existingBar != null) {
-                existingBar.setVisibility(View.VISIBLE);
-                existingBar.setHintText(R.string.tv_hint_cinema);
-                existingBar.bindAudioFeedback(mAudio);
-                mHintBar = existingBar;
-                if (root instanceof android.view.ViewGroup
-                        && ((android.view.ViewGroup) root).getChildCount() > 1) {
-                    TvMode.applyTopAndHorizontalOverscanPadding(
-                            ((android.view.ViewGroup) root).getChildAt(1));
-                }
-            } else if (root instanceof LinearLayout) {
-                TvMode.applyTopAndHorizontalOverscanPadding(root);
-                mHintBar =
-                        TvControllerHintBar.attachIfTv(
-                                (LinearLayout) root, R.string.tv_hint_cinema, mAudio);
-            }
+            setTvHint(R.string.tv_hint_cinema);
+            TvMode.applyTopAndHorizontalOverscanPadding(root);
         }
 
         mOfflineToggle.setChecked(mOfflineCache);
@@ -212,8 +148,8 @@ public final class CoastalCinemaActivity extends Activity {
         mList.setGpuWorkloadHintsEnabled(true);
         mList.setAdapter(mAdapter);
 
-        mPoolWarmer = new AsyncPoolWarmer(this);
-        mPoolWarmer.warm(mList, CinemaClipRowFactory.INSTANCE, 0, WARM_ROW_COUNT);
+        mCinemaWarmer = poolWarmer();
+        mCinemaWarmer.warm(mList, CinemaClipRowFactory.INSTANCE, 0, WARM_ROW_COUNT);
 
         mScrollListener = new CinemaScrollListener(this);
         mList.addOnScrollListener(mScrollListener);
@@ -235,11 +171,11 @@ public final class CoastalCinemaActivity extends Activity {
         mTileExposure =
                 mList.observeTileExposure(
                         EXPOSURE_MIN_FRACTION, EXPOSURE_DWELL_MS, new ExposureListener(this));
-        mImageRequests = Glide.with(mList);
-        mMediaForecast = mList.observeUpcomingMedia(new PrefetchListener(this));
+        mPrefetcher = new CinemaMediaPrefetcher(mList, mAdapter, new PrefetchListener(this));
+        mMediaForecast = mList.observeUpcomingMedia(mPrefetcher);
 
         renderAll();
-        if (tvMode && mFeedState == FeedState.READY) {
+        if (tvMode && mFeedState == CinemaFeedState.READY) {
             TvFocusHelper.requestInitialContentFocus(mList);
         }
     }
@@ -257,7 +193,7 @@ public final class CoastalCinemaActivity extends Activity {
             enterEmptyState();
             return true;
         }
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
+        return super.onOptionsItemSelected(item);
     }
 
     @Override
@@ -267,7 +203,7 @@ public final class CoastalCinemaActivity extends Activity {
         outState.putBoolean(STATE_OFFLINE, mOfflineCache);
         outState.putInt(STATE_PAGES, mLoadedPages);
         outState.putInt(STATE_PREFETCH_COUNT, mPrefetchCount);
-        outState.putBundle(STATE_SEEK, mSeekCoalescer.saveState());
+        outState.putBundle(STATE_SEEK, SampleBundleCodecs.saveSeek(mSeekCoalescer));
         final long[] impressions = new long[mImpressedIds.size()];
         int index = 0;
         for (final Long id : mImpressedIds) {
@@ -277,83 +213,8 @@ public final class CoastalCinemaActivity extends Activity {
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        if (mAudio != null) {
-            mAudio.onStart();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mAudio != null) {
-            mAudio.onResume();
-        }
-        if (mHintBar != null) {
-            mHintBar.refreshSoundChip();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        if (mAudio != null) {
-            mAudio.onStop();
-        }
-        super.onStop();
-    }
-
-    @Override
-    public void onTrimMemory(final int level) {
-        super.onTrimMemory(level);
-        Glide.get(this).trimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN) {
-            clearPrefetchTargets();
-            if (mPoolWarmer != null) {
-                mPoolWarmer.close();
-                mPoolWarmer = null;
-            }
-        }
-    }
-
-    @Override
-    public void onLowMemory() {
-        super.onLowMemory();
-        Glide.get(this).clearMemory();
-        clearPrefetchTargets();
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(final KeyEvent event) {
-        final int keyCode = event.getKeyCode();
-        final int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
-            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
-        }
-        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
-            if (handleCinemaKeyDown(keyCode, event)) {
-                mHandledKeyCode = keyCode;
-                return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    private boolean handleCinemaKeyDown(final int keyCode, final KeyEvent event) {
+    protected boolean onSampleKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_M) {
-            if (!repeating && mAudio != null) {
-                final boolean on = mAudio.toggleUserEnabled();
-                if (mHintBar != null) {
-                    mHintBar.refreshSoundChip();
-                }
-                if (on) {
-                    mAudio.playSelectChime();
-                }
-            }
-            return true;
-        }
         if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
                 || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
                 || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
@@ -381,8 +242,8 @@ public final class CoastalCinemaActivity extends Activity {
                                 : mSeekCoalescer.getAppliedPositionMs();
                 mSeekCoalescer.requestSeek(baseMs + SEEK_LONG_MS);
                 renderPosterAndStatus();
-                if (mAudio != null) {
-                    mAudio.playFocusTick();
+                if (tvAudio() != null) {
+                    tvAudio().playFocusTick();
                 }
             }
             return true;
@@ -393,8 +254,8 @@ public final class CoastalCinemaActivity extends Activity {
                     mSeekCoalescer.replaceSource();
                 }
                 renderPosterAndStatus();
-                if (mAudio != null) {
-                    mAudio.playFocusTick();
+                if (tvAudio() != null) {
+                    tvAudio().playFocusTick();
                 }
             }
             return true;
@@ -402,8 +263,8 @@ public final class CoastalCinemaActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
             if (!repeating) {
                 appendNextPage();
-                if (mAudio != null) {
-                    mAudio.playSelectChime();
+                if (tvAudio() != null) {
+                    tvAudio().playSelectChime();
                 }
             }
             return true;
@@ -411,8 +272,8 @@ public final class CoastalCinemaActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
             if (!repeating) {
                 mOfflineToggle.setChecked(!mOfflineCache);
-                if (mAudio != null) {
-                    mAudio.playSelectChime();
+                if (tvAudio() != null) {
+                    tvAudio().playSelectChime();
                 }
             }
             return true;
@@ -429,28 +290,22 @@ public final class CoastalCinemaActivity extends Activity {
             mManuallyPaused = !mManuallyPaused;
         }
         renderPosterAndStatus();
-        if (mAudio != null) {
-            mAudio.playSelectChime();
+        if (tvAudio() != null) {
+            tvAudio().playSelectChime();
         }
     }
 
-    private void clearPrefetchTargets() {
-        if (mImageRequests != null) {
-            for (final Target<Bitmap> target : mPrefetchTargets.values()) {
-                mImageRequests.clear(target);
-            }
+    @Override
+    protected void onSampleMemoryPressure() {
+        if (mPrefetcher != null) {
+            mPrefetcher.clear();
         }
-        mPrefetchTargets.clear();
     }
 
     @Override
     protected void onDestroy() {
-        if (mPosterArt != null) {
-            mPosterArt.removeCallbacks(mPosterArtRunnable);
-        }
-        if (mAudio != null) {
-            mAudio.release();
-            mAudio = null;
+        if (mUi != null) {
+            mUi.close();
         }
         if (mPlaybackFocus != null) {
             mPlaybackFocus.close();
@@ -464,10 +319,7 @@ public final class CoastalCinemaActivity extends Activity {
             mMediaForecast.close();
             mMediaForecast = null;
         }
-        if (mPoolWarmer != null) {
-            mPoolWarmer.close();
-            mPoolWarmer = null;
-        }
+        mCinemaWarmer = null;
         if (mList != null) {
             if (mScrollListener != null) {
                 mList.removeOnScrollListener(mScrollListener);
@@ -480,7 +332,10 @@ public final class CoastalCinemaActivity extends Activity {
             mAdpfSink.close();
             mAdpfSink = null;
         }
-        clearPrefetchTargets();
+        if (mPrefetcher != null) {
+            mPrefetcher.close();
+            mPrefetcher = null;
+        }
         super.onDestroy();
     }
 
@@ -488,11 +343,13 @@ public final class CoastalCinemaActivity extends Activity {
         if (savedState == null) {
             return;
         }
-        mFeedState = FeedState.valueOf(savedState.getString(STATE_FEED, FeedState.READY.name()));
+        mFeedState =
+                CinemaFeedState.valueOf(
+                        savedState.getString(STATE_FEED, CinemaFeedState.READY.name()));
         mOfflineCache = savedState.getBoolean(STATE_OFFLINE, false);
         mLoadedPages = Math.max(1, savedState.getInt(STATE_PAGES, 1));
         mPrefetchCount = Math.max(0, savedState.getInt(STATE_PREFETCH_COUNT, 0));
-        mSeekCoalescer.restoreState(savedState.getBundle(STATE_SEEK));
+        SampleBundleCodecs.restoreSeek(mSeekCoalescer, savedState.getBundle(STATE_SEEK));
         final long[] impressions = savedState.getLongArray(STATE_IMPRESSIONS);
         if (impressions != null) {
             for (final long id : impressions) {
@@ -502,7 +359,7 @@ public final class CoastalCinemaActivity extends Activity {
     }
 
     private void populateAdapterForCurrentState() {
-        if (mFeedState == FeedState.EMPTY) {
+        if (mFeedState == CinemaFeedState.EMPTY) {
             mAdapter.clearClips();
             return;
         }
@@ -544,23 +401,23 @@ public final class CoastalCinemaActivity extends Activity {
 
     private void handleOfflineToggled(final boolean checked) {
         mOfflineCache = checked;
-        if (mOfflineCache && mFeedState == FeedState.ERROR) {
-            mFeedState = FeedState.READY;
+        if (mOfflineCache && mFeedState == CinemaFeedState.ERROR) {
+            mFeedState = CinemaFeedState.READY;
             if (mAdapter.getCount() == 0) {
                 populateAdapterForCurrentState();
             }
         }
         renderAll();
-        if (mFeedState == FeedState.READY && mPlaybackFocus != null) {
+        if (mFeedState == CinemaFeedState.READY && mPlaybackFocus != null) {
             mPlaybackFocus.evaluateNow();
         }
     }
 
     private void appendNextPage() {
-        if (mFeedState == FeedState.ERROR && !mOfflineCache) {
+        if (mFeedState == CinemaFeedState.ERROR && !mOfflineCache) {
             return;
         }
-        if (mFeedState == FeedState.EMPTY) {
+        if (mFeedState == CinemaFeedState.EMPTY) {
             restorePlaylist();
             return;
         }
@@ -578,7 +435,7 @@ public final class CoastalCinemaActivity extends Activity {
             renderPosterAndStatus();
             return;
         }
-        mFeedState = FeedState.ERROR;
+        mFeedState = CinemaFeedState.ERROR;
         mActivePosition = AdapterView.INVALID_POSITION;
         mNextCandidatePosition = AdapterView.INVALID_POSITION;
         mScrollingTooFast = false;
@@ -587,7 +444,7 @@ public final class CoastalCinemaActivity extends Activity {
     }
 
     private void retryStream() {
-        mFeedState = FeedState.READY;
+        mFeedState = CinemaFeedState.READY;
         if (mAdapter.getCount() == 0) {
             populateAdapterForCurrentState();
         }
@@ -598,7 +455,7 @@ public final class CoastalCinemaActivity extends Activity {
     }
 
     void enterEmptyState() {
-        mFeedState = FeedState.EMPTY;
+        mFeedState = CinemaFeedState.EMPTY;
         mActivePosition = AdapterView.INVALID_POSITION;
         mNextCandidatePosition = AdapterView.INVALID_POSITION;
         mScrollingTooFast = false;
@@ -608,7 +465,7 @@ public final class CoastalCinemaActivity extends Activity {
 
     private void restorePlaylist() {
         mLoadedPages = 1;
-        mFeedState = FeedState.READY;
+        mFeedState = CinemaFeedState.READY;
         populateAdapterForCurrentState();
         renderAll();
         if (mPlaybackFocus != null) {
@@ -633,7 +490,7 @@ public final class CoastalCinemaActivity extends Activity {
             final int activePosition,
             final int nextCandidatePosition,
             final boolean scrollingTooFast) {
-        if (mFeedState != FeedState.READY) {
+        if (mFeedState != CinemaFeedState.READY) {
             return;
         }
         mActivePosition = activePosition;
@@ -652,193 +509,34 @@ public final class CoastalCinemaActivity extends Activity {
         }
     }
 
-    private void onMediaRequested(final MediaTarget target) {
-        if (mImageRequests == null || isDestroyed()) {
-            return;
-        }
-        final Target<Bitmap> load =
-                mAdapter.preload(
-                        this, mImageRequests, target, mFallbackArtWidthPx, mFallbackArtHeightPx);
-        if (load != null) {
-            mPrefetchTargets.put(target, load);
-            mPrefetchCount++;
-            renderStatus();
-        }
-    }
-
-    private void onMediaCancelled(final MediaTarget target) {
-        final Target<Bitmap> load = mPrefetchTargets.remove(target);
-        if (load != null && mImageRequests != null) {
-            mImageRequests.clear(load);
-        }
-    }
-
     private void renderAll() {
-        final boolean ready = mFeedState == FeedState.READY;
+        final boolean ready = mFeedState == CinemaFeedState.READY;
         mList.setVisibility(ready ? View.VISIBLE : View.GONE);
-        mErrorPanel.setVisibility(mFeedState == FeedState.ERROR ? View.VISIBLE : View.GONE);
-        mEmptyPanel.setVisibility(mFeedState == FeedState.EMPTY ? View.VISIBLE : View.GONE);
+        mErrorPanel.setVisibility(mFeedState == CinemaFeedState.ERROR ? View.VISIBLE : View.GONE);
+        mEmptyPanel.setVisibility(mFeedState == CinemaFeedState.EMPTY ? View.VISIBLE : View.GONE);
         renderPosterAndStatus();
     }
 
     private void renderPosterAndStatus() {
-        renderPoster();
-        renderStatus();
-    }
-
-    private void renderPoster() {
-        final CinemaClip active =
-                mFeedState == FeedState.READY ? mAdapter.getClipOrNull(mActivePosition) : null;
-        final CinemaClip posterClip = active != null ? active : mAdapter.getClipOrNull(0);
-        if (posterClip != null) {
-            schedulePosterArt(posterClip.getArtworkRes(), posterClip.getCrop());
-        } else {
-            schedulePosterArt(R.drawable.atlas_light, -1);
-        }
-
-        final String titleText;
-        final int badgeRes;
-        final long durationMs;
-        if (mFeedState != FeedState.READY) {
-            titleText = getString(R.string.cinema_poster_paused);
-            badgeRes = R.string.cinema_badge_paused;
-            durationMs = 0L;
-        } else if (active != null) {
-            titleText = active.getTitle();
-            if (mManuallyPaused) {
-                badgeRes = R.string.cinema_badge_paused;
-            } else {
-                badgeRes =
-                        mScrollingTooFast
-                                ? R.string.cinema_badge_fast_scroll
-                                : R.string.cinema_badge_playing;
-            }
-            durationMs = active.getDurationMs();
-        } else if (posterClip != null) {
-            titleText = posterClip.getTitle();
-            badgeRes =
-                    mScrollingTooFast
-                            ? R.string.cinema_badge_fast_scroll
-                            : R.string.cinema_badge_paused;
-            durationMs = posterClip.getDurationMs();
-        } else {
-            titleText = getString(R.string.cinema_poster_paused);
-            badgeRes = R.string.cinema_badge_paused;
-            durationMs = 0L;
-        }
-        mPosterTitle.setText(titleText);
-        mPosterBadge.setText(badgeRes);
-        mPlayerHeader.setContentDescription(
-                getString(R.string.cinema_poster_description, titleText));
-        mTimecodeView.setText(formatTimecode(durationMs));
-    }
-
-    private String formatTimecode(final long durationMs) {
-        final long appliedSec = mSeekCoalescer.getAppliedPositionMs() / MILLIS_PER_SECOND;
-        final long durationSec = durationMs / MILLIS_PER_SECOND;
-        final int generation = mSeekCoalescer.getSourceGeneration();
-        if (mSeekCoalescer.hasPendingSeek()) {
-            final long pendingSec = mSeekCoalescer.getPendingPositionMs() / MILLIS_PER_SECOND;
-            return getString(
-                    R.string.cinema_timecode_pending,
-                    appliedSec / SECONDS_PER_MINUTE,
-                    appliedSec % SECONDS_PER_MINUTE,
-                    pendingSec / SECONDS_PER_MINUTE,
-                    pendingSec % SECONDS_PER_MINUTE,
-                    durationSec / SECONDS_PER_MINUTE,
-                    durationSec % SECONDS_PER_MINUTE,
-                    generation);
-        }
-        return getString(
-                R.string.cinema_timecode,
-                appliedSec / SECONDS_PER_MINUTE,
-                appliedSec % SECONDS_PER_MINUTE,
-                durationSec / SECONDS_PER_MINUTE,
-                durationSec % SECONDS_PER_MINUTE,
-                generation);
+        final CinemaPlaybackSnapshot state = snapshot();
+        mUi.renderPoster(state, mAdapter);
+        mUi.renderStatus(state);
     }
 
     private void renderStatus() {
-        if (mFeedState == FeedState.ERROR) {
-            mStatusView.setText(R.string.cinema_status_error);
-            return;
-        }
-        if (mFeedState == FeedState.EMPTY) {
-            mStatusView.setText(R.string.cinema_status_empty);
-            return;
-        }
-        final String none = getString(R.string.cinema_none);
-        final String focusLabel =
-                mActivePosition == AdapterView.INVALID_POSITION
-                        ? none
-                        : getString(R.string.cinema_position_tag, mActivePosition);
-        final String nextLabel =
-                mNextCandidatePosition == AdapterView.INVALID_POSITION
-                        ? none
-                        : getString(R.string.cinema_position_tag, mNextCandidatePosition);
-        if (mScrollingTooFast) {
-            mStatusView.setText(
-                    getString(
-                            R.string.cinema_status_fast_scroll,
-                            focusLabel,
-                            nextLabel,
-                            mImpressedIds.size(),
-                            mPrefetchCount,
-                            mSeekCoalescer.getSourceGeneration()));
-        } else if (mOfflineCache) {
-            mStatusView.setText(
-                    getString(
-                            R.string.cinema_status_offline,
-                            focusLabel,
-                            nextLabel,
-                            mImpressedIds.size(),
-                            mPrefetchCount,
-                            mSeekCoalescer.getSourceGeneration()));
-        } else {
-            mStatusView.setText(
-                    getString(
-                            R.string.cinema_status_ready,
-                            focusLabel,
-                            nextLabel,
-                            mImpressedIds.size(),
-                            mPrefetchCount,
-                            mSeekCoalescer.getAppliedCount(),
-                            mSeekCoalescer.getDroppedCount(),
-                            mSeekCoalescer.getSourceGeneration()));
-        }
+        mUi.renderStatus(snapshot());
     }
 
-    private void schedulePosterArt(final int artworkRes, final int crop) {
-        if (!mPosterInitialized) {
-            mPosterInitialized = true;
-            applyPosterArtNow(artworkRes, crop);
-            return;
-        }
-        if (mDisplayedPosterArtRes == artworkRes && mDisplayedPosterCrop == crop) {
-            mPosterArt.removeCallbacks(mPosterArtRunnable);
-            return;
-        }
-        mPendingPosterArtRes = artworkRes;
-        mPendingPosterCrop = crop;
-        mPosterArt.removeCallbacks(mPosterArtRunnable);
-        mPosterArt.postDelayed(mPosterArtRunnable, POSTER_DEBOUNCE_MS);
-    }
-
-    private void applyPendingPosterArt() {
-        if (isDestroyed() || mPosterArt == null || mPendingPosterArtRes == 0) {
-            return;
-        }
-        applyPosterArtNow(mPendingPosterArtRes, mPendingPosterCrop);
-    }
-
-    private void applyPosterArtNow(final int artworkRes, final int crop) {
-        mDisplayedPosterArtRes = artworkRes;
-        mDisplayedPosterCrop = crop;
-        if (crop >= 0) {
-            mPosterArt.show(artworkRes, crop);
-        } else {
-            mPosterArt.showCentered(artworkRes);
-        }
+    private CinemaPlaybackSnapshot snapshot() {
+        return new CinemaPlaybackSnapshot(
+                mFeedState,
+                mOfflineCache,
+                mManuallyPaused,
+                mScrollingTooFast,
+                mActivePosition,
+                mNextCandidatePosition,
+                mImpressedIds.size(),
+                mPrefetchCount);
     }
 
     boolean isManuallyPausedForTest() {
@@ -846,7 +544,7 @@ public final class CoastalCinemaActivity extends Activity {
     }
 
     int prefetchTargetCountForTest() {
-        return mPrefetchTargets.size();
+        return mPrefetcher == null ? 0 : mPrefetcher.size();
     }
 
     ActivePlaybackFocusController playbackFocusForTest() {
@@ -873,7 +571,8 @@ public final class CoastalCinemaActivity extends Activity {
         return mPlaybackFocus == null
                 && mTileExposure == null
                 && mMediaForecast == null
-                && mPoolWarmer == null
+                && mPrefetcher == null
+                && mCinemaWarmer == null
                 && mAdpfSink == null;
     }
 
@@ -969,7 +668,7 @@ public final class CoastalCinemaActivity extends Activity {
         public void onTileExited(final TileExposure tile) {}
     }
 
-    private static final class PrefetchListener implements OnUpcomingMediaListener {
+    private static final class PrefetchListener implements CinemaMediaPrefetcher.Listener {
         private final CoastalCinemaActivity mActivity;
 
         private PrefetchListener(final CoastalCinemaActivity activity) {
@@ -977,26 +676,9 @@ public final class CoastalCinemaActivity extends Activity {
         }
 
         @Override
-        public void onMediaRequested(final MediaTarget target) {
-            mActivity.onMediaRequested(target);
-        }
-
-        @Override
-        public void onMediaCancelled(final MediaTarget target) {
-            mActivity.onMediaCancelled(target);
-        }
-    }
-
-    private static final class PosterArtRunnable implements Runnable {
-        private final CoastalCinemaActivity mActivity;
-
-        private PosterArtRunnable(final CoastalCinemaActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public void run() {
-            mActivity.applyPendingPosterArt();
+        public void onPrefetched() {
+            mActivity.mPrefetchCount++;
+            mActivity.renderStatus();
         }
     }
 }

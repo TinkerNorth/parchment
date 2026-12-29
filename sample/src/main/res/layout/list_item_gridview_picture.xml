@@ -10,7 +10,7 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <mobi.parchment.CoastImage
+        <mobi.parchment.ui.widget.CoastImage
             android:id="@+id/demo_artwork"
             android:layout_width="match_parent"
             android:layout_height="@dimen/list_item_gridview_picture_height"

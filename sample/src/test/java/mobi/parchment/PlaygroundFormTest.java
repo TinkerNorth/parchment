@@ -12,8 +12,12 @@ import android.widget.CheckBox;
 import android.widget.RadioGroup;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.ViewsPerCellOption;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.playground.PlaygroundForm;
+import mobi.parchment.ui.widget.CoastAdapter;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -452,7 +456,7 @@ public class PlaygroundFormTest {
 
     private static ActivityController<PlaygroundActivity> controller() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final Intent intent = PlaygroundActivity.intentFor(context);
+        final Intent intent = SampleNavigator.intent(context, SampleDestination.PLAYGROUND);
         return Robolectric.buildActivity(PlaygroundActivity.class, intent).setup();
     }
 

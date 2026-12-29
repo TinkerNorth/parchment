@@ -3,13 +3,10 @@
 
 package mobi.parchment;
 
-import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
@@ -17,30 +14,24 @@ import android.widget.TextView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import mobi.parchment.data.Catalog;
+import mobi.parchment.data.Topic;
+import mobi.parchment.host.BaseSampleActivity;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.home.MenuCard;
 
-public final class CatalogActivity extends Activity {
-    private static final String TOPIC = "topic";
-
-    static Intent intentFor(final Context context, final Topic topic) {
-        return new Intent(context, CatalogActivity.class).putExtra(TOPIC, topic.name());
-    }
+public final class CatalogActivity extends BaseSampleActivity {
+    public static final String TOPIC = "topic";
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_catalog);
-        if (getActionBar() != null) {
-            getActionBar().setDisplayHomeAsUpEnabled(true);
-        }
         final Intent intent = getIntent();
         final Topic topic = parseTopic(intent == null ? null : intent.getStringExtra(TOPIC));
         final List<Catalog.Entry> entries = new Catalog(this).entries();
         if (topic == null) search(entries);
         else browse(topic, entries);
-        if (TvMode.isTelevision(this)) {
-            TvMode.applyOverscanPadding(findViewById(R.id.menu_items));
-        }
     }
 
     private static Topic parseTopic(final String raw) {
@@ -52,11 +43,6 @@ public final class CatalogActivity extends Activity {
         } catch (final IllegalArgumentException ignored) {
             return null;
         }
-    }
-
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
     }
 
     private void browse(final Topic topic, final List<Catalog.Entry> entries) {
@@ -72,7 +58,7 @@ public final class CatalogActivity extends Activity {
                 entry.mTitle,
                 entry.mDetail,
                 entry.mArt,
-                entry.mIntent);
+                entry.mDestination);
     }
 
     private void search(final List<Catalog.Entry> entries) {
@@ -95,8 +81,7 @@ public final class CatalogActivity extends Activity {
         query.addTextChangedListener(
                 new Filter(
                         results, findViewById(R.id.catalog_empty), findViewById(R.id.menu_scroll)));
-        if (TvMode.isTelevision(this)) {
-            TvMode.applyOverscanPadding(items);
+        if (isTv()) {
             if (!results.isEmpty()) {
                 final View firstRow = results.get(0).mRow;
                 firstRow.setFocusableInTouchMode(true);

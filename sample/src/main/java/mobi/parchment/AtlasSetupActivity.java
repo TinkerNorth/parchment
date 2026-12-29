@@ -3,17 +3,18 @@
 
 package mobi.parchment;
 
-import android.app.Activity;
-import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
+import mobi.parchment.data.AtlasPair;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.CellSpacingOption;
 import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.playground.PatternOption;
@@ -24,21 +25,14 @@ import mobi.parchment.playground.ViewsPerCellOption;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 
-public final class AtlasSetupActivity extends Activity {
-    private static final String FRONT = "foreground";
+public final class AtlasSetupActivity extends BaseSampleActivity {
+    public static final String FRONT = "foreground";
     private PlaygroundOptions mFront;
-
-    static Intent intentFor(final Context context, final PlaygroundOptions foreground) {
-        return new Intent(context, AtlasSetupActivity.class).putExtra(FRONT, foreground.toBundle());
-    }
 
     @Override
     protected void onCreate(final Bundle savedState) {
         super.onCreate(savedState);
         setContentView(R.layout.activity_atlas_setup);
-        if (getActionBar() != null) {
-            getActionBar().setDisplayHomeAsUpEnabled(true);
-        }
         final Intent intent = getIntent();
         mFront = PlaygroundOptions.fromBundle(intent == null ? null : intent.getBundleExtra(FRONT));
         final int direction =
@@ -81,7 +75,6 @@ public final class AtlasSetupActivity extends Activity {
         handoff.setOnSeekBarChangeListener(label);
         refreshRows();
         findViewById(R.id.custom_preview_pair).setOnClickListener(new PreviewPair(this));
-        TvMode.applyOverscanToActivityRoot(this);
     }
 
     private Spinner picker(final int id, final int entries) {
@@ -175,11 +168,6 @@ public final class AtlasSetupActivity extends Activity {
         refreshRows();
     }
 
-    @Override
-    public boolean onOptionsItemSelected(final MenuItem item) {
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
-    }
-
     private static final class PreviewPair implements View.OnClickListener {
         private final AtlasSetupActivity mActivity;
 
@@ -189,7 +177,7 @@ public final class AtlasSetupActivity extends Activity {
 
         @Override
         public void onClick(final View view) {
-            mActivity.startActivity(ParallaxGalleryActivity.intentFor(mActivity, mActivity.read()));
+            SampleNavigator.open(mActivity, SampleDestination.atlas(mActivity.read()));
         }
     }
 

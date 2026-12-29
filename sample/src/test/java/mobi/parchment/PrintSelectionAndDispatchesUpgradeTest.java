@@ -20,6 +20,8 @@ import java.util.List;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.generated.DispatchReportFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.DragRangeSelectController;
 import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.GridPinchZoomController;

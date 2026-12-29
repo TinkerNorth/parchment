@@ -22,7 +22,7 @@
         android:layout_height="wrap_content"
         android:text="@string/playground_snap_to_position_hint" />
 
-    <mobi.parchment.AdaptiveChoices
+    <mobi.parchment.ui.widget.AdaptiveChoices
         android:id="@+id/playground_snap_position"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -55,7 +55,7 @@
             android:layout_height="wrap_content"
             android:text="@string/playground_snap_on_screen"
             style="@style/SetupChoice" />
-    </mobi.parchment.AdaptiveChoices>
+    </mobi.parchment.ui.widget.AdaptiveChoices>
 
     <TextView
         android:id="@+id/playground_snap_position_hint"

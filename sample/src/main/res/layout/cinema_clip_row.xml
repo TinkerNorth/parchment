@@ -10,7 +10,7 @@
     android:orientation="horizontal"
     android:padding="@dimen/suite_space_md">
 
-    <mobi.parchment.CoastImage
+    <mobi.parchment.ui.widget.CoastImage
         android:id="@+id/cinema_row_art"
         android:layout_width="96dp"
         android:layout_height="88dp"

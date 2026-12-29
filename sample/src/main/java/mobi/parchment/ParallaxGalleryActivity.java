@@ -3,10 +3,7 @@
 
 package mobi.parchment;
 
-import android.app.ActionBar;
-import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
@@ -14,38 +11,43 @@ import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
-import android.view.ViewTreeObserver;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
-import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.recyclerview.widget.RecyclerView;
-import com.bumptech.glide.Glide;
 import java.util.Arrays;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.data.AtlasPair;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.CaptureHooks;
 import mobi.parchment.playground.OrientationOption;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.atlas.AtlasAdapter;
+import mobi.parchment.ui.feature.atlas.AtlasDepthBackdropController;
+import mobi.parchment.ui.feature.atlas.AtlasFieldLog;
+import mobi.parchment.ui.feature.atlas.AtlasPairBuilder;
+import mobi.parchment.ui.feature.atlas.FieldNotesPattern;
+import mobi.parchment.ui.feature.atlas.HardwarePlaneStatusMonitor;
+import mobi.parchment.ui.feature.atlas.HardwarePlaneStatusMonitor.ActivePlaneProbe;
+import mobi.parchment.ui.widget.CropParallaxPolicy;
+import mobi.parchment.ui.widget.DepthBackdropDrawable;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
-import mobi.parchment.widget.adapterview.BlurEffects;
-import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 import mobi.parchment.widget.adapterview.ParallaxView;
 import mobi.parchment.widget.adapterview.RecyclerParallaxView;
-import mobi.parchment.widget.adapterview.ScrollState;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 
-public final class ParallaxGalleryActivity extends Activity {
-    private static final String WALK = "walk";
+public final class ParallaxGalleryActivity extends BaseSampleActivity {
+    public static final String WALK = "walk";
     private static final String CHOOSING_WALK = "choosingWalk";
-    private static final String CUSTOM = "customPair";
+    public static final String CUSTOM = "customPair";
     private static final String REDUCED = "reduced";
     private static final String HARDWARE_PLANE = "hardwarePlane";
     private static final String DEPTH_BACKDROP = "depthBackdrop";
     private static final String CROP_PARALLAX = "cropParallax";
-    private static final float DEPTH_BLUR_RADIUS_DP = 10f;
     private static final float CROP_MAX_TRAVEL_DP = 24f;
     private boolean mReduced;
     private boolean mHardwarePlane;
@@ -55,42 +57,13 @@ public final class ParallaxGalleryActivity extends Activity {
     private AtlasPair mCustom;
     private AlertDialog mChooser;
     private AlertDialog mTvOptionsDialog;
-    private TextView mPlaneStatus;
-    @Nullable private TvAudioFeedback mAudio;
-    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-    private View mAttachListenerPair;
-    private View mObservedPair;
-    private ViewTreeObserver mObservedTree;
-    private boolean mHasRenderedPlaneStatus;
-    private boolean mLastDisplayedPlaneActive;
-    private boolean mPlaneStatusPending;
-    private ActivePlaneProbe mActivePlaneProbe;
-    private int mPlanePreDrawDispatchCount;
-    private DepthBackdropDrawable mDepthBackdrop;
+    private HardwarePlaneStatusMonitor mPlaneStatus;
+    private AtlasDepthBackdropController mDepth;
     private CropParallaxPolicy mCropParallaxPolicy;
     private AdpfWorkloadHintSink mAdpfSink;
     private AbstractAdapterView<?, ?> mAdpfHost;
     private AbstractAdapterView<?, ?> mCropHost;
     @Nullable private CaptureHooks.Session mCaptureHarness;
-    private View mBlurredBackground;
-    private AbstractAdapterView<?, ?> mBackdropParchmentScroller;
-    private RecyclerView mBackdropRecyclerScroller;
-    private long mBackdropScrollOffsetPx;
-    private final View.OnAttachStateChangeListener mPlaneStatusAttach = new PlaneStatusAttach(this);
-    private final ViewTreeObserver.OnPreDrawListener mPlaneStatusPreDraw =
-            new PlaneStatusPreDraw(this);
-    private final Runnable mPlaneStatusRunnable = new PlaneStatusRunnable(this);
-    private final OnScrollListener mBackdropParchmentScroll = new BackdropParchmentScroll(this);
-    private final RecyclerView.OnScrollListener mBackdropRecyclerScroll =
-            new BackdropRecyclerScroll(this);
-
-    static Intent intentFor(final Context context, final AtlasWalk walk) {
-        return new Intent(context, ParallaxGalleryActivity.class).putExtra(WALK, walk.name());
-    }
-
-    static Intent intentFor(final Context context, final AtlasPair pair) {
-        return new Intent(context, ParallaxGalleryActivity.class).putExtra(CUSTOM, pair.toBundle());
-    }
 
     @Override
     protected void onCreate(final Bundle savedState) {
@@ -101,17 +74,9 @@ public final class ParallaxGalleryActivity extends Activity {
         mDepthBackdropEnabled = savedState != null && savedState.getBoolean(DEPTH_BACKDROP);
         mCropParallaxEnabled = savedState != null && savedState.getBoolean(CROP_PARALLAX);
         mAdpfSink = AdpfWorkloadHintSink.create();
-        mPlaneStatus = findViewById(R.id.atlas_plane_status);
-        final boolean tvMode = TvMode.isTelevision(this);
-        final ActionBar actionBar = getActionBar();
-        if (actionBar != null) {
-            if (tvMode) {
-                actionBar.hide();
-            } else {
-                actionBar.setDisplayHomeAsUpEnabled(true);
-            }
-        }
-        mAudio = new TvAudioFeedback(this);
+        mPlaneStatus = new HardwarePlaneStatusMonitor(this, findViewById(R.id.atlas_plane_status));
+        mDepth = new AtlasDepthBackdropController(findViewById(R.id.atlas_stage));
+        final boolean tvMode = isTv();
         final Intent intent = getIntent();
         final Bundle custom = intent == null ? null : intent.getBundleExtra(CUSTOM);
         final Button navigate = findViewById(R.id.atlas_navigate);
@@ -129,9 +94,9 @@ public final class ParallaxGalleryActivity extends Activity {
             mCustom = AtlasPair.fromBundle(custom);
             showScene(
                     getText(R.string.atlas_custom_preview),
-                    mCustom.description(this),
+                    AtlasPairBuilder.description(this, mCustom),
                     mCustom.mPresentation,
-                    mCustom.create(this));
+                    AtlasPairBuilder.create(this, mCustom));
             navigate.setText(R.string.atlas_edit_setup);
         }
         navigate.setOnClickListener(new Navigate(this));
@@ -143,6 +108,7 @@ public final class ParallaxGalleryActivity extends Activity {
             }
         }
         if (tvMode) {
+            setTvHint(CaptureHooks.shouldHideChrome(this) ? 0 : R.string.tv_hint_atlas);
             final TextView modeHint = findViewById(R.id.atlas_mode);
             if (modeHint != null) {
                 modeHint.setContentDescription(getString(R.string.tv_hint_atlas));
@@ -215,19 +181,6 @@ public final class ParallaxGalleryActivity extends Activity {
         }
     }
 
-    private boolean isHardwarePlaneActive(final View pair) {
-        if (mActivePlaneProbe != null) {
-            return mActivePlaneProbe.isHardwarePlaneActive(pair);
-        }
-        if (pair instanceof RecyclerParallaxView) {
-            return ((RecyclerParallaxView) pair).isHardwareBackgroundPlaneActive();
-        }
-        if (pair instanceof ParallaxView) {
-            return ((ParallaxView) pair).isHardwareBackgroundPlaneActive();
-        }
-        return false;
-    }
-
     private View currentPair() {
         final FrameLayout stage = findViewById(R.id.atlas_stage);
         return stage.getChildAt(0);
@@ -237,49 +190,26 @@ public final class ParallaxGalleryActivity extends Activity {
     public boolean onOptionsItemSelected(final MenuItem item) {
         final int id = item.getItemId();
         if (id == R.id.atlas_reduce_motion) {
-            mReduced = !mReduced;
+            toggleReducedMotion();
             motionLabel(item);
-            if (mDepthBackdrop != null) {
-                mDepthBackdrop.setReducedMotion(mReduced);
-            }
-            if (mCropParallaxPolicy != null) {
-                mCropParallaxPolicy.setReducedMotion(mReduced);
-                if (mCropHost != null) {
-                    mCropHost.refreshItemMotion();
-                }
-            }
-            final View pair = currentPair();
-            if (pair != null) {
-                applyMotion(pair);
-                if (mHardwarePlane) {
-                    updatePlaneStatus(pair);
-                }
-            }
             return true;
         }
         if (id == R.id.atlas_hardware_plane) {
-            mHardwarePlane = !mHardwarePlane;
+            toggleHardwarePlane();
             item.setChecked(mHardwarePlane);
-            final View pair = currentPair();
-            if (pair != null) {
-                applyHardwarePlane(pair, mHardwarePlane);
-            }
-            syncPlaneStatusObservation(pair);
             return true;
         }
         if (id == R.id.atlas_depth_backdrop) {
-            mDepthBackdropEnabled = !mDepthBackdropEnabled;
+            toggleDepthBackdrop();
             item.setChecked(mDepthBackdropEnabled);
-            syncDepthBackdropAndBlur(currentPair());
             return true;
         }
         if (id == R.id.atlas_crop_parallax) {
-            mCropParallaxEnabled = !mCropParallaxEnabled;
+            toggleCropParallax();
             item.setChecked(mCropParallaxEnabled);
-            syncCropParallax(currentPair());
             return true;
         }
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
+        return super.onOptionsItemSelected(item);
     }
 
     @Override
@@ -294,68 +224,8 @@ public final class ParallaxGalleryActivity extends Activity {
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        if (mAudio != null) {
-            mAudio.onStart();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mAudio != null) {
-            mAudio.onResume();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        if (mAudio != null) {
-            mAudio.onStop();
-        }
-        super.onStop();
-    }
-
-    @Override
-    public void onTrimMemory(final int level) {
-        super.onTrimMemory(level);
-        Glide.get(this).trimMemory(level);
-    }
-
-    @Override
-    public void onLowMemory() {
-        super.onLowMemory();
-        Glide.get(this).clearMemory();
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(final KeyEvent event) {
-        final int keyCode = event.getKeyCode();
-        final int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
-            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
-        }
-        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
-            if (handleAtlasKeyDown(keyCode, event)) {
-                mHandledKeyCode = keyCode;
-                return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    private boolean handleAtlasKeyDown(final int keyCode, final KeyEvent event) {
+    protected boolean onSampleKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_M) {
-            if (!repeating && mAudio != null) {
-                if (mAudio.toggleUserEnabled()) {
-                    mAudio.playSelectChime();
-                }
-            }
-            return true;
-        }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
             if (!repeating) {
                 showTvOptionsDialog();
@@ -383,8 +253,8 @@ public final class ParallaxGalleryActivity extends Activity {
         final AtlasWalk[] walks = AtlasWalk.values();
         final int next = (mWalk.ordinal() + delta + walks.length) % walks.length;
         showWalk(walks[next]);
-        if (mAudio != null) {
-            mAudio.playFocusTick();
+        if (tvAudio() != null) {
+            tvAudio().playFocusTick();
         }
     }
 
@@ -429,9 +299,7 @@ public final class ParallaxGalleryActivity extends Activity {
 
     private void toggleReducedMotion() {
         mReduced = !mReduced;
-        if (mDepthBackdrop != null) {
-            mDepthBackdrop.setReducedMotion(mReduced);
-        }
+        mDepth.setReducedMotion(mReduced);
         if (mCropParallaxPolicy != null) {
             mCropParallaxPolicy.setReducedMotion(mReduced);
             if (mCropHost != null) {
@@ -442,7 +310,7 @@ public final class ParallaxGalleryActivity extends Activity {
         if (pair != null) {
             applyMotion(pair);
             if (mHardwarePlane) {
-                updatePlaneStatus(pair);
+                mPlaneStatus.update();
             }
         }
     }
@@ -453,7 +321,7 @@ public final class ParallaxGalleryActivity extends Activity {
         if (pair != null) {
             applyHardwarePlane(pair, mHardwarePlane);
         }
-        syncPlaneStatusObservation(pair);
+        mPlaneStatus.observe(mHardwarePlane ? pair : null);
     }
 
     private void toggleDepthBackdrop() {
@@ -472,23 +340,22 @@ public final class ParallaxGalleryActivity extends Activity {
             mCaptureHarness.close();
             mCaptureHarness = null;
         }
-        if (mAudio != null) {
-            mAudio.release();
-            mAudio = null;
-        }
         if (mTvOptionsDialog != null) {
             mTvOptionsDialog.dismiss();
             mTvOptionsDialog = null;
         }
-        clearDepthBackdropAndBlur();
+        if (mDepth != null) {
+            mDepth.clear();
+        }
         clearCropParallax();
         detachAdpfHost();
         if (mAdpfSink != null) {
             mAdpfSink.close();
             mAdpfSink = null;
         }
-        unregisterPlaneStatusListener();
-        cancelPendingPlaneStatus();
+        if (mPlaneStatus != null) {
+            mPlaneStatus.clear();
+        }
         if (mChooser != null) mChooser.dismiss();
         super.onDestroy();
     }
@@ -543,9 +410,8 @@ public final class ParallaxGalleryActivity extends Activity {
                 presentation == ParallaxOptions.Presentation.STRIP
                         ? R.string.atlas_strip
                         : R.string.atlas_isolated);
-        unregisterPlaneStatusListener();
-        cancelPendingPlaneStatus();
-        clearDepthBackdropAndBlur();
+        mPlaneStatus.clear();
+        mDepth.clear();
         clearCropParallax();
         detachAdpfHost();
         final FrameLayout stage = findViewById(R.id.atlas_stage);
@@ -558,7 +424,7 @@ public final class ParallaxGalleryActivity extends Activity {
         attachAdpfHost(pair);
         syncDepthBackdropAndBlur(pair);
         syncCropParallax(pair);
-        syncPlaneStatusObservation(pair);
+        mPlaneStatus.observe(mHardwarePlane ? pair : null);
     }
 
     private void attachAdpfHost(final View pair) {
@@ -584,59 +450,12 @@ public final class ParallaxGalleryActivity extends Activity {
     }
 
     private void syncDepthBackdropAndBlur(final View pair) {
-        clearDepthBackdropAndBlur();
         if (!mDepthBackdropEnabled || pair == null) {
+            mDepth.clear();
             return;
         }
-        final FrameLayout stage = findViewById(R.id.atlas_stage);
-        if (stage == null) {
-            return;
-        }
-        if (mDepthBackdrop == null) {
-            mDepthBackdrop = new DepthBackdropDrawable(this);
-        }
-        mBackdropScrollOffsetPx = 0L;
-        mDepthBackdrop.setVertical(isVerticalPair(pair));
-        mDepthBackdrop.setReducedMotion(mReduced);
-        mDepthBackdrop.setScrollOffset(0L);
-        stage.setBackground(mDepthBackdrop);
-
-        final View foreground = pair.findViewById(R.id.atlas_foreground);
-        if (foreground instanceof AbstractAdapterView<?, ?>) {
-            mBackdropParchmentScroller = (AbstractAdapterView<?, ?>) foreground;
-            mBackdropParchmentScroller.addOnScrollListener(mBackdropParchmentScroll);
-        } else if (foreground instanceof RecyclerView) {
-            mBackdropRecyclerScroller = (RecyclerView) foreground;
-            mBackdropRecyclerScroller.addOnScrollListener(mBackdropRecyclerScroll);
-        }
-
-        final View background = pair.findViewById(R.id.atlas_background);
-        if (background != null) {
-            final float blurRadiusPx =
-                    DEPTH_BLUR_RADIUS_DP * getResources().getDisplayMetrics().density;
-            BlurEffects.apply(background, blurRadiusPx);
-            mBlurredBackground = background;
-        }
-    }
-
-    private void clearDepthBackdropAndBlur() {
-        if (mBlurredBackground != null) {
-            BlurEffects.clear(mBlurredBackground);
-            mBlurredBackground = null;
-        }
-        if (mBackdropParchmentScroller != null) {
-            mBackdropParchmentScroller.removeOnScrollListener(mBackdropParchmentScroll);
-            mBackdropParchmentScroller = null;
-        }
-        if (mBackdropRecyclerScroller != null) {
-            mBackdropRecyclerScroller.removeOnScrollListener(mBackdropRecyclerScroll);
-            mBackdropRecyclerScroller = null;
-        }
-        mBackdropScrollOffsetPx = 0L;
-        final FrameLayout stage = findViewById(R.id.atlas_stage);
-        if (stage != null && mDepthBackdrop != null && stage.getBackground() == mDepthBackdrop) {
-            stage.setBackgroundResource(R.color.suite_canvas);
-        }
+        final boolean vertical = isVerticalPair(pair);
+        mDepth.show(pair, vertical, mReduced);
     }
 
     private void syncCropParallax(final View pair) {
@@ -699,172 +518,12 @@ public final class ParallaxGalleryActivity extends Activity {
         return null;
     }
 
-    private void onBackdropParchmentScrolled(
-            final AbstractAdapterView<?, ?> view, final int displacement) {
-        if (mDepthBackdrop == null) {
-            return;
-        }
-        final long exact = view.getScrollOffsetPixels();
-        if (exact != AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
-            mBackdropScrollOffsetPx = exact;
-        } else {
-            mBackdropScrollOffsetPx -= displacement;
-        }
-        mDepthBackdrop.setScrollOffset(mBackdropScrollOffsetPx);
-    }
-
-    private void onBackdropRecyclerScrolled(final int dx, final int dy) {
-        if (mDepthBackdrop == null) {
-            return;
-        }
-        mBackdropScrollOffsetPx += mDepthBackdrop.isVertical() ? dy : dx;
-        mDepthBackdrop.setScrollOffset(mBackdropScrollOffsetPx);
-    }
-
-    private void syncPlaneStatusObservation(final View pair) {
-        unregisterPlaneStatusListener();
-        cancelPendingPlaneStatus();
-        if (!mHardwarePlane || pair == null) {
-            mHasRenderedPlaneStatus = false;
-            mLastDisplayedPlaneActive = false;
-            mPlaneStatus.setVisibility(View.GONE);
-            return;
-        }
-        mAttachListenerPair = pair;
-        pair.addOnAttachStateChangeListener(mPlaneStatusAttach);
-        if (pair.isAttachedToWindow()) {
-            attachPlaneStatusPreDraw(pair);
-        }
-        mPlaneStatus.setVisibility(View.VISIBLE);
-        mHasRenderedPlaneStatus = false;
-        updatePlaneStatus(pair);
-    }
-
-    private void attachPlaneStatusPreDraw(final View pair) {
-        removePlaneStatusPreDraw();
-        final ViewTreeObserver tree = pair.getViewTreeObserver();
-        if (tree.isAlive()) {
-            mObservedPair = pair;
-            mObservedTree = tree;
-            tree.addOnPreDrawListener(mPlaneStatusPreDraw);
-        }
-    }
-
-    private void removePlaneStatusPreDraw() {
-        if (mObservedTree != null && mObservedTree.isAlive()) {
-            mObservedTree.removeOnPreDrawListener(mPlaneStatusPreDraw);
-        }
-        if (mObservedPair != null) {
-            final ViewTreeObserver pairTree = mObservedPair.getViewTreeObserver();
-            if (pairTree != mObservedTree && pairTree.isAlive()) {
-                pairTree.removeOnPreDrawListener(mPlaneStatusPreDraw);
-            }
-        }
-        mObservedTree = null;
-        mObservedPair = null;
-    }
-
-    private void unregisterPlaneStatusListener() {
-        if (mObservedTree == null && mObservedPair == null && mAttachListenerPair == null) {
-            return;
-        }
-        if (mAttachListenerPair != null) {
-            mAttachListenerPair.removeOnAttachStateChangeListener(mPlaneStatusAttach);
-            mAttachListenerPair = null;
-        }
-        removePlaneStatusPreDraw();
-    }
-
-    private void onPlaneViewAttached(final View view) {
-        if (!mHardwarePlane || isFinishing() || isDestroyed() || view != mAttachListenerPair) {
-            return;
-        }
-        attachPlaneStatusPreDraw(view);
-        updatePlaneStatus(view);
-    }
-
-    private void onPlaneViewDetached(final View view) {
-        if (view != mAttachListenerPair) {
-            return;
-        }
-        unregisterPlaneStatusListener();
-        cancelPendingPlaneStatus();
-    }
-
-    private void updatePlaneStatus(final View pair) {
-        final boolean active = isHardwarePlaneActive(pair);
-        if (pair.isInLayout() || mPlaneStatus.isInLayout()) {
-            schedulePlaneStatus(active);
-            return;
-        }
-        cancelPendingPlaneStatus();
-        renderPlaneStatus(active);
-    }
-
-    private void onPlanePreDraw() {
-        mPlanePreDrawDispatchCount++;
-        if (!mHardwarePlane || isFinishing() || isDestroyed()) {
-            return;
-        }
-        final View pair = currentPair();
-        if (pair == null) {
-            return;
-        }
-        schedulePlaneStatus(isHardwarePlaneActive(pair));
-    }
-
-    private void schedulePlaneStatus(final boolean active) {
-        if (mHasRenderedPlaneStatus && active == mLastDisplayedPlaneActive) {
-            return;
-        }
-        if (mPlaneStatusPending) {
-            return;
-        }
-        mPlaneStatusPending = true;
-        mPlaneStatus.post(mPlaneStatusRunnable);
-    }
-
-    private void cancelPendingPlaneStatus() {
-        mPlaneStatusPending = false;
-        if (mPlaneStatus != null) {
-            mPlaneStatus.removeCallbacks(mPlaneStatusRunnable);
-        }
-    }
-
-    private void runPendingPlaneStatus() {
-        mPlaneStatusPending = false;
-        if (!mHardwarePlane || isFinishing() || isDestroyed()) {
-            return;
-        }
-        final View pair = currentPair();
-        if (pair == null) {
-            return;
-        }
-        renderPlaneStatus(isHardwarePlaneActive(pair));
-    }
-
-    private void renderPlaneStatus(final boolean active) {
-        if (mHasRenderedPlaneStatus && active == mLastDisplayedPlaneActive) {
-            return;
-        }
-        mHasRenderedPlaneStatus = true;
-        mLastDisplayedPlaneActive = active;
-        mPlaneStatus.setText(
-                active
-                        ? R.string.atlas_hardware_plane_active
-                        : R.string.atlas_hardware_plane_fallback);
-    }
-
-    interface ActivePlaneProbe {
-        boolean isHardwarePlaneActive(View pair);
-    }
-
     void setActivePlaneProbeForTest(final ActivePlaneProbe probe) {
-        mActivePlaneProbe = probe;
+        mPlaneStatus.setProbeForTest(probe);
     }
 
     int planePreDrawDispatchCountForTest() {
-        return mPlanePreDrawDispatchCount;
+        return mPlaneStatus.dispatchCountForTest();
     }
 
     boolean isMotionReduced() {
@@ -872,19 +531,19 @@ public final class ParallaxGalleryActivity extends Activity {
     }
 
     boolean isPlaneStatusObserving() {
-        return mObservedTree != null;
+        return mPlaneStatus.isObserving();
     }
 
     boolean hasPlaneStatusAttachListener() {
-        return mAttachListenerPair != null;
+        return mPlaneStatus.hasAttachListener();
     }
 
     boolean isPlaneStatusUpdatePending() {
-        return mPlaneStatusPending;
+        return mPlaneStatus.isPending();
     }
 
     DepthBackdropDrawable depthBackdropForTest() {
-        return mDepthBackdrop;
+        return mDepth.backdrop();
     }
 
     CropParallaxPolicy cropParallaxPolicyForTest() {
@@ -904,7 +563,7 @@ public final class ParallaxGalleryActivity extends Activity {
     }
 
     View blurredBackgroundForTest() {
-        return mBlurredBackground;
+        return mDepth.blurredBackground();
     }
 
     private static void addPrintPattern(final GridPatternView<?> pattern) {
@@ -970,82 +629,6 @@ public final class ParallaxGalleryActivity extends Activity {
             final AtlasWalk walk = mWalks[which];
             if (mActivity.mWalk != walk) mActivity.showWalk(walk);
             dialog.dismiss();
-        }
-    }
-
-    private static final class PlaneStatusAttach implements View.OnAttachStateChangeListener {
-        private final ParallaxGalleryActivity mActivity;
-
-        PlaneStatusAttach(final ParallaxGalleryActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public void onViewAttachedToWindow(final View view) {
-            mActivity.onPlaneViewAttached(view);
-        }
-
-        @Override
-        public void onViewDetachedFromWindow(final View view) {
-            mActivity.onPlaneViewDetached(view);
-        }
-    }
-
-    private static final class PlaneStatusPreDraw implements ViewTreeObserver.OnPreDrawListener {
-        private final ParallaxGalleryActivity mActivity;
-
-        PlaneStatusPreDraw(final ParallaxGalleryActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public boolean onPreDraw() {
-            mActivity.onPlanePreDraw();
-            return true;
-        }
-    }
-
-    private static final class PlaneStatusRunnable implements Runnable {
-        private final ParallaxGalleryActivity mActivity;
-
-        PlaneStatusRunnable(final ParallaxGalleryActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public void run() {
-            mActivity.runPendingPlaneStatus();
-        }
-    }
-
-    private static final class BackdropParchmentScroll implements OnScrollListener {
-        private final ParallaxGalleryActivity mActivity;
-
-        private BackdropParchmentScroll(final ParallaxGalleryActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
-            mActivity.onBackdropParchmentScrolled(view, displacement);
-        }
-
-        @Override
-        public void onScrollStateChanged(
-                final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {}
-    }
-
-    private static final class BackdropRecyclerScroll extends RecyclerView.OnScrollListener {
-        private final ParallaxGalleryActivity mActivity;
-
-        private BackdropRecyclerScroll(final ParallaxGalleryActivity activity) {
-            mActivity = activity;
-        }
-
-        @Override
-        public void onScrolled(
-                @NonNull final RecyclerView recyclerView, final int dx, final int dy) {
-            mActivity.onBackdropRecyclerScrolled(dx, dy);
         }
     }
 }

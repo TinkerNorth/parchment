@@ -3,7 +3,6 @@
     xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <ScrollView
@@ -41,7 +40,7 @@
                     android:id="@+id/custom_hero"
                     android:layout_marginBottom="@dimen/suite_space_md">
 
-                    <mobi.parchment.CoastImage
+                    <mobi.parchment.ui.widget.CoastImage
                         android:id="@+id/custom_hero_print"
                         android:layout_width="match_parent"
                         android:layout_height="112dp"

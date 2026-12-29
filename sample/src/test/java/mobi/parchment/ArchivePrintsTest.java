@@ -26,8 +26,10 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
 import android.widget.TextView;
+import mobi.parchment.domain.archive.ArchiveOrderState;
 import mobi.parchment.generated.ArchivePrintRowFactory;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.archive.ArchivePrintsAdapter;
 import mobi.parchment.widget.adapterview.OnItemGestureListener;
 import mobi.parchment.widget.adapterview.TypedViewFactory;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -43,6 +45,38 @@ import org.robolectric.fakes.RoboMenu;
 
 @RunWith(RobolectricTestRunner.class)
 public final class ArchivePrintsTest {
+    @Test
+    public void archiveAdapterBindsAndReusesXmlAndCompiledRowsIdentically() {
+        final ActivityController<ArchivePrintsActivity> screen =
+                Robolectric.buildActivity(ArchivePrintsActivity.class).setup();
+        try {
+            final ArchivePrintsActivity host = screen.get();
+            final ListView<?> list = layout(host);
+            for (final TypedViewFactory factory :
+                    new TypedViewFactory[] {null, ArchivePrintRowFactory.INSTANCE}) {
+                final ArchivePrintsAdapter prints =
+                        new ArchivePrintsAdapter(
+                                list,
+                                new ArchiveOrderState(2),
+                                new String[] {"Light", "Arch"},
+                                host.getDrawable(R.drawable.archive_insertion),
+                                host,
+                                factory);
+                final View row = prints.getView(0, null, list);
+                assertThat(prints.getView(1, row, list)).isSameAs(row);
+                assertThat(
+                                row.<Button>findViewById(R.id.archive_confirm)
+                                        .getContentDescription()
+                                        .toString())
+                        .contains("Arch");
+                assertThat(row.findViewById(R.id.archive_grip).getVisibility())
+                        .isEqualTo(View.VISIBLE);
+            }
+        } finally {
+            screen.pause().stop().destroy();
+        }
+    }
+
     @Test
     public void namedSwipeRevealsTheMatchingPrintAndStillAllowsReorderAndUndo() {
         final CatalogActivity menu = GalleryDriver.topic("Touch & focus");

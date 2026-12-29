@@ -12,6 +12,8 @@ import android.os.Looper;
 import android.view.View;
 import android.widget.CheckBox;
 import android.widget.TextView;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
@@ -33,7 +35,9 @@ public final class CoastalCarouselTest {
     @Config(qualifiers = "w600dp-h700dp-port-mdpi")
     public void defaultCornerRadiusAndAgslToggleUpdateStatusSurviveRecreationAndPresetSwitch() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalCarousel);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalCarousel));
         final ActivityController<DemoActivity> controller =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup();
         final DemoActivity demo = controller.get();
@@ -100,7 +104,9 @@ public final class CoastalCarouselTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void hardwareAcceleratedCarouselDisplaysActiveAgslStatusAndTogglesToFallback() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalCarousel);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalCarousel));
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup().get();
         final MaskedCarouselView<?> gallery = demo.findViewById(R.id.parchment_view);
@@ -141,7 +147,9 @@ public final class CoastalCarouselTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     public void maskStatusReflectsUnavailableAgslTruthfullyOnFirstLayout() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalCarousel);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalCarousel));
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup().get();
         final MaskedCarouselView<?> gallery = demo.findViewById(R.id.parchment_view);
@@ -170,7 +178,9 @@ public final class CoastalCarouselTest {
     @Test
     public void nonCarouselPresetDoesNotInflateCarouselControls() {
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.listView);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.listView));
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup().get();
         assertThat(demo.<View>findViewById(R.id.carousel_agsl_mask)).isNull();
@@ -194,7 +204,9 @@ public final class CoastalCarouselTest {
     private static void assertFitsAtDoubleFontScale() {
         RuntimeEnvironment.setFontScale(2f);
         final Intent intent =
-                DemoActivity.intentFor(RuntimeEnvironment.getApplication(), Preset.coastalCarousel);
+                SampleNavigator.intent(
+                        RuntimeEnvironment.getApplication(),
+                        SampleDestination.demo(Preset.coastalCarousel));
         final DemoActivity demo =
                 Robolectric.buildActivity(DemoActivity.class, intent).setup().get();
         final CheckBox toggle = demo.findViewById(R.id.carousel_agsl_mask);

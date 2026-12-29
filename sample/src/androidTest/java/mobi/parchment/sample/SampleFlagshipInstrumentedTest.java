@@ -37,16 +37,18 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import mobi.parchment.CoastalCinemaActivity;
-import mobi.parchment.CropParallaxPolicy;
 import mobi.parchment.DemoActivity;
-import mobi.parchment.DepthBackdropDrawable;
 import mobi.parchment.DispatchesActivity;
 import mobi.parchment.EditorialIssueActivity;
 import mobi.parchment.MenuActivity;
 import mobi.parchment.ParallaxGalleryActivity;
 import mobi.parchment.PrintSelectionActivity;
 import mobi.parchment.SpatialGalleryActivity;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.Preset;
+import mobi.parchment.ui.widget.CropParallaxPolicy;
+import mobi.parchment.ui.widget.DepthBackdropDrawable;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
@@ -249,7 +251,8 @@ public final class SampleFlagshipInstrumentedTest {
     public void coastalCarouselExercisesIndicatorPresetsVerticalCircularAndAutoPlay() {
         final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
         final Context context = ApplicationProvider.getApplicationContext();
-        final Intent intent = DemoActivity.intentFor(context, Preset.coastalCarousel);
+        final Intent intent =
+                SampleNavigator.intent(context, SampleDestination.demo(Preset.coastalCarousel));
         try (ActivityScenario<DemoActivity> scenario = ActivityScenario.launch(intent)) {
             instrumentation.waitForIdleSync();
             final AtomicReference<DemoActivity> activityRef = new AtomicReference<>();

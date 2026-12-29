@@ -18,6 +18,24 @@
     <color name="coastal_atlas_red">#8E391F</color>
     <color name="coastal_atlas_legend">#DB112F38</color>
 
+    <!-- Semantic colors for feedback and card-deck actions -->
+    <color name="coastal_error_surface">#47252B</color>
+    <color name="coastal_error_ink">#FAD1D5</color>
+    <color name="coastal_like_surface">#213C35</color>
+    <color name="coastal_like_ink">#A3BE8C</color>
+    <color name="coastal_nope_surface">#4A252A</color>
+    <color name="coastal_nope_ink">#EB999F</color>
+    <color name="coastal_super_surface">#22364C</color>
+    <color name="coastal_super_ink">#88C0D0</color>
+
+    <color name="coastal_scrim_top">#00060A12</color>
+    <color name="coastal_scrim_mid">#C3060A12</color>
+    <color name="coastal_scrim_bottom">#F0060A12</color>
+
+    <dimen name="coastal_tv_overscan_h">48dp</dimen>
+    <dimen name="coastal_tv_overscan_v">27dp</dimen>
+    <dimen name="coastal_tv_focus_stroke">3dp</dimen>
+
     <!-- Shared spacing and shape tokens -->
     <dimen name="coastal_space_xs">4dp</dimen>
     <dimen name="coastal_space_sm">8dp</dimen>

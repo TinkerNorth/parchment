@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors. -->
+<resources>
+    <item name="spatial_gallery_host" type="id" />
+</resources>

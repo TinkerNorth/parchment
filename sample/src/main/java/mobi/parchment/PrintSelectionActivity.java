@@ -4,7 +4,6 @@
 package mobi.parchment;
 
 import android.app.ActionBar;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.DialogInterface;
@@ -16,24 +15,31 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
-import com.bumptech.glide.Glide;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
+import mobi.parchment.domain.selection.HingeRectMath;
 import mobi.parchment.generated.PrintSelectionTileFactory;
+import mobi.parchment.host.BaseSampleActivity;
+import mobi.parchment.host.TvMode;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.widget.CoastAdapter;
+import mobi.parchment.ui.widget.TvFocusHelper;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
-import mobi.parchment.widget.adapterview.AsyncPoolWarmer;
 import mobi.parchment.widget.adapterview.DragRangeSelectController;
 import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.GridPinchZoomController;
 import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.gridview.GridView;
 
-public final class PrintSelectionActivity extends Activity
+public final class PrintSelectionActivity extends BaseSampleActivity
         implements View.OnClickListener, AbstractAdapterView.OnCheckedItemsChangedListener {
+    private static final int[] TV_OPTIONS = {
+        R.id.print_selection_zoom_in,
+        R.id.print_selection_zoom_out,
+        R.id.print_selection_lasso,
+        R.id.print_selection_hinge
+    };
     private static final String HELP_OPEN = "helpOpen";
     private static final String STATE_ZOOM_COLUMNS = "zoomColumns";
     private static final String STATE_LASSO_ENABLED = "lassoEnabled";
@@ -51,29 +57,16 @@ public final class PrintSelectionActivity extends Activity
     private Dialog mTvOptionsDialog;
     private GridPinchZoomController mPinchZoom;
     private DragRangeSelectController mDragRangeSelect;
-    private AsyncPoolWarmer mAsyncWarmer;
     private AdpfWorkloadHintSink mAdpfSink;
     private int mZoomColumns;
     private boolean mLassoEnabled;
     private boolean mHingeEnabled;
-    @Nullable private TvAudioFeedback mAudio;
-    @Nullable private TvControllerHintBar mHintBar;
-    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_print_selection);
-        final boolean tvMode = TvMode.isTelevision(this);
-        final ActionBar bar = getActionBar();
-        if (bar != null) {
-            if (tvMode) {
-                bar.hide();
-            } else {
-                bar.setDisplayHomeAsUpEnabled(true);
-            }
-        }
-        mAudio = new TvAudioFeedback(this);
+        final boolean tvMode = isTv();
         mPrints = findViewById(R.id.parchment_view);
         mPrints.setAdapter(
                 new CoastAdapter(
@@ -89,8 +82,7 @@ public final class PrintSelectionActivity extends Activity
         mPrints.setTouchPredictionEnabled(true);
         mAdpfSink = AdpfWorkloadHintSink.create();
         mPrints.setWorkloadHintSink(mAdpfSink);
-        mAsyncWarmer = new AsyncPoolWarmer(this);
-        mAsyncWarmer.warm(mPrints, PrintSelectionTileFactory.INSTANCE, 0, WARM_TILE_COUNT);
+        poolWarmer().warm(mPrints, PrintSelectionTileFactory.INSTANCE, 0, WARM_TILE_COUNT);
 
         mPinchZoom = GridPinchZoomController.attach(mPrints, ZOOM_COLUMNS, mColumnTierListener);
         mPinchZoom.installAccessibilityActions();
@@ -127,9 +119,7 @@ public final class PrintSelectionActivity extends Activity
             TvMode.applyHorizontalOverscanPadding(hint);
             TvMode.applyHorizontalOverscanPadding(mPrints);
             TvFocusHelper.disableClippingForFocus(mPrints);
-            mAudio.manageSystemSoundSuppression(mPrints);
-            final LinearLayout root = findViewById(R.id.print_selection_root);
-            mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_selection, mAudio);
+            setTvHint(R.string.tv_hint_selection);
         }
         mHelp =
                 new AlertDialog.Builder(this)
@@ -171,79 +161,8 @@ public final class PrintSelectionActivity extends Activity
     }
 
     @Override
-    protected void onStart() {
-        super.onStart();
-        if (mAudio != null) {
-            mAudio.onStart();
-        }
-    }
-
-    @Override
-    protected void onResume() {
-        super.onResume();
-        if (mAudio != null) {
-            mAudio.onResume();
-        }
-        if (mHintBar != null) {
-            mHintBar.refreshSoundChip();
-        }
-    }
-
-    @Override
-    protected void onStop() {
-        if (mAudio != null) {
-            mAudio.onStop();
-        }
-        super.onStop();
-    }
-
-    @Override
-    public void onTrimMemory(final int level) {
-        super.onTrimMemory(level);
-        Glide.get(this).trimMemory(level);
-        if (level >= TRIM_MEMORY_UI_HIDDEN && mAsyncWarmer != null) {
-            mAsyncWarmer.close();
-            mAsyncWarmer = null;
-        }
-    }
-
-    @Override
-    public void onLowMemory() {
-        super.onLowMemory();
-        Glide.get(this).clearMemory();
-    }
-
-    @Override
-    public boolean dispatchKeyEvent(final KeyEvent event) {
-        final int keyCode = event.getKeyCode();
-        final int action = event.getAction();
-        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
-            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
-        }
-        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
-            if (handleSelectionKeyDown(keyCode, event)) {
-                mHandledKeyCode = keyCode;
-                return true;
-            }
-        }
-        return super.dispatchKeyEvent(event);
-    }
-
-    private boolean handleSelectionKeyDown(final int keyCode, final KeyEvent event) {
+    protected boolean onSampleKeyDown(final int keyCode, final KeyEvent event) {
         final boolean repeating = event.getRepeatCount() > 0;
-        if (keyCode == KeyEvent.KEYCODE_M) {
-            if (!repeating && mAudio != null) {
-                final boolean on = mAudio.toggleUserEnabled();
-                if (mHintBar != null) {
-                    mHintBar.refreshSoundChip();
-                }
-                if (on) {
-                    mAudio.playSelectChime();
-                }
-            }
-            return true;
-        }
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
             if (!repeating) {
                 showTvOptionsDialog();
@@ -252,20 +171,18 @@ public final class PrintSelectionActivity extends Activity
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
             if (!repeating && mPinchZoom != null) {
-                syncPinchZoomToResolvedLanesIfUnset();
-                mPinchZoom.zoomOut();
-                if (mAudio != null) {
-                    mAudio.playFocusTick();
+                applyOption(R.id.print_selection_zoom_out);
+                if (tvAudio() != null) {
+                    tvAudio().playFocusTick();
                 }
             }
             return true;
         }
         if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
             if (!repeating && mPinchZoom != null) {
-                syncPinchZoomToResolvedLanesIfUnset();
-                mPinchZoom.zoomIn();
-                if (mAudio != null) {
-                    mAudio.playFocusTick();
+                applyOption(R.id.print_selection_zoom_in);
+                if (tvAudio() != null) {
+                    tvAudio().playFocusTick();
                 }
             }
             return true;
@@ -279,8 +196,8 @@ public final class PrintSelectionActivity extends Activity
         if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
             if (!repeating) {
                 mPrints.clearChoices();
-                if (mAudio != null) {
-                    mAudio.playDeckUndo();
+                if (tvAudio() != null) {
+                    tvAudio().playDeckUndo();
                 }
             }
             return true;
@@ -315,8 +232,8 @@ public final class PrintSelectionActivity extends Activity
         for (int position = start; position != end + step; position += step) {
             mPrints.setItemChecked(position, true);
         }
-        if (mAudio != null) {
-            mAudio.playSelectChime();
+        if (tvAudio() != null) {
+            tvAudio().playSelectChime();
         }
     }
 
@@ -342,25 +259,13 @@ public final class PrintSelectionActivity extends Activity
     }
 
     private void onTvOptionChosen(final int which) {
-        if (which == 0 && mPinchZoom != null) {
-            syncPinchZoomToResolvedLanesIfUnset();
-            mPinchZoom.zoomIn();
-        } else if (which == 1 && mPinchZoom != null) {
-            syncPinchZoomToResolvedLanesIfUnset();
-            mPinchZoom.zoomOut();
-        } else if (which == 2) {
-            setLassoEnabled(!mLassoEnabled);
-        } else if (which == 3) {
-            setHingeEnabled(!mHingeEnabled);
+        if (which >= 0 && which < TV_OPTIONS.length) {
+            applyOption(TV_OPTIONS[which]);
         }
     }
 
     @Override
     protected void onDestroy() {
-        if (mAudio != null) {
-            mAudio.release();
-            mAudio = null;
-        }
         if (mTvOptionsDialog != null) {
             mTvOptionsDialog.dismiss();
             mTvOptionsDialog = null;
@@ -375,10 +280,6 @@ public final class PrintSelectionActivity extends Activity
         if (mPinchZoom != null) {
             mPinchZoom.close();
             mPinchZoom = null;
-        }
-        if (mAsyncWarmer != null) {
-            mAsyncWarmer.close();
-            mAsyncWarmer = null;
         }
         if (mPrints != null) {
             mPrints.setWorkloadHintSink(null);
@@ -409,6 +310,18 @@ public final class PrintSelectionActivity extends Activity
     @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         final int id = item.getItemId();
+        if (!applyOption(id)) {
+            return super.onOptionsItemSelected(item);
+        }
+        if (id == R.id.print_selection_lasso) {
+            item.setChecked(mLassoEnabled);
+        } else if (id == R.id.print_selection_hinge) {
+            item.setChecked(mHingeEnabled);
+        }
+        return true;
+    }
+
+    private boolean applyOption(final int id) {
         if (id == R.id.print_selection_zoom_in) {
             syncPinchZoomToResolvedLanesIfUnset();
             mPinchZoom.zoomIn();
@@ -421,15 +334,13 @@ public final class PrintSelectionActivity extends Activity
         }
         if (id == R.id.print_selection_lasso) {
             setLassoEnabled(!mLassoEnabled);
-            item.setChecked(mLassoEnabled);
             return true;
         }
         if (id == R.id.print_selection_hinge) {
             setHingeEnabled(!mHingeEnabled);
-            item.setChecked(mHingeEnabled);
             return true;
         }
-        return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
+        return false;
     }
 
     @Override
@@ -529,17 +440,14 @@ public final class PrintSelectionActivity extends Activity
                 mPrints.getHeight() > 0
                         ? mPrints.getHeight()
                         : getResources().getDisplayMetrics().heightPixels;
-        if (width <= 2 || height <= 0) {
+        final int requested =
+                getResources().getDimensionPixelSize(R.dimen.print_selection_hinge_width);
+        final HingeRectMath bounds = HingeRectMath.center(width, height, requested);
+        if (bounds == null) {
             return;
         }
-        final int hingeWidth =
-                Math.min(
-                        width / 4,
-                        getResources().getDimensionPixelSize(R.dimen.print_selection_hinge_width));
-        final int left = Math.max(1, (width - hingeWidth) / 2);
-        final int right = Math.min(width - 1, left + Math.max(1, hingeWidth));
-        final FoldHingeBounds hinge =
-                new FoldHingeBounds(new Rect(left, 0, right, height), true, true);
+        final Rect rect = new Rect(bounds.mLeft, 0, bounds.mRight, height);
+        final FoldHingeBounds hinge = new FoldHingeBounds(rect, true, true);
         mPrints.setFoldHingeBounds(hinge);
     }
 

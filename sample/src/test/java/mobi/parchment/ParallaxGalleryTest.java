@@ -23,10 +23,18 @@ import androidx.test.core.app.ApplicationProvider;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import mobi.parchment.data.AtlasPair;
+import mobi.parchment.data.AtlasWalk;
+import mobi.parchment.data.SampleDestination;
+import mobi.parchment.host.SampleNavigator;
 import mobi.parchment.playground.PatternOption;
 import mobi.parchment.playground.PlaygroundOptions;
 import mobi.parchment.playground.ViewKind;
 import mobi.parchment.sample.R;
+import mobi.parchment.ui.feature.atlas.AtlasAdapter;
+import mobi.parchment.ui.feature.atlas.AtlasPrint;
+import mobi.parchment.ui.feature.atlas.HardwarePlaneStatusMonitor.ActivePlaneProbe;
+import mobi.parchment.ui.widget.CoastImage;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.ParallaxOptions;
 import mobi.parchment.widget.adapterview.ParallaxView;
@@ -336,7 +344,7 @@ public class ParallaxGalleryTest {
         try {
             final ParallaxGalleryActivity activity = controller.get();
             final AtomicBoolean dpuActive = new AtomicBoolean(false);
-            activity.setActivePlaneProbeForTest(view -> dpuActive.get());
+            activity.setActivePlaneProbeForTest(new PlaneProbe(dpuActive));
             final Menu menu = createOptionsMenu(activity);
             assertThat(activity.onOptionsItemSelected(menu.findItem(R.id.atlas_hardware_plane)))
                     .isTrue();
@@ -389,7 +397,8 @@ public class ParallaxGalleryTest {
     @Test
     public void recreatedActivityDefersPreDrawRegistrationUntilWindowAttach() {
         final Context context = ApplicationProvider.getApplicationContext();
-        final Intent intent = ParallaxGalleryActivity.intentFor(context, AtlasWalk.PASSAGE);
+        final Intent intent =
+                SampleNavigator.intent(context, SampleDestination.atlas(AtlasWalk.PASSAGE));
         final ActivityController<ParallaxGalleryActivity> first =
                 Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
         final Bundle savedState = new Bundle();
@@ -416,7 +425,7 @@ public class ParallaxGalleryTest {
                     .isEqualTo(View.VISIBLE);
 
             final AtomicBoolean dpuActive = new AtomicBoolean(true);
-            recreated.setActivePlaneProbeForTest(view -> dpuActive.get());
+            recreated.setActivePlaneProbeForTest(new PlaneProbe(dpuActive));
             recreatedController.start().resume().visible();
             shadowOf(Looper.getMainLooper()).idle();
 
@@ -456,7 +465,7 @@ public class ParallaxGalleryTest {
         final ActivityController<ParallaxGalleryActivity> controller = open(AtlasWalk.PASSAGE);
         try {
             final ParallaxGalleryActivity activity = controller.get();
-            activity.setActivePlaneProbeForTest(view -> !activity.isMotionReduced());
+            activity.setActivePlaneProbeForTest(new MotionProbe(activity));
             final Menu menu = createOptionsMenu(activity);
             final MenuItem hardware = menu.findItem(R.id.atlas_hardware_plane);
             final MenuItem reduce = menu.findItem(R.id.atlas_reduce_motion);
@@ -509,8 +518,9 @@ public class ParallaxGalleryTest {
                         0.5,
                         ParallaxOptions.Fallback.LOCAL);
         final Intent intent =
-                ParallaxGalleryActivity.intentFor(
-                        ApplicationProvider.getApplicationContext(), customPair);
+                SampleNavigator.intent(
+                        ApplicationProvider.getApplicationContext(),
+                        SampleDestination.atlas(customPair));
         final ActivityController<ParallaxGalleryActivity> controller =
                 Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
         try {
@@ -606,7 +616,7 @@ public class ParallaxGalleryTest {
         final ActivityController<ParallaxGalleryActivity> controller = open(AtlasWalk.PASSAGE);
         final ParallaxGalleryActivity activity = controller.get();
         final AtomicBoolean dpuActive = new AtomicBoolean(false);
-        activity.setActivePlaneProbeForTest(view -> dpuActive.get());
+        activity.setActivePlaneProbeForTest(new PlaneProbe(dpuActive));
         final Menu menu = createOptionsMenu(activity);
         assertThat(activity.onOptionsItemSelected(menu.findItem(R.id.atlas_hardware_plane)))
                 .isTrue();
@@ -651,7 +661,7 @@ public class ParallaxGalleryTest {
         try {
             final ParallaxGalleryActivity finishing = finishingController.get();
             final AtomicBoolean finishingActive = new AtomicBoolean(false);
-            finishing.setActivePlaneProbeForTest(view -> finishingActive.get());
+            finishing.setActivePlaneProbeForTest(new PlaneProbe(finishingActive));
             final Menu finishingMenu = createOptionsMenu(finishing);
             assertThat(
                             finishing.onOptionsItemSelected(
@@ -740,8 +750,8 @@ public class ParallaxGalleryTest {
 
     private static ActivityController<ParallaxGalleryActivity> open(final AtlasWalk walk) {
         final Intent intent =
-                ParallaxGalleryActivity.intentFor(
-                        ApplicationProvider.getApplicationContext(), walk);
+                SampleNavigator.intent(
+                        ApplicationProvider.getApplicationContext(), SampleDestination.atlas(walk));
         return Robolectric.buildActivity(ParallaxGalleryActivity.class, intent).setup();
     }
 
@@ -749,5 +759,31 @@ public class ParallaxGalleryTest {
             final AbstractAdapterView<?, ?> view, final int position, final boolean vertical) {
         final ItemExtentProvider provider = (ItemExtentProvider) view.getAdapter();
         return provider.getItemExtent(position, view, vertical);
+    }
+
+    private static final class PlaneProbe implements ActivePlaneProbe {
+        private final AtomicBoolean mActive;
+
+        private PlaneProbe(final AtomicBoolean active) {
+            mActive = active;
+        }
+
+        @Override
+        public boolean isHardwarePlaneActive(final View pair) {
+            return mActive.get();
+        }
+    }
+
+    private static final class MotionProbe implements ActivePlaneProbe {
+        private final ParallaxGalleryActivity mActivity;
+
+        private MotionProbe(final ParallaxGalleryActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public boolean isHardwarePlaneActive(final View pair) {
+            return !mActivity.isMotionReduced();
+        }
     }
 }

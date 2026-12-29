@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <dimen name="tv_overscan_horizontal">48dp</dimen>
-    <dimen name="tv_overscan_vertical">27dp</dimen>
+    <dimen name="tv_overscan_horizontal">@dimen/coastal_tv_overscan_h</dimen>
+    <dimen name="tv_overscan_vertical">@dimen/coastal_tv_overscan_v</dimen>
     <dimen name="list_item_vertical_picture_height">220dp</dimen>
     <dimen name="list_item_horizontal_height">240dp</dimen>
     <dimen name="editorial_hero_height">44dp</dimen>
