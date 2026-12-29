@@ -3,7 +3,8 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/parchment_compose_pair"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:descendantFocusability="afterDescendants">
 
     <mobi.parchment.widget.adapterview.listview.ListView
         android:id="@+id/parchment_compose_background"
@@ -16,6 +17,7 @@
         android:id="@+id/parchment_compose_foreground"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:descendantFocusability="afterDescendants"
         app:parchment_orientation="vertical"
         app:parchment_snapPosition="onScreen" />
 </mobi.parchment.widget.adapterview.ParallaxView>

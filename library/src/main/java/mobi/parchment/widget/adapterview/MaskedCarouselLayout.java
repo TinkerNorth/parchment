@@ -9,7 +9,6 @@ import android.widget.Adapter;
 import android.widget.ListAdapter;
 import androidx.annotation.Nullable;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
-import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLayout {
     private final MaskedCarouselView<?> mHost;
@@ -66,6 +65,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         mPreset = preset;
         mPreferred = preferred;
         mPeek = peek;
+        syncScrollDirection();
     }
 
     static float validateCornerRadius(final float radiusPx) {
@@ -132,9 +132,19 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (mVertical != vertical) {
             mVertical = vertical;
             getScrollDirectionManager().setVerticalScroll(vertical);
+            syncScrollDirection();
             mReflow = true;
             mHost.requestLayout();
         }
+    }
+
+    void syncScrollDirection() {
+        getScrollDirectionManager().setOrder(false, isHorizontalRtl());
+    }
+
+    @Override
+    boolean logicalRtl() {
+        return isHorizontalRtl();
     }
 
     boolean isCircularScrollEnabled() {
@@ -398,13 +408,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
-    protected int initialMediaDirection() {
-        return isHorizontalRtl() ? -1 : 1;
-    }
-
-    @Override
     protected int upcomingPosition(final int displacement, final int end, final int previous) {
-        final int step = (displacement < 0) != isHorizontalRtl() ? 1 : -1;
+        final int step = displacement < 0 ? 1 : -1;
         final int raw;
         if (previous != INVALID_POSITION) {
             raw = previous + step;
@@ -427,34 +432,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
-    public int getViewGroupSize(final ViewGroup viewGroup) {
-        return mVertical
-                ? ViewGroupUtilities.getViewGroupMeasuredHeight(viewGroup)
-                : ViewGroupUtilities.getViewGroupMeasuredWidth(viewGroup);
-    }
-
-    @Override
-    public int getCellStart(final View view) {
-        return mVertical ? view.getTop() : view.getLeft();
-    }
-
-    @Override
-    public int getCellEnd(final View view) {
-        return mVertical ? view.getBottom() : view.getRight();
-    }
-
-    @Override
-    public int getCellSize(final View view) {
-        return mVertical ? view.getMeasuredHeight() : view.getMeasuredWidth();
-    }
-
-    @Override
-    public int getCellBreadth(final View view) {
-        return mVertical ? view.getMeasuredWidth() : view.getMeasuredHeight();
-    }
-
-    @Override
     public void measure(final ViewGroup parent, final int widthSpec, final int heightSpec) {
+        syncScrollDirection();
         final int width =
                 Math.max(
                         0,
@@ -507,12 +486,6 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     private boolean isHorizontalRtl() {
         return !mVertical && mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-    }
-
-    @Override
-    protected int boundCacheScrollDirection(final int displacement) {
-        if (displacement == 0) return 0;
-        return (displacement < 0) != isHorizontalRtl() ? 1 : -1;
     }
 
     @Override
@@ -701,7 +674,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         final long first = g.focalScroll(position - g.largeCount() + 1);
         final long last = g.focalScroll(position);
         final long delta = Math.max(first, Math.min(mScroll, last)) - mScroll;
-        return bounded(isHorizontalRtl() ? delta : -delta);
+        return bounded(-delta);
     }
 
     @Override
@@ -782,6 +755,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     @Override
     public int placeWindow(
             final int anchor, final int anchorOffset, final int displacement, final int size) {
+        syncScrollDirection();
         final int generation = bindingGeneration();
         final CarouselGeometry g = geometry();
         final boolean isRtl = isHorizontalRtl();
@@ -798,8 +772,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             before = g.focalScroll(anchor);
         }
         mOldStep = 0;
-        mScroll = g.clamp(before + (isRtl ? (long) displacement : -(long) displacement));
-        final int applied = bounded(isRtl ? mScroll - before : before - mScroll);
+        mScroll = g.clamp(before - (long) displacement);
+        final int applied = bounded(before - mScroll);
         checkGeneration(generation);
         final long firstSlot = g.firstVirtual(mScroll);
         final long endSlot = g.endVirtualExclusive(mScroll);
@@ -965,18 +939,12 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
-    int accessibilityForwardDirection() {
-        return isHorizontalRtl() ? -1 : 1;
-    }
-
-    @Override
     boolean canScrollForInput(final int direction) {
         final CarouselGeometry g = geometry();
         if (g.isCircularActive()) {
             return direction != 0;
         }
-        final int logical = isHorizontalRtl() ? -direction : direction;
-        return logical > 0 ? mScroll < g.maxScroll() : logical < 0 && mScroll > 0;
+        return direction > 0 ? mScroll < g.maxScroll() : direction < 0 && mScroll > 0;
     }
 
     boolean isFocalSnapEnabled() {
@@ -1016,9 +984,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (step <= 0 || count <= 0) {
             return INVALID_POSITION;
         }
-        final boolean isRtl = isHorizontalRtl();
-        final long projectedScroll =
-                g.clamp(mScroll + (isRtl ? (long) displacement : -(long) displacement));
+        final long projectedScroll = g.clamp(mScroll - (long) displacement);
         final long targetScroll = nearestReachableFocalScroll(g, projectedScroll, 0f);
         return g.focalPosition(targetScroll);
     }
@@ -1094,9 +1060,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (step <= 0 || maxScroll <= 0L) {
             return 0;
         }
-        final boolean isRtl = isHorizontalRtl();
-        final long projectedScroll =
-                g.clamp(mScroll + (isRtl ? (long) displacement : -(long) displacement));
+        final long projectedScroll = g.clamp(mScroll - (long) displacement);
         final long lowerScroll;
         final long upperScroll;
         if (g.isCircularActive()) {
@@ -1110,8 +1074,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             lowerScroll = g.focalScroll(lowerIndex);
             upperScroll = g.focalScroll(upperIndex);
         }
-        final int lowerTarget = bounded(isRtl ? lowerScroll - mScroll : mScroll - lowerScroll);
-        final int upperTarget = bounded(isRtl ? upperScroll - mScroll : mScroll - upperScroll);
+        final int lowerTarget = bounded(mScroll - lowerScroll);
+        final int upperTarget = bounded(mScroll - upperScroll);
         final MagneticSnapPolicy policy = mHost.getMagneticSnapPolicy();
         final int chosen =
                 policy != null
@@ -1122,11 +1086,9 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         final long rawTargetScroll =
                 chosen == lowerTarget
                         ? lowerScroll
-                        : (chosen == upperTarget
-                                ? upperScroll
-                                : g.clamp(mScroll + (isRtl ? (long) chosen : -(long) chosen)));
+                        : (chosen == upperTarget ? upperScroll : g.clamp(mScroll - (long) chosen));
         final long clampedScroll = clampTargetScrollToMaxFlingItems(g, rawTargetScroll);
-        final long clampedTarget = isRtl ? clampedScroll - mScroll : mScroll - clampedScroll;
+        final long clampedTarget = mScroll - clampedScroll;
         return bounded(clampedTarget - (long) displacement);
     }
 
@@ -1137,14 +1099,12 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         if (step <= 0 || g.maxScroll() <= 0L || count <= 0) {
             return 0;
         }
-        final boolean isRtl = isHorizontalRtl();
-        final long projectedScroll =
-                g.clamp(mScroll + (isRtl ? (long) displacement : -(long) displacement));
-        final float logicalScrollVelocity = isRtl ? velocityPxPerSec : -velocityPxPerSec;
+        final long projectedScroll = g.clamp(mScroll - (long) displacement);
+        final float logicalScrollVelocity = -velocityPxPerSec;
         final long targetScroll =
                 clampTargetScrollToMaxFlingItems(
                         g, nearestReachableFocalScroll(g, projectedScroll, logicalScrollVelocity));
-        final long targetDisplacement = isRtl ? targetScroll - mScroll : mScroll - targetScroll;
+        final long targetDisplacement = mScroll - targetScroll;
         return bounded(targetDisplacement - displacement);
     }
 
@@ -1207,8 +1167,42 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     @Override
+    int focusScrollDistance(final int target, final View child, final int direction) {
+        final CarouselGeometry g = geometry();
+        final int count = getAdapterCount();
+        final int step = g.step();
+        if (count <= 0 || step <= 0 || g.maxScroll() <= 0L) {
+            return 0;
+        }
+        if (g.isCircularActive()) {
+            final long cycle = g.cycleLength();
+            final long targetMod = (long) CarouselGeometry.floorModInt(target, count) * step;
+            final long currentMod = CarouselGeometry.floorModLong(mScroll, cycle);
+            final long forward = CarouselGeometry.floorModLong(targetMod - currentMod, cycle);
+            final long backward = forward - cycle;
+            final long delta;
+            if (forward < -backward) {
+                delta = forward;
+            } else if (-backward < forward) {
+                delta = backward;
+            } else {
+                final boolean forwardDir =
+                        mVertical
+                                ? direction == View.FOCUS_DOWN
+                                : (direction == View.FOCUS_RIGHT) != isHorizontalRtl();
+                delta = forwardDir ? forward : backward;
+            }
+            return getScrollDirectionManager().delta(bounded(-delta));
+        }
+        if (!isNonFocalPreview(child, target)) {
+            return 0;
+        }
+        return getScrollDirectionManager().delta(bounded(mScroll - g.focalScroll(target)));
+    }
+
+    @Override
     int adjacentFocusScrollDelta(final ViewGroup parent, final int position) {
-        return getScrollToPositionDistance(parent, position);
+        return getScrollDirectionManager().delta(getScrollToPositionDistance(parent, position));
     }
 
     @Override
@@ -1230,7 +1224,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         } else {
             delta = g.focalScroll(position) - mScroll;
         }
-        return bounded(isHorizontalRtl() ? delta : -delta);
+        return bounded(-delta);
     }
 
     @Override

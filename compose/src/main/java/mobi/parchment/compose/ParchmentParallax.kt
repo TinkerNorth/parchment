@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.content.Context
 import android.view.View
 import android.widget.Adapter
+import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
@@ -22,6 +23,7 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.listview.ListView
 
 /**
@@ -129,13 +131,39 @@ public class ParchmentParallaxController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
     private var attachedStage: ParallaxView? = null
+    private var snapAlignment: SnapAlignment? = null
     private var hardwareBackgroundPlaneActiveState: Boolean by mutableStateOf(false)
     private var pendingStagePreDrawSync: OneShotPreDrawListener? = null
     private val stageObserver = ParallaxStageObserver(this)
 
+    private val attachedForeground: ListView<*>?
+        get() = attachedView as? ListView<*>
+
     /** Snapshot-backed status indicating whether the passive background plane is composited on a hardware layer. */
     public val isHardwareBackgroundPlaneActive: Boolean
         get() = hardwareBackgroundPlaneActiveState
+
+    /**
+     * Sets or clears snap alignment on the attached foreground list and retains [alignment] across
+     * reattachments.
+     *
+     * @param alignment snap alignment rule, or `null` to disable snapping
+     */
+    @MainThread
+    public fun setSnapAlignment(alignment: SnapAlignment?) {
+        snapAlignment = alignment
+        attachedForeground?.setSnapAlignment(alignment)
+    }
+
+    internal fun applyParallaxSettings(view: AbstractAdapterView<*, *>) {
+        val foreground = view as? ListView<*> ?: return
+        foreground.setSnapAlignment(snapAlignment)
+    }
+
+    override fun resetViewSettings(view: AbstractAdapterView<*, *>) {
+        val foreground = view as? ListView<*> ?: return
+        foreground.setSnapAlignment(null)
+    }
 
     internal fun attachStage(
         stage: ParallaxView,
@@ -352,6 +380,7 @@ private fun createPair(context: Context): ParallaxView =
 private fun releasePair(stage: ParallaxView) {
     stage.isHardwareBackgroundPlaneEnabled = false
     stage.setMotionEnabled(true)
+    stage.front.setSnapAlignment(null)
     releaseCollection(stage.front)
     stage.back.adapter = null
     stage.options = ParallaxOptions.DEFAULT

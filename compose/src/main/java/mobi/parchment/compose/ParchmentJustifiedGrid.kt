@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -109,7 +110,10 @@ public fun rememberParchmentJustifiedGridController(state: ShelfStateStore): Par
     return controller
 }
 
-private fun createJustifiedGrid(context: Context): JustifiedGridView<Adapter> = JustifiedGridView(context)
+private fun createJustifiedGrid(context: Context): JustifiedGridView<Adapter> =
+    JustifiedGridView<Adapter>(context).apply {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun applyRowHeight(
     grid: JustifiedGridView<Adapter>,

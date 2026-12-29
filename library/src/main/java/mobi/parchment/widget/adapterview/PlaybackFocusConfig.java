@@ -32,6 +32,11 @@ public final class PlaybackFocusConfig {
      */
     public static final float DEFAULT_HYSTERESIS_FRACTION = 0.15f;
 
+    /**
+     * Default preference for prioritizing the View-focused child in non-touch mode ({@code true}).
+     */
+    public static final boolean DEFAULT_PREFER_FOCUSED_ITEM = true;
+
     private static final PlaybackFocusConfig DEFAULTS = new Builder().build();
 
     private final float mMinVisibleFraction;
@@ -39,6 +44,7 @@ public final class PlaybackFocusConfig {
     private final float mMaxScrollVelocityPxPerSec;
     private final long mDwellMillis;
     private final float mHysteresisFraction;
+    private final boolean mPreferFocusedItem;
 
     private PlaybackFocusConfig(@NonNull final Builder builder) {
         mMinVisibleFraction = builder.mMinVisibleFraction;
@@ -46,6 +52,7 @@ public final class PlaybackFocusConfig {
         mMaxScrollVelocityPxPerSec = builder.mMaxScrollVelocityPxPerSec;
         mDwellMillis = builder.mDwellMillis;
         mHysteresisFraction = builder.mHysteresisFraction;
+        mPreferFocusedItem = builder.mPreferFocusedItem;
     }
 
     /**
@@ -109,6 +116,16 @@ public final class PlaybackFocusConfig {
         return mHysteresisFraction;
     }
 
+    /**
+     * Returns whether an eligible visible View-focused child is preferred over purely geometric
+     * distance when the host is in non-touch mode (such as Android TV D-pad navigation).
+     *
+     * @return {@code true} to prefer the focused item in non-touch mode
+     */
+    public boolean isPreferFocusedItem() {
+        return mPreferFocusedItem;
+    }
+
     @Override
     public boolean equals(final Object other) {
         if (this == other) {
@@ -122,7 +139,8 @@ public final class PlaybackFocusConfig {
                 && Float.compare(that.mTargetFocusFraction, mTargetFocusFraction) == 0
                 && Float.compare(that.mMaxScrollVelocityPxPerSec, mMaxScrollVelocityPxPerSec) == 0
                 && mDwellMillis == that.mDwellMillis
-                && Float.compare(that.mHysteresisFraction, mHysteresisFraction) == 0;
+                && Float.compare(that.mHysteresisFraction, mHysteresisFraction) == 0
+                && mPreferFocusedItem == that.mPreferFocusedItem;
     }
 
     @Override
@@ -132,6 +150,7 @@ public final class PlaybackFocusConfig {
         result = 31 * result + Float.floatToIntBits(mMaxScrollVelocityPxPerSec);
         result = 31 * result + (int) (mDwellMillis ^ (mDwellMillis >>> 32));
         result = 31 * result + Float.floatToIntBits(mHysteresisFraction);
+        result = 31 * result + (mPreferFocusedItem ? 1 : 0);
         return result;
     }
 
@@ -148,6 +167,8 @@ public final class PlaybackFocusConfig {
                 + mDwellMillis
                 + ", hysteresisFraction="
                 + mHysteresisFraction
+                + ", preferFocusedItem="
+                + mPreferFocusedItem
                 + '}';
     }
 
@@ -158,6 +179,7 @@ public final class PlaybackFocusConfig {
         private float mMaxScrollVelocityPxPerSec = DEFAULT_MAX_SCROLL_VELOCITY_PX_PER_SEC;
         private long mDwellMillis = DEFAULT_DWELL_MILLIS;
         private float mHysteresisFraction = DEFAULT_HYSTERESIS_FRACTION;
+        private boolean mPreferFocusedItem = DEFAULT_PREFER_FOCUSED_ITEM;
 
         /** Creates a builder initialized with default values. */
         public Builder() {}
@@ -175,6 +197,7 @@ public final class PlaybackFocusConfig {
             mMaxScrollVelocityPxPerSec = source.mMaxScrollVelocityPxPerSec;
             mDwellMillis = source.mDwellMillis;
             mHysteresisFraction = source.mHysteresisFraction;
+            mPreferFocusedItem = source.mPreferFocusedItem;
         }
 
         /**
@@ -256,6 +279,20 @@ public final class PlaybackFocusConfig {
                 throw new IllegalArgumentException("hysteresisFraction must be in [0, 1]");
             }
             mHysteresisFraction = fraction;
+            return this;
+        }
+
+        /**
+         * Sets whether an eligible visible View-focused child should be preferred as the playback
+         * winner in non-touch mode (for example on Android TV D-pad grids). Defaults to {@link
+         * #DEFAULT_PREFER_FOCUSED_ITEM}.
+         *
+         * @param preferFocusedItem {@code true} to prefer the focused child in non-touch mode
+         * @return this builder
+         */
+        @NonNull
+        public Builder preferFocusedItem(final boolean preferFocusedItem) {
+            mPreferFocusedItem = preferFocusedItem;
             return this;
         }
 

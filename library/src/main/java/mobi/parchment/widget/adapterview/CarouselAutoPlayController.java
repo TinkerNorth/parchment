@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.database.ContentObserver;
@@ -12,10 +13,12 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -69,6 +72,7 @@ public final class CarouselAutoPlayController {
 
     private long mIntervalMillis = DEFAULT_INTERVAL_MILLIS;
     private boolean mPauseOnTouch = true;
+    private boolean mPauseOnFocus = true;
     private long mResumeDelayMillis = DEFAULT_RESUME_DELAY_MILLIS;
     private boolean mPauseOnReducedMotion = true;
     private boolean mPauseOnTalkBack = true;
@@ -325,19 +329,44 @@ public final class CarouselAutoPlayController {
     }
 
     /**
-     * Returns whether TalkBack touch exploration automatically pauses auto-play. The default is
-     * {@code true}.
+     * Returns whether View focus inside the host in non-touch mode automatically pauses auto-play.
+     * The default is {@code true}.
      *
-     * @return {@code true} when TalkBack touch exploration pauses auto-play
+     * @return {@code true} when non-touch focus pauses auto-play
+     */
+    public boolean isPauseOnFocus() {
+        return mPauseOnFocus;
+    }
+
+    /**
+     * Configures whether View focus on the host or any descendant in non-touch mode (such as
+     * Android TV D-pad navigation) pauses auto-play.
+     *
+     * @param pauseOnFocus {@code true} to pause while focused in non-touch mode
+     */
+    public void setPauseOnFocus(final boolean pauseOnFocus) {
+        if (mPauseOnFocus == pauseOnFocus) {
+            return;
+        }
+        mPauseOnFocus = pauseOnFocus;
+        updateScheduling();
+    }
+
+    /**
+     * Returns whether TalkBack touch exploration or spoken accessibility services automatically
+     * pause auto-play. The default is {@code true}.
+     *
+     * @return {@code true} when TalkBack pauses auto-play
      */
     public boolean isPauseOnTalkBack() {
         return mPauseOnTalkBack;
     }
 
     /**
-     * Configures whether active TalkBack touch exploration pauses auto-play.
+     * Configures whether active TalkBack (touch exploration or spoken feedback accessibility
+     * services on Android TV) pauses auto-play.
      *
-     * @param pauseOnTalkBack {@code true} to pause while touch exploration is active
+     * @param pauseOnTalkBack {@code true} to pause while TalkBack is active
      */
     public void setPauseOnTalkBack(final boolean pauseOnTalkBack) {
         if (mPauseOnTalkBack == pauseOnTalkBack) {
@@ -724,9 +753,98 @@ public final class CarouselAutoPlayController {
                 if (mStoppedAtEnd && hostPos < readStopCount(view) - 1) {
                     mStoppedAtEnd = false;
                 }
+                if (!view.isInTouchMode()) {
+                    noteNonTouchUserInteraction(view);
+                    return;
+                }
             }
         }
         updateScheduling();
+    }
+
+    void onHostScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+        if (view != mHost
+                || displacement == 0
+                || mAdvancingProgrammatically
+                || mPendingAdvanceCompletions > 0
+                || mTouchPaused) {
+            return;
+        }
+        if (!view.isInTouchMode() && view.currentScrollState() == ScrollState.idle) {
+            noteNonTouchUserInteraction(view);
+        }
+    }
+
+    void onHostGlobalFocusChanged(@Nullable final View oldFocus, @Nullable final View newFocus) {
+        final AbstractAdapterView<?, ?> host = mHost;
+        if (host == null) {
+            return;
+        }
+        if (!mAdvancingProgrammatically
+                && mPendingAdvanceCompletions == 0
+                && !host.isInTouchMode()
+                && oldFocus != null
+                && newFocus != null
+                && oldFocus != newFocus
+                && isDescendantOrSame(host, oldFocus)
+                && isDescendantOrSame(host, newFocus)) {
+            noteNonTouchUserInteraction(host);
+            return;
+        }
+        updateScheduling();
+    }
+
+    private void noteNonTouchUserInteraction(final AbstractAdapterView<?, ?> host) {
+        final long now = nowMillis();
+        mElapsedBeforePauseMs = 0L;
+        mProgress = 0f;
+        mStepStartTimeMs = now;
+        if (mResumeDelayMillis > 0L) {
+            mResumeRequestedAtMs = now;
+            mResumeAtMs = now + mResumeDelayMillis;
+            cancelCallbacks(host, true, true);
+        } else {
+            mResumeRequestedAtMs = 0L;
+            mResumeAtMs = 0L;
+        }
+        notifyProgress(mCurrentPosition, 0f);
+        updateScheduling();
+    }
+
+    private static boolean isDescendantOrSame(final View ancestor, final View descendant) {
+        View current = descendant;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            final ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    private boolean isFocusPaused(final AbstractAdapterView<?, ?> host) {
+        return mPauseOnFocus && !host.isInTouchMode() && host.hasFocus();
+    }
+
+    private boolean isTalkBackActive() {
+        final AccessibilityManager am = mAccessibilityManager;
+        if (am == null) {
+            return false;
+        }
+        if (am.isTouchExplorationEnabled()) {
+            return true;
+        }
+        if (!am.isEnabled()) {
+            return false;
+        }
+        try {
+            final List<AccessibilityServiceInfo> services =
+                    am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN);
+            return services != null && !services.isEmpty();
+        } catch (final RuntimeException ignored) {
+            return false;
+        }
     }
 
     void onHostWindowFocusChanged(final boolean hasFocus) {
@@ -761,14 +879,12 @@ public final class CarouselAutoPlayController {
                 final boolean reducedBlocked =
                         mPauseOnReducedMotion
                                 && ItemMotionPose.isSystemReducedMotion(host.getContext());
-                final boolean talkBackBlocked =
-                        mPauseOnTalkBack
-                                && mAccessibilityManager != null
-                                && mAccessibilityManager.isTouchExplorationEnabled();
+                final boolean talkBackBlocked = mPauseOnTalkBack && isTalkBackActive();
                 if (host.isAttachedToWindow()
                         && isHostVisible(host)
                         && !mUserPaused
                         && !mTouchPaused
+                        && !isFocusPaused(host)
                         && !reducedBlocked
                         && !talkBackBlocked) {
                     scheduleResumeIfNeeded(host, mResumeAtMs - now);
@@ -834,7 +950,7 @@ public final class CarouselAutoPlayController {
         if (!host.isAttachedToWindow() || !isHostVisible(host)) {
             return false;
         }
-        if (mUserPaused || mTouchPaused || mStoppedAtEnd) {
+        if (mUserPaused || mTouchPaused || mStoppedAtEnd || isFocusPaused(host)) {
             return false;
         }
         if (mResumeAtMs > 0L && now < mResumeAtMs) {
@@ -843,9 +959,7 @@ public final class CarouselAutoPlayController {
         if (mPauseOnReducedMotion && ItemMotionPose.isSystemReducedMotion(host.getContext())) {
             return false;
         }
-        if (mPauseOnTalkBack
-                && mAccessibilityManager != null
-                && mAccessibilityManager.isTouchExplorationEnabled()) {
+        if (mPauseOnTalkBack && isTalkBackActive()) {
             return false;
         }
         return readStopCount(host) > 1;
@@ -889,8 +1003,10 @@ public final class CarouselAutoPlayController {
         }
         if (enable) {
             mAccessibilityManager.addTouchExplorationStateChangeListener(mCallbacks);
+            mAccessibilityManager.addAccessibilityStateChangeListener(mCallbacks);
         } else {
             mAccessibilityManager.removeTouchExplorationStateChangeListener(mCallbacks);
+            mAccessibilityManager.removeAccessibilityStateChangeListener(mCallbacks);
         }
         mTouchExplorationRegistered = enable;
     }
@@ -968,6 +1084,7 @@ public final class CarouselAutoPlayController {
             final ViewTreeObserver observer = host.getViewTreeObserver();
             if (observer != null && observer.isAlive()) {
                 observer.addOnWindowFocusChangeListener(mCallbacks);
+                observer.addOnGlobalFocusChangeListener(mCallbacks);
                 mObservedFocusTree = observer;
                 mWindowFocusRegistered = true;
             }
@@ -978,10 +1095,12 @@ public final class CarouselAutoPlayController {
         mWindowFocusRegistered = false;
         if (registered != null && registered.isAlive()) {
             registered.removeOnWindowFocusChangeListener(mCallbacks);
+            registered.removeOnGlobalFocusChangeListener(mCallbacks);
         } else {
             final ViewTreeObserver current = host.getViewTreeObserver();
             if (current != null && current.isAlive()) {
                 current.removeOnWindowFocusChangeListener(mCallbacks);
+                current.removeOnGlobalFocusChangeListener(mCallbacks);
             }
         }
     }
@@ -1053,8 +1172,10 @@ public final class CarouselAutoPlayController {
                     OnScrollListener,
                     View.OnLayoutChangeListener,
                     ViewTreeObserver.OnWindowFocusChangeListener,
+                    ViewTreeObserver.OnGlobalFocusChangeListener,
                     ViewTreeObserver.OnPreDrawListener,
                     AccessibilityManager.TouchExplorationStateChangeListener,
+                    AccessibilityManager.AccessibilityStateChangeListener,
                     ScrollCompletion {
         private final CarouselAutoPlayController mController;
 
@@ -1079,7 +1200,9 @@ public final class CarouselAutoPlayController {
         }
 
         @Override
-        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {}
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            mController.onHostScrolled(view, displacement);
+        }
 
         @Override
         public void onScrollStateChanged(
@@ -1107,6 +1230,12 @@ public final class CarouselAutoPlayController {
         }
 
         @Override
+        public void onGlobalFocusChanged(
+                @Nullable final View oldFocus, @Nullable final View newFocus) {
+            mController.onHostGlobalFocusChanged(oldFocus, newFocus);
+        }
+
+        @Override
         public boolean onPreDraw() {
             mController.onHostPreDraw();
             return true;
@@ -1114,6 +1243,11 @@ public final class CarouselAutoPlayController {
 
         @Override
         public void onTouchExplorationStateChanged(final boolean enabled) {
+            mController.onTouchExplorationStateChanged();
+        }
+
+        @Override
+        public void onAccessibilityStateChanged(final boolean enabled) {
             mController.onTouchExplorationStateChanged();
         }
 

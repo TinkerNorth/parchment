@@ -3,7 +3,9 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
@@ -50,8 +52,7 @@ public final class DragRangeSelectController implements AutoCloseable {
     private final ItemGestureBounds mBounds;
     private final int mSlop;
     private final float mMaxAutoScrollSpeedPxPerSec;
-    private final AutoScrollRunnable mAutoScrollRunnable;
-    private final HostAttachListener mAttachListener;
+    private final HostCallbacks mCallbacks;
 
     @Nullable private OnRangeSelectListener mListener;
     @Nullable private CheckedItems.LassoSnapshot mPreLassoSnapshot;
@@ -63,6 +64,7 @@ public final class DragRangeSelectController implements AutoCloseable {
     private long mAnchorStableId = AdapterView.INVALID_ROW_ID;
     private int mCurrentPosition = AdapterView.INVALID_POSITION;
     private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+    private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
 
     private float mLastX;
     private float mLastY;
@@ -85,14 +87,13 @@ public final class DragRangeSelectController implements AutoCloseable {
         final float density = rawDensity > 0f && Float.isFinite(rawDensity) ? rawDensity : 1f;
         mMaxAutoScrollSpeedPxPerSec =
                 Math.max(MIN_AUTO_SCROLL_SPEED_PX_PER_SEC, AUTO_SCROLL_SPEED_DP_PER_SEC * density);
-        mAutoScrollRunnable = new AutoScrollRunnable(this);
-        mAttachListener = new HostAttachListener(this);
+        mCallbacks = new HostCallbacks(this);
         final DragRangeSelectController previous = host.getDragRangeSelectController();
         if (previous != null) {
             previous.close();
         }
         host.setDragRangeSelectController(this);
-        host.addOnAttachStateChangeListener(mAttachListener);
+        host.addOnAttachStateChangeListener(mCallbacks);
     }
 
     /**
@@ -293,8 +294,9 @@ public final class DragRangeSelectController implements AutoCloseable {
         }
         cancelSelection();
         mClosed = true;
+        mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
         mListener = null;
-        mHost.removeOnAttachStateChangeListener(mAttachListener);
+        mHost.removeOnAttachStateChangeListener(mCallbacks);
         if (mHost.getDragRangeSelectController() == this) {
             mHost.setDragRangeSelectController(null);
         }
@@ -314,12 +316,74 @@ public final class DragRangeSelectController implements AutoCloseable {
         if (!mActive) {
             return false;
         }
-        mOwnsTouch = true;
-        final ViewParent parent = mHost.getParent();
-        if (parent != null) {
-            parent.requestDisallowInterceptTouchEvent(true);
+        if (mHost.isInTouchMode()) {
+            mOwnsTouch = true;
+            final ViewParent parent = mHost.getParent();
+            if (parent != null) {
+                parent.requestDisallowInterceptTouchEvent(true);
+            }
         }
         return true;
+    }
+
+    boolean onHostKeyEvent(
+            @NonNull final KeyEvent event, @NonNull final CollectionNavigation navigation) {
+        if (mClosed) {
+            return false;
+        }
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKey == keyCode) {
+            mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (!mActive || action != KeyEvent.ACTION_DOWN || !mHost.isEnabled()) {
+            return false;
+        }
+        if (!event.hasNoModifiers()) {
+            return false;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_BUTTON_B
+                || keyCode == KeyEvent.KEYCODE_ESCAPE) {
+            if (event.getRepeatCount() == 0) {
+                cancelSelection();
+                mHost.playSoundEffect(SoundEffectConstants.CLICK);
+            }
+            mHandledKey = keyCode;
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (event.getRepeatCount() == 0) {
+                endSelection();
+                mHost.playSoundEffect(SoundEffectConstants.CLICK);
+            }
+            mHandledKey = keyCode;
+            return true;
+        }
+        if (CollectionNavigation.isDirectionalKey(keyCode)) {
+            if (mHost.findFocus() == null
+                    && mHost.getSelectedItemPosition() == AdapterView.INVALID_POSITION
+                    && mCurrentPosition >= 0) {
+                mHost.sceneLayout().selectPosition(mCurrentPosition);
+            }
+            if (navigation.move(keyCode, event.getRepeatCount() > 0)) {
+                final View focused = mHost.findFocus();
+                final int pos =
+                        focused != null
+                                ? mHost.getPositionForView(focused)
+                                : mHost.getSelectedItemPosition();
+                if (pos != AdapterView.INVALID_POSITION) {
+                    updateSelection(pos);
+                }
+            }
+            mHandledKey = keyCode;
+            return true;
+        }
+        return false;
     }
 
     boolean onHostTouchEvent(@NonNull final MotionEvent event) {
@@ -449,7 +513,7 @@ public final class DragRangeSelectController implements AutoCloseable {
         mEdgeProximity = proximity;
         if (!mAutoScrollScheduled) {
             mAutoScrollScheduled = true;
-            mHost.postOnAnimation(mAutoScrollRunnable);
+            mHost.postOnAnimation(mCallbacks);
         }
     }
 
@@ -484,7 +548,7 @@ public final class DragRangeSelectController implements AutoCloseable {
     }
 
     private void stopAutoScroll() {
-        mHost.removeCallbacks(mAutoScrollRunnable);
+        mHost.removeCallbacks(mCallbacks);
         mAutoScrollScheduled = false;
         mEdgeDirection = 0;
         mEdgeProximity = 0f;
@@ -499,10 +563,10 @@ public final class DragRangeSelectController implements AutoCloseable {
         }
     }
 
-    private static final class AutoScrollRunnable implements Runnable {
+    private static final class HostCallbacks implements Runnable, View.OnAttachStateChangeListener {
         private final DragRangeSelectController mController;
 
-        AutoScrollRunnable(@NonNull final DragRangeSelectController controller) {
+        HostCallbacks(@NonNull final DragRangeSelectController controller) {
             mController = controller;
         }
 
@@ -513,14 +577,6 @@ public final class DragRangeSelectController implements AutoCloseable {
                 mController.mAutoScrollScheduled = true;
                 mController.mHost.postOnAnimation(this);
             }
-        }
-    }
-
-    private static final class HostAttachListener implements View.OnAttachStateChangeListener {
-        private final DragRangeSelectController mController;
-
-        HostAttachListener(@NonNull final DragRangeSelectController controller) {
-            mController = controller;
         }
 
         @Override

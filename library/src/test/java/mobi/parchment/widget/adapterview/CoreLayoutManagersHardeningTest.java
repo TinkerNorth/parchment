@@ -230,15 +230,15 @@ public final class CoreLayoutManagersHardeningTest {
         // scroll).
         final MaskedCarouselView<FixedCardsAdapter> rtl =
                 mountCarousel(View.LAYOUT_DIRECTION_RTL, 10, 0, 0);
-        final MaskedCarouselLayout rtlLayout = (MaskedCarouselLayout) rtl.sceneLayout();
+        final LayoutManagerBridge rtlBridge = new LayoutManagerBridge(rtl.sceneLayout());
         rtl.setMagneticSnapPolicy(policy);
 
         // Inside radius (25px before focal 1) -> captures (+25).
-        assertThat(rtlLayout.getMagneticSnapAdjustment(rtl, step - 25, 800f)).isEqualTo(25);
+        assertThat(rtlBridge.getMagneticSnapAdjustment(rtl, step - 25, 800f)).isEqualTo(25);
         // Outside radius -> free (0).
-        assertThat(rtlLayout.getMagneticSnapAdjustment(rtl, step - 60, 800f)).isZero();
+        assertThat(rtlBridge.getMagneticSnapAdjustment(rtl, step - 60, 800f)).isZero();
         // Faster than escape velocity -> free (0).
-        assertThat(rtlLayout.getMagneticSnapAdjustment(rtl, step - 20, 2000f)).isZero();
+        assertThat(rtlBridge.getMagneticSnapAdjustment(rtl, step - 20, 2000f)).isZero();
     }
 
     @Test

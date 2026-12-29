@@ -37,6 +37,11 @@ final class ThermalGovernor {
         void onHeadroomChanged(float headroom, Map<Integer, Float> thresholds);
     }
 
+    /** Callback receiving asynchronous thermal status updates on API 29+. */
+    interface StatusObserver {
+        void onThermalStatusChanged(int status);
+    }
+
     /** Platform thermal signal abstraction enabling deterministic unit testing. */
     interface ThermalSignalSource {
         /**
@@ -64,6 +69,14 @@ final class ThermalGovernor {
 
         /** Unregisters a previously registered headroom observer. */
         default void unregisterHeadroomListener() {}
+
+        /** Registers an asynchronous thermal status observer on API 29+. */
+        default boolean registerStatusListener(final StatusObserver observer) {
+            return false;
+        }
+
+        /** Unregisters a previously registered thermal status observer. */
+        default void unregisterStatusListener() {}
     }
 
     static final long HEADROOM_POLL_INTERVAL_NANOS = 10_000_000_000L;
@@ -108,7 +121,7 @@ final class ThermalGovernor {
             };
 
     private final ThermalSignalSource mSource;
-    private final HeadroomObserver mHeadroomObserver = this::onHeadroomPush;
+    private final ObserverBridge mObserverBridge = new ObserverBridge(this);
 
     private Tier mTier = Tier.NOMINAL;
     private float mModerateThreshold = DEFAULT_MODERATE_THRESHOLD;
@@ -125,6 +138,8 @@ final class ThermalGovernor {
     private boolean mAttached;
     private boolean mHeadroomListenerActive;
     private boolean mReceivedHeadroomPush;
+    private boolean mStatusListenerActive;
+    private boolean mReceivedStatusPush;
 
     static ThermalGovernor create(final Context context) {
         if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -134,10 +149,7 @@ final class ThermalGovernor {
         if (powerManager == null) {
             return new ThermalGovernor(NO_OP_SOURCE);
         }
-        final Executor mainExecutor =
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
-                        ? Api36.mainExecutor(context)
-                        : null;
+        final Executor mainExecutor = Api29.mainExecutor(context);
         return new ThermalGovernor(new PowerManagerThermalSource(powerManager, mainExecutor));
     }
 
@@ -145,17 +157,19 @@ final class ThermalGovernor {
         mSource = Objects.requireNonNull(source, "source");
     }
 
-    /** Attaches optional API 36+ asynchronous thermal headroom notifications. */
+    /** Attaches asynchronous thermal status (API 29+) and headroom (API 36+) notifications. */
     void attach() {
         if (mAttached) {
             return;
         }
         mAttached = true;
         mReceivedHeadroomPush = false;
+        mReceivedStatusPush = false;
         mHeadroomListenerActive = safeRegisterHeadroomListener();
+        mStatusListenerActive = safeRegisterStatusListener();
     }
 
-    /** Detaches any registered asynchronous thermal headroom notifications. */
+    /** Detaches any registered asynchronous thermal listeners. */
     void detach() {
         if (!mAttached) {
             return;
@@ -163,8 +177,15 @@ final class ThermalGovernor {
         mAttached = false;
         mHeadroomListenerActive = false;
         mReceivedHeadroomPush = false;
+        mStatusListenerActive = false;
+        mReceivedStatusPush = false;
         try {
             mSource.unregisterHeadroomListener();
+        } catch (final RuntimeException ignored) {
+            // Best-effort cleanup on detach.
+        }
+        try {
+            mSource.unregisterStatusListener();
         } catch (final RuntimeException ignored) {
             // Best-effort cleanup on detach.
         }
@@ -197,7 +218,11 @@ final class ThermalGovernor {
                 mLastValidHeadroom = headroom;
             }
         }
-        if (!mHasPolledStatus || nowNanos - mLastStatusPollNanos >= STATUS_POLL_INTERVAL_NANOS) {
+        final boolean statusPushActive =
+                mStatusListenerActive && (mReceivedStatusPush || mHasPolledStatus);
+        if (!statusPushActive
+                && (!mHasPolledStatus
+                        || nowNanos - mLastStatusPollNanos >= STATUS_POLL_INTERVAL_NANOS)) {
             mHasPolledStatus = true;
             mLastStatusPollNanos = nowNanos;
             mLastThermalStatus = safeGetCurrentThermalStatus();
@@ -239,7 +264,14 @@ final class ThermalGovernor {
      * @return frame rate ceiling in Hz, or {@code 0f} when uncapped
      */
     float maxFrameRateHz(final Display display) {
-        return maxFrameRateHz(mTier, suggestedNormalFrameRateHz(display));
+        final float cap = maxFrameRateHz(mTier, suggestedNormalFrameRateHz(display));
+        if (cap > 0f && display != null) {
+            final float refreshRate = display.getRefreshRate();
+            if (isFinite(refreshRate) && refreshRate > 0f) {
+                return Math.min(cap, refreshRate);
+            }
+        }
+        return cap;
     }
 
     /**
@@ -298,7 +330,7 @@ final class ThermalGovernor {
         return mLastThermalStatus;
     }
 
-    private void onHeadroomPush(final float headroom, final Map<Integer, Float> thresholds) {
+    void onHeadroomPush(final float headroom, final Map<Integer, Float> thresholds) {
         if (thresholds != null && !thresholds.isEmpty()) {
             mThresholdsCalibrated = true;
             applyThresholds(thresholds);
@@ -310,9 +342,24 @@ final class ThermalGovernor {
         evaluateTier();
     }
 
+    void onStatusPush(final int status) {
+        mLastThermalStatus = status;
+        mHasPolledStatus = true;
+        mReceivedStatusPush = true;
+        evaluateTier();
+    }
+
     private boolean safeRegisterHeadroomListener() {
         try {
-            return mSource.registerHeadroomListener(mHeadroomObserver);
+            return mSource.registerHeadroomListener(mObserverBridge);
+        } catch (final RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private boolean safeRegisterStatusListener() {
+        try {
+            return mSource.registerStatusListener(mObserverBridge);
         } catch (final RuntimeException ignored) {
             return false;
         }
@@ -446,8 +493,32 @@ final class ThermalGovernor {
         return Api36.suggestedNormalFrameRate(display);
     }
 
+    private static final class ObserverBridge implements HeadroomObserver, StatusObserver {
+        private final ThermalGovernor mGovernor;
+
+        ObserverBridge(final ThermalGovernor governor) {
+            mGovernor = governor;
+        }
+
+        @Override
+        public void onHeadroomChanged(final float headroom, final Map<Integer, Float> thresholds) {
+            mGovernor.onHeadroomPush(headroom, thresholds);
+        }
+
+        @Override
+        public void onThermalStatusChanged(final int status) {
+            mGovernor.onStatusPush(status);
+        }
+    }
+
     private interface HeadroomListenerRegistration {
         boolean register(PowerManager powerManager, Executor executor, HeadroomObserver observer);
+
+        void unregister(PowerManager powerManager);
+    }
+
+    private interface StatusListenerRegistration {
+        boolean register(PowerManager powerManager, Executor executor, StatusObserver observer);
 
         void unregister(PowerManager powerManager);
     }
@@ -456,6 +527,7 @@ final class ThermalGovernor {
         private final PowerManager mPowerManager;
         private final Executor mMainExecutor;
         private final HeadroomListenerRegistration mListenerRegistration;
+        private final StatusListenerRegistration mStatusRegistration;
 
         PowerManagerThermalSource(final PowerManager powerManager, final Executor mainExecutor) {
             mPowerManager = powerManager;
@@ -463,6 +535,10 @@ final class ThermalGovernor {
             mListenerRegistration =
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA
                             ? new Api36HeadroomListenerRegistration()
+                            : null;
+            mStatusRegistration =
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+                            ? new Api29StatusListenerRegistration()
                             : null;
         }
 
@@ -504,15 +580,77 @@ final class ThermalGovernor {
                 mListenerRegistration.unregister(mPowerManager);
             }
         }
+
+        @Override
+        public boolean registerStatusListener(final StatusObserver observer) {
+            if (mStatusRegistration == null || mMainExecutor == null || observer == null) {
+                return false;
+            }
+            return mStatusRegistration.register(mPowerManager, mMainExecutor, observer);
+        }
+
+        @Override
+        public void unregisterStatusListener() {
+            if (mStatusRegistration != null) {
+                mStatusRegistration.unregister(mPowerManager);
+            }
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
     private static final class Api29 {
+        static Executor mainExecutor(final Context context) {
+            try {
+                return context.getMainExecutor();
+            } catch (final RuntimeException ignored) {
+                return null;
+            }
+        }
+
         static int getCurrentThermalStatus(final PowerManager powerManager) {
             try {
                 return powerManager.getCurrentThermalStatus();
             } catch (final RuntimeException ignored) {
                 return PowerManager.THERMAL_STATUS_NONE;
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
+    private static final class Api29StatusListenerRegistration
+            implements StatusListenerRegistration {
+        private PowerManager.OnThermalStatusChangedListener mListener;
+
+        @Override
+        public boolean register(
+                final PowerManager powerManager,
+                final Executor executor,
+                final StatusObserver observer) {
+            if (mListener != null) {
+                return true;
+            }
+            final PowerManager.OnThermalStatusChangedListener listener =
+                    observer::onThermalStatusChanged;
+            try {
+                powerManager.addThermalStatusListener(executor, listener);
+                mListener = listener;
+                return true;
+            } catch (final RuntimeException ignored) {
+                return false;
+            }
+        }
+
+        @Override
+        public void unregister(final PowerManager powerManager) {
+            final PowerManager.OnThermalStatusChangedListener listener = mListener;
+            if (listener == null) {
+                return;
+            }
+            mListener = null;
+            try {
+                powerManager.removeThermalStatusListener(listener);
+            } catch (final RuntimeException ignored) {
+                // Best-effort cleanup on detach.
             }
         }
     }
@@ -542,14 +680,6 @@ final class ThermalGovernor {
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     private static final class Api36 {
-        static Executor mainExecutor(final Context context) {
-            try {
-                return context.getMainExecutor();
-            } catch (final RuntimeException ignored) {
-                return null;
-            }
-        }
-
         static float suggestedNormalFrameRate(final Display display) {
             try {
                 return display.getSuggestedFrameRate(Display.FRAME_RATE_CATEGORY_NORMAL);

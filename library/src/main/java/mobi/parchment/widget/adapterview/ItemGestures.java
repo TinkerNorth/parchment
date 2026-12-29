@@ -4,7 +4,9 @@
 package mobi.parchment.widget.adapterview;
 
 import android.graphics.Canvas;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewParent;
@@ -47,6 +49,8 @@ final class ItemGestures implements Runnable {
     private boolean mAutoScrollScheduled;
     private boolean mSwipeThresholdCrossed;
     private int mScrolled;
+    private boolean mKeyboardReordering;
+    private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
 
     ItemGestures(
             final AbstractAdapterView<?, ?> view,
@@ -141,6 +145,27 @@ final class ItemGestures implements Runnable {
         final View handle = mListener.getDragHandle(item, mPosition);
         if (!tracking(row) || handle == null || !handle.isEnabled()) return false;
         if (!mBounds.contains(item, handle, mStartX, mStartY)) return false;
+        beginDragElevation(row, true);
+        return true;
+    }
+
+    boolean pickUpFromKeyboard(final View row) {
+        if (mState != State.IDLE || row == null || !mView.isEnabled()) return false;
+        final int pos = mView.getPositionForView(row);
+        if (!eligible(pos) || !mListener.canDrag(pos)) return false;
+        final View item = mView.adapterContent(row);
+        final View handle = mListener.getDragHandle(item, pos);
+        if (handle == null || !handle.isEnabled()) return false;
+        mRow = row;
+        mPosition = pos;
+        mTranslationX = row.getTranslationX();
+        mTranslationY = row.getTranslationY();
+        mKeyboardReordering = true;
+        beginDragElevation(row, false);
+        return true;
+    }
+
+    private void beginDragElevation(final View row, final boolean disallowParentIntercept) {
         mState = State.DRAGGING;
         mTranslationZ = row.getTranslationZ();
         float front = row.getZ();
@@ -148,10 +173,85 @@ final class ItemGestures implements Runnable {
             front = Math.max(front, mView.getChildAt(index).getZ());
         }
         row.setTranslationZ(front - row.getElevation() + 1f);
-        final ViewParent parent = mView.getParent();
-        if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        if (disallowParentIntercept) {
+            final ViewParent parent = mView.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        }
         triggerHaptic(HapticDetentType.DRAG_START);
+    }
+
+    boolean moveItem(final int fromPosition, final int toPosition) {
+        if (fromPosition == toPosition
+                || !eligible(fromPosition)
+                || !eligible(toPosition)
+                || !mListener.canDrag(fromPosition)) {
+            return false;
+        }
+        cancel();
+        if (!mListener.onMove(fromPosition, toPosition)) {
+            return false;
+        }
+        triggerHaptic(HapticDetentType.SNAP_TICK);
         return true;
+    }
+
+    boolean key(final KeyEvent event, final CollectionNavigation navigation) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKey == keyCode) {
+            mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (!mKeyboardReordering || action != KeyEvent.ACTION_DOWN || !mView.isEnabled()) {
+            return false;
+        }
+        if (!event.hasNoModifiers()) {
+            return false;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK
+                || keyCode == KeyEvent.KEYCODE_BUTTON_B
+                || keyCode == KeyEvent.KEYCODE_ESCAPE
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (event.getRepeatCount() == 0) {
+                cancel();
+                mView.playSoundEffect(SoundEffectConstants.CLICK);
+            }
+            mHandledKey = keyCode;
+            return true;
+        }
+        if (CollectionNavigation.isDirectionalKey(keyCode)) {
+            final int target = navigation.neighborForKey(mPosition, keyCode);
+            if (target != LayoutManager.INVALID_POSITION
+                    && eligible(target)
+                    && eligible(mPosition)
+                    && mListener.canDrag(mPosition)
+                    && mListener.onMove(mPosition, target)) {
+                restoreTranslation();
+                mPosition = target;
+                final int direction = CollectionNavigation.focusDirection(keyCode);
+                final boolean repeating = event.getRepeatCount() > 0;
+                mView.focusItem(target, direction, repeating, false);
+                mRow = mLayout.getViewForPosition(target);
+                if (mRow != null) {
+                    mTranslationX = mRow.getTranslationX();
+                    mTranslationY = mRow.getTranslationY();
+                    mTranslationZ = mRow.getTranslationZ();
+                    float front = mRow.getZ();
+                    for (int index = 0; index < mView.getChildCount(); index++) {
+                        front = Math.max(front, mView.getChildAt(index).getZ());
+                    }
+                    mRow.setTranslationZ(front - mRow.getElevation() + 1f);
+                }
+                triggerHaptic(HapticDetentType.SNAP_TICK);
+                mView.playNavigationSound(direction, repeating);
+            }
+            mHandledKey = keyCode;
+            return true;
+        }
+        return false;
     }
 
     private void followPointer() {
@@ -403,6 +503,8 @@ final class ItemGestures implements Runnable {
         mOwnsTouch = false;
         mSwipeThresholdCrossed = false;
         mScrolled = 0;
+        mKeyboardReordering = false;
+        mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
     }
 
     void describe(final int position, final AccessibilityNodeInfo info) {
@@ -460,7 +562,7 @@ final class ItemGestures implements Runnable {
         if (!eligible(position)) return false;
         if (action == R.id.parchment_move_earlier || action == R.id.parchment_move_later) {
             final int to = position + (action == R.id.parchment_move_earlier ? -1 : 1);
-            return eligible(to) && mListener.canDrag(position) && mListener.onMove(position, to);
+            return moveItem(position, to);
         }
         if (action != R.id.parchment_swipe_start && action != R.id.parchment_swipe_end)
             return false;
