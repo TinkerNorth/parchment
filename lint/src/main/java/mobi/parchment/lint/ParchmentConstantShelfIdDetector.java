@@ -65,7 +65,8 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
 
     private static final Set<String> ADAPTER_BIND_METHODS =
             Collections.unmodifiableSet(
-                    new HashSet<String>(Arrays.asList("getView", "onBindViewHolder")));
+                    new HashSet<String>(
+                            Arrays.asList("getView", "onBindViewHolder", "onBindRowViewHolder")));
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
@@ -86,13 +87,8 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
             if (current instanceof ULambdaExpression) {
                 final UCallExpression enclosingCall =
                         ParchmentLintSupport.enclosingCallForLambda((ULambdaExpression) current);
-                if (enclosingCall != null) {
-                    final String enclosingName = ParchmentLintSupport.callName(enclosingCall);
-                    if (enclosingName != null
-                            && ParchmentLintSupport.REPEATING_LAMBDA_METHODS.contains(
-                                    enclosingName)) {
-                        return true;
-                    }
+                if (ParchmentLintSupport.isRepeatingLambdaCall(enclosingCall)) {
+                    return true;
                 }
             }
             current = current.getUastParent();

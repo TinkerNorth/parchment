@@ -26,9 +26,12 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.AbsSavedState;
 import android.view.Display;
+import android.view.FocusFinder;
+import android.view.HapticFeedbackConstants;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SoundEffectConstants;
 import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
@@ -85,10 +88,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mPreserveShelfScrap;
     private int mDeferredLayoutDepth;
     private boolean mDeferredLayoutRequested;
-    private AdapterViewInitializer<Cell> mAdapterViewInitializer;
+    AdapterViewInitializer<Cell> mAdapterViewInitializer;
 
-    private final VsyncFrameScheduler mVsyncScheduler =
-            new VsyncFrameScheduler(new AnimationVsyncListener(this));
+    private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
+    private final VsyncFrameScheduler mVsyncScheduler = new VsyncFrameScheduler(mHostCallbacks);
     private ViewportObservers mViewportObservers;
     private ViewportState mViewportState = ViewportState.EMPTY;
     private ScrollItemState mItemState = ScrollItemState.EMPTY;
@@ -135,7 +138,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private float mCachedBoundFontScale;
     private int mCachedBoundDensityDpi;
     private int mCachedBoundUiMode;
-    private DataSetObserver mCachedDataSetObserver;
     private Adapter mCachedObservedAdapter;
     private boolean mCachedDataSetDirty;
     private boolean mHasActiveVsyncFrame;
@@ -154,8 +156,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mWorkingRangeSpecDirtyInLayout;
     private boolean mPointerDown;
     private boolean mPendingProgrammaticJumpVote;
+    private static final int ACTION_CLEAR_JUMP_VOTE = 0;
+    private static final int ACTION_SCROLL_ACCESSIBILITY = 1;
+    private static final int ACTION_SCHEDULE_DETACHED_CLEANUP = 2;
+    private static final int ACTION_DETACHED_CLEANUP = 3;
     private final Runnable mClearProgrammaticJumpVoteRunnable =
-            new ClearProgrammaticJumpVoteRunnable(this);
+            new ScheduledAction(this, ACTION_CLEAR_JUMP_VOTE);
     private float mSubpixelOffset;
     private float mDragPredictionOffset;
     private float mStagedDragPredictionOffset;
@@ -168,7 +174,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mPositionOnlyPassiveInvalidation;
     private long mLastPassiveBindGeneration;
     private final Rect mPassiveSceneClipScratch = new Rect();
-    private final FlingLayerCache.Host mFlingLayerHost = new FlingLayerHost(this);
     private boolean mDisallowInterceptThisGesture;
     private boolean mChildDisallowsIntercept;
     private boolean mMultiPointerThisGesture;
@@ -243,7 +248,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private OnCheckedItemsChangedListener mCheckedListener;
     @Nullable private ArrayList<OnCheckedItemsChangedListener> mCheckedListeners;
     private int mClickModifiers;
-    private boolean mPassive;
+    boolean mPassive;
     private boolean mDiscardTouchUntilDown;
     private ItemTransitions mItemTransitions;
     private CollectionNavigation mNavigation;
@@ -256,8 +261,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mTouchFocusable;
     private static final long SCROLL_ACCESSIBILITY_EVENT_INTERVAL_MS = 100L;
     private static final long NO_SCROLL_ACCESSIBILITY_EVENT = -1L;
+    private static final long DPAD_REPEAT_MIN_INTERVAL_MS = 90L;
     static final long WORKLOAD_HINT_COOLDOWN_NANOS = 250_000_000L;
     static final long POST_IDLE_REST_NANOS = 100_000_000L;
+    private final Rect mFocusRectScratch = new Rect();
+    private int mConfirmKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+    private boolean mConfirmLongPressed;
+    private View mConfirmTargetRow;
+    private long mLastNavRepeatEventTimeMs = -1L;
+    private int mLastNavRepeatKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+    private boolean mAnchoringHostFocus;
     private WorkloadHintSink mWorkloadHintSink;
     private boolean mGpuWorkloadHintsEnabled;
     private boolean mHasLastWorkloadHint;
@@ -270,7 +283,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mHasAccessibilityDelegate;
     private long mLastScrollAccessibilityEventTime = NO_SCROLL_ACCESSIBILITY_EVENT;
     private boolean mScrollAccessibilityEventPending;
-    private final Runnable mScrollAccessibilityRunnable = new ScrollAccessibilityRunnable(this);
+    private final Runnable mScrollAccessibilityRunnable =
+            new ScheduledAction(this, ACTION_SCROLL_ACCESSIBILITY);
     private boolean mScrollBarAwakenedThisFrame;
     private boolean mDispatchingTouch;
     private boolean mGestureObserved;
@@ -280,8 +294,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final ArrayList<View> mDetachedViews = new ArrayList<>();
     private boolean mDetachedCleanupPosted;
     private final Runnable mDetachedCleanupScheduleRunnable =
-            new DetachedCleanupScheduleRunnable(this);
-    private final Runnable mDetachedCleanupRunnable = new DetachedCleanupRunnable(this);
+            new ScheduledAction(this, ACTION_SCHEDULE_DETACHED_CLEANUP);
+    private final Runnable mDetachedCleanupRunnable =
+            new ScheduledAction(this, ACTION_DETACHED_CLEANUP);
 
     private final ItemUpdateObserver mDataSetObserver = new AdapterDataSetObserver(this);
 
@@ -292,7 +307,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public AbstractAdapterView(Context context) {
         super(context);
-        initialize(context, null);
+        initialize(context, null, 0);
     }
 
     /**
@@ -303,7 +318,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public AbstractAdapterView(Context context, AttributeSet attributeSet) {
         super(context, attributeSet);
-        initialize(context, attributeSet);
+        initialize(context, attributeSet, 0);
     }
 
     /**
@@ -315,10 +330,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     public AbstractAdapterView(Context context, AttributeSet attributeSet, int defStyle) {
         super(context, attributeSet, defStyle);
-        initialize(context, attributeSet);
+        initialize(context, attributeSet, defStyle);
     }
 
-    private void initialize(final Context context, final AttributeSet attributeSet) {
+    private void initialize(
+            final Context context, final AttributeSet attributeSet, final int defStyle) {
         mAccessibilityManager =
                 (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         mFrameRateController = FrameRateController.create(this);
@@ -341,8 +357,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getChildTouchListener().setNestedDrag(mNestedDrag);
         mAdapterViewInitializer.getAdapterViewManager().setDetachedHost(this);
         final TypedArray input =
-                context.obtainStyledAttributes(attributeSet, R.styleable.AbstractAdapterView);
+                context.obtainStyledAttributes(
+                        attributeSet, R.styleable.AbstractAdapterView, defStyle, 0);
         try {
+            if (!input.hasValue(R.styleable.AbstractAdapterView_android_descendantFocusability)
+                    && getDescendantFocusability() == FOCUS_BEFORE_DESCENDANTS) {
+                setDescendantFocusability(FOCUS_AFTER_DESCENDANTS);
+            }
             mKeyboardFocusable =
                     input.getBoolean(R.styleable.AbstractAdapterView_android_focusable, true);
             mAutomaticFocus =
@@ -658,11 +679,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mCachedBoundDensityDpi = config == null ? 0 : config.densityDpi;
         mCachedBoundUiMode = config == null ? 0 : config.uiMode;
         mCachedDataSetDirty = false;
-        if (mCachedDataSetObserver == null) {
-            mCachedDataSetObserver = new CachedBoundDataSetObserver(this);
-        }
         unregisterCachedDataSetObserver();
-        adapter.registerDataSetObserver(mCachedDataSetObserver);
+        adapter.registerDataSetObserver(mHostCallbacks);
         mCachedObservedAdapter = adapter;
         return layoutManager.hasDrawnCells();
     }
@@ -746,17 +764,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return true;
     }
 
-    private void onCachedDataSetInvalidated() {
+    final void onCachedDataSetInvalidated() {
         mCachedDataSetDirty = true;
         unregisterCachedDataSetObserver();
     }
 
     private void unregisterCachedDataSetObserver() {
         final Adapter observed = mCachedObservedAdapter;
-        final DataSetObserver observer = mCachedDataSetObserver;
         mCachedObservedAdapter = null;
-        if (observed != null && observer != null) {
-            observed.unregisterDataSetObserver(observer);
+        if (observed != null) {
+            observed.unregisterDataSetObserver(mHostCallbacks);
         }
     }
 
@@ -913,9 +930,25 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 && views.get(start) == this) {
             views.remove(start);
         }
+        if ((direction == View.FOCUS_FORWARD || direction == View.FOCUS_BACKWARD)
+                && mShelfBinding != null
+                && !hasFocus()
+                && getDescendantFocusability() == FOCUS_AFTER_DESCENDANTS
+                && isFocusable()
+                && isEnabled()
+                && getVisibility() == VISIBLE
+                && ((focusableMode & FOCUSABLES_TOUCH_MODE) == 0 || isFocusableInTouchMode())
+                && views.size() > start
+                && sceneLayout().hasRememberedShelfFocus()) {
+            if (direction == View.FOCUS_FORWARD) {
+                views.add(start, this);
+            } else {
+                views.add(this);
+            }
+        }
     }
 
-    private ListTabFocus tabFocus(final int direction) {
+    final ListTabFocus tabFocus(final int direction) {
         if ((direction != FOCUS_BACKWARD && direction != FOCUS_FORWARD)
                 || !(this instanceof ListView)
                 || (!isLaidOut() && !hasDrawnCells())) return null;
@@ -925,6 +958,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     protected boolean onRequestFocusInDescendants(final int direction, final Rect previous) {
+        if (mAnchoringHostFocus) return false;
         final ListTabFocus tabs = tabFocus(direction);
         if (tabs != null) {
             return tabs.request(this, null, direction, previous);
@@ -1906,22 +1940,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void addOnViewportChangedListener(final OnViewportChangedListener listener) {
         if (listener == null) return;
         if (mViewportObservers == null) {
-            mViewportObservers = new ViewportObservers(new NativeViewport(this));
+            mViewportObservers = new ViewportObservers(mHostCallbacks);
         }
         mViewportObservers.add(this, listener);
-    }
-
-    private static final class NativeViewport implements ViewportObservers.Source {
-        private final AbstractAdapterView<?, ?> mHost;
-
-        NativeViewport(final AbstractAdapterView<?, ?> host) {
-            mHost = host;
-        }
-
-        @Override
-        public ViewportState getViewportState() {
-            return mHost.getViewportState();
-        }
     }
 
     /**
@@ -2220,7 +2241,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return isLaidOut() ? moveViewportByPixels(distance) : 0;
     }
 
-    private int moveViewportByPixels(final int distance) {
+    final int moveViewportByPixels(final int distance) {
         if (distance == 0 || mPassive || isInLayout() || !isAttachedToWindow()) return 0;
         final LayoutManager<Cell> layout = sceneLayout();
         final long previous = layout.viewportRequest();
@@ -2716,10 +2737,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     @Override
+    public void onWindowFocusChanged(final boolean hasWindowFocus) {
+        super.onWindowFocusChanged(hasWindowFocus);
+        if (!hasWindowFocus) {
+            mGenericScroll.reset();
+            resetConfirmKeyState();
+            resetNavRepeatState();
+        }
+    }
+
+    @Override
     protected void onDetachedFromWindow() {
         if (mTabReveal != null) mTabReveal.cancel();
         if (mFocusKeyline != null) mFocusKeyline.cancel();
         mGenericScroll.reset();
+        resetConfirmKeyState();
+        resetNavRepeatState();
         mEdges.finish();
         if (mShelfBinding != null) mShelfBinding.store().detaching(this);
         clearScrollItems();
@@ -2816,7 +2849,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    private void onVsyncAnimationFrame(
+    final void onVsyncAnimationFrame(
             final long presentationTimeNanos, final long frameTimeNanos, final long deadlineNanos) {
         mActivePresentationTimeNanos = presentationTimeNanos;
         mActiveFrameTimeNanos = frameTimeNanos;
@@ -3137,7 +3170,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mFlingLayerCache == null) {
             mFlingLayerCache =
                     new FlingLayerCache(
-                            getContext(), FlingLayerCache.defaultLayerFactory(), mFlingLayerHost);
+                            getContext(), FlingLayerCache.defaultLayerFactory(), mHostCallbacks);
         }
         mFlingLayerCache.attach();
         if (!mFlingLayerCache.isSupported()) {
@@ -3908,7 +3941,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         requestLayoutForCollection();
     }
 
-    private void onAdapterDataSetChanged() {
+    final void onAdapterDataSetChanged() {
         mHasPendingDataSetChange = true;
         mCleanPreAttachLayout = false;
         mAttachAnimationLayoutOnly = false;
@@ -4233,6 +4266,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void cancelItemInteractions() {
+        resetConfirmKeyState();
+        resetNavRepeatState();
         if (mPinchZoomController != null) mPinchZoomController.cancelActiveInteraction();
         if (mCardDeckController != null) mCardDeckController.onHostInteractionCancelled();
         if (mDragRangeSelectController != null) mDragRangeSelectController.cancelActiveSelection();
@@ -5982,9 +6017,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     public boolean dispatchKeyEvent(final KeyEvent event) {
         if (mPassive) return false;
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && keyCode == mLastNavRepeatKeyCode) {
+            resetNavRepeatState();
+        }
         if (mCheckedItems != null && mCheckedItems.key(event, mNavigation)) return true;
-        if (event.getKeyCode() == KeyEvent.KEYCODE_TAB
-                && event.getAction() == KeyEvent.ACTION_DOWN
+        if (keyCode == KeyEvent.KEYCODE_TAB
+                && action == KeyEvent.ACTION_DOWN
                 && (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_SHIFT_ON))
                 && this instanceof ListView
                 && hasFocus()
@@ -5996,20 +6036,249 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             return consumed;
         }
         if (super.dispatchKeyEvent(event)) return true;
-        if (event.getAction() != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return false;
-        return mNavigation.move(event.getKeyCode());
+        if (isConfirmKey(keyCode)
+                && !isFocused()
+                && (action == KeyEvent.ACTION_UP
+                        ? mConfirmKeyCode == keyCode
+                        : event.hasNoModifiers() || mConfirmKeyCode == keyCode)) {
+            return event.dispatch(this, getKeyDispatcherState(), this);
+        }
+        if (action != KeyEvent.ACTION_DOWN || !event.hasNoModifiers()) return false;
+        if (isFocused() && CollectionNavigation.isPageOrBoundaryKey(keyCode)) return false;
+        return dispatchNavigationKey(keyCode, event);
     }
 
     @Override
     public boolean onKeyDown(final int keyCode, final KeyEvent event) {
-        if (!mPassive
-                && event != null
-                && event.hasNoModifiers()
-                && CollectionNavigation.isPageOrBoundaryKey(keyCode)
-                && mNavigation.move(keyCode)) {
-            return true;
+        if (!mPassive && event != null) {
+            if (isConfirmKey(keyCode)) {
+                final int repeatCount = event.getRepeatCount();
+                if (repeatCount == 0) {
+                    if (event.hasNoModifiers() && beginConfirmKey(keyCode, event)) {
+                        return true;
+                    }
+                } else if (mConfirmKeyCode == keyCode) {
+                    if (event.isLongPress()
+                            && !mConfirmLongPressed
+                            && getKeyDispatcherState() == null) {
+                        onKeyLongPress(keyCode, event);
+                    }
+                    return true;
+                }
+            } else if (event.hasNoModifiers()
+                    && CollectionNavigation.isPageOrBoundaryKey(keyCode)
+                    && dispatchNavigationKey(keyCode, event)) {
+                return true;
+            }
         }
         return super.onKeyDown(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyLongPress(final int keyCode, final KeyEvent event) {
+        if (!mPassive && isConfirmKey(keyCode) && mConfirmKeyCode == keyCode) {
+            final View row = resolveLiveConfirmRow();
+            clearConfirmPressedState();
+            if (row != null && onLongClick(row)) {
+                mConfirmLongPressed = true;
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                return true;
+            }
+            return false;
+        }
+        return super.onKeyLongPress(keyCode, event);
+    }
+
+    @Override
+    public boolean onKeyUp(final int keyCode, final KeyEvent event) {
+        if (!mPassive && event != null && isConfirmKey(keyCode) && mConfirmKeyCode == keyCode) {
+            final boolean tracked = event.isTracking() || getKeyDispatcherState() == null;
+            final boolean canceled = event.isCanceled();
+            final boolean longPressed = mConfirmLongPressed;
+            final View row = resolveLiveConfirmRow();
+            resetConfirmKeyState();
+            if (tracked && !canceled && !longPressed && row != null) {
+                if (getOnItemClickListener() == null) {
+                    playSoundEffect(SoundEffectConstants.CLICK);
+                }
+                onClick(row);
+            }
+            return true;
+        }
+        return super.onKeyUp(keyCode, event);
+    }
+
+    private static boolean isConfirmKey(final int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                || keyCode == KeyEvent.KEYCODE_ENTER
+                || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_BUTTON_A;
+    }
+
+    private boolean beginConfirmKey(final int keyCode, final KeyEvent event) {
+        final View focused = findFocus();
+        if (focused != null && focused.onCheckIsTextEditor()) return false;
+        final View row = resolveConfirmTargetRow();
+        if (row == null) return false;
+        final int position = getPositionForView(row);
+        if (!canHandleConfirmRow(row, position)) return false;
+        clearConfirmPressedState();
+        mConfirmKeyCode = keyCode;
+        mConfirmLongPressed = false;
+        mConfirmTargetRow = row;
+        row.setPressed(true);
+        event.startTracking();
+        return true;
+    }
+
+    private View resolveConfirmTargetRow() {
+        if (mPassive || !isEnabled() || mAdapter == null) return null;
+        final View focusedChild = getFocusedChild();
+        if (focusedChild != null) {
+            final int pos = getPositionForView(focusedChild);
+            if (pos != INVALID_POSITION && isItemEnabled(focusedChild, pos)) {
+                return focusedChild;
+            }
+            return null;
+        }
+        final int selected = getSelectedItemPosition();
+        if (selected != INVALID_POSITION && isPositionEnabled(selected)) {
+            final View row = sceneLayout().getViewForPosition(selected);
+            if (row != null && isRowViewEnabled(row)) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    private View resolveLiveConfirmRow() {
+        final View tracked = mConfirmTargetRow;
+        if (tracked != null
+                && tracked.getParent() == this
+                && getPositionForView(tracked) != INVALID_POSITION
+                && isItemEnabled(tracked)) {
+            return tracked;
+        }
+        return resolveConfirmTargetRow();
+    }
+
+    private boolean canHandleConfirmRow(final View row, final int position) {
+        if (!isPositionEnabled(position)) return false;
+        final LayoutManager<Cell> layout = sceneLayout();
+        return getOnItemClickListener() != null
+                || getOnItemLongClickListener() != null
+                || mCheckedItems != null
+                || layout.isTapToSnapEnabled()
+                || willConsumeClickForFocus(row, position)
+                || mItemGestures != null
+                || mDragRangeSelectController != null;
+    }
+
+    private void clearConfirmPressedState() {
+        final View target = mConfirmTargetRow;
+        if (target != null) {
+            mConfirmTargetRow = null;
+            target.setPressed(false);
+        }
+    }
+
+    private void resetConfirmKeyState() {
+        clearConfirmPressedState();
+        mConfirmKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+        mConfirmLongPressed = false;
+    }
+
+    private void resetNavRepeatState() {
+        mLastNavRepeatKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+        mLastNavRepeatEventTimeMs = -1L;
+    }
+
+    private boolean dispatchNavigationKey(final int keyCode, final KeyEvent event) {
+        if (!CollectionNavigation.isNavigationKey(keyCode)) return false;
+        final int repeatCount = event.getRepeatCount();
+        final boolean repeating = repeatCount > 0;
+        final long eventTime = event.getEventTime();
+        if (!repeating
+                && CollectionNavigation.isDirectionalKey(keyCode)
+                && mGenericScroll.shouldDedupeDpadKey(keyCode, eventTime)) {
+            return true;
+        }
+        if (repeating) {
+            if (isLayoutRequested()) return true;
+            if (mLastNavRepeatKeyCode == keyCode
+                    && mLastNavRepeatEventTimeMs >= 0L
+                    && eventTime >= mLastNavRepeatEventTimeMs
+                    && (eventTime - mLastNavRepeatEventTimeMs) < DPAD_REPEAT_MIN_INTERVAL_MS) {
+                return true;
+            }
+        }
+        mLastNavRepeatKeyCode = keyCode;
+        mLastNavRepeatEventTimeMs = eventTime;
+        if (mNavigation.move(keyCode, repeating)) {
+            return true;
+        }
+        if (CollectionNavigation.isDirectionalKey(keyCode)
+                && isInTouchMode()
+                && findFocus() == null) {
+            return mNavigation.enterVisibleFocus(keyCode);
+        }
+        return false;
+    }
+
+    final boolean navigateFromJoystick(final int keyCode, final boolean repeating) {
+        if (mPassive || !isEnabled()) return false;
+        if (mNavigation.move(keyCode, repeating)) {
+            return true;
+        }
+        if (CollectionNavigation.isDirectionalKey(keyCode)
+                && isInTouchMode()
+                && findFocus() == null) {
+            return mNavigation.enterVisibleFocus(keyCode);
+        }
+        return false;
+    }
+
+    final void playNavigationSound(final int direction, final boolean repeating) {
+        final int effect = resolveNavigationSoundEffect(direction, repeating);
+        if (effect >= 0) {
+            playSoundEffect(effect);
+        }
+    }
+
+    private int resolveNavigationSoundEffect(final int direction, final boolean repeating) {
+        final int normalized = normalizeFocusDirection(direction);
+        if (normalized != View.FOCUS_LEFT
+                && normalized != View.FOCUS_RIGHT
+                && normalized != View.FOCUS_UP
+                && normalized != View.FOCUS_DOWN) {
+            return -1;
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            return Api31SoundEffects.constantForFocusDirection(normalized, repeating);
+        }
+        switch (normalized) {
+            case View.FOCUS_LEFT:
+                return SoundEffectConstants.NAVIGATION_LEFT;
+            case View.FOCUS_RIGHT:
+                return SoundEffectConstants.NAVIGATION_RIGHT;
+            case View.FOCUS_UP:
+                return SoundEffectConstants.NAVIGATION_UP;
+            case View.FOCUS_DOWN:
+            default:
+                return SoundEffectConstants.NAVIGATION_DOWN;
+        }
+    }
+
+    private int normalizeFocusDirection(final int direction) {
+        if (direction == View.FOCUS_FORWARD || direction == View.FOCUS_BACKWARD) {
+            final boolean forward = direction == View.FOCUS_FORWARD;
+            if (sceneLayout().isVerticalScroll()) {
+                return forward ? View.FOCUS_DOWN : View.FOCUS_UP;
+            }
+            final boolean rtl = getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+            return (forward != rtl) ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
+        }
+        return direction;
     }
 
     @Override
@@ -6024,7 +6293,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return super.focusSearch(focused, direction);
     }
 
-    private boolean canRevealTab() {
+    final boolean canRevealTab() {
         final LayoutManager<Cell> layout = sceneLayout();
         return isEnabled()
                 && mFocusKeyline == null
@@ -6143,21 +6412,119 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void focusItem(final int target, final int direction) {
+        focusItem(target, direction, false, true);
+    }
+
+    final void focusItem(
+            final int target,
+            final int direction,
+            final boolean repeating,
+            final boolean allowHardJump) {
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         layout.cancelReveal();
+        final View outgoingFocus = findFocus();
+        final boolean hasOutgoingRect =
+                outgoingFocus != null
+                        && outgoingFocus != this
+                        && FocusKeylineController.computeUntransformedBounds(
+                                this, outgoingFocus, mFocusRectScratch);
         layout.selectPosition(target);
-        layout.bringCellIntoLayout(target);
-        scrollForInput(0);
-        final View child = layout.getViewForPosition(target);
-        if (child == null) return;
+        int appliedTotal = 0;
+        boolean scrolled = false;
+        if (!layout.isPositionDrawn(target)) {
+            boolean admitted = false;
+            if (!allowHardJump) {
+                for (int attempt = 0; attempt < 3 && !layout.isPositionDrawn(target); attempt++) {
+                    final int step = layout.adjacentFocusScrollDelta(this, target);
+                    if (step == 0) break;
+                    final int applied = scrollForInput(step, false, repeating);
+                    appliedTotal += applied;
+                    scrolled = true;
+                    if (applied == 0) break;
+                }
+                admitted = layout.isPositionDrawn(target);
+            }
+            if (!admitted) {
+                layout.bringCellIntoLayout(target);
+                appliedTotal += scrollForInput(0, false, repeating);
+                scrolled = true;
+            }
+        }
+        View child = layout.getViewForPosition(target);
+        if (child == null) {
+            if (!scrolled) {
+                appliedTotal += scrollForInput(0, false, repeating);
+                scrolled = true;
+                child = layout.getViewForPosition(target);
+            }
+            if (child == null) return;
+        }
+        final int revealDelta = computeFocusRevealDelta(layout, child);
+        if (revealDelta != 0) {
+            appliedTotal += scrollForInput(revealDelta, false, repeating);
+            scrolled = true;
+        } else if (!scrolled) {
+            if (currentScrollState() != ScrollState.idle) {
+                scrollForInput(0, false, repeating);
+            } else {
+                layout.commitFocusSelection();
+            }
+        }
+        final View liveChild = layout.getViewForPosition(target);
+        final View targetChild = liveChild != null ? liveChild : child;
+        boolean focused = false;
+        if (hasOutgoingRect) {
+            if (appliedTotal != 0) {
+                if (layout.isVerticalScroll()) {
+                    mFocusRectScratch.offset(0, appliedTotal);
+                } else {
+                    mFocusRectScratch.offset(appliedTotal, 0);
+                }
+            }
+            mFocusRectScratch.offset(-targetChild.getLeft(), -targetChild.getTop());
+            final boolean isBoundNestedShelf =
+                    targetChild instanceof AbstractAdapterView
+                            && ((AbstractAdapterView<?, ?>) targetChild).mShelfBinding != null;
+            if (!isBoundNestedShelf && targetChild instanceof ViewGroup) {
+                final View spatial =
+                        FocusFinder.getInstance()
+                                .findNextFocusFromRect(
+                                        (ViewGroup) targetChild, mFocusRectScratch, direction);
+                if (spatial != null) {
+                    focused = spatial.requestFocus(direction, mFocusRectScratch);
+                }
+            }
+            if (!focused) {
+                focused = targetChild.requestFocus(direction, mFocusRectScratch);
+            }
+        } else {
+            focused = targetChild.requestFocus(direction);
+        }
+        if (!focused && isInTouchMode()) {
+            focused = targetChild.requestFocusFromTouch();
+        }
+        if (!focused && !requestFocus() && isInTouchMode()) {
+            requestFocusFromTouch();
+        }
+    }
+
+    private int computeFocusRevealDelta(final LayoutManager<Cell> layout, final View child) {
         final ScrollDirectionManager axis = layout.getScrollDirectionManager();
-        final int start = layout.getStartSizePadding();
+        int start = layout.getStartSizePadding();
         final int end = start + layout.getSizeInsidePadding(this);
+        final View pinned = layout.getPinnedHeading();
+        if (pinned != null && pinned != child && pinned.getParent() == this) {
+            final int headingEnd = axis.getViewEnd(pinned);
+            if (headingEnd > start && headingEnd < end) {
+                start = headingEnd;
+            }
+        }
         final int before = start - axis.getViewStart(child);
         final int after = end - axis.getViewEnd(child);
-        if (before > 0) scrollForInput(layout.axisDelta(before));
-        else if (after < 0) scrollForInput(layout.axisDelta(after));
-        if (!child.requestFocus(direction)) requestFocus();
+        if (before > 0 && after < 0) return 0;
+        if (before > 0) return layout.axisDelta(before);
+        if (after < 0) return layout.axisDelta(after);
+        return 0;
     }
 
     @Override
@@ -6212,15 +6579,22 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final int scrollForInput(final int displacement) {
         LayoutManager.clearReveal(sceneLayout());
-        return scrollForInput(displacement, false);
+        return scrollForInput(displacement, false, false);
     }
 
     private int scrollForInput(final int displacement, final boolean measurePixels) {
+        return scrollForInput(displacement, measurePixels, false);
+    }
+
+    final int scrollForInput(
+            final int displacement, final boolean measurePixels, final boolean repeating) {
         mScrollBarAwakenedThisFrame = false;
         final LayoutManager<Cell> layout = sceneLayout();
         final long request = layout.viewportRequest();
         mNestedDrag.stopFling();
-        cancelPrefetch();
+        if (!repeating) {
+            cancelPrefetch();
+        }
         discardFlingLayers(false);
         final int generation = layout.bindingGeneration();
         final long before = measurePixels ? layout.exactScrollOffset() : UNKNOWN_SCROLL_OFFSET;
@@ -6257,8 +6631,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         0f);
         layout.clearSettlingLandingZone();
         layout.clearPlannedCandidates();
+        final int adapterDir;
+        if (repeating) {
+            final int physicalBias = frame != 0 ? frame : displacement;
+            adapterDir = physicalBias != 0 ? layout.physicalToAdapterDirection(physicalBias) : 0;
+        } else {
+            adapterDir = 0;
+        }
         if (mWorkingRangeTracker.hasSubscribers() || mEffectivePrefetchCount > 0) {
-            updateWorkingRangeFromLayout(layout, thermalTier, 0);
+            updateWorkingRangeFromLayout(layout, thermalTier, adapterDir);
+        }
+        if (repeating
+                && mPrefetch != null
+                && thermalTier != ThermalGovernor.Tier.SEVERE
+                && frame != 0) {
+            mPrefetch.scheduleWithDeadline(layout.axisDelta(frame), 0L, 0L, false);
         }
         final long after =
                 before == UNKNOWN_SCROLL_OFFSET || generation != layout.bindingGeneration()
@@ -6270,10 +6657,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mScrollBarAwakenedThisFrame = awakenScrollBars();
         }
         if (!mPointerDown) {
-            if (moved || wasMoving || mWasMovingForWorkloadHint) {
-                recordMotionEndedForWorkloadHint(now);
+            if (repeating && moved) {
+                armProgrammaticJumpVote(true);
+            } else {
+                if (moved || wasMoving || mWasMovingForWorkloadHint) {
+                    recordMotionEndedForWorkloadHint(now);
+                }
+                mFrameRateController.onIdle();
             }
-            mFrameRateController.onIdle();
         }
         commitScrollItems(ScrollState.idle);
         maybeEmitSnapCrossingHaptic(applied != 0 ? applied : frame, ScrollState.idle);
@@ -7330,6 +7721,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mLastSkippedPinnedHeading == view) {
             mLastSkippedPinnedHeading = null;
         }
+        if (mConfirmTargetRow == view) {
+            clearConfirmPressedState();
+        }
         if (mCheckedItems != null) {
             view.setActivated(false);
         }
@@ -7403,24 +7797,98 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void removeTemporarilyDetachedView(final View view) {
+        final boolean hadFocus = view == getFocusedChild() || view.hasFocus();
         if (view == getFocusedChild()) {
             clearChildFocus(view);
         }
         if (view.hasFocus()) {
             view.clearFocus();
         }
-        if (view.getParent() != null) {
+        if (view.getParent() == null) {
+            if (view.getAnimation() != null) {
+                view.clearAnimation();
+            }
+            final LayoutParams params =
+                    view.getLayoutParams() != null
+                            ? view.getLayoutParams()
+                            : generateDefaultLayoutParams();
+            attachViewToParent(view, 0, params);
+            removeViewInLayout(view);
+        }
+        if (hadFocus) {
+            anchorFocusAfterChildDetach(view);
+        }
+    }
+
+    private void anchorFocusAfterChildDetach(final View detached) {
+        if (isInTouchMode()
+                || mPassive
+                || !isAttachedToWindow()
+                || !isEnabled()
+                || getVisibility() != VISIBLE
+                || getCount() <= 0
+                || findFocus() != null) {
             return;
         }
-        if (view.getAnimation() != null) {
-            view.clearAnimation();
+        if (getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS) {
+            final LayoutManager<Cell> layout = sceneLayout();
+            final ScrollDirectionManager axis = layout.getScrollDirectionManager();
+            final int start = layout.getStartSizePadding();
+            final int end = start + layout.getSizeInsidePadding(this);
+            final int detachedEdge = axis.getViewStart(detached);
+            final boolean departedStart = detachedEdge < start;
+            View best = null;
+            int bestEdge = departedStart ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+            final int childCount = getChildCount();
+            for (int i = 0; i < childCount; i++) {
+                final View child = getChildAt(i);
+                if (child == null
+                        || child == detached
+                        || child.getVisibility() != VISIBLE
+                        || isMotionCulledChild(child)) {
+                    continue;
+                }
+                final int pos = getPositionForView(child);
+                if (pos == INVALID_POSITION || !isItemEnabled(child, pos)) continue;
+                final int childStart = axis.getViewStart(child);
+                final int childEnd = axis.getViewEnd(child);
+                if (childEnd <= start || childStart >= end) continue;
+                if (departedStart ? childStart < bestEdge : childEnd > bestEdge) {
+                    best = child;
+                    bestEdge = departedStart ? childStart : childEnd;
+                }
+            }
+            if (best != null && !containsBoundShelf(best) && best.requestFocus()) {
+                return;
+            }
         }
-        final LayoutParams params =
-                view.getLayoutParams() != null
-                        ? view.getLayoutParams()
-                        : generateDefaultLayoutParams();
-        attachViewToParent(view, 0, params);
-        removeViewInLayout(view);
+        if (isFocusable()) {
+            mAnchoringHostFocus = true;
+            try {
+                super.requestFocus(FOCUS_DOWN, null);
+            } finally {
+                mAnchoringHostFocus = false;
+            }
+        }
+    }
+
+    private boolean containsBoundShelf(final View view) {
+        if (view != this
+                && view instanceof AbstractAdapterView
+                && ((AbstractAdapterView<?, ?>) view).mShelfBinding != null) {
+            return true;
+        }
+        if (view instanceof ViewGroup) {
+            final ViewGroup group = (ViewGroup) view;
+            final int count = group.getChildCount();
+            for (int i = 0; i < count; i++) {
+                final View child = group.getChildAt(i);
+                if (child != null && containsBoundShelf(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private boolean takeDetachedView(final View child) {
@@ -7475,6 +7943,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         if (mItemGestures != null) mItemGestures.removed(view);
         if (mLastSkippedPinnedHeading == view) mLastSkippedPinnedHeading = null;
+        if (mConfirmTargetRow == view) clearConfirmPressedState();
         if (mCheckedItems != null) view.setActivated(false);
         if (mPassive && view.getAnimation() != null) view.clearAnimation();
         if (takeDetachedView(view)) {
@@ -7671,48 +8140,79 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return super.isVerticalScrollBarEnabled();
     }
 
+    final void onAdapterItemsUpdated(final AdapterUpdate update) {
+        mCleanPreAttachLayout = false;
+        mAttachAnimationLayoutOnly = false;
+        discardFlingLayers(true);
+        if (mItemGestures != null) mItemGestures.cancel();
+        cancelPrefetch();
+        if (!update.changesStructure()) return;
+        mHasPendingDataSetChange = true;
+        mTrajectoryPredictor.reset();
+        mTouchPredictionController.reset();
+        mHasCoalescedDragPending = false;
+        mStagedDragPredictionOffset = 0f;
+        mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
+        clearDragPredictionAndInvalidateIfNeeded();
+        final LayoutManager<?> layout = mAdapterViewInitializer.getLayoutManager();
+        layout.setDragAdmissionMargins(0, 0);
+        layout.clearSettlingLandingZone();
+        layout.clearPlannedCandidates();
+        layout.clearPassivePrefetchScenes();
+        mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
+        mAdapterViewInitializer.getChildTouchListener().updateTrackedPosition(this, update);
+        if (mLastSettledItem != INVALID_POSITION)
+            mLastSettledItem = update.mapPosition(mLastSettledItem);
+        mHasScrollLayout = false;
+        if (mCheckedItems != null) mCheckedItems.updated(update);
+        mNestedDrag.stopFling();
+        refreshAdapterFocus();
+        updateTheEmptyViewVisibility();
+        if (layout.mWindowRetainedPendingHostSync) {
+            layout.mWindowRetainedPendingHostSync = false;
+            syncAfterRetainedWindow();
+        }
+    }
+
+    final void runScheduledAction(final int action) {
+        switch (action) {
+            case ACTION_CLEAR_JUMP_VOTE:
+                if (currentScrollState() == ScrollState.idle
+                        && !mPointerDown
+                        && !mPendingProgrammaticJumpVote) {
+                    mFrameRateController.onIdle();
+                }
+                break;
+            case ACTION_SCROLL_ACCESSIBILITY:
+                dispatchPendingScrollAccessibilityEvent();
+                break;
+            case ACTION_SCHEDULE_DETACHED_CLEANUP:
+                if (!mDetachedCleanupPosted || mDetachedViews.isEmpty()) {
+                    mDetachedCleanupPosted = false;
+                    return;
+                }
+                post(mDetachedCleanupRunnable);
+                break;
+            case ACTION_DETACHED_CLEANUP:
+            default:
+                mDetachedCleanupPosted = false;
+                if (!mDetachedViews.isEmpty()) {
+                    cleanupPendingDetachedViews();
+                }
+                break;
+        }
+    }
+
     private static final class AdapterDataSetObserver extends ItemUpdateObserver {
         private final AbstractAdapterView<?, ?> mView;
 
-        private AdapterDataSetObserver(final AbstractAdapterView<?, ?> view) {
+        AdapterDataSetObserver(final AbstractAdapterView<?, ?> view) {
             mView = view;
         }
 
         @Override
         void onItemsUpdated(final AdapterUpdate update) {
-            mView.mCleanPreAttachLayout = false;
-            mView.mAttachAnimationLayoutOnly = false;
-            mView.discardFlingLayers(true);
-            if (mView.mItemGestures != null) mView.mItemGestures.cancel();
-            mView.cancelPrefetch();
-            if (!update.changesStructure()) return;
-            mView.mHasPendingDataSetChange = true;
-            mView.mTrajectoryPredictor.reset();
-            mView.mTouchPredictionController.reset();
-            mView.mHasCoalescedDragPending = false;
-            mView.mStagedDragPredictionOffset = 0f;
-            mView.mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
-            mView.clearDragPredictionAndInvalidateIfNeeded();
-            final LayoutManager<?> layout = mView.mAdapterViewInitializer.getLayoutManager();
-            layout.setDragAdmissionMargins(0, 0);
-            layout.clearSettlingLandingZone();
-            layout.clearPlannedCandidates();
-            layout.clearPassivePrefetchScenes();
-            mView.mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
-            mView.mAdapterViewInitializer
-                    .getChildTouchListener()
-                    .updateTrackedPosition(mView, update);
-            if (mView.mLastSettledItem != INVALID_POSITION)
-                mView.mLastSettledItem = update.mapPosition(mView.mLastSettledItem);
-            mView.mHasScrollLayout = false;
-            if (mView.mCheckedItems != null) mView.mCheckedItems.updated(update);
-            mView.mNestedDrag.stopFling();
-            mView.refreshAdapterFocus();
-            mView.updateTheEmptyViewVisibility();
-            if (layout.mWindowRetainedPendingHostSync) {
-                layout.mWindowRetainedPendingHostSync = false;
-                mView.syncAfterRetainedWindow();
-            }
+            mView.onAdapterItemsUpdated(update);
         }
 
         @Override
@@ -7741,10 +8241,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
     }
 
-    private static final class AnimationVsyncListener implements VsyncFrameScheduler.FrameListener {
+    private static final class ScheduledAction implements Runnable {
+        private final AbstractAdapterView<?, ?> mView;
+        private final int mAction;
+
+        ScheduledAction(final AbstractAdapterView<?, ?> view, final int action) {
+            mView = view;
+            mAction = action;
+        }
+
+        @Override
+        public void run() {
+            mView.runScheduledAction(mAction);
+        }
+    }
+
+    private static final class HostCallbacks extends DataSetObserver
+            implements VsyncFrameScheduler.FrameListener,
+                    FlingLayerCache.Host,
+                    ViewportObservers.Source {
         private final AbstractAdapterView<?, ?> mView;
 
-        private AnimationVsyncListener(final AbstractAdapterView<?, ?> view) {
+        HostCallbacks(final AbstractAdapterView<?, ?> view) {
             mView = view;
         }
 
@@ -7755,77 +8273,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 final long deadlineNanos) {
             mView.onVsyncAnimationFrame(presentationTimeNanos, frameTimeNanos, deadlineNanos);
         }
-    }
-
-    private static final class ClearProgrammaticJumpVoteRunnable implements Runnable {
-        private final AbstractAdapterView<?, ?> mView;
-
-        private ClearProgrammaticJumpVoteRunnable(final AbstractAdapterView<?, ?> view) {
-            mView = view;
-        }
-
-        @Override
-        public void run() {
-            if (mView.currentScrollState() == ScrollState.idle
-                    && !mView.mPointerDown
-                    && !mView.mPendingProgrammaticJumpVote) {
-                mView.mFrameRateController.onIdle();
-            }
-        }
-    }
-
-    private static final class ScrollAccessibilityRunnable implements Runnable {
-        private final AbstractAdapterView<?, ?> mView;
-
-        private ScrollAccessibilityRunnable(final AbstractAdapterView<?, ?> view) {
-            mView = view;
-        }
-
-        @Override
-        public void run() {
-            mView.dispatchPendingScrollAccessibilityEvent();
-        }
-    }
-
-    private static final class DetachedCleanupScheduleRunnable implements Runnable {
-        private final AbstractAdapterView<?, ?> mView;
-
-        private DetachedCleanupScheduleRunnable(final AbstractAdapterView<?, ?> view) {
-            mView = view;
-        }
-
-        @Override
-        public void run() {
-            if (!mView.mDetachedCleanupPosted || mView.mDetachedViews.isEmpty()) {
-                mView.mDetachedCleanupPosted = false;
-                return;
-            }
-            mView.post(mView.mDetachedCleanupRunnable);
-        }
-    }
-
-    private static final class DetachedCleanupRunnable implements Runnable {
-        private final AbstractAdapterView<?, ?> mView;
-
-        private DetachedCleanupRunnable(final AbstractAdapterView<?, ?> view) {
-            mView = view;
-        }
-
-        @Override
-        public void run() {
-            mView.mDetachedCleanupPosted = false;
-            if (!mView.mDetachedViews.isEmpty()) {
-                mView.cleanupPendingDetachedViews();
-            }
-        }
-    }
-
-    private static final class CachedBoundDataSetObserver extends DataSetObserver {
-        private final AbstractAdapterView<?, ?> mView;
-
-        private CachedBoundDataSetObserver(final AbstractAdapterView<?, ?> view) {
-            mView = view;
-        }
 
         @Override
         public void onChanged() {
@@ -7835,14 +8282,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void onInvalidated() {
             mView.onCachedDataSetInvalidated();
-        }
-    }
-
-    private static final class FlingLayerHost implements FlingLayerCache.Host {
-        private final AbstractAdapterView<?, ?> mView;
-
-        private FlingLayerHost(final AbstractAdapterView<?, ?> view) {
-            mView = view;
         }
 
         @Override
@@ -7858,6 +8297,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         @Override
         public void removeDeferredDiscard(final Runnable action) {
             mView.removeCallbacks(action);
+        }
+
+        @Override
+        public ViewportState getViewportState() {
+            return mView.getViewportState();
         }
     }
 
@@ -7893,6 +8337,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
         static boolean getRect(@NonNull final Outline outline, @NonNull final Rect outRect) {
             return outline.getRect(outRect);
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static final class Api31SoundEffects {
+        private Api31SoundEffects() {}
+
+        static int constantForFocusDirection(final int direction, final boolean repeating) {
+            return SoundEffectConstants.getConstantForFocusDirection(direction, repeating);
         }
     }
 }

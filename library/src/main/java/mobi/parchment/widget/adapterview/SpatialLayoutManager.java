@@ -387,6 +387,31 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     }
 
     @Override
+    int adjacentFocusScrollDelta(final ViewGroup parent, final int position) {
+        if (!hasAScrollTarget() || isPositionDrawn(position)) return 0;
+        final int viewport = getSizeInsidePadding(parent);
+        if (viewport <= 0) return 0;
+        try {
+            final int destinationPosition = clampToAdapter(position);
+            final SpatialIndex index = indexForPosition(destinationPosition);
+            final long top = index.top(destinationPosition);
+            final long bottom = index.bottom(destinationPosition);
+            final long desiredScroll;
+            if (top < mScrollY) {
+                desiredScroll = top;
+            } else if (bottom > mScrollY + viewport) {
+                desiredScroll = bottom - viewport;
+            } else {
+                return 0;
+            }
+            final long bounded = boundedScroll(index, desiredScroll, viewport, getAdapterCount());
+            return boundedDistance(mScrollY - bounded);
+        } catch (final AdapterViewManager.StaleSceneBinding changed) {
+            return 0;
+        }
+    }
+
+    @Override
     public int getScrollToPositionDistance(final ViewGroup parent, final int position) {
         if (!hasAScrollTarget()) return 0;
         final int viewport = getSizeInsidePadding(parent);

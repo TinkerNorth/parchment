@@ -347,15 +347,23 @@ public final class ShelfKeyboardFocusInstrumentedTest {
         }
 
         void verifyUnboundCandidates(final HarnessActivity activity) {
+            assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, mShelf.getDescendantFocusability());
             final ArrayList<View> reverse = candidates(View.FOCUS_BACKWARD);
             assertSame(mBefore, reverse.get(0));
-            assertSame(mShelf, reverse.get(1));
+            assertFalse(reverse.contains(mShelf));
             assertTrue(reverse.contains(activity.getCurrentFocus()));
+            mShelf.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+            final ArrayList<View> beforeMode = candidates(View.FOCUS_BACKWARD);
+            assertSame(mBefore, beforeMode.get(0));
+            assertSame(mShelf, beforeMode.get(1));
+            assertTrue(beforeMode.contains(activity.getCurrentFocus()));
+            mShelf.setDescendantFocusability(ViewGroup.FOCUS_AFTER_DESCENDANTS);
         }
 
         void verifyFocusCandidates(final HarnessActivity activity) {
             final View focused = activity.getCurrentFocus();
             assertEquals("Print 6", focused.getTag());
+            mShelf.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
             final ArrayList<View> reverse = candidates(View.FOCUS_BACKWARD);
             assertSame(mBefore, reverse.get(0));
             assertTrue(reverse.contains(focused));

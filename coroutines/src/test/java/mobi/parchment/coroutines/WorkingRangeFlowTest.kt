@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -165,6 +166,69 @@ internal class WorkingRangeFlowTest {
         assertTrue(enteredCount > 0)
         assertEquals(enteredCount, exitedCount)
         assertTrue(active.isEmpty())
+
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.single().isClosed)
+    }
+
+    @Test
+    fun workingRangeEventsBoundedDropOldestCapsQueuedEventsForSlowCollector() {
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<WorkingRangeEvent>()
+        val job =
+            scope.launch {
+                host
+                    .workingRangeEvents(capacity = 2, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+                    .collect { event ->
+                        seen += event
+                        gate.await()
+                    }
+            }
+        drain()
+        assertEquals(1, seen.size)
+
+        // Generate many rapid working-range transitions while the collector is suspended.
+        repeat(6) {
+            assertTrue(host.scrollByPixels(120) > 0)
+            layoutHost()
+        }
+        assertEquals(1, seen.size)
+
+        assertTrue(gate.complete(Unit))
+        drain()
+        // 1 initial event + at most 2 buffered events retained after overflow.
+        assertEquals(3, seen.size)
+
+        job.cancel()
+        drain()
+        assertTrue(host.subscriptions.single().isClosed)
+    }
+
+    @Test
+    fun workingRangeEventsBoundedDropLatestRetainsEarliestBufferedEvents() {
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<WorkingRangeEvent>()
+        val job =
+            scope.launch {
+                host
+                    .workingRangeEvents(capacity = 2, onBufferOverflow = BufferOverflow.DROP_LATEST)
+                    .collect { event ->
+                        seen += event
+                        gate.await()
+                    }
+            }
+        drain()
+        assertEquals(1, seen.size)
+
+        repeat(6) {
+            assertTrue(host.scrollByPixels(120) > 0)
+            layoutHost()
+        }
+
+        assertTrue(gate.complete(Unit))
+        drain()
+        assertEquals(3, seen.size)
 
         job.cancel()
         drain()
