@@ -51,7 +51,15 @@ final class PassiveWindow<Cell> {
             final int clipStart,
             final int clipEnd,
             final int line) {
-        locate(seed, start, single, wrap, clipStart, clipEnd, line, logicalSubpixelOffset());
+        locate(
+                seed,
+                start,
+                single,
+                wrap,
+                clipStart,
+                clipEnd,
+                line,
+                mLayout.logicalSubpixelOffset());
     }
 
     void locate(
@@ -94,12 +102,6 @@ final class PassiveWindow<Cell> {
         }
         final long limit = wrap ? mFirst + 2L * mCount : mCount;
         findIntersecting(limit, admitStart, admitEnd, line);
-    }
-
-    private float logicalSubpixelOffset() {
-        if (!(mLayout.mViewGroup instanceof AbstractAdapterView)) return 0f;
-        final float physical = ((AbstractAdapterView<?, ?>) mLayout.mViewGroup).subpixelOffset();
-        return physical == 0f ? 0f : mLayout.axisDelta(1) * physical;
     }
 
     private void seek(final int clipStart, final boolean wrap) {

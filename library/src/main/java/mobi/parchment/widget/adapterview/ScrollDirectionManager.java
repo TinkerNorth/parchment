@@ -8,7 +8,6 @@ import android.graphics.drawable.Drawable;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
-import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
 
 /**
  * Abstracts physical and logical scroll/breadth coordinates for vertical and horizontal layouts.
@@ -19,6 +18,11 @@ public class ScrollDirectionManager {
     private boolean mReversed;
     private boolean mReverseReadingLine;
     private int mViewport;
+    private ChildOffsetObserver mOffsetObserver;
+
+    final void setChildOffsetObserver(final ChildOffsetObserver observer) {
+        mOffsetObserver = observer;
+    }
 
     final void setOrder(final boolean reverse, final boolean logicalRtl) {
         mReverseReadingLine = reverse;
@@ -148,10 +152,14 @@ public class ScrollDirectionManager {
         if (dx == 0 && dy == 0) {
             return;
         }
-        final ViewParent parent = view.getParent();
-        final AbstractAdapterView<?, ?> host =
-                parent instanceof AbstractAdapterView ? (AbstractAdapterView<?, ?>) parent : null;
-        final View previousOffsetChild = host != null ? host.beginChildOffset(view) : null;
+        final ChildOffsetObserver observer;
+        if (mOffsetObserver != null) {
+            observer = mOffsetObserver;
+        } else {
+            final ViewParent parent = view.getParent();
+            observer = parent instanceof ChildOffsetObserver ? (ChildOffsetObserver) parent : null;
+        }
+        final View previousOffsetChild = observer != null ? observer.beginChildOffset(view) : null;
         try {
             if (dx != 0) {
                 view.offsetLeftAndRight(dx);
@@ -160,8 +168,8 @@ public class ScrollDirectionManager {
                 view.offsetTopAndBottom(dy);
             }
         } finally {
-            if (host != null) {
-                host.endChildOffset(previousOffsetChild);
+            if (observer != null) {
+                observer.endChildOffset(previousOffsetChild);
             }
         }
     }
@@ -241,8 +249,8 @@ public class ScrollDirectionManager {
      * @return measured size in pixels
      */
     public int getViewGroupSize(final ViewGroup viewGroup) {
-        if (isVerticalScroll()) return ViewGroupUtilities.getViewGroupMeasuredHeight(viewGroup);
-        return ViewGroupUtilities.getViewGroupMeasuredWidth(viewGroup);
+        if (isVerticalScroll()) return View.MeasureSpec.getSize(viewGroup.getMeasuredHeight());
+        return View.MeasureSpec.getSize(viewGroup.getMeasuredWidth());
     }
 
     /**

@@ -514,8 +514,8 @@ public final class ImmediateRevealTest {
         final Rows replacement = new Rows();
         mRows.mRefreshPosition = 21;
         final LayoutManager<?> layout = list.sceneLayout();
-        mRows.unregisterDataSetObserver(LayoutManager.ObserverAccess.get(layout));
-        mRows.registerDataSetObserver(LayoutManager.ObserverAccess.get(layout));
+        mRows.unregisterDataSetObserver(layout.sharedObserver());
+        mRows.registerDataSetObserver(layout.sharedObserver());
         mRows.mRefreshes = 1;
         mRows.mOnRefreshId = new ReplaceRows(list, replacement);
         list.scrollToPositionWithOffset(20, -20);
@@ -798,8 +798,8 @@ public final class ImmediateRevealTest {
         layout(list);
         assertThat(row(list, 0).requestFocusFromTouch()).isTrue();
         final LayoutManager<?> layout = list.sceneLayout();
-        mRows.unregisterDataSetObserver(LayoutManager.ObserverAccess.get(layout));
-        mRows.registerDataSetObserver(LayoutManager.ObserverAccess.get(layout));
+        mRows.unregisterDataSetObserver(layout.sharedObserver());
+        mRows.registerDataSetObserver(layout.sharedObserver());
         final Rows replacement = new Rows();
         mRows.mRefreshes = 1;
         mRows.mOnRefreshId = new ReplaceRows(list, replacement);

@@ -149,11 +149,13 @@ public final class PatternWorkTest {
 
     private static CountingReads countDefinitions(final GridPatternLayoutManager manager)
             throws ReflectiveOperationException {
-        final Field definitions =
-                GridPatternLayoutManager.class.getDeclaredField("mGridPatternGroupDefinitions");
+        final Field chaptersField = GridPatternLayoutManager.class.getDeclaredField("mChapters");
+        chaptersField.setAccessible(true);
+        final Object chapters = chaptersField.get(manager);
+        final Field definitions = chapters.getClass().getDeclaredField("mDefinitions");
         definitions.setAccessible(true);
-        final CountingReads reads = new CountingReads((List<?>) definitions.get(manager));
-        definitions.set(manager, reads);
+        final CountingReads reads = new CountingReads((List<?>) definitions.get(chapters));
+        definitions.set(chapters, reads);
         return reads;
     }
 

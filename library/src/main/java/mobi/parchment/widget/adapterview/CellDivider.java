@@ -7,8 +7,6 @@ import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.view.View;
-import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroup;
-import mobi.parchment.widget.adapterview.gridpatternview.GridPatternLayoutManager;
 
 /** Draws dividers in the gaps between adjacent laid-out collection cells. */
 public final class CellDivider {
@@ -19,13 +17,16 @@ public final class CellDivider {
     private static final int NO_DIVIDER_SIZE = 0;
     private static final int ONE_CELL = 1;
     private static final int HALVES = 2;
+    private static final int MAX_CACHED_CELL_PAIRS = 8;
 
     private final Rect mBounds = new Rect();
     private final Rect mClip = new Rect();
+    private final Rect mTile = new Rect();
     private final ScrollDirectionManager mDirection;
     private final DividerGeometry mGeometry;
     private final DividerGeometry.Rectangles mLiveSegments;
-    private PatternDividers mPatterns;
+    private CachedCellPair[] mCachedPairs;
+    private int mNextPairSlot;
     private final Drawable mDivider;
     private final int mDividerSize;
 
@@ -117,9 +118,8 @@ public final class CellDivider {
         final boolean clip = canvas.getWidth() > 0 && canvas.getHeight() > 0;
         if (clip && !canvas.getClipBounds(mClip)) return;
         final int count = layoutManager.getDrawnCellCount();
-        if (layoutManager.getClass() == GridPatternLayoutManager.class
-                && layoutManager.getCellSpacing() >= 0) {
-            drawPattern(canvas, (GridPatternLayoutManager) layoutManager, count, clip);
+        if (layoutManager.usesCachedCellDividers() && layoutManager.getCellSpacing() >= 0) {
+            drawCachedCells(canvas, layoutManager, count, clip);
             return;
         }
         for (int index = 0; index < count; index++) {
@@ -145,22 +145,70 @@ public final class CellDivider {
         }
     }
 
-    private void drawPattern(
+    private void drawCachedCells(
             final Canvas canvas,
-            final LayoutManager<GridPatternGroup> layout,
+            final LayoutManager<?> layout,
             final int count,
             final boolean clip) {
-        if (mPatterns == null) {
-            mPatterns = new PatternDividers(mGeometry, mDividerSize, mDirection.isVerticalScroll());
-        }
+        if (mCachedPairs == null) mCachedPairs = new CachedCellPair[MAX_CACHED_CELL_PAIRS];
         final int breadthStart = layout.getStartBreadthPadding();
+        final boolean vertical = mDirection.isVerticalScroll();
         for (int index = 0; index < count; index++) {
-            final GridPatternGroup group = layout.mCells.get(index);
-            final int start = layout.getCellStart(group);
-            final GridPatternGroup next = index + 1 < count ? layout.mCells.get(index + 1) : null;
-            final int offset = next == null ? 0 : layout.getCellStart(next) - start;
-            final DividerGeometry.Rectangles segments = mPatterns.segments(group, next, offset);
+            final int start = layout.getDrawnCellStart(index);
+            final int nextIndex = index + 1 < count ? index + 1 : -1;
+            final int offset = nextIndex < 0 ? 0 : layout.getDrawnCellStart(nextIndex) - start;
+            final DividerGeometry.Rectangles segments =
+                    resolveCachedSegments(layout, index, nextIndex, offset, vertical);
             drawSegments(canvas, segments, start, breadthStart, clip);
+        }
+    }
+
+    private DividerGeometry.Rectangles resolveCachedSegments(
+            final LayoutManager<?> layout,
+            final int cellIndex,
+            final int nextCellIndex,
+            final int offset,
+            final boolean vertical) {
+        final Object key = layout.getCachedDividerCellKey(cellIndex);
+        final Object nextKey =
+                nextCellIndex < 0 ? null : layout.getCachedDividerCellKey(nextCellIndex);
+        final int count = layout.getCachedDividerTileCount(cellIndex);
+        final int nextCount =
+                nextCellIndex < 0 ? 0 : layout.getCachedDividerTileCount(nextCellIndex);
+        for (int i = 0; i < mCachedPairs.length; i++) {
+            final CachedCellPair entry = mCachedPairs[i];
+            if (entry != null && entry.matches(key, nextKey, count, nextCount, offset)) {
+                return entry.mSegments;
+            }
+        }
+        CachedCellPair entry = mCachedPairs[mNextPairSlot];
+        if (entry == null) {
+            entry = new CachedCellPair();
+            mCachedPairs[mNextPairSlot] = entry;
+        }
+        entry.set(key, nextKey, count, nextCount, offset);
+        mGeometry.clear();
+        appendCachedTiles(layout, cellIndex, count, 0, vertical);
+        if (nextCellIndex >= 0)
+            appendCachedTiles(layout, nextCellIndex, nextCount, offset, vertical);
+        mGeometry.edges(count, mDividerSize, entry.mSegments);
+        mNextPairSlot = (mNextPairSlot + 1) % mCachedPairs.length;
+        return entry.mSegments;
+    }
+
+    private void appendCachedTiles(
+            final LayoutManager<?> layout,
+            final int cellIndex,
+            final int tileCount,
+            final int offset,
+            final boolean vertical) {
+        for (int index = 0; index < tileCount; index++) {
+            layout.getCachedDividerTileBounds(cellIndex, index, mTile);
+            if (vertical) {
+                mGeometry.add(mTile.top + offset, mTile.left, mTile.bottom + offset, mTile.right);
+            } else {
+                mGeometry.add(mTile.left + offset, mTile.top, mTile.right + offset, mTile.bottom);
+            }
         }
     }
 
@@ -181,6 +229,41 @@ public final class CellDivider {
             if (clip && !Rect.intersects(mClip, mBounds)) continue;
             mDivider.setBounds(mBounds);
             mDivider.draw(canvas);
+        }
+    }
+
+    private static final class CachedCellPair {
+        private final DividerGeometry.Rectangles mSegments = new DividerGeometry.Rectangles();
+        private Object mGeometry;
+        private Object mNextGeometry;
+        private int mCount;
+        private int mNextCount;
+        private int mOffset;
+
+        private void set(
+                final Object geometry,
+                final Object nextGeometry,
+                final int count,
+                final int nextCount,
+                final int offset) {
+            mGeometry = geometry;
+            mNextGeometry = nextGeometry;
+            mCount = count;
+            mNextCount = nextCount;
+            mOffset = offset;
+        }
+
+        private boolean matches(
+                final Object geometry,
+                final Object nextGeometry,
+                final int count,
+                final int nextCount,
+                final int offset) {
+            return mGeometry == geometry
+                    && mNextGeometry == nextGeometry
+                    && mCount == count
+                    && mNextCount == nextCount
+                    && mOffset == offset;
         }
     }
 }

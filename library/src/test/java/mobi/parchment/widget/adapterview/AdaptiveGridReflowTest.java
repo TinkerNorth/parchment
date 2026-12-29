@@ -330,7 +330,7 @@ public final class AdaptiveGridReflowTest {
         assertThat(postOnAnimationCalls[0]).isZero();
 
         probe.layout(0, 0, WIDTH, LANE * 3);
-        final List<?> pendingDetached = ReflectionHelpers.getField(probe, "mDetachedViews");
+        final List<?> pendingDetached = ((AbstractAdapterView<?, ?>) probe).detachedViewsForTest();
         assertThat(pendingDetached).isEmpty();
         mRoot.removeView(probe);
     }
@@ -383,19 +383,16 @@ public final class AdaptiveGridReflowTest {
 
         assertThat(touchActions).doesNotContain(MotionEvent.ACTION_CANCEL);
         assertThat(probeHost.currentScrollState()).isEqualTo(ScrollState.idle);
-        assertThat((Boolean) ReflectionHelpers.getField(probeHost, "mAnimationFrameRequested"))
-                .isFalse();
-        assertThat((Boolean) ReflectionHelpers.getField(probeHost, "mWasMovingForWorkloadHint"))
-                .isFalse();
-        assertThat((Integer) ReflectionHelpers.getField(layout, "mSettlingLandingFirst"))
-                .isEqualTo(LayoutManager.INVALID_POSITION);
-        final Object planned = ReflectionHelpers.getField(layout, "mPlannedPredictor");
+        assertThat(probeHost.isAnimationFrameRequestedForTest()).isFalse();
+        assertThat(probeHost.wasMovingForWorkloadHintForTest()).isFalse();
+        assertThat(layout.settlingLandingFirstForTest()).isEqualTo(LayoutManager.INVALID_POSITION);
+        final Object planned = layout.plannedPredictorForTest();
         assertThat(planned).isNull();
         mRoot.removeView(probe);
     }
 
     private static List<Integer> boundPositions(final AdapterViewManager recycler) {
-        final List<?> bound = ReflectionHelpers.getField(recycler, "mBound");
+        final List<?> bound = recycler.boundEntriesForTest();
         final List<Integer> positions = new ArrayList<>(bound.size());
         for (final Object entry : bound) {
             positions.add(ReflectionHelpers.getField(entry, "mPosition"));

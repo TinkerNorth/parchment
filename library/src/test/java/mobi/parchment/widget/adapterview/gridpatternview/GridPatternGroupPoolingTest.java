@@ -62,7 +62,7 @@ public final class GridPatternGroupPoolingTest {
 
         final GridPatternLayoutManager manager = patternView.layoutManager();
         final List<?> cells = readFieldList(LayoutManager.class, manager, "mCells");
-        final List<?> pool = readFieldList(GridPatternLayoutManager.class, manager, "mGroupPool");
+        final List<?> pool = manager.groupPoolForTest();
 
         final Map<GridPatternGroup, Integer> lastPositionByGroup = new IdentityHashMap<>();
         final Set<GridPatternGroup> distinct = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -109,8 +109,7 @@ public final class GridPatternGroupPoolingTest {
 
         final GridPatternLayoutManager tallManager = tallPattern.layoutManager();
         final List<?> cells = readFieldList(LayoutManager.class, tallManager, "mCells");
-        final List<?> pool =
-                readFieldList(GridPatternLayoutManager.class, tallManager, "mGroupPool");
+        final List<?> pool = tallManager.groupPoolForTest();
 
         assertThat(cells.size()).isGreaterThanOrEqualTo(20);
 
@@ -144,8 +143,7 @@ public final class GridPatternGroupPoolingTest {
                 new GridPatternGroupDefinition(
                         true, Collections.singletonList(new GridPatternItemDefinition(0, 0, 1, 1)));
         manager.addGridPatternGroupDefinition(definition);
-        final List<?> directPool =
-                readFieldList(GridPatternLayoutManager.class, manager, "mGroupPool");
+        final List<?> directPool = manager.groupPoolForTest();
 
         manager.recycleCellContainer(null);
         assertThat(directPool).isEmpty();
@@ -257,7 +255,7 @@ public final class GridPatternGroupPoolingTest {
         layout(patternView, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         final GridPatternLayoutManager manager = patternView.layoutManager();
         final List<?> cells = readFieldList(LayoutManager.class, manager, "mCells");
-        final List<?> pool = readFieldList(GridPatternLayoutManager.class, manager, "mGroupPool");
+        final List<?> pool = manager.groupPoolForTest();
         final Set<GridPatternGroup> active = Collections.newSetFromMap(new IdentityHashMap<>());
         for (final Object item : cells) {
             assertThat(active.add((GridPatternGroup) item)).isTrue();
@@ -352,8 +350,8 @@ public final class GridPatternGroupPoolingTest {
         final AdapterViewManager recycler =
                 (AdapterViewManager)
                         readField(AdapterViewDataSetObserver.class, manager, "mAdapterViewManager");
-        final Map<?, ?> attached =
-                (Map<?, ?>) readField(AdapterViewManager.class, recycler, "mAttached");
+        final Object cache = readField(AdapterViewManager.class, recycler, "mCache");
+        final Map<?, ?> attached = (Map<?, ?>) readField(cache.getClass(), cache, "mAttached");
         assertThat(attached).isEmpty();
 
         armed[0] = false;

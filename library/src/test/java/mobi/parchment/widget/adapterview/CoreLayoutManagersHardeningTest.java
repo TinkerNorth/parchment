@@ -256,7 +256,7 @@ public final class CoreLayoutManagersHardeningTest {
             final CarouselWindow.Recycler replaceRecycler = new CarouselWindow.Recycler();
             replaceRecycler.setAdapter(new ReplacingAdapter(false));
             final AdapterViewManager.BindingGeneration replaceGen =
-                    ReflectionHelpers.getField(replaceRecycler, "mBindings");
+                    replaceRecycler.bindingGenerationTokenForTest();
             final CarouselWindow oldReplaced = createMaskedWindow(200, 100);
             final View rawReplaced = CarouselWindow.contentOf(oldReplaced);
             final TrackingShaderMask replacedMask = factory.mLastMask;
@@ -288,7 +288,7 @@ public final class CoreLayoutManagersHardeningTest {
             final CarouselWindow.Recycler nullRecycler = new CarouselWindow.Recycler();
             nullRecycler.setAdapter(new StaleContentAdapter());
             final AdapterViewManager.BindingGeneration staleGen =
-                    ReflectionHelpers.getField(nullRecycler, "mBindings");
+                    nullRecycler.bindingGenerationTokenForTest();
             ReflectionHelpers.setField(staleGen, "mCurrent", false);
             final CarouselWindow oldNull = createMaskedWindow(200, 100);
             final View rawNull = CarouselWindow.contentOf(oldNull);
@@ -316,7 +316,7 @@ public final class CoreLayoutManagersHardeningTest {
             final CarouselWindow.Recycler reuseRecycler = new CarouselWindow.Recycler();
             reuseRecycler.setAdapter(new ReplacingAdapter(true));
             final AdapterViewManager.BindingGeneration reuseGen =
-                    ReflectionHelpers.getField(reuseRecycler, "mBindings");
+                    reuseRecycler.bindingGenerationTokenForTest();
             final CarouselWindow oldReused = createMaskedWindow(200, 100);
             final View rawReused = CarouselWindow.contentOf(oldReused);
             final TrackingShaderMask reusedMask = factory.mLastMask;

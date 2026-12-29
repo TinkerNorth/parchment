@@ -10,6 +10,7 @@ import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -17,6 +18,7 @@ import androidx.annotation.Nullable;
 public class ChildTouchGestureListener extends AdapterAnimator {
 
     private NestedDrag mNestedDrag;
+    private LayoutHostPort mHostPort;
     private boolean mCrossAxisDrag;
     private boolean mTouchDragStarted;
     private float mLastTouchCoordinate;
@@ -35,6 +37,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     private boolean mIsSingleTapUp;
     private boolean mDispatchingSingleTapUp;
     private boolean mSuppressSnapOnCancel;
+    private boolean mDisallowedParentIntercept;
 
     /**
      * Creates a child-touch gesture listener.
@@ -76,6 +79,10 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         mNestedDrag = nestedDrag;
     }
 
+    void setHostPort(final LayoutHostPort hostPort) {
+        mHostPort = hostPort;
+    }
+
     @Override
     public boolean onFling(
             final MotionEvent first,
@@ -84,11 +91,12 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             final float velocityY) {
         if (!isHostEnabled() || mCrossAxisDrag) return false;
         flushPendingCoalescedDragIfNeeded();
-        if (getViewGroup().hasNestedScrollingParent()
-                && mNestedDrag != null
-                && mNestedDrag.offerFling(velocityX, velocityY)) return true;
-        final boolean sharedDistance = mNestedDrag != null && mNestedDrag.startFling();
-        return fling(velocityX, velocityY, sharedDistance);
+        if (mNestedDrag != null) {
+            final int mode = mNestedDrag.prepareFling(velocityX, velocityY);
+            if (mode == NestedDrag.FLING_CONSUMED_BY_PARENT) return true;
+            return fling(velocityX, velocityY, mode == NestedDrag.FLING_SHARED);
+        }
+        return fling(velocityX, velocityY, false);
     }
 
     @Override
@@ -159,12 +167,17 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
         final boolean nested = mNestedDrag != null && getViewGroup().hasNestedScrollingParent();
         if (!nested && (mNestedDrag == null || !mNestedDrag.isObserving(e2))) {
+            final boolean wasStarted = mTouchDragStarted;
             final boolean handled =
                     e1 == null && first
                             ? dispatchFallbackSuperScroll(e2, distanceX, distanceY)
                             : super.onScroll(e1, e2, distanceX, distanceY);
             if (handled) {
                 mTouchDragStarted = true;
+                if (!wasStarted) {
+                    claimParentInterceptIfScrollable(
+                            Integer.signum((int) (vertical ? distanceY : distanceX)), false);
+                }
             }
             return handled;
         }
@@ -242,6 +255,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
     }
 
     private void applyTouchDistance(final int distance, final boolean nested) {
+        final boolean wasStarted = mTouchDragStarted;
         int remaining = mNestedDrag.releaseStretch(distance);
         if (nested) {
             final int gesture = mNestedDrag.touchGeneration();
@@ -249,6 +263,9 @@ public class ChildTouchGestureListener extends AdapterAnimator {
             if (gesture != mNestedDrag.touchGeneration()) return;
         }
         mTouchDragStarted = true;
+        if (!wasStarted) {
+            claimParentInterceptIfScrollable(Integer.signum(distance), nested);
+        }
         final boolean vertical = isVertical();
         accumulateDrag(vertical ? 0 : remaining, vertical ? remaining : 0);
         if (remaining == 0) {
@@ -325,16 +342,13 @@ public class ChildTouchGestureListener extends AdapterAnimator {
 
         final int pointerCount = event.getPointerCount();
 
-        final AbstractAdapterView<?, ?> adapterView =
-                viewGroup instanceof AbstractAdapterView
-                        ? (AbstractAdapterView<?, ?>) viewGroup
-                        : null;
+        final LayoutHostPort hostPort = mHostPort;
         final int childCount = viewGroup.getChildCount();
         final int scrollX = viewGroup.getScrollX();
         final int scrollY = viewGroup.getScrollY();
 
-        if (adapterView != null) {
-            final int[] order = adapterView.acquireHitTestOrder(childCount);
+        if (hostPort != null) {
+            final int[] order = hostPort.acquireHitTestOrder(childCount);
             try {
                 final int effectiveCount = Math.min(childCount, order.length);
                 for (int p = 0; p < pointerCount; p++) {
@@ -342,8 +356,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
                     final float touchY = event.getY(p);
 
                     for (int i = effectiveCount - 1; i >= 0; i--) {
-                        final View child =
-                                adapterView.childAtOrderedIndex(effectiveCount, order[i]);
+                        final View child = hostPort.childAtOrderedIndex(effectiveCount, order[i]);
                         if (hitTestsChild(child, touchX, touchY, scrollX, scrollY)) {
                             if (isInteractiveTouchTarget(child)) {
                                 mInitialTouchView = child;
@@ -353,7 +366,7 @@ public class ChildTouchGestureListener extends AdapterAnimator {
                     }
                 }
             } finally {
-                adapterView.releaseHitTestOrder(order);
+                hostPort.releaseHitTestOrder(order);
             }
             return super.onDown(event);
         }
@@ -466,9 +479,8 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         if (view == null || !isHostEnabled()) {
             return false;
         }
-        final ViewGroup viewGroup = getViewGroup();
-        if (viewGroup instanceof AbstractAdapterView) {
-            return ((AbstractAdapterView<?, ?>) viewGroup).isItemEnabled(view);
+        if (mHostPort != null) {
+            return mHostPort.isItemEnabled(view);
         }
         return view.isEnabled();
     }
@@ -518,7 +530,42 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         }
     }
 
+    private void claimParentInterceptIfScrollable(final int direction, final boolean nested) {
+        if (mDisallowedParentIntercept) return;
+        final ViewGroup viewGroup = getViewGroup();
+        if (viewGroup == null) return;
+        final ViewParent parent = viewGroup.getParent();
+        if (parent == null) return;
+        final boolean canScroll;
+        if (nested) {
+            canScroll = true;
+        } else if (mHostPort != null) {
+            canScroll =
+                    mHostPort.hasHostNestedScrollingParent()
+                            || (direction != 0 && mHostPort.canHostScrollInDirection(direction));
+        } else {
+            canScroll =
+                    direction != 0
+                            && (isVertical()
+                                    ? viewGroup.canScrollVertically(direction)
+                                    : viewGroup.canScrollHorizontally(direction));
+        }
+        if (canScroll) {
+            parent.requestDisallowInterceptTouchEvent(true);
+            mDisallowedParentIntercept = true;
+        }
+    }
+
+    private void releaseParentInterceptDisallow() {
+        if (!mDisallowedParentIntercept) return;
+        mDisallowedParentIntercept = false;
+        final ViewGroup viewGroup = getViewGroup();
+        final ViewParent parent = viewGroup != null ? viewGroup.getParent() : null;
+        if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+    }
+
     private void stopTouch() {
+        releaseParentInterceptDisallow();
         if (!mIsSingleTapUp && mInitialTouchView != null) {
             mInitialTouchView.setPressed(false);
         }

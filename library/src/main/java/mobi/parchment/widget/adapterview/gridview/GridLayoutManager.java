@@ -96,6 +96,12 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
+    protected boolean usesDeferredRtlMeasurement() {
+        return getClass() == GridLayoutManager.class
+                && getAdapterViewManager().getClass() == AdapterViewManager.class;
+    }
+
+    @Override
     protected boolean hasVariableCellMembership() {
         return mSpanLookup != null;
     }
@@ -839,6 +845,16 @@ public class GridLayoutManager extends LayoutManager<Group> {
     }
 
     @Override
+    protected boolean usesMultiViewCells() {
+        return true;
+    }
+
+    @Override
+    protected int passiveMemberEnd(final int maximum, final int size) {
+        return getSizeOffset(maximum, size, getCellSpacing()) + size;
+    }
+
+    @Override
     protected int memberEnd(final Group group, final int index) {
         final int member = getViewSize(getCellView(group, index));
         return getSizeOffset(getCellSize(group), member, getCellSpacing()) + member;
@@ -847,43 +863,33 @@ public class GridLayoutManager extends LayoutManager<Group> {
     // End-aligned scroll-axis offsets intentionally subtract cellSpacing to match the compensating
     // +cellSpacing offset in getPlacedSceneStart(Group) and passive bottom-aligned grid contracts.
     private int getSizeOffset(final int parentSize, final int childSize, final int cellSpacing) {
-        if (!isVerticalScroll()) {
-            if (mGridLayoutManagerAttributes.isRight()) {
-                return parentSize - cellSpacing - childSize;
-            } else if (mGridLayoutManagerAttributes.isLeft()) {
-                return 0;
-            } else {
-                return (parentSize - childSize) / 2;
-            }
-        } else {
-            if (mGridLayoutManagerAttributes.isBottom()) {
-                return parentSize - cellSpacing - childSize;
-            } else if (mGridLayoutManagerAttributes.isTop()) {
-                return 0;
-            } else {
-                return (parentSize - childSize) / 2;
-            }
+        final boolean vertical = isVerticalScroll();
+        if (vertical
+                ? mGridLayoutManagerAttributes.isBottom()
+                : mGridLayoutManagerAttributes.isRight()) {
+            return parentSize - cellSpacing - childSize;
         }
+        if (vertical
+                ? mGridLayoutManagerAttributes.isTop()
+                : mGridLayoutManagerAttributes.isLeft()) {
+            return 0;
+        }
+        return (parentSize - childSize) / 2;
     }
 
     private int getBreadthOffset(final int breadth, final int groupBreadth) {
-        if (isVerticalScroll()) {
-            if (mGridLayoutManagerAttributes.isRight()) {
-                return breadth - groupBreadth;
-            } else if (mGridLayoutManagerAttributes.isLeft()) {
-                return 0;
-            } else {
-                return (breadth - groupBreadth) / 2;
-            }
-        } else {
-            if (mGridLayoutManagerAttributes.isBottom()) {
-                return breadth - groupBreadth;
-            } else if (mGridLayoutManagerAttributes.isTop()) {
-                return 0;
-            } else {
-                return (breadth - groupBreadth) / 2;
-            }
+        final boolean vertical = isVerticalScroll();
+        if (vertical
+                ? mGridLayoutManagerAttributes.isRight()
+                : mGridLayoutManagerAttributes.isBottom()) {
+            return breadth - groupBreadth;
         }
+        if (vertical
+                ? mGridLayoutManagerAttributes.isLeft()
+                : mGridLayoutManagerAttributes.isTop()) {
+            return 0;
+        }
+        return (breadth - groupBreadth) / 2;
     }
 
     @Override

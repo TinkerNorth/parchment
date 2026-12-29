@@ -51,6 +51,21 @@ abstract class SpatialLayoutManager<I extends SpatialIndex> extends ListLayoutMa
     }
 
     @Override
+    protected boolean usesSpatialPlacement() {
+        return true;
+    }
+
+    @Override
+    protected boolean usesStandardLinearExtentIndex() {
+        return false;
+    }
+
+    @Override
+    protected boolean supportsTabFocusNavigation() {
+        return false;
+    }
+
+    @Override
     protected int mediaDimension(final int position, final boolean width) {
         return width
                 ? getChildWidthMeasureSpecSize(position)
