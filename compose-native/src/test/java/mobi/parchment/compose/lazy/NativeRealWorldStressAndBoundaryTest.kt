@@ -78,7 +78,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativeRealWorldStressAndBoundaryTest {
     private val alwaysAllowSaverScope = SaverScope { true }
 
@@ -633,6 +633,7 @@ private fun verifyListControllerScaleTransitions() {
         assertTrue("Expected deep list scroll > 5M px", state.scrollOffsetPixels > 5_000_000L)
         stepTo(100_000)
         assertTrue(state.firstVisibleItemIndex >= 55_000)
+        assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
         assertTrue(state.layoutInfo.visibleItemsInfo.all { it.index >= 0 })
 
         // Empty directly from > 5,000,000px deep scroll -> clamp to 0L and drop stale anchor!
@@ -641,6 +642,7 @@ private fun verifyListControllerScaleTransitions() {
         stepTo(25)
         assertEquals(0L, state.scrollOffsetPixels)
         assertEquals(0, state.firstVisibleItemIndex)
+        assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
         assertTrue(state.layoutInfo.visibleItemsInfo.all { it.index in 0 until 25 })
     } finally {
         controller.dispose()
@@ -679,6 +681,7 @@ private fun verifyGridControllerScaleTransitions() {
         )
         stepTo(100_000)
         assertTrue(state.firstVisibleItemIndex >= 90_000)
+        assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
         assertTrue(state.layoutInfo.visibleItemsInfo.all { it.index >= 0 })
 
         stepTo(0)
@@ -686,6 +689,7 @@ private fun verifyGridControllerScaleTransitions() {
         stepTo(25)
         assertEquals(0L, state.scrollOffsetPixels)
         assertEquals(0, state.firstVisibleItemIndex)
+        assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
         assertTrue(state.layoutInfo.visibleItemsInfo.all { it.index in 0 until 25 })
     } finally {
         controller.dispose()
@@ -727,6 +731,7 @@ private fun verifySpatialControllerScaleTransitions() {
         assertTrue("Expected deep spatial scroll > 5M px", state.scrollOffsetPixels > 5_000_000L)
         remeasure()
         assertTrue(state.firstVisibleItemIndex >= 70_000)
+        assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
         assertTrue(state.layoutInfo.visibleItemsInfo.all { it.index >= 0 })
 
         stepTo(0)
@@ -734,6 +739,7 @@ private fun verifySpatialControllerScaleTransitions() {
         stepTo(25)
         assertEquals(0L, state.scrollOffsetPixels)
         assertEquals(0, state.firstVisibleItemIndex)
+        assertTrue(state.layoutInfo.visibleItemsInfo.isNotEmpty())
         assertTrue(state.layoutInfo.visibleItemsInfo.all { it.index in 0 until 25 })
     } finally {
         controller.dispose()

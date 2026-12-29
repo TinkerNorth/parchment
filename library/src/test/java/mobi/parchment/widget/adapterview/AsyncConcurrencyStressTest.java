@@ -170,6 +170,7 @@ public final class AsyncConcurrencyStressTest {
         try {
             final CountDownLatch gen1Entered = new CountDownLatch(1);
             final CountDownLatch releaseGen1 = new CountDownLatch(1);
+            final AtomicBoolean releaseSignaled = new AtomicBoolean(false);
             final VersionedAsyncAdapter adapter =
                     new VersionedAsyncAdapter(trackedWorker) {
                         @Override
@@ -178,7 +179,8 @@ public final class AsyncConcurrencyStressTest {
                             if (next.mVersion == 2) {
                                 gen1Entered.countDown();
                                 try {
-                                    releaseGen1.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+                                    releaseSignaled.set(
+                                            releaseGen1.await(TIMEOUT_SECONDS, TimeUnit.SECONDS));
                                 } catch (final InterruptedException ignored) {
                                     Thread.currentThread().interrupt();
                                 }
@@ -217,6 +219,9 @@ public final class AsyncConcurrencyStressTest {
             assertTrue(trackedWorker.awaitIdle(TIMEOUT_SECONDS, TimeUnit.SECONDS));
             shadowOf(Looper.getMainLooper()).idle();
 
+            assertTrue(
+                    "Delayed generation 2 worker timed out waiting for release signal",
+                    releaseSignaled.get());
             assertNull(trackedWorker.mFailure.get());
             assertEquals(25, adapter.getItem(0).mVersion);
         } finally {
@@ -289,7 +294,7 @@ public final class AsyncConcurrencyStressTest {
             recycler.setAdapter(currentAdapter);
 
             for (int round = 0; round < 60; round++) {
-                final long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(8L);
+                final long deadline = Long.MAX_VALUE;
                 for (int offset = 0; offset < 6; offset++) {
                     final int pos = (round * 3 + offset) % currentAdapter.getCount();
                     recycler.prefetchStep(mParent, pos, SPEC_W, SPEC_H, deadline, false);

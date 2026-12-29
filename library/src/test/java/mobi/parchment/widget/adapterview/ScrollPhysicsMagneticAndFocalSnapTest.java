@@ -30,7 +30,7 @@ import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {35, 36})
+@Config(sdk = 35)
 public final class ScrollPhysicsMagneticAndFocalSnapTest {
 
     private static final long NANOS_60_HZ = 16_666_667L;

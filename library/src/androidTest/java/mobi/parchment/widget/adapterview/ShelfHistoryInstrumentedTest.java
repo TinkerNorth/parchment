@@ -612,7 +612,9 @@ public final class ShelfHistoryInstrumentedTest {
             throws InterruptedException {
         final Handoff handoff = new Handoff();
         mActivity.getScenario().onActivity(handoff);
-        handoff.mDrawn.await(3, TimeUnit.SECONDS);
+        assertTrue(
+                "Timed out waiting for prepared duplicate snapshot draw",
+                handoff.mDrawn.await(3, TimeUnit.SECONDS));
         mActivity.getScenario().onActivity(new CheckHandoff(handoff));
     }
 

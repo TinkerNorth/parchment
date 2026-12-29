@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package mobi.parchment.widget.adapterview;
+
+import android.content.Context;
+import android.view.InputDevice;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.BaseAdapter;
+import android.widget.FrameLayout;
+import org.robolectric.util.ReflectionHelpers;
+
+/**
+ * Shared Robolectric test fixtures for {@code :library} view tests: deterministic monotonic clock,
+ * exact measure/layout mounting, headless window visibility propagation, touch-event dispatch, and
+ * lightweight fixed-extent rows adapter.
+ */
+public final class ParchmentViewTestFixtures {
+
+    private ParchmentViewTestFixtures() {}
+
+    /**
+     * Attaches {@code child} to {@code host} at exact pixel dimensions and runs an immediate
+     * measure + layout pass.
+     */
+    public static void mountAndLayout(
+            final FrameLayout host, final View child, final int widthPx, final int heightPx) {
+        host.removeAllViews();
+        host.addView(child, new FrameLayout.LayoutParams(widthPx, heightPx));
+        layoutExactly(child, widthPx, heightPx);
+    }
+
+    /** Measures and lays out {@code view} at exact pixel dimensions {@code (widthPx, heightPx)}. */
+    public static void layoutExactly(final View view, final int widthPx, final int heightPx) {
+        view.measure(
+                View.MeasureSpec.makeMeasureSpec(widthPx, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY));
+        view.layout(0, 0, widthPx, heightPx);
+    }
+
+    /** Marks a Robolectric attached view's window as {@link View#VISIBLE}. */
+    public static void makeWindowVisible(final View view) {
+        final Object attachInfo = ReflectionHelpers.getField(view, "mAttachInfo");
+        if (attachInfo != null) {
+            ReflectionHelpers.setField(attachInfo, "mWindowVisibility", View.VISIBLE);
+        }
+    }
+
+    /** Dispatches a single touchscreen {@link MotionEvent} and recycles it immediately. */
+    public static boolean dispatchTouch(
+            final View target,
+            final long downTimeMs,
+            final long eventTimeMs,
+            final int action,
+            final float x,
+            final float y) {
+        final MotionEvent event = MotionEvent.obtain(downTimeMs, eventTimeMs, action, x, y, 0);
+        event.setSource(InputDevice.SOURCE_TOUCHSCREEN);
+        try {
+            return target.dispatchTouchEvent(event);
+        } finally {
+            event.recycle();
+        }
+    }
+
+    /** Deterministic monotonic nanosecond clock eliminating {@link System#nanoTime()} jitter. */
+    public static final class FakeClock {
+        private long mNowNanos;
+
+        public FakeClock(final long initialNanos) {
+            mNowNanos = initialNanos;
+        }
+
+        public long nowNanos() {
+            return mNowNanos;
+        }
+
+        public void setNanos(final long nowNanos) {
+            mNowNanos = nowNanos;
+        }
+
+        public void advanceNanos(final long deltaNanos) {
+            mNowNanos += deltaNanos;
+        }
+
+        public void advanceMillis(final long deltaMillis) {
+            mNowNanos += deltaMillis * 1_000_000L;
+        }
+    }
+
+    /** Minimal stable-ID fixed-size {@link BaseAdapter} for vertical or horizontal view tests. */
+    public static final class FixedRowsAdapter extends BaseAdapter {
+        private final int mCount;
+        private final int mWidthPx;
+        private final int mHeightPx;
+        private final boolean mFocusable;
+        private int mBindCount;
+
+        public FixedRowsAdapter(
+                final int count, final int widthPx, final int heightPx, final boolean focusable) {
+            mCount = count;
+            mWidthPx = widthPx;
+            mHeightPx = heightPx;
+            mFocusable = focusable;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return Integer.valueOf(position);
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position + 1L;
+        }
+
+        @Override
+        public boolean hasStableIds() {
+            return true;
+        }
+
+        public int bindCount() {
+            return mBindCount;
+        }
+
+        public void resetBindCount() {
+            mBindCount = 0;
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            mBindCount++;
+            final Context context = parent.getContext();
+            final View row = convertView != null ? convertView : new View(context);
+            row.setLayoutParams(new ViewGroup.LayoutParams(mWidthPx, mHeightPx));
+            row.setMinimumWidth(mWidthPx);
+            row.setMinimumHeight(mHeightPx);
+            row.setFocusable(mFocusable);
+            row.setTag(Integer.valueOf(position));
+            return row;
+        }
+    }
+}

@@ -495,9 +495,8 @@ public final class TvFocusInputAndScrollHardeningTest {
         idle();
         final View pinnedAfter =
                 ((AbstractAdapterView<?, ?>) grid).sceneLayout().getPinnedHeading();
-        if (pinnedAfter != null) {
-            assertThat(item2.getTop()).isGreaterThanOrEqualTo(pinnedAfter.getBottom());
-        }
+        assertThat(pinnedAfter).isNotNull();
+        assertThat(item2.getTop()).isGreaterThanOrEqualTo(pinnedAfter.getBottom());
     }
 
     @Test

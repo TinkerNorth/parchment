@@ -3,6 +3,10 @@
 
 package mobi.parchment;
 
+import static mobi.parchment.LayoutParityAssertions.assertSameLayoutParams;
+import static mobi.parchment.LayoutParityAssertions.assertSamePaddings;
+import static mobi.parchment.LayoutParityAssertions.drawToBitmap;
+import static mobi.parchment.LayoutParityAssertions.hasNonBlankPixels;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -465,39 +469,6 @@ public final class ArchivePrintsTest {
         confirm.setContentDescription(screen.getString(R.string.archive_confirm_named, title));
     }
 
-    private static void assertSameLayoutParams(final View compiled, final View inflated) {
-        final ViewGroup.LayoutParams compiledLp = compiled.getLayoutParams();
-        final ViewGroup.LayoutParams inflatedLp = inflated.getLayoutParams();
-        assertThat(compiledLp).isNotNull();
-        assertThat(inflatedLp).isNotNull();
-        assertThat(compiledLp.getClass()).isEqualTo(inflatedLp.getClass());
-        assertThat(compiledLp.width).isEqualTo(inflatedLp.width);
-        assertThat(compiledLp.height).isEqualTo(inflatedLp.height);
-        if (inflatedLp instanceof LinearLayout.LayoutParams) {
-            final LinearLayout.LayoutParams compiledLinear = (LinearLayout.LayoutParams) compiledLp;
-            final LinearLayout.LayoutParams inflatedLinear = (LinearLayout.LayoutParams) inflatedLp;
-            assertThat(compiledLinear.weight).isEqualTo(inflatedLinear.weight);
-            assertThat(compiledLinear.gravity).isEqualTo(inflatedLinear.gravity);
-        }
-        if (inflatedLp instanceof ViewGroup.MarginLayoutParams) {
-            final ViewGroup.MarginLayoutParams compiledMargins =
-                    (ViewGroup.MarginLayoutParams) compiledLp;
-            final ViewGroup.MarginLayoutParams inflatedMargins =
-                    (ViewGroup.MarginLayoutParams) inflatedLp;
-            assertThat(compiledMargins.leftMargin).isEqualTo(inflatedMargins.leftMargin);
-            assertThat(compiledMargins.topMargin).isEqualTo(inflatedMargins.topMargin);
-            assertThat(compiledMargins.rightMargin).isEqualTo(inflatedMargins.rightMargin);
-            assertThat(compiledMargins.bottomMargin).isEqualTo(inflatedMargins.bottomMargin);
-        }
-    }
-
-    private static void assertSamePaddings(final View compiled, final View inflated) {
-        assertThat(compiled.getPaddingLeft()).isEqualTo(inflated.getPaddingLeft());
-        assertThat(compiled.getPaddingTop()).isEqualTo(inflated.getPaddingTop());
-        assertThat(compiled.getPaddingRight()).isEqualTo(inflated.getPaddingRight());
-        assertThat(compiled.getPaddingBottom()).isEqualTo(inflated.getPaddingBottom());
-    }
-
     private static void assertSameTextViewStyle(final TextView compiled, final TextView inflated) {
         assertThat(compiled.getImportantForAccessibility())
                 .isEqualTo(inflated.getImportantForAccessibility());
@@ -507,33 +478,6 @@ public final class ArchivePrintsTest {
         assertThat(compiled.getTransformationMethod() == null)
                 .isEqualTo(inflated.getTransformationMethod() == null);
         assertThat(compiled.getText().toString()).isEqualTo(inflated.getText().toString());
-    }
-
-    private static Bitmap drawToBitmap(final View view) {
-        final Bitmap bitmap =
-                Bitmap.createBitmap(view.getWidth(), view.getHeight(), Bitmap.Config.ARGB_8888);
-        final Canvas canvas = new Canvas(bitmap);
-        view.draw(canvas);
-        return bitmap;
-    }
-
-    private static boolean hasNonBlankPixels(final Bitmap bitmap) {
-        int first = 0;
-        boolean sawNonZero = false;
-        for (int y = 0; y < bitmap.getHeight(); y++) {
-            for (int x = 0; x < bitmap.getWidth(); x++) {
-                final int pixel = bitmap.getPixel(x, y);
-                if (pixel != 0) {
-                    if (!sawNonZero) {
-                        first = pixel;
-                        sawNonZero = true;
-                    } else if (pixel != first) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
     }
 
     private static ListView<?> layout(final ArchivePrintsActivity screen) {

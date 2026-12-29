@@ -33,12 +33,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
 public class NativeM3CarouselAutoPlayIndicatorTest {
     @Test
     public fun carouselSurfaceHeroAndMultiBrowseMatchLegacyAndWrapCircularly() {

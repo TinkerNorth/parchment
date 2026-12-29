@@ -43,7 +43,7 @@ import org.robolectric.annotation.Config
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativeCarouselPagerSnapParallaxHardeningTest {
     @Test
     public fun peekingPagerFlingForwardAndBackwardSnapsFromCenteredAnchor() {

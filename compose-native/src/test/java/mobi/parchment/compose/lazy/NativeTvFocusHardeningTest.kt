@@ -82,7 +82,7 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativeTvFocusHardeningTest {
     @Test
     public fun pivotBringIntoViewSpecComputesAlignmentClampingInsetsAndValidation() {

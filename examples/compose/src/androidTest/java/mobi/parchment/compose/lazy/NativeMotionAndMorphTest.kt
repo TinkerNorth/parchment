@@ -71,35 +71,54 @@ class NativeMotionAndMorphTest {
 
     @Test
     fun circularPagerDepthBackdropCoverFlowAndMorphContainerRenderAndSwitchModes() {
-        activity.scenario.onActivity { screen ->
-            val pagerState = ParchmentState()
-            val morphState = ParchmentState()
-            val modeState = mutableStateOf(ParchmentMorphMode.LIST)
-            val backState = ParchmentBackReturnState()
-            val host =
-                mountCompose(screen, 320, 480) {
-                    StageTenShowcase(
-                        pagerState = pagerState,
-                        morphState = morphState,
-                        mode = modeState.value,
-                        backState = backState,
-                    )
-                }
+        val pagerState = ParchmentState()
+        val morphState = ParchmentState()
+        val modeState = mutableStateOf(ParchmentMorphMode.LIST)
+        val backState = ParchmentBackReturnState()
 
-            val root = findRootForTest(host).semanticsOwner.unmergedRootSemanticsNode
-            val pagerNode = findNodeByTag(root, "pager")
-            val collection = pagerNode.config[SemanticsProperties.CollectionInfo]
-            assertEquals(5, collection.columnCount)
-            assertEquals(5, pagerState.layoutInfo.totalItemsCount)
-            assertTrue(pagerState.layoutInfo.visibleItemsInfo.isNotEmpty())
+        withMotionRecomposer(
+            motionScale = SwitchableMotionScale(1f),
+            widthPx = 320,
+            heightPx = 480,
+            content = {
+                StageTenShowcase(
+                    pagerState = pagerState,
+                    morphState = morphState,
+                    mode = modeState.value,
+                    backState = backState,
+                )
+            },
+        ) { host ->
+            awaitFrames(3)
+            runOnMain {
+                val root = findRootForTest(host).semanticsOwner.unmergedRootSemanticsNode
+                val pagerNode = findNodeByTag(root, "pager")
+                val collection = pagerNode.config[SemanticsProperties.CollectionInfo]
+                assertEquals(5, collection.columnCount)
+                assertEquals(5, pagerState.layoutInfo.totalItemsCount)
+                assertTrue(pagerState.layoutInfo.visibleItemsInfo.isNotEmpty())
+                val listVisible = morphState.layoutInfo.visibleItemsInfo
+                assertTrue("Initial LIST mode must render visible items", listVisible.isNotEmpty())
+                assertEquals(
+                    "Initial LIST mode must lay out a single column",
+                    1,
+                    listVisible.map { it.offset.x }.distinct().size,
+                )
 
-            modeState.value = ParchmentMorphMode.GRID
-            host.measure(
-                MeasureSpec.makeMeasureSpec(320, MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(480, MeasureSpec.EXACTLY),
-            )
-            host.layout(0, 0, 320, 480)
-            assertTrue(morphState.layoutInfo.visibleItemsInfo.isNotEmpty())
+                modeState.value = ParchmentMorphMode.GRID
+                Snapshot.sendApplyNotifications()
+            }
+            awaitFrames(3)
+            runOnMain {
+                val gridVisible = morphState.layoutInfo.visibleItemsInfo
+                assertTrue("GRID mode must render visible items after recomposition", gridVisible.isNotEmpty())
+                val distinctColumns = gridVisible.map { it.offset.x }.distinct()
+                assertEquals(
+                    "GRID mode must lay out 2 distinct columns, got x=$distinctColumns",
+                    2,
+                    distinctColumns.size,
+                )
+            }
         }
     }
 
@@ -520,23 +539,6 @@ class NativeMotionAndMorphTest {
 
     private fun runOnMain(block: () -> Unit) {
         InstrumentationRegistry.getInstrumentation().runOnMainSync(block)
-    }
-
-    private fun mountCompose(
-        screen: ShelfConsumerActivity,
-        width: Int,
-        height: Int,
-        content: @Composable () -> Unit,
-    ): ComposeView {
-        val view = ComposeView(screen)
-        view.setContent(content)
-        screen.setContentView(view, ViewGroup.LayoutParams(width, height))
-        view.measure(
-            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
-        )
-        view.layout(0, 0, width, height)
-        return view
     }
 
     private fun findRootForTest(view: View): RootForTest {

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import android.app.Activity;
+import android.os.Build;
 import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
@@ -32,13 +33,11 @@ public final class AdpfGpuWorkloadHintTest {
 
     @Before
     public void setUp() {
-        AdpfNativeBridge.setOpsForTest(null);
         AdpfNativeBridge.resetNativeLoadStateForTest();
     }
 
     @After
     public void tearDown() {
-        AdpfNativeBridge.setOpsForTest(null);
         AdpfNativeBridge.resetNativeLoadStateForTest();
     }
 
@@ -71,9 +70,10 @@ public final class AdpfGpuWorkloadHintTest {
     public void api36_gpuBurstHintDispatchesReasonGpuBurstTracksCountersAndHonorsClose() {
         final FakeOps ops = new FakeOps();
         ops.mNextHandle = 0x55AA1234L;
-        AdpfNativeBridge.setOpsForTest(ops);
 
-        final AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create();
+        final AdpfWorkloadHintSink sink =
+                AdpfWorkloadHintSink.create(
+                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK);
         assertThat(sink.isActive()).isTrue();
 
         assertThatThrownBy(new GpuHintCall(sink, true, -100L))
@@ -105,16 +105,26 @@ public final class AdpfGpuWorkloadHintTest {
                 true,
                 AdpfNativeBridge.REASON_GPU_BURST);
 
+        // Permission-denied GPU burst is non-terminal and leaves GPU enabled for later bursts.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED;
+        sink.notifyGpuWorkloadIncrease(true, 8_000_000L);
+        assertThat(sink.isActive()).isTrue();
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuAcceptedHintCount()).isEqualTo(1);
+        assertThat(sink.getLastResultCode())
+                .isEqualTo(AdpfWorkloadHintSink.RESULT_PERMISSION_DENIED);
+
         // Rate-limited combined CPU+GPU hint increments GPU dispatched but not GPU accepted.
         ops.mNextResult = AdpfWorkloadHintSink.RESULT_RATE_LIMITED;
         sink.notifyWorkloadIncrease(true, true, WorkloadHintSink.Reason.FLING_START);
-        assertThat(sink.getDispatchedHintCount()).isEqualTo(3);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(4);
         assertThat(sink.getAcceptedHintCount()).isEqualTo(2);
         assertThat(sink.getRateLimitedHintCount()).isEqualTo(1);
-        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(2);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(3);
         assertThat(sink.getGpuAcceptedHintCount()).isEqualTo(1);
         assertDispatch(
-                ops.mDispatches.get(2),
+                ops.mDispatches.get(3),
                 0x55AA1234L,
                 true,
                 true,
@@ -123,9 +133,39 @@ public final class AdpfGpuWorkloadHintTest {
         // Post-close GPU hints are no-ops.
         sink.close();
         sink.notifyGpuWorkloadIncrease(true, 8_000_000L);
-        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(2);
-        assertThat(ops.mDispatches).hasSize(3);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(3);
+        assertThat(ops.mDispatches).hasSize(4);
         assertThat(ops.mClosedHandles).containsExactly(0x55AA1234L);
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void api36_gpuNotSupportedDowngradesToCpuOnlyWhileCpuNotSupportedClosesSession() {
+        final FakeOps ops = new FakeOps();
+        ops.mNextHandle = 0x55AA5678L;
+
+        final AdpfWorkloadHintSink sink =
+                AdpfWorkloadHintSink.create(
+                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK);
+
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        assertThat(sink.isActive()).isTrue();
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(ops.mClosedHandles).isEmpty();
+
+        // GPU-only hints are now skipped in CPU_ONLY state.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_OK;
+        sink.notifyGpuWorkloadIncrease(true, 16_000_000L);
+        assertThat(sink.getGpuDispatchedHintCount()).isEqualTo(1);
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(1);
+
+        // CPU hints still dispatch and close immediately if HAL rejects CPU too.
+        ops.mNextResult = AdpfWorkloadHintSink.RESULT_NOT_SUPPORTED;
+        sink.notifyWorkloadIncrease(true, false, WorkloadHintSink.Reason.TOUCH_DOWN);
+        assertThat(sink.isActive()).isFalse();
+        assertThat(sink.getDispatchedHintCount()).isEqualTo(2);
+        assertThat(ops.mClosedHandles).containsExactly(0x55AA5678L);
     }
 
     @Test
@@ -133,7 +173,6 @@ public final class AdpfGpuWorkloadHintTest {
     public void api36_endToEndMaskedCarouselRoutesGpuBurstToAdpfSink() {
         final FakeOps ops = new FakeOps();
         ops.mNextHandle = 99L;
-        AdpfNativeBridge.setOpsForTest(ops);
 
         final Activity activity =
                 Robolectric.buildActivity(Activity.class)
@@ -158,7 +197,9 @@ public final class AdpfGpuWorkloadHintTest {
             ReflectionHelpers.setField(attachInfo, "mWindowVisibility", View.VISIBLE);
         }
 
-        try (AdpfWorkloadHintSink sink = AdpfWorkloadHintSink.create()) {
+        try (AdpfWorkloadHintSink sink =
+                AdpfWorkloadHintSink.create(
+                        Build.VERSION.SDK_INT, ops, AdpfWorkloadHintSink.SYSTEM_CLOCK)) {
             carousel.setWorkloadHintSink(sink);
             // Disabled by default: no GPU dispatch.
             carousel.notifyGpuWorkloadIncrease(12_000_000L);

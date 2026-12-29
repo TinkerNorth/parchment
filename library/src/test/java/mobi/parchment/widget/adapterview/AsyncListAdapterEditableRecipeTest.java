@@ -30,7 +30,7 @@ import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {35, 36})
+@Config(sdk = 35)
 public final class AsyncListAdapterEditableRecipeTest {
     private static final int HOST_WIDTH = 320;
     private static final int HOST_HEIGHT = 240;

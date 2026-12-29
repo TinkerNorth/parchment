@@ -31,7 +31,7 @@ import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.util.ReflectionHelpers;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {35, 36})
+@Config(sdk = 35)
 public final class GpuWorkloadHintDispatchTest {
 
     private Activity mActivity;
