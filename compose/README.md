@@ -207,10 +207,11 @@ simultaneously throws `IllegalStateException`, while imperative calls safely
 no-op while detached. It exposes snapshot-backed state (`isAttached`,
 `viewport: ViewportState`, `firstVisiblePosition`, `lastVisiblePosition`,
 `firstVisibleEdgePx`, `scrollOffsetPx`, `itemCount`, `scrollState`,
-`checkedItemIds`, `isCheckedItemRestoreRequired`, and `prefetchConfig`) plus
-imperative and suspending operations (`scrollToPosition`,
+`focusedPosition`, `checkedItemIds`, `isCheckedItemRestoreRequired`, and
+`prefetchConfig`) plus imperative and suspending operations (`scrollToPosition`,
 `scrollToPositionWithOffset`, `scrollByPixels`, `stopScroll`, `selectPosition`,
-`isItemChecked`, `setItemChecked`, `restoreCheckedItemIds`, `clearChoices`, and
+`setFocusAlignment`, `focusPosition`, `observePlaybackFocus`, `isItemChecked`,
+`setItemChecked`, `restoreCheckedItemIds`, `clearChoices`, and
 `suspend fun smoothScrollToPosition(position): ScrollCompletion.Outcome?`).
 
 Each host pairs with a typed subclass and two `rememberParchment*Controller`
@@ -220,13 +221,13 @@ shared `state: ShelfStateStore`):
 | Host composable | Controller (`remember*`) | Host-specific APIs |
 | --- | --- | --- |
 | `ParchmentList` | `ParchmentListController` (`rememberParchmentListController`) | `setFollowTailThreshold(distancePx)`, `clearFollowTailThreshold()`, `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
-| `ParchmentShelf` | `ParchmentShelfController` (`rememberParchmentShelfController`) | Inherits full `ParchmentHostController` viewport, scroll, selection, and prefetch surface |
+| `ParchmentShelf` | `ParchmentShelfController` (`rememberParchmentShelfController`) | `setUseLogicalDirection(enabled)`, `setFollowTailThreshold(distancePx)`, `clearFollowTailThreshold()`, `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
 | `ParchmentGrid` | `ParchmentGridController` (`rememberParchmentGridController`) | `resolvedLaneCount`, `setMinLaneSize(minimumSizePx)`, `clearMinLaneSize()`, `setSpanSizeLookup(lookup)`, `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
 | `ParchmentPatternGrid` | `ParchmentPatternGridController` (`rememberParchmentPatternGridController`) | `setSnapAlignment(alignment)`, `smoothScrollToItemId(itemId, alignment = null)` |
 | `ParchmentMasonryGrid` | `ParchmentMasonryGridController` (`rememberParchmentMasonryGridController`) | `laneCount` |
 | `ParchmentJustifiedGrid` | `ParchmentJustifiedGridController` (`rememberParchmentJustifiedGridController`) | `targetRowHeightPx` |
 | `ParchmentCarousel` | `ParchmentCarouselController` (`rememberParchmentCarouselController`) | `isHardwareShaderMaskingActive` |
-| `ParchmentParallax` | `ParchmentParallaxController` (`rememberParchmentParallaxController`) | Routes scroll, selection, and item callbacks strictly to the foreground plane; exposes `isHardwareBackgroundPlaneActive` |
+| `ParchmentParallax` | `ParchmentParallaxController` (`rememberParchmentParallaxController`) | Routes scroll, focus, selection, and item callbacks strictly to the foreground plane; exposes `setSnapAlignment(alignment)`, `setFocusAlignment(alignment)`, and `isHardwareBackgroundPlaneActive` |
 
 ```kotlin
 @Composable
@@ -255,11 +256,14 @@ fun ControlledList(listId: Long, prints: Adapter, modifier: Modifier = Modifier)
 
 - **`ParchmentItemCallbacks` (`@Immutable`):** Supplies `onItemClick: ((position: Int, itemId: Long) -> Unit)? = null`,
   `onItemLongClick: ((position: Int, itemId: Long) -> Boolean)? = null`,
-  `multiSelectEnabled: Boolean = false`, and
-  `onCheckedItemsChanged: ((checkedIds: LongArray) -> Unit)? = null` (default
-  `ParchmentItemCallbacks.None`). Tested in
-  [HostCallbacksTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/HostCallbacksTest.kt)
-  and [AllHostControllersTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/AllHostControllersTest.kt).
+  `multiSelectEnabled: Boolean = false`,
+  `onCheckedItemsChanged: ((checkedIds: LongArray) -> Unit)? = null`, and
+  `onItemFocused: ((position: Int, itemId: Long) -> Unit)? = null` (default
+  `ParchmentItemCallbacks.None`, with a hidden binary-compatible 4-parameter
+  constructor). Tested in
+  [HostCallbacksTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/HostCallbacksTest.kt),
+  [AllHostControllersTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/AllHostControllersTest.kt),
+  and [ComposeBridgeTvFocusTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/ComposeBridgeTvFocusTest.kt).
 - **`ParchmentPrefetchConfig` (`@Immutable`):** Assign to `controller.prefetchConfig`
   to opt into speculative item prefetch (`itemPrefetchCount` in `0..2`, default
   `0`) and concentric working ranges (`workingRangeSpec = WorkingRangeSpec.DEFAULT`).
@@ -344,6 +348,55 @@ The library requires API 24, bundles an ART baseline profile
 checks (`lint.jar`), and exposes core Parchment, Compose runtime and UI types.
 The RecyclerView pooling tests live in the example. The Java core keeps its own
 API level and runtime dependency graph.
+
+## Android TV focus and playback
+
+All eight `:parchment-compose` View hosts and their controller bridge are
+hardened for Android TV and Google TV D-pad entry, focus observation, nested
+browse-shelf restoration, and playback coordination without adding Compose
+Foundation or Leanback dependencies:
+
+- **`FOCUS_AFTER_DESCENDANTS` across all eight hosts:** Every inflated host
+  layout (`compose_shelf.xml`, `parchment_compose_list.xml`,
+  `parchment_compose_grid.xml`, `parchment_compose_pattern_grid.xml`, and both
+  `ParallaxView` and `parchment_compose_foreground` in
+  `parchment_compose_pair.xml`) sets
+  `android:descendantFocusability="afterDescendants"`, and programmatic hosts
+  (`ParchmentMasonryGrid`, `ParchmentJustifiedGrid`, `ParchmentCarousel`, and
+  `ParchmentNestedScrollHost`) set `ViewGroup.FOCUS_AFTER_DESCENDANTS` so
+  initial D-pad entry reaches inner card controls cleanly instead of trapping
+  on the outer `AndroidView` container.
+- **`ParchmentHostController` focus and playback APIs:**
+  - `setFocusAlignment(alignment: SnapAlignment?)` installs a Leanback-style
+    reading line (such as `SnapAlignment.keyline(0.16, 0)` or
+    `SnapAlignment.CENTER`), retains it across host reattachments, and resets
+    it cleanly on detach/release (`ParchmentParallaxController` forwards both
+    `setFocusAlignment` and `setSnapAlignment` to the foreground plane).
+  - `focusPosition(position: Int): Boolean` focuses an already-drawn item
+    immediately or reveals an off-screen item via `scrollToPosition` and
+    requests focus once laid out.
+  - `focusedPosition: Int` exposes Compose Snapshot-backed focus tracking
+    (`AdapterView.INVALID_POSITION` when unfocused or detached), updated via a
+    leak-free `ViewTreeObserver.OnGlobalFocusChangeListener` and reconciled
+    cleanly when focus exits to surrounding Compose UI or re-enters the host.
+  - `observePlaybackFocus(config = PlaybackFocusConfig.defaults(), eligibility = null, listener): ActivePlaybackFocusController?`
+    connects TV focus-aware single-winner autoplay directly to the hosted
+    collection (close the returned controller when observation ends).
+- **`ParchmentItemCallbacks(onItemFocused = ...)`:** Receive
+  `(position: Int, itemId: Long)` whenever focus moves to an adapter item—ideal
+  for driving an instant preview hero banner on a 10-foot browse screen.
+- **`ParchmentShelfController.setUseLogicalDirection(enabled: Boolean)`:**
+  Configures RTL logical horizontal ordering on `ParchmentShelf`, retained
+  across reattachments and reset cleanly on detach/release.
+- **`ParchmentComposeRow` deterministic View IDs:** Sets
+  `FOCUS_AFTER_DESCENDANTS` and assigns deterministic positive Android View IDs
+  to its internal `ComposeView` and Compose content host view so
+  `ShelfStateStore` / `LayoutManager.rememberShelfFocus` reliably restores the
+  exact focused control inside recycled Compose rows without `View.NO_ID`
+  failures.
+
+Verified on emulator in
+[ComposeBridgeTvFocusTest.kt](../examples/compose/src/androidTest/java/mobi/parchment/compose/ComposeBridgeTvFocusTest.kt).
 
 ## Verify the private Android consumer
 
