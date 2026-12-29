@@ -108,7 +108,7 @@ private class ShowcaseBackPressedCallback(
 class ShowcaseActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val artworkCache = CoastalArtworkCache(applicationContext)
+        val artworkCache = resolveSharedArtworkCache(applicationContext)
         artworkCache.prewarmHomePlates(resources.displayMetrics.density)
         val backCoordinator = ShowcaseBackCoordinator()
         val backCallback = ShowcaseBackPressedCallback(backCoordinator)
@@ -118,6 +118,17 @@ class ShowcaseActivity : ComponentActivity() {
         val initialScreen = ShowcaseScreen.fromCode(intent?.getStringExtra(EXTRA_SCREEN))
         val initialEngine = ShowcaseEngine.fromCode(intent?.getStringExtra(EXTRA_ENGINE))
         val initialLoadState = FeedLoadState.fromCode(intent?.getStringExtra(EXTRA_LOAD_STATE))
+        val initialFoldPosture = ShowcaseFoldPosture.fromCode(intent?.getStringExtra(EXTRA_FOLD_POSTURE))
+        val launchConfig =
+            ShowcaseLaunchConfig(
+                spatialMode = SpatialGalleryMode.fromCode(intent?.getStringExtra(EXTRA_SPATIAL_MODE)),
+                photoMode = parsePhotoMorphMode(intent?.getStringExtra(EXTRA_PHOTO_MODE)),
+                carouselPreset = PhotoCarouselPreset.fromCode(intent?.getStringExtra(EXTRA_CAROUSEL_PRESET)),
+                carouselVertical = intent?.getBooleanExtra(EXTRA_CAROUSEL_VERTICAL, false) == true,
+                carouselCircular = intent?.getBooleanExtra(EXTRA_CAROUSEL_CIRCULAR, false) == true,
+                carouselAutoPlay = intent?.getBooleanExtra(EXTRA_CAROUSEL_AUTOPLAY, false) == true,
+                stageOnly = intent?.getBooleanExtra(EXTRA_STAGE_ONLY, false) == true,
+            )
         val root =
             ComposeView(this).apply {
                 id = R.id.showcase_compose_root
@@ -126,6 +137,8 @@ class ShowcaseActivity : ComponentActivity() {
                         initialScreen = initialScreen,
                         initialEngine = initialEngine,
                         initialLoadState = initialLoadState,
+                        initialFoldPosture = initialFoldPosture,
+                        launchConfig = launchConfig,
                         artworkCache = artworkCache,
                         backBridge = backBridge,
                     )
@@ -138,6 +151,14 @@ class ShowcaseActivity : ComponentActivity() {
         const val EXTRA_SCREEN: String = "showcase_screen"
         const val EXTRA_ENGINE: String = "showcase_engine"
         const val EXTRA_LOAD_STATE: String = "showcase_load_state"
+        const val EXTRA_SPATIAL_MODE: String = "showcase_spatial_mode"
+        const val EXTRA_PHOTO_MODE: String = "showcase_photo_mode"
+        const val EXTRA_CAROUSEL_PRESET: String = "showcase_carousel_preset"
+        const val EXTRA_CAROUSEL_VERTICAL: String = "showcase_carousel_vertical"
+        const val EXTRA_CAROUSEL_CIRCULAR: String = "showcase_carousel_circular"
+        const val EXTRA_CAROUSEL_AUTOPLAY: String = "showcase_carousel_autoplay"
+        const val EXTRA_FOLD_POSTURE: String = "showcase_fold_posture"
+        const val EXTRA_STAGE_ONLY: String = "showcase_stage_only"
     }
 }
 
@@ -148,6 +169,7 @@ internal fun ShowcaseAppRoot(
     initialLoadState: FeedLoadState = FeedLoadState.READY,
     initialFoldPosture: ShowcaseFoldPosture = ShowcaseFoldPosture.FLAT,
     initialControlsOpen: Boolean = false,
+    launchConfig: ShowcaseLaunchConfig = ShowcaseLaunchConfig(),
     artworkCache: CoastalArtworkCache? = null,
     backBridge: ShowcaseBackBridge? = null,
 ) {
@@ -156,6 +178,7 @@ internal fun ShowcaseAppRoot(
     var loadCode by rememberSaveable { mutableStateOf(initialLoadState.code) }
     var foldCode by rememberSaveable { mutableStateOf(initialFoldPosture.code) }
     var controlsOpen by rememberSaveable { mutableStateOf(initialControlsOpen) }
+    val stageOnly by rememberSaveable { mutableStateOf(launchConfig.stageOnly) }
 
     val activeScreen = ShowcaseScreen.fromCode(screenCode)
     val activeEngine = ShowcaseEngine.fromCode(engineCode)
@@ -175,7 +198,15 @@ internal fun ShowcaseAppRoot(
         onDismissControls = { controlsOpen = false },
         onNavigateHome = navigateHome,
     )
-    val chrome = ShowcaseStageChromeState(activeScreen, activeEngine, activeLoad, activeFold, controlsOpen)
+    val chrome =
+        ShowcaseStageChromeState(
+            screen = activeScreen,
+            engine = activeEngine,
+            loadState = activeLoad,
+            foldPosture = activeFold,
+            controlsOpen = controlsOpen,
+            stageOnly = stageOnly,
+        )
     val callbacks =
         ShowcaseStageChromeCallbacks(
             onBackToHome = navigateHome,
@@ -187,6 +218,7 @@ internal fun ShowcaseAppRoot(
     ShowcaseRootSurface(
         chrome = chrome,
         callbacks = callbacks,
+        launchConfig = launchConfig,
         artworkCache = artworkCache,
         backRegistry = backRegistry,
         onOpenScreen = { next ->
@@ -202,6 +234,7 @@ internal fun ShowcaseAppRoot(
 private fun ShowcaseRootSurface(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
+    launchConfig: ShowcaseLaunchConfig,
     artworkCache: CoastalArtworkCache?,
     backRegistry: ShowcasePredictiveBackRegistry,
     onOpenScreen: (ShowcaseScreen) -> Unit,
@@ -234,7 +267,7 @@ private fun ShowcaseRootSurface(
             if (chrome.screen == ShowcaseScreen.HOME) {
                 CoastalHomeScreen(chrome.engine, homeTopics, onOpenScreen, onCycleEngine)
             } else {
-                ShowcaseActiveStage(chrome, callbacks, backRegistry)
+                ShowcaseActiveStage(chrome, callbacks, launchConfig, backRegistry)
             }
         }
         if (chrome.foldPosture != ShowcaseFoldPosture.FLAT && !simulatedHinge.isEmpty) {
@@ -270,16 +303,17 @@ private fun ShowcaseBackSyncEffect(
 private fun ShowcaseActiveStage(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
+    launchConfig: ShowcaseLaunchConfig,
     backRegistry: ShowcasePredictiveBackRegistry,
 ) {
     when (chrome.screen) {
         ShowcaseScreen.HOME -> Unit
         ShowcaseScreen.G1_SOCIAL -> SocialDiscoveryScreen(chrome, callbacks)
-        ShowcaseScreen.G2_PHOTOS -> PhotoLibraryScreen(chrome, callbacks, backRegistry)
+        ShowcaseScreen.G2_PHOTOS -> PhotoLibraryScreen(chrome, callbacks, backRegistry, launchConfig)
         ShowcaseScreen.G3_PUBLICATION -> PublicationIssueScreen(chrome, callbacks)
         ShowcaseScreen.G4_TRAVEL -> TravelStoryScreen(chrome, callbacks)
         ShowcaseScreen.G5_MEDIA -> MediaBrowserScreen(chrome, callbacks)
-        ShowcaseScreen.SPATIAL_GALLERY -> SpatialGalleryScreen(chrome, callbacks)
+        ShowcaseScreen.SPATIAL_GALLERY -> SpatialGalleryScreen(chrome, callbacks, launchConfig.spatialMode)
         ShowcaseScreen.CUSTOM_STUDIO -> CustomStudioScreen(chrome, callbacks)
     }
 }

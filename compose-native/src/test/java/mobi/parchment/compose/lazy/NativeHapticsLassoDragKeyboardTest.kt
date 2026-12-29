@@ -449,9 +449,16 @@ public class NativeHapticsLassoDragKeyboardTest {
         assertTrue(handleParchmentNavigationKey(horizontal, Key.PageDown, KeyEventType.KeyDown, ltr))
         assertEquals(900L, horizontal.scrollOffset)
         assertTrue(handleParchmentNavigationKey(horizontal, Key.PageDown, KeyEventType.KeyDown, rtl))
-        assertEquals(500L, horizontal.scrollOffset)
+        assertEquals(1_300L, horizontal.scrollOffset)
         assertTrue(handleParchmentNavigationKey(horizontal, Key.PageUp, KeyEventType.KeyDown, rtl))
         assertEquals(900L, horizontal.scrollOffset)
+
+        val horizontalReversed = createNavigableSurface(Orientation.Horizontal, reverseLayout = true, itemCount = 20)
+        horizontalReversed.scrollHostState.scrollEngine.jumpTo(900L)
+        assertTrue(handleParchmentNavigationKey(horizontalReversed, Key.PageDown, KeyEventType.KeyDown, rtl))
+        assertEquals(500L, horizontalReversed.scrollOffset)
+        assertTrue(handleParchmentNavigationKey(horizontalReversed, Key.PageUp, KeyEventType.KeyDown, rtl))
+        assertEquals(900L, horizontalReversed.scrollOffset)
 
         val empty = createNavigableSurface(Orientation.Vertical, reverseLayout = false, itemCount = 0)
         assertFalse(handleParchmentNavigationKey(empty, Key.PageDown, KeyEventType.KeyDown))

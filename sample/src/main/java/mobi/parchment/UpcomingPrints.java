@@ -66,5 +66,9 @@ final class UpcomingPrints implements OnUpcomingMediaListener {
 
     void close() {
         mForecast.close();
+        for (final Target<Bitmap> load : mLoads.values()) {
+            mImages.clear(load);
+        }
+        mLoads.clear();
     }
 }

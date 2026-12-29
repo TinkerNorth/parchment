@@ -15,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -292,11 +293,25 @@ private fun parallaxEntriesMatch(
     return matches
 }
 
-internal data class StageSlotKey(
+internal class StageSlotKey(
     val decorative: Boolean,
     val sceneId: Long,
     val layerId: Int = 0,
-)
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is StageSlotKey &&
+            decorative == other.decorative &&
+            sceneId == other.sceneId &&
+            layerId == other.layerId
+    }
+
+    override fun hashCode(): Int {
+        var result = decorative.hashCode()
+        result = HASH_MULTIPLIER * result + sceneId.hashCode()
+        return HASH_MULTIPLIER * result + layerId
+    }
+}
 
 internal class StagePlacedChild(
     val placeable: Placeable,
@@ -309,7 +324,7 @@ internal class ParallaxStageResolver(
 ) : ScrollTargetResolver,
     ParchmentSemantics,
     BeyondBoundsNavigator {
-    private var foreground: ParallaxPlaneStrip? = null
+    private var foreground: ParallaxPlaneStrip? by mutableStateOf(null)
     private var extraFocusIndex: Int = -1
     private var measuredViewportHeight: Int by mutableIntStateOf(0)
 

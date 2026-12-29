@@ -46,7 +46,12 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
         if (state == null) {
             for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
         } else {
-            mOrder.addAll(state.getIntegerArrayList("order"));
+            final ArrayList<Integer> savedOrder = state.getIntegerArrayList("order");
+            if (savedOrder != null) {
+                mOrder.addAll(savedOrder);
+            } else {
+                for (int print = 0; print < mTitles.length; print++) mOrder.add(print);
+            }
             mAnimate = state.getBoolean("animate");
             mOpen = state.getInt("open", NONE);
             mArchived = state.getInt("archived", NONE);
@@ -108,13 +113,31 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
     private void toggle(final int print) {
         final int previous = mOpen;
         mOpen = mOpen == print ? NONE : print;
-        if (previous != NONE) mPrints.notifyItemRangeChanged(mOrder.indexOf(previous), 1, null);
-        if (mOpen != NONE) mPrints.notifyItemRangeChanged(mOrder.indexOf(mOpen), 1, null);
+        if (previous != NONE) {
+            final int previousIndex = mOrder.indexOf(previous);
+            if (previousIndex >= 0) {
+                mPrints.notifyItemRangeChanged(previousIndex, 1, null);
+            }
+        }
+        if (mOpen != NONE) {
+            final int openIndex = mOrder.indexOf(mOpen);
+            if (openIndex >= 0) {
+                mPrints.notifyItemRangeChanged(openIndex, 1, null);
+            }
+        }
         // Changing the available buttons also changes the custom actions on their parent row.
         final View list = findViewById(R.id.parchment_view);
         list.getParent()
                 .notifySubtreeAccessibilityStateChanged(
                         list, list, AccessibilityEvent.CONTENT_CHANGE_TYPE_SUBTREE);
+    }
+
+    private boolean isRtl() {
+        final View list = findViewById(R.id.parchment_view);
+        if (list != null) {
+            return list.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+        }
+        return getResources().getConfiguration().getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     }
 
     private void archive(final int position) {
@@ -234,16 +257,26 @@ public final class ArchivePrintsActivity extends Activity implements View.OnClic
             mInsertionLine.draw(canvas);
         }
 
+        private int openSwipeDirection() {
+            return isRtl() ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
+        }
+
+        private int closeSwipeDirection() {
+            return isRtl() ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
+        }
+
         @Override
         public boolean canSwipe(final int position, final int direction) {
-            return direction == (mOpen == getItem(position) ? View.FOCUS_RIGHT : View.FOCUS_LEFT);
+            if (position < 0 || position >= mOrder.size()) return false;
+            final boolean open = mOpen == getItem(position);
+            return direction == (open ? closeSwipeDirection() : openSwipeDirection());
         }
 
         @Override
         public CharSequence getSwipeActionLabel(final int position, final int direction) {
             final int print = getItem(position);
             return getString(
-                    direction == View.FOCUS_LEFT
+                    direction == openSwipeDirection()
                             ? R.string.archive_show_named
                             : R.string.archive_hide_named,
                     mTitles[print]);

@@ -15,6 +15,9 @@ private const val MAX_ITEM_PREFETCH_COUNT = 2
  *
  * Prefetching is disabled by default (`null` or [Disabled]) so hosts preserve zero speculative
  * work unless explicitly configured.
+ *
+ * @property itemPrefetchCount number of adjacent items to prefetch in `0..2`
+ * @property workingRangeSpec concentric working-range specification for preload, display, and trailing zones
  */
 @Immutable
 public class ParchmentPrefetchConfig(

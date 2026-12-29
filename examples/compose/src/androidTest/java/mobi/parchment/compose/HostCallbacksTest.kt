@@ -9,6 +9,7 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
@@ -171,8 +172,10 @@ class HostCallbacksTest {
         mutate: () -> Unit,
     ) {
         val nextLatch = CountDownLatch(1)
-        committed.value = nextLatch
-        mutate()
+        Snapshot.withMutableSnapshot {
+            committed.value = nextLatch
+            mutate()
+        }
         assertTrue("Recomposition committed", nextLatch.await(8, TimeUnit.SECONDS))
     }
 

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application>
+        <activity
+            android:name="mobi.parchment.SpatialGalleryActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="mobi.parchment.DemoActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="mobi.parchment.ParallaxGalleryActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="mobi.parchment.EditorialIssueActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="mobi.parchment.CoastalCinemaActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="mobi.parchment.PrintSelectionActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+
+        <activity
+            android:name="mobi.parchment.MotionActivity"
+            android:exported="true"
+            tools:ignore="ExportedActivity"
+            tools:replace="android:exported" />
+    </application>
+</manifest>

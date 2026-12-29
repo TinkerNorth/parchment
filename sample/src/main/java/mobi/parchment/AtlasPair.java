@@ -73,18 +73,70 @@ final class AtlasPair {
     }
 
     static AtlasPair fromBundle(final Bundle bundle) {
+        if (bundle == null) {
+            return new AtlasPair(
+                    new PlaygroundOptions.Builder().build(),
+                    new PlaygroundOptions.Builder().build(),
+                    ParallaxOptions.Presentation.STRIP,
+                    ParallaxOptions.Alignment.CENTER,
+                    ParallaxOptions.Curve.LINEAR,
+                    ParallaxOptions.Edges.CONTENT,
+                    ParallaxOptions.Interior.PAN,
+                    ParallaxOptions.Gravity.CENTER,
+                    ParallaxOptions.Seam.WRAP,
+                    0.5,
+                    ParallaxOptions.Fallback.LOCAL);
+        }
         return new AtlasPair(
                 PlaygroundOptions.fromBundle(bundle.getBundle("foreground")),
                 PlaygroundOptions.fromBundle(bundle.getBundle("background")),
-                ParallaxOptions.Presentation.valueOf(bundle.getString("presentation")),
-                ParallaxOptions.Alignment.valueOf(bundle.getString("alignment")),
-                ParallaxOptions.Curve.valueOf(bundle.getString("curve")),
-                ParallaxOptions.Edges.valueOf(bundle.getString("edges")),
-                ParallaxOptions.Interior.valueOf(bundle.getString("interior")),
-                ParallaxOptions.Gravity.valueOf(bundle.getString("underfill")),
-                ParallaxOptions.Seam.valueOf(bundle.getString("seam")),
-                bundle.getDouble("handoff"),
-                ParallaxOptions.Fallback.valueOf(bundle.getString("fallback")));
+                readEnum(
+                        bundle,
+                        "presentation",
+                        ParallaxOptions.Presentation.class,
+                        ParallaxOptions.Presentation.STRIP),
+                readEnum(
+                        bundle,
+                        "alignment",
+                        ParallaxOptions.Alignment.class,
+                        ParallaxOptions.Alignment.CENTER),
+                readEnum(
+                        bundle, "curve", ParallaxOptions.Curve.class, ParallaxOptions.Curve.LINEAR),
+                readEnum(
+                        bundle,
+                        "edges",
+                        ParallaxOptions.Edges.class,
+                        ParallaxOptions.Edges.CONTENT),
+                readEnum(
+                        bundle,
+                        "interior",
+                        ParallaxOptions.Interior.class,
+                        ParallaxOptions.Interior.PAN),
+                readEnum(
+                        bundle,
+                        "underfill",
+                        ParallaxOptions.Gravity.class,
+                        ParallaxOptions.Gravity.CENTER),
+                readEnum(bundle, "seam", ParallaxOptions.Seam.class, ParallaxOptions.Seam.WRAP),
+                bundle.getDouble("handoff", 0.5),
+                readEnum(
+                        bundle,
+                        "fallback",
+                        ParallaxOptions.Fallback.class,
+                        ParallaxOptions.Fallback.LOCAL));
+    }
+
+    private static <T extends Enum<T>> T readEnum(
+            final Bundle bundle, final String key, final Class<T> type, final T fallback) {
+        final String name = bundle.getString(key);
+        if (name == null) {
+            return fallback;
+        }
+        try {
+            return Enum.valueOf(type, name);
+        } catch (final IllegalArgumentException ignored) {
+            return fallback;
+        }
     }
 
     ParallaxView create(final Context context) {

@@ -134,7 +134,7 @@ class NativeInteractionsTest {
             }
         }) { host ->
             awaitFrames(3)
-            dispatchSwipe(host, SwipeStroke(Offset(180f, 420f), Offset(180f, 60f), steps = 5, stepMs = 10L))
+            dispatchFastFlingSwipe(host, startY = 450f, endY = 24f)
             awaitCondition("Snap fling up settles forward") {
                 !state.isScrollInProgress && state.scrollOffsetPixels > 0L
             }
@@ -153,7 +153,7 @@ class NativeInteractionsTest {
                 WorkloadHintSink.Reason.FLING_START in hintReasons,
             )
 
-            dispatchSwipe(host, SwipeStroke(Offset(180f, 60f), Offset(180f, 420f), steps = 5, stepMs = 10L))
+            dispatchSwipe(host, SwipeStroke(Offset(180f, 30f), Offset(180f, 450f), steps = 6, stepMs = 8L))
             awaitCondition("Snap fling down settles backward") {
                 !state.isScrollInProgress && state.scrollOffsetPixels < afterUpOffset
             }
@@ -363,6 +363,47 @@ class NativeInteractionsTest {
                 runner?.cancel()
                 recomposerJob.cancel()
             }
+        }
+    }
+
+    private fun dispatchFastFlingSwipe(
+        view: View,
+        startY: Float,
+        endY: Float,
+    ) {
+        val x = 180f
+        val dir = if (endY < startY) -1f else 1f
+        val engagedY = startY + dir * 36f
+        val anchorY = engagedY + dir * 2f
+        val downTime = SystemClock.uptimeMillis()
+        runOnMain {
+            sendTouch(view, downTime, downTime, MotionEvent.ACTION_DOWN, Offset(x, startY))
+            sendTouch(view, downTime, downTime + 8L, MotionEvent.ACTION_MOVE, Offset(x, engagedY))
+            Snapshot.sendApplyNotifications()
+        }
+        awaitFrames(2)
+        // Drain the post-TOUCH_DOWN workload hint cooldown using Choreographer frames (no Thread.sleep).
+        while (SystemClock.uptimeMillis() - downTime < 280L) {
+            awaitFrames(1)
+        }
+        val anchorTime = SystemClock.uptimeMillis()
+        runOnMain {
+            sendTouch(view, downTime, anchorTime, MotionEvent.ACTION_MOVE, Offset(x, anchorY))
+            Snapshot.sendApplyNotifications()
+        }
+        awaitFrames(1)
+        val burstStartTime = maxOf(SystemClock.uptimeMillis(), anchorTime + 16L)
+        val steps = 6
+        val stepMs = 8L
+        runOnMain {
+            for (step in 1..steps) {
+                val frac = step.toFloat() / steps.toFloat()
+                val y = anchorY + (endY - anchorY) * frac
+                sendTouch(view, downTime, burstStartTime + step * stepMs, MotionEvent.ACTION_MOVE, Offset(x, y))
+            }
+            val upTime = burstStartTime + (steps + 1) * stepMs
+            sendTouch(view, downTime, upTime, MotionEvent.ACTION_UP, Offset(x, endY))
+            Snapshot.sendApplyNotifications()
         }
     }
 

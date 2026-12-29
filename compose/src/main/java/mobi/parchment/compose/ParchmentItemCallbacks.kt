@@ -10,6 +10,12 @@ private const val CALLBACKS_HASH_MULTIPLIER = 31
 /**
  * Opt-in item click, long-click, and stable-ID multi-selection callbacks for Parchment Compose
  * hosts.
+ *
+ * @property onItemClick optional callback invoked with adapter position and item ID when an item is clicked
+ * @property onItemLongClick optional callback invoked with adapter position and item ID when an item is long-clicked
+ * @property multiSelectEnabled whether stable-ID multi-selection mode is enabled on the host
+ * @property onCheckedItemsChanged optional callback invoked with checked stable item IDs when
+ * selection changes
  */
 @Immutable
 public class ParchmentItemCallbacks(

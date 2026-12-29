@@ -5,6 +5,7 @@ package mobi.parchment;
 
 import android.app.ActionBar;
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
 import android.view.MenuItem;
@@ -23,6 +24,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
@@ -37,6 +39,8 @@ import mobi.parchment.widget.adapterview.SharedRowPool;
 import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
 
 public final class SpatialGalleryActivity extends Activity {
+
+    public static final String EXTRA_MODE = "mode";
 
     private static final String STATE_MODE = "spatialMode";
     private static final String STATE_DECK_ORDER = "spatialDeckOrder";
@@ -108,6 +112,7 @@ public final class SpatialGalleryActivity extends Activity {
     @Nullable private String mLastActionText;
     @Nullable private SpatialHostViews.BaseSpatialHostView mActiveHost;
     @Nullable private SpatialCardAdapter mActiveAdapter;
+    @Nullable private CaptureHooks.Session mCaptureHarness;
     private int mLastStageWidth;
     private int mLastStageHeight;
 
@@ -183,6 +188,16 @@ public final class SpatialGalleryActivity extends Activity {
         mStage.addOnLayoutChangeListener(mStageLayoutListener);
 
         applyMode(mMode, true);
+        mCaptureHarness =
+                CaptureHooks.attachSpatial(
+                        this,
+                        mStage,
+                        mActiveHost,
+                        mDeckController,
+                        mMode == Mode.CARD_DECK,
+                        R.id.spatial_status,
+                        R.id.spatial_mode_strip,
+                        R.id.spatial_deck_controls);
     }
 
     @Override
@@ -206,6 +221,10 @@ public final class SpatialGalleryActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (mCaptureHarness != null) {
+            mCaptureHarness.close();
+            mCaptureHarness = null;
+        }
         if (mStage != null && mStageLayoutListener != null) {
             mStage.removeOnLayoutChangeListener(mStageLayoutListener);
         }
@@ -280,6 +299,12 @@ public final class SpatialGalleryActivity extends Activity {
         mUndoStack.clear();
         mPinnedIds.clear();
         if (savedInstanceState == null) {
+            final Intent intent = getIntent();
+            final Mode launchMode =
+                    parseMode(intent == null ? null : intent.getStringExtra(EXTRA_MODE));
+            if (launchMode != null) {
+                mMode = launchMode;
+            }
             resetDeckOrderToCatalog();
             return;
         }
@@ -386,7 +411,8 @@ public final class SpatialGalleryActivity extends Activity {
         mActiveAdapter = adapter;
 
         final boolean deckMode = mode == Mode.CARD_DECK;
-        mDeckControlsBar.setVisibility(deckMode ? View.VISIBLE : View.GONE);
+        final boolean hideChrome = CaptureHooks.shouldHideChrome(this);
+        mDeckControlsBar.setVisibility(deckMode && !hideChrome ? View.VISIBLE : View.GONE);
         mSwipeOverlay.setVisibility(deckMode ? View.VISIBLE : View.GONE);
         if (deckMode) {
             mDeckController.attach(host);
@@ -504,6 +530,9 @@ public final class SpatialGalleryActivity extends Activity {
             ((SpatialHostViews.PagerHostView) mActiveHost).applyHorizontalPadding(horizontalPad);
         }
         mActiveAdapter.setCardDimensions(cardWidth, cardHeight);
+        if (mMode == Mode.CARD_DECK) {
+            centerDeckTopCard();
+        }
         mActiveHost.refreshItemMotion();
     }
 
@@ -811,6 +840,57 @@ public final class SpatialGalleryActivity extends Activity {
             result[index++] = value.longValue();
         }
         return result;
+    }
+
+    @Nullable
+    static Mode parseMode(@Nullable final String raw) {
+        if (raw == null) {
+            return null;
+        }
+        final String trimmed = raw.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        try {
+            return Mode.valueOf(trimmed.toUpperCase(Locale.ROOT));
+        } catch (final IllegalArgumentException ignored) {
+            // Fall through to friendly alias matching.
+        }
+        final String normalized =
+                trimmed.toLowerCase(Locale.ROOT).replace("_", "").replace("-", "").replace(" ", "");
+        switch (normalized) {
+            case "coverflow":
+            case "coverflow3d":
+                return Mode.COVER_FLOW_3D;
+            case "wheel":
+            case "cylinder":
+            case "cylindrical":
+            case "cylindricalwheel":
+                return Mode.CYLINDRICAL_WHEEL;
+            case "cube":
+            case "cardcube":
+            case "3dcube":
+                return Mode.CARD_CUBE;
+            case "book":
+            case "bookflip":
+            case "flip":
+                return Mode.BOOK_FLIP;
+            case "accordion":
+            case "accordionfold":
+            case "fold":
+                return Mode.ACCORDION_FOLD;
+            case "helix":
+            case "helixdepth":
+            case "helixdepthwheel":
+                return Mode.HELIX_DEPTH;
+            case "deck":
+            case "carddeck":
+            case "swipecarddeck":
+            case "swipe":
+                return Mode.CARD_DECK;
+            default:
+                return null;
+        }
     }
 
     static float clampUnit(final float value) {

@@ -17,6 +17,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -356,22 +359,27 @@ public fun rememberParchmentViewabilityTracker(
     onEvent: (ParchmentViewabilityEvent) -> Unit,
 ): ParchmentViewabilityTracker {
     val tracker = remember(state, config) { ParchmentViewabilityTracker(config) }
-    val latestOnEvent by rememberUpdatedState(onEvent)
+    val latestOnEvent = rememberUpdatedState(onEvent)
     val isInspection = LocalInspectionMode.current
 
     if (!isInspection) {
-        LaunchedEffect(state, tracker) {
+        val lifecycleOwner = LocalLifecycleOwner.current
+        val lifecycleStarted =
+            remember(lifecycleOwner) {
+                mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+            }
+        val emit: (ParchmentViewabilityEvent) -> Unit = remember(latestOnEvent) { { latestOnEvent.value(it) } }
+
+        LaunchedEffect(state, tracker, lifecycleStarted.value) {
+            if (!lifecycleStarted.value) return@LaunchedEffect
             var dwellJob: Job? = null
             try {
                 snapshotFlow { state.layoutInfo }.collect { info ->
                     dwellJob?.cancel()
                     val now = SystemClock.uptimeMillis()
-                    val nextDelay = tracker.evaluateLayoutInfo(info, now) { latestOnEvent(it) }
+                    val nextDelay = tracker.evaluateLayoutInfo(info, now, emit)
                     if (nextDelay != null) {
-                        dwellJob =
-                            launch {
-                                runViewabilityDwellWakeups(tracker, nextDelay) { latestOnEvent(it) }
-                            }
+                        dwellJob = launch { runViewabilityDwellWakeups(tracker, nextDelay, emit) }
                     }
                 }
             } finally {
@@ -379,9 +387,21 @@ public fun rememberParchmentViewabilityTracker(
             }
         }
 
-        DisposableEffect(state, tracker) {
+        DisposableEffect(state, lifecycleOwner, tracker) {
+            val lifecycle = lifecycleOwner.lifecycle
+            val started = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+            lifecycleStarted.value = started
+            if (!started) tracker.flushExits(SystemClock.uptimeMillis(), emit)
+            val observer =
+                LifecycleEventObserver { _, _ ->
+                    val nextStarted = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                    lifecycleStarted.value = nextStarted
+                    if (!nextStarted) tracker.flushExits(SystemClock.uptimeMillis(), emit)
+                }
+            lifecycle.addObserver(observer)
             onDispose {
-                tracker.flushExits(SystemClock.uptimeMillis()) { latestOnEvent(it) }
+                lifecycle.removeObserver(observer)
+                tracker.flushExits(SystemClock.uptimeMillis(), emit)
             }
         }
     }
