@@ -1520,6 +1520,19 @@ configured in code rather than XML attributes; `MaskedCarouselView` does not
 parse `parchment_orientation`, `parchment_isCircularScroll`, or
 `parchment_snapToPosition`.
 
+**`CarouselIndicatorView` attributes.** [Masked photo carousels](#masked-photo-carousels)
+
+| Attribute | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `parchment_indicatorStyle` | `worm`, `expandingPill`, `scrollingDots`, `segmentedBar` | `worm` | Visual style (`setStyle(CarouselIndicatorView.Style)`) |
+| `parchment_indicatorActiveColor` | color | `#FF1C1B1F` | Active dot, pill, or filled bar segment color (`setActiveColor(int)`) |
+| `parchment_indicatorInactiveColor` | color | `#4D1C1B1F` | Inactive dot or unfilled bar track color (`setInactiveColor(int)`) |
+| `parchment_indicatorDotSize` | dimension | `8dp` | Positive dot diameter / bar height (`setDotDiameterPx(float)`) |
+| `parchment_indicatorDotSpacing` | dimension | `8dp` | Nonnegative gap between indicators (`setDotSpacingPx(float)`) |
+| `parchment_indicatorPillWidthMultiplier` | float | `2.5` | Width multiplier (`>= 1.0`) for `expandingPill` active pills (`setPillWidthMultiplier(float)`) |
+| `parchment_indicatorMaxVisibleDots` | integer | `7` | Bounded sliding-window dot count for `scrollingDots`, clamped to `5..9` (`setMaxVisibleDots(int)`) |
+| `parchment_indicatorCircular` | boolean | `false` | Enables circular wraparound interpolation (`setCircular(boolean)`) |
+
 ### Reverse order and start at the end
 
 Native `ListView`, `GridView`, `GridPatternView` and the AndroidX `PatternLayoutManager` expose `setReverseLayout(boolean)` and `setStackFromEnd(boolean)`. Both default to false. `MasonryGridView`, `JustifiedGridView` and `MaskedCarouselView` do not support reversed order or end stacking and ignore `parchment_reverseLayout` and `parchment_stackFromEnd`. In the sample's custom setup, choose **Reverse item order** and **Start at the last item** independently.
