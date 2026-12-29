@@ -290,18 +290,13 @@ final class HardwareBufferSession<B, S> {
         if (slot == null) {
             return;
         }
-        final Fence fenceToClose;
         synchronized (slot.mLock) {
             if (slot.mRetired || slot.mState != SlotState.READY) {
                 return;
             }
-            fenceToClose = slot.mAcquireFence;
-            slot.mAcquireFence = null;
+            // The discarded frame may still be writing. Keep its fence until reuse or retirement.
             slot.mState = SlotState.FREE;
             slot.mScene = null;
-        }
-        if (fenceToClose != null) {
-            fenceToClose.close();
         }
     }
 
@@ -351,17 +346,11 @@ final class HardwareBufferSession<B, S> {
         final long renderGen = ++mNextRenderGen;
         final Slot<B, S> targetSlot = slot;
         final B targetBuffer;
-        final Fence staleAcquire;
         synchronized (targetSlot.mLock) {
-            staleAcquire = targetSlot.mAcquireFence;
-            targetSlot.mAcquireFence = null;
             targetSlot.mState = SlotState.RENDERING;
             targetSlot.mRenderGen = renderGen;
             targetSlot.mScene = scene;
             targetBuffer = targetSlot.mBuffer;
-        }
-        if (staleAcquire != null) {
-            staleAcquire.close();
         }
         mPendingRenderWaitingForSlot = false;
 
@@ -607,16 +596,17 @@ final class HardwareBufferSession<B, S> {
         final boolean notifySuccess;
         final boolean notifyFailure;
         synchronized (slot.mLock) {
-            final boolean retired = slot.mRetired;
-            final boolean stale = mTornDown || slot.mRenderGen != renderGen;
-            if (retired) {
-                fenceToClose = acquireFence;
-                bufferToClose = takeBufferLocked(slot);
-                notifySuccess = false;
-                notifyFailure = false;
-            } else if (stale) {
+            if (slot.mRenderGen != renderGen || slot.mState != SlotState.RENDERING) {
                 fenceToClose = acquireFence;
                 bufferToClose = null;
+                notifySuccess = false;
+                notifyFailure = false;
+            } else if (slot.mRetired || mTornDown) {
+                // Teardown can start before retireSlot runs. This is the last render callback.
+                fenceToClose = acquireFence;
+                bufferToClose = takeBufferLocked(slot);
+                slot.mState = SlotState.FREE;
+                slot.mScene = null;
                 notifySuccess = false;
                 notifyFailure = false;
             } else if (success) {
@@ -627,7 +617,9 @@ final class HardwareBufferSession<B, S> {
                 notifySuccess = true;
                 notifyFailure = false;
             } else {
-                fenceToClose = acquireFence;
+                final boolean pending = acquireFence != null && !acquireFence.awaitZero();
+                slot.mAcquireFence = pending ? acquireFence : null;
+                fenceToClose = pending ? null : acquireFence;
                 slot.mState = SlotState.FREE;
                 slot.mScene = null;
                 bufferToClose = null;
@@ -716,41 +708,37 @@ final class HardwareBufferSession<B, S> {
             if (candidate == mPresentedSlot) {
                 continue;
             }
-            Fence staleAcquire = null;
-            Fence signaledRelease = null;
-            boolean usable = false;
+            final Fence acquire;
+            final Fence release;
             synchronized (candidate.mLock) {
-                if (candidate.mRetired || candidate.mState == SlotState.PRESENTED) {
+                if (candidate.mRetired
+                        || candidate.mState == SlotState.PRESENTED
+                        || candidate.mState == SlotState.RENDERING) {
                     continue;
                 }
-                if (candidate.mState == SlotState.READY) {
-                    staleAcquire = candidate.mAcquireFence;
-                    candidate.mAcquireFence = null;
-                    candidate.mState = SlotState.FREE;
-                    candidate.mScene = null;
+                // A render can finish between the frame's READY check and slot selection.
+                // Both discarded GPU writes and compositor reads must finish before reuse.
+                candidate.mState = SlotState.FREE;
+                candidate.mScene = null;
+                acquire = candidate.mAcquireFence;
+                release = candidate.mReleaseFence;
+                if ((acquire != null && !acquire.awaitZero())
+                        || (release != null && !release.awaitZero())) {
+                    continue;
                 }
-                if (candidate.mState == SlotState.FREE) {
-                    if (candidate.mReleaseFence == null) {
-                        usable = true;
-                    } else if (candidate.mReleaseFence.awaitZero()) {
-                        signaledRelease = candidate.mReleaseFence;
-                        candidate.mReleaseFence = null;
-                        usable = true;
-                    }
-                }
+                candidate.mAcquireFence = null;
+                candidate.mReleaseFence = null;
             }
             try {
-                if (staleAcquire != null) {
-                    staleAcquire.close();
+                if (acquire != null) {
+                    acquire.close();
                 }
             } finally {
-                if (signaledRelease != null) {
-                    signaledRelease.close();
+                if (release != null) {
+                    release.close();
                 }
             }
-            if (usable) {
-                return i;
-            }
+            return i;
         }
         return -1;
     }

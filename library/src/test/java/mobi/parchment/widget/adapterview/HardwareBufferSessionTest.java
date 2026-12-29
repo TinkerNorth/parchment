@@ -300,6 +300,96 @@ public final class HardwareBufferSessionTest {
     }
 
     @Test
+    public void completionBetweenTeardownAndRetirementClosesBufferAndFenceExactlyOnce() {
+        for (final boolean success : new boolean[] {true, false}) {
+            final PureHost host = new PureHost();
+            final AtomicInteger activeCount = new AtomicInteger();
+            final HardwareBufferSession<PureBuffer, String> session =
+                    new HardwareBufferSession<>(host, activeCount);
+            session.markAttached();
+            assertThat(session.tryAcquireGlobalSlot()).isTrue();
+            assertThat(session.ensureValidPlaneSurface()).isTrue();
+            assertThat(
+                            session.startAsyncRenderIntoIdleSlot(
+                                    200, 320, true, "pending", new RecordingSubmitter(host)))
+                    .isEqualTo(HardwareBufferSession.RenderStartResult.STARTED);
+
+            // The worker finishes after detach starts but before the main thread retires the slot.
+            final PureFence fence = new PureFence(false);
+            session.markTornDown();
+            host.completeNextRender(success, fence);
+            assertThat(session.findReadySlot()).isNull();
+            assertThat(host.mMainQueueSize()).isZero();
+            session.releaseNativeResources();
+            session.releaseNativeResources();
+
+            assertThat(fence.mCloseCount.get()).isEqualTo(1);
+            assertThat(host.mCreatedBuffers.get(0).mCloseCount.get()).isEqualTo(1);
+            assertThat(activeCount.get()).isZero();
+            assertThat(host.allResourcesClosed()).isTrue();
+        }
+    }
+
+    @Test
+    public void discardedFrameWaitsForGpuBeforeReusingTheOnlyBackBuffer() {
+        checkBackBufferReuse(true, true);
+    }
+
+    @Test
+    public void frameCompletedBeforeSlotSelectionAlsoWaitsForGpuBeforeReuse() {
+        checkBackBufferReuse(true, false);
+    }
+
+    @Test
+    public void failedFrameWithUnsignaledFenceAlsoWaitsForGpuBeforeReuse() {
+        checkBackBufferReuse(false, false);
+    }
+
+    private static void checkBackBufferReuse(
+            final boolean success, final boolean discardBeforeSelection) {
+        final PureHost host = new PureHost();
+        final HardwareBufferSession<PureBuffer, String> session =
+                new HardwareBufferSession<>(host, new AtomicInteger());
+        final RecordingSubmitter submitter = new RecordingSubmitter(host);
+        session.markAttached();
+        assertThat(session.ensureValidPlaneSurface()).isTrue();
+        assertThat(session.startAsyncRenderIntoIdleSlot(200, 320, true, "front", submitter))
+                .isEqualTo(HardwareBufferSession.RenderStartResult.STARTED);
+        host.completeNextRender(true, new PureFence(true));
+        assertThat(session.applyLatchTransaction(session.findReadySlot(), 0f, 0f, 0, 0, 200, 200))
+                .isTrue();
+
+        assertThat(session.startAsyncRenderIntoIdleSlot(200, 320, true, "back", submitter))
+                .isEqualTo(HardwareBufferSession.RenderStartResult.STARTED);
+        assertThat(session.findReadySlot()).isNull();
+        final PureBuffer back = host.mCreatedBuffers.get(1);
+        final PureFence gpu = new PureFence(false);
+        host.completeNextRender(success, gpu);
+        if (discardBeforeSelection) {
+            session.discardReadySlot(session.findReadySlot());
+            assertThat(session.findReadySlot()).isNull();
+        }
+
+        assertThat(session.startAsyncRenderIntoIdleSlot(200, 320, true, "next", submitter))
+                .isEqualTo(HardwareBufferSession.RenderStartResult.BUSY);
+        assertThat(host.mPendingRenders).isEmpty();
+        assertThat(gpu.mCloseCount.get()).isZero();
+        assertThat(back.mCloseCount.get()).isZero();
+        assertThat(session.isActive()).isTrue();
+
+        gpu.mSignaled.set(true);
+        assertThat(session.startAsyncRenderIntoIdleSlot(200, 320, true, "next", submitter))
+                .isEqualTo(HardwareBufferSession.RenderStartResult.STARTED);
+        assertThat(gpu.mCloseCount.get()).isEqualTo(1);
+        assertThat(host.mPendingRenders.get(0).mBuffer).isSameAs(back);
+        assertThat(host.mCreatedBuffers).hasSize(2);
+        host.completeNextRender(true, new PureFence(true));
+        session.releaseNativeResources();
+        assertThat(host.allResourcesClosed()).isTrue();
+        assertThat(gpu.mCloseCount.get()).isEqualTo(1);
+    }
+
+    @Test
     public void renderFailureDispatchesRecoveryStrictlyViaMainThreadExecutor()
             throws InterruptedException {
         final AtomicInteger activeCounter = new AtomicInteger(0);
