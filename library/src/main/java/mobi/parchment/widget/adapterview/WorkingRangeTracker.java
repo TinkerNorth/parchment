@@ -30,9 +30,9 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
     private WorkingRangeSnapshot mCurrentSnapshot = WorkingRangeSnapshot.EMPTY;
     private boolean mSnapshotDirty;
 
-    private final WorkingRangeMath.Bounds mBounds = new WorkingRangeMath.Bounds();
-    private final WorkingRangeMath.Bounds mPrevBounds = new WorkingRangeMath.Bounds();
-    private final WorkingRangeMath.Bounds mNextBounds = new WorkingRangeMath.Bounds();
+    private WorkingRangeMath.Bounds mBounds = new WorkingRangeMath.Bounds();
+    private WorkingRangeMath.Bounds mPrevBounds = new WorkingRangeMath.Bounds();
+    private WorkingRangeMath.Bounds mNextBounds = new WorkingRangeMath.Bounds();
     private final int[] mRangeScratch = new int[4];
     private WorkingRangeSubscription[] mDiffSubscribers;
     private int mDiffGeneration;
@@ -65,20 +65,6 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
     }
 
     private WorkingRangeSnapshot materializeSnapshot() {
-        if (WorkingRangeSnapshot.EMPTY.matches(
-                mBounds.mVisibleFirst,
-                mBounds.mVisibleLast,
-                mBounds.mDisplayFirst,
-                mBounds.mDisplayLast,
-                mBounds.mPreloadFirst,
-                mBounds.mPreloadLast,
-                mBounds.mTrailingFirst,
-                mBounds.mTrailingLast,
-                mBounds.mLandingFirst,
-                mBounds.mLandingLast,
-                mBounds.mScrollDirection)) {
-            return WorkingRangeSnapshot.EMPTY;
-        }
         return new WorkingRangeSnapshot(
                 mBounds.mVisibleFirst,
                 mBounds.mVisibleLast,
@@ -364,12 +350,12 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
                 circular,
                 mRangeScratch,
                 mNextBounds);
-        return commitBounds(host, mNextBounds);
+        return commitBounds(host);
     }
 
     boolean clear(final View host) {
         mNextBounds.clear();
-        return commitBounds(host, mNextBounds);
+        return commitBounds(host);
     }
 
     boolean publish(
@@ -385,74 +371,43 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
             final int landingFirst,
             final int landingLast,
             final int scrollDirection) {
-        mNextBounds.setNormalized(
+        mNextBounds.setPrimaryRanges(
                 visibleFirst,
                 visibleLast,
-                EMPTY,
-                EMPTY,
                 displayFirst,
                 displayLast,
-                EMPTY,
-                EMPTY,
                 preloadFirst,
                 preloadLast,
-                EMPTY,
-                EMPTY,
                 trailingFirst,
                 trailingLast,
-                EMPTY,
-                EMPTY,
                 landingFirst,
                 landingLast,
-                EMPTY,
-                EMPTY,
                 scrollDirection);
-        return commitBounds(host, mNextBounds);
+        return commitBounds(host);
     }
 
-    private boolean commitBounds(final View host, final WorkingRangeMath.Bounds next) {
-        final boolean primaryMatches = mBounds.primaryMatches(next);
-        if (mBounds.matches(next)) {
+    private boolean commitBounds(final View host) {
+        final boolean primaryMatches = mBounds.primaryMatches(mNextBounds);
+        if (primaryMatches && mBounds.wrapMatches(mNextBounds)) {
             return false;
         }
 
-        mPrevBounds.copyFrom(mBounds);
-        mBounds.copyFrom(next);
+        // Keep both sides of this diff stable if an observer computes an identical frame.
+        // A nested change advances the generation and cancels the interrupted dispatch.
+        final WorkingRangeMath.Bounds scratch = mPrevBounds;
+        mPrevBounds = mBounds;
+        mBounds = mNextBounds;
+        mNextBounds = scratch;
 
         final int generation = ++mDispatchGeneration;
+        if (!primaryMatches) {
+            mSnapshotDirty = !mBounds.matchesEmptySnapshot();
+            if (!mSnapshotDirty) mCurrentSnapshot = WorkingRangeSnapshot.EMPTY;
+        }
         final WorkingRangeSubscription[] subscribers = mSubscriptions;
-        if (subscribers.length == 0) {
-            if (!primaryMatches) {
-                if (WorkingRangeSnapshot.EMPTY.matches(
-                        mBounds.mVisibleFirst,
-                        mBounds.mVisibleLast,
-                        mBounds.mDisplayFirst,
-                        mBounds.mDisplayLast,
-                        mBounds.mPreloadFirst,
-                        mBounds.mPreloadLast,
-                        mBounds.mTrailingFirst,
-                        mBounds.mTrailingLast,
-                        mBounds.mLandingFirst,
-                        mBounds.mLandingLast,
-                        mBounds.mScrollDirection)) {
-                    mCurrentSnapshot = WorkingRangeSnapshot.EMPTY;
-                    mSnapshotDirty = false;
-                } else {
-                    mSnapshotDirty = true;
-                }
-            }
-            return true;
-        }
+        if (subscribers.length == 0) return true;
 
-        final WorkingRangeSnapshot snapshot;
-        if (!mSnapshotDirty && primaryMatches) {
-            snapshot = mCurrentSnapshot;
-        } else {
-            snapshot = materializeSnapshot();
-            mCurrentSnapshot = snapshot;
-            mSnapshotDirty = false;
-        }
-
+        final WorkingRangeSnapshot snapshot = getCurrentSnapshot();
         if (host != null && !notifyChanged(subscribers, host, snapshot, generation)) {
             return true;
         }
@@ -523,12 +478,7 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
             return;
         }
         final WorkingRangeSnapshot snapshot = getCurrentSnapshot();
-        final int preWrapFirst = mBounds.mPreloadWrapFirst;
-        final int preWrapLast = mBounds.mPreloadWrapLast;
-        final int dispWrapFirst = mBounds.mDisplayWrapFirst;
-        final int dispWrapLast = mBounds.mDisplayWrapLast;
-        final int trailWrapFirst = mBounds.mTrailingWrapFirst;
-        final int trailWrapLast = mBounds.mTrailingWrapLast;
+        final WorkingRangeMath.Bounds bounds = mBounds;
         final int generation = mDispatchGeneration;
         listener.onWorkingRangeChanged(host, snapshot);
         if (!isDispatchGenerationCurrent(generation)) {
@@ -537,28 +487,28 @@ final class WorkingRangeTracker implements WorkingRangeMath.DiffConsumer {
         if (!deliverInitialTier(
                         subscription,
                         WorkingRangeTier.PRELOAD,
-                        snapshot.getPreloadFirst(),
-                        snapshot.getPreloadLast(),
-                        preWrapFirst,
-                        preWrapLast,
+                        bounds.mPreloadFirst,
+                        bounds.mPreloadLast,
+                        bounds.mPreloadWrapFirst,
+                        bounds.mPreloadWrapLast,
                         generation)
                 || !deliverInitialTier(
                         subscription,
                         WorkingRangeTier.DISPLAY,
-                        snapshot.getDisplayFirst(),
-                        snapshot.getDisplayLast(),
-                        dispWrapFirst,
-                        dispWrapLast,
+                        bounds.mDisplayFirst,
+                        bounds.mDisplayLast,
+                        bounds.mDisplayWrapFirst,
+                        bounds.mDisplayWrapLast,
                         generation)) {
             return;
         }
         deliverInitialTier(
                 subscription,
                 WorkingRangeTier.TRAILING,
-                snapshot.getTrailingFirst(),
-                snapshot.getTrailingLast(),
-                trailWrapFirst,
-                trailWrapLast,
+                bounds.mTrailingFirst,
+                bounds.mTrailingLast,
+                bounds.mTrailingWrapFirst,
+                bounds.mTrailingWrapLast,
                 generation);
     }
 

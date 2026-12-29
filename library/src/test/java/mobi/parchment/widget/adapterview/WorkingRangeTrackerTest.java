@@ -10,6 +10,7 @@ import android.content.Context;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.test.core.app.ApplicationProvider;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.Test;
@@ -297,6 +298,127 @@ public final class WorkingRangeTrackerTest {
                         "TRAILING:9");
 
         sub.close();
+    }
+
+    @Test
+    public void changedFramesReuseComputedBoundsAndLeaveThePreviousFrameIntact()
+            throws ReflectiveOperationException {
+        final WorkingRangeTracker tracker = new WorkingRangeTracker();
+        final Field current = WorkingRangeTracker.class.getDeclaredField("mBounds");
+        final Field scratch = WorkingRangeTracker.class.getDeclaredField("mNextBounds");
+        current.setAccessible(true);
+        scratch.setAccessible(true);
+        final Object first = current.get(tracker);
+        final Object second = scratch.get(tracker);
+        assertThat(tracker.update(null, ThermalGovernor.Tier.NOMINAL, 2, 3, 10, 2, 1, 1, -1, -1))
+                .isTrue();
+        assertThat(current.get(tracker)).isSameAs(second);
+        final Object third = scratch.get(tracker);
+        assertThat(third).isNotSameAs(first).isNotSameAs(second);
+        assertThat(tracker.update(null, ThermalGovernor.Tier.NOMINAL, 2, 3, 10, 2, 1, 1, -1, -1))
+                .isFalse();
+        assertThat(current.get(tracker)).isSameAs(second);
+        assertThat(scratch.get(tracker)).isSameAs(third);
+        assertThat(tracker.clear(null)).isTrue();
+        assertThat(current.get(tracker)).isSameAs(third);
+        assertThat(scratch.get(tracker)).isSameAs(first);
+        assertThat(((WorkingRangeMath.Bounds) second).mVisibleFirst).isEqualTo(2);
+        assertThat(tracker.peekCachedSnapshotForTest()).isSameAs(WorkingRangeSnapshot.EMPTY);
+    }
+
+    @Test
+    public void nestedIdenticalPublishPreservesAllRemainingExitAndEnterEvents() {
+        final WorkingRangeTracker tracker = new WorkingRangeTracker();
+        final View host = new View(ApplicationProvider.getApplicationContext());
+        tracker.publish(host, 1, 1, 2, 2, 2, 3, 0, 0, -1, -1, 1);
+        final RecordingListener listener = new RecordingListener();
+        tracker.subscribe((view, snapshot) ->
+                assertThat(tracker.publish(view, 2, 2, 3, 3, 3, 4, 1, 1, -1, -1, 1)).isFalse());
+        tracker.subscribe(listener);
+        tracker.publish(host, 2, 2, 3, 3, 3, 4, 1, 1, -1, -1, 1);
+        assertThat(listener.mExits).containsExactly("PRELOAD:2", "DISPLAY:2", "TRAILING:0");
+        assertThat(listener.mEnters).containsExactly("PRELOAD:4", "DISPLAY:3", "TRAILING:1");
+    }
+
+    @Test
+    public void nestedClearDuringEnterCancelsOldDispatchAndDropsTheClosedObserver()
+            throws ReflectiveOperationException {
+        final WorkingRangeTracker tracker = new WorkingRangeTracker();
+        final View host = new View(ApplicationProvider.getApplicationContext());
+        final WorkingRangeSubscription[] first = new WorkingRangeSubscription[1];
+        final RecordingListener survivor = new RecordingListener();
+        first[0] =
+                tracker.subscribe(
+                        new OnWorkingRangeListener() {
+                            @Override
+                            public void onWorkingRangeChanged(
+                                    @NonNull final View view,
+                                    @NonNull final WorkingRangeSnapshot snapshot) {}
+
+                            @Override
+                            public void onItemEnteredRange(
+                                    final int position, @NonNull final WorkingRangeTier tier) {
+                                first[0].close();
+                                tracker.clear(host);
+                            }
+                        });
+        tracker.subscribe(survivor);
+        tracker.publish(host, 1, 1, 2, 2, 2, 3, 0, 0, -1, -1, 1);
+        assertThat(survivor.mChanges).hasSize(2);
+        assertThat(survivor.mChanges.get(1)).isSameAs(WorkingRangeSnapshot.EMPTY);
+        assertThat(survivor.mEnters).isEmpty();
+        assertThat(survivor.mExits)
+                .containsExactly("PRELOAD:2", "PRELOAD:3", "DISPLAY:2", "TRAILING:0");
+        assertThat(first[0].activeListener()).isNull();
+        assertThat(tracker.subscriberCount()).isEqualTo(1);
+        final Field activeDiff = WorkingRangeTracker.class.getDeclaredField("mDiffSubscribers");
+        activeDiff.setAccessible(true);
+        assertThat(activeDiff.get(tracker)).isNull();
+        tracker.publish(host, 3, 3, 4, 4, 4, 4, 2, 2, -1, -1, 1);
+        assertThat(survivor.mEnters).containsExactly("PRELOAD:4", "DISPLAY:4", "TRAILING:2");
+        assertThat(survivor.mChanges.get(0).getVisibleFirst()).isEqualTo(1);
+    }
+
+    @Test
+    public void wrapOnlyChangesKeepSnapshotIdentityAndPassivePublicationClearsOldSegments() {
+        final WorkingRangeTracker tracker = new WorkingRangeTracker();
+        final View host = new View(ApplicationProvider.getApplicationContext());
+        final RecordingListener listener = new RecordingListener();
+        tracker.subscribe(listener);
+        for (int last = 0; last < 4; last++) {
+            assertThat(
+                            tracker.update(
+                                    host,
+                                    ThermalGovernor.Tier.SEVERE,
+                                    8,
+                                    last,
+                                    10,
+                                    2,
+                                    1,
+                                    1,
+                                    9,
+                                    0,
+                                    true))
+                    .isTrue();
+            assertThat(tracker.visibleWrapLast()).isEqualTo(last);
+            assertThat(tracker.getCurrentSnapshot()).isSameAs(listener.mChanges.get(0));
+        }
+        assertThat(listener.mChanges).hasSize(4);
+        assertThat(tracker.publish(host, 8, 9, -1, -1, -1, -1, -1, -1, -1, -1, 1)).isTrue();
+        assertThat(tracker.visibleWrapFirst()).isEqualTo(WorkingRangeMath.EMPTY);
+        assertThat(tracker.visibleWrapLast()).isEqualTo(WorkingRangeMath.EMPTY);
+        assertThat(tracker.containsVisible(0)).isFalse();
+        assertThat(tracker.getCurrentSnapshot()).isSameAs(listener.mChanges.get(0));
+    }
+
+    @Test
+    public void normalizedEmptyBoundsRetainNonzeroDirectionUntilCleared() {
+        final WorkingRangeTracker tracker = new WorkingRangeTracker();
+        tracker.publish(null, -1, 0, 4, 2, -1, -1, -1, -1, -1, -1, -7);
+        assertThat(tracker.getCurrentSnapshot().isEmpty()).isTrue();
+        assertThat(tracker.getCurrentSnapshot().getScrollDirection()).isEqualTo(-1);
+        assertThat(tracker.clear(null)).isTrue();
+        assertThat(tracker.getCurrentSnapshot()).isSameAs(WorkingRangeSnapshot.EMPTY);
     }
 
     @Test
