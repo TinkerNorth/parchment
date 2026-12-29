@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:parchment="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/cinema_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
@@ -71,6 +72,7 @@
         android:textColor="@color/suite_accent" />
 
     <HorizontalScrollView
+        android:id="@+id/cinema_controls_primary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clipToPadding="false"
@@ -135,6 +137,7 @@
     </HorizontalScrollView>
 
     <HorizontalScrollView
+        android:id="@+id/cinema_controls_secondary"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/suite_space_xs"
@@ -172,6 +175,19 @@
                 android:paddingEnd="@dimen/suite_space_md"
                 android:text="@string/cinema_simulate_error"
                 android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/cinema_clear_playlist"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:minHeight="48dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:text="@string/cinema_clear_playlist"
+                android:textSize="13sp"
+                android:visibility="gone" />
 
             <CheckBox
                 android:id="@+id/cinema_offline"
@@ -258,4 +274,10 @@
                 android:text="@string/cinema_restore" />
         </LinearLayout>
     </FrameLayout>
+
+    <mobi.parchment.TvControllerHintBar
+        android:id="@+id/tv_hint_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
 </LinearLayout>

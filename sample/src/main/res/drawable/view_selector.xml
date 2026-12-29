@@ -1,5 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_focused="true">
+        <shape>
+            <solid android:color="@android:color/transparent" />
+            <stroke android:width="4dp" android:color="@color/suite_gold" />
+            <corners android:radius="@dimen/suite_radius_card" />
+        </shape>
+    </item>
     <item android:state_pressed="true">
         <shape>
             <solid android:color="?android:attr/colorControlHighlight" />

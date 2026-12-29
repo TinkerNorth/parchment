@@ -99,6 +99,7 @@ public final class RecyclingActivity extends Activity
         mCompiledFactory.setOnCheckedChangeListener(this);
         findViewById(R.id.recycling_replace).setOnClickListener(this);
         mCharts.setFlingLayerCachingEnabled(mFlingLayers.isChecked());
+        TvMode.applyOverscanToActivityRoot(this);
         updateFlingLayerStatus(mCharts, true);
     }
 
@@ -190,10 +191,25 @@ public final class RecyclingActivity extends Activity
                 }
                 mCharts.setAdapter(null);
             }
+            Tides.clearPixelBuffer();
         } finally {
             mWorker.shutdownNow();
             super.onDestroy();
         }
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            Tides.clearPixelBuffer();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Tides.clearPixelBuffer();
     }
 
     private Tides newTidesAdapter() {
@@ -380,6 +396,8 @@ public final class RecyclingActivity extends Activity
         private static final int HEIGHT = 128;
         private static final int CREST = 0xff88c0d0;
         private static final int SEA = 0xff537285;
+        private static final ThreadLocal<int[]> PIXEL_BUFFER = new ThreadLocal<>();
+        private static int sBufferAllocationCountForTest;
         private final Executor mWorker;
         private final Totals mTotals;
         private final TypedViewFactory mViewFactory;
@@ -514,8 +532,31 @@ public final class RecyclingActivity extends Activity
             return card;
         }
 
+        static void clearPixelBuffer() {
+            PIXEL_BUFFER.remove();
+        }
+
+        static int getBufferAllocationCountForTest() {
+            return sBufferAllocationCountForTest;
+        }
+
+        static void resetBufferAllocationCountForTest() {
+            PIXEL_BUFFER.remove();
+            sBufferAllocationCountForTest = 0;
+        }
+
+        private static int[] acquirePixelBuffer() {
+            int[] pixels = PIXEL_BUFFER.get();
+            if (pixels == null || pixels.length != WIDTH * HEIGHT) {
+                pixels = new int[WIDTH * HEIGHT];
+                PIXEL_BUFFER.set(pixels);
+                sBufferAllocationCountForTest++;
+            }
+            return pixels;
+        }
+
         private static Bitmap chart(final int day, final CancellationSignal stop) {
-            final int[] pixels = new int[WIDTH * HEIGHT];
+            final int[] pixels = acquirePixelBuffer();
             for (int x = 0; x < WIDTH; x++) {
                 if (stop != null && stop.isCanceled()) return null;
                 final double time = day + (double) x / WIDTH;
@@ -523,7 +564,10 @@ public final class RecyclingActivity extends Activity
                 final double primary = 0.31 * Math.sin(1.93 * phase);
                 final double secondary = 0.16 * Math.sin(phase);
                 final double level = 0.5 + primary + secondary;
-                final int surface = (int) (level * HEIGHT);
+                final int surface = Math.max(0, Math.min(HEIGHT, (int) (level * HEIGHT)));
+                for (int y = 0; y < surface; y++) {
+                    pixels[y * WIDTH + x] = 0;
+                }
                 for (int y = surface; y < HEIGHT; y++) {
                     pixels[y * WIDTH + x] = y < surface + 4 ? CREST : SEA;
                 }

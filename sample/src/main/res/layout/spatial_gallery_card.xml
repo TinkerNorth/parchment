@@ -3,6 +3,8 @@
     android:layout_width="220dp"
     android:layout_height="280dp"
     android:background="@drawable/suite_card"
+    android:focusable="true"
+    android:foreground="@drawable/gallery_focus"
     android:importantForAccessibility="yes">
 
     <mobi.parchment.CoastImage

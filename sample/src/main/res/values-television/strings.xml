@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="demo_swipe_up">%1$s · Press D-pad up or down</string>
+    <string name="demo_swipe_sideways">%1$s · Press D-pad left or right</string>
+    <string name="preset_list_view_description">Press D-pad left or right to browse coastal prints.</string>
+    <string name="preset_coastal_carousel_description">Press D-pad to focus the next print. Press OK or L1/R1 to change presets.</string>
+    <string name="preset_pinned_gallery_description">Press OK on a title for its field notes. Use D-pad to browse across chapters.</string>
+    <string name="preset_coastal_shelves_description">Press D-pad across shelves and cards. Leave and return to find the same print.</string>
+    <string name="preset_grid_pattern_view_description">Press D-pad through staggered columns, wide bands, and tall portraits.</string>
+    <string name="preset_view_pager_description">Press D-pad up or down to advance one print.</string>
+    <string name="preset_circular_scroll_description">Press D-pad past the last print to center the first one again.</string>
+    <string name="preset_selection_description">Press D-pad to move the selected print.</string>
+    <string name="archive_description">Press Move or Y to reorder with D-pad, X to archive, and L1 to undo.</string>
+    <string name="archive_instructions">Press Move or Y to reorder with D-pad, X to archive, and L1 to undo.</string>
+    <string name="print_selection_description">Press OK to select a print, X to select a range, and L1/R1 to zoom grid columns.</string>
+    <string name="print_selection_hint">Press OK to check a print, X to select a range, and Y to clear.</string>
+    <string name="atlas_passage_hint">Press D-pad left or right · List over list</string>
+    <string name="atlas_field_hint">Press D-pad up or down · Pattern over list</string>
+    <string name="atlas_contact_hint">Press D-pad up or down · List over pattern</string>
+    <string name="atlas_soundings_hint">Press D-pad up or down · One oversized pair</string>
+    <string name="atlas_log_hint">Press D-pad up or down to follow the route. Press OK on a note to inspect its print.</string>
+</resources>

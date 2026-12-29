@@ -42,6 +42,7 @@
     </style>
     <style name="CoastCard">
         <item name="android:background">@drawable/demo_card</item>
+        <item name="android:focusable">true</item>
         <item name="android:foreground">@drawable/view_selector</item>
         <item name="android:importantForAccessibility">yes</item>
     </style>

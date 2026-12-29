@@ -42,6 +42,7 @@ public final class PlaygroundActivity extends Activity {
             mForm.show(page == null ? new PlaygroundOptions.Builder().build() : page.mOptions);
         findViewById(R.id.playground_show).setOnClickListener(new ShowDemo(mForm));
         findViewById(R.id.custom_parallax).setOnClickListener(new PairWithBackground(mForm));
+        TvMode.applyOverscanToActivityRoot(this);
     }
 
     private static SetupPage parsePage(final String raw) {

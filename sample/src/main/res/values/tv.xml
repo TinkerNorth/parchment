@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="tv_focus_animator_tag" type="id" />
+    <item name="tv_hint_bar" type="id" />
+    <item name="tv_hint_text" type="id" />
+    <item name="tv_sound_toggle" type="id" />
+
+    <dimen name="tv_overscan_horizontal">0dp</dimen>
+    <dimen name="tv_overscan_vertical">0dp</dimen>
+    <dimen name="tv_focus_elevation">8dp</dimen>
+    <dimen name="tv_browse_card_width">196dp</dimen>
+    <dimen name="tv_browse_card_height">112dp</dimen>
+    <dimen name="tv_hero_height">204dp</dimen>
+
+    <color name="tv_hint_bar_surface">#CC1E242E</color>
+    <color name="tv_pill_surface">#403B4252</color>
+
+    <string name="tv_sound_on">Sound: On</string>
+    <string name="tv_sound_off">Sound: Off</string>
+    <string name="tv_sound_toggle_action">Toggle navigation sound effects</string>
+    <string name="tv_options_button">Options</string>
+    <string name="tv_options_title">Screen options</string>
+    <string name="tv_search_button">Search</string>
+
+    <string name="tv_hint_home">D-Pad Browse · OK Open · M Sound · Back Exit</string>
+    <string name="tv_hint_spatial_3d">D-Pad Browse · OK Pin · L1/R1 Mode · M Sound · Back</string>
+    <string name="tv_hint_spatial_deck">Left/X Nope · Right/A Like · Up/Y Super · B/L2 Undo · Start Reset · OK Pin · L1/R1 Mode</string>
+    <string name="tv_hint_cinema">D-Pad Browse · Play/A Toggle · R1/FF +30s · L1/RW Flush · X Next · Y Offline</string>
+    <string name="tv_hint_editorial">D-Pad Browse · OK Expand · L1/R1 Jump · X Feature/750K · Y 1M Mode</string>
+    <string name="tv_hint_demo">D-Pad Browse · OK Select · L1/R1 Cycle · Menu/Start Options · M Sound</string>
+    <string name="tv_hint_shelves">D-Pad Shelves · OK Print · Y Field Note · Menu/Start Go To · M Sound</string>
+    <string name="tv_hint_atlas">D-Pad Scroll · L1/R1 Walk · Menu/Start Options · M Sound</string>
+    <string name="tv_hint_archive">D-Pad Browse · Y/Move Reorder · X Archive · L1 Undo</string>
+    <string name="tv_hint_archive_moving">Moving %1$s · D-Pad Up/Down · OK/Back Done</string>
+    <string name="tv_hint_selection">D-Pad Browse · OK Check · X Range · Y Clear · L1/R1 Zoom · Menu Options</string>
+
+    <string name="archive_move_mode">Move</string>
+    <string name="archive_move_done">Done moving</string>
+    <string name="archive_moving_status">Moving %1$s — D-pad Up or Down, OK or Back when done</string>
+
+    <!-- 10-foot Google TV Browse Home rails -->
+    <string name="tv_rail_featured">Featured 3D &amp; TV Hero</string>
+    <string name="tv_rail_spatial">3D Spatial &amp; Card Deck</string>
+    <string name="tv_rail_layouts">Layouts &amp; Grids</string>
+    <string name="tv_rail_sections">Shelves &amp; Sections</string>
+    <string name="tv_rail_playback_data">Playback Focus &amp; Data</string>
+    <string name="tv_rail_motion_input">Motion, Input &amp; Designer</string>
+
+    <string name="tv_badge_3d">3D</string>
+    <string name="tv_badge_deck">DECK</string>
+    <string name="tv_badge_play">PLAY</string>
+    <string name="tv_badge_m3">M3</string>
+    <string name="tv_badge_1m">1M</string>
+    <string name="tv_badge_tv">TV</string>
+    <string name="tv_badge_grid">GRID</string>
+    <string name="tv_badge_data">DATA</string>
+    <string name="tv_badge_input">PAD</string>
+    <string name="tv_badge_atlas">ATLAS</string>
+
+    <string name="tv_pill_60fps">60fps GPU</string>
+    <string name="tv_pill_gamepad">D-Pad &amp; Gamepad</string>
+    <string name="tv_pill_zero_leanback">100% Parchment</string>
+    <string name="tv_pill_earcons">48 kHz Earcons</string>
+
+    <string name="tv_spatial_cover_flow_desc">Perspective cover flow stage with magnetic center snapping and 3D depth tilt.</string>
+    <string name="tv_spatial_cylinder_desc">Infinite circular wheel curving coastal plates around a cylindrical axis.</string>
+    <string name="tv_spatial_cube_desc">Full-plate 3D cube pager pivoting cleanly on every D-pad step.</string>
+    <string name="tv_spatial_book_desc">Hinged editorial folio turning each plate like a stitched field book.</string>
+    <string name="tv_spatial_accordion_desc">Edge-joined plates folding cleanly along alternating accordion creases.</string>
+    <string name="tv_spatial_helix_desc">Helical ribbon weaving depth, elevation, and yaw across twelve prints.</string>
+    <string name="tv_spatial_deck_desc">Stacked review deck with D-pad and gamepad Like, Nope, Super, and multi-step Undo.</string>
+
+    <string name="tv_carousel_option_preset">Preset: %1$s</string>
+    <string name="tv_carousel_option_vertical">Vertical orientation: %1$s</string>
+    <string name="tv_carousel_option_circular">Circular scroll: %1$s</string>
+    <string name="tv_carousel_option_autoplay">Auto-play: %1$s</string>
+    <string name="tv_carousel_option_indicator">Indicator: %1$s</string>
+    <string name="tv_carousel_option_tap_focus">Tap to focus: %1$s</string>
+    <string name="tv_carousel_option_parallax">Focal parallax: %1$s</string>
+    <string name="tv_state_on">On</string>
+    <string name="tv_state_off">Off</string>
+    <string name="tv_guide_browser_note">Open on a phone or desktop browser to inspect the full repository file.</string>
+    <string name="tv_guide_device_note">%1$s\n%2$s</string>
+</resources>

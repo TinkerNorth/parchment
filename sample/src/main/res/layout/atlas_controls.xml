@@ -15,6 +15,12 @@
             android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:layout_marginStart="@dimen/suite_space_sm"
             android:text="@string/atlas_choose_walk" />
+        <Button android:id="@+id/atlas_tv_options" style="@style/SuiteSecondaryButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/suite_space_sm"
+            android:text="@string/tv_options_button"
+            android:textColor="@color/suite_gold"
+            android:visibility="gone" />
     </LinearLayout>
     <TextView android:id="@+id/atlas_plane_status" style="@style/SuiteCaption"
         android:layout_width="match_parent" android:layout_height="wrap_content"

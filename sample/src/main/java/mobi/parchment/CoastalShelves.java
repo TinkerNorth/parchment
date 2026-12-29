@@ -33,12 +33,14 @@ final class CoastalShelves extends BaseAdapter {
     private final ShelfStateStore mState = new ShelfStateStore();
     private final Prints[] mShelves;
     private final SharedRowPool mCards = new SharedRowPool(POOL_CAPACITY);
-    private final AsyncPoolWarmer mWarmer;
+    private AsyncPoolWarmer mWarmer;
     private final CoastAdapter mPhotos;
     private final MagneticSnapPolicy mMagneticSnapPolicy;
+    private final boolean mTvMode;
 
     CoastalShelves(final Context context, final TextView status, final Bundle saved) {
         mState.restoreState(saved);
+        mTvMode = TvMode.isTelevision(context);
         final float density = context.getResources().getDisplayMetrics().density;
         mMagneticSnapPolicy =
                 new MagneticSnapPolicy(
@@ -53,18 +55,44 @@ final class CoastalShelves extends BaseAdapter {
         mWarmer.warm(mCards, CoastalShelfPrintFactory.INSTANCE, 0, WARM_CARD_COUNT);
         mShelves =
                 new Prints[] {
-                    new Prints(101, 0, mPhotos, status, mCards),
-                    new Prints(203, 1, mPhotos, status, mCards),
-                    new Prints(307, 2, mPhotos, status, mCards),
-                    new Prints(409, 3, mPhotos, status, mCards),
-                    new Prints(503, 4, mPhotos, status, mCards),
-                    new Prints(607, 5, mPhotos, status, mCards)
+                    new Prints(101, 0, mPhotos, status, mCards, mTvMode),
+                    new Prints(203, 1, mPhotos, status, mCards, mTvMode),
+                    new Prints(307, 2, mPhotos, status, mCards, mTvMode),
+                    new Prints(409, 3, mPhotos, status, mCards, mTvMode),
+                    new Prints(503, 4, mPhotos, status, mCards, mTvMode),
+                    new Prints(607, 5, mPhotos, status, mCards, mTvMode)
                 };
     }
 
     void close() {
-        mWarmer.close();
+        if (mWarmer != null) {
+            mWarmer.close();
+            mWarmer = null;
+        }
         mCards.close();
+    }
+
+    void trimMemory() {
+        mCards.clear();
+        if (mWarmer != null) {
+            mWarmer.close();
+            mWarmer = null;
+        }
+    }
+
+    boolean openFocusedFieldNote(final View outerHost) {
+        if (outerHost == null) {
+            return false;
+        }
+        final View focused = outerHost.findFocus();
+        if (focused == null) {
+            return false;
+        }
+        final View note = focused.findViewById(R.id.coastal_note);
+        if (note != null) {
+            return note.performClick();
+        }
+        return false;
     }
 
     SharedRowPool sharedPool() {
@@ -115,6 +143,7 @@ final class CoastalShelves extends BaseAdapter {
         title.setText(prints.getItem(0));
         final ListView<Prints> shelf = row.findViewById(R.id.coastal_shelf);
         if (recycled == null) {
+            TvFocusHelper.disableClippingForFocus(shelf);
             shelf.setFocusAlignment(FOCUS_LINE);
             shelf.setMagneticSnapPolicy(mMagneticSnapPolicy);
             shelf.setHapticDetentConfig(HapticDetentConfig.defaults());
@@ -135,18 +164,21 @@ final class CoastalShelves extends BaseAdapter {
         private final CoastAdapter mPhotos;
         private final TextView mStatus;
         private final SharedRowPool mPool;
+        private final boolean mTvMode;
 
         Prints(
                 final long id,
                 final int scene,
                 final CoastAdapter photos,
                 final TextView status,
-                final SharedRowPool pool) {
+                final SharedRowPool pool,
+                final boolean tvMode) {
             mPool = pool;
             mId = id;
             mScene = scene;
             mPhotos = photos;
             mStatus = status;
+            mTvMode = tvMode;
         }
 
         @Override
@@ -187,6 +219,11 @@ final class CoastalShelves extends BaseAdapter {
             note.setContentDescription(
                     card.getResources().getString(R.string.coastal_note_for, getItem(position)));
             note.setOnClickListener(this);
+            if (mTvMode) {
+                // Single-step TV focus: focus lands on card root; OK opens print, Y opens note.
+                note.setFocusable(false);
+                note.setFocusableInTouchMode(false);
+            }
             return card;
         }
 

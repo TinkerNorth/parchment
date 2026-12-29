@@ -81,6 +81,7 @@ public final class AtlasSetupActivity extends Activity {
         handoff.setOnSeekBarChangeListener(label);
         refreshRows();
         findViewById(R.id.custom_preview_pair).setOnClickListener(new PreviewPair(this));
+        TvMode.applyOverscanToActivityRoot(this);
     }
 
     private Spinner picker(final int id, final int entries) {

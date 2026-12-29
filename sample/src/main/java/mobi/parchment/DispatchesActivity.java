@@ -17,6 +17,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.bumptech.glide.Glide;
 import java.util.ArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -89,6 +90,7 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
         if (mLastPrependedCount > 0) {
             showPrependedSubtitle(mLastPrependedCount);
         }
+        TvMode.applyOverscanToActivityRoot(this);
         publish();
     }
 
@@ -128,6 +130,22 @@ public final class DispatchesActivity extends Activity implements View.OnClickLi
         state.putInt(STATE_LAST, mLast);
         state.putString(STATE_ANCHOR_POLICY, mAnchorPolicy.name());
         state.putInt(STATE_LAST_PREPENDED, mLastPrependedCount);
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN && mAsyncWarmer != null) {
+            mAsyncWarmer.close();
+            mAsyncWarmer = null;
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
     }
 
     @Override
