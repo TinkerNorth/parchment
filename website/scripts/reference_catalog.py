@@ -3,7 +3,7 @@
 A selector matches a field, a method family or one overload by short parameter types.
 Protected hooks require the full signature. None shows a declaration without a separate explanation.
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, Optional
 
 
@@ -14,6 +14,7 @@ class Entry:
     contracts: Dict[str, Optional[str]]
     stable: bool = False
     next_blurb: str = ""
+    next_contracts: Dict[str, Optional[str]] = field(default_factory=dict)
 
 
 LAYOUT = "Layouts"
@@ -129,6 +130,8 @@ CATALOG = {
             "smoothScrollToPosition(int)": "Animate to an adapter position using the collection’s positioning rules.",
             "smoothScrollToPosition(int, ScrollCompletion)": "Return true on acceptance. Each accepted request reports one outcome on the main thread.",
             "setMultiSelectEnabled": "Enable checked rows for an adapter with unique stable IDs. Activating a row toggles its checked state.",
+            "getCheckedItems":
+                "Return the active CheckedItems multi-selection store when multi-selection mode is enabled, or null when disabled.",
             "getCheckedItemIds": "Read a snapshot of checked IDs in selection order.",
             "isCheckedItemRestoreRequired":
                 "Check on the main thread whether hierarchy restoration exceeded the saved-state budget "
@@ -141,6 +144,12 @@ CATALOG = {
             "setItemChecked": "Change the checked state of an enabled row while multi-selection is active.",
             "clearChoices": "Clear checked IDs and any pending range.",
             "setOnCheckedItemsChangedListener": "Observe changes after input, accessibility actions or item removal.",
+            "addOnCheckedItemsChangedListener":
+                "Subscribe an additional listener notified of checked-item changes without replacing the primary listener. "
+                "Duplicate registration of the same instance delivers each event once.",
+            "removeOnCheckedItemsChangedListener":
+                "Remove a listener previously registered via addOnCheckedItemsChangedListener. "
+                "A primary listener installed with setOnCheckedItemsChangedListener remains active.",
             "isMultiSelectEnabled": "Check whether the host maintains an independent set of checked IDs.",
             "setSelection": "Set the primary adapter position. Use scrolling APIs to move independently of selection.",
             "setEdgeEffectFactory": "Customize feedback at finite edges. Pass null to restore the platform effect.",
@@ -148,6 +157,58 @@ CATALOG = {
                 "Set a positive finite friction coefficient for subsequent user flings. "
                 "The default is Android’s ViewConfiguration.getScrollFriction(). "
                 "Zero, negative, NaN and infinite values throw IllegalArgumentException.",
+            "getFlingFriction":
+                "Read the effective bounded fling friction coefficient applied to subsequent user flings.",
+            "setMaxSnapDurationMillis":
+                "Set the maximum snap-settling animation duration in milliseconds within "
+                "[ScrollAnimator.MIN_SETTLE_DURATION_MS, ScrollAnimator.MAX_SETTLE_DURATION_MS] (50–1000 ms). "
+                "Out-of-range values throw IllegalArgumentException.",
+            "getMaxSnapDurationMillis":
+                "Read the maximum snap-settling animation duration in milliseconds. Defaults to ScrollAnimator.DEFAULT_MAX_SNAP_DURATION_MS (500 ms).",
+            "setMagneticSnapPolicy":
+                "Install or clear an optional MagneticSnapPolicy evaluated on drag release and fling launch. "
+                "Pass null to disable magnetic capture.",
+            "getMagneticSnapPolicy":
+                "Read the currently installed MagneticSnapPolicy, or null when magnetic capture is disabled.",
+            "setMaxFlingItems":
+                "Cap snap fling target travel to at most maxItems cells from the snap-nearest cell without switching to pager mode. "
+                "Pass 0 for unbounded flings; negative values throw IllegalArgumentException.",
+            "getMaxFlingItems":
+                "Read the maximum cell delta allowed per snap fling, or 0 when unbounded.",
+            "setTapToSnapEnabled":
+                "Enable or disable smooth tap-to-snap alignment when tapping an off-alignment visible item. Disabled by default.",
+            "isTapToSnapEnabled":
+                "Return whether tapping an off-alignment visible item smoothly snaps it onto the configured reading line.",
+            "setItemMotionPolicy":
+                "Install or clear an opt-in ItemMotionPolicy (or SpatialMotionPolicy) applied after each layout and scroll frame. "
+                "Passing null restores all attached child views through ItemMotionPolicy.reset and removes the motion observer.",
+            "getItemMotionPolicy":
+                "Read the currently installed ItemMotionPolicy, or null if none is set.",
+            "refreshItemMotion":
+                "Re-evaluate the active ItemMotionPolicy across all currently attached child views. No-op when no policy is set.",
+            "setFoldHingeBounds":
+                "Supply foldable display hinge geometry in host-view pixel coordinates so supporting layouts such as GridView "
+                "can partition panes around a separating hinge. Pass null or FoldHingeBounds.NONE to clear.",
+            "getFoldHingeBounds":
+                "Read the currently installed FoldHingeBounds, or null if none is set.",
+            "setHapticDetentConfig":
+                "Install opt-in velocity-aware haptic detents for snap crossings, item gestures and paired scrubbers. "
+                "Pass null or HapticDetentConfig.disabled() to turn haptics off.",
+            "getHapticDetentConfig":
+                "Read the currently installed HapticDetentConfig, or null when disabled.",
+            "setPrependAnchorPolicy":
+                "Configure how the viewport anchor responds when items prepend at the start of the collection. "
+                "Passing null throws NullPointerException.",
+            "getPrependAnchorPolicy":
+                "Read the currently configured PrependAnchorPolicy. Defaults to PrependAnchorPolicy.DEFAULT.",
+            "setOnPrependAnchorListener":
+                "Register or clear a listener notified when items prepend above an anchored viewport under a non-default PrependAnchorPolicy.",
+            "observePlaybackFocus(PlaybackFocusConfig, OnActivePlaybackItemListener)":
+                "Observe deterministic single-winner autoplay playback focus across all attached items on the main thread. "
+                "Rejects null config or listener with NullPointerException. Close the returned controller on teardown.",
+            "observePlaybackFocus(PlaybackFocusConfig, PlaybackEligibilityPredicate, OnActivePlaybackItemListener)":
+                "Observe deterministic single-winner autoplay playback focus filtered by an optional PlaybackEligibilityPredicate "
+                "(null treats all items as eligible) on the main thread. Rejects null config or listener with NullPointerException.",
             "setTouchPredictionEnabled":
                 "Enable or disable unbuffered high-rate touch ingestion, single-layout-per-VSYNC drag coalescing "
                 "and velocity-gated ephemeral canvas drag prediction during single-pointer drags. Disabled by default; "
@@ -173,6 +234,14 @@ CATALOG = {
                 "including closing native resources on teardown.",
             "getWorkloadHintSink":
                 "Read the currently installed WorkloadHintSink, or null if none is set.",
+            "setGpuWorkloadHintsEnabled":
+                "Enable or disable optional GPU workload-increase hints on transient scroll bursts and explicit GPU burst notifications. "
+                "Disabled by default so existing CPU-only hinting remains unchanged.",
+            "isGpuWorkloadHintsEnabled":
+                "Return whether optional GPU workload-increase hints are enabled for this collection. Defaults to false.",
+            "notifyGpuWorkloadIncrease":
+                "Emit an optional GPU-only workload-increase burst hint to the installed WorkloadHintSink when GPU hints are enabled "
+                "and visibility, cooldown and thermal guards allow it. Negative durationNanos throws IllegalArgumentException.",
             "setOverScrollMode": "Choose Android edge feedback for always, only when scrollable or never.",
             "setItemViewCacheSize": "Limit detached rows retained with their bindings for immediate reuse after a reversal.",
             "setItemPrefetchEnabled": "Allow row preparation when the current frame has enough time left.",
@@ -184,6 +253,9 @@ CATALOG = {
                 "Replace the adapter while optionally retaining detached scrap views when both adapters share the same view type count "
                 "and compatible hierarchies. Passing false, null or a mismatched view type count clears scrap like setAdapter.",
             "setOnItemGestureListener": "Enable row drags and swipes. The listener owns changes to the data and their notifications.",
+            "moveItem":
+                "Programmatically reorder an item from fromPosition to toPosition through the installed OnItemGestureListener, "
+                "supporting non-touch D-pad and gamepad item moves. Returns true if the move was accepted.",
             "setItemAnimationsEnabled": "Animate visible rows after granular adapter changes. Animations are off by default.",
             "setOnScrollListener": "Replace the primary listener for motion and displacement.",
             "addOnScrollListener": "Subscribe without replacing the primary listener. Duplicate registration of the same listener delivers each event once.",
@@ -254,10 +326,39 @@ CATALOG = {
             "setPreset":
                 "Switch between the hero and multi-browse arrangements while keeping the adapter. "
                 "The default is HERO. Passing null throws NullPointerException.",
+            "isVertical":
+                "Return whether this carousel scrolls vertically instead of horizontally. Defaults to false (horizontal).",
+            "setVertical":
+                "Switch between horizontal (default) and vertical carousel orientation at the next layout, stopping active scroll if needed.",
+            "isCircularScroll":
+                "Return whether opt-in infinite circular wraparound scrolling is enabled. Defaults to false.",
+            "setCircularScroll":
+                "Enable or disable infinite circular wraparound scrolling across any carousel preset. Disabled by default.",
             "getPreferredCardWidth": "Read the preferred multi-browse card width in pixels. The default is 180dp.",
             "setPreferredCardWidth":
                 "Set a positive width in pixels to determine how many large multi-browse cards fit. "
                 "Values <= 0 throw IllegalArgumentException.",
+            "getItemMaskParallaxFactor":
+                "Read the inner content parallax factor in [0, 1] applied inside cropped carousel windows. Defaults to 0.5f.",
+            "setItemMaskParallaxFactor":
+                "Set the inner content parallax factor in [0, 1] inside cropped carousel windows: 0 pins to the leading edge, "
+                "0.5 centers the crop, and 1 anchors content for a parallax reveal. Non-finite or out-of-range values throw IllegalArgumentException.",
+            "isTapToFocusEnabled":
+                "Return whether tapping a cropped non-focal preview card smoothly scrolls it into its focal slot. Defaults to false.",
+            "setTapToFocusEnabled":
+                "Enable or disable tap-to-focus scrolling for cropped non-focal preview cards instead of delivering an immediate item click.",
+            "focalOffsetForPosition":
+                "Return the logical focal scroll offset in pixels placing position in its resting focal slot, or 0 when unmeasured or empty.",
+            "getCurrentFocalPosition":
+                "Read the adapter position currently closest to the carousel’s resting focal slot, or INVALID_POSITION when empty.",
+            "getOnCarouselItemMaskListener":
+                "Read the registered OnCarouselItemMaskListener, or null if none is set.",
+            "setOnCarouselItemMaskListener":
+                "Register or clear a listener notified whenever a visible card’s exposed mask extent or focal prominence changes.",
+            "isFocalSnapEnabled":
+                "Return whether opt-in finite focal snapping is enabled for drag releases and flings. Defaults to false.",
+            "setFocalSnapEnabled":
+                "Enable or disable opt-in finite focal snapping onto reachable carousel focal offsets on drag release and fling.",
             "getCardCornerRadius":
                 "Read the card corner radius in pixels used to mask each carousel card window. "
                 "Defaults to 0 (rectangular clipping with zero mask overhead).",
@@ -273,13 +374,201 @@ CATALOG = {
             "isHardwareShaderMaskingActive":
                 "Return true when running on API 33+ with shader masking enabled, a positive card corner radius, "
                 "hardware acceleration with no software layer on this view or an ancestor, and working AGSL shader compilation.",
-        }, stable=True,
+        },
+        stable=True,
+        next_blurb=(
+            "Show a horizontal or vertical masked carousel across five Material 3 presets with "
+            "circular scroll, mask parallax, and tap-to-focus."
+        ),
+        next_contracts={
+            "setPreset":
+                "Switch between HERO, MULTI_BROWSE, CENTERED_HERO, UNCONTAINED and FULL_SCREEN arrangements while keeping "
+                "the adapter. The default is HERO. Passing null throws NullPointerException.",
+            "getPreferredCardWidth":
+                "Read the preferred multi-browse or uncontained card extent in pixels. The default is 180dp.",
+            "setPreferredCardWidth":
+                "Set a positive extent in pixels used to size large multi-browse or uncontained cards. "
+                "Values <= 0 throw IllegalArgumentException.",
+        },
     ),
     "MaskedCarouselView.Preset": Entry(
         LAYOUT, "Choose a single hero card or a wider multi-card arrangement.",
-        {"HERO": "Emphasize one card with a clipped preview beside it.",
-         "MULTI_BROWSE": "Fit several large cards across wider viewports."},
+        {
+            "HERO": "Emphasize one card with a clipped preview beside it.",
+            "MULTI_BROWSE": "Fit several large cards across wider viewports.",
+            "CENTERED_HERO": "Frame one centered hero card symmetrically between leading and trailing previews.",
+            "UNCONTAINED": "Flow uniform preferred-extent cards smoothly off the viewport edge without progressive shrinking.",
+            "FULL_SCREEN": "Show one 100% viewport main-axis card at a time with optional inter-card spacing.",
+        },
         stable=True,
+        next_blurb="Choose a hero, multi-browse, centered-hero, uncontained, or full-screen carousel arrangement.",
+    ),
+    "MaskedCarouselView.OnCarouselItemMaskListener": Entry(
+        LAYOUT, "Observe progressive mask extent and focal prominence changes on visible carousel cards.",
+        {
+            "onCarouselItemMaskChanged":
+                "Called on the UI thread with the host carousel, unwrapped adapter itemView, adapter position, "
+                "maskFraction and focalFraction in [0, 1], exposedExtentPx and fullExtentPx.",
+        },
+        stable=False,
+    ),
+    "CarouselMaskAware": Entry(
+        LAYOUT, "Implement on carousel card views to react directly to progressive mask expansion and focal prominence.",
+        {
+            "onCarouselMaskChanged":
+                "Called on the UI thread whenever this card’s exposed maskFraction or focalFraction in [0, 1], "
+                "exposedExtentPx or fullExtentPx changes.",
+        },
+        stable=False,
+    ),
+    "CarouselIndicatorView": Entry(
+        LAYOUT,
+        "Render allocation-free page indicators across worm, expanding-pill, bounded scrolling-dots, and segmented-bar styles.",
+        {
+            "MIN_VISIBLE_DOTS": "Minimum allowed sliding-window dot count for SCROLLING_DOTS (5).",
+            "MAX_VISIBLE_DOTS": "Maximum allowed sliding-window dot count for SCROLLING_DOTS (9).",
+            "DEFAULT_MAX_VISIBLE_DOTS": "Default sliding-window dot count for SCROLLING_DOTS (7).",
+            "CarouselIndicatorView": None,
+            "getStyle": "Read the active visual indicator style. Defaults to Style.WORM.",
+            "setStyle": "Set the visual indicator style and request re-measurement and redraw. Passing null throws NullPointerException.",
+            "getActiveColor": "Read the active indicator ARGB color.",
+            "setActiveColor": "Set the active indicator ARGB color.",
+            "getInactiveColor": "Read the inactive indicator ARGB color.",
+            "setInactiveColor": "Set the inactive indicator ARGB color.",
+            "getDotDiameterPx": "Read the base dot diameter in pixels.",
+            "setDotDiameterPx":
+                "Set a finite positive base dot diameter in pixels. Non-finite or <= 0 values throw IllegalArgumentException.",
+            "getPillWidthMultiplier": "Read the active pill width multiplier used by Style.EXPANDING_PILL.",
+            "setPillWidthMultiplier":
+                "Set a finite active pill width multiplier >= 1. Values < 1 or non-finite throw IllegalArgumentException.",
+            "getDotSpacingPx": "Read the spacing between adjacent dots or segments in pixels.",
+            "setDotSpacingPx":
+                "Set a finite nonnegative spacing between dots or segments in pixels. Negative or non-finite values throw IllegalArgumentException.",
+            "getMaxVisibleDots": "Read the maximum visible dot window size in [5, 9] used by Style.SCROLLING_DOTS.",
+            "setMaxVisibleDots":
+                "Set the sliding-window dot count in [MIN_VISIBLE_DOTS, MAX_VISIBLE_DOTS] (5–9). Out-of-range values throw IllegalArgumentException.",
+            "getSegmentProgress": "Read the active segment fill progress in [0, 1] used by Style.SEGMENTED_BAR.",
+            "setSegmentProgress":
+                "Set the active segment fill progress clamped to [0, 1] for Style.SEGMENTED_BAR, typically driven by CarouselAutoPlayController.",
+            "isCircular": "Return whether circular wraparound rendering is enabled.",
+            "setCircular": "Enable or disable circular wraparound rendering across the final-to-first page boundary.",
+            "getPageCount": "Read the total number of represented pages.",
+            "getCurrentPage": "Read the zero-based active page index.",
+            "getPageOffsetFraction": "Read the fractional scroll offset toward the next page in [0, 1].",
+            "setPageState":
+                "Update pageCount (clamped to >= 0), currentPage and fractional pageOffsetFraction in [0, 1] directly without an attached host.",
+            "attachTo":
+                "Attach to a non-null AbstractAdapterView to observe scroll and layout updates automatically, detaching any prior host. "
+                "Passing null throws NullPointerException.",
+            "detach": "Detach from the currently observed collection host and remove all listeners.",
+        },
+        stable=False,
+    ),
+    "CarouselIndicatorView.Style": Entry(
+        LAYOUT, "Choose the visual indicator geometry rendered by CarouselIndicatorView.",
+        {
+            "WORM": "Active capsule stretches smoothly toward the next dot and retracts its tail. This is the default.",
+            "EXPANDING_PILL": "Active indicator expands into an elongated pill while neighboring dots remain compact.",
+            "SCROLLING_DOTS": "Bounded 5–9 dot sliding window with progressive edge scale-down supporting 100,000+ items in O(1) draw calls.",
+            "SEGMENTED_BAR": "Equal-width progress tracks whose active segment fills according to setSegmentProgress.",
+        },
+        stable=False,
+    ),
+    "CarouselAutoPlayController": Entry(
+        LAYOUT,
+        "Advance a carousel or collection automatically with lifecycle, visibility, touch, reduced-motion, and TalkBack pause guards.",
+        {
+            "DEFAULT_INTERVAL_MILLIS": "Default dwell interval per slide in milliseconds (4000).",
+            "DEFAULT_RESUME_DELAY_MILLIS": "Default delay in milliseconds before resuming after a user drag settles (1500).",
+            "CarouselAutoPlayController": "Create a lifecycle- and accessibility-aware auto-play controller.",
+            "attach":
+                "Attach to a non-null AbstractAdapterView and begin auto-play whenever lifecycle, visibility, touch, reduced-motion "
+                "and TalkBack guards permit. Detaches any prior host; passing null throws NullPointerException.",
+            "detach": "Detach from the current host and remove all scheduled callbacks and observers.",
+            "isAttached": "Return whether this controller is currently attached to a host collection.",
+            "getIntervalMillis": "Read the dwell duration per slide in milliseconds.",
+            "setIntervalMillis":
+                "Set a positive dwell duration per slide in milliseconds. Values <= 0 throw IllegalArgumentException.",
+            "isPauseOnTouch": "Return whether user drags pause auto-play. Defaults to true.",
+            "setPauseOnTouch": "Configure whether user drags pause auto-play and wait getResumeDelayMillis() after settling.",
+            "isPauseOnFocus": "Return whether non-touch keyboard or Android TV D-pad focus inside the host pauses auto-play. Defaults to true.",
+            "setPauseOnFocus": "Configure whether non-touch keyboard or Android TV D-pad focus inside the host automatically pauses auto-play.",
+            "getResumeDelayMillis": "Read the delay in milliseconds before resuming after a user drag settles.",
+            "setResumeDelayMillis":
+                "Set a nonnegative resume delay in milliseconds after a user drag settles. Negative values throw IllegalArgumentException.",
+            "isPauseOnReducedMotion": "Return whether system reduced motion automatically pauses auto-play. Defaults to true.",
+            "setPauseOnReducedMotion": "Configure whether system reduced motion pauses auto-play.",
+            "isPauseOnTalkBack": "Return whether TalkBack touch exploration automatically pauses auto-play. Defaults to true.",
+            "setPauseOnTalkBack": "Configure whether active TalkBack touch exploration pauses auto-play.",
+            "getLoopMode": "Read the active boundary traversal LoopMode. Defaults to LoopMode.WRAP.",
+            "setLoopMode": "Set the boundary traversal LoopMode. Passing null throws NullPointerException.",
+            "isPaused": "Return whether auto-play is explicitly paused via setPaused(true).",
+            "setPaused": "Manually pause or resume auto-play. Resuming clears any terminal LoopMode.STOP latch.",
+            "isRunning": "Return true when auto-play is actively ticking without any pause, visibility, touch or accessibility block.",
+            "getCurrentPosition": "Read the currently tracked adapter position.",
+            "getProgress": "Read the current slide’s normalized elapsed dwell progress in [0, 1].",
+            "getOnAutoPlayProgressListener": "Read the registered OnAutoPlayProgressListener, or null.",
+            "setOnAutoPlayProgressListener":
+                "Register or clear a listener notified of normalized dwell progress in [0, 1] to drive indicators such as SEGMENTED_BAR.",
+            "advanceNow":
+                "Advance immediately to the next item according to getLoopMode(), reset the dwell timer and notify the progress listener. "
+                "Returns false when detached, empty, singleton or stopped at the final item in LoopMode.STOP.",
+        },
+        stable=False,
+    ),
+    "CarouselAutoPlayController.LoopMode": Entry(
+        LAYOUT, "Choose boundary traversal behavior when auto-play reaches the end of the adapter.",
+        {
+            "WRAP": "Wrap smoothly from the final item back to position zero. This is the default.",
+            "PING_PONG": "Reverse traversal direction at each end, oscillating across items.",
+            "STOP": "Stop cleanly once the final item finishes its dwell interval.",
+        },
+        stable=False,
+    ),
+    "CarouselAutoPlayController.OnAutoPlayProgressListener": Entry(
+        LAYOUT, "Receive normalized dwell progress updates for the active auto-play slide.",
+        {
+            "onAutoPlayProgress":
+                "Called on the UI thread with the current adapter position and normalized elapsed dwell fraction in [0, 1].",
+        },
+        stable=False,
+    ),
+    "FoldHingeBounds": Entry(
+        LAYOUT,
+        "Describe foldable display hinge geometry in host-view pixel coordinates with zero-dependency pane sizing and lane splitting.",
+        {
+            "NONE": "Sentinel representing the absence of a foldable hinge.",
+            "FoldHingeBounds":
+                "Create an immutable hinge descriptor from a host-coordinate Rect, vertical-hinge flag and separating flag. "
+                "Passing a null Rect throws NullPointerException.",
+            "getHingeRect": "Return a defensive copy of the hinge bounding rectangle in host-view pixel coordinates.",
+            "isVerticalHinge": "Return true for a vertical book-mode hinge splitting left and right panes, or false for a horizontal tabletop hinge.",
+            "isSeparating": "Return true when the hinge physically or visually separates the panes.",
+            "isEmpty": "Return true when no valid hinge geometry is present. Zero-thickness creases with positive length are non-empty.",
+            "getHingeWidthPx": "Read the nonnegative hinge width in pixels.",
+            "getHingeHeightPx": "Read the nonnegative hinge height in pixels.",
+            "leftPaneWidth": "Compute the left pane width in pixels in [0, max(0, hostWidthPx)] for a vertical hinge.",
+            "rightPaneStart": "Compute the right pane starting X coordinate in pixels in [0, max(0, hostWidthPx)] for a vertical hinge.",
+            "rightPaneWidth": "Compute the right pane width in pixels in [0, max(0, hostWidthPx)] for a vertical hinge.",
+            "topPaneHeight": "Compute the upper pane height in pixels in [0, max(0, hostHeightPx)] for a horizontal hinge.",
+            "bottomPaneStart": "Compute the lower pane starting Y coordinate in pixels in [0, max(0, hostHeightPx)] for a horizontal hinge.",
+            "bottomPaneHeight": "Compute the lower pane height in pixels in [0, max(0, hostHeightPx)] for a horizontal hinge.",
+            "computeLeftLaneCount":
+                "Split totalLanes proportionally across non-empty left and right panes with at least one lane per pane when totalLanes >= 2.",
+            "snapAlignmentForHinge":
+                "Compute a hinge-aware SnapAlignment centered in the upper pane for horizontal tabletop folds or the wider pane "
+                "(preferring left on equal splits) for vertical book folds, falling back to SnapAlignment.CENTER when absent.",
+        },
+        stable=False,
+    ),
+    "HingeSpanPolicy": Entry(
+        LAYOUT, "Control how multi-lane items or banners align relative to a foldable display hinge.",
+        {
+            "SPAN_ACROSS": "Allow the item to span across both panes including the hinge area.",
+            "LEFT_PANE_ONLY": "Constrain the item to the left pane on the leading side of a vertical hinge.",
+            "RIGHT_PANE_ONLY": "Constrain the item to the right pane on the trailing side of a vertical hinge.",
+        },
+        stable=False,
     ),
     "SectionAdapter": Entry(
         SECTIONS, "Combine child adapters while controlling how stable IDs and view types are shared.",
@@ -293,6 +582,21 @@ CATALOG = {
             "insertSection(int, Adapter)": "Add an unkeyed section in NONE or SHARED stable ID mode.",
             "insertSection(int, Adapter, int)": "Supply a unique nonnegative key. Keep it stable across reordering and recreation.",
             "removeSection": "Remove the child at the supplied section index.",
+            "setSectionExpanded":
+                "Expand or collapse an installed keyed section and emit exact incremental range deltas. "
+                "Throws IllegalArgumentException if sectionKey is unknown.",
+            "isSectionExpanded":
+                "Return whether an installed keyed section is currently expanded (defaults to true). "
+                "Throws IllegalArgumentException if sectionKey is unknown.",
+            "setSectionCollapseMode":
+                "Configure how an installed keyed section exposes rows while collapsed (defaults to CollapseMode.HIDE_ALL), "
+                "emitting an exact range delta when already collapsed. Rejects null mode with NullPointerException and unknown sectionKey with IllegalArgumentException.",
+            "getSectionCollapseMode":
+                "Read the active CollapseMode for an installed keyed section. Throws IllegalArgumentException if sectionKey is unknown.",
+            "saveExpandedState":
+                "Encode the currently collapsed keyed section keys into a Bundle for state restoration across configuration changes.",
+            "restoreExpandedState":
+                "Restore expanded and collapsed states for matching installed keyed sections from a Bundle saved by saveExpandedState(). Passing null is a no-op.",
             "getCount": "Count items across all child adapters.",
             "getItem": "Resolve a global adapter position to an item in its child section.",
             "getItemId": "Read the composite row ID according to the configured stable ID mode.",
@@ -316,6 +620,14 @@ CATALOG = {
             "ISOLATED": "Give each section a separate set of row types.",
             "SHARED": "Equal local type numbers must describe interchangeable rows in every section.",
         }, stable=True,
+    ),
+    "SectionAdapter.CollapseMode": Entry(
+        SECTIONS, "Control how rows in a collapsed keyed section are exposed by SectionAdapter.",
+        {
+            "HIDE_ALL": "Hide every row in the section while collapsed. This is the default.",
+            "KEEP_FIRST_ROW_HEADER": "Keep the section’s first row (local position 0) visible as a tappable header while collapsed.",
+        },
+        stable=False,
     ),
     "SectionLayout": Entry(
         SECTIONS, "Choose rows, a grid or a mosaic for each section and configure its headings and decoration.",
@@ -365,6 +677,14 @@ CATALOG = {
             "setOnSectionScrubListener": "Handle the selected chapter and navigate to its current opening item.",
             "showPosition": "Follow manual scrolling without requesting another jump. During a drag, touch controls the thumb.",
             "scrubToKey": "Request a chapter by its latest position. Returns false when unavailable or disabled.",
+            "setHapticDetentConfig":
+                "Configure velocity-aware haptic detents emitted when scrubbing crosses chapter boundaries. "
+                "Pass null to disable scrubber-local haptics.",
+            "getHapticDetentConfig":
+                "Read the haptic detent configuration installed directly on this scrubber, or null.",
+            "setHapticHost":
+                "Pair this scrubber with a collection host so chapter boundary crossings reuse the host’s HapticDetentConfig "
+                "when no scrubber-local config is set. Pass null to unpair.",
         }, stable=True,
     ),
     "SectionScrubber.Section": Entry(
@@ -383,7 +703,14 @@ CATALOG = {
     "ShelfStateStore": Entry(
         SECTIONS, "Remember and restore the reading position, selection and focus of each nested shelf.",
         {
+            "DEFAULT_MAX_SAVED_ENTRIES":
+                "Default maximum number of saved shelf states retained in LRU order (1024) to stay within Binder saved-state limits.",
             "ShelfStateStore": "Keep one store for the screen and share it across the screen’s shelves.",
+            "ShelfStateStore(int)":
+                "Create a store retaining at most maxSavedEntries saved shelf states in least-recently-used order. "
+                "Values < 1 throw IllegalArgumentException.",
+            "getMaxSavedEntries":
+                "Read the positive maximum number of saved shelf states retained in LRU order.",
             "bind(long, AbstractAdapterView<A, ?>, A)":
                 "Supply a stable shelf key, its collection and inner adapter when binding the outer row.",
             "bind(long, AbstractAdapterView<A, ?>, A, boolean)":
@@ -392,7 +719,38 @@ CATALOG = {
             "saveState": "Include the returned Bundle in the screen’s saved instance state.",
             "restoreState": "Restore saved history for the screen, including any shelves already bound.",
             "forget": "Discard the saved state for a shelf key.",
-        }, stable=True,
+        },
+        stable=True,
+        next_contracts={
+            "ShelfStateStore":
+                "Keep one store for the screen and share it across the screen’s shelves, bounded in LRU order by DEFAULT_MAX_SAVED_ENTRIES.",
+        },
+    ),
+    "CollapsingChromeTracker": Entry(
+        SECTIONS,
+        "Track hero collapse progress and hysteretic floating chrome visibility from exact 64-bit scroll offsets without per-frame allocations.",
+        {
+            "attach":
+                "Attach to a non-null AbstractAdapterView with positive finite collapseRangePx and nonnegative finite "
+                "hideThresholdPx and showThresholdPx. Rejects null host with NullPointerException and invalid thresholds with IllegalArgumentException.",
+            "setSnapHeaderToNearestEdge":
+                "Enable or disable snapping mid-collapse progress to 0 or 1 when an active drag or fling settles to ScrollState.idle.",
+            "isSnapHeaderToNearestEdge":
+                "Return whether mid-collapse progress snaps to 0 or 1 on scroll idle.",
+            "getCollapseProgress": "Read the latest normalized hero collapse progress in [0, 1].",
+            "isChromeVisible": "Return whether floating chrome is currently visible.",
+            "reset": "Reset collapse progress to 0, mark chrome visible and clear hysteresis accumulators.",
+            "close": "Unregister the scroll listener from the host collection and release listener references.",
+        },
+        stable=False,
+    ),
+    "CollapsingChromeTracker.OnChromeStateChangedListener": Entry(
+        SECTIONS, "Receive hero collapse progress and floating chrome visibility updates.",
+        {
+            "onChromeStateChanged":
+                "Called on the UI thread whenever collapseProgress in [0, 1] or chromeVisible changes.",
+        },
+        stable=False,
     ),
     "ParallaxView": Entry(
         PARALLAX, "Let one native foreground collection drive a decorative background collection.",
@@ -503,6 +861,58 @@ CATALOG = {
             "byPosition": "Map each foreground ordinal to a background ordinal. Replace the map when the correspondence changes.",
         }, stable=True,
     ),
+    "ImageCropParallax": Entry(
+        PARALLAX,
+        "Compute bounded image-inside-frame crop parallax clamped to maxTravelPx and overscan, cutting to zero under reduced motion.",
+        {
+            "ImageCropParallax":
+                "Create a crop parallax helper with a finite speed multiplier and finite nonnegative maxTravelPx. "
+                "Non-finite speed or negative/non-finite maxTravelPx throws IllegalArgumentException.",
+            "getSpeed": "Read the configured parallax speed multiplier.",
+            "getMaxTravelPx": "Read the configured maximum translation travel in pixels.",
+            "computeTranslationPx(ItemMotionPose)":
+                "Compute the scroll-axis crop translation in pixels clamped to maxTravelPx, or 0 under reduced motion.",
+            "computeTranslationPx(ItemMotionPose, float)":
+                "Compute the scroll-axis crop translation in pixels clamped to both maxTravelPx and overscanPx, or 0 under reduced motion.",
+            "applyToImageView":
+                "Apply the bounded crop translation along the pose’s scroll axis and zero the cross axis on imageView.",
+            "resetImageView": "Reset both translationX and translationY on imageView back to zero.",
+        },
+        stable=False,
+    ),
+    "DepthBackdropLayer": Entry(
+        PARALLAX, "Specify an immutable repeating color-band depth layer for DepthBackdropRenderer.",
+        {
+            "DepthBackdropLayer":
+                "Create an immutable layer with finite speed, finite positive patternSpanPx, and ARGB primary and accent colors. "
+                "Non-finite speed or non-positive/non-finite patternSpanPx throws IllegalArgumentException.",
+            "getSpeed": "Read the relative scroll speed factor of this layer.",
+            "getPatternSpanPx": "Read the positive repeating tile span in pixels.",
+            "getPrimaryColor": "Read the primary band ARGB fill color.",
+            "getAccentColor": "Read the trailing-half accent band ARGB fill color.",
+            "computePhasePx":
+                "Compute the wrapped repeating phase offset in [0, patternSpanPx) for a signed 64-bit scroll offset, or 0 when reducedMotion is true.",
+        },
+        stable=False,
+    ),
+    "DepthBackdropRenderer": Entry(
+        PARALLAX,
+        "Draw deterministic, zero-allocation multi-layer repeating Canvas backdrops driven by 64-bit scroll offsets or scene extents.",
+        {
+            "DepthBackdropRenderer":
+                "Create a renderer with a defensive copy of the ordered back-to-front DepthBackdropLayer list. "
+                "Null elements throw IllegalArgumentException.",
+            "getLayerCount": "Read the number of configured depth layers.",
+            "getLayer": "Read the DepthBackdropLayer at zero-based index.",
+            "computeLayerPhasePx":
+                "Compute the wrapped repeating phase offset in [0, patternSpanPx) for one layer at scrollOffsetPx, or 0 under reduced motion.",
+            "computeProjectedOffsetPx":
+                "Project a foreground scroll offset onto a layer’s background strip using scene and viewport extents, cutting to 0 under reduced motion.",
+            "draw":
+                "Draw all configured depth layers back-to-front onto canvas without per-frame allocations, freezing at offset 0 when reducedMotion is true.",
+        },
+        stable=False,
+    ),
     "IncrementalAdapter": Entry(
         ADAPTERS, "Notify the collection about inserts, removals, moves and content changes.",
         {
@@ -530,7 +940,32 @@ CATALOG = {
             "getItem": "Read an item from the published snapshot.",
             "getItemId": "Read the stable ID of the item in the published snapshot.",
             "positionForStableId": LOOKUP,
-        }, stable=True,
+        },
+        stable=True,
+        next_contracts={
+            "submitList(List<? extends T>, AsyncListAdapter.OnListSubmittedListener)":
+                "Submit on the UI thread and invoke listener once on the main looper with the terminal "
+                "SubmitOutcome (COMMITTED, SUPERSEDED, or REJECTED).",
+        },
+    ),
+    "AsyncListAdapter.SubmitOutcome": Entry(
+        ADAPTERS,
+        "Identify the terminal publication outcome reported for an AsyncListAdapter.submitList request.",
+        {
+            "COMMITTED": "The submitted snapshot was published as the active adapter contents.",
+            "SUPERSEDED": "A newer submitList call replaced this submission before publication.",
+            "REJECTED": "The submission was rejected due to duplicate stable IDs or worker execution failure.",
+        },
+        stable=False,
+    ),
+    "AsyncListAdapter.OnListSubmittedListener": Entry(
+        ADAPTERS,
+        "Receive one terminal SubmitOutcome callback on the main looper for an AsyncListAdapter.submitList request.",
+        {
+            "onListSubmitted":
+                "Called once on the main looper when the submission commits, is superseded, or is rejected.",
+        },
+        stable=False,
     ),
     "StableIdLookup": Entry(
         ADAPTERS, "Find the current adapter position of a model by its stable ID.",
@@ -646,13 +1081,487 @@ CATALOG = {
     "SnapAlignment": Entry(
         MOTION, "Align a fractional point on the item with a fractional point in the viewport.",
         {
+            "START": "Align the leading edge of a cell with the leading edge of the padded viewport (0, 0).",
+            "CENTER": "Align the center of a cell with the center of the padded viewport (0.5, 0.5).",
+            "END": "Align the trailing edge of a cell with the trailing edge of the padded viewport (1, 1).",
+            "keyline":
+                "Create a keyline alignment placing the center of a cell at viewportFraction in [0, 1] plus offsetPx. "
+                "Out-of-range or non-finite viewportFraction throws IllegalArgumentException.",
+            "forHinge":
+                "Compute a hinge-aware alignment avoiding foldable hinges (centering in the upper tabletop pane or wider book pane, "
+                "falling back to CENTER when hinge is null or empty).",
             "SnapAlignment(double, double)":
                 "Pass the padded viewport fraction first and the cell fraction second, each in [0, 1]. "
                 "NaN, infinity and out-of-range values throw IllegalArgumentException.",
             "SnapAlignment(double, double, int)":
                 "Add a signed pixel offset after alignment. Positive offsets move down or right, or left in horizontal logical RTL. "
                 "Fractions outside [0, 1], NaN and infinity throw IllegalArgumentException.",
+            "getViewportFraction": "Read the viewport anchor fraction in [0, 1].",
+            "getCellFraction": "Read the cell anchor fraction in [0, 1].",
+            "getOffsetPx": "Read the signed pixel offset applied after fractional alignment.",
         }, stable=True,
+    ),
+    "MagneticSnapPolicy": Entry(
+        MOTION,
+        "Configure an opt-in magnetic capture band that settles low-velocity landings on nearby snap targets without blocking fast flings.",
+        {
+            "MagneticSnapPolicy":
+                "Set a positive captureRadiusPx and finite nonnegative escapeVelocityPxPerSec. "
+                "Non-positive radius or negative/non-finite escape velocity throws IllegalArgumentException.",
+            "getCaptureRadiusPx": "Read the inclusive capture radius in pixels around a projected landing.",
+            "getEscapeVelocityPxPerSec":
+                "Read the inclusive launch-velocity ceiling in pixels per second above which flings escape magnetic capture.",
+            "shouldCapture":
+                "Return true when signed distancePx lies within captureRadiusPx and launch speed is at or below escapeVelocityPxPerSec.",
+            "evaluateTarget":
+                "Return candidateTarget if captured without reversing a non-zero launchVelocityPxPerSec, or projectedOffset to continue free scrolling.",
+            "selectCandidateTarget":
+                "Select the preferred velocity-compatible candidate between two snap offsets around projectedOffset and apply evaluateTarget.",
+        },
+        stable=False,
+    ),
+    "ScrollAnimator": Entry(
+        MOTION, "Expose public bounds for fling friction coefficients and snap-settling durations.",
+        {
+            "MIN_FLING_FRICTION": "Lower bound applied to finite positive fling friction coefficients (0.001f).",
+            "MAX_FLING_FRICTION": "Upper bound applied to finite positive fling friction coefficients (1.0f).",
+            "MIN_SETTLE_DURATION_MS": "Minimum allowed maximum snap-settling duration in milliseconds (50).",
+            "MAX_SETTLE_DURATION_MS": "Maximum allowed maximum snap-settling duration in milliseconds (1000).",
+            "DEFAULT_MAX_SNAP_DURATION_MS": "Default maximum snap-settling duration in milliseconds (500).",
+        },
+        stable=False,
+    ),
+    "ItemMotionPolicy": Entry(
+        MOTION, "Apply opt-in per-item visual transforms after each layout and scroll frame and restore views on reset.",
+        {
+            "apply": "Apply visual transform properties to a laid-out child view for the supplied read-only ItemMotionPose.",
+            "reset": "Restore all view properties modified by this policy before recycling, detaching, replacing or clearing it.",
+            "resetTransformProperties":
+                "Restore 2D/3D translation, translationZ, scale, rotation, alpha, camera distance, pivot and policy-culled visibility "
+                "to neutral identity defaults without modifying baseline elevation or app-set visibility.",
+        },
+        stable=False,
+    ),
+    "ItemMotionPose": Entry(
+        MOTION, "Read an immutable viewport motion snapshot supplied to ItemMotionPolicy for one laid-out child view.",
+        {
+            "ItemMotionPose":
+                "Create an immutable motion pose; non-finite values sanitize to 0, normalizedProgress clamps to [-1, 1], "
+                "visibilityFraction clamps to [0, 1] and non-positive viewportExtentPx clamps to 0.",
+            "getPosition": "Read the item’s adapter position, or INVALID_POSITION.",
+            "getCenterDistancePx": "Read the signed pixel distance from the viewport center to the item center along the scroll axis.",
+            "getNormalizedProgress": "Read normalized viewport progress in [-1, 1], where 0 aligns item center with viewport center.",
+            "getVisibilityFraction": "Read the clipped visible fraction of the item along the scroll axis in [0, 1].",
+            "getViewportExtentPx": "Read the padded viewport extent along the scroll axis in pixels.",
+            "getScrollVelocityPxPerSecond": "Read the signed main-axis scroll velocity in pixels per second, or 0 when idle.",
+            "isVertical": "Return true for vertical collections or false for horizontal collections.",
+            "isReducedMotion": "Return true when system reduced-motion or disabled-animator preferences are active.",
+            "measureForChild":
+                "Measure an immutable ItemMotionPose for a laid-out child view relative to the supplied padded viewport bounds.",
+        },
+        stable=False,
+    ),
+    "SpatialMotionPolicy": Entry(
+        MOTION,
+        "Extend ItemMotionPolicy for zero-allocation 3D transforms with Z-ordered painting, hit-testing, dimming, sheen, and back-face culling.",
+        {
+            "evaluate":
+                "Populate the host-reused MotionTransform3D (pre-reset to identity) for pose without per-frame heap allocations.",
+            "apply":
+                "Default standalone fallback that evaluates into a local MotionTransform3D and applies transform and culling visibility directly to itemView.",
+            "reset": "Default implementation delegating to ItemMotionPolicy.resetTransformProperties(itemView).",
+        },
+        stable=False,
+    ),
+    "MotionTransform3D": Entry(
+        MOTION,
+        "Hold reusable 3D transform, pivot, Z-order, camera, dimming, sheen, and visibility fields populated by SpatialMotionPolicy.",
+        {
+            "BASE_CAMERA_DISTANCE_DP": "Baseline Android perspective camera distance in dp (1280f).",
+            "DEFAULT_CAMERA_DISTANCE_MULTIPLIER": "Default density-squared perspective camera-distance multiplier (8f).",
+            "MotionTransform3D": "Create a transform container initialized to neutral identity defaults.",
+            "reset": "Restore all transform, pivot, Z-order, camera, dimming, sheen and visibility fields to neutral identity defaults.",
+            "copyFrom": "Copy every field from other into this instance. Passing null throws NullPointerException.",
+            "getTranslationX": "Read the horizontal translation in pixels.",
+            "setTranslationX": "Set the horizontal translation in pixels. Non-finite values default to 0.",
+            "getTranslationY": "Read the vertical translation in pixels.",
+            "setTranslationY": "Set the vertical translation in pixels. Non-finite values default to 0.",
+            "getScaleX": "Read the horizontal scale factor.",
+            "setScaleX": "Set the horizontal scale factor. Non-finite values default to 1.",
+            "getScaleY": "Read the vertical scale factor.",
+            "setScaleY": "Set the vertical scale factor. Non-finite values default to 1.",
+            "getRotationX": "Read the rotation around the horizontal X axis in degrees.",
+            "setRotationX": "Set the rotation around the horizontal X axis in degrees. Non-finite values default to 0.",
+            "getRotationY": "Read the rotation around the vertical Y axis in degrees.",
+            "setRotationY": "Set the rotation around the vertical Y axis in degrees. Non-finite values default to 0.",
+            "getRotationZ": "Read the in-plane rotation around the Z axis in degrees.",
+            "setRotationZ": "Set the in-plane rotation around the Z axis in degrees. Non-finite values default to 0.",
+            "getPivotFractionX": "Read the horizontal pivot fraction relative to child width (0.5 is center).",
+            "setPivotFractionX": "Set the horizontal pivot fraction relative to child width. Non-finite values default to 0.5.",
+            "getPivotFractionY": "Read the vertical pivot fraction relative to child height (0.5 is center).",
+            "setPivotFractionY": "Set the vertical pivot fraction relative to child height. Non-finite values default to 0.5.",
+            "getAlpha": "Read the child opacity clamped to [0, 1].",
+            "setAlpha": "Set the child opacity clamped to [0, 1]. Non-finite values default to 1.",
+            "getZOrder": "Read the logical paint and hit-test depth order; higher values draw in front and receive touches first.",
+            "setZOrder": "Set the logical paint and hit-test depth order. Non-finite values default to 0.",
+            "getCameraDistanceMultiplier": "Read the positive perspective camera-distance multiplier.",
+            "setCameraDistanceMultiplier":
+                "Set the positive perspective camera-distance multiplier. Non-finite or <= 0 values fall back to DEFAULT_CAMERA_DISTANCE_MULTIPLIER.",
+            "getDimAlpha": "Read the depth-dimming scrim opacity in [0, 1].",
+            "setDimAlpha": "Set the depth-dimming scrim opacity clamped to [0, 1]. Non-finite values default to 0.",
+            "getSpecularIntensity": "Read the focal specular sheen intensity in [0, 1].",
+            "setSpecularIntensity": "Set the focal specular sheen intensity clamped to [0, 1]. Non-finite values default to 0.",
+            "isVisible": "Return whether this item should paint and receive hit-tests, or false when culled without invalidating layout.",
+            "setVisible": "Set whether this item is visible or culled from painting and hit-testing.",
+            "computeCameraDistancePx":
+                "Compute the density-invariant Android perspective camera distance in pixels for density using 480 * max(1, density)^2 * multiplier.",
+        },
+        stable=False,
+    ),
+    "CardTransformPresets": Entry(
+        MOTION,
+        "Create built-in 2D ItemMotionPolicy and orientation-aware true 3D SpatialMotionPolicy presets with automatic reduced-motion fallback.",
+        {
+            "arcTable":
+                "Create a curved arc-path ItemMotionPolicy offsetting items along arcRadiusPx and rotating up to maxRotationDeg. "
+                "Non-finite arguments throw IllegalArgumentException; non-positive radii produce flat identity layout.",
+            "coverFlow":
+                "Create a legacy cover-flow ItemMotionPolicy tilting neighbors up to maxRotationYDeg, scaling to minScale in (0, 1], "
+                "fading to minAlpha in [0, 1] with positive cameraDistanceMultiplier. Invalid values throw IllegalArgumentException.",
+            "stackedCards":
+                "Create a stacked-card ItemMotionPolicy with visibleDepth >= 1, scaleStep in [0, 0.5] and nonnegative offsetStepPx. "
+                "Out-of-range or non-finite values throw IllegalArgumentException.",
+            "coverFlow3D()":
+                "Create a true 3D cover-flow SpatialMotionPolicy with default tilt, foreshortening pull, Z-ordering, depth dimming and focal sheen.",
+            "coverFlow3D(float, float, float, float, float, float)":
+                "Create a customizable 3D cover-flow SpatialMotionPolicy with nonnegative maxRotationDeg, minScale in (0, 1], "
+                "minAlpha in [0, 1], nonnegative overlapCompressionFraction, maxDimAlpha in [0, 1] and positive cameraDistanceMultiplier. "
+                "Invalid values throw IllegalArgumentException.",
+            "cylindricalWheel()":
+                "Create a convex 3D cylindrical drum SpatialMotionPolicy auto-scaled to viewport extent with back-face culling past 90 degrees.",
+            "cylindricalWheel(float, float, float, boolean, float)":
+                "Create a customizable 3D cylindrical wheel with positive radiusPx, maxArcDegrees in (0, 180], minScale in (0, 1], "
+                "optional backFaceFade and positive cameraDistanceMultiplier. Invalid values throw IllegalArgumentException.",
+            "cardCube()":
+                "Create an edge-pivoted 90-degree 3D cube SpatialMotionPolicy with default perspective and depth dimming.",
+            "cardCube(float, float)":
+                "Create a customizable 3D cube SpatialMotionPolicy with positive cameraDistanceMultiplier and maxDimAlpha in [0, 1]. "
+                "Invalid values throw IllegalArgumentException.",
+            "bookFlip()":
+                "Create a spine-hinged 3D book page-flip SpatialMotionPolicy (RTL- and orientation-aware) with back-face culling past 90 degrees.",
+            "bookFlip(float, float)":
+                "Create a customizable 3D book page-flip SpatialMotionPolicy with positive cameraDistanceMultiplier and maxDimAlpha in [0, 1]. "
+                "Invalid values throw IllegalArgumentException.",
+            "accordionFold()":
+                "Create an alternating V-fold accordion SpatialMotionPolicy with default perspective and crease dimming.",
+            "accordionFold(float, float)":
+                "Create a customizable accordion-fold SpatialMotionPolicy with positive cameraDistanceMultiplier and maxDimAlpha in [0, 1]. "
+                "Invalid values throw IllegalArgumentException.",
+            "helixDepthWheel()":
+                "Create a sinusoidal helical depth-wheel SpatialMotionPolicy with default twist, focal scale and density-scaled radial arc.",
+            "helixDepthWheel(float, float, float, float)":
+                "Create a customizable helical depth-wheel with nonnegative twistDegrees, depthScale in (0, 1], nonnegative radialOffsetPx "
+                "and positive cameraDistanceMultiplier. Invalid values throw IllegalArgumentException.",
+            "cardDeckStack()":
+                "Create an anchor-collapsed 3D card deck SpatialMotionPolicy with default depth, step peeks, fan tilt and leading-card peel.",
+            "cardDeckStack(int, float, float, float)":
+                "Create a customizable 3D card deck SpatialMotionPolicy with visibleDepth >= 1, scaleStep in [0, 0.5], nonnegative offsetStepPx "
+                "and finite fanRotationDeg. Invalid values throw IllegalArgumentException.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController": Entry(
+        MOTION,
+        "Drive 2D swipe-to-dismiss card decks with rotational tilt, spring snap-back, background-card focus, and O(1) bounded undo.",
+        {
+            "DEFAULT_DISMISS_THRESHOLD_FRACTION": "Default normalized displacement threshold required to commit a swipe (0.38f).",
+            "DEFAULT_MAX_TILT_DEGREES": "Default maximum rotational torque tilt in degrees during horizontal drags (16f).",
+            "DEFAULT_UNDERLYING_SCALE_STEP": "Default scale delta interpolated on the underlying card as the top card peels (0.06f).",
+            "DEFAULT_UNDO_CAPACITY": "Default O(1) bounded undo ring-buffer capacity (64).",
+            "CardDeckTouchController()": "Create a card deck controller with DEFAULT_UNDO_CAPACITY.",
+            "CardDeckTouchController(int)":
+                "Create a card deck controller with a nonnegative bounded undo capacity. Negative values throw IllegalArgumentException.",
+            "attach":
+                "Attach to a non-null AbstractAdapterView deck host, intercepting 2D swipe-peel gestures and registering card-deck accessibility actions. "
+                "Passing null throws NullPointerException.",
+            "detach": "Detach from the current host and cancel any active drag or settle animation.",
+            "isAttached": "Return whether this controller is currently attached to a deck host.",
+            "setDismissThresholdFraction":
+                "Set the normalized displacement threshold in (0, 1] required to commit a swipe. Out-of-range or non-finite values throw IllegalArgumentException.",
+            "getDismissThresholdFraction": "Read the normalized swipe dismissal threshold in (0, 1].",
+            "setMaxTiltDegrees":
+                "Set the maximum rotational torque tilt in [0, 90] degrees during horizontal drags. Out-of-range or non-finite values throw IllegalArgumentException.",
+            "getMaxTiltDegrees": "Read the maximum rotational torque tilt in degrees.",
+            "setUnderlyingScaleStep":
+                "Set the scale reduction step in [0, 0.5] applied to the underlying card at rest. Out-of-range or non-finite values throw IllegalArgumentException.",
+            "getUnderlyingScaleStep": "Read the underlying card scale step in [0, 0.5].",
+            "setDismissVelocityThresholdPxPerSecond":
+                "Set the positive finite throw velocity threshold in pixels per second required to commit a fast fling swipe. "
+                "Non-positive or non-finite values throw IllegalArgumentException.",
+            "getDismissVelocityThresholdPxPerSecond": "Read the swipe throw velocity threshold in pixels per second.",
+            "setAllowedDirections": "Configure which cardinal directions (left, right, up, down) may commit a dismissal.",
+            "isDirectionAllowed": "Return whether direction is allowed to dismiss a card. Passing null throws NullPointerException.",
+            "setTapBackgroundToFocusEnabled": "Enable or disable tapping a background card to call bringToFront(position). Enabled by default.",
+            "isTapBackgroundToFocusEnabled": "Return whether tapping a background card brings it to the front.",
+            "setKeyboardControlEnabled":
+                "Enable or disable D-pad, keyboard, and gamepad card dismissals and undo shortcuts on the attached deck host. Enabled by default.",
+            "isKeyboardControlEnabled": "Return whether D-pad, keyboard, and gamepad deck controls are enabled.",
+            "setOnSwipeProgressListener": "Register or clear the listener notified of live normalized 2D swipe progress.",
+            "setOnCardDismissedListener": "Register or clear the listener notified when a card dismissal commits.",
+            "setOnCardUndoListener": "Register or clear the listener notified when undoLastDismiss() restores a card.",
+            "setOnCardFocusListener": "Register or clear the listener notified when a card is brought to the front.",
+            "getSwipeProgressX": "Read the latest horizontal swipe progress in [-1, 1].",
+            "getSwipeProgressY": "Read the latest vertical swipe progress in [-1, 1].",
+            "isDragging": "Return true while the user is actively dragging the frontmost card.",
+            "isAnimating": "Return true while a spring snap-back or off-screen dismiss animation is running.",
+            "getFocusedPosition": "Read the most recent position focused via bringToFront(int), or INVALID_POSITION.",
+            "canUndo": "Return true when at least one dismissed card is available in the undo ring buffer.",
+            "getDismissedCount": "Read the current number of entries stored in the undo stack.",
+            "getUndoCapacity": "Read the configured maximum undo stack capacity.",
+            "clearUndoHistory": "Clear all stored entries in the undo history without invoking listeners.",
+            "dismiss":
+                "Programmatically dismiss the frontmost card in direction (cutting immediately under reduced motion). "
+                "Rejects null with NullPointerException; returns false if detached, disallowed, NONE or empty.",
+            "undoLastDismiss":
+                "Pop and restore the most recently dismissed card from the O(1) undo stack, refresh motion and notify OnCardUndoListener. "
+                "Returns null when empty.",
+            "bringToFront":
+                "Bring the card at position to the front of the deck and notify OnCardFocusListener. Returns false when invalid or detached.",
+            "saveState":
+                "Capture the ordered undo ring buffer and focused position into a Bundle for configuration changes or process state restoration.",
+            "restoreState":
+                "Restore the ordered undo ring buffer and focused position previously captured by saveState(). Passing null is a no-op.",
+            "getDismissActionId":
+                "Return the accessibility action ID for dismissing in direction, or 0 for SwipeDirection.NONE. Rejects null with NullPointerException.",
+            "getUndoActionId": "Return the accessibility action ID registered for undoLastDismiss().",
+            "populateAccessibilityNodeInfo":
+                "Populate info with accessible swipe-dismiss and undo actions for currently allowed directions and undo state. "
+                "Passing null throws NullPointerException.",
+            "performAccessibilityAction":
+                "Execute a card-deck accessibility action previously advertised by populateAccessibilityNodeInfo.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController.SwipeDirection": Entry(
+        MOTION, "Identify cardinal swipe directions recognized by CardDeckTouchController.",
+        {
+            "NONE": "No active or committed swipe direction.",
+            "LEFT": "Swipe toward the left edge.",
+            "RIGHT": "Swipe toward the right edge.",
+            "UP": "Swipe toward the top edge.",
+            "DOWN": "Swipe toward the bottom edge.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController.DismissedCard": Entry(
+        MOTION, "Inspect an immutable record of one dismissed card returned by CardDeckTouchController.undoLastDismiss().",
+        {
+            "getPosition": "Read the adapter position recorded at dismissal time.",
+            "getItemId": "Read the adapter item ID recorded at dismissal time, or INVALID_ROW_ID.",
+            "getDirection": "Read the non-null SwipeDirection in which the card was dismissed.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController.OnSwipeProgressListener": Entry(
+        MOTION, "Receive live normalized 2D swipe progress updates during card deck drags and settles.",
+        {
+            "onSwipeProgress":
+                "Called on the UI thread with adapter position, normalized swipeProgressX and swipeProgressY in [-1, 1], and dominant SwipeDirection.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController.OnCardDismissedListener": Entry(
+        MOTION, "Receive notification when a card completes dismissal from a CardDeckTouchController.",
+        {
+            "onCardDismissed":
+                "Called on the UI thread with the dismissed card’s adapter position, itemId and committed SwipeDirection.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController.OnCardUndoListener": Entry(
+        MOTION, "Receive notification when CardDeckTouchController.undoLastDismiss() restores a dismissed card.",
+        {
+            "onCardUndo":
+                "Called on the UI thread with the restored card’s recorded position, itemId and previous SwipeDirection.",
+        },
+        stable=False,
+    ),
+    "CardDeckTouchController.OnCardFocusListener": Entry(
+        MOTION, "Receive notification when a background card is brought to the front of a card deck.",
+        {
+            "onCardFocused":
+                "Called on the UI thread with the focused card’s adapter position and itemId.",
+        },
+        stable=False,
+    ),
+    "GridPinchZoomController": Entry(
+        MOTION,
+        "Morph GridView or MasonryGridView between column tiers with two-finger pinch gestures, focal anchoring, and zoom actions.",
+        {
+            "attach(GridView<?>, int[], GridPinchZoomController.OnColumnTierChangedListener)":
+                "Attach pinch-to-zoom column morphing to gridView with at least two distinct positive columnTiers (sorted and deduplicated). "
+                "Throws NullPointerException for null gridView and IllegalArgumentException for invalid columnTiers.",
+            "attach(MasonryGridView<?>, int[], GridPinchZoomController.OnColumnTierChangedListener)":
+                "Attach pinch-to-zoom column morphing to masonryGridView with at least two distinct positive columnTiers (sorted and deduplicated). "
+                "Throws NullPointerException for null masonryGridView and IllegalArgumentException for invalid columnTiers.",
+            "zoomIn": "Step one tier toward fewer, larger columns while anchoring the viewport center item. Returns false when closed or at minimum columns.",
+            "zoomOut": "Step one tier toward more, smaller columns while anchoring the viewport center item. Returns false when closed or at maximum columns.",
+            "setColumnCount":
+                "Switch directly to a configured positive columnCount while anchoring the viewport center item. Returns false if closed, unconfigured or already active.",
+            "getCurrentColumnCount": "Read the currently active column count.",
+            "getCurrentTierIndex": "Read the zero-based index of the active column count in the sorted ascending tiers array.",
+            "getZoomProgress": "Read the continuous zoom progress in [0, tiers.length - 1].",
+            "isPinching": "Return true while a two-finger pinch gesture is currently active.",
+            "setOnPinchProgressListener": "Register or clear a listener notified of continuous pinch progress and settle updates.",
+            "getZoomInActionId": "Read the custom accessibility action ID registered for zoomIn().",
+            "getZoomOutActionId": "Read the custom accessibility action ID registered for zoomOut().",
+            "installAccessibilityActions":
+                "Install Zoom in and Zoom out accessibility actions on the host view, chaining any existing AccessibilityDelegate until close().",
+            "saveState":
+                "Save the active column count and tier index into a Bundle for configuration-change or process-death persistence.",
+            "restoreState":
+                "Restore the previously saved column tier from state if attached and valid, matching by saved column count first. Passing null is a no-op.",
+            "close":
+                "Detach touch interception, restore any chained AccessibilityDelegate, cancel settle animations and restore neutral scale. Idempotent.",
+        },
+        stable=False,
+    ),
+    "GridPinchZoomController.OnColumnTierChangedListener": Entry(
+        MOTION, "Receive notification when a pinch-zoomed grid transitions to a new column tier.",
+        {
+            "onColumnTierChanged":
+                "Called on the UI thread with the new columnCount, sorted tierIndex, focalStableId (or INVALID_ROW_ID) and focalPosition.",
+        },
+        stable=False,
+    ),
+    "GridPinchZoomController.OnPinchProgressListener": Entry(
+        MOTION, "Receive continuous zoom progress and visual scale updates during pinch gestures and settles.",
+        {
+            "onPinchProgress":
+                "Called on the UI thread with continuous zoomProgress in [0, tiers.length - 1], temporary visualScale and isPinching flag.",
+        },
+        stable=False,
+    ),
+    "CheckedItems": Entry(
+        MOTION, "Inspect and mutate stable-ID multi-selection state owned by an AbstractAdapterView.",
+        {
+            "isChecked": "Return whether the item at adapter position is currently checked.",
+            "setChecked": "Update the checked state of an enabled item at adapter position.",
+            "getCheckedCount": "Read the number of currently checked items.",
+            "getCheckedIds": "Return a snapshot of checked stable item IDs in selection order.",
+            "clearChoices": "Clear all checked items and any active range anchor.",
+        },
+        stable=False,
+    ),
+    "DragRangeSelectController": Entry(
+        MOTION,
+        "Enable 2D drag-to-range-select lasso gestures with pre-lasso snapshot restoration and proximity-ramped edge auto-scrolling.",
+        {
+            "attach":
+                "Attach a 2D lasso controller to a non-null host and CheckedItems store with an optional OnRangeSelectListener. "
+                "Passing null host or checkedItems throws NullPointerException.",
+            "startSelection":
+                "Begin a lasso selection at anchorPosition, capturing a pre-lasso snapshot and applying the inverted anchor state.",
+            "updateSelection":
+                "Extend or contract an active lasso to currentPosition, applying the target state inside [min(anchor, current)..max(anchor, current)] "
+                "and restoring items outside to their pre-lasso snapshot.",
+            "endSelection": "End the active lasso selection, stop edge auto-scrolling and release touch ownership.",
+            "cancelSelection":
+                "Cancel the active lasso selection, restore the pre-lasso checked state filtered against live items, "
+                "stop edge auto-scrolling and release touch ownership.",
+            "isActive": "Return true while a lasso range selection gesture is active.",
+            "getAnchorPosition": "Read the starting anchor adapter position of the active lasso, or INVALID_POSITION when inactive.",
+            "getCurrentPosition": "Read the current pointer adapter position of the active lasso, or INVALID_POSITION when inactive.",
+            "close": "Detach touch interception from the host view and cancel any active lasso selection.",
+        },
+        stable=False,
+    ),
+    "DragRangeSelectController.OnRangeSelectListener": Entry(
+        MOTION, "Receive notifications whenever a DragRangeSelectController lasso range updates.",
+        {
+            "onRangeSelectionChanged":
+                "Called on the UI thread with anchorPosition, currentPosition and total checked selectedCount after applying the range.",
+        },
+        stable=False,
+    ),
+    "HapticDetentType": Entry(
+        MOTION, "Classify semantic tactile haptic detents emitted by Parchment collections and scrubbers.",
+        {
+            "SNAP_TICK": "Discrete tick emitted when crossing a snap reading line or item boundary.",
+            "SCRUB_TICK": "Frequent tick emitted when scrubbing across chapter or section boundaries.",
+            "DRAG_START": "Tactile cue emitted when a drag-to-reorder or lasso selection gesture begins.",
+            "SWIPE_THRESHOLD": "Tactile cue emitted when a swipe gesture crosses its activation threshold.",
+            "CONFIRM": "Positive confirmation detent emitted when a gesture or action commits.",
+            "REJECT": "Negative rejection detent emitted when an action is blocked or cancelled.",
+        },
+        stable=False,
+    ),
+    "HapticDetentConfig": Entry(
+        MOTION, "Configure velocity-gated, cooldown-throttled tactile detents for collections, scrubbers, and HapticDetentController.",
+        {
+            "DEFAULT_MIN_INTERVAL_MS": "Default minimum cooldown interval between consecutive detents in milliseconds (28).",
+            "DEFAULT_MAX_VELOCITY_PX_PER_SEC": "Default speed ceiling in pixels per second above which tick detents are suppressed (4500f).",
+            "defaults": "Return an immutable configuration with haptics and all three detent categories enabled at default thresholds.",
+            "disabled": "Return an immutable configuration with all haptic detents disabled.",
+            "isEnabled": "Return whether haptic detents are globally enabled.",
+            "getMinIntervalMs": "Read the nonnegative cooldown interval in milliseconds between consecutive detents.",
+            "getMaxVelocityPxPerSec": "Read the speed ceiling in pixels per second above which SNAP_TICK and SCRUB_TICK detents are suppressed.",
+            "isSnapTickEnabled": "Return whether SNAP_TICK detents are enabled.",
+            "isScrubTickEnabled": "Return whether SCRUB_TICK detents are enabled.",
+            "isGestureDetentsEnabled": "Return whether DRAG_START, SWIPE_THRESHOLD, CONFIRM and REJECT detents are enabled.",
+        },
+        stable=False,
+    ),
+    "HapticDetentConfig.Builder": Entry(
+        MOTION, "Build an immutable HapticDetentConfig with validated cooldown and velocity thresholds.",
+        {
+            "Builder": "Create a builder initialized with HapticDetentConfig.defaults() values.",
+            "setEnabled": "Enable or disable all haptic detents.",
+            "setMinIntervalMs":
+                "Set the nonnegative cooldown interval in milliseconds between consecutive detents. Negative values throw IllegalArgumentException.",
+            "setMaxVelocityPxPerSec":
+                "Set the nonnegative finite velocity ceiling in pixels per second above which tick detents are skipped. "
+                "Negative or non-finite values throw IllegalArgumentException.",
+            "setSnapTickEnabled": "Enable or disable SNAP_TICK detents.",
+            "setScrubTickEnabled": "Enable or disable SCRUB_TICK detents.",
+            "setGestureDetentsEnabled": "Enable or disable DRAG_START, SWIPE_THRESHOLD, CONFIRM and REJECT gesture detents.",
+            "build": "Validate settings and return an immutable HapticDetentConfig.",
+        },
+        stable=False,
+    ),
+    "HapticDetentController": Entry(
+        MOTION, "Dispatch velocity-aware, cooldown-gated haptic detents across Android API 21 through 34+.",
+        {
+            "HapticDetentController":
+                "Create a controller governed by a non-null HapticDetentConfig. Passing null throws NullPointerException.",
+            "getConfig": "Read the immutable HapticDetentConfig governing this controller.",
+            "trigger(View, HapticDetentType, float)":
+                "Attempt to emit a detent on host at instantaneous velocityPxPerSec, mapping type onto the richest platform "
+                "HapticFeedbackConstants available. Returns false when null, disabled, throttled or above velocity limit.",
+            "trigger(View, HapticDetentType)":
+                "Attempt to emit a detent on host with zero velocity. Returns true when feedback was triggered.",
+            "reset": "Reset cooldown tracking so the next eligible detent can fire immediately.",
+        },
+        stable=False,
+    ),
+    "PrependAnchorPolicy": Entry(
+        MOTION, "Control how the viewport anchor behaves when new items prepend at the start of a collection.",
+        {
+            "DEFAULT": "Preserve Parchment’s standard data-update anchoring behavior.",
+            "MAINTAIN_VIEWPORT_ANCHOR":
+                "Always hold the anchored visible item’s exact pixel edge frozen on prepends, even from index 0 with zero offset.",
+            "PIN_TOP_IF_AT_TOP":
+                "Stay pinned at index 0 to reveal prepended items when already at the top, while freezing the anchored edge when scrolled down.",
+        },
+        stable=False,
+    ),
+    "OnPrependAnchorListener": Entry(
+        MOTION, "Receive notifications when items prepend above an anchored viewport without shifting visible content.",
+        {
+            "onItemsPrepended":
+                "Called on the UI thread with positive prependedCount and firstNewItemPosition (typically 0) when items anchor above the viewport.",
+        },
+        stable=False,
     ),
     "OnItemGestureListener": Entry(
         MOTION, "Control which items can be dragged or swiped and handle the resulting action.",
@@ -761,8 +1670,18 @@ CATALOG = {
                 "Called on the UI thread for an upcoming transient workload increase with cpu and gpu flags and the "
                 "triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints subject to cooldown, "
                 "visibility and thermal guards.",
+            "notifyGpuWorkloadIncrease":
+                "Optionally notify the sink of an upcoming GPU-heavy rendering burst with nonnegative durationNanos. "
+                "Default method delegates active GPU requests to notifyWorkloadIncrease(false, true, PROGRAMMATIC_JUMP); "
+                "negative durationNanos throws IllegalArgumentException.",
         },
         stable=True,
+        next_contracts={
+            "notifyWorkloadIncrease":
+                "Called on the UI thread for an upcoming transient workload increase with cpu and gpu flags and the "
+                "triggering WorkloadHintSink.Reason. Core Parchment dispatches CPU-only hints by default, or includes GPU hints "
+                "when setGpuWorkloadHintsEnabled(true) is active, subject to cooldown, visibility and thermal guards.",
+        },
     ),
     "WorkloadHintSink.Reason": Entry(
         MOTION,
@@ -975,6 +1894,83 @@ CATALOG = {
         },
         stable=True,
     ),
+    "PlaybackFocusConfig": Entry(
+        MEDIA,
+        "Configure deterministic single-winner autoplay focus thresholds, dwell timing, velocity gating, and hysteresis.",
+        {
+            "DEFAULT_MIN_VISIBLE_FRACTION": "Default minimum visible item area fraction required for eligibility (0.6f).",
+            "DEFAULT_TARGET_FOCUS_FRACTION": "Default target focus line along the visible viewport (0.5f, center).",
+            "DEFAULT_MAX_SCROLL_VELOCITY_PX_PER_SEC": "Default scroll speed ceiling in pixels per second before suppressing switches (1500f).",
+            "DEFAULT_DWELL_MILLIS": "Default continuous dwell duration in milliseconds before committing a new winner (150).",
+            "DEFAULT_HYSTERESIS_FRACTION": "Default normalized viewport-distance hysteresis advantage granted to the active item (0.15f).",
+            "DEFAULT_PREFER_FOCUSED_ITEM": "Default preference for selecting the focused eligible item in non-touch mode such as Android TV D-pad navigation (true).",
+            "defaults": "Return the default immutable PlaybackFocusConfig instance.",
+            "getMinVisibleFraction": "Read the minimum visible area fraction in (0, 1] required for active playback eligibility.",
+            "getTargetFocusFraction": "Read the target focus line fraction in [0, 1] along the visible viewport’s scroll axis.",
+            "getMaxScrollVelocityPxPerSec": "Read the scroll speed threshold in pixels per second above which active switching is suppressed.",
+            "getDwellMillis": "Read the nonnegative continuous dwell duration in milliseconds before committing a new winner.",
+            "getHysteresisFraction": "Read the normalized hysteresis advantage in [0, 1] favoring the currently active item.",
+            "isPreferFocusedItem": "Return whether a focused eligible item takes priority over viewport-center distance in non-touch mode.",
+        },
+        stable=False,
+    ),
+    "PlaybackFocusConfig.Builder": Entry(
+        MEDIA, "Build an immutable PlaybackFocusConfig with validated visibility, velocity, dwell, and hysteresis bounds.",
+        {
+            "Builder()": "Start from PlaybackFocusConfig.defaults() settings.",
+            "Builder(PlaybackFocusConfig)":
+                "Copy settings from a non-null existing configuration. Passing null throws NullPointerException.",
+            "minVisibleFraction":
+                "Set the minimum visible area fraction in (0, 1]. Out-of-range or non-finite values throw IllegalArgumentException.",
+            "targetFocusFraction":
+                "Set the target focus line fraction in [0, 1] along the visible viewport. Out-of-range or non-finite values throw IllegalArgumentException.",
+            "maxScrollVelocityPxPerSec":
+                "Set the nonnegative finite maximum scroll speed in pixels per second before suppressing switches. "
+                "Negative or non-finite values throw IllegalArgumentException.",
+            "dwellMillis":
+                "Set the nonnegative continuous dwell duration in milliseconds before committing a new winner. "
+                "Negative values throw IllegalArgumentException.",
+            "hysteresisFraction":
+                "Set the normalized hysteresis advantage in [0, 1] favoring the active item. "
+                "Out-of-range or non-finite values throw IllegalArgumentException.",
+            "preferFocusedItem":
+                "Configure whether a focused eligible item wins playback focus in non-touch mode (such as Android TV D-pad browsing) while still honoring dwell timing.",
+            "build": "Return an immutable snapshot of the configured PlaybackFocusConfig.",
+        },
+        stable=False,
+    ),
+    "OnActivePlaybackItemListener": Entry(
+        MEDIA, "Receive single-winner autoplay focus updates, pre-buffer lookahead hints, and fast-scroll suppression changes.",
+        {
+            "onActivePlaybackItemChanged":
+                "Called on the main thread with activePosition and activeStableId (or INVALID_POSITION / INVALID_ROW_ID when paused), "
+                "nextCandidatePosition and nextCandidateStableId ahead in the scroll direction, and scrollingTooFast flag.",
+        },
+        stable=False,
+    ),
+    "PlaybackEligibilityPredicate": Entry(
+        MEDIA, "Filter which adapter items qualify for active playback focus and directional pre-buffering.",
+        {
+            "isEligibleForPlayback":
+                "Return true when the item at adapter position with stableId (or INVALID_ROW_ID) qualifies for playback or pre-buffering.",
+        },
+        stable=False,
+    ),
+    "ActivePlaybackFocusController": Entry(
+        MEDIA,
+        "Manage a zero-allocation, single-winner autoplay focus and directional pre-buffer observation on an AbstractAdapterView.",
+        {
+            "getActivePosition": "Read the currently active playback adapter position, or INVALID_POSITION when paused or none qualifies.",
+            "getActiveStableId": "Read the active item’s stable ID, or INVALID_ROW_ID when unavailable or paused.",
+            "getNextCandidatePosition": "Read the adapter position of the next eligible pre-buffer item ahead in the scroll direction, or INVALID_POSITION.",
+            "getNextCandidateStableId": "Read the next pre-buffer candidate’s stable ID, or INVALID_ROW_ID when unavailable.",
+            "isScrollingTooFast": "Return true while live scroll speed exceeds PlaybackFocusConfig.getMaxScrollVelocityPxPerSec().",
+            "evaluateNow": "Run an immediate synchronous focus evaluation pass on the main thread after external eligibility changes.",
+            "close":
+                "Stop observing the host view, cancel pending dwell timers and emit a final paused state if active. Safe to call repeatedly.",
+        },
+        stable=False,
+    ),
     "PatternLayoutManager": Entry(
         BRIDGE, "Arrange AndroidX RecyclerView holders in repeating tile groups.",
         {
@@ -986,6 +1982,8 @@ CATALOG = {
             "scrollToPosition": "Reveal an individual tile even when it lies deep inside a wide group.",
             "smoothScrollToPosition(int, ScrollCompletion)": "Return true when accepted. A successful arrival includes RecyclerView’s final deceleration.",
             "smoothScrollToPosition(RecyclerView, RecyclerView.State, int)": "RecyclerView calls this layout hook for an animated position request.",
+            "supportsPredictiveItemAnimations":
+                "Report whether the layout is settled in a non-section, non-pending state eligible for RecyclerView predictive item animations.",
         }, stable=True,
     ),
     "PatternSnapHelper": Entry(
@@ -1063,10 +2061,17 @@ CATALOG = {
             "notifyWorkloadIncrease":
                 "Forward a workload-increase hint to the open native ADPF session and update dispatch counters and last result code. "
                 "Rejects a null reason with NullPointerException; becomes a no-op when inactive, closed or both cpu and gpu are false.",
+            "notifyGpuWorkloadIncrease":
+                "Forward a GPU workload-increase burst hint to the open native ADPF session, validating nonnegative durationNanos "
+                "(not forwarded to Android 16’s native call). Negative durationNanos throws IllegalArgumentException.",
             "getDispatchedHintCount":
                 "Read the total number of workload-increase hints forwarded to the native ADPF session.",
             "getAcceptedHintCount":
                 "Read the number of dispatched hints accepted with RESULT_OK.",
+            "getGpuDispatchedHintCount":
+                "Read the number of dispatched hints carrying gpu = true.",
+            "getGpuAcceptedHintCount":
+                "Read the number of dispatched GPU hints accepted with RESULT_OK.",
             "getRateLimitedHintCount":
                 "Read the number of dispatched hints rejected due to HAL rate limiting (RESULT_RATE_LIMITED).",
             "getLastResultCode":
@@ -1114,4 +2119,21 @@ XML_CONTRACTS = {
     "carouselPreset": "Choose the card arrangement for a masked carousel.",
     "preferredCardWidth": "Set the preferred width of a multi-browse card.",
     "cardCornerRadius": "Set the rounded card corner radius for a masked carousel. Defaults to 0 (rectangular clipping).",
+    "indicatorStyle":
+        "Choose the CarouselIndicatorView geometry: worm, expandingPill, scrollingDots, or segmentedBar.",
+    "indicatorActiveColor": "Set the ARGB fill color for the active indicator dot, pill, or progress bar.",
+    "indicatorInactiveColor": "Set the ARGB fill color for inactive indicator dots or bar tracks.",
+    "indicatorDotSize": "Set the positive base dot diameter or bar height for CarouselIndicatorView.",
+    "indicatorDotSpacing": "Set the nonnegative gap between neighboring dots or segments in CarouselIndicatorView.",
+    "indicatorPillWidthMultiplier":
+        "Set the width multiplier applied to the expanded active pill in EXPANDING_PILL style.",
+    "indicatorMaxVisibleDots":
+        "Set the bounded sliding-window dot count (5..9) used in SCROLLING_DOTS style.",
+    "indicatorCircular": "Enable circular wraparound indicator interpolation for looping carousels.",
+}
+
+NEXT_XML_CONTRACTS = {
+    "carouselPreset":
+        "Choose the card arrangement for a masked carousel: hero, multiBrowse, centeredHero, uncontained, or fullScreen.",
+    "preferredCardWidth": "Set the preferred main-axis card extent for a multi-browse or uncontained carousel.",
 }

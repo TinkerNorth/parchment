@@ -138,7 +138,19 @@ internal class ListExtentSurface(
         return if (prefixMode) {
             val raw = requireNotNull(provider).getItemExtentPrefix(clamped, null, vertical)
             val delta = requireNotNull(deltas).prefixSum(clamped)
-            (raw + clamped.toLong() * spacingPx.toLong() + delta).coerceAtLeast(0L)
+            val spacing = clamped.toLong() * spacingPx.toLong()
+            val s1 = raw + spacing
+            val withSpacing = if (((raw xor s1) and (spacing xor s1)) < 0L) Long.MAX_VALUE else s1
+            val s2 = withSpacing + delta
+            val total =
+                if (((withSpacing xor s2) and (delta xor s2)) >= 0L) {
+                    s2
+                } else if (withSpacing >= 0L) {
+                    Long.MAX_VALUE
+                } else {
+                    Long.MIN_VALUE
+                }
+            total.coerceAtLeast(0L)
         } else {
             requireNotNull(tree).start(clamped)
         }
@@ -152,7 +164,7 @@ internal class ListExtentSurface(
 
     fun firstIndexAt(offset: Long): Int {
         if (count == 0 || offset <= 0L) return 0
-        val target = offset + 1L
+        val target = if (offset == Long.MAX_VALUE) Long.MAX_VALUE else offset + 1L
         return if (prefixMode) {
             findIndexInPrefix(count, target, ::startOf)
         } else {

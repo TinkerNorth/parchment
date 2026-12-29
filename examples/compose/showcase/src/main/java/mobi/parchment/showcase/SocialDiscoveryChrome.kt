@@ -25,7 +25,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +42,8 @@ internal const val SOCIAL_CARD_FONT_GROWTH_DP: Int = 36
 
 private const val SOCIAL_BASE_ID: Long = 101L
 private const val SOCIAL_TOUCH_TARGET_DP: Int = 48
+private const val SOCIAL_PILL_CORNER_DP: Int = 20
+private const val SOCIAL_ACTION_MIN_DP: Int = 36
 private const val SOCIAL_PILL_PAD_H_DP: Int = 18
 private const val SOCIAL_PILL_PAD_V_DP: Int = 10
 private const val SOCIAL_CARD_SCRIM_TOP_DP: Int = 28
@@ -163,18 +167,23 @@ internal fun SocialNewPostsPill(
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
 
     Box(
         modifier =
             modifier
                 .widthIn(min = SOCIAL_TOUCH_TARGET_DP.dp)
                 .heightIn(min = SOCIAL_TOUCH_TARGET_DP.dp)
+                .coastalTvFocusable(cornerRadius = SOCIAL_PILL_CORNER_DP.dp)
                 .clip(shapes.pill)
                 .background(tokens.colors.ink.accent)
                 .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.canvas, shapes.pill)
                 .semantics { testTag = "g1:jump_new" }
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = SOCIAL_PILL_PAD_H_DP.dp, vertical = SOCIAL_PILL_PAD_V_DP.dp),
+                .clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onClick()
+                }.padding(horizontal = SOCIAL_PILL_PAD_H_DP.dp, vertical = SOCIAL_PILL_PAD_V_DP.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
@@ -191,6 +200,11 @@ internal fun SocialSectionShell(
     section: SocialShelfSection,
     editedDraft: Boolean,
     modifier: Modifier = Modifier,
+    canMoveUp: Boolean = false,
+    canMoveDown: Boolean = false,
+    onMoveUp: (() -> Unit)? = null,
+    onMoveDown: (() -> Unit)? = null,
+    onReact: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
@@ -226,10 +240,7 @@ internal fun SocialSectionShell(
                     borderColor = tokens.colors.atlas.red,
                 )
             }
-            CoastalBadgePill(
-                label = "★ ${section.reactions}",
-                textColor = tokens.colors.ink.gold,
-            )
+            SocialChromeParts.HeaderActions(section, canMoveUp, canMoveDown, onMoveUp, onMoveDown, onReact)
         }
         content()
     }
@@ -243,25 +254,138 @@ internal fun SocialPhotoCard(
     heightDp: Dp,
     modifier: Modifier = Modifier,
     artworkModifier: Modifier = Modifier,
+    tag: String? = null,
+    onFocused: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
 ) {
     val tokens = LocalCoastalTokens.current
-    val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
+    val interactionMod =
+        if (onClick != null) {
+            Modifier.clickable(role = Role.Button) {
+                audio.playClick(view)
+                onClick()
+            }
+        } else {
+            Modifier
+        }
 
     Box(
         modifier =
             modifier
                 .width(SOCIAL_CARD_WIDTH_DP.dp)
                 .height(heightDp)
-                .clip(shapes.card)
+                .coastalTvFocusable(
+                    cornerRadius = tokens.spacing.cardRadius,
+                    makeFocusable = onClick == null,
+                    onFocused = onFocused,
+                ).clip(shapes.card)
                 .background(tokens.colors.surfaces.raised)
-                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card),
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                .semantics(mergeDescendants = true) {
+                    if (tag != null) testTag = tag
+                    contentDescription = "$title, card $indexLabel"
+                }.then(interactionMod),
     ) {
         CoastalArtworkCanvas(
             resId = plate.artworkRes,
             framing = plate.framing,
             modifier = Modifier.matchParentSize().then(artworkModifier),
         )
+        with(SocialChromeParts) { CardBadgesAndCaption(title = title, indexLabel = indexLabel) }
+    }
+}
+
+@Immutable
+private object SocialChromeParts {
+    @Composable
+    fun HeaderActions(
+        section: SocialShelfSection,
+        canMoveUp: Boolean,
+        canMoveDown: Boolean,
+        onMoveUp: (() -> Unit)?,
+        onMoveDown: (() -> Unit)?,
+        onReact: (() -> Unit)?,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val tvConfig = LocalShowcaseTvConfig.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
+
+        if (tvConfig.isTv && canMoveUp && onMoveUp != null) {
+            HeaderActionButton("↑", "Move ${section.title} up", "g1:shelf_up_${section.id}") {
+                audio.playClick(view)
+                onMoveUp()
+            }
+        }
+        if (tvConfig.isTv && canMoveDown && onMoveDown != null) {
+            HeaderActionButton("↓", "Move ${section.title} down", "g1:shelf_down_${section.id}") {
+                audio.playClick(view)
+                onMoveDown()
+            }
+        }
+        if (tvConfig.isTv && onReact != null) {
+            HeaderActionButton(
+                label = "★ ${section.reactions}",
+                description = "React to ${section.title}",
+                tag = "g1:shelf_react_${section.id}",
+                accentGold = true,
+            ) {
+                audio.playClick(view)
+                onReact()
+            }
+        } else {
+            CoastalBadgePill(label = "★ ${section.reactions}", textColor = tokens.colors.ink.gold)
+        }
+    }
+
+    @Composable
+    private fun HeaderActionButton(
+        label: String,
+        description: String,
+        tag: String,
+        accentGold: Boolean = false,
+        onClick: () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        val shapes = LocalCoastalShapes.current
+        val textColor = if (accentGold) tokens.colors.ink.gold else tokens.colors.ink.accent
+
+        Box(
+            modifier =
+                Modifier
+                    .widthIn(min = SOCIAL_ACTION_MIN_DP.dp)
+                    .heightIn(min = SOCIAL_ACTION_MIN_DP.dp)
+                    .coastalTvFocusable(cornerRadius = tokens.spacing.sm)
+                    .clip(shapes.badge)
+                    .background(tokens.colors.surfaces.raised)
+                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
+                    .semantics {
+                        testTag = tag
+                        contentDescription = description
+                    }.clickable(role = Role.Button, onClick = onClick)
+                    .padding(horizontal = tokens.spacing.sm, vertical = tokens.spacing.xs),
+            contentAlignment = Alignment.Center,
+        ) {
+            BasicText(
+                text = label,
+                style = typography.monoBadge.copy(color = textColor),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+
+    @Composable
+    fun androidx.compose.foundation.layout.BoxScope.CardBadgesAndCaption(
+        title: String,
+        indexLabel: String,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
         CoastalBadgePill(
             label = indexLabel,
             background =

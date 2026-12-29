@@ -49,7 +49,15 @@ PRESET_TERMS = {
     "selection": "selectWhileScrolling selectOnSnap",
     "dividers": "divider color spacing border",
 }
-NEXT_PRESET_TERMS = {}
+NEXT_PRESET_TERMS = {
+    "coastalShelves": (
+        "Android TV Google TV 10-foot Leanback TvBrowseHome browse rails D-pad gamepad "
+        "SnapAlignment.keyline sound effects"
+    ),
+    "coastalCarousel": (
+        "Android TV Google TV 10-foot D-pad focal open CarouselAutoPlayController setPauseOnFocus"
+    ),
+}
 DEMO_FILES = {
     "featuredPrints": "FeaturedPrints",
     "masonryPrints": "ViewedPrints",
@@ -96,7 +104,25 @@ ACTIVITY_TERMS = {
         "PrintSelectionTileFactory layout compiler codegen TypedViewFactory"
     ),
 }
-NEXT_ACTIVITY_TERMS = {}
+NEXT_ACTIVITY_TERMS = {
+    "SpatialGalleryActivity": (
+        "3D spatial coverflow 3d cylinder cube book flip accordion fold helix "
+        "card deck undo pin SpatialMotionPolicy CardTransformPresets CardDeckTouchController "
+        "Android TV Google TV 10-foot D-pad gamepad setKeyboardControlEnabled"
+    ),
+    "EditorialIssueActivity": (
+        "collapsible accordions collapsing header chrome section scrubber "
+        "million rows 1m survey CollapsingChromeTracker GridPinchZoomController FoldHingeBounds "
+        "Android TV Google TV 10-foot D-pad"
+    ),
+    "CoastalCinemaActivity": (
+        "active playback focus media prefetch video autoplay dwell "
+        "PlaybackFocusConfig observePlaybackFocus "
+        "Android TV Google TV 10-foot D-pad gamepad preferFocusedItem"
+    ),
+}
+STABLE_TOPIC_COUNTS = [12, 5, 6, 8, 5, 4, 5]
+NEXT_TOPIC_COUNTS = [12, 6, 6, 9, 5, 5, 5]
 WALK_DETAIL = {
     "PASSAGE": "Swipe sideways and compare the speed of the captions and the prints.",
     "FIELD_CARDS": "Swipe up through the patterned notes and watch the background reach the same end.",
@@ -288,7 +314,8 @@ class Gallery:
                         if part
                     )
                     self.add(topic, title, self.labels[detail], terms, java(activity))
-        return self.checked([12, 5, 6, 8, 5, 4, 5])
+        expected = NEXT_TOPIC_COUNTS if self.ref == NEXT else STABLE_TOPIC_COUNTS
+        return self.checked(expected)
 
     def guides(self, topic):
         pattern = (

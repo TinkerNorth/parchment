@@ -1200,8 +1200,9 @@ private class CardDeckStackPolicy(
             rotationZ = -stackDirection * peel * fanRotationDeg * DECK_PEEL_ROTATION_MULTIPLIER
             alpha = (1f - peel).coerceIn(0f, 1f)
             dimAlpha = 0f
-            zIndex = depthLimit + 1f + peel
-            visible = peel < 1f && alpha > 0f
+            val isVisible = peel < 1f && alpha > 0f
+            visible = isVisible
+            zIndex = if (isVisible) depthLimit + 1f + peel else -1f
             return
         }
         val clampedDepth = signedDepth.coerceIn(0f, depthLimit)
@@ -1219,9 +1220,9 @@ private class CardDeckStackPolicy(
         scaleY = scale
         val fanSign = if ((itemIndex and 1) == 0) stackDirection else -stackDirection
         rotationZ = fanSign * clampedDepth * fanRotationDeg
-        zIndex = depthLimit - clampedDepth
-        dimAlpha = (clampedDepth / depthLimit) * DECK_MAX_DIM_ALPHA
         visible = signedDepth < depthLimit
+        zIndex = if (visible) depthLimit - clampedDepth else -1f
+        dimAlpha = (clampedDepth / depthLimit) * DECK_MAX_DIM_ALPHA
         alpha = if (visible) (depthLimit - signedDepth).coerceIn(0f, 1f) else 0f
     }
 

@@ -48,6 +48,8 @@ public final class GridPinchZoomController implements AutoCloseable {
     private static final float MAX_VISUAL_SCALE = 1.35f;
     private static final float SETTLE_EPSILON = 0.001f;
     private static final long SETTLE_DURATION_MS = 180L;
+    private static final String STATE_COLUMN_COUNT = "parchment.pinch.column_count";
+    private static final String STATE_TIER_INDEX = "parchment.pinch.tier_index";
 
     /** Receives notification when the active column tier changes. */
     public interface OnColumnTierChangedListener {
@@ -87,7 +89,6 @@ public final class GridPinchZoomController implements AutoCloseable {
     private final ScaleGestureDetector mScaleDetector;
     private final ValueAnimator mSettleAnimator;
     private final SettleListener mSettleListener;
-    private final HostAttachListener mAttachListener;
     private final int mActionZoomInId = View.generateViewId();
     private final int mActionZoomOutId = View.generateViewId();
 
@@ -95,7 +96,7 @@ public final class GridPinchZoomController implements AutoCloseable {
     private int mCurrentTierIndex;
     private float mZoomProgress;
     private float mVisualScale = 1f;
-    private float mSettleStartScale = 1f;
+    float mSettleStartScale = 1f;
     private boolean mPinching;
     private boolean mConsumingPinchGesture;
     private boolean mClosed;
@@ -141,9 +142,12 @@ public final class GridPinchZoomController implements AutoCloseable {
         mSettleAnimator.addUpdateListener(mSettleListener);
         mSettleAnimator.addListener(mSettleListener);
 
-        mAttachListener = new HostAttachListener(this);
+        final GridPinchZoomController previous = host.getPinchZoomController();
+        if (previous != null) {
+            previous.close();
+        }
         host.setPinchZoomController(this);
-        host.addOnAttachStateChangeListener(mAttachListener);
+        host.addOnAttachStateChangeListener(mSettleListener);
     }
 
     /**
@@ -201,7 +205,11 @@ public final class GridPinchZoomController implements AutoCloseable {
      */
     @MainThread
     public boolean zoomIn() {
-        if (mClosed || mCurrentTierIndex <= 0) {
+        if (mClosed) {
+            return false;
+        }
+        syncTierFromHost();
+        if (mCurrentTierIndex <= 0) {
             return false;
         }
         return transitionDiscreteToTier(mCurrentTierIndex - 1);
@@ -215,7 +223,11 @@ public final class GridPinchZoomController implements AutoCloseable {
      */
     @MainThread
     public boolean zoomOut() {
-        if (mClosed || mCurrentTierIndex >= mTiers.length - 1) {
+        if (mClosed) {
+            return false;
+        }
+        syncTierFromHost();
+        if (mCurrentTierIndex >= mTiers.length - 1) {
             return false;
         }
         return transitionDiscreteToTier(mCurrentTierIndex + 1);
@@ -308,6 +320,66 @@ public final class GridPinchZoomController implements AutoCloseable {
     }
 
     /**
+     * Saves the controller's active column count and tier index into a {@link Bundle} suitable for
+     * configuration-change or process-death persistence.
+     *
+     * @return non-null state bundle
+     */
+    @NonNull
+    public Bundle saveState() {
+        syncTierFromHost();
+        final Bundle state = new Bundle();
+        state.putInt(STATE_COLUMN_COUNT, mTiers[mCurrentTierIndex]);
+        state.putInt(STATE_TIER_INDEX, mCurrentTierIndex);
+        return state;
+    }
+
+    /**
+     * Restores a previously saved column tier from {@code state} if this controller is still open
+     * and the bundle contains a valid tier entry.
+     *
+     * <p>Matches by saved column count first, falling back to the nearest configured tier or a
+     * clamped saved tier index if the configured tier list changed. Passing {@code null} or an
+     * empty bundle is a no-op.
+     *
+     * @param state state bundle previously returned by {@link #saveState()}, or {@code null}
+     */
+    @MainThread
+    public void restoreState(@Nullable final Bundle state) {
+        if (mClosed || state == null) {
+            return;
+        }
+        final int savedColumns = state.getInt(STATE_COLUMN_COUNT, -1);
+        final int savedIndex = state.getInt(STATE_TIER_INDEX, Integer.MIN_VALUE);
+        final int targetTier;
+        if (savedColumns > 0) {
+            final int exact = Arrays.binarySearch(mTiers, savedColumns);
+            targetTier = exact >= 0 ? exact : findNearestTierIndex(mTiers, savedColumns);
+        } else if (savedIndex != Integer.MIN_VALUE) {
+            targetTier = Math.max(0, Math.min(mTiers.length - 1, savedIndex));
+        } else {
+            return;
+        }
+        cancelSettleAnimator();
+        mPinching = false;
+        mConsumingPinchGesture = false;
+        resetVisualScale();
+        final int targetColumns = mTiers[targetTier];
+        final boolean changed =
+                targetTier != mCurrentTierIndex || readHostLaneCount() != targetColumns;
+        mCurrentTierIndex = targetTier;
+        mZoomProgress = targetTier;
+        if (changed) {
+            if (mGridView != null) {
+                mGridView.setFixedLaneCount(targetColumns);
+            } else if (mMasonryGridView != null) {
+                mMasonryGridView.setFixedLaneCount(targetColumns);
+            }
+            notifyProgress(mZoomProgress, 1f, false);
+        }
+    }
+
+    /**
      * Installs custom zoom-in and zoom-out accessibility actions on the host collection view,
      * chaining cleanly with any existing {@link View.AccessibilityDelegate}. Calling more than once
      * is safe; the previous delegate is restored when {@link #close()} is called.
@@ -336,7 +408,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
         mClosed = true;
         cancelActiveInteraction();
-        mHost.removeOnAttachStateChangeListener(mAttachListener);
+        mHost.removeOnAttachStateChangeListener(mSettleListener);
         if (mHost.getPinchZoomController() == this) {
             mHost.setPinchZoomController(null);
         }
@@ -360,14 +432,23 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            if (mSettleAnimator.isRunning() || mSettleAnimator.isStarted()) {
+                cancelSettleAnimator();
+                mZoomProgress = mCurrentTierIndex;
+                resetVisualScale();
+                notifyProgress(mZoomProgress, 1f, false);
+            }
             mConsumingPinchGesture = false;
             mScaleDetector.onTouchEvent(event);
             return false;
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() >= 2) {
             if (!mConsumingPinchGesture) {
+                if (mHost.isDisallowInterceptActive()) {
+                    return false;
+                }
                 mConsumingPinchGesture = true;
-                mHost.cancelCollectionTouch(event);
+                mHost.cancelCollectionTouchWithoutSnap(event);
                 requestParentDisallowIntercept(true);
             }
             mScaleDetector.onTouchEvent(event);
@@ -404,7 +485,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         cancelSettleAnimator();
         mPinching = false;
         resetVisualScale();
-        captureCenterFocalItem();
+        captureDiscreteFocalItem();
         mCurrentTierIndex = targetTierIndex;
         mZoomProgress = targetTierIndex;
         applyTierAndReanchor(targetTierIndex);
@@ -412,11 +493,46 @@ public final class GridPinchZoomController implements AutoCloseable {
         return true;
     }
 
-    private boolean onScaleBeginInternal(@NonNull final ScaleGestureDetector detector) {
+    private void captureDiscreteFocalItem() {
+        if (!mHost.isInTouchMode()) {
+            final LayoutManager<?> layout = mHost.sceneLayout();
+            final View focused = mHost.getFocusedChild();
+            if (focused != null && focused != layout.getPinnedHeading() && focused.isShown()) {
+                final int position = mHost.getPositionForView(focused);
+                if (position != AdapterView.INVALID_POSITION) {
+                    mFocalPosition = position;
+                    mFocalStableId = resolveFocalStableId(position);
+                    mFocalViewportOffset =
+                            layout.getScrollDirectionManager().getViewStart(focused)
+                                    - layout.getStartSizePadding();
+                    return;
+                }
+            }
+        }
+        captureCenterFocalItem();
+    }
+
+    boolean onScaleBeginInternal(@NonNull final ScaleGestureDetector detector) {
         if (mClosed) {
             return false;
         }
+        final boolean wasSettling = mSettleAnimator.isRunning() || mSettleAnimator.isStarted();
         cancelSettleAnimator();
+        final boolean tierChanged = syncTierFromHost();
+        if (tierChanged
+                || !wasSettling
+                || ItemMotionPose.isSystemReducedMotion(mHost.getContext())
+                || Float.compare(mVisualScale, 1f) == 0) {
+            mZoomProgress = mCurrentTierIndex;
+            if (Float.compare(mVisualScale, 1f) != 0) {
+                resetVisualScale();
+            }
+        } else {
+            final float clampedScale = clamp(mVisualScale, MIN_VISUAL_SCALE, MAX_VISUAL_SCALE);
+            mVisualScale = clampedScale;
+            final float fractional = (float) (Math.log(clampedScale) / LOG_SCALE_PER_TIER);
+            mZoomProgress = clamp(mCurrentTierIndex - fractional, 0f, mTiers.length - 1);
+        }
         mPinching = true;
         mFocusX = sanitizeCoordinate(detector.getFocusX(), mHost.getWidth() * 0.5f);
         mFocusY = sanitizeCoordinate(detector.getFocusY(), mHost.getHeight() * 0.5f);
@@ -425,7 +541,17 @@ public final class GridPinchZoomController implements AutoCloseable {
         return true;
     }
 
-    private boolean onScaleInternal(@NonNull final ScaleGestureDetector detector) {
+    private boolean syncTierFromHost() {
+        final int nearest = findNearestTierIndex(mTiers, readHostLaneCount());
+        if (nearest != mCurrentTierIndex) {
+            mCurrentTierIndex = nearest;
+            mZoomProgress = nearest;
+            return true;
+        }
+        return false;
+    }
+
+    boolean onScaleInternal(@NonNull final ScaleGestureDetector detector) {
         if (mClosed || !mPinching) {
             return false;
         }
@@ -458,7 +584,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         return true;
     }
 
-    private void onScaleEndInternal() {
+    void onScaleEndInternal() {
         if (mPinching) {
             finishPinch();
         }
@@ -613,7 +739,7 @@ public final class GridPinchZoomController implements AutoCloseable {
 
     private int readHostLaneCount() {
         if (mGridView != null) {
-            return mGridView.getResolvedLaneCount();
+            return mGridView.sceneLayout().getRequestedOrResolvedLaneCount();
         }
         return mMasonryGridView != null ? mMasonryGridView.getLaneCount() : mTiers[0];
     }
@@ -666,7 +792,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
     }
 
-    private void onSettleUpdate(final float scale) {
+    void onSettleUpdate(final float scale) {
         if (mClosed || mPinching) {
             return;
         }
@@ -675,7 +801,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         notifyProgress(mZoomProgress, scale, false);
     }
 
-    private void onSettleEnd() {
+    void onSettleEnd() {
         if (mClosed || mCancellingSettle || mPinching) {
             return;
         }
@@ -698,10 +824,11 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
     }
 
-    private void populateAccessibilityActions(@NonNull final AccessibilityNodeInfo info) {
+    void populateAccessibilityActions(@NonNull final AccessibilityNodeInfo info) {
         if (mClosed || !mHost.isEnabled()) {
             return;
         }
+        syncTierFromHost();
         if (mCurrentTierIndex > 0) {
             info.addAction(
                     new AccessibilityNodeInfo.AccessibilityAction(mActionZoomInId, "Zoom in"));
@@ -712,7 +839,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
     }
 
-    private boolean performAccessibilityActionInternal(final int action) {
+    boolean performAccessibilityActionInternal(final int action) {
         if (mClosed || !mHost.isEnabled()) {
             return false;
         }
@@ -800,7 +927,7 @@ public final class GridPinchZoomController implements AutoCloseable {
     }
 
     private static final class SettleListener extends AnimatorListenerAdapter
-            implements ValueAnimator.AnimatorUpdateListener {
+            implements ValueAnimator.AnimatorUpdateListener, View.OnAttachStateChangeListener {
         private final GridPinchZoomController mOwner;
 
         SettleListener(@NonNull final GridPinchZoomController owner) {
@@ -818,14 +945,6 @@ public final class GridPinchZoomController implements AutoCloseable {
         @Override
         public void onAnimationEnd(final Animator animation) {
             mOwner.onSettleEnd();
-        }
-    }
-
-    private static final class HostAttachListener implements View.OnAttachStateChangeListener {
-        private final GridPinchZoomController mOwner;
-
-        HostAttachListener(@NonNull final GridPinchZoomController owner) {
-            mOwner = owner;
         }
 
         @Override

@@ -702,6 +702,17 @@ class BinaryCompatibilityGateTest(unittest.TestCase):
         self.assertNotEqual(0, break_proc.returncode)
         self.assertIn("constant-value-changed", break_proc.stderr)
 
+    def test_compose_native_module_is_known_and_resolves_release_aar_path(self) -> None:
+        self.assertIn("compose-native", check_public_abi.KNOWN_MODULES)
+        expected = self.root / "compose-native/build/outputs/aar/parchment-compose-native-release.aar"
+        self.assertEqual(check_public_abi.module_archive_path(self.root, "compose-native"), expected)
+        abi_dir = self.root / "checks/abi"
+        abi_dir.mkdir(parents=True)
+        snapshot = abi_dir / "compose-native.api"
+        snapshot.write_text(check_public_abi.SNAPSHOT_HEADER, encoding="utf-8")
+        targets = check_public_abi.discover_repo_targets(self.root, abi_dir=abi_dir, modules=("compose-native",))
+        self.assertEqual(targets, (("compose-native", expected, snapshot),))
+
 
 if __name__ == "__main__":
     unittest.main()

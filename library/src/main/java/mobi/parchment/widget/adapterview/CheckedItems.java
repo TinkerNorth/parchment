@@ -106,9 +106,9 @@ public final class CheckedItems {
     }
 
     static final class LassoSnapshot {
-        private final LongIntTable mTable;
+        final LongIntTable mTable;
 
-        private LassoSnapshot(final LongIntTable table) {
+        LassoSnapshot(final LongIntTable table) {
             mTable = table;
         }
     }
@@ -128,11 +128,15 @@ public final class CheckedItems {
         }
         final int count = adapter.getCount();
         if (count <= 0) {
-            return mChecked.size();
+            endRange();
+            if (!mChecked.isEmpty()) {
+                mChecked.clear();
+                changed();
+            }
+            return 0;
         }
         endRange();
-        mChecked.clear();
-        mChecked.putAll(snapshot.mTable);
+        populateLiveFromSnapshot(snapshot, adapter);
         final int from = Math.max(0, Math.min(anchorPosition, currentPosition));
         final int to = Math.min(count - 1, Math.max(anchorPosition, currentPosition));
         final ListAdapter listAdapter =
@@ -155,6 +159,82 @@ public final class CheckedItems {
                         : 0L;
         changed();
         return mChecked.size();
+    }
+
+    void restoreLassoSnapshot(final LassoSnapshot snapshot) {
+        final Adapter adapter = mHost.getAdapter();
+        endRange();
+        if (adapter == null) {
+            if (!mChecked.isEmpty()) {
+                mChecked.clear();
+                changed();
+            }
+            return;
+        }
+        final long[] before = ids();
+        populateLiveFromSnapshot(snapshot, adapter);
+        final long[] after = ids();
+        boolean equal = before.length == after.length;
+        for (int index = 0; equal && index < before.length; index++) {
+            equal = before[index] == after[index];
+        }
+        if (!equal) {
+            changed();
+        } else {
+            redraw();
+        }
+    }
+
+    private void populateLiveFromSnapshot(final LassoSnapshot snapshot, final Adapter adapter) {
+        mChecked.clear();
+        final LongIntTable source = snapshot.mTable;
+        if (source.isEmpty()) {
+            return;
+        }
+        final int count = adapter.getCount();
+        if (count <= 0) {
+            return;
+        }
+        if (adapter instanceof StableIdLookup) {
+            final StableIdLookup lookup = (StableIdLookup) adapter;
+            for (int slot = source.head(); slot != NONE; slot = source.next(slot)) {
+                final long id = source.keyAt(slot);
+                final int pos = lookup.positionForStableId(id);
+                if (pos >= 0 && pos < count && adapter.getItemId(pos) == id) {
+                    mChecked.put(id, pos);
+                }
+            }
+            return;
+        }
+        boolean needsScan = false;
+        for (int slot = source.head(); slot != NONE; slot = source.next(slot)) {
+            final long id = source.keyAt(slot);
+            final int hint = source.valueAt(slot);
+            if (hint >= 0 && hint < count && adapter.getItemId(hint) == id) {
+                mChecked.put(id, hint);
+            } else {
+                needsScan = true;
+            }
+        }
+        if (!needsScan) {
+            return;
+        }
+        final int slotLimit = source.slotLimit();
+        final boolean[] found = new boolean[slotLimit];
+        final int[] livePositions = new int[slotLimit];
+        for (int pos = 0; pos < count; pos++) {
+            final int slot = source.findSlot(adapter.getItemId(pos));
+            if (slot != NONE && !found[slot]) {
+                found[slot] = true;
+                livePositions[slot] = pos;
+            }
+        }
+        mChecked.clear();
+        for (int slot = source.head(); slot != NONE; slot = source.next(slot)) {
+            if (found[slot]) {
+                mChecked.put(source.keyAt(slot), livePositions[slot]);
+            }
+        }
     }
 
     boolean checked(final int position) {
@@ -357,17 +437,17 @@ public final class CheckedItems {
             if (event.getRepeatCount() == 0) set(before, !checked(before));
         } else if ((event.hasModifiers(KeyEvent.META_SHIFT_ON)
                         || event.hasModifiers(KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON))
-                && navigation.move(key)) {
+                && navigation.move(key, event.getRepeatCount() > 0)) {
             final int after = cursor();
             if (after != before && enabled(after))
                 range(before < 0 ? after : before, after, event.isCtrlPressed());
         } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && isArrow(key)) {
             endRange();
-            if (!navigation.move(key)) return false;
+            if (!navigation.move(key, event.getRepeatCount() > 0)) return false;
         } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && key == KeyEvent.KEYCODE_A) {
             if (event.getRepeatCount() == 0) selectAll();
         } else if (event.hasNoModifiers()
-                && key == KeyEvent.KEYCODE_ESCAPE
+                && (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
                 && !mChecked.isEmpty()) {
             clear();
         } else {

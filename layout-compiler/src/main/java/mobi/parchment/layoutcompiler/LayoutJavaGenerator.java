@@ -38,6 +38,8 @@ public final class LayoutJavaGenerator {
     private static final Map<String, String> FOREGROUND_GRAVITY_FLAGS =
             createForegroundGravityFlags();
     private static final Map<String, String> LAYOUT_DIRECTIONS = createLayoutDirections();
+    private static final Map<String, String> DESCENDANT_FOCUSABILITIES =
+            createDescendantFocusabilities();
     private static final Map<String, String> TEXT_ALIGNMENTS = createTextAlignments();
     private static final Map<String, String> SCALE_TYPES = createScaleTypes();
     private static final Map<String, String> ELLIPSIZE_MODES = createEllipsizeModes();
@@ -83,14 +85,31 @@ public final class LayoutJavaGenerator {
                     "minWidth",
                     "minHeight",
                     "clickable",
+                    "longClickable",
                     "enabled",
                     "focusable",
+                    "focusableInTouchMode",
+                    "nextFocusLeft",
+                    "nextFocusRight",
+                    "nextFocusUp",
+                    "nextFocusDown",
+                    "nextFocusForward",
+                    "stateListAnimator",
+                    "scaleX",
+                    "scaleY",
+                    "transformPivotX",
+                    "transformPivotY",
                     "duplicateParentState",
                     "tag",
                     "layoutDirection",
                     "textAlignment",
                     "labelFor");
-    private static final Set<String> VIEW_GROUP_ATTRS = Set.of("clipToPadding", "clipChildren");
+    private static final Set<String> VIEW_GROUP_ATTRS =
+            Set.of(
+                    "clipToPadding",
+                    "clipChildren",
+                    "descendantFocusability",
+                    "addStatesFromChildren");
     private static final Set<String> LINEAR_LAYOUT_ATTRS =
             Set.of("orientation", "weightSum", "baselineAligned");
     private static final Set<String> SCROLL_VIEW_ATTRS = Set.of("fillViewport");
@@ -340,6 +359,16 @@ public final class LayoutJavaGenerator {
         private StyleRef(final String code, final boolean isThemeAttr) {
             this.code = code;
             this.isThemeAttr = isThemeAttr;
+        }
+    }
+
+    private static final class BoolExpr {
+        final String code;
+        final Boolean literal;
+
+        private BoolExpr(final String code, final Boolean literal) {
+            this.code = code;
+            this.literal = literal;
         }
     }
 
@@ -1124,6 +1153,13 @@ public final class LayoutJavaGenerator {
                         sourceName,
                         line,
                         "Unsupported attribute 'android:breakStrategy' (requires API 23+).");
+            }
+            if ("defaultFocusHighlightEnabled".equals(name)) {
+                throw LayoutCompilationException.unsupported(
+                        sourceName,
+                        line,
+                        "Unsupported attribute 'android:defaultFocusHighlightEnabled' (requires"
+                                + " API 26+).");
             }
             if ("layout_width".equals(name)
                     || "layout_height".equals(name)
@@ -2256,26 +2292,41 @@ public final class LayoutJavaGenerator {
             for (final Map.Entry<String, String> entry : RELATIVE_BOOLEAN_RULES.entrySet()) {
                 final XmlAttribute attr = attrs.get(entry.getKey());
                 if (attr != null) {
-                    if (parseBoolean(attr.getValue(), entry.getKey(), line)) {
+                    final BoolExpr boolExpr =
+                            parseBooleanExpr(attr.getValue(), entry.getKey(), line);
+                    if (Boolean.TRUE.equals(boolExpr.literal)) {
                         body.append(indent)
                                 .append(lpVar)
                                 .append(".addRule(RelativeLayout.")
                                 .append(entry.getValue())
                                 .append(");\n");
+                    } else if (boolExpr.literal == null) {
+                        body.append(indent)
+                                .append("if (")
+                                .append(boolExpr.code)
+                                .append(") {\n")
+                                .append(indent)
+                                .append("    ")
+                                .append(lpVar)
+                                .append(".addRule(RelativeLayout.")
+                                .append(entry.getValue())
+                                .append(");\n")
+                                .append(indent)
+                                .append("}\n");
                     }
                 }
             }
             final XmlAttribute alignWithParent = attrs.get("layout_alignWithParentIfMissing");
             if (alignWithParent != null) {
-                final boolean value =
-                        parseBoolean(
+                final BoolExpr value =
+                        parseBooleanExpr(
                                 alignWithParent.getValue(),
                                 "layout_alignWithParentIfMissing",
                                 line);
                 body.append(indent)
                         .append(lpVar)
                         .append(".alignWithParent = ")
-                        .append(value)
+                        .append(value.code)
                         .append(";\n");
             }
         }
@@ -2315,23 +2366,47 @@ public final class LayoutJavaGenerator {
             // 2. Container / LinearLayout / ScrollView / gravity attributes
             if (kind.isContainer() || kind == ViewKind.CUSTOM) {
                 if (attrs.containsKey("clipToPadding")) {
-                    final boolean clip =
-                            parseBoolean(
+                    final BoolExpr clip =
+                            parseBooleanExpr(
                                     attrs.get("clipToPadding").getValue(), "clipToPadding", line);
                     body.append("        ")
                             .append(varName)
                             .append(".setClipToPadding(")
-                            .append(clip)
+                            .append(clip.code)
                             .append(");\n");
                 }
                 if (attrs.containsKey("clipChildren")) {
-                    final boolean clip =
-                            parseBoolean(
+                    final BoolExpr clip =
+                            parseBooleanExpr(
                                     attrs.get("clipChildren").getValue(), "clipChildren", line);
                     body.append("        ")
                             .append(varName)
                             .append(".setClipChildren(")
-                            .append(clip)
+                            .append(clip.code)
+                            .append(");\n");
+                }
+                if (attrs.containsKey("descendantFocusability")) {
+                    final String val = attrs.get("descendantFocusability").getValue();
+                    final String focusabilityExpr = DESCENDANT_FOCUSABILITIES.get(val);
+                    if (focusabilityExpr == null) {
+                        throw invalidValue("android:descendantFocusability", val, line);
+                    }
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setDescendantFocusability(")
+                            .append(focusabilityExpr)
+                            .append(");\n");
+                }
+                if (attrs.containsKey("addStatesFromChildren")) {
+                    final BoolExpr addStates =
+                            parseBooleanExpr(
+                                    attrs.get("addStatesFromChildren").getValue(),
+                                    "addStatesFromChildren",
+                                    line);
+                    body.append("        ")
+                            .append(varName)
+                            .append(".setAddStatesFromChildren(")
+                            .append(addStates.code)
                             .append(");\n");
                 }
             }
@@ -2370,24 +2445,24 @@ public final class LayoutJavaGenerator {
                         .append(");\n");
             }
             if (attrs.containsKey("baselineAligned")) {
-                final boolean aligned =
-                        parseBoolean(
+                final BoolExpr aligned =
+                        parseBooleanExpr(
                                 attrs.get("baselineAligned").getValue(), "baselineAligned", line);
                 body.append("        ")
                         .append(varName)
                         .append(".setBaselineAligned(")
-                        .append(aligned)
+                        .append(aligned.code)
                         .append(");\n");
             }
             if (kind.isScrollView() || kind == ViewKind.CUSTOM) {
                 if (attrs.containsKey("fillViewport")) {
-                    final boolean fill =
-                            parseBoolean(
+                    final BoolExpr fill =
+                            parseBooleanExpr(
                                     attrs.get("fillViewport").getValue(), "fillViewport", line);
                     body.append("        ")
                             .append(varName)
                             .append(".setFillViewport(")
-                            .append(fill)
+                            .append(fill.code)
                             .append(");\n");
                 }
             }
@@ -2503,6 +2578,53 @@ public final class LayoutJavaGenerator {
                         .append(elevExpr)
                         .append(");\n");
             }
+            if (attrs.containsKey("scaleX")) {
+                final String scaleExpr =
+                        parseFloatLiteral(attrs.get("scaleX").getValue(), "scaleX", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setScaleX(")
+                        .append(scaleExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("scaleY")) {
+                final String scaleExpr =
+                        parseFloatLiteral(attrs.get("scaleY").getValue(), "scaleY", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setScaleY(")
+                        .append(scaleExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("transformPivotX")) {
+                final String pivotExpr =
+                        parseDimensionFloat(
+                                attrs.get("transformPivotX").getValue(),
+                                "transformPivotX",
+                                true,
+                                line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setPivotX(")
+                        .append(pivotExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("transformPivotY")) {
+                final String pivotExpr =
+                        parseDimensionFloat(
+                                attrs.get("transformPivotY").getValue(),
+                                "transformPivotY",
+                                true,
+                                line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setPivotY(")
+                        .append(pivotExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("stateListAnimator")) {
+                emitStateListAnimator(varName, attrs.get("stateListAnimator").getValue(), line);
+            }
             if (attrs.containsKey("minWidth")) {
                 emitMinDimension(varName, kind, attrs.get("minWidth").getValue(), true, line);
             }
@@ -2510,21 +2632,31 @@ public final class LayoutJavaGenerator {
                 emitMinDimension(varName, kind, attrs.get("minHeight").getValue(), false, line);
             }
             if (attrs.containsKey("clickable")) {
-                final boolean clickable =
-                        parseBoolean(attrs.get("clickable").getValue(), "clickable", line);
+                final BoolExpr clickable =
+                        parseBooleanExpr(attrs.get("clickable").getValue(), "clickable", line);
                 body.append("        ")
                         .append(varName)
                         .append(".setClickable(")
-                        .append(clickable)
+                        .append(clickable.code)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("longClickable")) {
+                final BoolExpr longClickable =
+                        parseBooleanExpr(
+                                attrs.get("longClickable").getValue(), "longClickable", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setLongClickable(")
+                        .append(longClickable.code)
                         .append(");\n");
             }
             if (attrs.containsKey("enabled")) {
-                final boolean enabled =
-                        parseBoolean(attrs.get("enabled").getValue(), "enabled", line);
+                final BoolExpr enabled =
+                        parseBooleanExpr(attrs.get("enabled").getValue(), "enabled", line);
                 body.append("        ")
                         .append(varName)
                         .append(".setEnabled(")
-                        .append(enabled)
+                        .append(enabled.code)
                         .append(");\n");
             }
             if (attrs.containsKey("focusable")) {
@@ -2535,23 +2667,81 @@ public final class LayoutJavaGenerator {
                             line,
                             "Unsupported android:focusable value 'auto' (requires API 26+).");
                 }
-                final boolean focusable = parseBoolean(val, "focusable", line);
+                final BoolExpr focusable = parseBooleanExpr(val, "focusable", line);
                 body.append("        ")
                         .append(varName)
                         .append(".setFocusable(")
-                        .append(focusable)
+                        .append(focusable.code)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("focusableInTouchMode")) {
+                final BoolExpr focusableInTouchMode =
+                        parseBooleanExpr(
+                                attrs.get("focusableInTouchMode").getValue(),
+                                "focusableInTouchMode",
+                                line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setFocusableInTouchMode(")
+                        .append(focusableInTouchMode.code)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("nextFocusLeft")) {
+                final String idExpr =
+                        parseIdRef(attrs.get("nextFocusLeft").getValue(), "nextFocusLeft", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setNextFocusLeftId(")
+                        .append(idExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("nextFocusRight")) {
+                final String idExpr =
+                        parseIdRef(attrs.get("nextFocusRight").getValue(), "nextFocusRight", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setNextFocusRightId(")
+                        .append(idExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("nextFocusUp")) {
+                final String idExpr =
+                        parseIdRef(attrs.get("nextFocusUp").getValue(), "nextFocusUp", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setNextFocusUpId(")
+                        .append(idExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("nextFocusDown")) {
+                final String idExpr =
+                        parseIdRef(attrs.get("nextFocusDown").getValue(), "nextFocusDown", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setNextFocusDownId(")
+                        .append(idExpr)
+                        .append(");\n");
+            }
+            if (attrs.containsKey("nextFocusForward")) {
+                final String idExpr =
+                        parseIdRef(
+                                attrs.get("nextFocusForward").getValue(), "nextFocusForward", line);
+                body.append("        ")
+                        .append(varName)
+                        .append(".setNextFocusForwardId(")
+                        .append(idExpr)
                         .append(");\n");
             }
             if (attrs.containsKey("duplicateParentState")) {
-                final boolean duplicate =
-                        parseBoolean(
+                final BoolExpr duplicate =
+                        parseBooleanExpr(
                                 attrs.get("duplicateParentState").getValue(),
                                 "duplicateParentState",
                                 line);
                 body.append("        ")
                         .append(varName)
                         .append(".setDuplicateParentStateEnabled(")
-                        .append(duplicate)
+                        .append(duplicate.code)
                         .append(");\n");
             }
             if (attrs.containsKey("tag")) {
@@ -2582,15 +2772,15 @@ public final class LayoutJavaGenerator {
                     emitImageSrc(varName, attrs.get("src").getValue(), line);
                 }
                 if (attrs.containsKey("adjustViewBounds")) {
-                    final boolean adjust =
-                            parseBoolean(
+                    final BoolExpr adjust =
+                            parseBooleanExpr(
                                     attrs.get("adjustViewBounds").getValue(),
                                     "adjustViewBounds",
                                     line);
                     body.append("        ")
                             .append(varName)
                             .append(".setAdjustViewBounds(")
-                            .append(adjust)
+                            .append(adjust.code)
                             .append(");\n");
                 }
                 if (attrs.containsKey("tint")) {
@@ -2626,14 +2816,29 @@ public final class LayoutJavaGenerator {
             // 9. ProgressBar attributes in exact AOSP order:
             // setIndeterminate(false) -> setMax -> setProgress -> setIndeterminate(true)
             if (kind == ViewKind.PROGRESS_BAR || kind == ViewKind.CUSTOM) {
-                final Boolean indeterminate =
+                final BoolExpr indeterminate =
                         attrs.containsKey("indeterminate")
-                                ? parseBoolean(
+                                ? parseBooleanExpr(
                                         attrs.get("indeterminate").getValue(),
                                         "indeterminate",
                                         line)
                                 : null;
-                if (Boolean.FALSE.equals(indeterminate)) {
+                final String indeterminateVar =
+                        indeterminate != null && indeterminate.literal == null
+                                ? varName + "Indeterminate"
+                                : null;
+                if (indeterminateVar != null) {
+                    body.append("        final boolean ")
+                            .append(indeterminateVar)
+                            .append(" = ")
+                            .append(indeterminate.code)
+                            .append(";\n");
+                    body.append("        if (!").append(indeterminateVar).append(") {\n");
+                    body.append("            ")
+                            .append(varName)
+                            .append(".setIndeterminate(false);\n");
+                    body.append("        }\n");
+                } else if (indeterminate != null && Boolean.FALSE.equals(indeterminate.literal)) {
                     body.append("        ").append(varName).append(".setIndeterminate(false);\n");
                 }
                 if (attrs.containsKey("max")) {
@@ -2655,7 +2860,13 @@ public final class LayoutJavaGenerator {
                             .append(progressExpr)
                             .append(");\n");
                 }
-                if (Boolean.TRUE.equals(indeterminate)) {
+                if (indeterminateVar != null) {
+                    body.append("        if (").append(indeterminateVar).append(") {\n");
+                    body.append("            ")
+                            .append(varName)
+                            .append(".setIndeterminate(true);\n");
+                    body.append("        }\n");
+                } else if (indeterminate != null && Boolean.TRUE.equals(indeterminate.literal)) {
                     body.append("        ").append(varName).append(".setIndeterminate(true);\n");
                 }
             }
@@ -2666,12 +2877,12 @@ public final class LayoutJavaGenerator {
                     emitCompoundButtonDrawable(varName, attrs.get("button").getValue(), line);
                 }
                 if (attrs.containsKey("checked")) {
-                    final boolean checked =
-                            parseBoolean(attrs.get("checked").getValue(), "checked", line);
+                    final BoolExpr checked =
+                            parseBooleanExpr(attrs.get("checked").getValue(), "checked", line);
                     body.append("        ")
                             .append(varName)
                             .append(".setChecked(")
-                            .append(checked)
+                            .append(checked.code)
                             .append(");\n");
                 }
             }
@@ -2773,15 +2984,15 @@ public final class LayoutJavaGenerator {
                                 .append(");\n");
                     }
                     if (attrs.containsKey("selectAllOnFocus")) {
-                        final boolean selectAll =
-                                parseBoolean(
+                        final BoolExpr selectAll =
+                                parseBooleanExpr(
                                         attrs.get("selectAllOnFocus").getValue(),
                                         "selectAllOnFocus",
                                         line);
                         body.append("        ")
                                 .append(varName)
                                 .append(".setSelectAllOnFocus(")
-                                .append(selectAll)
+                                .append(selectAll.code)
                                 .append(");\n");
                     }
                 }
@@ -2799,15 +3010,15 @@ public final class LayoutJavaGenerator {
                             .append(");\n");
                 }
                 if (attrs.containsKey("includeFontPadding")) {
-                    final boolean include =
-                            parseBoolean(
+                    final BoolExpr include =
+                            parseBooleanExpr(
                                     attrs.get("includeFontPadding").getValue(),
                                     "includeFontPadding",
                                     line);
                     body.append("        ")
                             .append(varName)
                             .append(".setIncludeFontPadding(")
-                            .append(include)
+                            .append(include.code)
                             .append(");\n");
                 }
                 if (attrs.containsKey("lineSpacingExtra")
@@ -2882,21 +3093,45 @@ public final class LayoutJavaGenerator {
                             .append(");\n");
                 }
 
-                final Boolean allCaps =
+                final BoolExpr allCaps =
                         attrs.containsKey("textAllCaps")
-                                ? parseBoolean(
+                                ? parseBooleanExpr(
                                         attrs.get("textAllCaps").getValue(), "textAllCaps", line)
                                 : null;
-                if (Boolean.FALSE.equals(allCaps)) {
+                final String allCapsVar =
+                        allCaps != null && allCaps.literal == null ? varName + "AllCaps" : null;
+                if (allCapsVar != null) {
+                    body.append("        final boolean ")
+                            .append(allCapsVar)
+                            .append(" = ")
+                            .append(allCaps.code)
+                            .append(";\n");
+                    body.append("        if (!").append(allCapsVar).append(") {\n");
+                    body.append("            ").append(varName).append(".setAllCaps(false);\n");
+                    body.append("        }\n");
+                } else if (allCaps != null && Boolean.FALSE.equals(allCaps.literal)) {
                     body.append("        ").append(varName).append(".setAllCaps(false);\n");
                 }
 
-                final Boolean singleLine =
+                final BoolExpr singleLine =
                         attrs.containsKey("singleLine")
-                                ? parseBoolean(
+                                ? parseBooleanExpr(
                                         attrs.get("singleLine").getValue(), "singleLine", line)
                                 : null;
-                if (Boolean.FALSE.equals(singleLine)) {
+                final String singleLineVar =
+                        singleLine != null && singleLine.literal == null
+                                ? varName + "SingleLine"
+                                : null;
+                if (singleLineVar != null) {
+                    body.append("        final boolean ")
+                            .append(singleLineVar)
+                            .append(" = ")
+                            .append(singleLine.code)
+                            .append(";\n");
+                    body.append("        if (!").append(singleLineVar).append(") {\n");
+                    body.append("            ").append(varName).append(".setSingleLine(false);\n");
+                    body.append("        }\n");
+                } else if (singleLine != null && Boolean.FALSE.equals(singleLine.literal)) {
                     body.append("        ").append(varName).append(".setSingleLine(false);\n");
                 }
 
@@ -2930,7 +3165,11 @@ public final class LayoutJavaGenerator {
                             .append(");\n");
                 }
 
-                if (Boolean.TRUE.equals(singleLine)) {
+                if (singleLineVar != null) {
+                    body.append("        if (").append(singleLineVar).append(") {\n");
+                    body.append("            ").append(varName).append(".setSingleLine(true);\n");
+                    body.append("        }\n");
+                } else if (singleLine != null && Boolean.TRUE.equals(singleLine.literal)) {
                     body.append("        ").append(varName).append(".setSingleLine(true);\n");
                 }
 
@@ -2950,7 +3189,35 @@ public final class LayoutJavaGenerator {
                                 .append(mode)
                                 .append(");\n");
                     }
-                } else if (Boolean.TRUE.equals(singleLine) && kind != ViewKind.EDIT_TEXT) {
+                } else if (singleLineVar != null && kind != ViewKind.EDIT_TEXT) {
+                    imports.add("android.text.TextUtils");
+                    if (kind == ViewKind.CUSTOM) {
+                        imports.add("android.widget.EditText");
+                        final String viewAlias = varName + "SingleLineView";
+                        body.append("        final View ")
+                                .append(viewAlias)
+                                .append(" = ")
+                                .append(varName)
+                                .append(";\n");
+                        body.append("        if (")
+                                .append(singleLineVar)
+                                .append(" && !(")
+                                .append(viewAlias)
+                                .append(" instanceof EditText)) {\n");
+                        body.append("            ")
+                                .append(varName)
+                                .append(".setEllipsize(TextUtils.TruncateAt.END);\n");
+                        body.append("        }\n");
+                    } else {
+                        body.append("        if (").append(singleLineVar).append(") {\n");
+                        body.append("            ")
+                                .append(varName)
+                                .append(".setEllipsize(TextUtils.TruncateAt.END);\n");
+                        body.append("        }\n");
+                    }
+                } else if (singleLine != null
+                        && Boolean.TRUE.equals(singleLine.literal)
+                        && kind != ViewKind.EDIT_TEXT) {
                     imports.add("android.text.TextUtils");
                     if (kind == ViewKind.CUSTOM) {
                         imports.add("android.widget.EditText");
@@ -2974,7 +3241,11 @@ public final class LayoutJavaGenerator {
                     }
                 }
 
-                if (Boolean.TRUE.equals(allCaps)) {
+                if (allCapsVar != null) {
+                    body.append("        if (").append(allCapsVar).append(") {\n");
+                    body.append("            ").append(varName).append(".setAllCaps(true);\n");
+                    body.append("        }\n");
+                } else if (allCaps != null && Boolean.TRUE.equals(allCaps.literal)) {
                     body.append("        ").append(varName).append(".setAllCaps(true);\n");
                 }
 
@@ -2985,6 +3256,27 @@ public final class LayoutJavaGenerator {
                     emitTextOrHint(varName, "setHint", attrs.get("hint").getValue(), "hint", line);
                 }
             }
+        }
+
+        private void emitStateListAnimator(
+                final String varName, final String rawValue, final int line) {
+            final String value = rawValue.trim();
+            if ("@null".equals(value)) {
+                body.append("        ").append(varName).append(".setStateListAnimator(null);\n");
+                return;
+            }
+            final String animatorRef = parseResourceRef(value, "animator", null, null);
+            if (animatorRef != null) {
+                imports.add("android.animation.AnimatorInflater");
+                body.append("        ")
+                        .append(varName)
+                        .append(".setStateListAnimator(AnimatorInflater.loadStateListAnimator(")
+                        .append("context, ")
+                        .append(animatorRef)
+                        .append("));\n");
+                return;
+            }
+            throw invalidValue("android:stateListAnimator", rawValue, line);
         }
 
         private void emitMinDimension(
@@ -4564,6 +4856,14 @@ public final class LayoutJavaGenerator {
 
         private String parseDimensionFloat(
                 final String rawValue, final String attrName, final int line) {
+            return parseDimensionFloat(rawValue, attrName, false, line);
+        }
+
+        private String parseDimensionFloat(
+                final String rawValue,
+                final String attrName,
+                final boolean allowNegative,
+                final int line) {
             final String value = rawValue.trim();
             final String themeRef = parseThemeAttrRef(value);
             if (themeRef != null) {
@@ -4579,8 +4879,11 @@ public final class LayoutJavaGenerator {
                 throw invalidValue("android:" + attrName, rawValue, line);
             }
             final float amount =
-                    parseDimensionAmount(matcher.group(1), "android:" + attrName, false, line);
+                    parseDimensionAmount(
+                            matcher.group(1), "android:" + attrName, allowNegative, line);
             final String unit = matcher.group(2);
+            final SignKind sign =
+                    amount < 0f ? SignKind.NEGATIVE_LITERAL : SignKind.NON_NEGATIVE_LITERAL;
             if (amount == 0f) {
                 return "0f";
             }
@@ -4593,14 +4896,14 @@ public final class LayoutJavaGenerator {
                                 "dpToPxFloat(context, " + formatFloat(amount) + ")",
                                 HelperKind.DP_TO_PX_FLOAT,
                                 false,
-                                SignKind.NON_NEGATIVE_LITERAL));
+                                sign));
             }
             return emitDim(
                     new DimExpr(
                             "spToPxFloat(context, " + formatFloat(amount) + ")",
                             HelperKind.SP_TO_PX_FLOAT,
                             false,
-                            SignKind.NON_NEGATIVE_LITERAL));
+                            sign));
         }
 
         private float parseDimensionAmount(
@@ -4899,12 +5202,17 @@ public final class LayoutJavaGenerator {
             throw invalidValue("android:textStyle", rawValue, line);
         }
 
-        private boolean parseBoolean(final String rawValue, final String attrName, final int line) {
+        private BoolExpr parseBooleanExpr(
+                final String rawValue, final String attrName, final int line) {
             if ("true".equals(rawValue)) {
-                return true;
+                return new BoolExpr("true", Boolean.TRUE);
             }
             if ("false".equals(rawValue)) {
-                return false;
+                return new BoolExpr("false", Boolean.FALSE);
+            }
+            final String boolRef = parseResourceRef(rawValue, "bool", null, null);
+            if (boolRef != null) {
+                return new BoolExpr("context.getResources().getBoolean(" + boolRef + ")", null);
             }
             throw invalidValue("android:" + attrName, rawValue, line);
         }
@@ -5010,12 +5318,15 @@ public final class LayoutJavaGenerator {
             }
             for (final String key : RELATIVE_BOOLEAN_RULES.keySet()) {
                 final XmlAttribute attr = attrs.get(key);
-                if (attr != null && parseBoolean(attr.getValue(), key, line)) {
-                    effective = true;
+                if (attr != null) {
+                    final BoolExpr boolExpr = parseBooleanExpr(attr.getValue(), key, line);
+                    if (boolExpr.literal == null || Boolean.TRUE.equals(boolExpr.literal)) {
+                        effective = true;
+                    }
                 }
             }
             if (attrs.containsKey("layout_alignWithParentIfMissing")) {
-                parseBoolean(
+                parseBooleanExpr(
                         attrs.get("layout_alignWithParentIfMissing").getValue(),
                         "layout_alignWithParentIfMissing",
                         line);
@@ -7235,6 +7546,14 @@ public final class LayoutJavaGenerator {
         map.put("rtl", "View.LAYOUT_DIRECTION_RTL");
         map.put("inherit", "View.LAYOUT_DIRECTION_INHERIT");
         map.put("locale", "View.LAYOUT_DIRECTION_LOCALE");
+        return map;
+    }
+
+    private static Map<String, String> createDescendantFocusabilities() {
+        final Map<String, String> map = new LinkedHashMap<>();
+        map.put("beforeDescendants", "ViewGroup.FOCUS_BEFORE_DESCENDANTS");
+        map.put("afterDescendants", "ViewGroup.FOCUS_AFTER_DESCENDANTS");
+        map.put("blocksDescendants", "ViewGroup.FOCUS_BLOCK_DESCENDANTS");
         return map;
     }
 

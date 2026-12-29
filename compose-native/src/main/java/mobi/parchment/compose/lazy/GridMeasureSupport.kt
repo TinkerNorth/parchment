@@ -15,12 +15,12 @@ import mobi.parchment.widget.adapterview.gridview.GridSpanSurface
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 
 internal class GridLayoutConfig(
-    val fixedLanes: Int,
-    val minLanePx: Int,
-    val horizontalSpacingPx: Int,
-    val verticalSpacingPx: Int,
-    val spanSizeLookup: GridSpanSizeLookup?,
-    val contentPadding: PaddingValues,
+    @JvmField val fixedLanes: Int,
+    @JvmField val minLanePx: Int,
+    @JvmField val horizontalSpacingPx: Int,
+    @JvmField val verticalSpacingPx: Int,
+    @JvmField val spanSizeLookup: GridSpanSizeLookup?,
+    @JvmField val contentPadding: PaddingValues,
 ) {
     var hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None
         private set
@@ -41,11 +41,11 @@ internal class GridLayoutConfig(
 }
 
 internal class GridLayoutFlags(
-    val reverseLayout: Boolean = false,
-    val clipToPadding: Boolean = false,
-    val isInspection: Boolean = false,
-    val animationsDisabled: Boolean = false,
-    val prependOptions: PrependAnchorOptions = PrependAnchorOptions.Default,
+    @JvmField val reverseLayout: Boolean = false,
+    @JvmField val clipToPadding: Boolean = false,
+    @JvmField val isInspection: Boolean = false,
+    @JvmField val animationsDisabled: Boolean = false,
+    @JvmField val prependOptions: PrependAnchorOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
 ) {
     fun matchesLayout(other: GridLayoutFlags): Boolean =
         reverseLayout == other.reverseLayout &&
@@ -54,31 +54,36 @@ internal class GridLayoutFlags(
 }
 
 internal class GridOffsetRestoreContext(
-    val resolveResult: ExtentResolveResult,
-    val previousOffset: Long,
-    val previousAnchor: ParchmentAnchor?,
-    val prependOptions: PrependAnchorOptions,
+    @JvmField val resolveResult: ExtentResolveResult,
+    @JvmField val previousOffset: Long,
+    @JvmField val previousAnchor: ParchmentAnchor?,
+    @JvmField val prependOptions: PrependAnchorOptions,
 )
 
 internal class GridOffsetRestoreOutcome(
-    val silentShift: Long = 0L,
-    val prependAnchorBand: Int = -1,
+    @JvmField val silentShift: Long = 0L,
+    @JvmField val prependAnchorBand: Int = -1,
 )
 
 internal class GridMeasurePass(
-    val provider: PatternItemProvider,
-    val spans: GridSpanSurface,
-    val bands: ListExtentSurface,
+    @JvmField val provider: PatternItemProvider,
+    @JvmField val spans: GridSpanSurface,
+    @JvmField val bands: ListExtentSurface,
     val viewportSize: IntSize,
-    val padding: ResolvedContentPadding,
-    val reversed: Boolean,
+    @JvmField val padding: ResolvedContentPadding,
+    @JvmField val reversed: Boolean,
 ) {
-    val placed: MutableList<MeasuredTilePlacement> = ArrayList()
-    val infos: MutableList<ParchmentItemInfo> = ArrayList()
-    val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
-    var upwardAnchorBand: Int = -1
-    var silentOffsetShift: Long = 0L
-    var paneGeometry: GridPaneGeometry? = null
+    @JvmField val placed: MutableList<MeasuredTilePlacement> = ArrayList()
+
+    @JvmField val infos: MutableList<ParchmentItemInfo> = ArrayList()
+
+    @JvmField val inputs: MutableList<VisibleItemAnimationInput> = ArrayList()
+
+    @JvmField var upwardAnchorBand: Int = -1
+
+    @JvmField var silentOffsetShift: Long = 0L
+
+    @JvmField var paneGeometry: GridPaneGeometry? = null
 
     fun laneLeft(lane: Int): Int = paneGeometry?.laneLeft(lane) ?: spans.laneLeft(lane)
 
@@ -110,7 +115,7 @@ internal fun LazyLayoutMeasureScope.measureGridWindow(
     pass: GridMeasurePass,
     clipToPadding: Boolean,
     extraFocusBand: Int,
-) {
+): IntRange {
     var currentOffset = state.scrollEngine.offset
     val padding = pass.padding
     val queryStart =
@@ -140,11 +145,43 @@ internal fun LazyLayoutMeasureScope.measureGridWindow(
         }
         band++
     }
-    val focusMissing =
-        extraFocusBand in 0 until pass.bands.itemCount &&
-            (firstBand < 0 || extraFocusBand !in firstBand..lastBand)
-    if (focusMissing) {
+    val visibleBands = if (firstBand >= 0) firstBand..lastBand else IntRange.EMPTY
+    if (extraFocusBand in 0 until pass.bands.itemCount && extraFocusBand !in visibleBands) {
         measureExtraFocusGridBand(state, pass, extraFocusBand, leading = firstBand >= 0 && extraFocusBand < firstBand)
+    }
+    return visibleBands
+}
+
+internal fun LazyLayoutMeasureScope.measurePinnedGridItems(
+    state: ParchmentState,
+    pass: GridMeasurePass,
+    pinnedIndices: IntArray,
+    visibleBands: IntRange,
+    measuredFocusBand: Int,
+) {
+    val offset = state.scrollEngine.offset
+    for (i in pinnedIndices.indices) {
+        val pos = pinnedIndices[i]
+        val band = pass.spans.band(pos)
+        if (band in visibleBands || band == measuredFocusBand) continue
+        val lane = pass.spans.lane(pos)
+        val width = pass.spanWidth(lane, pass.spans.span(pos))
+        val measured = measureItemSafely(pos, Constraints(width, width, 0, Constraints.Infinity))
+        val primary = measured.primary
+        if (primary != null) {
+            val rawMain = pass.bands.startOf(band) - offset + pass.padding.beforePx.toLong()
+            val mainCoord = rawMain.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+            val rawLeft = pass.padding.crossStartPx + pass.laneLeft(lane)
+            val x =
+                if (layoutDirection == LayoutDirection.Rtl) {
+                    pass.viewportSize.width - rawLeft - width
+                } else {
+                    rawLeft
+                }
+            val y = if (pass.reversed) pass.viewportSize.height - mainCoord - measured.height else mainCoord
+            val placement = MeasuredTilePlacement(pass.provider.idAt(pos), primary, IntOffset(x, y), measured.extras)
+            pass.placed.add(placement)
+        }
     }
 }
 
@@ -301,7 +338,7 @@ private fun applyGridPrependAnchor(
         val event = target.event
         if (event != null) {
             state.anchor = ParchmentAnchor(event.anchorKey, target.anchorPosition, target.anchorEdgeFromPadding)
-            context.prependOptions.onPrepend?.invoke(event)
+            dispatchPrependEvent(context.prependOptions.onPrepend, event)
         }
         GridOffsetRestoreOutcome(
             silentShift = state.scrollEngine.offset - before,

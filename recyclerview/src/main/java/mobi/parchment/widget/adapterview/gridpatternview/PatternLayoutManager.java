@@ -5,14 +5,18 @@ package mobi.parchment.widget.adapterview.gridpatternview;
 
 import static mobi.parchment.widget.adapterview.AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
 
+import android.animation.ValueAnimator;
 import android.graphics.PointF;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Parcelable;
+import android.provider.Settings;
 import android.view.FocusFinder;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityEvent;
+import androidx.annotation.RequiresApi;
 import androidx.annotation.RestrictTo;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.recyclerview.widget.LinearSmoothScroller;
@@ -34,10 +38,16 @@ import mobi.parchment.widget.adapterview.ViewportState;
 public final class PatternLayoutManager extends RecyclerView.LayoutManager
         implements RecyclerView.SmoothScroller.ScrollVectorProvider {
     private static final int SECTION_READ_ATTEMPTS = 2;
+    private static final int MAX_FOCUS_SEARCH_VIEWPORTS = 3;
+    private static final int FOCUS_PIVOT_DURATION_MS = 180;
     private static final long MIN_DISAPPEARING_OFFSET = Integer.MIN_VALUE / 4;
     private static final long MAX_DISAPPEARING_OFFSET = Integer.MAX_VALUE / 4;
     private static final String POSITION = "position";
     private static final String REMAINDER = "remainder";
+    private static final String FOCUSED_POSITION = "focusedPosition";
+    private static final String FOCUSED_ID = "focusedId";
+    private static final String FOCUSED_DESCENDANT_ID = "focusedDescendantId";
+    private static final String FOCUSED_IS_ROW = "focusedIsRow";
     private final boolean mVertical;
     private boolean mRequestedReverse, mUseLogicalDirection;
     private boolean mReverseLayout, mStackFromEnd, mInitialAnchor = true;
@@ -83,6 +93,12 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     private PatternScrollRequest mScrollRequest;
     private FocusKeylineController mFocusKeyline;
     private boolean mFocusAwaitingIdle;
+    private boolean mFocusPivotScrolling;
+    private int mLastFocusedPosition = RecyclerView.NO_POSITION;
+    private long mLastFocusedId = RecyclerView.NO_ID;
+    private int mLastFocusedDescendantId = View.NO_ID;
+    private boolean mLastFocusedIsRow;
+    private boolean mRestoreFocusPending;
     private ViewportObservers mViewportObservers;
     private ViewportState mViewportState = ViewportState.EMPTY;
     private int mSmoothItemTarget = RecyclerView.NO_POSITION;
@@ -290,6 +306,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         if (mVertical || mUseLogicalDirection == enabled) return;
         mUseLogicalDirection = enabled;
         mCommittedScenes = null;
+        mRequestedVersion++;
         requestLayout();
     }
 
@@ -302,7 +319,16 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void setFocusAlignment(final SnapAlignment alignment) {
         cancelFocusAlignment();
         mFocusKeyline = alignment == null ? null : new PatternFocusKeyline(this, alignment);
-        if (mFocusKeyline != null) mFocusKeyline.request(mHost.get());
+        if (mFocusKeyline != null) {
+            final RecyclerView host = mHost.get();
+            if (host != null
+                    && (host.getScrollState() == RecyclerView.SCROLL_STATE_SETTLING
+                            || isSmoothScrolling())) {
+                mFocusAwaitingIdle = true;
+            } else {
+                mFocusKeyline.request(host);
+            }
+        }
     }
 
     private void cancelFocusAlignment() {
@@ -316,18 +342,198 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final RecyclerView.State state,
             final View child,
             final View focused) {
+        rememberFocusedChild(parent, child, focused);
         if (mFocusKeyline == null || focused == null || parent.isInTouchMode())
             return super.onRequestChildFocus(parent, state, child, focused);
+        if (mFocusPivotScrolling || isSmoothScrolling()) {
+            finishRequest(ScrollCompletion.Outcome.INTERRUPTED);
+            mFocusPivotScrolling = false;
+            parent.stopScroll();
+        }
         mFocusKeyline.request(parent);
         return true;
     }
 
+    @Override
+    public boolean onAddFocusables(
+            final RecyclerView recyclerView,
+            final ArrayList<View> views,
+            final int direction,
+            final int focusableMode) {
+        if (!recyclerView.hasFocus()
+                && !recyclerView.isInTouchMode()
+                && (mLastFocusedId != RecyclerView.NO_ID
+                        || mLastFocusedPosition != RecyclerView.NO_POSITION)) {
+            final View target = findRememberedFocusTarget(recyclerView, false);
+            if (target != null) {
+                final int before = views.size();
+                target.addFocusables(views, direction, focusableMode);
+                if (views.size() > before) return true;
+            }
+        }
+        return super.onAddFocusables(recyclerView, views, direction, focusableMode);
+    }
+
+    @Override
+    public boolean requestChildRectangleOnScreen(
+            final RecyclerView parent,
+            final View child,
+            final Rect rect,
+            final boolean immediate,
+            final boolean focusedChildVisible) {
+        final int clearance = pinnedHeaderClearanceFor(child);
+        if (clearance <= 0) {
+            return super.requestChildRectangleOnScreen(
+                    parent, child, rect, immediate, focusedChildVisible);
+        }
+        final int parentLeft = getPaddingLeft() + (!mVertical && !mReverseLayout ? clearance : 0);
+        final int parentTop = getPaddingTop() + (mVertical && !mReverseLayout ? clearance : 0);
+        final int parentRight =
+                getWidth() - getPaddingRight() - (!mVertical && mReverseLayout ? clearance : 0);
+        final int parentBottom =
+                getHeight() - getPaddingBottom() - (mVertical && mReverseLayout ? clearance : 0);
+        final int childLeft = child.getLeft() + rect.left - child.getScrollX();
+        final int childTop = child.getTop() + rect.top - child.getScrollY();
+        final int childRight = childLeft + rect.width();
+        final int childBottom = childTop + rect.height();
+        final int dx =
+                mVertical
+                        ? 0
+                        : rectangleScrollDelta(parentLeft, parentRight, childLeft, childRight);
+        final int dy =
+                mVertical
+                        ? rectangleScrollDelta(parentTop, parentBottom, childTop, childBottom)
+                        : 0;
+        if (dx == 0 && dy == 0) return false;
+        if (focusedChildVisible
+                && !isFocusedChildVisibleInBoundsAfterScrolling(
+                        parent, parentLeft, parentTop, parentRight, parentBottom, dx, dy)) {
+            return false;
+        }
+        if (immediate) parent.scrollBy(dx, dy);
+        else parent.smoothScrollBy(dx, dy);
+        return true;
+    }
+
+    private static int rectangleScrollDelta(
+            final int parentStart, final int parentEnd, final int childStart, final int childEnd) {
+        final int offScreenStart = Math.min(0, childStart - parentStart);
+        final int offScreenEnd = Math.max(0, childEnd - parentEnd);
+        if (offScreenStart != 0) return offScreenStart;
+        return Math.min(childStart - parentStart, offScreenEnd);
+    }
+
+    private boolean isFocusedChildVisibleInBoundsAfterScrolling(
+            final RecyclerView parent,
+            final int parentLeft,
+            final int parentTop,
+            final int parentRight,
+            final int parentBottom,
+            final int dx,
+            final int dy) {
+        final View focusedChild = parent.getFocusedChild();
+        if (focusedChild == null) return false;
+        getDecoratedBoundsWithMargins(focusedChild, mDecor);
+        return mDecor.left - dx < parentRight
+                && mDecor.right - dx > parentLeft
+                && mDecor.top - dy < parentBottom
+                && mDecor.bottom - dy > parentTop;
+    }
+
+    private int pinnedHeaderClearanceFor(final View child) {
+        if (mPinnedHeader == null || child == null) return 0;
+        final int position = getPosition(child);
+        if (position == mPinnedHeader.mPosition) return 0;
+        final long visibleEnd =
+                mPinnedHeader.placedStart(mOffset) + mPinnedHeader.mExtent - mOffset;
+        return (int) Math.max(0L, Math.min(viewport(), visibleEnd));
+    }
+
+    private void rememberFocusedChild(
+            final RecyclerView parent, final View child, final View focused) {
+        if (parent == null || child == null || focused == null) return;
+        final int position = getPosition(child);
+        if (position == RecyclerView.NO_POSITION) return;
+        mLastFocusedPosition = position;
+        final RecyclerView.ViewHolder holder = parent.getChildViewHolder(child);
+        mLastFocusedId = holder != null ? holder.getItemId() : RecyclerView.NO_ID;
+        mLastFocusedIsRow = focused == child;
+        mLastFocusedDescendantId = mLastFocusedIsRow ? View.NO_ID : focused.getId();
+    }
+
+    private void clearFocusMemory() {
+        mLastFocusedPosition = RecyclerView.NO_POSITION;
+        mLastFocusedId = RecyclerView.NO_ID;
+        mLastFocusedDescendantId = View.NO_ID;
+        mLastFocusedIsRow = false;
+        mRestoreFocusPending = false;
+    }
+
+    private View findRememberedFocusTarget(
+            final RecyclerView host, final boolean requireLaidOutViewport) {
+        if (host == null || mCount <= 0) return null;
+        View row = null;
+        if (mLastFocusedId != RecyclerView.NO_ID && mAdapter != null && mAdapter.hasStableIds()) {
+            final RecyclerView.ViewHolder holder = host.findViewHolderForItemId(mLastFocusedId);
+            if (holder != null) row = holder.itemView;
+        }
+        if (row == null && mLastFocusedPosition >= 0 && mLastFocusedPosition < mCount) {
+            row = findViewByPosition(mLastFocusedPosition);
+        }
+        if (row == null) return null;
+        final int position = getPosition(row);
+        if (!isPositionVisible(position)) return null;
+        final View target;
+        if (mLastFocusedIsRow) {
+            target = row;
+        } else if (mLastFocusedDescendantId != View.NO_ID) {
+            target = row.findViewById(mLastFocusedDescendantId);
+        } else {
+            target = row;
+        }
+        if (target == null || target.getVisibility() != View.VISIBLE) return null;
+        if (requireLaidOutViewport && !mLaidOutViewport.isEmpty()) {
+            mDecor.set(0, 0, target.getWidth(), target.getHeight());
+            host.offsetDescendantRectToMyCoords(target, mDecor);
+            if (!Rect.intersects(mDecor, mLaidOutViewport)) return null;
+        }
+        return target;
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private static final class Api26Animators {
+        private Api26Animators() {}
+
+        static boolean areAnimatorsEnabled() {
+            return ValueAnimator.areAnimatorsEnabled();
+        }
+    }
+
+    private static boolean isReducedMotion(final View host) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && !Api26Animators.areAnimatorsEnabled()) {
+            return true;
+        }
+        try {
+            return Settings.Global.getFloat(
+                            host.getContext().getContentResolver(),
+                            Settings.Global.ANIMATOR_DURATION_SCALE,
+                            1f)
+                    <= 0f;
+        } catch (final SecurityException ignored) {
+            return false;
+        }
+    }
+
     private static final class PatternFocusKeyline extends FocusKeylineController {
         private final PatternLayoutManager mLayout;
+        private final SnapAlignment mAlignment;
+        private final Rect mBounds = new Rect();
 
         PatternFocusKeyline(final PatternLayoutManager layout, final SnapAlignment alignment) {
             super(alignment);
             mLayout = layout;
+            mAlignment = alignment;
         }
 
         @Override
@@ -337,20 +543,62 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int state = view.getScrollState();
             if (state != RecyclerView.SCROLL_STATE_IDLE) {
                 // RecyclerView can still be revealing a child when the next D-pad event arrives.
-                mLayout.mFocusAwaitingIdle =
-                        state == RecyclerView.SCROLL_STATE_SETTLING && !mLayout.isSmoothScrolling();
+                mLayout.mFocusAwaitingIdle = state == RecyclerView.SCROLL_STATE_SETTLING;
                 return 0;
             }
-            final boolean rtl =
-                    mLayout.mUseLogicalDirection
-                            && view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            return distance(host, focused, mLayout.mVertical, rtl);
+            final View containingChild = mLayout.findContainingItemView(focused);
+            final int clearance = mLayout.pinnedHeaderClearanceFor(containingChild);
+            if (clearance <= 0) {
+                return distance(host, focused, mLayout.mVertical, mLayout.mReverseLayout);
+            }
+            focused.getDrawingRect(mBounds);
+            host.offsetDescendantRectToMyCoords(focused, mBounds);
+            final int rawLeading = mLayout.mVertical ? host.getPaddingTop() : host.getPaddingLeft();
+            final int rawTrailing =
+                    mLayout.mVertical
+                            ? host.getHeight() - host.getPaddingBottom()
+                            : host.getWidth() - host.getPaddingRight();
+            final int leading = mLayout.mReverseLayout ? rawLeading : rawLeading + clearance;
+            final int trailing = mLayout.mReverseLayout ? rawTrailing - clearance : rawTrailing;
+            final int extent = mLayout.mVertical ? mBounds.height() : mBounds.width();
+            if (extent <= 0 || trailing <= leading) return 0;
+            final long offset = alignmentStart(mAlignment, trailing - leading, extent);
+            final long desired =
+                    mLayout.mReverseLayout ? trailing - extent - offset : leading + offset;
+            final int actual = mLayout.mVertical ? mBounds.top : mBounds.left;
+            return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, actual - desired));
+        }
+
+        private static long alignmentStart(
+                final SnapAlignment alignment, final int size, final long extent) {
+            if (size <= 0) return 0;
+            final long distance =
+                    (long)
+                            (size * alignment.getViewportFraction()
+                                    - extent * alignment.getCellFraction());
+            final long leadingLimit = extent > 0 ? 1L - extent : 0;
+            final long trailingLimit = extent > 0 ? size - 1L : size;
+            return Math.max(
+                    leadingLimit, Math.min(trailingLimit, distance + alignment.getOffsetPx()));
         }
 
         @Override
         protected void scroll(final ViewGroup host, final int distance) {
-            if (mLayout.mVertical) host.scrollBy(0, distance);
-            else host.scrollBy(distance, 0);
+            final RecyclerView view = (RecyclerView) host;
+            if (mLayout.scrollDestination(distance) == mLayout.mOffset) return;
+            final int dx = mLayout.mVertical ? 0 : distance;
+            final int dy = mLayout.mVertical ? distance : 0;
+            if (isReducedMotion(host)
+                    || view.getOnFlingListener() != null
+                    || mLayout.isSmoothScrolling()) {
+                host.scrollBy(dx, dy);
+                return;
+            }
+            mLayout.mFocusPivotScrolling = true;
+            view.smoothScrollBy(dx, dy, null, FOCUS_PIVOT_DURATION_MS);
+            if (view.getScrollState() == RecyclerView.SCROLL_STATE_IDLE) {
+                mLayout.mFocusPivotScrolling = false;
+            }
         }
     }
 
@@ -501,7 +749,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                             mAnchor);
         }
         mRecoverSectionAnchor = false;
-        if (mLayoutIndex == index && mBreadth == breadth) return;
+        if (mLayoutIndex == index && mBreadth == breadth) {
+            if (version >= 0) mLayoutVersion = version;
+            return;
+        }
         mBreadth = breadth;
         mLayoutVersion = version;
         mLayoutSections = sections;
@@ -544,6 +795,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         mItemAccessibility.detach();
         mSectionDrawing.detach(host);
         mHasPreLayoutBounds = false;
+        mFocusPivotScrolling = false;
         cancelFocusAlignment();
         viewportChanged();
         super.onDetachedFromWindow(host, recycler);
@@ -564,7 +816,10 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         finishRequest(ScrollCompletion.Outcome.INTERRUPTED);
         mItemVersion++;
         mCommittedScenes = null;
-        if (mAdapter != null) mPolicyAnchor = null;
+        if (mAdapter != null) {
+            mPolicyAnchor = null;
+            clearFocusMemory();
+        }
         mHeadingZ.clear();
         mSectionWatch.observe(null);
         mAdapter = adapter;
@@ -601,6 +856,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         return !mInitialAnchor
                 && mPixels != null
                 && mLayoutVersion == mRequestedVersion
+                && mReverseLayout == desiredReverseLayout()
                 && mPendingPosition == RecyclerView.NO_POSITION
                 && mRestoredTile == RecyclerView.NO_POSITION
                 && mLookup == null
@@ -616,12 +872,17 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
                         : getWidth() - getPaddingLeft() - getPaddingRight());
     }
 
-    private void resolveLayoutDirection() {
+    private boolean desiredReverseLayout() {
         final boolean rtl =
                 mUseLogicalDirection && getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        final boolean reversed = mRequestedReverse != rtl;
+        return mRequestedReverse != rtl;
+    }
+
+    private void resolveLayoutDirection() {
+        final boolean reversed = desiredReverseLayout();
         if (mReverseLayout == reversed) return;
         mReverseLayout = reversed;
+        mCommittedScenes = null;
         final RecyclerView host = mHost.get();
         if (host != null
                 && host.getLayoutManager() == this
@@ -635,9 +896,23 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     @Override
     public void onLayoutChildren(
             final RecyclerView.Recycler recycler, final RecyclerView.State state) {
-        resolveLayoutDirection();
         final boolean preLayout = state.isPreLayout();
         mCount = state.getItemCount();
+        int preLayoutAnchorPosition = RecyclerView.NO_POSITION;
+        int preLayoutAnchorInset = 0;
+        if (preLayout && mCount > 0) {
+            for (int index = 0; index < getChildCount(); index++) {
+                final View child = getChildAt(index);
+                if (child == null) continue;
+                final int pos = getPosition(child);
+                if (pos < 0 || pos >= mCount) continue;
+                getDecoratedBoundsWithMargins(child, mDecor);
+                preLayoutAnchorPosition = pos;
+                preLayoutAnchorInset = leadingInset(mDecor);
+                break;
+            }
+        }
+        resolveLayoutDirection();
         final RecyclerView previousHost = mHost.get();
         if (previousHost != null && previousHost.getLayoutManager() != this) {
             mHost.clear();
@@ -657,20 +932,6 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         }
         final RecyclerView host = mHost.get();
         final boolean ownedKeyboard = !preLayout && host != null && host.hasFocus();
-        int preLayoutAnchorPosition = RecyclerView.NO_POSITION;
-        int preLayoutAnchorInset = 0;
-        if (preLayout && mCount > 0) {
-            for (int index = 0; index < getChildCount(); index++) {
-                final View child = getChildAt(index);
-                if (child == null) continue;
-                final int pos = getPosition(child);
-                if (pos < 0 || pos >= mCount) continue;
-                getDecoratedBoundsWithMargins(child, mDecor);
-                preLayoutAnchorPosition = pos;
-                preLayoutAnchorInset = leadingInset(mDecor);
-                break;
-            }
-        }
         mHeadingZ.clear();
         detachAndScrapAttachedViews(recycler);
         if (mCount == 0) {
@@ -783,7 +1044,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             retrySectionLayout();
         } else if (policy != null && policy == mPolicyAnchor) {
             mPolicyAnchor = null;
+            mRestoreFocusPending = false;
             policy.restoreFocus(host, this, mLaidOutViewport, ownedKeyboard, policyPosition);
+        } else if (mRestoreFocusPending && host != null) {
+            mRestoreFocusPending = false;
+            if (ownedKeyboard || host.hasFocus() || host.getRootView().findFocus() == null) {
+                final View target = findRememberedFocusTarget(host, true);
+                if (target != null && !target.isFocused()) target.requestFocus();
+            }
         }
         rememberAnchor();
         mRestoredTile = RecyclerView.NO_POSITION;
@@ -904,23 +1172,50 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     private int scroll(final int distance, final RecyclerView.Recycler recycler) {
         if (mCount == 0) return 0;
+        final long previousOffset = mOffset;
         final long destination = scrollDestination(distance);
-        final int consumed = (int) ((destination - mOffset) * orderSign());
+        final int consumed = (int) ((destination - previousOffset) * orderSign());
         if (consumed == 0) return 0;
         mOffset = destination;
         final PatternChapterIndex.PinnedHeader next = mPixels.pinnedHeaderAt(mOffset);
         if (mPinnedHeader != next) mHeadingZ.clear();
         mPinnedHeader = next;
+        final RecyclerView host = mHost.get();
+        final View focusedChild = host != null ? host.getFocusedChild() : null;
         for (int index = getChildCount() - 1; index >= 0; index--) {
             final View row = getChildAt(index);
             final int position = getPosition(row);
-            if (!isPositionVisible(position)) removeAndRecycleViewAt(index, recycler);
+            if (!isPositionVisible(position)
+                    && !isFocusedCandidateMovingTowardViewport(
+                            row, focusedChild, position, previousOffset, destination)) {
+                removeAndRecycleViewAt(index, recycler);
+            }
         }
         if (mVertical) offsetChildrenVertical(-consumed);
         else offsetChildrenHorizontal(-consumed);
         fill(recycler, mOffset, mOffset + viewport(), false);
         rememberAnchor();
         return consumed;
+    }
+
+    private boolean isFocusedCandidateMovingTowardViewport(
+            final View row,
+            final View focusedChild,
+            final int position,
+            final long previousOffset,
+            final long nextOffset) {
+        if (!row.hasFocus() && row != focusedChild) return false;
+        if (position < 0 || position >= mCount || mPixels == null || mLayoutIndex == null) {
+            return false;
+        }
+        final int group = mLayoutIndex.groupForPosition(position);
+        final PatternGeometry.Tile tile =
+                geometry(group).tile(position - mLayoutIndex.first(group));
+        final long tileStart = mPixels.start(group) + tile.mStart;
+        final long tileEnd = mPixels.start(group) + tile.mEnd;
+        if (nextOffset > previousOffset) return tileStart >= nextOffset + viewport();
+        if (nextOffset < previousOffset) return tileEnd <= nextOffset;
+        return false;
     }
 
     @Override
@@ -1223,6 +1518,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     }
 
     private void requestPosition(final int position, final Integer edgeFromPadding) {
+        mFocusPivotScrolling = false;
         cancelFocusAlignment();
         if (mScrollRequest != null) {
             finishRequest(ScrollCompletion.Outcome.REPLACED);
@@ -1352,6 +1648,7 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
 
     @Override
     public void startSmoothScroll(final RecyclerView.SmoothScroller scroller) {
+        mFocusPivotScrolling = false;
         cancelFocusAlignment();
         final int target = scroller.getTargetPosition();
         if (mScrollRequest != null && !mScrollRequest.owns(scroller))
@@ -1371,10 +1668,18 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         super.onScrollStateChanged(state);
         if (mScrollRequest != null) mScrollRequest.stateChanged(state);
         if (state != RecyclerView.SCROLL_STATE_IDLE) {
-            cancelFocusAlignment();
-        } else if (mFocusAwaitingIdle) {
-            mFocusAwaitingIdle = false;
-            mFocusKeyline.request(mHost.get());
+            if (state == RecyclerView.SCROLL_STATE_DRAGGING) {
+                mFocusPivotScrolling = false;
+                cancelFocusAlignment();
+            } else if (!mFocusAwaitingIdle) {
+                cancelFocusAlignment();
+            }
+        } else {
+            mFocusPivotScrolling = false;
+            if (mFocusAwaitingIdle) {
+                mFocusAwaitingIdle = false;
+                if (mFocusKeyline != null) mFocusKeyline.request(mHost.get());
+            }
         }
         viewportChanged();
         if (state != RecyclerView.SCROLL_STATE_SETTLING || !isSmoothScrolling()) {
@@ -1473,12 +1778,37 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             }
         }
         state.putInt("tile", tile);
+        int focusedPosition = mLastFocusedPosition;
+        long focusedId = mLastFocusedId;
+        int focusedDescendantId = mLastFocusedDescendantId;
+        boolean focusedIsRow = mLastFocusedIsRow;
+        final RecyclerView host = mHost.get();
+        if (host != null) {
+            final View liveFocus = host.findFocus();
+            final View liveRow = liveFocus != null ? findContainingItemView(liveFocus) : null;
+            if (liveRow != null) {
+                final int livePos = getPosition(liveRow);
+                if (livePos != RecyclerView.NO_POSITION) {
+                    focusedPosition = livePos;
+                    final RecyclerView.ViewHolder holder = host.getChildViewHolder(liveRow);
+                    focusedId = holder != null ? holder.getItemId() : RecyclerView.NO_ID;
+                    focusedIsRow = liveFocus == liveRow;
+                    focusedDescendantId = focusedIsRow ? View.NO_ID : liveFocus.getId();
+                }
+            }
+        }
+        if (focusedPosition != RecyclerView.NO_POSITION || focusedId != RecyclerView.NO_ID) {
+            state.putInt(FOCUSED_POSITION, focusedPosition);
+            state.putLong(FOCUSED_ID, focusedId);
+            state.putInt(FOCUSED_DESCENDANT_ID, focusedDescendantId);
+            state.putBoolean(FOCUSED_IS_ROW, focusedIsRow);
+        }
         if (mLookup != null && mPendingPosition == RecyclerView.NO_POSITION) {
             final RecyclerPolicyAnchor policy =
                     mPolicyAnchor != null
                             ? mPolicyAnchor
                             : RecyclerPolicyAnchor.capture(
-                                    mHost.get(), this, mLaidOutViewport, mPinnedHeader);
+                                    host, this, mLaidOutViewport, mPinnedHeader);
             if (policy != null) state.putBundle("policyAnchor", policy.save());
         }
         return state;
@@ -1499,6 +1829,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             }
         }
         mRestoredTile = state.getInt("tile", RecyclerView.NO_POSITION);
+        mLastFocusedPosition = state.getInt(FOCUSED_POSITION, RecyclerView.NO_POSITION);
+        mLastFocusedId = state.getLong(FOCUSED_ID, RecyclerView.NO_ID);
+        mLastFocusedDescendantId = state.getInt(FOCUSED_DESCENDANT_ID, View.NO_ID);
+        mLastFocusedIsRow = state.getBoolean(FOCUSED_IS_ROW, false);
+        mRestoreFocusPending =
+                mPendingPosition == RecyclerView.NO_POSITION
+                        && (mLastFocusedPosition != RecyclerView.NO_POSITION
+                                || mLastFocusedId != RecyclerView.NO_ID);
         requestLayout();
     }
 
@@ -1506,6 +1844,9 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
     public void onItemsAdded(final RecyclerView host, final int position, final int count) {
         onSectionStructureChanged(host);
         if (mCount > 0 && position <= mAnchor) mAnchor += count;
+        if (mLastFocusedPosition != RecyclerView.NO_POSITION && position <= mLastFocusedPosition) {
+            mLastFocusedPosition += count;
+        }
     }
 
     @Override
@@ -1518,6 +1859,13 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             mRecoverSectionAnchor = true;
         }
         if (position <= mAnchor) mAnchor = Math.max(position, mAnchor - count);
+        if (mLastFocusedPosition != RecyclerView.NO_POSITION) {
+            if (mLastFocusedPosition >= position && mLastFocusedPosition < position + count) {
+                mLastFocusedPosition = RecyclerView.NO_POSITION;
+            } else if (mLastFocusedPosition >= position + count) {
+                mLastFocusedPosition -= count;
+            }
+        }
     }
 
     @Override
@@ -1529,6 +1877,14 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
         } else {
             if (mAnchor >= from + count) mAnchor -= count;
             if (mAnchor >= to) mAnchor += count;
+        }
+        if (mLastFocusedPosition != RecyclerView.NO_POSITION) {
+            if (mLastFocusedPosition >= from && mLastFocusedPosition - from < count) {
+                mLastFocusedPosition = to + (mLastFocusedPosition - from);
+            } else {
+                if (mLastFocusedPosition >= from + count) mLastFocusedPosition -= count;
+                if (mLastFocusedPosition >= to) mLastFocusedPosition += count;
+            }
         }
     }
 
@@ -1550,27 +1906,69 @@ public final class PatternLayoutManager extends RecyclerView.LayoutManager
             final int direction,
             final RecyclerView.Recycler recycler,
             final RecyclerView.State state) {
-        if (getChildCount() == 0) return null;
+        if (getChildCount() == 0 || mPixels == null || mLayoutIndex == null) return null;
+        final int resolvedDirection;
+        if (direction == View.FOCUS_FORWARD) {
+            resolvedDirection =
+                    mVertical
+                            ? View.FOCUS_DOWN
+                            : (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                                    ? View.FOCUS_LEFT
+                                    : View.FOCUS_RIGHT);
+        } else if (direction == View.FOCUS_BACKWARD) {
+            resolvedDirection =
+                    mVertical
+                            ? View.FOCUS_UP
+                            : (getLayoutDirection() == View.LAYOUT_DIRECTION_RTL
+                                    ? View.FOCUS_RIGHT
+                                    : View.FOCUS_LEFT);
+        } else {
+            resolvedDirection = direction;
+        }
         final boolean forward =
-                direction == View.FOCUS_FORWARD
-                        || direction
-                                == (mVertical
-                                        ? (mReverseLayout ? View.FOCUS_UP : View.FOCUS_DOWN)
-                                        : (mReverseLayout ? View.FOCUS_LEFT : View.FOCUS_RIGHT));
+                resolvedDirection
+                        == (mVertical
+                                ? (mReverseLayout ? View.FOCUS_UP : View.FOCUS_DOWN)
+                                : (mReverseLayout ? View.FOCUS_LEFT : View.FOCUS_RIGHT));
         final boolean backward =
-                direction == View.FOCUS_BACKWARD
-                        || direction
-                                == (mVertical
-                                        ? (mReverseLayout ? View.FOCUS_DOWN : View.FOCUS_UP)
-                                        : (mReverseLayout ? View.FOCUS_RIGHT : View.FOCUS_LEFT));
+                resolvedDirection
+                        == (mVertical
+                                ? (mReverseLayout ? View.FOCUS_DOWN : View.FOCUS_UP)
+                                : (mReverseLayout ? View.FOCUS_RIGHT : View.FOCUS_LEFT));
         if (!forward && !backward) return null;
         final int size = viewport();
-        final long start = forward ? mOffset : Math.max(0, mOffset - size);
-        final long end = forward ? Math.min(mContent, mOffset + 2L * size) : mOffset + size;
-        if (start == mOffset && end <= mOffset + size) return null;
-        fill(recycler, start, end, state.isPreLayout());
+        if (size <= 0) return null;
         final ViewGroup host = (ViewGroup) getChildAt(0).getParent();
-        return FocusFinder.getInstance().findNextFocus(host, focused, direction);
+        if (host == null) return null;
+        final View focusedChild = focused != null ? findContainingItemView(focused) : null;
+        for (int step = 0; step < MAX_FOCUS_SEARCH_VIEWPORTS; step++) {
+            final long chunkStart;
+            final long chunkEnd;
+            if (forward) {
+                chunkStart = mOffset + (long) (step + 1) * size;
+                if (chunkStart >= mContent) break;
+                chunkEnd = Math.min(mContent, chunkStart + size);
+            } else {
+                chunkEnd = mOffset - (long) step * size;
+                if (chunkEnd <= 0L) break;
+                chunkStart = Math.max(0L, chunkEnd - size);
+            }
+            if (chunkEnd <= chunkStart) break;
+            fill(recycler, chunkStart, chunkEnd, state.isPreLayout());
+            final View nextFocus =
+                    FocusFinder.getInstance().findNextFocus(host, focused, direction);
+            final View keepChild = nextFocus != null ? findContainingItemView(nextFocus) : null;
+            for (int index = getChildCount() - 1; index >= 0; index--) {
+                final View child = getChildAt(index);
+                if (child == null || child == keepChild || child == focusedChild) continue;
+                final int position = getPosition(child);
+                if (!isPositionVisible(position)) {
+                    removeAndRecycleViewAt(index, recycler);
+                }
+            }
+            if (nextFocus != null) return nextFocus;
+        }
+        return null;
     }
 
     @Override

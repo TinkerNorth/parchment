@@ -1,0 +1,14 @@
+<mobi.parchment.widget.adapterview.listview.ListView
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/prints"
+    android:layout_width="match_parent"
+    android:layout_height="288dp"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:paddingStart="36dp"
+    android:paddingEnd="36dp"
+    p:parchment_orientation="horizontal"
+    p:parchment_cellSpacing="12dp"
+    p:parchment_snapToPosition="true"
+    p:parchment_snapPosition="center" />

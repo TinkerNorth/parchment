@@ -114,9 +114,26 @@ public class ParchmentCardDeckState(
     }
 
     internal fun syncItemCount(count: Int) {
-        attachedItemCount = count.coerceAtLeast(0)
-        if (attachedItemCount == 0 && topIndex != 0) {
-            topIndex = 0
+        val clampedCount = count.coerceAtLeast(0)
+        attachedItemCount = clampedCount
+        if (topIndex > clampedCount) {
+            topIndex = clampedCount
+            clearDrag()
+        }
+        if (dismissedHistory.isNotEmpty()) {
+            var write = 0
+            for (read in dismissedHistory.indices) {
+                val idx = dismissedHistory[read]
+                if (idx in 0 until clampedCount) {
+                    dismissedHistory[write++] = idx
+                }
+            }
+            while (dismissedHistory.size > write) {
+                dismissedHistory.removeAt(dismissedHistory.lastIndex)
+            }
+            if (dismissedCount != dismissedHistory.size) {
+                dismissedCount = dismissedHistory.size
+            }
         }
     }
 
@@ -205,12 +222,12 @@ public fun rememberParchmentCardDeckState(initialTopIndex: Int = 0): ParchmentCa
     }
 
 internal class DeckReleaseSample(
-    val offsetX: Float,
-    val offsetY: Float,
-    val velocityX: Float,
-    val velocityY: Float,
-    val deckWidthPx: Float,
-    val deckHeightPx: Float,
+    @JvmField val offsetX: Float,
+    @JvmField val offsetY: Float,
+    @JvmField val velocityX: Float,
+    @JvmField val velocityY: Float,
+    @JvmField val deckWidthPx: Float,
+    @JvmField val deckHeightPx: Float,
 )
 
 internal fun resolveDeckSwipeDirection(

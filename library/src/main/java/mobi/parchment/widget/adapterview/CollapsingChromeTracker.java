@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.widget.Adapter;
 import androidx.annotation.MainThread;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -20,6 +21,8 @@ import java.util.Objects;
  * <p>Call {@link #close()} to unregister the scroll listener and release references.
  */
 public final class CollapsingChromeTracker implements AutoCloseable {
+
+    private static final long DISCRETE_SNAP_SETTLE_DELAY_MS = 150L;
 
     /** Receives updates whenever hero collapse progress or chrome visibility changes. */
     public interface OnChromeStateChangedListener {
@@ -39,9 +42,11 @@ public final class CollapsingChromeTracker implements AutoCloseable {
     private final ScrollObserver mObserver;
 
     @Nullable private OnChromeStateChangedListener mListener;
+    @Nullable private Adapter mObservedAdapter;
     private float mCollapseProgress;
     private boolean mChromeVisible = true;
     private boolean mSnapHeaderToNearestEdge;
+    private float mHeaderSnapBiasPx;
     private float mCumulativeDownPx;
     private float mCumulativeUpPx;
     private long mLastExactOffset;
@@ -62,13 +67,14 @@ public final class CollapsingChromeTracker implements AutoCloseable {
         mShowThresholdPx = showThresholdPx;
         mListener = listener;
         mObserver = new ScrollObserver(this);
+        mObservedAdapter = host.getAdapter();
 
-        final long initialOffset = host.exactScrollOffset();
+        final long initialOffset = normalizedOffset(host, host.exactScrollOffset());
         if (initialOffset != AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
             mLastExactOffset = initialOffset;
             mHasLastExactOffset = true;
             mTrackedOffset = initialOffset;
-            mCollapseProgress = computeProgress(initialOffset);
+            mCollapseProgress = computeProgress((float) initialOffset);
         }
         host.addOnScrollListener(mObserver);
     }
@@ -119,6 +125,9 @@ public final class CollapsingChromeTracker implements AutoCloseable {
      */
     public void setSnapHeaderToNearestEdge(final boolean enabled) {
         mSnapHeaderToNearestEdge = enabled;
+        if (!enabled) {
+            mHost.removeCallbacks(mObserver);
+        }
     }
 
     /**
@@ -154,15 +163,18 @@ public final class CollapsingChromeTracker implements AutoCloseable {
      */
     @MainThread
     public void reset() {
+        mHost.removeCallbacks(mObserver);
         final boolean changed = Float.compare(mCollapseProgress, 0f) != 0 || !mChromeVisible;
         mCollapseProgress = 0f;
         mChromeVisible = true;
+        mHeaderSnapBiasPx = 0f;
         mCumulativeDownPx = 0f;
         mCumulativeUpPx = 0f;
         mLastExactOffset = 0L;
         mHasLastExactOffset = false;
         mTrackedOffset = 0L;
         mLastScrollState = ScrollState.idle;
+        mObservedAdapter = mHost.getAdapter();
         if (changed && !mClosed && mListener != null) {
             mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
         }
@@ -176,45 +188,91 @@ public final class CollapsingChromeTracker implements AutoCloseable {
             return;
         }
         mClosed = true;
+        mHost.removeCallbacks(mObserver);
         mListener = null;
+        mObservedAdapter = null;
         mHost.removeOnScrollListener(mObserver);
     }
 
-    private float computeProgress(final long offset) {
-        if (offset <= 0L) {
+    private float computeProgress(final float effectiveOffsetPx) {
+        if (effectiveOffsetPx <= 0f) {
             return 0f;
         }
-        final double ratio = (double) offset / (double) mCollapseRangePx;
+        final double ratio = (double) effectiveOffsetPx / (double) mCollapseRangePx;
         if (ratio >= 1.0) {
             return 1f;
         }
         return (float) ratio;
     }
 
-    private void handleScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+    private static long normalizedOffset(
+            @NonNull final AbstractAdapterView<?, ?> view, final long rawExactOffset) {
+        if (rawExactOffset == AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
+            return AbstractAdapterView.UNKNOWN_SCROLL_OFFSET;
+        }
+        if (!view.sceneLayout().getScrollDirectionManager().reversed()) {
+            return rawExactOffset;
+        }
+        return rawExactOffset == Long.MIN_VALUE ? Long.MAX_VALUE : -rawExactOffset;
+    }
+
+    void handleScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
         if (mClosed) {
             return;
         }
-        final long exact = view.exactScrollOffset();
+        mObservedAdapter = view.getAdapter();
+        final long exact = normalizedOffset(view, view.exactScrollOffset());
         final long offset;
         final float delta;
         if (exact != AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
             offset = exact;
-            delta =
-                    mHasLastExactOffset
-                            ? (float) (exact - mLastExactOffset)
-                            : (float) -displacement;
+            if (mHasLastExactOffset) {
+                delta = (float) (exact - mLastExactOffset);
+            } else if (displacement == 0) {
+                delta = 0f;
+            } else {
+                final int dir = view.sceneLayout().physicalToAdapterDirection(displacement);
+                final float magnitude =
+                        displacement == Integer.MIN_VALUE
+                                ? (float) Integer.MAX_VALUE
+                                : (float) Math.abs(displacement);
+                delta = dir * magnitude;
+            }
             mLastExactOffset = exact;
             mHasLastExactOffset = true;
             mTrackedOffset = exact;
         } else {
-            delta = (float) -displacement;
-            mTrackedOffset = Math.max(0L, mTrackedOffset - displacement);
+            if (displacement == 0) {
+                delta = 0f;
+            } else {
+                final int dir = view.sceneLayout().physicalToAdapterDirection(displacement);
+                final float magnitude =
+                        displacement == Integer.MIN_VALUE
+                                ? (float) Integer.MAX_VALUE
+                                : (float) Math.abs(displacement);
+                delta = dir * magnitude;
+            }
+            mTrackedOffset = Math.max(0L, mTrackedOffset + (long) delta);
             offset = mTrackedOffset;
             mHasLastExactOffset = false;
         }
 
-        final float nextProgress = computeProgress(offset);
+        if (offset <= 0L) {
+            mHeaderSnapBiasPx = 0f;
+        } else if (mHeaderSnapBiasPx != 0f) {
+            final float effective = (float) offset - mHeaderSnapBiasPx;
+            if (effective <= 0f) {
+                mHeaderSnapBiasPx = (float) offset;
+            } else if (effective >= mCollapseRangePx) {
+                if (offset >= mCollapseRangePx) {
+                    mHeaderSnapBiasPx = 0f;
+                } else {
+                    mHeaderSnapBiasPx = (float) offset - mCollapseRangePx;
+                }
+            }
+        }
+
+        final float nextProgress = computeProgress((float) offset - mHeaderSnapBiasPx);
         boolean nextVisible = mChromeVisible;
         if (offset <= 0L) {
             nextVisible = true;
@@ -243,32 +301,124 @@ public final class CollapsingChromeTracker implements AutoCloseable {
                 mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
             }
         }
+        mHost.removeCallbacks(mObserver);
+        if (mSnapHeaderToNearestEdge
+                && view.currentScrollState() == ScrollState.idle
+                && mCollapseProgress > 0f
+                && mCollapseProgress < 1f) {
+            mHost.postDelayed(mObserver, DISCRETE_SNAP_SETTLE_DELAY_MS);
+        }
+    }
+
+    void handleScrollItemsChanged(
+            final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+        if (mClosed) {
+            return;
+        }
+        final Adapter adapter = view.getAdapter();
+        final boolean adapterSwapped = adapter != mObservedAdapter;
+        mObservedAdapter = adapter;
+        if (state == ScrollItemState.EMPTY || view.getCount() == 0) {
+            mLastExactOffset = 0L;
+            mHasLastExactOffset = false;
+            mTrackedOffset = 0L;
+            mHeaderSnapBiasPx = 0f;
+            mCumulativeDownPx = 0f;
+            mCumulativeUpPx = 0f;
+            if (Float.compare(mCollapseProgress, 0f) != 0 || !mChromeVisible) {
+                mCollapseProgress = 0f;
+                mChromeVisible = true;
+                if (mListener != null) {
+                    mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
+                }
+            }
+            return;
+        }
+        final long exact = normalizedOffset(view, view.exactScrollOffset());
+        if (exact != AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
+            if (!adapterSwapped && mHasLastExactOffset && exact == mLastExactOffset) {
+                return;
+            }
+            mLastExactOffset = exact;
+            mHasLastExactOffset = true;
+            mTrackedOffset = exact;
+            mHeaderSnapBiasPx = 0f;
+            mCumulativeDownPx = 0f;
+            mCumulativeUpPx = 0f;
+            final float nextProgress = computeProgress((float) exact);
+            final boolean nextVisible = exact <= 0L || mChromeVisible;
+            if (Float.compare(nextProgress, mCollapseProgress) != 0
+                    || nextVisible != mChromeVisible) {
+                mCollapseProgress = nextProgress;
+                mChromeVisible = nextVisible;
+                if (mListener != null) {
+                    mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
+                }
+            }
+            return;
+        }
+        if (adapterSwapped) {
+            mHasLastExactOffset = false;
+            mTrackedOffset = 0L;
+            mHeaderSnapBiasPx = 0f;
+            mCumulativeDownPx = 0f;
+            mCumulativeUpPx = 0f;
+            if (state.getCurrentPosition() <= 0
+                    && (Float.compare(mCollapseProgress, 0f) != 0 || !mChromeVisible)) {
+                mCollapseProgress = 0f;
+                mChromeVisible = true;
+                if (mListener != null) {
+                    mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
+                }
+            }
+        }
     }
 
     void handleScrollStateChanged(final ScrollState scrollState) {
         if (mClosed) {
             return;
         }
+        mHost.removeCallbacks(mObserver);
         final ScrollState previous = mLastScrollState;
         mLastScrollState = scrollState;
-        if (mSnapHeaderToNearestEdge
-                && scrollState == ScrollState.idle
-                && previous != ScrollState.idle
-                && mCollapseProgress > 0f
-                && mCollapseProgress < 1f) {
-            final float snapped = mCollapseProgress >= 0.5f ? 1f : 0f;
-            mCollapseProgress = snapped;
-            if (mListener != null) {
-                mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
-            }
+        if (scrollState == ScrollState.idle && previous != ScrollState.idle) {
+            snapHeaderIfNeeded();
         }
     }
 
-    private static final class ScrollObserver implements OnScrollListener {
+    void snapHeaderIfNeeded() {
+        if (mClosed
+                || !mSnapHeaderToNearestEdge
+                || mHost.currentScrollState() != ScrollState.idle
+                || mCollapseProgress <= 0f
+                || mCollapseProgress >= 1f) {
+            return;
+        }
+        final float snapped = mCollapseProgress >= 0.5f ? 1f : 0f;
+        final float targetEffective = snapped * mCollapseRangePx;
+        mHeaderSnapBiasPx = (float) mTrackedOffset - targetEffective;
+        mCollapseProgress = snapped;
+        if (mListener != null) {
+            mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
+        }
+    }
+
+    private static final class ScrollObserver implements OnScrollListener, Runnable {
         private final CollapsingChromeTracker mTracker;
 
-        private ScrollObserver(@NonNull final CollapsingChromeTracker tracker) {
+        ScrollObserver(@NonNull final CollapsingChromeTracker tracker) {
             mTracker = tracker;
+        }
+
+        @Override
+        public void run() {
+            mTracker.snapHeaderIfNeeded();
+        }
+
+        @Override
+        public void onScrollItemsChanged(
+                final AbstractAdapterView<?, ?> view, final ScrollItemState state) {
+            mTracker.handleScrollItemsChanged(view, state);
         }
 
         @Override

@@ -5,9 +5,12 @@ package mobi.parchment.showcase
 
 import android.content.Context
 import android.graphics.Typeface
+import android.os.Bundle
 import android.text.TextUtils
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.KeyEvent
+import android.view.SoundEffectConstants
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Adapter
@@ -26,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,12 +42,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.unit.dp
@@ -66,6 +73,7 @@ private const val VIEW_DECK_CARD_H_DP: Int = 280
 private const val VIEW_DECK_MIN_CARD_H_DP: Int = 160
 private const val VIEW_DECK_MIN_CLEARANCE_DP: Int = 48
 private const val VIEW_DECK_PAD_H_DP: Int = 24
+private const val VIEW_DECK_MAX_WIDTH_DP: Int = 440
 private const val VIEW_SHELF_SPACING_DP: Int = 12
 private const val VIEW_CARD_CORNER_DP: Int = 16
 private const val VIEW_CARD_BORDER_DP: Int = 1
@@ -93,6 +101,8 @@ private const val BADGE_BORDER_DP: Int = 2
 private const val BADGE_PAD_H_DP: Int = 12
 private const val BADGE_PAD_V_DP: Int = 6
 private const val BADGE_INSET_DP: Int = 16
+private const val KEY_DECK_REMAINING_IDS: String = "deck_remaining_ids"
+private const val KEY_DECK_UNDO_IDS: String = "deck_undo_ids"
 
 private enum class SpatialViewHostKind {
     SHELF,
@@ -149,7 +159,7 @@ internal class ViewDeckUiState {
             deckItems = SpatialArtifactList(current.filterNot { it.id == dismissed.id })
         }
         topIndex = undoStack.size
-        dismissedCount = controller.dismissedCount
+        dismissedCount = undoStack.size
     }
 
     fun recordUndo(itemId: Long) {
@@ -159,7 +169,15 @@ internal class ViewDeckUiState {
             deckItems = SpatialArtifactList(listOf(restored) + deckItems.items.filterNot { it.id == restored.id })
         }
         topIndex = undoStack.size
-        dismissedCount = controller.dismissedCount
+        dismissedCount = undoStack.size
+    }
+
+    fun undoRestoredCard(): Boolean {
+        val restored = undoStack.removeLastOrNull() ?: return false
+        deckItems = SpatialArtifactList(listOf(restored) + deckItems.items.filterNot { it.id == restored.id })
+        topIndex = undoStack.size
+        dismissedCount = undoStack.size
+        return true
     }
 
     fun promoteFocusedCard(itemId: Long): Int {
@@ -167,7 +185,7 @@ internal class ViewDeckUiState {
         if (deckItems.items.firstOrNull()?.id != itemId) {
             deckItems = SpatialArtifactList(listOf(focused) + deckItems.items.filterNot { it.id == itemId })
         }
-        dismissedCount = controller.dismissedCount
+        dismissedCount = undoStack.size
         return sourceArtifacts.items.indexOfFirst { it.id == itemId }
     }
 
@@ -178,7 +196,43 @@ internal class ViewDeckUiState {
         topIndex = 0
         dismissedCount = 0
     }
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putLongArray(KEY_DECK_REMAINING_IDS, deckItems.items.map { it.id }.toLongArray())
+            putLongArray(KEY_DECK_UNDO_IDS, undoStack.map { it.id }.toLongArray())
+        }
+
+    fun restoreFromBundle(
+        bundle: Bundle,
+        artifacts: SpatialArtifactList,
+    ) {
+        sourceArtifacts = artifacts
+        val byId = artifacts.items.associateBy { it.id }
+        val remainingIds = bundle.getLongArray(KEY_DECK_REMAINING_IDS)
+        val undoIds = bundle.getLongArray(KEY_DECK_UNDO_IDS)
+        undoStack.clear()
+        if (undoIds != null) {
+            for (id in undoIds) {
+                byId[id]?.let { undoStack.addLast(it) }
+            }
+        }
+        deckItems =
+            if (remainingIds != null) {
+                SpatialArtifactList(remainingIds.toList().mapNotNull { byId[it] })
+            } else {
+                artifacts
+            }
+        topIndex = undoStack.size
+        dismissedCount = undoStack.size
+    }
 }
+
+internal fun viewDeckUiStateSaver(artifacts: SpatialArtifactList): Saver<ViewDeckUiState, Bundle> =
+    Saver(
+        save = { it.saveToBundle() },
+        restore = { bundle -> ViewDeckUiState().apply { restoreFromBundle(bundle, artifacts) } },
+    )
 
 @Stable
 private class ViewSwipeProgressHolder {
@@ -290,7 +344,7 @@ private fun SpatialViewDeckStage(
         val cardHeightDp = VIEW_DECK_CARD_H_DP.dp.coerceAtMost(maxCardHeight).coerceAtMost(maxHeight)
         val cardHeightPx = with(LocalDensity.current) { cardHeightDp.roundToPx() }.coerceAtLeast(1)
         val adapter =
-            remember(remaining, artworkCache, cardHeightPx) {
+            remember(artworkCache, cardHeightPx) {
                 SpatialCardViewAdapter(remaining, artworkCache, 0, cardHeightPx, pinnedIds) { id ->
                     latestOnTogglePin.value(id)
                 }
@@ -298,10 +352,18 @@ private fun SpatialViewDeckStage(
 
         AndroidView(
             factory = ::DeckSpatialListView,
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier
+                    .align(Alignment.Center)
+                    .widthIn(max = VIEW_DECK_MAX_WIDTH_DP.dp)
+                    .fillMaxSize()
+                    .showcaseKeyDownHandler { key ->
+                        SpatialViewDeckKeyOps.handleViewDeckKey(key, viewDeck) { latestOnAction.value(it) }
+                    },
             onReset = { it.releaseDeckHost(viewDeck) },
             onRelease = { it.releaseDeckHost(viewDeck) },
             update = { view ->
+                adapter.updateArtifacts(remaining)
                 if (view.adapter !== adapter) view.adapter = adapter
                 if (view.itemMotionPolicy !== deckPolicy) view.itemMotionPolicy = deckPolicy
                 adapter.updatePinnedState(view, pinnedIds)
@@ -315,6 +377,7 @@ private fun SpatialViewDeckStage(
             val badgeModifier =
                 Modifier
                     .align(Alignment.Center)
+                    .widthIn(max = VIEW_DECK_MAX_WIDTH_DP.dp)
                     .fillMaxWidth()
                     .padding(horizontal = VIEW_DECK_PAD_H_DP.dp)
                     .height(cardHeightDp)
@@ -354,7 +417,7 @@ internal fun SpatialSwipeBadges(
             inkColor = semantic.likeInk,
             modifier =
                 Modifier
-                    .align(Alignment.TopStart)
+                    .align(AbsoluteAlignment.TopLeft)
                     .graphicsLayer {
                         alpha = (progressX() * BADGE_GAIN).coerceIn(0f, 1f)
                         rotationZ = -BADGE_TILT_DEG
@@ -366,7 +429,7 @@ internal fun SpatialSwipeBadges(
             inkColor = semantic.nopeInk,
             modifier =
                 Modifier
-                    .align(Alignment.TopEnd)
+                    .align(AbsoluteAlignment.TopRight)
                     .graphicsLayer {
                         alpha = (-progressX() * BADGE_GAIN).coerceIn(0f, 1f)
                         rotationZ = BADGE_TILT_DEG
@@ -454,6 +517,30 @@ private fun attachDeckControllerListeners(
     }
 }
 
+@Immutable
+private object SpatialViewDeckKeyOps {
+    fun handleViewDeckKey(
+        key: Key,
+        viewDeck: ViewDeckUiState,
+        onAction: (String) -> Unit,
+    ): Boolean {
+        val command =
+            when {
+                key == Key.DirectionLeft -> SpatialDeckCommand.DISMISS_LEFT
+                key == Key.DirectionRight -> SpatialDeckCommand.DISMISS_RIGHT
+                key == Key.DirectionUp -> SpatialDeckCommand.DISMISS_UP
+                key == Key.Delete || key == Key.Backspace -> SpatialDeckCommand.UNDO
+                key == Key.ButtonB && viewDeck.dismissedCount > 0 -> SpatialDeckCommand.UNDO
+                else -> null
+            }
+        if (command != null) {
+            val syncAction = applyViewDeckAction(viewDeck, command)
+            if (syncAction != null) onAction(syncAction)
+        }
+        return command != null
+    }
+}
+
 internal fun applyViewDeckAction(
     viewDeck: ViewDeckUiState,
     command: SpatialDeckCommand,
@@ -464,8 +551,14 @@ internal fun applyViewDeckAction(
             if (controller.dismiss(CardDeckTouchController.SwipeDirection.LEFT)) null else "deck:empty"
         SpatialDeckCommand.DISMISS_RIGHT ->
             if (controller.dismiss(CardDeckTouchController.SwipeDirection.RIGHT)) null else "deck:empty"
+        SpatialDeckCommand.DISMISS_UP ->
+            if (controller.dismiss(CardDeckTouchController.SwipeDirection.UP)) null else "deck:empty"
         SpatialDeckCommand.UNDO ->
-            if (controller.undoLastDismiss() != null) null else "undo:empty"
+            when {
+                controller.undoLastDismiss() != null -> null
+                viewDeck.undoRestoredCard() -> "undo"
+                else -> "undo:empty"
+            }
         SpatialDeckCommand.RESET -> {
             viewDeck.resetDeck()
             "reset"
@@ -519,6 +612,25 @@ private class SpatialCardViewHolder(
             val row = boundRow
             if (row != null) onTogglePin(row.id)
         }
+        root.setOnKeyListener { view, keyCode, event ->
+            val isConfirm =
+                keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                    keyCode == KeyEvent.KEYCODE_ENTER ||
+                    keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                    keyCode == KeyEvent.KEYCODE_BUTTON_A
+            if (isConfirm && event.action == KeyEvent.ACTION_DOWN) {
+                val row = boundRow
+                if (row != null) {
+                    if (view.isSoundEffectsEnabled) view.playSoundEffect(SoundEffectConstants.CLICK)
+                    onTogglePin(row.id)
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            }
+        }
     }
 
     fun bind(
@@ -531,6 +643,7 @@ private class SpatialCardViewHolder(
         val context = root.context
         views.imageView.bindArtwork(row.artworkRes, row.framing)
         root.contentDescription = row.cardDescription
+        resetCoastalViewFocusVisual(root)
 
         views.badgeView.background =
             createCoastalRoundedBackground(
@@ -587,6 +700,7 @@ private class SpatialCardViewHolder(
             val root =
                 FrameLayout(context).apply {
                     applyCoastalRoundedOutline(this, VIEW_CARD_CORNER_DP)
+                    installCoastalViewTvFocus(this, VIEW_CARD_CORNER_DP)
                 }
             val imageView = CoastalPlateImageView(context, cache)
             val borderOverlay = View(context)
@@ -739,18 +853,9 @@ private class SpatialCardViewHolder(
     }
 }
 
-@Stable
-private class SpatialCardViewAdapter(
-    artifacts: SpatialArtifactList,
-    private val artworkCache: CoastalArtworkCache?,
-    private val fixedWidthPx: Int,
-    private val fixedHeightPx: Int,
-    initialPinnedIds: PinnedIdSet,
-    private val onTogglePin: (Long) -> Unit,
-) : BaseAdapter(),
-    FixedItemExtentProvider,
-    ItemExtentProvider {
-    private val rows: List<SpatialCardRow> =
+@Immutable
+private object SpatialCardRowMapper {
+    fun map(artifacts: SpatialArtifactList): List<SpatialCardRow> =
         artifacts.items.map { item ->
             SpatialCardRow(
                 id = item.id,
@@ -764,7 +869,29 @@ private class SpatialCardViewAdapter(
                 accent = item.accent,
             )
         }
+}
+
+@Stable
+private class SpatialCardViewAdapter(
+    initialArtifacts: SpatialArtifactList,
+    private val artworkCache: CoastalArtworkCache?,
+    private val fixedWidthPx: Int,
+    private val fixedHeightPx: Int,
+    initialPinnedIds: PinnedIdSet,
+    private val onTogglePin: (Long) -> Unit,
+) : BaseAdapter(),
+    FixedItemExtentProvider,
+    ItemExtentProvider {
+    private var lastArtifacts: SpatialArtifactList = initialArtifacts
+    private var rows: List<SpatialCardRow> = SpatialCardRowMapper.map(initialArtifacts)
     private var pinnedIds: PinnedIdSet = initialPinnedIds
+
+    fun updateArtifacts(nextArtifacts: SpatialArtifactList) {
+        if (lastArtifacts == nextArtifacts) return
+        lastArtifacts = nextArtifacts
+        rows = SpatialCardRowMapper.map(nextArtifacts)
+        notifyDataSetChanged()
+    }
 
     override fun getCount(): Int = rows.size
 

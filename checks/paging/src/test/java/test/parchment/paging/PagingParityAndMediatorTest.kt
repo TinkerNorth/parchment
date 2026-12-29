@@ -178,7 +178,7 @@ public class PagingParityAndMediatorTest {
 
         // Session 2: fresh SQLite handle, offline remote, fresh presenter + ListView restored from saved Bundle.
         val reopenedDb = FeedCacheDb(context, dbName)
-        val offlineRemote = FakeRemoteFeed(pageSize = 4, totalPages = 3).apply { online = false }
+        val reopenedRemote = FakeRemoteFeed(pageSize = 6, totalPages = 4).apply { online = false }
         val restoredAdapter = FeedRecordAdapter()
         val restoredStore = ShelfStateStore().apply { restoreState(savedBundle) }
         val harness = PagingListHarness(restoredAdapter)
@@ -187,8 +187,14 @@ public class PagingParityAndMediatorTest {
         val job =
             scope.launch {
                 Pager(
-                    config = PagingConfig(pageSize = 12, initialLoadSize = 12, enablePlaceholders = false),
-                    remoteMediator = FeedRemoteMediator(reopenedDb, offlineRemote, skipInitialRefresh = true),
+                    config =
+                        PagingConfig(
+                            pageSize = 6,
+                            initialLoadSize = 12,
+                            prefetchDistance = 1,
+                            enablePlaceholders = false,
+                        ),
+                    remoteMediator = FeedRemoteMediator(reopenedDb, reopenedRemote, skipInitialRefresh = true),
                     pagingSourceFactory = { reopenedDb.pagingSource() },
                 ).flow.collectLatest { data -> restoredAdapter.presenter.collectFrom(data) }
             }
@@ -198,6 +204,22 @@ public class PagingParityAndMediatorTest {
             assertEquals(5, harness.list.viewportState.firstVisiblePosition)
             assertEquals(5L, restoredAdapter.getItemId(5))
             assertEquals(-22, harness.list.viewportState.firstVisibleEdgePixels)
+            assertTrue("Offline restore must not hit remote", reopenedRemote.fetchedPages.isEmpty())
+            assertEquals(2, reopenedDb.readNextPage())
+
+            // Reconnect after process death and trigger APPEND: must fetch persisted page 2, NOT re-fetch page 0.
+            reopenedRemote.online = true
+            assertEquals(11L, restoredAdapter.presenter[11]?.id)
+            drainUntil { reopenedDb.readNextPage() == 3 }
+            // After SQLite invalidation reloads the initial 12-item window, scrolling near the tail loads page 2.
+            harness.list.scrollToPositionWithOffset(10, 0)
+            harness.layout()
+            drainUntil { restoredAdapter.count == 18 }
+            assertEquals(listOf(2), reopenedRemote.fetchedPages.toList())
+            assertEquals(12L, restoredAdapter.presenter.peek(12)?.id)
+            assertEquals("v1-12", restoredAdapter.presenter.peek(12)?.label)
+            assertEquals(17L, restoredAdapter.presenter.peek(17)?.id)
+            assertEquals(3, reopenedDb.readNextPage())
         } finally {
             job.cancel()
             scope.cancel()
@@ -213,7 +235,7 @@ public class PagingParityAndMediatorTest {
         dbName: String,
     ): Bundle {
         val db = FeedCacheDb(context, dbName)
-        val remote = FakeRemoteFeed(pageSize = 12, totalPages = 1)
+        val remote = FakeRemoteFeed(pageSize = 6, totalPages = 4)
         val adapter = FeedRecordAdapter()
         val store = ShelfStateStore()
         val harness = PagingListHarness(adapter)
@@ -222,18 +244,28 @@ public class PagingParityAndMediatorTest {
         val job =
             scope.launch {
                 Pager(
-                    config = PagingConfig(pageSize = 12, initialLoadSize = 12, enablePlaceholders = false),
+                    config =
+                        PagingConfig(
+                            pageSize = 6,
+                            initialLoadSize = 6,
+                            prefetchDistance = 1,
+                            enablePlaceholders = false,
+                        ),
                     remoteMediator = FeedRemoteMediator(db, remote),
                     pagingSourceFactory = { db.pagingSource() },
                 ).flow.collectLatest { data -> adapter.presenter.collectFrom(data) }
             }
         return try {
+            drainUntil { adapter.count >= 6 }
+            assertEquals(5L, adapter.presenter[5]?.id)
             drainUntil { adapter.count == 12 }
             harness.layout()
             harness.list.scrollToPositionWithOffset(5, -22)
             harness.layout()
             assertEquals(5, harness.list.viewportState.firstVisiblePosition)
             assertEquals(-22, harness.list.viewportState.firstVisibleEdgePixels)
+            assertEquals(listOf(0, 1), remote.fetchedPages.toList())
+            assertEquals(2, db.readNextPage())
             store.saveState()
         } finally {
             job.cancel()
@@ -482,9 +514,12 @@ private class FakeRemoteFeed(
 ) {
     var online = true
     var revision = "v1"
+    val fetchedPages = CopyOnWriteArrayList<Int>()
 
     fun fetchPage(page: Int): List<FeedRecord> {
         if (!online) throw IOException("Offline")
+        val recorded = fetchedPages.add(page)
+        check(recorded)
         if (page >= totalPages) return emptyList()
         val start = page * pageSize
         return List(pageSize) { offset ->
@@ -494,6 +529,8 @@ private class FakeRemoteFeed(
     }
 }
 
+private const val REMOTE_KEY_SINGLETON_ID = 1
+
 private class FeedCacheDb(
     context: Context,
     name: String,
@@ -502,6 +539,7 @@ private class FeedCacheDb(
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE feed_items (id INTEGER PRIMARY KEY, label TEXT NOT NULL)")
+        db.execSQL("CREATE TABLE remote_keys (key_id INTEGER PRIMARY KEY, next_page INTEGER)")
     }
 
     override fun onUpgrade(
@@ -510,21 +548,44 @@ private class FeedCacheDb(
         newVersion: Int,
     ) = Unit
 
-    fun replaceAll(records: List<FeedRecord>) {
+    fun replaceAll(
+        records: List<FeedRecord>,
+        nextPage: Int?,
+    ) {
         writableDatabase.transaction {
             val removed = delete("feed_items", null, null)
             check(removed >= 0)
             insertRecords(this, records)
+            writeNextPage(this, nextPage)
         }
         invalidateSources()
     }
 
-    fun appendAll(records: List<FeedRecord>) {
+    fun appendAll(
+        records: List<FeedRecord>,
+        nextPage: Int?,
+    ) {
         writableDatabase.transaction {
             insertRecords(this, records)
+            writeNextPage(this, nextPage)
         }
         invalidateSources()
     }
+
+    fun setNextPage(nextPage: Int?) {
+        writableDatabase.transaction {
+            writeNextPage(this, nextPage)
+        }
+    }
+
+    fun readNextPage(): Int? =
+        readableDatabase
+            .rawQuery(
+                "SELECT next_page FROM remote_keys WHERE key_id = ?",
+                arrayOf(REMOTE_KEY_SINGLETON_ID.toString()),
+            ).use { cursor ->
+                if (!cursor.moveToFirst() || cursor.isNull(0)) null else cursor.getInt(0)
+            }
 
     fun readPage(
         offset: Int,
@@ -564,10 +625,29 @@ private class FeedCacheDb(
         }
     }
 
+    private fun writeNextPage(
+        db: SQLiteDatabase,
+        nextPage: Int?,
+    ) {
+        val values =
+            ContentValues().apply {
+                put("key_id", REMOTE_KEY_SINGLETON_ID)
+                if (nextPage == null) {
+                    putNull("next_page")
+                } else {
+                    put("next_page", nextPage)
+                }
+            }
+        val rowId = db.insertWithOnConflict("remote_keys", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        check(rowId >= 0L)
+    }
+
     private fun invalidateSources() {
         val snapshot = activeSources.toList()
-        activeSources.clear()
-        for (source in snapshot) source.invalidate()
+        if (snapshot.isEmpty()) return
+        if (activeSources.removeAll(snapshot)) {
+            for (source in snapshot) source.invalidate()
+        }
     }
 }
 
@@ -593,8 +673,6 @@ private class FeedRemoteMediator(
     private val remote: FakeRemoteFeed,
     private val skipInitialRefresh: Boolean = false,
 ) : RemoteMediator<Int, FeedRecord>() {
-    private var nextPage = 0
-
     override suspend fun initialize(): InitializeAction =
         if (skipInitialRefresh) InitializeAction.SKIP_INITIAL_REFRESH else InitializeAction.LAUNCH_INITIAL_REFRESH
 
@@ -607,15 +685,19 @@ private class FeedRemoteMediator(
                 LoadType.PREPEND -> MediatorResult.Success(endOfPaginationReached = true)
                 LoadType.REFRESH -> {
                     val items = remote.fetchPage(0)
-                    nextPage = 1
-                    db.replaceAll(items)
+                    val nextPage = if (items.isEmpty()) null else 1
+                    db.replaceAll(items, nextPage)
                     MediatorResult.Success(endOfPaginationReached = items.isEmpty())
                 }
                 LoadType.APPEND -> {
-                    val items = remote.fetchPage(nextPage)
+                    val pageToLoad =
+                        db.readNextPage()
+                            ?: return MediatorResult.Success(endOfPaginationReached = true)
+                    val items = remote.fetchPage(pageToLoad)
                     if (items.isNotEmpty()) {
-                        nextPage++
-                        db.appendAll(items)
+                        db.appendAll(items, pageToLoad + 1)
+                    } else {
+                        db.setNextPage(null)
                     }
                     MediatorResult.Success(endOfPaginationReached = items.isEmpty())
                 }

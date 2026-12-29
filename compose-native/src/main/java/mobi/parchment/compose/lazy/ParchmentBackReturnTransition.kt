@@ -28,12 +28,12 @@ private const val HALF = 0.5f
 private const val CORNER_QUANTIZE_STEPS = 2f
 
 internal class BackReturnGeometry(
-    val scaleX: Float,
-    val scaleY: Float,
-    val translationX: Float,
-    val translationY: Float,
-    val cornerRadiusPx: Float,
-    val alpha: Float = 1f,
+    @JvmField val scaleX: Float,
+    @JvmField val scaleY: Float,
+    @JvmField val translationX: Float,
+    @JvmField val translationY: Float,
+    @JvmField val cornerRadiusPx: Float,
+    @JvmField val alpha: Float = 1f,
 )
 
 internal class BackReturnShapeCache {
@@ -105,10 +105,12 @@ public fun Modifier.parchmentBackReturnTransition(
     return this.then(BackReturnElement(backState, targetRect, maxCornerRadius))
 }
 
-private data class BackReturnElement(
-    val backState: ParchmentBackReturnState,
-    val targetRect: Rect?,
-    val maxCornerRadius: Dp,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+private class BackReturnElement(
+    private val backState: ParchmentBackReturnState,
+    private val targetRect: Rect?,
+    private val maxCornerRadius: Dp,
 ) : ModifierNodeElement<BackReturnNode>() {
     override fun create(): BackReturnNode = BackReturnNode(backState, targetRect, maxCornerRadius)
 
@@ -120,6 +122,20 @@ private data class BackReturnElement(
         name = "parchmentBackReturnTransition"
         properties["targetRect"] = targetRect
         properties["maxCornerRadius"] = maxCornerRadius
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is BackReturnElement &&
+            backState == other.backState &&
+            targetRect == other.targetRect &&
+            maxCornerRadius == other.maxCornerRadius
+    }
+
+    override fun hashCode(): Int {
+        var result = backState.hashCode()
+        result = ELEMENT_HASH_MULTIPLIER * result + (targetRect?.hashCode() ?: 0)
+        return ELEMENT_HASH_MULTIPLIER * result + maxCornerRadius.hashCode()
     }
 }
 

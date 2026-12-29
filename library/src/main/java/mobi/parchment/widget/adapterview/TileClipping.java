@@ -148,6 +148,10 @@ final class TileClipping {
     }
 
     double fraction(final boolean isHeading) {
+        final double fullArea = (double) mFull.width() * mFull.height();
+        if (fullArea <= 0.0 || !Double.isFinite(fullArea)) {
+            return 0.0;
+        }
         double area = (double) mVisible.width() * mVisible.height();
         if (!isHeading && mOverlap.setIntersect(mBounds, mHeading)) {
             area -= (double) mOverlap.width() * mOverlap.height();
@@ -159,6 +163,9 @@ final class TileClipping {
                 else if (mOverlap.right == mBounds.right) mBounds.right = mOverlap.left;
             }
         }
-        return Math.max(0, Math.min(1, area / ((double) mFull.width() * mFull.height())));
+        if (!Double.isFinite(area) || area <= 0.0) {
+            return 0.0;
+        }
+        return Math.max(0.0, Math.min(1.0, area / fullArea));
     }
 }

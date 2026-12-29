@@ -42,9 +42,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.ParchmentParallaxController
@@ -191,6 +193,8 @@ private fun TravelFilmstripTile(
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
     val active by remember(activeIndexProvider, index) { derivedStateOf { activeIndexProvider() == index } }
     val borderColor = if (active) tokens.colors.ink.accent else tokens.colors.surfaces.outline
     val borderWidth = if (active) FILMSTRIP_ACTIVE_BORDER_DP.dp else SHOWCASE_BORDER_DP.dp
@@ -200,11 +204,15 @@ private fun TravelFilmstripTile(
             Modifier
                 .width(FILMSTRIP_TILE_W_DP.dp)
                 .fillMaxHeight()
+                .coastalTvFocusable(cornerRadius = tokens.spacing.sm)
                 .clip(shapes.thumbnail)
                 .background(tokens.colors.surfaces.surface)
                 .border(borderWidth, borderColor, shapes.thumbnail)
                 .semantics(mergeDescendants = true) { selected = active }
-                .clickable(role = Role.Button, onClick = onClick),
+                .clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onClick()
+                },
     ) {
         CoastalArtworkCanvas(
             resId = note.artworkRes,
@@ -242,7 +250,10 @@ private fun TravelFilmstripTile(
 }
 
 @Composable
-internal fun TravelAtlasNoteCard(note: TravelNote) {
+internal fun TravelAtlasNoteCard(
+    note: TravelNote,
+    onFocused: (() -> Unit)? = null,
+) {
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
@@ -259,14 +270,19 @@ internal fun TravelAtlasNoteCard(note: TravelNote) {
         Column(
             modifier =
                 Modifier
-                    .clip(shapes.atlasNote)
+                    .coastalTvFocusable(
+                        cornerRadius = ATLAS_NOTE_CORNER_DP.dp,
+                        makeFocusable = true,
+                        onFocused = onFocused,
+                    ).clip(shapes.atlasNote)
                     .background(tokens.colors.atlas.paper)
                     .border(
                         SHOWCASE_BORDER_DP.dp,
                         tokens.colors.atlas.ink
                             .copy(alpha = ATLAS_NOTE_BORDER_ALPHA),
                         shapes.atlasNote,
-                    ).padding(
+                    ).semantics(mergeDescendants = true) { testTag = "g4:note_${note.id}" }
+                    .padding(
                         start = ATLAS_NOTE_PAD_START_DP.dp,
                         end = ATLAS_NOTE_PAD_END_DP.dp,
                         top = ATLAS_NOTE_PAD_TOP_DP.dp,
@@ -627,6 +643,7 @@ private class AtlasNoteViewHolder(
         placeView.text = place
         observationView.text = note.caption
         root.contentDescription = "$station. $place. ${note.caption}"
+        resetCoastalViewFocusVisual(root)
         val params = root.layoutParams
         if (params == null || params.height != fixedHeightPx) {
             root.layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, fixedHeightPx)
@@ -643,6 +660,7 @@ private class AtlasNoteViewHolder(
     companion object {
         fun create(context: Context): AtlasNoteViewHolder {
             val root = FrameLayout(context)
+            installCoastalViewTvFocus(root, ATLAS_NOTE_CORNER_DP)
             val card = createNoteCardContainer(context)
             val stationView = createStationView(context)
             val placeView = createPlaceView(context)

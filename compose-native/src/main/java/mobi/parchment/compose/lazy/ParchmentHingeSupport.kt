@@ -11,10 +11,10 @@ import mobi.parchment.widget.adapterview.ParallaxSceneEntry
 import mobi.parchment.widget.adapterview.gridview.GridSpanSurface
 
 internal class GridPaneGeometry(
-    val split: ParchmentHingePaneSplit,
-    val breadthPx: Int,
+    @JvmField val split: ParchmentHingePaneSplit,
+    @JvmField val breadthPx: Int,
     horizontalSpacingPx: Int,
-    val totalLanes: Int,
+    @JvmField val totalLanes: Int,
 ) {
     private val leftSpacing: Int = resolvePaneSpacing(split.leftPaneWidthPx, split.leftLaneCount, horizontalSpacingPx)
     private val rightSpacing: Int =
@@ -96,9 +96,9 @@ internal fun resolveGridPaneGeometry(
 }
 
 internal class TabletopStageSplit(
-    val upperPaneHeightPx: Int,
-    val lowerPaneTopPx: Int,
-    val lowerPaneHeightPx: Int,
+    @JvmField val upperPaneHeightPx: Int,
+    @JvmField val lowerPaneTopPx: Int,
+    @JvmField val lowerPaneHeightPx: Int,
 ) {
     fun upperWindow(clips: MutableMap<StageSlotKey, ScenePaneClip>): TabletopPaneWindow =
         TabletopPaneWindow(
@@ -120,10 +120,10 @@ internal class ScenePaneClip {
 }
 
 internal class TabletopPaneWindow(
-    val yOffsetPx: Int,
-    val clipMinYPx: Int,
-    val clipMaxYPx: Int,
-    val clipStore: MutableMap<StageSlotKey, ScenePaneClip>,
+    @JvmField val yOffsetPx: Int,
+    @JvmField val clipMinYPx: Int,
+    @JvmField val clipMaxYPx: Int,
+    @JvmField val clipStore: MutableMap<StageSlotKey, ScenePaneClip>,
 ) {
     fun updateClip(
         slot: StageSlotKey,

@@ -1,7 +1,7 @@
 import { pages, titleFor } from "../lib/content.mjs";
 import { LAB_SECTIONS } from "../lib/lab.mjs";
 import { memberAnchor, memberSignature } from "../lib/members.mjs";
-import { demos } from "../lib/motion.mjs";
+import { demosForTrack } from "../lib/motion.mjs";
 
 const composeAliases = [
     "androidview",
@@ -31,16 +31,153 @@ const aliases = {
     "guides/compose/": composeAliases,
     "next/guides/compose/": [
         ...composeAliases,
-        "coroutines",
-        "kotlin flow",
-        "viewport flow",
         "ParchmentCarousel",
         "CarouselStyle",
         "CarouselHostTest",
         "carousel keyboard",
+        "carousel dpad",
+        "ScrollToIndex",
+        "parchment-bom",
+    ],
+    "next/guides/compose-native/": [
+        "compose native",
+        "parchment compose native",
+        "parchment-compose-native",
+        "LazyParchmentList",
+        "LazyParchmentShelf",
+        "LazyParchmentGrid",
+        "LazyParchmentMasonryGrid",
+        "LazyParchmentJustifiedGrid",
+        "LazyParchmentPattern",
+        "LazyParchmentCarousel",
+        "LazyParchmentPager",
+        "LazyParchmentCardDeck",
+        "rememberParchmentState",
+    ],
+    "next/guides/compose-native-start/": [
+        "compose native quickstart",
+        "compose native tutorial",
+        "jetpack compose native quickstart",
+        "lazyparchment quickstart",
+    ],
+    "next/guides/spatial-3d/": [
+        "spatial 3d tutorial",
+        "3d gallery tutorial",
+        "coverflow 3d tutorial",
+        "build a 3d spatial gallery",
+    ],
+    "next/guides/card-deck/": [
+        "card deck tutorial",
+        "swipeable card deck",
+        "swipe card deck tutorial",
+        "build a swipeable card deck",
+    ],
+    "next/guides/m3-carousel/": [
+        "m3 carousel",
+        "material 3 carousel tutorial",
+        "carousel tutorial",
+        "masked carousel tutorial",
+    ],
+    "next/guides/android-tv/": [
+        "android tv",
+        "google tv",
+        "leanback",
+        "10-foot",
+        "10 foot",
+        "gamepad",
+        "controller",
+        "tv browse",
         "d-pad",
         "dpad",
-        "ScrollToIndex",
+        "android tv tutorial",
+        "google tv tutorial",
+    ],
+    "next/guides/android-tv-google-tv-and-10-foot-ui/": [
+        "android tv reference",
+        "10-foot ui reference",
+        "leanback manifest",
+    ],
+    "next/guides/coroutines/": [
+        "coroutines",
+        "kotlin flow",
+        "viewport flow",
+        "viewportStates",
+        "awaitSmoothScrollToPosition",
+        "parchment-coroutines",
+    ],
+    "next/guides/spatial-3d-motion-and-card-transforms/": [
+        "3d spatial",
+        "spatial 3d",
+        "coverflow 3d",
+        "cover flow 3d",
+        "cylindrical wheel",
+        "cylinder",
+        "card cube",
+        "book flip",
+        "accordion fold",
+        "helix depth",
+        "helix",
+        "card transforms",
+    ],
+    "next/guides/interactive-card-decks/": ["card deck", "card decks", "swipe deck"],
+    "next/guides/crop-parallax-and-depth-backdrops/": [
+        "crop parallax",
+        "image crop parallax",
+        "depth backdrops",
+        "depth backdrop",
+    ],
+    "next/guides/foldable-hinges-and-multi-pane-grids/": [
+        "foldable hinge",
+        "foldable hinges",
+        "fold hinge",
+        "multi-pane grid",
+        "book posture",
+        "tabletop posture",
+    ],
+    "next/guides/collapsible-accordion-sections/": [
+        "collapsible accordion",
+        "collapsible accordions",
+        "accordion sections",
+        "expandable sections",
+    ],
+    "next/guides/collapsing-headers-and-chrome/": [
+        "collapsing chrome",
+        "collapsing header",
+        "collapsing headers",
+        "floating chrome",
+    ],
+    "next/guides/haptic-detents/": [
+        "haptic detents",
+        "haptic detent",
+        "tactile detents",
+        "haptics",
+    ],
+    "next/guides/pinch-to-zoom-grid-columns/": [
+        "pinch to zoom",
+        "pinch-to-zoom",
+        "pinch zoom",
+        "zoom grid columns",
+    ],
+    "next/guides/zero-jump-prepend-anchoring/": [
+        "prepend anchor",
+        "prepend anchoring",
+        "zero jump prepend",
+        "zero-jump prepend",
+    ],
+    "next/guides/active-playback-focus/": [
+        "active playback focus",
+        "playback focus",
+        "video autoplay",
+        "autoplay focus",
+    ],
+    "guides/check-multiple-rows/": ["restore checked items"],
+    "guides/saving-large-selections/": ["restore checked selection"],
+    "next/guides/check-multiple-rows/": [
+        "drag lasso",
+        "2d lasso",
+        "range lasso",
+        "drag range select",
+        "restore checked items",
     ],
     "guides/update-data/": ["rows"],
     "next/guides/update-data/": [
@@ -107,35 +244,38 @@ const demoAliases = {
     paging: ["pager", "pagination", "page snapping"],
     pinned: ["sticky", "sticky headers", "pinned", "pinned headers"],
     scenes: ["scene handoff", "scene transitions"],
+    coverflow: ["coverflow demo", "3d coverflow gif", "coverflow gif"],
+    deck: ["card deck gif", "card deck demo", "swipe deck gif"],
+    cube: ["3d cube", "cube 3d", "3d cube gif", "cube demo"],
+    "carousel-m3": ["centered hero carousel", "m3 carousel gif", "expanding pill indicator"],
+    "tv-browse": ["tv browse demo", "google tv demo", "android tv gif", "tv browse gif"],
 };
 
 function entries(page) {
     const { kind, title, path, prefix, group, terms, description, members, next } = page;
     const version = kind === "donate" ? "shared" : next ? "next" : "stable";
     if (!kind) {
-        return demos
-            .filter((demo) => next || !demo.preview)
-            .map((demo) => ({
-                version,
-                path: prefix + "#demo-" + demo.id,
-                kind: "Demo",
-                title: demo.label,
-                group: demo.id === "stretch" ? "Native Android 12+ overscroll" : demo.title,
-                aliases: [
-                    ...(demoAliases[demo.id] || []),
-                    "gif",
-                    "gifs",
-                    "demo",
-                    "demos",
-                    "animation",
-                    "animations",
-                ],
-                terms:
-                    "Android scrolling download animated GIF video motion " +
-                    demo.title +
-                    " " +
-                    demo.description,
-            }));
+        return demosForTrack(next).map((demo) => ({
+            version,
+            path: prefix + "#demo-" + demo.id,
+            kind: "Demo",
+            title: demo.label,
+            group: demo.id === "stretch" ? "Native Android 12+ overscroll" : demo.title,
+            aliases: [
+                ...(demoAliases[demo.id] || []),
+                "gif",
+                "gifs",
+                "demo",
+                "demos",
+                "animation",
+                "animations",
+            ],
+            terms:
+                "Android scrolling download animated GIF video motion " +
+                demo.title +
+                " " +
+                demo.description,
+        }));
     }
     const entry = {
         version,
@@ -207,14 +347,22 @@ function entries(page) {
     if (path === "next/guides/compose/") {
         return [
             entry,
-            section("launch-the-kotlin-shelf", [
-                "Kotlin starter",
-                "Compose starter",
-                "Print shelf",
-                "StarterActivity",
-                "StarterActivityTest",
-                "Add print",
-            ]),
+            section(
+                "run-the-compose-showcase",
+                [
+                    "Compose Showcase",
+                    "Parchment Showcase",
+                    "Kotlin showcase",
+                    "Compose starter",
+                    "Kotlin starter",
+                    "ShowcaseActivity",
+                    "ShowcaseScreensTest",
+                    "ShowcaseEditorialParityTest",
+                    "Custom Studio",
+                    "engine switcher",
+                ],
+                "G1 G6 Nord Coastal R8 baseline profile",
+            ),
             section("compare-masonry-after-scrolling", [
                 "gallery launch",
                 "GalleryLaunchTest",
@@ -252,7 +400,7 @@ function entries(page) {
             ),
             section(
                 "check-the-gallery-on-android-tv",
-                ["carousel TV"],
+                ["carousel TV", "TV carousel"],
                 "GalleryComparisonTest NestedVerticalListTest",
             ),
             section(

@@ -7,6 +7,7 @@ import functools
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import shlex
 import subprocess
@@ -22,9 +23,14 @@ ANDROID_NS_URI = "http://schemas.android.com/apk/res/android"
 DEV_MAVEN_PLACEHOLDER = "/absolute/path/to/parchment/build/dev-maven"
 COMPANION_VERIFIER = "scripts/verify_compose_consumer.py"
 VERIFY_COMPANIONS = f"python3 -B {COMPANION_VERIFIER}"
-COMPOSE_STARTER = """./gradlew -p examples/compose :starter:assembleDebug
-adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
-adb shell am start -W -n mobi.parchment.starter/.StarterActivity"""
+COMPOSE_SHOWCASE = """./gradlew -p examples/compose :showcase:assembleDebug
+adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
+adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity"""
+COMPOSE_NATIVE_ASSEMBLE = "./gradlew -p examples/compose :parchment-compose-native:assembleRelease"
+VERIFY_COMPOSE_NATIVE = "python3 -B scripts/verify_compose_native_consumer.py --offline"
+COMPOSE_NATIVE_METRICS = r"""./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \
+  -PparchmentComposeMetrics=true --rerun-tasks
+python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics"""
 CAROUSEL_HOST = r"""adb shell am instrument -w -e class mobi.parchment.compose.CarouselHostTest \
   mobi.parchment.compose.test/androidx.test.runner.AndroidJUnitRunner"""
 SCROLLED_MASONRY = r"""adb shell am instrument -w -e class mobi.parchment.compose.ScrolledMasonryTest \
@@ -33,7 +39,11 @@ MOSAIC_SCHEDULE = "python3 -B scripts/mosaic_schedule.py --session d01-pilot --s
 PINNED_COMMANDS = {
     "mosaic_schedule": (MOSAIC_SCHEDULE, "scripts/mosaic_schedule.py"),
     "verify_companions": (VERIFY_COMPANIONS, COMPANION_VERIFIER),
-    "compose_starter": (COMPOSE_STARTER, "examples/compose/README.md"),
+    "compose_showcase": (COMPOSE_SHOWCASE, "examples/compose/README.md"),
+    "tutorial_compose_native_showcase": (COMPOSE_SHOWCASE, "examples/compose/README.md"),
+    "compose_native_assemble": (COMPOSE_NATIVE_ASSEMBLE, "compose-native/build.gradle.kts"),
+    "verify_compose_native": (VERIFY_COMPOSE_NATIVE, "scripts/verify_compose_native_consumer.py"),
+    "compose_native_metrics": (COMPOSE_NATIVE_METRICS, "scripts/check_compose_metrics.py"),
     "carousel_host": (
         CAROUSEL_HOST,
         "examples/compose/src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt",
@@ -229,16 +239,30 @@ def _verify_gradle_command(key, tokens, ref):
             tasks.append((None, token))
         index += 1
 
+    settings_text = None
     if project_dir is not None:
         require_git_object(f"{ref}:{project_dir}", "tree", f"{key} (-p)")
         require_git_object(f"{ref}:{project_dir}/build.gradle.kts", "blob", f"{key} (-p)")
         require_git_object(f"{ref}:{project_dir}/settings.gradle.kts", "blob", f"{key} (-p)")
+        settings_text = git_show(ref, f"{project_dir}/settings.gradle.kts")
 
     prefix = f"{project_dir}/" if project_dir else ""
     candidates = []
     assembled = []
     for module, task in tasks:
         directory = prefix + (f"{module}/" if module else "")
+        if module and settings_text is not None:
+            match = re.search(
+                rf'project\(":{re.escape(module)}"\)\.projectDir\s*=\s*file\("([^"]+)"\)',
+                settings_text,
+            )
+            if match:
+                resolved = posixpath.normpath(posixpath.join(project_dir, match.group(1)))
+                if resolved in (".", "") or resolved.startswith(".."):
+                    raise ValueError(
+                        f"{key}: invalid projectDir {match.group(1)!r} for :{module}"
+                    )
+                directory = resolved + "/"
         build = directory + "build.gradle.kts"
         candidates.append(build)
         if module:
@@ -248,7 +272,7 @@ def _verify_gradle_command(key, tokens, ref):
         if task == "assembleDebug":
             if not module:
                 raise ValueError(f"{key}: assembleDebug needs an explicit module")
-            assembled.append(prefix + module)
+            assembled.append(directory.rstrip("/"))
 
     if not candidates:
         candidates.append(prefix + "build.gradle.kts")
@@ -392,7 +416,11 @@ def shell_commands(blocks, preview, meta):
             {
                 "verify_companions": [VERIFY_COMPANIONS],
                 "mosaic_schedule": [MOSAIC_SCHEDULE],
-                "compose_starter": COMPOSE_STARTER.splitlines(),
+                "compose_showcase": COMPOSE_SHOWCASE.splitlines(),
+                "tutorial_compose_native_showcase": COMPOSE_SHOWCASE.splitlines(),
+                "compose_native_assemble": [COMPOSE_NATIVE_ASSEMBLE],
+                "verify_compose_native": [VERIFY_COMPOSE_NATIVE],
+                "compose_native_metrics": COMPOSE_NATIVE_METRICS.replace("\\\n", " ").splitlines(),
                 "carousel_host": [CAROUSEL_HOST.replace("\\\n", " ")],
                 "scrolled_masonry": [SCROLLED_MASONRY.replace("\\\n", " ")],
                 "checkout": [
@@ -450,6 +478,16 @@ def layouts(main, blocks, preview=False):
         "justified",
         "carousel",
     ]
+    if preview:
+        standalone.extend(
+            [
+                "tutorial_spatial_xml",
+                "tutorial_deck_xml",
+                "tutorial_carousel_xml",
+                "tutorial_tv_rail_xml",
+            ]
+        )
+        validate_tv_manifest(blocks.example("tutorial_tv_manifest", "xml"))
     for key in standalone:
         put(main / f"res/layout/{key}.xml", blocks.example(key, "xml"))
     contextual = ["sizing", "snap", "paging", "circular"]
@@ -505,6 +543,822 @@ final class Actions {{
     )
 
 
+def _core_dependency_block(blocks):
+    core_decl = blocks.declaration("core")
+    return (
+        "dependencies {" + core_decl.split("\ndependencies {", 1)[1]
+        if "\ndependencies {" in core_decl
+        else core_decl
+    )
+
+
+def _split_kotlin_imports(source):
+    lines = source.splitlines()
+    imports = []
+    index = 0
+    while index < len(lines) and (lines[index].startswith("import ") or not lines[index].strip()):
+        if lines[index].startswith("import "):
+            imports.append(lines[index])
+        index += 1
+    body = "\n".join(lines[index:]).strip()
+    if not body:
+        raise ValueError("Empty Kotlin snippet body after imports")
+    return "\n".join(imports), body
+
+
+def validate_tv_manifest(source):
+    root = ET.fromstring(source)
+    if root.tag != "manifest":
+        raise ValueError(f"Expected <manifest> root in tutorial_tv_manifest, found <{root.tag}>")
+    name_attr = f"{{{ANDROID_NS_URI}}}name"
+    required_attr = f"{{{ANDROID_NS_URI}}}required"
+    banner_attr = f"{{{ANDROID_NS_URI}}}banner"
+    features = {
+        el.attrib.get(name_attr): el.attrib.get(required_attr)
+        for el in root.findall("uses-feature")
+    }
+    for feature in (
+        "android.software.leanback",
+        "android.hardware.touchscreen",
+        "android.hardware.gamepad",
+    ):
+        if features.get(feature) != "false":
+            raise ValueError(
+                f"tutorial_tv_manifest must declare {feature} with android:required=\"false\""
+            )
+    app = root.find("application")
+    if app is None or not app.attrib.get(banner_attr):
+        raise ValueError("tutorial_tv_manifest <application> must declare android:banner")
+    categories = {el.attrib.get(name_attr) for el in root.findall(".//category")}
+    if "android.intent.category.LEANBACK_LAUNCHER" not in categories:
+        raise ValueError("tutorial_tv_manifest must declare LEANBACK_LAUNCHER category")
+
+
+def next_feature_fragments(blocks):
+    snippets = {
+        key: indent(blocks.fragment(key, "java"), "        ")
+        for key in (
+            "carousel_autoplay",
+            "spatial_motion",
+            "card_deck",
+            "crop_parallax",
+            "fold_hinge",
+            "tv_ten_foot",
+            "accordion",
+            "collapsing_chrome",
+            "haptic_detents",
+            "drag_range_select",
+            "pinch_zoom",
+            "prepend_anchor",
+            "playback_focus",
+        )
+    }
+    return f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import android.graphics.Rect;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Adapter;
+import mobi.parchment.widget.adapterview.ActivePlaybackFocusController;
+import mobi.parchment.widget.adapterview.CardDeckTouchController;
+import mobi.parchment.widget.adapterview.CardTransformPresets;
+import mobi.parchment.widget.adapterview.CarouselAutoPlayController;
+import mobi.parchment.widget.adapterview.CarouselIndicatorView;
+import mobi.parchment.widget.adapterview.CollapsingChromeTracker;
+import mobi.parchment.widget.adapterview.DragRangeSelectController;
+import mobi.parchment.widget.adapterview.FoldHingeBounds;
+import mobi.parchment.widget.adapterview.GridPinchZoomController;
+import mobi.parchment.widget.adapterview.HapticDetentConfig;
+import mobi.parchment.widget.adapterview.ImageCropParallax;
+import mobi.parchment.widget.adapterview.ItemMotionPose;
+import mobi.parchment.widget.adapterview.MaskedCarouselView;
+import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener;
+import mobi.parchment.widget.adapterview.OnPrependAnchorListener;
+import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate;
+import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
+import mobi.parchment.widget.adapterview.PrependAnchorPolicy;
+import mobi.parchment.widget.adapterview.SectionAdapter;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
+import mobi.parchment.widget.adapterview.SnapAlignment;
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
+import mobi.parchment.widget.adapterview.gridview.GridView;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+public final class NextFeatureFragments {{
+    private static final int CHAPTER_KEY = 1;
+
+    private NextFeatureFragments() {{}}
+
+    public static CarouselAutoPlayController carouselAutoPlay(
+            final CarouselIndicatorView indicator,
+            final MaskedCarouselView<?> carousel,
+            final CarouselAutoPlayController.OnAutoPlayProgressListener progressBridge) {{
+{snippets["carousel_autoplay"]}
+        return autoPlay;
+    }}
+
+    public static void spatialMotion(final GridPatternView<?> gallery) {{
+{snippets["spatial_motion"]}
+    }}
+
+    public static CardDeckTouchController cardDeck(
+            final ListView<?> deckList,
+            final CardDeckTouchController.OnCardDismissedListener dismissListener,
+            final CardDeckTouchController.OnCardUndoListener undoListener) {{
+{snippets["card_deck"]}
+        return deck;
+    }}
+
+    public static void cropParallax(
+            final View photoView,
+            final ItemMotionPose pose,
+            final float maxTravelPx,
+            final float overscanPx) {{
+{snippets["crop_parallax"]}
+    }}
+
+    public static void foldHinge(
+            final GridView<?> gridView, final Rect hingeRectInHostPx) {{
+{snippets["fold_hinge"]}
+    }}
+
+    public static PlaybackFocusConfig tvTenFoot(
+            final ListView<Adapter> shelf,
+            final ShelfStateStore shelves,
+            final long railId,
+            final Adapter railAdapter,
+            final CardDeckTouchController deck,
+            final CarouselAutoPlayController autoPlay) {{
+{snippets["tv_ten_foot"]}
+        return tvPlayback;
+    }}
+
+    public static void accordion(
+            final SectionAdapter sections,
+            final Adapter chapterAdapter,
+            final Bundle outState) {{
+{snippets["accordion"]}
+    }}
+
+    public static CollapsingChromeTracker collapsingChrome(
+            final ListView<?> listView,
+            final float heroHeightPx,
+            final float hideThresholdPx,
+            final float showThresholdPx,
+            final CollapsingChromeTracker.OnChromeStateChangedListener chromeListener) {{
+{snippets["collapsing_chrome"]}
+        return chrome;
+    }}
+
+    public static void hapticDetents(final ListView<?> listView) {{
+{snippets["haptic_detents"]}
+    }}
+
+    public static DragRangeSelectController dragRangeSelect(
+            final GridView<?> grid,
+            final DragRangeSelectController.OnRangeSelectListener rangeListener) {{
+{snippets["drag_range_select"]}
+        return lasso;
+    }}
+
+    public static GridPinchZoomController pinchZoom(
+            final GridView<?> gridView,
+            final GridPinchZoomController.OnColumnTierChangedListener tierListener) {{
+{snippets["pinch_zoom"]}
+        return pinchZoom;
+    }}
+
+    public static void prependAnchor(
+            final ListView<?> feedList,
+            final OnPrependAnchorListener prependBannerListener) {{
+{snippets["prepend_anchor"]}
+    }}
+
+    public static ActivePlaybackFocusController playbackFocus(
+            final ListView<?> listView,
+            final PlaybackEligibilityPredicate videoEligibility,
+            final OnActivePlaybackItemListener playbackListener) {{
+{snippets["playback_focus"]}
+        return playback;
+    }}
+}}"""
+
+
+def _has_card_deck_save_state(ref):
+    if not ref:
+        return False
+    source = git_show(
+        ref,
+        "library/src/main/java/mobi/parchment/widget/adapterview/CardDeckTouchController.java",
+    )
+    return "public Bundle saveState()" in source and "public void restoreState(" in source
+
+
+def next_tutorial_fragments(blocks, ref=None):
+    snippets = {
+        key: indent(blocks.fragment(key, "java"), "        ")
+        for key in (
+            "tutorial_spatial_views_presets",
+            "tutorial_spatial_views_custom",
+            "tutorial_deck_views_controller",
+            "tutorial_deck_views_state",
+            "tutorial_carousel_views",
+            "tutorial_tv_views_browse",
+        )
+    }
+    has_save_state = _has_card_deck_save_state(ref)
+    deck_state_type = "CardDeckTouchController" if has_save_state else "DeckStateController"
+    deck_state_compat = (
+        ""
+        if has_save_state
+        else """
+    interface DeckStateController {
+        Bundle saveState();
+
+        void restoreState(Bundle state);
+    }
+"""
+    )
+    return f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast;
+
+import android.os.Bundle;
+import android.view.View;
+import android.widget.Adapter;
+import mobi.parchment.widget.adapterview.ActivePlaybackFocusController;
+import mobi.parchment.widget.adapterview.CardDeckTouchController;
+import mobi.parchment.widget.adapterview.CardTransformPresets;
+import mobi.parchment.widget.adapterview.CarouselAutoPlayController;
+import mobi.parchment.widget.adapterview.CarouselIndicatorView;
+import mobi.parchment.widget.adapterview.ItemMotionPose;
+import mobi.parchment.widget.adapterview.MaskedCarouselView;
+import mobi.parchment.widget.adapterview.MotionTransform3D;
+import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener;
+import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
+import mobi.parchment.widget.adapterview.SnapAlignment;
+import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
+import mobi.parchment.widget.adapterview.listview.ListView;
+
+public final class NextTutorialFragments {{{deck_state_compat}
+    private NextTutorialFragments() {{}}
+
+    public static void spatialPresets(final ListView<?> gallery, final int presetIndex) {{
+{snippets["tutorial_spatial_views_presets"]}
+    }}
+
+    public static void customSpatialPolicy(final ListView<?> gallery) {{
+{snippets["tutorial_spatial_views_custom"]}
+    }}
+
+    public static CardDeckTouchController swipeDeck(
+            final ListView<?> deckList,
+            final View likeBadge,
+            final View nopeBadge,
+            final View superBadge,
+            final View pinButton,
+            final Runnable onTogglePin,
+            final CardDeckTouchController.OnCardDismissedListener dismissListener,
+            final CardDeckTouchController.OnCardUndoListener undoListener,
+            final CardDeckTouchController.OnCardFocusListener focusListener) {{
+{snippets["tutorial_deck_views_controller"]}
+        return deck;
+    }}
+
+    public static long[] deckStateRoundTrip(
+            final {deck_state_type} deck,
+            final Bundle outState,
+            final Bundle savedInstanceState,
+            long[] deckOrderIds) {{
+{snippets["tutorial_deck_views_state"]}
+        return deckOrderIds;
+    }}
+
+    public static CarouselAutoPlayController m3Carousel(
+            final MaskedCarouselView<?> carousel, final CarouselIndicatorView indicator) {{
+{snippets["tutorial_carousel_views"]}
+        return autoPlay;
+    }}
+
+    public static ActivePlaybackFocusController tvBrowse(
+            final ListView<Adapter> rail,
+            final ShelfStateStore shelves,
+            final long railId,
+            final Adapter railAdapter,
+            final ListView<?> spatialGallery,
+            final CardDeckTouchController deck,
+            final CarouselAutoPlayController autoPlay,
+            final OnActivePlaybackItemListener playbackListener) {{
+{snippets["tutorial_tv_views_browse"]}
+        return playback;
+    }}
+}}"""
+
+
+def compose_native(root, blocks, ref, core_deps):
+    module = root / "compose-native"
+    for full_path in git_list_tree(ref, "compose-native/src/main"):
+        rel_path = full_path.removeprefix("compose-native/")
+        put(module / rel_path, git_show(ref, full_path))
+    if not (module / "src/main/AndroidManifest.xml").exists():
+        put(module / "src/main/AndroidManifest.xml", "<manifest/>")
+    pattern_body = indent(blocks.fragment("compose_native_pattern", "kotlin"), "    ")
+    put(
+        module / "src/main/java/com/example/coast/lazy/NativePatternSample.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.lazy
+
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.LazyParchmentPattern
+import mobi.parchment.compose.lazy.items
+import mobi.parchment.compose.lazy.parchmentPattern
+import mobi.parchment.compose.lazy.rememberParchmentState
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
+
+internal data class PrintItem(val id: Long)
+
+@Composable
+internal fun PrintTile(print: PrintItem, modifier: Modifier) {{
+    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun NativePatternSample(prints: List<PrintItem>) {{
+{pattern_body}
+}}""",
+    )
+    spatial_body = indent(blocks.fragment("tutorial_spatial_compose", "kotlin"), "    ")
+    deck_body = indent(blocks.fragment("tutorial_deck_compose", "kotlin"), "    ")
+    carousel_body = indent(blocks.fragment("tutorial_carousel_compose", "kotlin"), "    ")
+    list_body = indent(blocks.fragment("tutorial_compose_native_list", "kotlin"), "    ")
+    grid_body = indent(blocks.fragment("tutorial_compose_native_grid", "kotlin"), "    ")
+    shelf_body = indent(blocks.fragment("tutorial_compose_native_spatial", "kotlin"), "    ")
+    tv_browse_body = indent(blocks.fragment("tutorial_tv_compose_browse", "kotlin"), "    ")
+    tv_media_body = indent(
+        blocks.fragment("tutorial_tv_compose_spatial_deck_carousel", "kotlin"), "    "
+    )
+    put(
+        module / "src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.lazy
+
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.LazyParchmentCardDeck
+import mobi.parchment.compose.lazy.LazyParchmentCarousel
+import mobi.parchment.compose.lazy.LazyParchmentGrid
+import mobi.parchment.compose.lazy.LazyParchmentList
+import mobi.parchment.compose.lazy.LazyParchmentShelf
+import mobi.parchment.compose.lazy.ParchmentAutoPlayLoopMode
+import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
+import mobi.parchment.compose.lazy.ParchmentCarouselOptions
+import mobi.parchment.compose.lazy.ParchmentGridCells
+import mobi.parchment.compose.lazy.ParchmentHapticDetentConfig
+import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
+import mobi.parchment.compose.lazy.ParchmentMotionPresets
+import mobi.parchment.compose.lazy.ParchmentPageIndicator
+import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
+import mobi.parchment.compose.lazy.ParchmentPlaybackFocusConfig
+import mobi.parchment.compose.lazy.items
+import mobi.parchment.compose.lazy.itemsIndexed
+import mobi.parchment.compose.lazy.maskClipFade
+import mobi.parchment.compose.lazy.parchmentAutoPlayFocusPause
+import mobi.parchment.compose.lazy.parchmentFocusToAlign
+import mobi.parchment.compose.lazy.parchmentHapticDetents
+import mobi.parchment.compose.lazy.parchmentPinchToZoom
+import mobi.parchment.compose.lazy.parchmentPlaybackFocusTarget
+import mobi.parchment.compose.lazy.parchmentSpatialMotion
+import mobi.parchment.compose.lazy.parchmentTvFocusGroup
+import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
+import mobi.parchment.compose.lazy.rememberParchmentCardDeckState
+import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
+import mobi.parchment.compose.lazy.rememberParchmentPlaybackFocusState
+import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
+import mobi.parchment.compose.lazy.rememberParchmentState
+import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.widget.adapterview.SnapAlignment
+
+@Composable
+internal fun ChapterBanner(pinProgress: Float) {{
+    check(pinProgress.isFinite())
+}}
+
+@Composable
+internal fun PrintRow(print: PrintItem, modifier: Modifier) {{
+    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun PrintCard(print: PrintItem, modifier: Modifier) {{
+    check(print.toString().isNotEmpty() && modifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun DeckCard(card: PrintItem, onPinClick: () -> Unit) {{
+    check(card.toString().isNotEmpty() && onPinClick.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun DeckActionBar(
+    canUndo: Boolean,
+    onNope: () -> Unit,
+    onLike: () -> Unit,
+    onSuperLike: () -> Unit,
+    onUndo: () -> Unit,
+    onReset: () -> Unit,
+) {{
+    check(
+        canUndo.toString().isNotEmpty() &&
+            onNope.toString().isNotEmpty() &&
+            onLike.toString().isNotEmpty() &&
+            onSuperLike.toString().isNotEmpty() &&
+            onUndo.toString().isNotEmpty() &&
+            onReset.toString().isNotEmpty(),
+    )
+}}
+
+@Composable
+internal fun CarouselPrintCard(print: PrintItem, captionModifier: Modifier) {{
+    check(print.toString().isNotEmpty() && captionModifier.toString().isNotEmpty())
+}}
+
+@Composable
+internal fun NativeSpatialTutorialSample(prints: List<PrintItem>, presetIndex: Int) {{
+{spatial_body}
+}}
+
+@Composable
+internal fun NativeCardDeckTutorialSample(
+    cards: List<PrintItem>,
+    onDismissed: (Int, Long, ParchmentCardSwipeDirection) -> Unit,
+    onTogglePin: (Long) -> Unit,
+) {{
+{deck_body}
+}}
+
+@Composable
+internal fun NativeCarouselTutorialSample(prints: List<PrintItem>) {{
+{carousel_body}
+}}
+
+@Composable
+internal fun NativeListQuickstartSample(prints: List<PrintItem>) {{
+{list_body}
+}}
+
+@Composable
+internal fun NativeGridQuickstartSample(
+    prints: List<PrintItem>,
+    onColumnTierChanged: (Int) -> Unit,
+) {{
+{grid_body}
+}}
+
+@Composable
+internal fun NativeSpatialQuickstartSample(prints: List<PrintItem>) {{
+{shelf_body}
+}}
+
+@Composable
+internal fun NativeTvBrowseTutorialSample(prints: List<PrintItem>) {{
+{tv_browse_body}
+}}
+
+@Composable
+internal fun NativeTvSpatialDeckCarouselTutorialSample(
+    prints: List<PrintItem>,
+    onTogglePin: (Long) -> Unit,
+) {{
+{tv_media_body}
+}}""",
+    )
+    put(
+        module / "build.gradle.kts",
+        f"""plugins {{
+    alias(libs.plugins.android.library)
+    alias(ui.plugins.compose.compiler)
+}}
+android {{
+    namespace = "mobi.parchment.compose.lazy"
+    compileSdk {{ version = release(37) {{ minorApiLevel = 1 }} }}
+    defaultConfig {{ minSdk = 24 }}
+    buildFeatures {{ compose = true }}
+    compileOptions {{
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }}
+}}
+kotlin {{
+    compilerOptions {{
+        allWarningsAsErrors.set(true)
+    }}
+}}
+{core_deps}
+dependencies {{
+    implementation(platform(ui.compose.bom))
+    implementation(ui.compose.runtime)
+    implementation(ui.compose.ui)
+    implementation(ui.compose.foundation)
+    implementation(ui.compose.saveable)
+    implementation(ui.compose.animation)
+}}""",
+    )
+
+
+def coroutines(root, blocks, ref, core_deps):
+    module = root / "coroutines"
+    for full_path in git_list_tree(ref, "coroutines/src/main"):
+        rel_path = full_path.removeprefix("coroutines/")
+        put(module / rel_path, git_show(ref, full_path))
+    if not (module / "src/main/AndroidManifest.xml").exists():
+        put(module / "src/main/AndroidManifest.xml", "<manifest/>")
+
+    pkg = module / "src/main/java/com/example/coast/coroutines"
+
+    vp_imports, vp_body = _split_kotlin_imports(blocks.fragment("coroutines_viewport", "kotlin"))
+    put(
+        pkg / "CoroutinesGuideViewport.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.ViewportState
+{vp_imports}
+
+private fun showRange(state: ViewportState) {{
+    check(state.toString().isNotEmpty())
+}}
+
+internal fun coroutinesViewport(
+    screenScope: CoroutineScope,
+    gallery: AbstractAdapterView<*, *>,
+): Job {{
+{indent(vp_body, "    ")}
+    return reading
+}}""",
+    )
+
+    lc_imports, lc_body = _split_kotlin_imports(blocks.fragment("coroutines_lifecycle", "kotlin"))
+    put(
+        pkg / "CoroutinesGuideLifecycle.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.ViewportState
+{lc_imports}
+
+private fun showRange(state: ViewportState) {{
+    check(state.toString().isNotEmpty())
+}}
+
+internal fun coroutinesLifecycle(
+    viewLifecycleOwner: LifecycleOwner,
+    gallery: AbstractAdapterView<*, *>,
+): Job {{
+{indent(lc_body, "    ")}
+    return watching
+}}""",
+    )
+
+    sc_imports, sc_body = _split_kotlin_imports(blocks.fragment("coroutines_scroll", "kotlin"))
+    put(
+        pkg / "CoroutinesGuideScroll.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.ScrollCompletion
+import mobi.parchment.widget.adapterview.listview.ListView
+{sc_imports}
+
+private fun showResult(
+    outcome: ScrollCompletion.Outcome?,
+    byId: ScrollCompletion.Outcome?,
+) {{
+    check(outcome?.name != "" || byId?.name != "")
+}}
+
+internal fun coroutinesScroll(
+    screenScope: CoroutineScope,
+    gallery: AbstractAdapterView<*, *>,
+    listView: ListView<*>,
+    position: Int,
+    itemId: Long,
+): Job {{
+{indent(sc_body, "    ")}
+    return waiting
+}}""",
+    )
+
+    ad_imports, ad_body = _split_kotlin_imports(blocks.fragment("coroutines_adapter", "kotlin"))
+    put(
+        pkg / "CoroutinesGuideAdapter.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import java.util.concurrent.Executor
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AsyncListAdapter
+{ad_imports}
+
+internal fun coroutinesAdapter(
+    screenScope: CoroutineScope,
+    adapter: AsyncListAdapter<String>,
+    updatedItems: List<String>,
+    onPublished: () -> Unit,
+): Pair<Executor, Job> {{
+{indent(ad_body, "    ")}
+    return diffExecutor to publishing
+}}""",
+    )
+
+    ck_imports, ck_body = _split_kotlin_imports(blocks.fragment("coroutines_checked", "kotlin"))
+    put(
+        pkg / "CoroutinesGuideChecked.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+{ck_imports}
+
+private fun renderSelection(ids: List<Long>) {{
+    check(ids.toString().isNotEmpty())
+}}
+
+internal fun coroutinesChecked(
+    screenScope: CoroutineScope,
+    gallery: AbstractAdapterView<*, *>,
+): Job {{
+{indent(ck_body, "    ")}
+    return selection
+}}""",
+    )
+
+    wr_imports, wr_body = _split_kotlin_imports(
+        blocks.fragment("coroutines_working_range", "kotlin")
+    )
+    put(
+        pkg / "CoroutinesGuideWorkingRange.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.WorkingRangeSnapshot
+import mobi.parchment.widget.adapterview.WorkingRangeTier
+{wr_imports}
+
+private fun updateBounds(snapshot: WorkingRangeSnapshot) {{
+    check(snapshot.toString().isNotEmpty())
+}}
+
+private fun startPrep(position: Int, tier: WorkingRangeTier) {{
+    check(position >= -1 && tier.name.isNotEmpty())
+}}
+
+private fun cancelPrep(position: Int, tier: WorkingRangeTier) {{
+    check(position >= -1 && tier.name.isNotEmpty())
+}}
+
+private fun cancelAllPendingPrep() = Unit
+
+private fun renderWorkingRange(snapshot: WorkingRangeSnapshot) {{
+    check(snapshot.toString().isNotEmpty())
+}}
+
+internal fun coroutinesWorkingRange(
+    screenScope: CoroutineScope,
+    gallery: AbstractAdapterView<*, *>,
+): Pair<Job, Job> {{
+{indent(wr_body, "    ")}
+    return ranges to snapshots
+}}""",
+    )
+
+    um_imports, um_body = _split_kotlin_imports(
+        blocks.fragment("coroutines_upcoming_media", "kotlin")
+    )
+    put(
+        pkg / "CoroutinesGuideUpcomingMedia.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.OnUpcomingMediaListener
+{um_imports}
+
+internal fun coroutinesUpcomingMedia(
+    screenScope: CoroutineScope,
+    gallery: AbstractAdapterView<*, *>,
+    media: OnUpcomingMediaListener,
+): Job {{
+{indent(um_body, "    ")}
+    return loading
+}}""",
+    )
+
+    ss_imports, ss_body = _split_kotlin_imports(
+        blocks.fragment("coroutines_saved_state", "kotlin")
+    )
+    ss_unreg = blocks.fragment("coroutines_unregister_saved_state", "kotlin")
+    put(
+        pkg / "CoroutinesGuideSavedState.kt",
+        f"""// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+
+package com.example.coast.coroutines
+
+import androidx.savedstate.SavedStateRegistryOwner
+{ss_imports}
+
+internal fun coroutinesSavedState(owner: SavedStateRegistryOwner): ShelfStateStore {{
+{indent(ss_body, "    ")}
+{indent(ss_unreg, "    ")}
+    return shelves
+}}""",
+    )
+
+    put(
+        module / "build.gradle.kts",
+        f"""plugins {{
+    alias(libs.plugins.android.library)
+}}
+android {{
+    namespace = "mobi.parchment.coroutines"
+    compileSdk {{ version = release(37) {{ minorApiLevel = 1 }} }}
+    defaultConfig {{ minSdk = 24 }}
+    compileOptions {{
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }}
+}}
+kotlin {{
+    compilerOptions {{
+        allWarningsAsErrors.set(true)
+    }}
+}}
+{core_deps}
+dependencies {{
+    implementation(ui.coroutines.core)
+    implementation(ui.coroutines.android)
+    implementation(platform(ui.compose.bom))
+    implementation(ui.compose.ui)
+}}""",
+    )
+
+
 def compose(root, blocks, ref):
     module = root / "compose"
     source = "examples/compose/"
@@ -539,12 +1393,7 @@ import androidx.compose.ui.Modifier
 
 {blocks.fragment("composable", "kotlin")}""",
     )
-    core_decl = blocks.declaration("core")
-    core_deps = (
-        "dependencies {" + core_decl.split("\ndependencies {", 1)[1]
-        if "\ndependencies {" in core_decl
-        else core_decl
-    )
+    core_deps = _core_dependency_block(blocks)
     extra_deps = []
     if re.search(r"^\s*compose-runtime\s*=", compose_catalog, re.MULTILINE):
         extra_deps.append("    implementation(ui.compose.runtime)")
@@ -581,6 +1430,7 @@ dependencies {{
     implementation(ui.compose.saveable){extra_deps_block}
 }}""",
     )
+    return core_deps
 
 
 def fragments(root, blocks, preview, meta):
@@ -609,6 +1459,9 @@ def fragments(root, blocks, preview, meta):
             },
         ),
     )
+    if preview:
+        put(app / "NextFeatureFragments.java", next_feature_fragments(blocks))
+        put(app / "NextTutorialFragments.java", next_tutorial_fragments(blocks, ref))
     bridge = root / "bridge"
     put(
         bridge / "src/main/res/values/ids.xml",
@@ -637,4 +1490,7 @@ def fragments(root, blocks, preview, meta):
             ),
         )
     android_tests(bridge, blocks, ref)
-    compose(root, blocks, ref)
+    core_deps = compose(root, blocks, ref)
+    if preview:
+        compose_native(root, blocks, ref, core_deps)
+        coroutines(root, blocks, ref, core_deps)

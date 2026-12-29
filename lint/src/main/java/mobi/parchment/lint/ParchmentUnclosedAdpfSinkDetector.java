@@ -13,13 +13,20 @@ import com.android.tools.lint.detector.api.Scope;
 import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
+import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiNamedElement;
+import com.intellij.psi.PsiType;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import org.jetbrains.kotlin.name.FqName;
+import org.jetbrains.kotlin.psi.KtClassOrObject;
 import org.jetbrains.kotlin.psi.KtProperty;
 import org.jetbrains.uast.UAnnotated;
 import org.jetbrains.uast.UBinaryExpression;
@@ -30,10 +37,12 @@ import org.jetbrains.uast.UDeclarationsExpression;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
 import org.jetbrains.uast.UField;
+import org.jetbrains.uast.UFile;
 import org.jetbrains.uast.ULambdaExpression;
 import org.jetbrains.uast.ULocalVariable;
 import org.jetbrains.uast.UMethod;
 import org.jetbrains.uast.UParenthesizedExpression;
+import org.jetbrains.uast.UPostfixExpression;
 import org.jetbrains.uast.UQualifiedReferenceExpression;
 import org.jetbrains.uast.UReferenceExpression;
 import org.jetbrains.uast.UReturnExpression;
@@ -67,6 +76,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
 
     private static final String ADPF_SINK_FQCN = "mobi.parchment.adpf.AdpfWorkloadHintSink";
     private static final String ADPF_SINK_SIMPLE = "AdpfWorkloadHintSink";
+    private static final String DELEGATE_FIELD_SUFFIX = "$delegate";
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
@@ -99,6 +109,40 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         return false;
     }
 
+    private static boolean isReceiverPreservingScopeCall(final UElement element) {
+        if (!(element instanceof UCallExpression)) {
+            return false;
+        }
+        final String name = ParchmentLintSupport.callName((UCallExpression) element);
+        return "also".equals(name) || "apply".equals(name);
+    }
+
+    private static UElement unwrapReceiverPreservingScopeParent(
+            final UElement current, final UElement parent) {
+        if (parent instanceof UQualifiedReferenceExpression) {
+            final UQualifiedReferenceExpression qualified = (UQualifiedReferenceExpression) parent;
+            if (qualified.getReceiver() == current
+                    && isReceiverPreservingScopeCall(qualified.getSelector())) {
+                return qualified;
+            }
+        }
+        if (parent instanceof UCallExpression
+                && ((UCallExpression) parent).getReceiver() == current
+                && isReceiverPreservingScopeCall(parent)) {
+            return parent;
+        }
+        return null;
+    }
+
+    private static String normalizeDelegateName(final String rawName) {
+        if (rawName != null
+                && rawName.endsWith(DELEGATE_FIELD_SUFFIX)
+                && rawName.length() > DELEGATE_FIELD_SUFFIX.length()) {
+            return rawName.substring(0, rawName.length() - DELEGATE_FIELD_SUFFIX.length());
+        }
+        return rawName;
+    }
+
     private static UElement outermostCreateExpression(final UCallExpression call) {
         UElement current = call;
         while (current != null) {
@@ -109,7 +153,12 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                     && ((UQualifiedReferenceExpression) parent).getSelector() == current) {
                 current = parent;
             } else {
-                break;
+                final UElement scopeParent = unwrapReceiverPreservingScopeParent(current, parent);
+                if (scopeParent != null) {
+                    current = scopeParent;
+                } else {
+                    break;
+                }
             }
         }
         return current;
@@ -210,6 +259,11 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                 current = parent;
                 continue;
             }
+            final UElement scopeParent = unwrapReceiverPreservingScopeParent(current, parent);
+            if (scopeParent != null) {
+                current = scopeParent;
+                continue;
+            }
             if (parent instanceof UReturnExpression) {
                 final UReturnExpression ret = (UReturnExpression) parent;
                 final UElement jumpTarget = ret.getJumpTarget();
@@ -252,16 +306,26 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             }
             if (parent instanceof UField) {
                 final UField field = (UField) parent;
-                final String name = field.getName();
-                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(field);
+                final String name = normalizeDelegateName(field.getName());
+                PsiElement psi = field.getSourcePsi();
+                if (psi == null) {
+                    psi = field.getJavaPsi();
+                }
+                final String key =
+                        name != null ? ParchmentLintSupport.psiElementKey(psi, name) : null;
                 final UClass ownerClass = UastUtils.getParentOfType(field, UClass.class, true);
                 final String ownerFqn = ownerClass != null ? ownerClass.getQualifiedName() : null;
                 return name != null ? SinkTarget.field(name, key, ownerFqn) : SinkTarget.NONE;
             }
             if (parent instanceof ULocalVariable) {
                 final ULocalVariable local = (ULocalVariable) parent;
-                final String name = local.getName();
-                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(local);
+                final String name = normalizeDelegateName(local.getName());
+                PsiElement psi = local.getSourcePsi();
+                if (psi == null) {
+                    psi = local.getJavaPsi();
+                }
+                final String key =
+                        name != null ? ParchmentLintSupport.psiElementKey(psi, name) : null;
                 return name != null && key != null ? SinkTarget.local(name, key) : SinkTarget.NONE;
             }
             if (parent instanceof UBinaryExpression) {
@@ -293,18 +357,64 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         return false;
     }
 
+    private static UExpression unwrapReceiver(final UExpression raw) {
+        UExpression current = raw;
+        while (current != null) {
+            if (current instanceof UParenthesizedExpression) {
+                current = ((UParenthesizedExpression) current).getExpression();
+            } else if (current instanceof UPostfixExpression
+                    && "!!".equals(((UPostfixExpression) current).getOperator().getText())) {
+                current = ((UPostfixExpression) current).getOperand();
+            } else {
+                break;
+            }
+        }
+        return current;
+    }
+
+    private static String receiverTypeQualifiedName(final UExpression receiver) {
+        if (receiver == null) {
+            return null;
+        }
+        final PsiType type = receiver.getExpressionType();
+        if (type instanceof PsiClassType) {
+            final PsiClass resolved = ((PsiClassType) type).resolve();
+            if (resolved != null && resolved.getQualifiedName() != null) {
+                return resolved.getQualifiedName();
+            }
+            return ((PsiClassType) type).getClassName();
+        }
+        return null;
+    }
+
+    private static String ktPropertyOwnerFqn(final KtProperty ktProperty) {
+        PsiElement parent = ktProperty.getParent();
+        while (parent != null) {
+            if (parent instanceof KtClassOrObject) {
+                final FqName fqName = ((KtClassOrObject) parent).getFqName();
+                return fqName != null ? fqName.asString() : ((KtClassOrObject) parent).getName();
+            }
+            parent = parent.getParent();
+        }
+        return null;
+    }
+
     private static SinkTarget resolveAssignmentTarget(final UExpression rawLeft) {
-        final UExpression left = ParchmentLintSupport.unwrapParentheses(rawLeft);
+        final UExpression left = unwrapReceiver(rawLeft);
         boolean explicitThis = false;
+        boolean qualifiedMember = false;
+        UExpression qualifiedReceiver = null;
         UExpression leaf = left;
         if (left instanceof UQualifiedReferenceExpression) {
             final UQualifiedReferenceExpression qualified = (UQualifiedReferenceExpression) left;
-            if (ParchmentLintSupport.unwrapParentheses(qualified.getReceiver())
-                    instanceof UThisExpression) {
+            final UExpression rec = unwrapReceiver(qualified.getReceiver());
+            if (rec instanceof UThisExpression) {
                 explicitThis = true;
                 leaf = qualified.getSelector();
             } else {
-                return SinkTarget.NONE;
+                qualifiedMember = true;
+                qualifiedReceiver = rec;
+                leaf = qualified.getSelector();
             }
         }
         if (!(leaf instanceof UReferenceExpression)) {
@@ -320,33 +430,69 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                 return SinkTarget.NONE;
             }
             final String key = ParchmentLintSupport.psiElementKey(ktProperty, name);
-            if (ktProperty.isLocal()) {
+            if (ktProperty.isLocal() && !qualifiedMember) {
                 return SinkTarget.local(name, key);
             }
-            final UClass owner = UastUtils.getParentOfType(rawLeft, UClass.class, false);
-            return SinkTarget.field(name, key, owner != null ? owner.getQualifiedName() : null);
+            String ownerFqn = null;
+            if (rawResolved instanceof PsiMember) {
+                final PsiClass owner = ((PsiMember) rawResolved).getContainingClass();
+                ownerFqn = owner != null ? owner.getQualifiedName() : null;
+            }
+            if (ownerFqn == null) {
+                ownerFqn = ktPropertyOwnerFqn(ktProperty);
+            }
+            if (ownerFqn == null && !qualifiedMember) {
+                final UClass owner = UastUtils.getParentOfType(rawLeft, UClass.class, false);
+                ownerFqn = owner != null ? owner.getQualifiedName() : null;
+            }
+            if (ownerFqn == null && qualifiedMember) {
+                ownerFqn = receiverTypeQualifiedName(qualifiedReceiver);
+            }
+            return qualifiedMember
+                    ? SinkTarget.qualifiedField(name, key, ownerFqn)
+                    : SinkTarget.field(name, key, ownerFqn);
         }
         if (canonical instanceof PsiField) {
             final PsiField field = (PsiField) canonical;
             final String name = field.getName();
             final String key = ParchmentLintSupport.psiElementKey(field, name);
             final PsiClass owner = field.getContainingClass();
-            return SinkTarget.field(name, key, owner != null ? owner.getQualifiedName() : null);
+            final String ownerFqn =
+                    owner != null
+                            ? owner.getQualifiedName()
+                            : (qualifiedMember
+                                    ? receiverTypeQualifiedName(qualifiedReceiver)
+                                    : null);
+            return qualifiedMember
+                    ? SinkTarget.qualifiedField(name, key, ownerFqn)
+                    : SinkTarget.field(name, key, ownerFqn);
         }
         if (rawResolved instanceof PsiMethod) {
             final PsiMethod method = (PsiMethod) rawResolved;
             final String propName = propertyNameFromAccessor(method);
             if (propName != null) {
                 final PsiClass owner = method.getContainingClass();
-                final String ownerFqn = owner != null ? owner.getQualifiedName() : null;
+                final String ownerFqn =
+                        owner != null
+                                ? owner.getQualifiedName()
+                                : (qualifiedMember
+                                        ? receiverTypeQualifiedName(qualifiedReceiver)
+                                        : null);
                 final PsiField backingField =
                         owner != null ? owner.findFieldByName(propName, true) : null;
                 final String key =
                         backingField != null
                                 ? ParchmentLintSupport.psiElementKey(backingField, propName)
                                 : (ownerFqn != null ? ownerFqn + "#" + propName : propName);
-                return SinkTarget.field(propName, key, ownerFqn);
+                return qualifiedMember
+                        ? SinkTarget.qualifiedField(propName, key, ownerFqn)
+                        : SinkTarget.field(propName, key, ownerFqn);
             }
+        }
+        if (qualifiedMember) {
+            final String name = ParchmentLintSupport.simpleReferenceName(leaf);
+            final String ownerFqn = receiverTypeQualifiedName(qualifiedReceiver);
+            return name != null ? SinkTarget.qualifiedField(name, null, ownerFqn) : SinkTarget.NONE;
         }
         if (explicitThis) {
             final String name = ParchmentLintSupport.simpleReferenceName(leaf);
@@ -414,20 +560,24 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
         if (rawReceiver == null || target.mKind == TargetKind.NONE) {
             return false;
         }
-        final UExpression receiver = ParchmentLintSupport.unwrapParentheses(rawReceiver);
+        final UExpression receiver = unwrapReceiver(rawReceiver);
         if (target.mKind == TargetKind.LOCAL) {
             final String receiverKey = ParchmentLintSupport.resolveVariableKey(receiver);
             return target.mKey != null && target.mKey.equals(receiverKey);
         }
-        // FIELD matching: require exact same field/property identity (never substring/endsWith).
+        // FIELD / QUALIFIED_FIELD matching: require exact same field/property identity.
         UExpression leaf = receiver;
         boolean explicitThis = false;
+        UExpression qualifiedReceiver = null;
         if (receiver instanceof UQualifiedReferenceExpression) {
             final UQualifiedReferenceExpression qualified =
                     (UQualifiedReferenceExpression) receiver;
-            if (ParchmentLintSupport.unwrapParentheses(qualified.getReceiver())
-                    instanceof UThisExpression) {
+            final UExpression rec = unwrapReceiver(qualified.getReceiver());
+            if (rec instanceof UThisExpression) {
                 explicitThis = true;
+                leaf = qualified.getSelector();
+            } else if (target.mKind == TargetKind.QUALIFIED_FIELD) {
+                qualifiedReceiver = rec;
                 leaf = qualified.getSelector();
             } else {
                 return false;
@@ -451,6 +601,10 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             final String key = ParchmentLintSupport.psiElementKey(ktProp, name);
             if (target.mKey != null && target.mKey.equals(key)) {
                 return true;
+            }
+            final String propOwner = ktPropertyOwnerFqn(ktProp);
+            if (target.mOwnerFqn != null && propOwner != null) {
+                return target.mOwnerFqn.equals(propOwner);
             }
             return sameOwnerOrUnqualified(leaf, target.mOwnerFqn);
         }
@@ -481,11 +635,17 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             // Resolved to a non-field symbol (e.g., shadowing local variable or parameter).
             return false;
         }
-        // Unresolved receiver fallback: exact identifier or this.<memberName> only.
+        // Unresolved receiver fallback: exact identifier or this.<memberName> /
+        // <holder>.<memberName> only.
         final String exactName = ParchmentLintSupport.simpleReferenceName(leaf);
-        return exactName != null
-                && exactName.equals(target.mMemberName)
-                && (explicitThis || sameOwnerOrUnqualified(leaf, target.mOwnerFqn));
+        if (exactName == null || !exactName.equals(target.mMemberName)) {
+            return false;
+        }
+        if (target.mKind == TargetKind.QUALIFIED_FIELD) {
+            final String recType = receiverTypeQualifiedName(qualifiedReceiver);
+            return target.mOwnerFqn == null || recType == null || target.mOwnerFqn.equals(recType);
+        }
+        return explicitThis || sameOwnerOrUnqualified(leaf, target.mOwnerFqn);
     }
 
     private static boolean sameOwnerOrUnqualified(final UElement element, final String ownerFqn) {
@@ -502,7 +662,8 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
     private enum TargetKind {
         NONE,
         LOCAL,
-        FIELD
+        FIELD,
+        QUALIFIED_FIELD
     }
 
     private static final class SinkTarget {
@@ -530,6 +691,11 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
 
         static SinkTarget field(final String name, final String key, final String ownerFqn) {
             return new SinkTarget(TargetKind.FIELD, name, key, ownerFqn);
+        }
+
+        static SinkTarget qualifiedField(
+                final String name, final String key, final String ownerFqn) {
+            return new SinkTarget(TargetKind.QUALIFIED_FIELD, name, key, ownerFqn);
         }
     }
 
@@ -564,6 +730,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
 
     private static final class CloseCallFinder extends AbstractUastVisitor {
         private final SinkTarget mTarget;
+        private final Set<String> mAliasKeys = new HashSet<String>();
         private boolean mClosed;
 
         CloseCallFinder(final SinkTarget target) {
@@ -572,6 +739,36 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
 
         boolean isClosed() {
             return mClosed;
+        }
+
+        private boolean matchesTargetOrAlias(final UExpression receiver) {
+            if (receiver == null) {
+                return false;
+            }
+            if (receiverMatchesTarget(receiver, mTarget)) {
+                return true;
+            }
+            if (!mAliasKeys.isEmpty()) {
+                final String key =
+                        ParchmentLintSupport.resolveVariableKey(unwrapReceiver(receiver));
+                return key != null && mAliasKeys.contains(key);
+            }
+            return false;
+        }
+
+        @Override
+        public boolean visitLocalVariable(final ULocalVariable node) {
+            if (mClosed) {
+                return true;
+            }
+            final UExpression init = node.getUastInitializer();
+            if (init != null && receiverMatchesTarget(init, mTarget)) {
+                final String key = ParchmentLintSupport.resolveDeclaredVariableKey(node);
+                if (key != null) {
+                    mAliasKeys.add(key);
+                }
+            }
+            return false;
         }
 
         @Override
@@ -584,7 +781,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                 for (int i = 0; i < resources.size(); i++) {
                     final UAnnotated resource = resources.get(i);
                     if (resource instanceof UExpression
-                            && receiverMatchesTarget((UExpression) resource, mTarget)) {
+                            && matchesTargetOrAlias((UExpression) resource)) {
                         mClosed = true;
                         return true;
                     }
@@ -609,7 +806,7 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
                         receiver = parent.getReceiver();
                     }
                 }
-                if (receiverMatchesTarget(receiver, mTarget)) {
+                if (matchesTargetOrAlias(receiver)) {
                     mClosed = true;
                     return true;
                 }
@@ -641,10 +838,24 @@ public final class ParchmentUnclosedAdpfSinkDetector extends Detector implements
             if (hasCloseInScope(enclosingMethod, target)) {
                 return;
             }
-            if (target.mKind == TargetKind.FIELD) {
+            if (target.mKind == TargetKind.FIELD || target.mKind == TargetKind.QUALIFIED_FIELD) {
                 final UClass enclosingClass = UastUtils.getParentOfType(node, UClass.class, false);
                 if (hasCloseInScope(enclosingClass, target)) {
                     return;
+                }
+                if (target.mKind == TargetKind.QUALIFIED_FIELD && target.mOwnerFqn != null) {
+                    final UFile file = UastUtils.getParentOfType(node, UFile.class, false);
+                    if (file != null) {
+                        final List<UClass> classes = file.getClasses();
+                        for (int i = 0; i < classes.size(); i++) {
+                            final UClass candidate = classes.get(i);
+                            if (candidate != enclosingClass
+                                    && target.mOwnerFqn.equals(candidate.getQualifiedName())
+                                    && hasCloseInScope(candidate, target)) {
+                                return;
+                            }
+                        }
+                    }
                 }
             }
             mContext.report(

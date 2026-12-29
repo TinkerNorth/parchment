@@ -4,11 +4,16 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 
@@ -57,7 +62,7 @@ public fun ParchmentMasonryGrid(
 }
 
 /**
- * Single-owner controller for [ParchmentMasonryGrid] exposing the active resolved lane count.
+ * Single-owner controller for [ParchmentMasonryGrid] exposing the snapshot-backed active lane count.
  *
  * @param state reading-position state store owned or shared by this controller
  */
@@ -65,9 +70,20 @@ public fun ParchmentMasonryGrid(
 public class ParchmentMasonryGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
-    /** Active lane count of the attached masonry grid, or `0` while detached. */
+    private var laneCountState: Int by mutableIntStateOf(0)
+
+    /** Snapshot-backed active lane count of the attached masonry grid, or `0` while detached. */
     public val laneCount: Int
-        get() = (attachedView as? MasonryGridView<*>)?.laneCount ?: 0
+        get() = laneCountState
+
+    override fun syncViewState(view: AbstractAdapterView<*, *>) {
+        val grid = view as? MasonryGridView<*> ?: return
+        laneCountState = grid.laneCount
+    }
+
+    override fun clearViewState() {
+        laneCountState = 0
+    }
 }
 
 /**
@@ -93,7 +109,10 @@ public fun rememberParchmentMasonryGridController(state: ShelfStateStore): Parch
     return controller
 }
 
-private fun createMasonryGrid(context: Context): MasonryGridView<Adapter> = MasonryGridView(context)
+private fun createMasonryGrid(context: Context): MasonryGridView<Adapter> =
+    MasonryGridView<Adapter>(context).apply {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun applyMasonryColumns(
     grid: MasonryGridView<Adapter>,

@@ -16,12 +16,17 @@ import android.widget.ImageView;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestBuilder;
 import com.bumptech.glide.RequestManager;
+import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.resource.bitmap.DownsampleStrategy;
 import com.bumptech.glide.request.target.Target;
 import mobi.parchment.sample.R;
 
 public final class CoastImage extends ImageView {
+    static final int MAX_CARD_DIMENSION_PX = 1280;
+    static final int MAX_BACKDROP_WIDTH_PX = 1920;
+    static final int MAX_BACKDROP_HEIGHT_PX = 1080;
+
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final SparseArray<Size> PRINT_SIZES = new SparseArray<>();
 
@@ -59,6 +64,7 @@ public final class CoastImage extends ImageView {
     private int mArtwork;
     private int mRequestedArtwork;
     private int mRequestedSample;
+    private boolean mBackdrop;
     private RequestManager mRequests;
     private final Runnable mClearDetached = new ClearDetached(this);
     private boolean mMeasuredFlexibly;
@@ -71,15 +77,34 @@ public final class CoastImage extends ImageView {
     }
 
     void show(final int resource, final int member) {
+        mBackdrop = false;
         show(resource, STANDARD[member]);
     }
 
     void showCentered(final int resource) {
+        mBackdrop = false;
+        show(resource, CENTER);
+    }
+
+    void showBackdrop(final int resource) {
+        mBackdrop = true;
         show(resource, CENTER);
     }
 
     void showTop(final int resource) {
+        mBackdrop = false;
         show(resource, TOP);
+    }
+
+    boolean isArtworkLoaded() {
+        if (mArtwork == 0) {
+            return true;
+        }
+        final Drawable drawable = getDrawable();
+        return drawable != null
+                && drawable != mPlaceholder
+                && drawable.getIntrinsicWidth() > 0
+                && drawable.getIntrinsicHeight() > 0;
     }
 
     static Size sourceSize(final int resource) {
@@ -87,6 +112,7 @@ public final class CoastImage extends ImageView {
     }
 
     void showScene(final int scene, final int member) {
+        mBackdrop = false;
         final Framing framing =
                 member < STANDARD.length
                         ? STANDARD[member]
@@ -141,12 +167,13 @@ public final class CoastImage extends ImageView {
 
     private void requestArtwork(final int width, final int height) {
         if (mArtwork == 0 || !isAttachedToWindow() || width <= 0 || height <= 0) return;
-        final int sample = decodeSample(mArtwork, mFraming, width, height);
+        final int sample = decodeSample(mArtwork, mFraming, width, height, mBackdrop);
         if (mRequestedArtwork == mArtwork && mRequestedSample <= sample) return;
         mRequestedArtwork = mArtwork;
         mRequestedSample = sample;
         if (mRequests == null) mRequests = Glide.with(this);
-        artworkRequest(getContext(), mRequests, mArtwork, sample, mPlaceholder).into(this);
+        artworkRequest(getContext(), mRequests, mArtwork, sample, mPlaceholder, mBackdrop)
+                .into(this);
     }
 
     static Target<Bitmap> preload(
@@ -156,18 +183,55 @@ public final class CoastImage extends ImageView {
             final int crop,
             final int width,
             final int height) {
-        final int sample = decodeSample(artwork, STANDARD[crop], width, height);
-        return artworkRequest(context, requests, artwork, sample, null).preload();
+        final int sample = decodeSample(artwork, STANDARD[crop], width, height, false);
+        return artworkRequest(context, requests, artwork, sample, null, false).preload();
+    }
+
+    static int[] computeDecodeDimensions(
+            final Context context,
+            final int artwork,
+            final int viewWidth,
+            final int viewHeight,
+            final boolean backdrop) {
+        final int sample =
+                decodeSample(
+                        artwork, backdrop ? CENTER : STANDARD[0], viewWidth, viewHeight, backdrop);
+        return cappedOverrideDimensions(context, sourceSize(artwork), sample, backdrop);
     }
 
     private static int decodeSample(
-            final int artwork, final Framing framing, final int width, final int height) {
+            final int artwork,
+            final Framing framing,
+            final int width,
+            final int height,
+            final boolean backdrop) {
         final Size size = sourceSize(artwork);
+        final int maxWidth = backdrop ? MAX_BACKDROP_WIDTH_PX : MAX_CARD_DIMENSION_PX;
+        final int maxHeight = backdrop ? MAX_BACKDROP_HEIGHT_PX : MAX_CARD_DIMENSION_PX;
+        final int boundedWidth = Math.max(1, Math.min(width, maxWidth));
+        final int boundedHeight = Math.max(1, Math.min(height, maxHeight));
         final int fit =
                 Math.min(
-                        size.getWidth() / (int) Math.ceil(width * framing.mZoom),
-                        size.getHeight() / (int) Math.ceil(height * framing.mZoom));
+                        size.getWidth() / (int) Math.ceil(boundedWidth * framing.mZoom),
+                        size.getHeight() / (int) Math.ceil(boundedHeight * framing.mZoom));
         return Math.max(1, Integer.highestOneBit(fit));
+    }
+
+    private static int[] cappedOverrideDimensions(
+            final Context context, final Size size, final int sample, final boolean backdrop) {
+        int targetWidth = Math.max(1, size.getWidth() / sample);
+        int targetHeight = Math.max(1, size.getHeight() / sample);
+        if (backdrop || TvMode.isTelevision(context)) {
+            final int maxWidth = backdrop ? MAX_BACKDROP_WIDTH_PX : MAX_CARD_DIMENSION_PX;
+            final int maxHeight = backdrop ? MAX_BACKDROP_HEIGHT_PX : MAX_CARD_DIMENSION_PX;
+            if (targetWidth > maxWidth || targetHeight > maxHeight) {
+                final float scale =
+                        Math.min((float) maxWidth / targetWidth, (float) maxHeight / targetHeight);
+                targetWidth = Math.max(1, Math.round(targetWidth * scale));
+                targetHeight = Math.max(1, Math.round(targetHeight * scale));
+            }
+        }
+        return new int[] {targetWidth, targetHeight};
     }
 
     private static RequestBuilder<Bitmap> artworkRequest(
@@ -175,12 +239,15 @@ public final class CoastImage extends ImageView {
             final RequestManager requests,
             final int artwork,
             final int sample,
-            final Drawable placeholder) {
+            final Drawable placeholder,
+            final boolean backdrop) {
         final Size size = sourceSize(artwork);
+        final int[] override = cappedOverrideDimensions(context, size, sample, backdrop);
         final RequestBuilder<Bitmap> request =
                 requests.asBitmap()
+                        .format(DecodeFormat.PREFER_RGB_565)
                         .placeholder(placeholder)
-                        .override(size.getWidth() / sample, size.getHeight() / sample)
+                        .override(override[0], override[1])
                         .downsample(DownsampleStrategy.AT_LEAST)
                         .dontTransform()
                         .diskCacheStrategy(DiskCacheStrategy.NONE);

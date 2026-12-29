@@ -26,7 +26,7 @@ Adapter (any android.widget.Adapter)
   ChildTouchGestureListener → AdapterAnimator → ScrollAnimator (ScrollPhysics) + VsyncFrameScheduler
 ```
 
-`MaskedCarouselLayout` specializes the list layout for a finite horizontal strip. Its preset and preferred card width determine the visible part of each measured card. [Carousel setup](USAGE.md#masked-photo-carousels)
+`MaskedCarouselLayout` specializes the list layout for a horizontal or vertical strip (finite or circular). Its preset and preferred card width determine the visible part of each measured card. [Carousel setup](USAGE.md#masked-photo-carousels)
 
 The optional `PatternLayoutManager` belongs to a separate AndroidX pipeline. RecyclerView supplies the adapter, view holders, recycler, updates and item animator. The bridge lays out finite pattern groups and exposes their geometry to `PatternSnapHelper`. [Bridge setup and limits](../recyclerview/README.md)
 
@@ -238,20 +238,21 @@ recovery on cooling), and degrade `ParallaxStage` to reduced-motion cuts under
 To keep `:library` and `:recyclerview` strictly pure Java (zero native `.so`
 binaries) while still supporting Android 16 (API 36)+ Adaptive Performance
 Hints, `AbstractAdapterView` exposes an opt-in `WorkloadHintSink` SPI
-(`setWorkloadHintSink()` / `getWorkloadHintSink()`, `null` by default). While
-`WorkloadHintSink` and `AdpfWorkloadHintSink` expose both `cpu` and `gpu`
-flags, `AbstractAdapterView` dispatches CPU-only hints (`cpu = true, gpu =
+(`setWorkloadHintSink()` / `getWorkloadHintSink()`, `null` by default). By
+default `AbstractAdapterView` dispatches CPU-only hints (`cpu = true, gpu =
 false`) rate-limited to a `250 ms` cooldown on post-idle `TOUCH_DOWN` (`>= 100
 ms` idle dwell), fast `FLING_START` (`>= 600 dp/s`), and `PROGRAMMATIC_JUMP`,
 gated on attached/visible/shown/enabled/non-empty/non-passive hosts with
 `getWindowVisibility() == View.VISIBLE` and suppressed whenever
-`ThermalGovernor` is in `SEVERE`. Applications opting into native ADPF hints
-can attach `AdpfWorkloadHintSink` from the optional `:adpf` companion artifact
-(`mobi.parchment:parchment-adpf`), which uses a tiny pure-C11 JNI bridge
-resolving `APerformanceHint_notifyWorkloadIncrease` dynamically via `dlsym` on
-API 36+ (shipping 16 KB-aligned ELF64 shared libraries with zero
-`libc++_shared.so`, and degrading to a safe no-op when unsupported or below
-API 36).
+`ThermalGovernor` is in `SEVERE`; calling `setGpuWorkloadHintsEnabled(true)`
+adds GPU flags to those burst hints and enables explicit GPU burst notifications
+via `notifyGpuWorkloadIncrease(long)` -> `WorkloadHintSink.notifyGpuWorkloadIncrease(boolean, long)`.
+Applications opting into native ADPF hints can attach `AdpfWorkloadHintSink`
+from the optional `:adpf` companion artifact (`mobi.parchment:parchment-adpf`),
+which uses a tiny pure-C11 JNI bridge resolving
+`APerformanceHint_notifyWorkloadIncrease` dynamically via `dlsym` on API 36+
+(shipping 16 KB-aligned ELF64 shared libraries with zero `libc++_shared.so`, and
+degrading to a safe no-op when unsupported or below API 36).
 
 The step itself:
 
@@ -421,6 +422,8 @@ Reattaching restores both
 
 On `MaskedCarouselView`, API 33+ hardware canvases can also replace software path clipping with an AGSL `RuntimeShader` analytic rounded-rectangle SDF mask (`parchment_cardCornerRadius`, `setCardCornerRadius()`, `setHardwareShaderMaskingEnabled()`, and `isHardwareShaderMaskingActive()`), falling back cleanly on pre-API 33 devices and software canvases; separately, `BlurEffects` and `DownsampledBlur` provide an API 31+ `RenderEffect`-backed `0.25×` downsampled blur helper for decorative backdrops (safe no-op on API 21–30).
 
+When an opt-in `SpatialMotionPolicy` (such as the seven 3D presets in `CardTransformPresets`: `coverFlow3D`, `cylindricalWheel`, `cardCube`, `bookFlip`, `accordionFold`, `helixDepthWheel`, and `cardDeckStack`) is installed via `AbstractAdapterView.setItemMotionPolicy()`, `applySpatialMotionPolicy()` evaluates every eligible child into a single host-owned scratch `MotionTransform3D` (`scratch.reset()` before each child) without steady-state heap allocations—skipping pinned headings, active `ItemTransitions`, and `CardDeckTouchController`-controlled or parked cards, and cutting cleanly to identity transforms under reduced motion. Each evaluation applies 2D/3D view transforms, pivot fractions, and density-squared perspective camera distance (`MotionTransform3D.applyToView()`), and populates reusable per-child primitive arrays for logical Z-order, depth-dimming alpha, specular intensity, and visibility/back-face culling. Whenever Z-orders vary—or when a non-culled child holds focus (receiving a focused Z-order boost strictly below any pinned heading)—`AbstractAdapterView` sorts an index permutation back-to-front (pinning any active sticky heading last/frontmost) and enables `setChildrenDrawingOrderEnabled(true)` so `getChildDrawingOrder()` and `childInDrawingOrder()` unify Z-ordered painting, hit-testing (`OnItemClickListener`, `ItemGestures`, `DragRangeSelectController`, `CardDeckTouchController`), and back-face culling: `drawChild()` returns `false` immediately for culled children, `childInDrawingOrder()` returns `null` for them, and `dispatchCollectionTouch()` temporarily hides motion-culled children around down/hover dispatch. For children with positive `dimAlpha` or `specularIntensity` (skipping specular sheen under `ThermalGovernor.Tier.SEVERE`), `drawChild()` delegates to `drawChildWithMotionOverlay()`: when a `CarouselWindow` or `clipToOutline` rounded-rect child already clips its own bounds, it composites the dim scrim and specular gradient directly with `PorterDuff.Mode.SRC_OVER` without allocating an offscreen `saveLayer` (preserving Mali-G31 / 4K TV GPU memory bandwidth); for unclipped or non-opaque shapes, it falls back to a bounded `canvas.saveLayer(...)` around `super.drawChild()` and composites using `PorterDuff.Mode.SRC_ATOP` inside the card's rounded geometry (`CarouselWindow` corner radius or API 24+ `ViewOutlineProvider` rounded outline) so shading conforms tightly to rounded card corners without bleeding into transparent margins.
+
 `AbstractAdapterView.dispatchDraw` hands the canvas to `CellDivider` after child drawing. A divider belongs on every edge internal
 to the content and on none at the content's outer boundary, and `CellDivider`
 gets that by working in edges rather than in full-breadth lines. It walks the
@@ -455,78 +458,56 @@ gets no divider at all (`gridDivider_withANegativeCellSpacing_isNotDrawn`,
 which is why a zero spacing still draws
 (`isAGap_forANeighbourTouchingTheEndEdge_isTrue`).
 
-The two passes are one method over a strategy, the way `snapposition/` and
-`pageinterval/` hold one algorithm each. They read the same four spans with the
-roles of the axes swapped and fill the `Rect` in opposite orders, so
-`divideraxis/` holds that swap: `DividerAxisInterface` answers `getStart`,
-`getEnd`, `getBandStart`, `getBandEnd` and `setDividerBounds`, and
-`SizeDividerAxis` and `BreadthDividerAxis` are built once in `CellDivider`'s
-constructor and reused every frame. Both reach orientation only through
-`ScrollDirectionManager`, so there is still exactly one place in the engine that
-knows about left and top. What the passes share besides the axis is the
-geometry, and that lives in `CellEdges`: whether a neighbour lies across an end edge, the overlap
-of two spans, whether an overlap is real, and whether a third item stands in
-the gap inside the band a divider would span. `CellEdges` takes scalars and
-returns scalars, the shape `getDividerStart` already had, so every one of
-those facts is pinned on its own in `CellEdgesTest` without a layout manager
-and without weakening anything's visibility.
+The geometry engine lives in `DividerGeometry` (package-private, owned by `CellDivider`),
+and orientation mapping stays exclusively inside `ScrollDirectionManager` (the legacy
+`divideraxis/` helpers `DividerAxisInterface`, `SizeDividerAxis`, and `BreadthDividerAxis`
+remain public for binary compatibility, while `CellDivider` feeds scroll-axis and
+breadth-axis rectangles directly into `DividerGeometry` and converts emitted segments
+back through `ScrollDirectionManager.setDrawBounds`). For non-overlapping, positive-sized
+tiles, `DividerGeometry.edges(owners, thickness, segments)` runs a zero-allocation
+`O(N log N)` band-axis sweep-line across both axes:
 
-The third of those facts is what keeps a divider from being drawn across an
-item that stands between two others: a candidate occludes the edge when it is
-across the item's end edge and the neighbour is across *its* end edge, and it
-reaches the band. Without it, three items in a line would be divided 1-2, 2-3
-and also 1-3, the last drawn straight through the middle one.
+- Each candidate rectangle emits packed `long` band-start and band-end events sorted
+  in-place with a primitive introsort (`sortLongs`).
+- Active rectangles along the sweep are maintained in an array-backed AVL balanced binary
+  search tree tracking each rectangle's immediate nearest neighbour (`mRightCandidate`).
+- Whenever a rectangle leaves the active set or is superseded by an intervening rectangle,
+  any unoccluded trailing-edge neighbour pair owned by the current cell (`tile < owners`)
+  is recorded, sorted deterministically, and converted to centered divider bounds via
+  `CellDivider.getDividerStart(gapStart, gapEnd, thickness)`.
 
-Because this runs on every frame while anything moves, the neighbour search is
-bounded by structure rather than cached. The candidates for an item in a drawn
-cell are the items of that cell and of the next one, and nothing else: cells
-are laid end to end along the scroll axis, so an item two cells away is never
-the nearest thing across a gap. Inside one cell there is no such bound, and a
-`GridPatternGroupDefinition` that leaves a grid position empty is divided across
-that empty position as though it were a gap, because nothing in the draw pass
-can tell a hole from spacing
-(`gridPatternDivider_acrossAHoleInThePattern_isStillDrawn` pins that), but only
-while nothing stands anywhere in the gap inside the band: `isGapOccupied`
-answers for the whole edge, so an item beside the hole occludes the edge across
-the hole too and nothing is drawn there
-(`gridPatternDivider_acrossAHoleWithAnItemBesideItInTheGap_isNotDrawn`). In a
-pattern without holes that is the right answer, because whatever fills the rest
-of the band is a neighbour in its own right and gets its own divider.
+When any candidate tile has zero or negative dimensions or two active tiles overlap along
+an axis during the sweep (for example under negative `parchment_cellSpacing`), the sweep
+aborts cleanly and `DividerGeometry` falls back to `edgesFallback`, which evaluates the
+exact `CellEdges` scalar predicates (`isAcrossTheEndEdge`, `isAGap`, `isAnOverlap`, and
+`isInTheGap` / `reachesTheBand` occlusion checks pinned in `CellEdgesTest` and matched
+against the sweep oracle in `DividerGeometryTest`). That occlusion rule keeps a divider
+from being drawn straight through a third item standing between two others: three items
+in a line are divided 1-2 and 2-3, never 1-3.
 
-The work per frame is therefore linear in the number of drawn cells
-(`gridDivider_theWorkItDoes_growsWithTheDrawnItemsRatherThanTheirSquare`) and
-independent of the adapter's size and of how far the view has been scrolled,
-but the cost of one cell is cubic in the items of two adjacent cells, not
-linear in them: for each item and each axis the neighbour scan reads every
-item of this cell and the next, and for each neighbour that passes the cheap
-tests `isGapOccupied` reads them all again. A cell of n items with N items in
-it and the next together costs up to 2·n·N·(N+1) item reads — 12 for
-`ListView`, 80 for a `GridView` with two views per cell, 1,100 for one of the
-sample's five-item pattern groups. Measured rather than bounded, a frame that
-draws all three of the sample's pattern groups, eleven items, makes 384 item
-reads and paints 20 dividers, and each read is an indexed list lookup and two
-`View` getters, so the frame spends microseconds here against its 16 ms. A
-pattern of dozens of items per group would not: at thirty items per group the
-bound is 219,600 reads per cell. The fix for that is to take the occupancy scan
-out of the neighbour loop — only a candidate across the item's end edge can
-occlude it, and the neighbour loop already visits every one of those, so a
-sweep over them in order of their starts, marking the run of the band each
-covers into a reused array, finds the neighbours and the occluders in one pass.
-That is a follow-up, not part of the change that introduced the rule. Nothing
-is computed once per layout pass and kept, because the layout pass runs on
-every frame too while scrolling, so a cache would save nothing and would have
-to be allocated and invalidated on every cell that is recycled or prepended
-mid-gesture.
+Because this runs on every frame while anything moves, the candidate set for an item in
+cell `i` is bounded to the items of cell `i` (the `owners`) and the next drawn cell
+`i + 1` (`getLastCandidateCellIndex`): cells lie end to end along the scroll axis, so an
+item two cells away is never the nearest neighbour across a gap. Inside a single
+`GridPatternGroupDefinition`, an omitted grid position is still divided across the hole
+as though it were a gap (`gridPatternDivider_acrossAHoleInThePattern_isStillDrawn`),
+unless another tile stands anywhere in the gap inside the band
+(`gridPatternDivider_acrossAHoleWithAnItemBesideItInTheGap_isNotDrawn`).
 
-Nothing on the path allocates: one `Rect` field is refilled per divider
-(`everyGridDividerOfEveryFrame_isMeasuredIntoTheSameBoundsRect`), every loop
-is indexed rather than iterated, and the items are reached through
-`LayoutManager.getDrawnCellViewCount` and `getDrawnCellView`, which index into
-a cell instead of copying its view list the way `getViews` does. Those two,
-with `getDrawnCellCount`, are `protected final`: `protected` carries the
-package access `CellDivider` and the tests need, and `final` keeps a subclass
-from overriding one and silently relocating every divider. What a `Drawable`
-does inside its own `draw` is its own business.
+For `GridPatternLayoutManager` with non-negative `cellSpacing`, `CellDivider` avoids
+re-sweeping identical repeating groups by delegating to `PatternDividers`. Using local
+group tile coordinates (`GridPatternGroup.getTileBounds`), `PatternDividers` caches the
+emitted `DividerGeometry.Rectangles` for up to 8 `(geometryKey, nextGeometryKey,
+logicalItemCount, nextLogicalItemCount, offset)` pairs in a fixed ring buffer. Repeated
+groups across the viewport reuse cached segment lists directly, translating each segment
+by `(cellStart, startBreadthPadding)` and skipping segments outside `canvas.getClipBounds`.
+
+Steady-state frames allocate nothing: `CellDivider` reuses one `mBounds` `Rect` and one
+`mClip` `Rect` (`everyGridDividerOfEveryFrame_isMeasuredIntoTheSameBoundsRect`),
+`DividerGeometry` reuses its primitive coordinate, event, AVL-node, and segment arrays
+plus pooled `Rectangles`, and non-pattern layouts reach child views through the
+`protected final` indexed accessors `LayoutManager.getDrawnCellCount`,
+`getDrawnCellViewCount`, and `getDrawnCellView` without copying child lists.
 
 Dividers are decoration and never enter the layout: the items sit where
 `parchment_cellSpacing` puts them and the divider is centred in the gap
@@ -542,16 +523,17 @@ grid (`dividerInXmlOnAGridView_whereTwoGapsCross_paintsNothing`).
 
 A divider begins and ends where the items it separates do, and knows nothing
 about padding. It follows the content, and so it is inside the padding exactly
-when the content is. This is the one place the new rule moved an existing line,
-and it moved it onto a pre-existing layout bug rather than away from one:
-`ListLayoutManager.layoutCell` centres a row in the *whole* breadth rather than
-inside the padding box, so with asymmetric padding the row sits off-centre of
-that box and overhangs one padding edge. The divider used to span the padding
-box and now spans the row, overhang included
-(`divider_withPaddingSet_spansTheRowsItSeparatesAndNoFurther`). Fixing the
-centring is a separate change; until then the divider tells the truth about
-where the row is. `android:clipToPadding` is applied by `ViewGroup.dispatchDraw`
-and restored before it returns, so it never clips the divider either way.
+when the content is (`divider_withPaddingSet_spansTheRowsItSeparatesAndNoFurther`).
+On ordinary zero-offset frames (`renderOffset == 0f`), `ViewGroup.dispatchDraw`
+applies and restores `android:clipToPadding` around child drawing before
+`CellDivider.draw` runs, so dividers span the exact items they separate (including
+any cross-axis overhang). When `renderOffset = mSubpixelOffset + mDragPredictionOffset`
+is non-zero during sub-pixel motion or opt-in 240 Hz touch prediction,
+`AbstractAdapterView.dispatchDraw` translates the divider pass by `(dx, dy)` to
+stay locked to the translated children and, whenever `getClipToPadding()` is true
+and `|renderOffset| > 0.5f`, clips strictly along the scroll axis (leaving the
+breadth axis unclipped) so predicted dividers never bleed into scroll-axis padding
+while preserving breadth overhang.
 
 `parchment_gravity` can leave a view shorter than its row along the scroll
 axis, and the divider follows the view there too: two items of different
@@ -606,7 +588,13 @@ The `Cell` type parameter is what differs across the six native views:
 | `GridPatternView` | `GridPatternGroup` | one repeat of a `GridPatternGroupDefinition`: a list of `GridPatternItemDefinition(top, left, height, width)` in grid units, any that is `null`, starts above or left of the group or spans less than one unit left out; `parchment_ratio` fixes the unit's aspect |
 | `MasonryGridView` | `View` | one item sized from its column width and adapter aspect ratio (`MasonryItemAspectRatios`) in the shortest column |
 | `JustifiedGridView` | `View` | one photo sized to share a full-width row height (`ItemAspectRatios`, `parchment_targetRowHeight`) |
-| `MaskedCarouselView` | `View` | one card measured at its full width and clipped to its exposed preview region (`parchment_carouselPreset`, `parchment_preferredCardWidth`) |
+| `MaskedCarouselView` | `View` | one card measured at its full extent and masked to its exposed region across five Material 3 presets (`HERO`, `MULTI_BROWSE`, `CENTERED_HERO`, `UNCONTAINED`, `FULL_SCREEN`) in horizontal or vertical orientation, finite or circular (`parchment_carouselPreset`, `parchment_preferredCardWidth`) |
+
+`MaskedCarouselView` supports all five Material 3 carousel arrangements via `MaskedCarouselView.Preset` (`HERO`, `MULTI_BROWSE`, `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN`), runtime orientation switching (`setVertical(boolean)`), opt-in circular wraparound scrolling (`setCircularScroll(boolean)`), inner crop mask parallax (`setItemMaskParallaxFactor(float)`), and opt-in tap-to-focus preview opening (`setTapToFocusEnabled(boolean)`). As cards expand and contract, `CarouselWindow` notifies adapter item views implementing `CarouselMaskAware.onCarouselMaskChanged(...)` as well as any registered `MaskedCarouselView.OnCarouselItemMaskListener`. Two zero-dependency companion components pair with carousels and generic `AbstractAdapterView` hosts: `CarouselIndicatorView` renders allocation-free `WORM`, `EXPANDING_PILL`, `SCROLLING_DOTS` (a bounded 5–9 dot sliding window in `O(1)` draw calls that scales past 100,000 items and circular wraparound), and `SEGMENTED_BAR` styles via `attachTo(AbstractAdapterView)`; `CarouselAutoPlayController` drives timed advancement in `LoopMode.WRAP`, `PING_PONG`, or `STOP`, pausing automatically when detached, hidden, touched (resuming after `resumeDelayMillis`), under reduced motion, or under TalkBack touch exploration, and emitting normalized slide progress via `OnAutoPlayProgressListener` for segmented progress bars.
+
+Foldable posture support uses immutable host-local `FoldHingeBounds` supplied through `AbstractAdapterView.setFoldHingeBounds(FoldHingeBounds)`. In a vertical `GridLayoutManager` with at least two lanes and a separating vertical book hinge (`isVerticalHinge() && isSeparating()`), `FoldHingeBounds.computeLeftLaneCount(hostWidthPx, laneCount)` partitions lanes proportionally across the left and right panes (keeping at least one lane in each non-empty pane), and `GridLayoutManager` measures and places tiles strictly inside each pane's padded bounds (`leftPaneWidth` and `rightPaneStart`) so grid cells never straddle the physical hinge.
+
+To preserve reading stability when feeds prepend new items at index `0`, `AbstractAdapterView.setPrependAnchorPolicy(PrependAnchorPolicy)` (`DEFAULT`, `MAINTAIN_VIEWPORT_ANCHOR`, `PIN_TOP_IF_AT_TOP`) pairs with `setOnPrependAnchorListener(OnPrependAnchorListener)`. Under `MAINTAIN_VIEWPORT_ANCHOR`, `LayoutManager` keeps the anchored visible item's exact pixel edge frozen across top prepends—retaining contiguous drawn cells in place via `retainDrawnWindow()` or remapping `mUpdateAnchor` across structural rebuilds—and reports the prepended count via `OnPrependAnchorListener.onItemsPrepended(prependedCount, 0)`. Under `PIN_TOP_IF_AT_TOP`, prepends that arrive while the viewport is already anchored at index `0` at or past start padding pin the viewport to the new index `0` to reveal freshly arrived items, while scrolled-down viewports hold the anchored item's pixel edge frozen and notify the listener.
 
 `GridPatternLayoutManager` walks the adapter through the group
 definitions in order, so a pattern of "one hero, two small" followed by
@@ -916,9 +904,12 @@ override a tap on each frame. Programmatic selection wraps on a circular view
 and clamps on a finite view before the adapter is asked for a child.
 
 Tapping a cell snaps that cell, not the view that was tapped:
-`LayoutManagerBridge.onSingleTapUp` finds the cell holding the tapped view
-and asks for that cell's distance, so a tap and the settle that follows it
-agree on where the content stops.
+`LayoutManagerBridge.onSingleTapUp` consults `LayoutManager.shouldSnapOnTap()`,
+finds the cell holding the tapped view, and asks for that cell's distance, so a
+tap and the settle that follows it agree on where the content stops. Callers can
+override tap alignment independently of drag/fling snapping via
+`AbstractAdapterView.setTapToSnapEnabled(boolean)` / `isTapToSnapEnabled()`
+(defaulting to `parchment_snapToPosition` when not explicitly set).
 
 With `parchment_snapToPosition` enabled, the animator selects a target when the fling starts.
 `LayoutManager.getFlingSnapAdjustment` takes the distance the fling would
@@ -926,12 +917,37 @@ travel, finds the cell that would land nearest the snap position (walking
 the visible cells, and extrapolating with the edge cell's size plus spacing
 when the end lies beyond them, never past the first or last cell unless
 scrolling is circular), and the animator moves the fling's end point there.
-For a built-in pattern snapping to an alignment point, the animator compares
+`AbstractAdapterView.setMaxFlingItems(int)` / `getMaxFlingItems()` caps that
+snap fling target to at most `maxItems` cells from the snap-nearest anchor cell
+(`0` means unbounded) without requiring ViewPager mode, and
+`AbstractAdapterView.setMaxSnapDurationMillis(int)` / `getMaxSnapDurationMillis()`
+bounds `ScrollAnimator`'s snap-settling duration within
+`[ScrollAnimator.MIN_SETTLE_DURATION_MS, ScrollAnimator.MAX_SETTLE_DURATION_MS]`
+(`50..1000 ms`, default `500 ms`). For a built-in pattern snapping to an alignment point, the animator compares
 the native fling duration with the density-based deceleration time to the
 selected endpoint. It uses the shorter motion. A farther target keeps the
 native spline when that spline arrives sooner. Lists, ordinary grids and
 custom layouts retain their existing fling timing. At rest the layout checks
 alignment again against the current cell sizes.
+
+For free-scrolling collections that want gentle capture near reading lines,
+`AbstractAdapterView.setMagneticSnapPolicy(MagneticSnapPolicy)` installs an
+immutable `(captureRadiusPx, escapeVelocityPxPerSec)` rule evaluated by
+`AdapterAnimator` on drag releases (`shouldCapture(candidate, 0f)`) and fling
+launches (`evaluateTarget()` / `selectCandidateTarget()`): velocity-compatible
+candidates within the inclusive capture radius at or below the escape velocity
+settle onto the snap point, while fast flings, out-of-range landings, and
+opposing-direction candidates continue free scrolling without reversing motion.
+On foldable displays, `SnapAlignment.forHinge(FoldHingeBounds, hostWidthPx, hostHeightPx)`
+(delegating to `FoldHingeBounds.snapAlignmentForHinge()`) computes a hinge-safe
+reading line—centering on the upper pane for horizontal tabletop hinges or the
+larger pane (left on equal splits) for vertical book hinges, falling back to
+`SnapAlignment.CENTER` when no hinge is active. On `MaskedCarouselView`, opt-in
+focal snapping (`setFocalSnapEnabled(boolean)`) routes drag releases
+(`MaskedCarouselLayout.getFocalSnapDistance()`) and flings
+(`getFocalFlingSnapAdjustment()`) onto the nearest reachable focal scroll offset
+from `CarouselGeometry` across both finite and circular carousels, and cooperates
+with `MagneticSnapPolicy` through `getMagneticSnapAdjustment()`.
 
 ## Scrolling to a position
 
@@ -1230,12 +1246,51 @@ from wherever a cell rests. It composes with `parchment_isCircularScroll`.
 
 ## Touch
 
+`AbstractAdapterView.dispatchTouchEvent` gates passive or disabled hosts and
+`mDiscardTouchUntilDown`, then routes touch input through a strict controller
+priority chain before ordinary scrolling:
+
+1. `GridPinchZoomController` (`onHostTouchEvent`) — intercepts multi-pointer
+   pinch gestures on `GridView` and `MasonryGridView`, cancels collection touch,
+   scales around the pinch focus, and morphs column tiers while re-anchoring the
+   focal item.
+2. `CardDeckTouchController` (`onHostTouchEvent`) — intercepts front-card 2D
+   drag-to-peel with rotational torque, live underlying-card scaling, velocity-
+   and distance-gated off-screen dismissal with a bounded `O(1)` undo ring,
+   critically damped spring snap-back on cancel, and tap-background-card-to-focus.
+3. `DragRangeSelectController` (`onHostTouchEvent`) — owns active long-press 2D
+   lasso range selection over `CheckedItems` with VSync proximity-ramped edge
+   auto-scrolling.
+4. `ItemGestures` (`touch`) — handles drag-to-reorder and cross-axis swipe
+   gestures.
+5. Collection touch (`dispatchCollectionTouch`) — feeds
+   `AdapterViewGestureDetector` and `ChildTouchGestureListener`, handles nested
+   drag and opt-in touch prediction, hides motion-culled children around
+   down/hover dispatch, and forwards keyboard meta modifiers for `CheckedItems`.
+
 `AdapterViewGestureDetector` wraps `GestureDetector` and forwards the
 `ACTION_UP`/`ACTION_CANCEL` the platform detector swallows.
 `ChildTouchGestureListener` turns scrolls and flings into `AdapterAnimator`
 state (`scrolling`, `flinging`, `snapingTo`, `animatingTo`, `jumpingTo`,
 `seekingTo`, `notMoving`) and decides whether a child consumed the touch, so item
 clicks still reach `OnItemClickListener` through `AdapterView.performItemClick`.
+
+Opt-in tactile detents are driven by `HapticDetentController`, configured on
+`AbstractAdapterView` via `setHapticDetentConfig(HapticDetentConfig)` (and
+optionally overridden per `SectionScrubber`). `HapticDetentConfig` governs
+per-category toggles (`SNAP_TICK`, `SCRUB_TICK`, and gesture detents), a minimum
+cooldown interval (`DEFAULT_MIN_INTERVAL_MS = 28 ms`), and a velocity ceiling
+(`DEFAULT_MAX_VELOCITY_PX_PER_SEC = 4500 px/s`). `HapticDetentController.trigger()`
+gates `SNAP_TICK` and `SCRUB_TICK` detents against instantaneous velocity so fast
+flings and rapid scrubs never buzz continuously, enforces the monotonic cooldown
+across all `HapticDetentType` values (`SNAP_TICK`, `SCRUB_TICK`, `DRAG_START`,
+`SWIPE_THRESHOLD`, `CONFIRM`, `REJECT`), and maps each semantic detent onto the
+richest platform `HapticFeedbackConstants` available on API 34+ (`SEGMENT_TICK`,
+`SEGMENT_FREQUENT_TICK`, `GESTURE_START`, `GESTURE_THRESHOLD_ACTIVATE`,
+`CONFIRM`, `REJECT`), API 30+, or API 21+. Snap crossings in
+`AbstractAdapterView`, scrub ticks in `SectionScrubber`, reorder/swipe gestures
+in `ItemGestures`, and lasso selection in `DragRangeSelectController` all share
+this controller.
 
 By default (`isTouchPredictionEnabled() == false`), each accepted `ACTION_MOVE`
 lays out synchronously so nested scrolling parents and legacy touch listeners
@@ -1278,6 +1333,17 @@ additionally zeroed on `MaskedCarouselView`, active `EdgeEffect`,
 `ThermalGovernor.Tier.SEVERE`, boundary-clamped frames, stationary holds,
 `stopScroll()`, adapter/structural changes, visibility loss, and detach.
 
+## Focus, D-pad, gamepad, and 10-foot input
+
+Native Parchment collections (`AbstractAdapterView`) and their `:parchment-compose-native` counterparts share a deterministic 10-foot focus and controller pipeline designed for Android TV, Google TV, keyboards, and Bluetooth/USB gamepads without depending on `androidx.leanback`:
+
+- **Default `FOCUS_AFTER_DESCENDANTS` and `ListTabFocus`:** `AbstractAdapterView.initialize()` defaults `descendantFocusability` to `ViewGroup.FOCUS_AFTER_DESCENDANTS` whenever `android:descendantFocusability` is not declared in XML (avoiding `FOCUS_BEFORE_DESCENDANTS` traps on TV shelves while retaining host fallback when rows contain no focusable descendants). `ListTabFocus` filters out fully clipped stops during `addFocusables` / `focusSearch` while retaining any descendant with at least one visible pixel, and cooperates with `ShelfStateStore` so returning to a bound horizontal shelf restores focus directly to the remembered card and inner control.
+- **`CollectionNavigation` and confirm/remote keys:** `CollectionNavigation` translates D-pad arrows, `PAGE_UP`/`PAGE_DOWN`, `MOVE_HOME`/`MOVE_END`, `BUTTON_L1`/`BUTTON_R1`, and `CHANNEL_UP`/`CHANNEL_DOWN` into layout-aware target moves across all six native collections (including non-overflowing wide-TV `MaskedCarouselView` strips, shortest-path circular seams, and single oversized `count == 1` items scrolled in ~20% viewport steps). Adjacent off-screen focus transitions use incremental single-pass `adjacentFocusScrollDelta(...)` rather than releasing drawn cells and jumping, throttle held key repeats (`90 ms` monotonic event-time gate / pending layout), preserve prefetch direction and ARR/ADPF continuity, and emit directional `SoundEffectConstants` whenever focus or selection moves (`SoundEffectConstants.getConstantForFocusDirection(direction, repeating)` on API 31+, direction switch on API 21–30; silent on boundary no-ops). Unhandled `KEYCODE_DPAD_CENTER`, `KEYCODE_ENTER`, `KEYCODE_NUMPAD_ENTER`, and `KEYCODE_BUTTON_A` dispatch visual press state, `onLongClick` (with `HapticFeedbackConstants.LONG_PRESS`), and `onClick` (with a single `SoundEffectConstants.CLICK`), while `KEYCODE_BUTTON_B` cancels active multi-select (`CheckedItems`) or undoes card-deck dismissals (`CardDeckTouchController.onHostKeyEvent`) only when active without swallowing `KEYCODE_BACK`.
+- **`FocusKeylineController` and pinned-header clearance:** `FocusKeylineController` (shared with `:recyclerview`'s `PatternFocusKeyline`) computes focus alignment from untransformed layout bounds—staying immune to 3D `SpatialMotionPolicy` scale/rotation matrices—subtracts any active pinned section heading extent from the leading viewport edge so `DPAD_UP` never hides focused items behind elevated headings, and coalesces alignment onto the next animation frame. On `MaskedCarouselView`, `LayoutManager.focusScrollDistance(...)` opens cropped preview cards to full focal width on D-pad entry across all five presets and keeps `ScrollDirectionManager` synchronized in horizontal RTL.
+- **`GenericScrollInput` joystick, hat, and trigger governor:** Alongside mouse wheel, horizontal trackpad, and rotary encoder scrolling, `GenericScrollInput` processes `SOURCE_JOYSTICK` and `SOURCE_GAMEPAD` `ACTION_MOVE` streams: `AXIS_HAT_X`/`AXIS_HAT_Y` with a `25 ms` bidirectional deduplication window against synthesized `KEYCODE_DPAD_*` events; left-stick `AXIS_X`/`AXIS_Y` through a `MotionRange.getFlat()`-aware Schmitt trigger (`engage = max(flat * 1.5, 0.55)`, `release = max(flat * 1.1, 0.32)`), `1.25f` dominant-axis lock, and `360 ms` initial / `120 ms` repeat cadence cancelled immediately on neutral return, `onWindowFocusChanged(false)`, or `onDetachedFromWindow()`; and `AXIS_LTRIGGER`/`AXIS_RTRIGGER`/`AXIS_BRAKE`/`AXIS_GAS` (`0.65` engage / `0.30` release) for page jumps.
+- **TV display modes, thermal listeners, and GPU fast paths:** `FrameRateController` invalidates cached refresh-rate and ARR capabilities on `Display.Mode.getModeId()` changes (API 23+) to handle HDMI `24/50/60 Hz` Match Content Frame Rate transitions without `onConfigurationChanged`, clamps votes to `<= display.getRefreshRate()`, and avoids voting `FRAME_RATE_CATEGORY_HIGH` on fixed-rate TVs. `ThermalGovernor` subscribes to `PowerManager.addThermalStatusListener` on API 29+ (unregistered on detach) to avoid UI-thread Binder polling, and `AdpfWorkloadHintSink` (`:adpf`) splits CPU and GPU HAL circuit breakers so Power HALs rejecting GPU hints downgrade cleanly to CPU-only hints without losing CPU boost support.
+- **Native Compose (`:parchment-compose-native`) 10-foot pipeline:** All seven native lazy hosts pin focused items via `LazyLayoutPinnableItem` (`ParchmentState.pinnedItems`) so off-screen focused items remain composed at logical/circular offsets and drive smooth `BringIntoView` scrolling instead of synchronous teleports. `ParchmentPivotBringIntoViewSpec` (paired with `StickyInsetBringIntoViewSpec` on `LazyParchmentList`), main-axis-only `clipScrollableContainer` (preserving cross-axis `1.08×` focus halos), and `Modifier.parchmentTvFocusGroup()` (`focusRestorer` + `focusGroup`, applied automatically on `LazyParchmentShelf`) provide Leanback-grade focus ergonomics. For 3D motion, `SpatialMotionFrameCache` on `SpatialScrollEngine` caches each card's `ParchmentSpatialMotionPolicy` evaluation once per scroll frame, `CardTransformNode` applies a `+50f` focused Z-order boost and disables `canFocus` on back-face culled cards, and supplying `clipShape` on `parchmentSpatialMotion` (or `cardShape` on `LazyParchmentCardDeck`) activates the `saveLayer`-free clipped `BlendMode.SrcOver` shading fast path.
+
 ## Saved state
 
 `LayoutManagerState` persists the scroll offset and the first visible cell's adapter
@@ -1288,7 +1354,9 @@ resolve those identities. Existing positional parcels remain readable.
 
 For multi-selection, `CheckedItemsState` wraps the layout parcel. `CheckedIds` stores ordered stable keys directly or as consecutive runs within an 8 KiB key budget. If neither fits, a marker lets the app supply its own selection. `CheckedItems` resolves pending IDs against the first nonempty adapter snapshot, including when it arrives by insertion. The layout anchor is independent of checked membership. [Saving large selections](USAGE.md#saving-large-selections)
 
-`ShelfStateStore` gives a nested collection a lifetime tied to a stable outer key. It captures the inner layout manager’s anchor, selection and focus before the holder loses its rows. An attached holder owns that key until it detaches or another holder takes over. A measured holder can prepare the same snapshot during outer prefetch. `ShelfStateStore.bind(key, shelf, adapter, preserveRecycledViews)` lets recycled inner holders preserve compatible detached typed scrap across distinct shelf adapters, and `bind` coalesces adapter installation and state restoration into a single layout request on the inner shelf. The store keeps a weak reference to the current holder and persists the focused shelf’s key separately because resource IDs can repeat between shelves. [Nested shelf usage](USAGE.md#remember-an-independently-scrolling-shelf)
+`ShelfStateStore` gives a nested collection a lifetime tied to a stable outer key. It captures the inner layout manager’s anchor, selection and focus before the holder loses its rows. An attached holder owns that key until it detaches or another holder takes over. A measured holder can prepare the same snapshot during outer prefetch. `ShelfStateStore.bind(key, shelf, adapter, preserveRecycledViews)` lets recycled inner holders preserve compatible detached typed scrap across distinct shelf adapters, and `bind` coalesces adapter installation and state restoration into a single layout request on the inner shelf. The store keeps a weak reference to the current holder, persists the focused shelf’s key separately because resource IDs can repeat between shelves, and bounds saved shelf history with a doubly linked LRU policy (`DEFAULT_MAX_SAVED_ENTRIES = 1024`, configurable via `ShelfStateStore(int maxSavedEntries)` and readable via `getMaxSavedEntries()`) that evicts least-recently-used detached entries while preserving attached owners and the focused shelf so serialized `Bundle` snapshots stay well within Android’s Binder transaction budget. [Nested shelf usage](USAGE.md#remember-an-independently-scrolling-shelf)
+
+`SectionAdapter` supports keyed collapsible sections (`setSectionExpanded(int, boolean)`, `isSectionExpanded(int)`, and `setSectionCollapseMode(int, CollapseMode)` with `HIDE_ALL` or `KEEP_FIRST_ROW_HEADER`), emitting exact incremental range insertions and removals on toggle. `SectionAdapter.saveExpandedState()` encodes the currently collapsed section keys into a `Bundle`, and `restoreExpandedState(Bundle)` restores expanded/collapsed states for matching installed keyed sections across configuration changes.
 
 A header-bearing pattern section starts with a fixed one-item band. The shared chapter index gives each measured section its occupied end before the inter-section gap. Both hosts use that end to place the active heading as the last body items scroll away. Unaffected body groups retain their visible-tile cache while a heading is pinned, pinned headings move via child offsets rather than per-frame `view.layout()`, native drawing and hit-testing keep the active heading on top via `AbstractAdapterView.getChildDrawingOrder()` without `bringChildToFront()` layout churn, and `PinnedHeadingZ` only computes hit rects when a visible sibling actually exceeds the heading's Z. They keep the original adapter child available for input and report heading semantics from the same position. The native circular host maps the current occurrence to its position within one finite cycle. [Pinned section headings](USAGE.md#pin-a-section-heading)
 
@@ -1310,3 +1378,16 @@ Headers and footers each occupy a dedicated band. Each measured section carries 
 | Why is `getFirstVisiblePosition` that number? | `LayoutManager.isCellOnScreen`, `AdapterViewSurfaceTest`, `AdapterViewSurfaceInstrumentedTest` |
 | Why is the empty view up (or not)? | `AbstractAdapterView.updateTheEmptyViewVisibility`, `AdapterViewEmptyViewTest` |
 | Why did a stop change (or keep) the selection? | `LayoutManager.snapTo`, `isTheSnapPositionShared`; `CircularScrollSelectOnSnapTest`, `SnapAndSelectionInstrumentedTest` |
+| How do 3D spatial transforms, Z-ordering, culling, and `SRC_ATOP` shading work? | `SpatialMotionPolicy`, `MotionTransform3D`, `CardTransformPresets`, `AbstractAdapterView.applySpatialMotionPolicy` / `drawChildWithMotionOverlay` |
+| How do swipeable card decks, undo stacks, and background-card focus work? | `CardDeckTouchController`, `CardTransformPresets.cardDeckStack` |
+| How do carousel page indicators, mask callbacks, and auto-play work? | `CarouselIndicatorView`, `CarouselAutoPlayController`, `CarouselMaskAware`, `MaskedCarouselView` |
+| How does pinch-to-zoom column morphing anchor the focal item? | `GridPinchZoomController` |
+| How does 2D drag lasso range selection and edge auto-scroll work? | `DragRangeSelectController`, `CheckedItems` |
+| How is a single autoplay media winner chosen and pre-buffered? | `ActivePlaybackFocusController`, `PlaybackFocusConfig`, `TileClipping` |
+| How do foldable hinges split grid panes and shift reading-line snaps? | `FoldHingeBounds`, `SnapAlignment.forHinge`, `GridLayoutManager` |
+| How do collapsing hero headers and floating chrome track scroll offsets? | `CollapsingChromeTracker` |
+| How are haptic detents velocity-gated and cooldown-throttled? | `HapticDetentController`, `HapticDetentConfig`, `HapticDetentType` |
+| How do D-pad arrows, confirm keys, `SoundEffectConstants`, and TV focus scrolling work? | `CollectionNavigation`, `FocusKeylineController`, `ListTabFocus`, `AbstractAdapterView.dispatchKeyEvent`, `TvFocusInputAndScrollHardeningTest` |
+| How do gamepads, joysticks, hat switches, and triggers drive scrolling and focus? | `GenericScrollInput` (`SOURCE_JOYSTICK`/`SOURCE_GAMEPAD`, Schmitt hysteresis, repeat governor) |
+| How do HDMI `24/50/60 Hz` `Display.Mode` switches, ARR clamping, and thermal listeners work? | `FrameRateController`, `ThermalGovernor`, `AdpfWorkloadHintSink` (`:adpf`) |
+| How do `:parchment-compose-native` TV focus pinning, pivot `BringIntoView`, and 1× 3D frame caching work? | `ParchmentBeyondBoundsFocus.kt` (`ParchmentPivotBringIntoViewSpec`, `parchmentTvFocusGroup`), `SpatialScrollEngine.kt` (`SpatialMotionFrameCache`), `ParchmentCardTransform.kt`, `ParchmentTvKeySupport.kt` |

@@ -20,6 +20,7 @@ import {
     extractChangelogSection,
     extractComposeShelf,
     rewriteNextBridge,
+    workingTreeDocs,
 } from "../src/lib/guides.mjs";
 import {
     artifactGroup,
@@ -46,10 +47,7 @@ function copyMinimalTree() {
     const dir = mkdtempSync(join(tmpdir(), "parchment-drift-"));
     for (const rel of [
         "docs/USAGE.md",
-        "docs/ADAPTER_UPDATES.md",
-        "docs/TESTING.md",
-        "recyclerview/README.md",
-        "examples/compose/README.md",
+        ...workingTreeDocs,
         "CHANGELOG.md",
         "website/src/content",
     ]) {
@@ -98,8 +96,8 @@ test("renderTutorial expands all manifest placeholders and rejects unknown field
 test("working-tree drift check passes on the repository and catches guide or changelog drift", () => {
     const summary = checkWorkingTree(repoRoot);
     assert.ok(summary.usageHeadings >= 46);
-    assert.equal(summary.docs, 4);
-    assert.equal(summary.tutorials, 6);
+    assert.equal(summary.docs, 6);
+    assert.equal(summary.tutorials, 11);
 
     const copy = copyMinimalTree();
     try {
@@ -138,6 +136,19 @@ test("working-tree drift check passes on the repository and catches guide or cha
             assert.throws(() => checkWorkingTree(copy), /Compose shelf section/);
         }
         writeFileSync(composePath, gallery + shelf);
+
+        for (const extraDoc of ["compose-native/README.md", "coroutines/README.md"]) {
+            const docPath = join(copy, extraDoc);
+            const original = readFileSync(docPath, "utf8");
+            writeFileSync(docPath, "No level-1 heading.\n");
+            assert.throws(
+                () => checkWorkingTree(copy),
+                new RegExp(
+                    `${extraDoc.replaceAll("/", "\\/")} must start with a non-empty level-1 heading`,
+                ),
+            );
+            writeFileSync(docPath, original);
+        }
 
         const changelogPath = join(copy, "CHANGELOG.md");
         const changelog = readFileSync(changelogPath, "utf8");
@@ -230,7 +241,7 @@ test("guide helpers handle adaptive, changelog and next-bridge transforms", () =
     assert.ok(rewritten.includes("/next/guides/start/#test-a-feature-from-your-own-app"));
 });
 
-test("preview checks companions and the starter only on request", function verifyPreview() {
+test("preview checks companions and the showcase only on request", function verifyPreview() {
     const python = pythonCommand(process.platform);
     for (const offline of [[], ["--offline"]]) {
         for (const verify of [false, true]) {
@@ -286,15 +297,14 @@ test("preview checks companions and the starter only on request", function verif
                 ...flags,
                 "-p",
                 "examples/compose",
-                ":starter:checkStarterInputs",
-                ":starter:assembleDebug",
+                ":showcase:assembleDebug",
             ]);
             const apk = {
                 command: python,
                 args: [
                     "-B",
-                    "scripts/check_starter_apk.py",
-                    "examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
+                    "scripts/check_showcase_apk.py",
+                    "examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
                 ],
                 cwd: source,
             };
@@ -316,7 +326,7 @@ test("the APK checker searches the configured Android SDK", function checkSdkPat
         const env = { ...settings, PATH: "bin" };
         const paths = [];
         function record(_, args, options) {
-            if (args.includes("scripts/check_starter_apk.py")) {
+            if (args.includes("scripts/check_showcase_apk.py")) {
                 paths.push(options.env.PATH);
             } else {
                 assert.equal(options.env.PATH, env.PATH);
@@ -332,8 +342,8 @@ test("the APK checker searches the configured Android SDK", function checkSdkPat
 
 for (const step of [
     "scripts/verify_compose_consumer.py",
-    ":starter:assembleDebug",
-    "scripts/check_starter_apk.py",
+    ":showcase:assembleDebug",
+    "scripts/check_showcase_apk.py",
 ]) {
     test(`preview stops and removes the archive when ${step} fails`, function stopOnFailure() {
         let failedIn;

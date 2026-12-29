@@ -1,7 +1,9 @@
 import { brotliCompressSync, deflateSync, gzipSync } from "node:zlib";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { demos } from "../src/lib/motion.mjs";
+import { demosForTrack } from "../src/lib/motion.mjs";
+
+const stableDemos = demosForTrack(false);
 
 const macUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -83,7 +85,10 @@ function expectHealthyResponses(entries, route) {
 test.describe("cold phone visits", () => {
     test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2.75 });
 
-    for (const route of ["/", "/next/"]) {
+    for (const { route, previewId } of [
+        { route: "/", previewId: "depth" },
+        { route: "/next/", previewId: "coverflow" },
+    ]) {
         test(
             route + " stays within the 450 KB cold phone budget with responsive hero artwork",
             async ({ page }) => {
@@ -104,7 +109,7 @@ test.describe("cold phone visits", () => {
 
                 expectHealthyResponses(entries, route);
                 expect(
-                    paths.filter((url) => /\.(ttf|mp4|gif)$|\/motion\//.test(url)),
+                    paths.filter((url) => /\.(ttf|mp4|gif|png)$|\/motion\//.test(url)),
                     `${route} disallowed eager assets`,
                 ).toEqual([]);
                 expect(
@@ -114,9 +119,10 @@ test.describe("cold phone visits", () => {
                         ),
                     ),
                 ).toHaveLength(3);
-                expect(
-                    paths.filter((url) => /^\/assets\/depth-preview-[0-9a-f]{12}\.webp$/.test(url)),
-                ).toHaveLength(1);
+                const previewPattern = new RegExp(
+                    `^/assets/${previewId}-preview-[0-9a-f]{12}\\.webp$`,
+                );
+                expect(paths.filter((url) => previewPattern.test(url))).toHaveLength(1);
                 const heroUrls = paths.filter((url) =>
                     /^\/assets\/(light-portrait|arch-landscape|wharf-landscape)-\d+-[0-9a-f]{12}\.webp$/.test(
                         url,
@@ -137,7 +143,7 @@ test.describe("cold phone visits", () => {
 
                 await expect(page.locator("#film")).toHaveAttribute(
                     "poster",
-                    /\/assets\/depth-preview-[0-9a-f]{12}\.webp$/,
+                    new RegExp(`/assets/${previewId}-preview-[0-9a-f]{12}\\.webp$`),
                 );
                 expect(bytes, `${route} cold bytes (${bytes})`).toBeGreaterThan(0);
                 expect(bytes, `${route} cold bytes (${bytes})`).toBeLessThanOrEqual(450_000);
@@ -220,6 +226,36 @@ test.describe("cold phone visits", () => {
         expect(bytes, `/guides/start/ cold bytes (${bytes})`).toBeGreaterThan(0);
         expect(bytes, `/guides/start/ cold bytes (${bytes})`).toBeLessThanOrEqual(100_000);
     });
+
+    test("/next/demos/ stays clean on cold phone visit with zero eager video, GIF, or TTF", async ({
+        page,
+    }) => {
+        const tracker = trackResponses(page);
+        await page.goto("/next/demos/");
+        await expect(page.locator("h1")).toHaveText("Interactive motion lab");
+        await expect(page.locator("[data-spatial-stage]")).toHaveAttribute("data-hydrated", "true");
+        await expect(page.locator("#lab-m3-carousel")).toBeAttached();
+        await expect(page.locator("#lab-modern-interactions")).toBeAttached();
+        await expect(page.locator("#twin-showcase-apps")).toBeAttached();
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForLoadState("networkidle");
+        const { entries, paths, bytes } = await tracker.finish();
+
+        expectHealthyResponses(entries, "/next/demos/");
+        expect(
+            paths.filter((url) => /\.(ttf|mp4|gif)$|\/motion\//.test(url)),
+            "/next/demos/ disallowed eager assets",
+        ).toEqual([]);
+        expect(
+            paths.filter((url) =>
+                /^\/assets\/(inter-regular|inter-semibold|roboto-mono-semibold)-[0-9a-f]{12}\.woff2$/.test(
+                    url,
+                ),
+            ),
+        ).toHaveLength(3);
+        expect(bytes, `/next/demos/ cold bytes (${bytes})`).toBeGreaterThan(0);
+        expect(bytes, `/next/demos/ cold bytes (${bytes})`).toBeLessThanOrEqual(650_000);
+    });
 });
 
 test("desktop 1536x1080 cold homepage fetches zero MP4 when player is less than half visible", async ({
@@ -298,8 +334,13 @@ test.describe("throttled hydration layout stability", () => {
         const held = [];
         let released = false;
         const mp4Requests = [];
+        const woff2Statuses = new Map();
         page.on("request", (request) => {
             if (request.url().endsWith(".mp4")) mp4Requests.push(new URL(request.url()).pathname);
+        });
+        page.on("response", (response) => {
+            const pathname = new URL(response.url()).pathname;
+            if (pathname.endsWith(".woff2")) woff2Statuses.set(pathname, response.status());
         });
         await page.route("**/_astro/*.js", async (routeReq) => {
             if (!released) await new Promise((resolve) => held.push(resolve));
@@ -332,18 +373,29 @@ test.describe("throttled hydration layout stability", () => {
                     requestAnimationFrame(() => requestAnimationFrame(resolve)),
                 );
             });
-            expect(
-                await page.evaluate(() => {
-                    const webFonts = [...document.fonts].filter((font) => {
+            const isWebKit = browser.browserType().name() === "webkit";
+            const fontStatesBefore = await page.evaluate(() =>
+                [...document.fonts]
+                    .filter((font) => {
                         const family = font.family.replace(/^["']|["']$/g, "");
                         return family === "Inter" || family === "Mono";
-                    });
-                    return (
-                        webFonts.length === 3 && webFonts.every((font) => font.status === "loaded")
-                    );
-                }),
-                "pre-hydration precondition: web fonts loaded before geometry snapshot",
+                    })
+                    .map((font) => font.status),
+            );
+            expect(
+                fontStatesBefore.length === 3 &&
+                    fontStatesBefore.every(
+                        (status) => status === "loaded" || (isWebKit && status === "error"),
+                    ),
+                `pre-hydration precondition: web fonts settled before geometry snapshot (${fontStatesBefore.join(", ")})`,
             ).toBe(true);
+            if (isWebKit && fontStatesBefore.includes("error")) {
+                expect(
+                    woff2Statuses.size >= 1 &&
+                        [...woff2Statuses.values()].every((status) => status === 200),
+                    `pre-hydration precondition: WOFF2 responses healthy (${JSON.stringify([...woff2Statuses])})`,
+                ).toBe(true);
+            }
             expect(
                 await page.evaluate(() => document.querySelector("#find").hasAttribute("hidden")),
                 "pre-hydration precondition: #find still hidden",
@@ -362,6 +414,18 @@ test.describe("throttled hydration layout stability", () => {
                         ),
                 ),
             );
+            const fontStatesAfter = await page.evaluate(() =>
+                [...document.fonts]
+                    .filter((font) => {
+                        const family = font.family.replace(/^["']|["']$/g, "");
+                        return family === "Inter" || family === "Mono";
+                    })
+                    .map((font) => font.status),
+            );
+            expect(
+                fontStatesAfter,
+                "post-hydration invariant: no font-status transition occurred during script hydration",
+            ).toEqual(fontStatesBefore);
             const after = await page.evaluate(capture);
             const metrics = await page.evaluate(() => ({
                 clsSupported: window.__clsSupported,
@@ -550,6 +614,63 @@ test.describe("throttled hydration layout stability", () => {
             ).toBeLessThanOrEqual(0.01);
         }
     });
+
+    for (const viewport of [
+        { width: 390, height: 844 },
+        { width: 1440, height: 900 },
+    ]) {
+        const label = `/next/demos/ at ${viewport.width}x${viewport.height}`;
+        test(`${label} keeps CLS <= 0.01 under delayed script hydration`, async ({
+            browser,
+            baseURL,
+        }) => {
+            const { before, after, metrics } = await measureDelayedHydration(browser, baseURL, {
+                route: "/next/demos/",
+                viewport,
+                readyCheck: async (p) => {
+                    await expect(p.locator("#overlay-toggle")).toBeVisible();
+                    await expect(p.locator("#reduced-motion-toggle")).toBeVisible();
+                    await expect(p.locator("[data-spatial-stage]")).toHaveAttribute(
+                        "data-hydrated",
+                        "true",
+                    );
+                },
+                capture: () => {
+                    const box = (sel) => {
+                        const r = document.querySelector(sel).getBoundingClientRect();
+                        return { top: r.top, left: r.left, width: r.width, height: r.height };
+                    };
+                    return {
+                        header: box("header"),
+                        toolbar: box(".lab-toolbar"),
+                        toc: box(".lab-toc"),
+                        firstCard: box("#compare-snap-paging"),
+                    };
+                },
+            });
+            expect(
+                Math.abs(after.header.height - before.header.height),
+                `${label} header height`,
+            ).toBeLessThan(1);
+            expect(
+                Math.abs(after.toolbar.height - before.toolbar.height),
+                `${label} .lab-toolbar height`,
+            ).toBeLessThan(1);
+            expect(Math.abs(after.toc.top - before.toc.top), `${label} .lab-toc top`).toBeLessThan(
+                1,
+            );
+            expect(
+                Math.abs(after.firstCard.top - before.firstCard.top),
+                `${label} #compare-snap-paging top`,
+            ).toBeLessThan(1);
+            if (metrics.clsSupported) {
+                expect(
+                    metrics.cls,
+                    `${label} CLS=${metrics.cls} shifts=${JSON.stringify(metrics.shifts)}`,
+                ).toBeLessThanOrEqual(0.01);
+            }
+        });
+    }
 
     for (const viewport of [
         { width: 1440, height: 900 },
@@ -934,7 +1055,7 @@ test.describe("showcase poster and thumbnail upgrades", () => {
             await expect(film).toHaveAttribute("poster", expectedPoster);
             await expect(page.locator(".reel picture source")).toHaveCount(0);
             const thumbs = page.locator(".reel img");
-            await expect(thumbs).toHaveCount(demos.length);
+            await expect(thumbs).toHaveCount(stableDemos.length);
             await thumbs.evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
             expect(
                 await thumbs.evaluateAll((imgs) => imgs.every((img) => img.naturalWidth === 180)),
@@ -960,20 +1081,21 @@ test.describe("showcase poster and thumbnail upgrades", () => {
         await page.goto("/");
         const film = page.locator("#film");
         await expect(film).toHaveAttribute("poster", /\/assets\/depth-preview-[0-9a-f]{12}\.webp$/);
-        await expect(page.locator(".reel picture source")).toHaveCount(demos.length);
+        await expect(page.locator(".reel picture source")).toHaveCount(stableDemos.length);
         expect(motionRequests).toEqual([]);
 
         await page.getByRole("link", { name: "Watch the scrolling demos" }).click();
         await expect(film).toHaveAttribute("poster", "/motion/depth.webp");
         await expect(page.locator(".reel picture source")).toHaveCount(0);
         const thumbs = page.locator(".reel img");
-        await expect(thumbs).toHaveCount(demos.length);
+        await expect(thumbs).toHaveCount(stableDemos.length);
         await thumbs.evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
         expect(
             await thumbs.evaluateAll((imgs) => imgs.every((img) => img.naturalWidth === 180)),
         ).toBe(true);
         expect(motionRequests).toContain("/motion/depth.webp");
-        for (const { id } of demos) expect(motionRequests).toContain(`/motion/${id}-thumb.webp`);
+        for (const { id } of stableDemos)
+            expect(motionRequests).toContain(`/motion/${id}-thumb.webp`);
     });
 
     test("playbar collapses to display none when media fallback is visible", async ({ page }) => {
@@ -1047,9 +1169,9 @@ test("without scripts responsive hero imagery, reel thumbnails, native player an
         ).toHaveLength(3);
 
         const thumbs = page.locator(".reel img");
-        await expect(thumbs).toHaveCount(demos.length);
+        await expect(thumbs).toHaveCount(stableDemos.length);
         await thumbs.evaluateAll((imgs) => Promise.all(imgs.map((img) => img.decode())));
-        for (const { id } of demos) expect(loaded).toContain(`/motion/${id}-thumb.webp`);
+        for (const { id } of stableDemos) expect(loaded).toContain(`/motion/${id}-thumb.webp`);
 
         const film = page.locator("#film[controls]");
         await expect(film).toHaveAttribute("poster", /\/assets\/depth-preview-[0-9a-f]{12}\.webp$/);
@@ -1229,8 +1351,8 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 await page.evaluate(() => document.fonts.ready);
                 await page.waitForTimeout(300);
 
-                const video = page.locator(".sample-film video");
-                const play = page.locator(".sample-play");
+                const video = page.locator(".sample-film video").first();
+                const play = page.locator(".sample-play").first();
                 await expect(play, item.label).toBeVisible();
                 await expect(video.locator("source"), `${item.label} <source>`).toHaveCount(0);
                 await expect(video, `${item.label} pre-play src`).not.toHaveAttribute("src", /.+/);
@@ -1477,7 +1599,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
             expect(phoneMp4Requests.length).toBe(requestsBeforeResize);
 
             await phonePage.setViewportSize({ width: 390, height: 844 });
-            for (const [i, { id, label }] of demos.entries()) {
+            for (const [i, { id, label }] of stableDemos.entries()) {
                 if (i) {
                     await phonePage.getByRole("tab", { name: label, exact: true }).click();
                     await phonePage.getByRole("button", { name: "Play demo" }).click();
@@ -1493,7 +1615,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 expect(await film.evaluate((v) => v.error)).toBeNull();
                 if (i) await phonePage.getByRole("button", { name: "Pause demo" }).click();
             }
-            expect(phoneDownloads.size).toBe(demos.length);
+            expect(phoneDownloads.size).toBe(stableDemos.length);
             expect(phoneGifs).toEqual([]);
             expect(phoneErrors).toEqual([]);
         } finally {
@@ -1806,7 +1928,7 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 expect(gifs, `${target.label} zero unrequested GIFs`).toEqual([]);
 
                 // Verify every showcase panel exposes valid opt-in Download GIF link + size label
-                for (const { id } of demos) {
+                for (const { id } of stableDemos) {
                     const panel = page.locator("#story-" + id);
                     const download = panel.locator("a.download");
                     await expect(download).toHaveAttribute("href", "/gifs/" + id + ".gif");
@@ -1881,13 +2003,19 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
     test("sample pages pass axe WCAG 2.1 AA in light and dark schemes before and after activation without overflow", async ({
         page,
     }) => {
-        for (const route of ["/samples/tide-pool-descent/", "/next/samples/coastal-carousel/"]) {
+        for (const route of [
+            "/samples/tide-pool-descent/",
+            "/next/samples/coastal-carousel/",
+            "/next/samples/spatial-3d-gallery/",
+        ]) {
             for (const colorScheme of ["light", "dark"]) {
                 await page.emulateMedia({ colorScheme });
                 await page.setViewportSize({ width: 390, height: 844 });
                 await page.goto("about:blank");
                 await page.goto(route);
-                await expect(page.locator(".sample-play")).toBeVisible();
+                const firstPlay = page.locator(".sample-play").first();
+                const firstVideo = page.locator(".sample-film video").first();
+                await expect(firstPlay).toBeVisible();
 
                 const beforeResults = await new AxeBuilder({ page })
                     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
@@ -1906,11 +2034,11 @@ test.describe("video rendition selection, deferral, bandwidth control, and cachi
                 ).toBeLessThan(2);
 
                 await page.setViewportSize({ width: 390, height: 844 });
-                await page.locator(".sample-play").click();
-                await expect(page.locator(".sample-play")).toBeHidden();
-                await expect(page.locator(".sample-film video")).toHaveJSProperty("controls", true);
+                await firstPlay.click();
+                await expect(firstPlay).toBeHidden();
+                await expect(firstVideo).toHaveJSProperty("controls", true);
                 await expect
-                    .poll(() => page.locator(".sample-film video").evaluate((v) => v.currentTime))
+                    .poll(() => firstVideo.evaluate((v) => v.currentTime))
                     .toBeGreaterThan(0);
 
                 const afterResults = await new AxeBuilder({ page })

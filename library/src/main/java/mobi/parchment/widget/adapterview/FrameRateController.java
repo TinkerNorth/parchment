@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.os.Build;
 import android.view.Display;
@@ -46,6 +47,10 @@ final class FrameRateController {
 
         default float displayRefreshRate() {
             return 0f;
+        }
+
+        default boolean isFixedRateTelevision() {
+            return false;
         }
 
         default void onDisplayChanged() {}
@@ -368,12 +373,16 @@ final class FrameRateController {
     }
 
     private float thermalCapHz(final ThermalGovernor.Tier tier) {
-        if (tier == ThermalGovernor.Tier.SEVERE) {
-            return ThermalGovernor.SEVERE_MAX_FRAME_RATE_HZ;
-        }
         final float suggestedNormalHz =
-                mTarget.hasArrSupport() ? mTarget.suggestedFrameRate(DISPLAY_CATEGORY_NORMAL) : 0f;
-        return ThermalGovernor.maxFrameRateHz(ThermalGovernor.Tier.MODERATE, suggestedNormalHz);
+                tier == ThermalGovernor.Tier.MODERATE && mTarget.hasArrSupport()
+                        ? mTarget.suggestedFrameRate(DISPLAY_CATEGORY_NORMAL)
+                        : 0f;
+        final float cap = ThermalGovernor.maxFrameRateHz(tier, suggestedNormalHz);
+        final float refreshRate = mTarget.displayRefreshRate();
+        if (cap > 0f && isFinite(refreshRate) && refreshRate > 0f) {
+            return Math.min(cap, refreshRate);
+        }
+        return cap;
     }
 
     private void voteVelocity(final float velocityPxPerSec) {
@@ -396,7 +405,23 @@ final class FrameRateController {
     }
 
     private void voteRequestedFrameRate(final float frameRate) {
-        if (Float.isNaN(frameRate)) {
+        float effective = frameRate;
+        if (mTarget.isFixedRateTelevision()) {
+            if (effective == FRAME_RATE_CATEGORY_HIGH) {
+                effective = FRAME_RATE_CATEGORY_DEFAULT;
+            } else if (effective > 0f) {
+                final float refreshRate = mTarget.displayRefreshRate();
+                if (isFinite(refreshRate) && refreshRate > 0f && effective > refreshRate) {
+                    effective = refreshRate;
+                }
+            }
+        } else if (effective > 0f) {
+            final float refreshRate = mTarget.displayRefreshRate();
+            if (isFinite(refreshRate) && refreshRate > 0f && effective > refreshRate) {
+                effective = refreshRate;
+            }
+        }
+        if (Float.isNaN(effective)) {
             if (Float.isNaN(mLastRequestedFrameRate)) {
                 return;
             }
@@ -405,11 +430,18 @@ final class FrameRateController {
             return;
         }
         if (!Float.isNaN(mLastRequestedFrameRate)
-                && Math.abs(frameRate - mLastRequestedFrameRate) <= FRAME_RATE_EPSILON_HZ) {
+                && Math.abs(effective - mLastRequestedFrameRate) <= FRAME_RATE_EPSILON_HZ) {
             return;
         }
-        mLastRequestedFrameRate = frameRate;
-        mTarget.setRequestedFrameRate(frameRate);
+        mLastRequestedFrameRate = effective;
+        mTarget.setRequestedFrameRate(effective);
+    }
+
+    static int displayModeId(final Display display) {
+        if (display == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return -1;
+        }
+        return Api23DisplayMode.getModeId(display);
     }
 
     private void resetFrameTiming() {
@@ -432,6 +464,7 @@ final class FrameRateController {
         private final View mView;
         private final VelocityMappingCache mVelocityMappingCache;
         private int mCachedDisplayId = -1;
+        private int mCachedDisplayModeId = -1;
         private boolean mDisplayCacheValid;
         private boolean mHasCachedArrSupport;
         private boolean mCachedArrSupport;
@@ -532,6 +565,21 @@ final class FrameRateController {
         }
 
         @Override
+        public boolean isFixedRateTelevision() {
+            if (hasArrSupport()) {
+                return false;
+            }
+            final Resources resources = mView.getResources();
+            if (resources == null) {
+                return false;
+            }
+            final Configuration config = resources.getConfiguration();
+            return config != null
+                    && (config.uiMode & Configuration.UI_MODE_TYPE_MASK)
+                            == Configuration.UI_MODE_TYPE_TELEVISION;
+        }
+
+        @Override
         public void onDisplayChanged() {
             clearDisplayCache();
             if (mVelocityMappingCache != null) {
@@ -548,9 +596,13 @@ final class FrameRateController {
                 return null;
             }
             final int displayId = display.getDisplayId();
-            if (!mDisplayCacheValid || displayId != mCachedDisplayId) {
+            final int modeId = displayModeId(display);
+            if (!mDisplayCacheValid
+                    || displayId != mCachedDisplayId
+                    || modeId != mCachedDisplayModeId) {
                 clearDisplayCache();
                 mCachedDisplayId = displayId;
+                mCachedDisplayModeId = modeId;
                 mDisplayCacheValid = true;
             }
             return display;
@@ -558,6 +610,7 @@ final class FrameRateController {
 
         private void clearDisplayCache() {
             mCachedDisplayId = -1;
+            mCachedDisplayModeId = -1;
             mDisplayCacheValid = false;
             mHasCachedArrSupport = false;
             mCachedArrSupport = false;
@@ -567,6 +620,18 @@ final class FrameRateController {
             mCachedSuggestedHighHz = 0f;
             mHasCachedRefreshRate = false;
             mCachedRefreshRate = 0f;
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.M)
+    private static final class Api23DisplayMode {
+        static int getModeId(final Display display) {
+            try {
+                final Display.Mode mode = display.getMode();
+                return mode != null ? mode.getModeId() : -1;
+            } catch (final RuntimeException ignored) {
+                return -1;
+            }
         }
     }
 
@@ -607,6 +672,7 @@ final class FrameRateController {
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
     private static final class Api37VelocityMapping implements VelocityMappingCache {
         private int mCachedDisplayId = -1;
+        private int mCachedModeId = -1;
         private float[] mCachedDpPerSecond;
         private float[] mCachedFramePerSecond;
 
@@ -618,8 +684,9 @@ final class FrameRateController {
                 return Float.POSITIVE_INFINITY;
             }
             final int displayId = display.getDisplayId();
-            if (displayId != mCachedDisplayId) {
-                refreshCache(display, displayId);
+            final int modeId = displayModeId(display);
+            if (displayId != mCachedDisplayId || modeId != mCachedModeId) {
+                refreshCache(display, displayId, modeId);
             }
             return velocityCeilingFromMapping(
                     mCachedDpPerSecond, mCachedFramePerSecond, targetHz, density);
@@ -628,12 +695,14 @@ final class FrameRateController {
         @Override
         public void invalidate() {
             mCachedDisplayId = -1;
+            mCachedModeId = -1;
             mCachedDpPerSecond = null;
             mCachedFramePerSecond = null;
         }
 
-        private void refreshCache(final Display display, final int displayId) {
+        private void refreshCache(final Display display, final int displayId, final int modeId) {
             mCachedDisplayId = displayId;
+            mCachedModeId = modeId;
             mCachedDpPerSecond = null;
             mCachedFramePerSecond = null;
             final List<FrameRateVelocityPoint> points;

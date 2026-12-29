@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Adapter
 import android.widget.FrameLayout
 import androidx.core.view.NestedScrollingChildHelper
@@ -38,18 +39,19 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         get() = ::childView.isInitialized
     private var axis: Int = View.SCROLL_AXIS_VERTICAL
     private var vertical: Boolean = true
-    private val helper = NestedScrollingChildHelper(this)
-    private val parentHelper = NestedScrollingParentHelper(this)
+    internal val helper = NestedScrollingChildHelper(this)
+    internal val parentHelper = NestedScrollingParentHelper(this)
     private val location = IntArray(2)
     private val nestedOffset = IntArray(2)
     private var previousOrigin = 0
     private var adjustment = 0
     private var inTouchDispatch = false
-    private var disallowInterceptRequested = false
+    internal var disallowInterceptRequested = false
     internal var cancellingTouch = false
     internal var flingConnection: ComposeNestedFling? = null
 
     init {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         isNestedScrollingEnabled = true
         helper.isNestedScrollingEnabled = true
     }
@@ -183,9 +185,18 @@ internal fun ParchmentNestedScrollHost<*>.cancelActiveNestedTouch() {
     cancellingTouch = true
     try {
         val dispatched = dispatchTouchEvent(cancel)
-        if (!dispatched) return
+        if (!dispatched && !childView.hasNestedScrollingParent()) return
     } finally {
         cancellingTouch = false
         cancel.recycle()
+    }
+    if (childView.hasNestedScrollingParent()) {
+        childView.stopNestedScroll()
+        parentHelper.onStopNestedScroll(childView)
+        helper.stopNestedScroll(ViewCompat.TYPE_TOUCH)
+        if (disallowInterceptRequested) {
+            disallowInterceptRequested = false
+            requestDisallowInterceptTouchEvent(false)
+        }
     }
 }

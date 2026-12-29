@@ -21,10 +21,14 @@ import mobi.parchment.widget.adapterview.WorkloadHintSink;
  * compete with HWUI's frame timing loop. Always call {@link #create()} on the UI thread that drives
  * the target Parchment collection so hints boost the UI thread rather than a background worker.
  *
- * <p>If the Power HAL reports a permanent failure ({@link #RESULT_NOT_SUPPORTED} or {@link
- * #RESULT_PIPE}), the sink trips an internal circuit breaker and short-circuits subsequent hints
- * without paying cross-process Binder IPC. If the HAL reports {@link #RESULT_RATE_LIMITED}, the
- * sink suppresses further dispatches during a lightweight 50&nbsp;ms monotonic cooldown window.
+ * <p>If the Power HAL reports {@link #RESULT_NOT_SUPPORTED} for a GPU hint ({@code gpu = true}),
+ * the sink disables only GPU hints so CPU hints remain active on TV and mobile Power HALs that
+ * support CPU boosts only. If both CPU and GPU hints are disabled by {@link #RESULT_NOT_SUPPORTED}
+ * or the Power HAL reports {@link #RESULT_PIPE}, the sink closes its native session handle
+ * immediately to avoid holding an idle {@code APerformanceHintSession} slot and short-circuits
+ * subsequent hints without paying cross-process Binder IPC. If the HAL reports {@link
+ * #RESULT_RATE_LIMITED}, the sink suppresses further dispatches during a lightweight 50&nbsp;ms
+ * monotonic cooldown window.
  *
  * <p>Install the sink on a collection via {@link
  * AbstractAdapterView#setWorkloadHintSink(WorkloadHintSink)}, clear it on teardown with {@code
@@ -81,7 +85,8 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
     private final AdpfNativeBridge.Ops mOps;
     private long mNativeSessionHandle;
     private boolean mClosed;
-    private boolean mDisabledByHal;
+    private boolean mCpuDisabledByHal;
+    private boolean mGpuDisabledByHal;
     private boolean mInRateLimitCooldown;
     private long mLastRateLimitedNanos;
     private int mDispatchedHintCount;
@@ -158,12 +163,15 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
      * hints.
      *
      * @return {@code true} if a native session is open, {@link #close()} has not been called, and
-     *     the sink has not been disabled by a terminal HAL failure ({@link #RESULT_NOT_SUPPORTED}
-     *     or {@link #RESULT_PIPE})
+     *     the sink has not closed its session due to terminal HAL failures (both CPU and GPU
+     *     disabled via {@link #RESULT_NOT_SUPPORTED}, or {@link #RESULT_PIPE})
      */
     public boolean isActive() {
         synchronized (mLock) {
-            return !mClosed && !mDisabledByHal && mOps != null && mNativeSessionHandle != 0L;
+            return !mClosed
+                    && !(mCpuDisabledByHal && mGpuDisabledByHal)
+                    && mOps != null
+                    && mNativeSessionHandle != 0L;
         }
     }
 
@@ -201,11 +209,12 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
 
     private void dispatchLocked(final boolean cpu, final boolean gpu, final int reasonCode) {
         synchronized (mLock) {
-            if (mClosed
-                    || mDisabledByHal
-                    || mOps == null
-                    || mNativeSessionHandle == 0L
-                    || (!cpu && !gpu)) {
+            if (mClosed || mOps == null || mNativeSessionHandle == 0L) {
+                return;
+            }
+            final boolean effectiveCpu = cpu && !mCpuDisabledByHal;
+            final boolean effectiveGpu = gpu && !mGpuDisabledByHal;
+            if (!effectiveCpu && !effectiveGpu) {
                 return;
             }
             if (mInRateLimitCooldown) {
@@ -215,24 +224,45 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
                 mInRateLimitCooldown = false;
             }
             mDispatchedHintCount++;
-            if (gpu) {
+            if (effectiveGpu) {
                 mGpuDispatchedHintCount++;
             }
             final int result =
-                    mOps.notifyWorkloadIncrease(mNativeSessionHandle, cpu, gpu, reasonCode);
+                    mOps.notifyWorkloadIncrease(
+                            mNativeSessionHandle, effectiveCpu, effectiveGpu, reasonCode);
             mLastResultCode = result;
             if (result == RESULT_OK) {
                 mAcceptedHintCount++;
-                if (gpu) {
+                if (effectiveGpu) {
                     mGpuAcceptedHintCount++;
                 }
             } else if (result == RESULT_RATE_LIMITED) {
                 mRateLimitedHintCount++;
                 mInRateLimitCooldown = true;
                 mLastRateLimitedNanos = nowNanos();
-            } else if (result == RESULT_NOT_SUPPORTED || result == RESULT_PIPE) {
-                mDisabledByHal = true;
+            } else if (result == RESULT_PIPE) {
+                mCpuDisabledByHal = true;
+                mGpuDisabledByHal = true;
+                releaseSessionLocked();
+            } else if (result == RESULT_NOT_SUPPORTED) {
+                if (effectiveGpu) {
+                    mGpuDisabledByHal = true;
+                } else {
+                    mCpuDisabledByHal = true;
+                }
+                if (mCpuDisabledByHal && mGpuDisabledByHal) {
+                    releaseSessionLocked();
+                }
             }
+        }
+    }
+
+    private void releaseSessionLocked() {
+        final long handle = mNativeSessionHandle;
+        final AdpfNativeBridge.Ops ops = mOps;
+        mNativeSessionHandle = 0L;
+        if (ops != null && handle != 0L) {
+            ops.closeSession(handle);
         }
     }
 
@@ -316,12 +346,7 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
                 return;
             }
             mClosed = true;
-            final long handle = mNativeSessionHandle;
-            final AdpfNativeBridge.Ops ops = mOps;
-            mNativeSessionHandle = 0L;
-            if (ops != null && handle != 0L) {
-                ops.closeSession(handle);
-            }
+            releaseSessionLocked();
         }
     }
 }

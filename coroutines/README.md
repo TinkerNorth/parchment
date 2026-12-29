@@ -63,19 +63,25 @@ and cancels outstanding targets.
 
 ## Wait for a scroll
 
-Call `awaitSmoothScrollToPosition` from any dispatcher. The request starts
-on the main looper. An empty collection can reject the request, in which
-case the function returns `null`. An accepted request returns its native
-`ScrollCompletion.Outcome`, one of `COMPLETED`, `INTERRUPTED`, `REPLACED`
-or `TARGET_REMOVED`.
+Call `awaitSmoothScrollToPosition(position)` on any `AbstractAdapterView`, or
+`awaitSmoothScrollToItemId(itemId, alignment = null)` on a `ListView`,
+`GridView`, or `GridPatternView`, from any dispatcher. The request starts on
+the main looper (`Dispatchers.Main.immediate`). If the view is detached from a
+window or rejects the request (for example when empty), the function returns
+`null`. An accepted request suspends until it finishes and returns its native
+`ScrollCompletion.Outcome`: `COMPLETED`, `INTERRUPTED`, `REPLACED`, or
+`TARGET_REMOVED`.
 
 ```kotlin
 import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.awaitSmoothScrollToItemId
 import mobi.parchment.coroutines.awaitSmoothScrollToPosition
+import mobi.parchment.widget.adapterview.SnapAlignment
 
 val waiting = screenScope.launch {
     val outcome = gallery.awaitSmoothScrollToPosition(position)
-    showResult(outcome)
+    val byId = listView.awaitSmoothScrollToItemId(itemId, SnapAlignment.CENTER)
+    showResult(outcome, byId)
 }
 ```
 
@@ -84,16 +90,111 @@ Once submitted, **cancellation ends only the wait**. The motion may finish
 or a newer request may take its place. Use `gallery.stopScroll()` only
 when you intend to stop whichever motion is current.
 
-## Media and working ranges
+## Background diffing and `AsyncListAdapter`
 
-Use the native listeners directly on the main looper. A buffered Flow can
-drop requests under load. Even an unlimited queue cannot deliver a final
-cancellation to a collector that has stopped.
+Adapt any `CoroutineDispatcher` (prefer a background dispatcher such as
+`Dispatchers.Default`) into an `Executor` for `AsyncListAdapter` with
+`CoroutineDispatcher.asDiffExecutor()`, and use
+`AsyncListAdapter.submitListAndAwait(items)` to submit an immutable snapshot on
+the main looper and suspend until the diff commits or is superseded.
 
-`media` implements `OnUpcomingMediaListener`. Keep a handle for each load
-started by `onMediaRequested` and clear it in `onMediaCancelled` using the
-same `MediaTarget` instance. See [UpcomingPrints](../sample/src/main/java/mobi/parchment/UpcomingPrints.java).
-Closing the subscription cancels outstanding targets.
+```kotlin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.asDiffExecutor
+import mobi.parchment.coroutines.submitListAndAwait
+
+val diffExecutor = Dispatchers.Default.asDiffExecutor()
+
+val publishing = screenScope.launch {
+    val committed = adapter.submitListAndAwait(updatedItems)
+    if (committed) {
+        onPublished()
+    }
+}
+```
+
+`submitListAndAwait` returns `true` when `items` commits as the active adapter
+contents (including empty-to-empty and identical-content commits) and `false` if
+a newer submission supersedes the request before publication. Duplicate stable
+IDs reject the submission with `IllegalArgumentException`, and synchronous
+worker failures propagate directly. Cancelling before main-thread dispatch skips
+submission; cancelling afterward ends only this wait without cancelling the
+adapter's background diff.
+
+## Checked item IDs
+
+Collect `checkedItemIds()` on any `AbstractAdapterView` to observe a cold,
+conflated, distinct `Flow<List<Long>>` of checked stable item IDs starting with
+the current snapshot on `Dispatchers.Main.immediate`.
+
+```kotlin
+import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.checkedItemIds
+
+val selection = screenScope.launch {
+    gallery.checkedItemIds().collect(::renderSelection)
+}
+```
+
+Each collector registers an independent additive listener through
+`AbstractAdapterView.addOnCheckedItemsChangedListener` and removes it on
+cancellation, leaving any primary `setOnCheckedItemsChangedListener` callback
+and other active collectors undisturbed.
+
+## Working ranges and upcoming media
+
+Observe concentric working ranges with `workingRangeSnapshots()` or
+`workingRangeEvents()` on any `AbstractAdapterView`. Each collector owns an
+independent `WorkingRangeSubscription` on `Dispatchers.Main.immediate` that
+closes automatically when collection ends or cancels:
+
+- `workingRangeSnapshots(): Flow<WorkingRangeSnapshot>` — cold, conflated,
+  distinct flow emitting the latest `WorkingRangeSnapshot` (slow collectors may
+  skip intermediate snapshots).
+- `workingRangeEvents(): Flow<WorkingRangeEvent>` — cold, un-conflated
+  (`Channel.UNLIMITED`) flow emitting ordered `WorkingRangeEvent` updates so
+  item tier entries and exits stay paired:
+  - `WorkingRangeEvent.SnapshotChanged(val snapshot: WorkingRangeSnapshot)`
+  - `WorkingRangeEvent.ItemEntered(val position: Int, val tier: WorkingRangeTier)`
+  - `WorkingRangeEvent.ItemExited(val position: Int, val tier: WorkingRangeTier)`
+
+```kotlin
+import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.WorkingRangeEvent
+import mobi.parchment.coroutines.workingRangeEvents
+import mobi.parchment.coroutines.workingRangeSnapshots
+
+val ranges = screenScope.launch {
+    try {
+        gallery.workingRangeEvents().collect { event ->
+            when (event) {
+                is WorkingRangeEvent.SnapshotChanged -> updateBounds(event.snapshot)
+                is WorkingRangeEvent.ItemEntered -> startPrep(event.position, event.tier)
+                is WorkingRangeEvent.ItemExited -> cancelPrep(event.position, event.tier)
+            }
+        }
+    } finally {
+        cancelAllPendingPrep()
+    }
+}
+
+val snapshots = screenScope.launch {
+    gallery.workingRangeSnapshots().collect(::renderWorkingRange)
+}
+```
+
+Closing a `WorkingRangeSubscription` stops callbacks without emitting synthetic
+`ItemExited` events for items still inside a range, so release any work started
+on `ItemEntered` inside `finally` (or `onCompletion`). Keep work off the main
+thread.
+
+For upcoming media (`OnUpcomingMediaListener`), keep the native subscription on
+the main looper inside `use { awaitCancellation() }` because closing
+`MediaForecastSubscription` cancels every outstanding `MediaTarget` directly.
+Keep a handle for each load started by `onMediaRequested` and clear it in
+`onMediaCancelled` using the same `MediaTarget` instance. See
+[UpcomingPrints](../sample/src/main/java/mobi/parchment/UpcomingPrints.java).
 
 ```kotlin
 import kotlinx.coroutines.Dispatchers
@@ -105,24 +206,7 @@ val loading = screenScope.launch(Dispatchers.Main.immediate) {
 }
 ```
 
-`ranges` implements `OnWorkingRangeListener`. Closing this subscription
-stops callbacks without sending exits for active entries. Here
-`ranges.cancelPending()` releases any work the listener still owns.
-Handle exits for unknown entries if a callback can change the viewport
-during initial delivery.
-
-```kotlin
-val preparing = screenScope.launch(Dispatchers.Main.immediate) {
-    try {
-        gallery.observeWorkingRange(ranges).use { awaitCancellation() }
-    } finally {
-        ranges.cancelPending()
-    }
-}
-```
-
-Cancel either job independently or cancel the screen scope to close both.
-Keep callbacks short and run expensive loading off the main thread.
+Cancel jobs independently or cancel the screen scope to close all subscriptions.
 
 ## Save a bounded set of shelves
 
@@ -144,11 +228,11 @@ registry.registerSavedStateProvider(key, provider)
 shelves.restoreState(registry.consumeRestoredStateForKey(key))
 ```
 
-Use a stable, unique registry key per dashboard. Bound the number of
-distinct shelf keys you retain across recreations. For example, a dashboard
-with four shelves can keep four stable IDs. Before replacing a shelf, call
-`shelves.forget(retiredId)` to discard its history. Recycling one holder
-across many IDs does not limit the saved data. See [binding a shelf](../docs/USAGE.md#remember-an-independently-scrolling-shelf).
+Use a stable, unique registry key per dashboard. `ShelfStateStore` bounds saved
+entries in LRU order (`DEFAULT_MAX_SAVED_ENTRIES = 1024`, configurable via
+`ShelfStateStore(maxSavedEntries)`), and calling `shelves.forget(retiredId)`
+before replacing a retired shelf discards its history immediately. See
+[binding a shelf](../docs/USAGE.md#remember-an-independently-scrolling-shelf).
 
 Keep the provider registered across stops so the owner can save it.
 If the dashboard leaves permanently before its owner, release only its
@@ -170,9 +254,11 @@ script automatically.
 The script stages core, Compose and coroutines in a temporary Maven repository
 at version `0.0.0-compose-test`. It compares the staged coroutines AAR with the
 local release AAR byte for byte. It checks the sources JAR against the Kotlin
-files in the checkout and looks for Kotlin metadata in the AAR. It also
-checks for `ViewportFlowKt` and `ScrollAwaitKt`, the classes that provide
-`viewportStates` and `awaitSmoothScrollToPosition`.
+files in the checkout, verifies Kotlin metadata and exact compiled classes
+(`checks/consumers/coroutines-classes.txt`) covering all six public Kotlin API
+files (`ViewportFlowKt`, `ScrollAwaitKt`, `AsyncListAdapterAwaitKt`,
+`CheckedItemsFlowKt`, `WorkingRangeEvent`, and `WorkingRangeFlowKt`), and
+verifies compiled `invokestatic` calls in the consumer reader.
 
 Core and coroutines use the same compile SDK, 37.0. The coroutines
 manifest sets the minimum device API to 21. The archive check rejects

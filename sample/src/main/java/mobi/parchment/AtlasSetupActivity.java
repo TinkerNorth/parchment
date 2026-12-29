@@ -36,8 +36,11 @@ public final class AtlasSetupActivity extends Activity {
     protected void onCreate(final Bundle savedState) {
         super.onCreate(savedState);
         setContentView(R.layout.activity_atlas_setup);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
-        mFront = PlaygroundOptions.fromBundle(getIntent().getBundleExtra(FRONT));
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(true);
+        }
+        final Intent intent = getIntent();
+        mFront = PlaygroundOptions.fromBundle(intent == null ? null : intent.getBundleExtra(FRONT));
         final int direction =
                 mFront.getOrientation() == OrientationOption.vertical
                         ? R.string.playground_vertical
@@ -78,6 +81,7 @@ public final class AtlasSetupActivity extends Activity {
         handoff.setOnSeekBarChangeListener(label);
         refreshRows();
         findViewById(R.id.custom_preview_pair).setOnClickListener(new PreviewPair(this));
+        TvMode.applyOverscanToActivityRoot(this);
     }
 
     private Spinner picker(final int id, final int entries) {

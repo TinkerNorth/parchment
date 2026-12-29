@@ -4,11 +4,17 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
@@ -19,7 +25,8 @@ private val carouselHost = CollectionHost(::createCarousel, ::applyCarouselStyle
  *
  * @param carouselId stable state key for reading position restoration
  * @param adapter adapter supplying carousel item views
- * @param style immutable preset, card width, and corner radius configuration
+ * @param style immutable carousel preset, sizing, masking, orientation, circularity, tap-to-focus,
+ * and focal-snap configuration
  * @param state state store persisting the reading anchor
  * @param modifier layout modifier applied to the host
  */
@@ -39,7 +46,8 @@ public fun ParchmentCarousel(
  *
  * @param carouselId stable state key for reading position restoration
  * @param adapter adapter supplying carousel item views
- * @param style immutable preset, card width, and corner radius configuration
+ * @param style immutable carousel preset, sizing, masking, orientation, circularity, tap-to-focus,
+ * and focal-snap configuration
  * @param controller single-owner controller attached to this carousel
  * @param modifier layout modifier applied to the host
  * @param callbacks optional item click, long-click, and multi-select callbacks
@@ -57,7 +65,8 @@ public fun ParchmentCarousel(
 }
 
 /**
- * Single-owner controller for [ParchmentCarousel] exposing active hardware shader masking state.
+ * Single-owner controller for [ParchmentCarousel] exposing snapshot-backed hardware shader masking
+ * status and focal item tracking.
  *
  * @param state reading-position state store owned or shared by this controller
  */
@@ -65,9 +74,42 @@ public fun ParchmentCarousel(
 public class ParchmentCarouselController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
-    /** Whether the attached carousel is currently using hardware shader masking. */
+    private var hardwareShaderMaskingActiveState: Boolean by mutableStateOf(false)
+    private var currentFocalPositionState: Int by mutableIntStateOf(AbstractAdapterView.INVALID_POSITION)
+
+    /** Snapshot-backed status indicating whether the attached carousel uses hardware shader masking. */
     public val isHardwareShaderMaskingActive: Boolean
-        get() = (attachedView as? MaskedCarouselView<*>)?.isHardwareShaderMaskingActive ?: false
+        get() = hardwareShaderMaskingActiveState
+
+    /**
+     * Snapshot-backed adapter position currently closest to the attached carousel's resting focal
+     * slot, or [AbstractAdapterView.INVALID_POSITION] (`-1`) when empty or detached.
+     */
+    public val currentFocalPosition: Int
+        get() = currentFocalPositionState
+
+    /**
+     * Returns the focal scroll offset in pixels that places [position] in its resting focal slot,
+     * clamped to [Int] bounds, or `0` while detached or unmeasured.
+     *
+     * @param position target adapter position
+     * @return focal scroll offset in pixels, or `0` when detached or unmeasured
+     */
+    public fun focalOffsetForPosition(position: Int): Int {
+        val raw = (attachedView as? MaskedCarouselView<*>)?.focalOffsetForPosition(position) ?: return 0
+        return raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    override fun syncViewState(view: AbstractAdapterView<*, *>) {
+        val carousel = view as? MaskedCarouselView<*> ?: return
+        hardwareShaderMaskingActiveState = carousel.isHardwareShaderMaskingActive
+        currentFocalPositionState = carousel.currentFocalPosition
+    }
+
+    override fun clearViewState() {
+        hardwareShaderMaskingActiveState = false
+        currentFocalPositionState = AbstractAdapterView.INVALID_POSITION
+    }
 }
 
 /**
@@ -93,7 +135,10 @@ public fun rememberParchmentCarouselController(state: ShelfStateStore): Parchmen
     return controller
 }
 
-private fun createCarousel(context: Context): MaskedCarouselView<Adapter> = MaskedCarouselView(context)
+private fun createCarousel(context: Context): MaskedCarouselView<Adapter> =
+    MaskedCarouselView<Adapter>(context).apply {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun applyCarouselStyle(
     carousel: MaskedCarouselView<Adapter>,
@@ -108,5 +153,6 @@ private fun releaseCarousel(carousel: MaskedCarouselView<Adapter>) {
     carousel.isCircularScroll = false
     carousel.itemMaskParallaxFactor = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR
     carousel.isTapToFocusEnabled = false
+    carousel.isFocalSnapEnabled = false
     releaseCollection(carousel)
 }

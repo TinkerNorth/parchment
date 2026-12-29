@@ -3,19 +3,11 @@
 
 package mobi.parchment.showcase
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.unit.dp
-import mobi.parchment.compose.lazy.ParchmentParallaxLayer
-import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
 import mobi.parchment.compose.lazy.ParchmentPattern
-import mobi.parchment.compose.lazy.ParchmentSceneList
-import mobi.parchment.compose.lazy.ParchmentSceneSpec
 import mobi.parchment.compose.lazy.ParchmentSectionList
 import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.parchmentPattern
-import mobi.parchment.widget.adapterview.ParallaxOptions
-import mobi.parchment.widget.adapterview.ParallaxSceneMap
 import mobi.parchment.widget.adapterview.SectionScrubber
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
@@ -25,15 +17,6 @@ private const val PHOTO_GRID_HERO_SPAN: Int = 2
 private const val PHOTO_GRID_COL_TWO: Int = 2
 private const val CHAPTER_KEY_BASE: Long = 100_000_000_000L
 private const val SECTION_KEY_BASE: Long = 800L
-private const val TRAVEL_FG_HEIGHT_DP: Int = 116
-private const val OPS_TRAVEL_BG_FAR_HEIGHT_DP: Int = 440
-private const val OPS_TRAVEL_BG_MID_HEIGHT_DP: Int = 520
-private const val OPS_TRAVEL_BG_FAR_DEPTH: Float = 0.25f
-private const val OPS_TRAVEL_BG_MID_DEPTH: Float = 0.55f
-private const val OPS_TRAVEL_BG_REDUCED_DEPTH: Float = 1f
-private const val OPS_TRAVEL_BG_FAR_ID_BASE: Long = 9100L
-private const val OPS_TRAVEL_BG_MID_ID_BASE: Long = 9200L
-private const val OPS_TRAVEL_BG_SCENE_COUNT: Int = 3
 
 internal fun moveShelfToTop(
     shelves: SocialShelfList,
@@ -48,6 +31,16 @@ internal fun incrementTopReactions(shelves: SocialShelfList): SocialShelfList {
     val head = shelves.items.first()
     return SocialShelfList(listOf(head.copy(reactions = head.reactions + 1)) + shelves.items.drop(1))
 }
+
+internal fun incrementShelfReactions(
+    shelves: SocialShelfList,
+    targetId: Long,
+): SocialShelfList =
+    SocialShelfList(
+        shelves.items.map { section ->
+            if (section.id == targetId) section.copy(reactions = section.reactions + 1) else section
+        },
+    )
 
 internal fun reorderShelves(
     shelves: SocialShelfList,
@@ -169,64 +162,4 @@ internal fun publicationListIndexForArticle(
         }
     }
     return matched
-}
-
-@Immutable
-internal object TravelParallaxOps {
-    fun buildForegroundScenes(notes: TravelNoteList): ParchmentSceneList =
-        ParchmentSceneList(notes.items.map { ParchmentSceneSpec(it.id, TRAVEL_FG_HEIGHT_DP.dp) })
-
-    fun buildParallaxOptions(
-        notes: TravelNoteList,
-        motionEnabled: Boolean,
-    ): ParallaxOptions {
-        val targets = IntArray(notes.size) { index -> notes[index].chapterIndex }
-        val presentation =
-            if (motionEnabled) {
-                ParallaxOptions.Presentation.STRIP
-            } else {
-                ParallaxOptions.Presentation.ONE_SCENE
-            }
-        return ParallaxOptions
-            .Builder()
-            .presentation(presentation)
-            .sceneMap(ParallaxSceneMap.byPosition(targets))
-            .build()
-    }
-
-    fun buildBackdropLayers(
-        farContent: @Composable (Long) -> Unit,
-        midContent: @Composable (Long) -> Unit,
-        motionEnabled: Boolean = true,
-        sceneCount: Int = OPS_TRAVEL_BG_SCENE_COUNT,
-    ): ParchmentParallaxLayerList {
-        val farScenes =
-            ParchmentSceneList(
-                List(sceneCount) { idx ->
-                    ParchmentSceneSpec(OPS_TRAVEL_BG_FAR_ID_BASE + idx, OPS_TRAVEL_BG_FAR_HEIGHT_DP.dp)
-                },
-            )
-        val midScenes =
-            ParchmentSceneList(
-                List(sceneCount) { idx ->
-                    ParchmentSceneSpec(OPS_TRAVEL_BG_MID_ID_BASE + idx, OPS_TRAVEL_BG_MID_HEIGHT_DP.dp)
-                },
-            )
-        val farDepth = if (motionEnabled) OPS_TRAVEL_BG_FAR_DEPTH else OPS_TRAVEL_BG_REDUCED_DEPTH
-        val midDepth = if (motionEnabled) OPS_TRAVEL_BG_MID_DEPTH else OPS_TRAVEL_BG_REDUCED_DEPTH
-        return ParchmentParallaxLayerList.of(
-            ParchmentParallaxLayer(
-                layerId = 1,
-                depthFactor = farDepth,
-                scenes = farScenes,
-                content = farContent,
-            ),
-            ParchmentParallaxLayer(
-                layerId = 2,
-                depthFactor = midDepth,
-                scenes = midScenes,
-                content = midContent,
-            ),
-        )
-    }
 }

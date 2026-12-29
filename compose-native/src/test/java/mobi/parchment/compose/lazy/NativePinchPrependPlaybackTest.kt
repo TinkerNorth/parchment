@@ -3,6 +3,7 @@
 
 package mobi.parchment.compose.lazy
 
+import android.os.Looper
 import android.view.ViewGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
@@ -45,6 +46,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
 
@@ -768,6 +770,7 @@ private class ListControllerHarness(
         val measureScope = createFakeLazyLayoutMeasureScope { index -> heightsByKey[ids[index]] ?: 96 }
         val result = with(controller) { measureScope.measure(Constraints.fixed(width, height)) }
         result.placeChildren()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     fun dispose() {
@@ -816,6 +819,7 @@ private class GridControllerHarness(
             }
         val result = with(controller) { measureScope.measure(Constraints.fixed(300, 600)) }
         result.placeChildren()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     fun dispose() {
@@ -862,6 +866,7 @@ private class SpatialControllerHarness(
         val measureScope = createFakeLazyLayoutMeasureScope { 150 }
         val result = with(controller) { measureScope.measure(Constraints.fixed(300, 600)) }
         result.placeChildren()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     fun dispose() {

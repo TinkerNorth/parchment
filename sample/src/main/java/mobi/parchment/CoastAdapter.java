@@ -31,17 +31,31 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
     private final int mLayout;
     @Nullable private final TypedViewFactory mViewFactory;
     private final Plate[] mPlates = new Plate[itemCount()];
+    private final int mCount;
 
     CoastAdapter(final Resources resources, final int layout) {
-        this(resources, layout, factoryForLayout(layout));
+        this(resources, layout, factoryForLayout(layout), false);
+    }
+
+    CoastAdapter(final Resources resources, final int layout, final boolean shortLoop) {
+        this(resources, layout, factoryForLayout(layout), shortLoop);
     }
 
     CoastAdapter(
             final Resources resources,
             final int layout,
             @Nullable final TypedViewFactory viewFactory) {
+        this(resources, layout, viewFactory, false);
+    }
+
+    CoastAdapter(
+            final Resources resources,
+            final int layout,
+            @Nullable final TypedViewFactory viewFactory,
+            final boolean shortLoop) {
         mLayout = layout;
         mViewFactory = viewFactory;
+        mCount = shortLoop ? SCENES : mPlates.length;
         final String[] places = resources.getStringArray(R.array.atlas_places);
         final String[] details = resources.getStringArray(R.array.atlas_details);
         final String[] notes = resources.getStringArray(R.array.atlas_notes);
@@ -119,7 +133,7 @@ class CoastAdapter extends BaseAdapter implements ItemAspectRatios {
 
     @Override
     public int getCount() {
-        return mPlates.length;
+        return mCount;
     }
 
     @Override

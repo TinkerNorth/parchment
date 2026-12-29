@@ -505,12 +505,13 @@ public final class MaskedCarouselTest {
         final LayoutManager<?> layout = host().sceneLayout();
         final AdapterViewManager recycler = layout.getAdapterViewManager();
         final int displacement = rtl ? STEP : -STEP;
+        final int logicalDisplacement = layout.axisDelta(displacement);
         final int position = 2;
         assertNull(layout.getViewForPosition(position));
-        assertEquals(position, layout.adjacentPosition(displacement));
+        assertEquals(position, layout.adjacentPosition(logicalDisplacement));
         assertNull(recycler.peekBoundView(position));
         final int binds = cards.mBinds;
-        layout.prefetchAdjacent(displacement, Long.MAX_VALUE);
+        layout.prefetchAdjacent(logicalDisplacement, Long.MAX_VALUE);
         final View cached = recycler.peekBoundView(position);
         assertNotNull(cached);
         assertNull(cached.getParent());

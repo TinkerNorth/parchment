@@ -30,7 +30,7 @@ public class ParchmentCoreStateTest {
 
     @Test
     public fun intervalSnapshotProvidesO1LookupAndRejectsDuplicateKeys() {
-        val snapshot = IntervalSnapshot.build(5) { index -> 100L + index * 10L }
+        val snapshot = buildIntervalSnapshot(5) { index -> 100L + index * 10L }
         assertEquals(5, snapshot.itemCount)
         assertEquals(120L, snapshot.idAt(2))
         assertEquals(0, snapshot.positionForStableId(100L))
@@ -38,7 +38,7 @@ public class ParchmentCoreStateTest {
         assertEquals(-1, snapshot.positionForStableId(999L))
 
         try {
-            IntervalSnapshot.build(4) { index -> if (index == 3) 10L else index.toLong() * 10L }
+            buildIntervalSnapshot(4) { index -> if (index == 3) 10L else index.toLong() * 10L }
             fail("Expected duplicate stable key to fail fast")
         } catch (expected: IllegalArgumentException) {
             assertTrue(expected.message.orEmpty().contains("Duplicate stable key 10"))
@@ -72,14 +72,14 @@ public class ParchmentCoreStateTest {
 
     @Test
     public fun anchorResolvesStableIdFallsBackToOrdinalAndRoundTripsBundle() {
-        val snapshot = IntervalSnapshot.build(4) { index -> (index + 10).toLong() }
+        val snapshot = buildIntervalSnapshot(4) { index -> (index + 10).toLong() }
         val moved = ParchmentAnchor(itemId = 12L, position = 0, edgeFromPadding = -17)
         assertEquals(2, moved.positionIn(snapshot))
         assertNull(moved.positionIn(null))
 
         val deleted = ParchmentAnchor(itemId = 999L, position = 10, edgeFromPadding = -5)
         assertEquals(3, deleted.positionIn(snapshot))
-        assertEquals(-1, deleted.positionIn(IntervalSnapshot.Empty))
+        assertEquals(-1, deleted.positionIn(EMPTY_INTERVAL_SNAPSHOT))
 
         val saved = with(ParchmentAnchor) { alwaysAllowSaverScope.save(moved) }
         val restored = ParchmentAnchor.restore(saved)

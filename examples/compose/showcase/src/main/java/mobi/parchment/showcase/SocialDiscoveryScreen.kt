@@ -3,6 +3,8 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -26,7 +29,10 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -38,6 +44,7 @@ import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentItemGestureCallbacks
 import mobi.parchment.compose.lazy.ParchmentItemGestureConfig
+import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentPrependAnchorPolicy
 import mobi.parchment.compose.lazy.ParchmentPrependEvent
@@ -59,8 +66,15 @@ private const val VIEW_CARD_INSET_H_DP: Int = 4
 private const val ROW_HEIGHT_COMPACT_DP: Int = 72
 private const val SOCIAL_PREFETCH_LOOKAHEAD: Int = 3
 private const val SOCIAL_PREWARM_CARDS_PER_SHELF: Int = 4
+private const val SOCIAL_TV_SHELF_PIVOT_FRACTION: Float = 0.14f
 private const val SOCIAL_SHELF_CONTENT_TYPE: String = "social_shelf"
 private const val SOCIAL_CARD_CONTENT_TYPE: String = "social_card"
+private const val KEY_SOCIAL_SHELF_IDS: String = "social_shelf_ids"
+private const val KEY_SOCIAL_REACTIONS: String = "social_reactions"
+private const val KEY_SOCIAL_EDITED: String = "social_edited"
+private const val KEY_SOCIAL_PREPEND_BATCH: String = "social_prepend_batch"
+private const val KEY_SOCIAL_PENDING_NEW: String = "social_pending_new"
+private const val KEY_SOCIAL_RESET_EPOCH: String = "social_reset_epoch"
 
 @Stable
 private class SocialFeedUiState(
@@ -76,6 +90,41 @@ private class SocialFeedUiState(
     var resetEpoch: Int by mutableIntStateOf(0)
     val nativeShelfStates: MutableMap<Long, ParchmentState> = mutableMapOf()
     val foundationShelfStates: MutableMap<Long, LazyListState> = mutableMapOf()
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putLongArray(KEY_SOCIAL_SHELF_IDS, shelves.items.map { it.id }.toLongArray())
+            putIntArray(KEY_SOCIAL_REACTIONS, shelves.items.map { it.reactions }.toIntArray())
+            putBoolean(KEY_SOCIAL_EDITED, editedDraft)
+            putInt(KEY_SOCIAL_PREPEND_BATCH, prependBatch)
+            putInt(KEY_SOCIAL_PENDING_NEW, pendingNewCount)
+            putInt(KEY_SOCIAL_RESET_EPOCH, resetEpoch)
+        }
+
+    fun restoreFromBundle(bundle: Bundle) {
+        prependBatch = bundle.getInt(KEY_SOCIAL_PREPEND_BATCH, 0).coerceAtLeast(0)
+        editedDraft = bundle.getBoolean(KEY_SOCIAL_EDITED, false)
+        pendingNewCount = bundle.getInt(KEY_SOCIAL_PENDING_NEW, 0).coerceAtLeast(0)
+        resetEpoch = bundle.getInt(KEY_SOCIAL_RESET_EPOCH, 0).coerceAtLeast(0)
+        val savedIds = bundle.getLongArray(KEY_SOCIAL_SHELF_IDS) ?: return
+        val savedReactions = bundle.getIntArray(KEY_SOCIAL_REACTIONS)
+        val catalog = LinkedHashMap<Long, SocialShelfSection>()
+        for (section in buildSocialShelves().items) {
+            catalog[section.id] = section
+        }
+        for (batch in 1..prependBatch) {
+            for (section in buildNormalizedPrependedShelves(batch)) {
+                catalog[section.id] = section
+            }
+        }
+        val restored =
+            savedIds.toList().mapIndexedNotNull { idx, id ->
+                val section = catalog[id] ?: return@mapIndexedNotNull null
+                val reactions = savedReactions?.getOrNull(idx) ?: section.reactions
+                if (reactions == section.reactions) section else section.copy(reactions = reactions)
+            }
+        shelves = SocialShelfList(restored)
+    }
 
     fun formatStatus(
         engine: ShowcaseEngine,
@@ -103,14 +152,7 @@ private class SocialFeedUiState(
         expectedAnchorKey = visibleFirst?.key ?: -1L
         expectedAnchorY = visibleFirst?.offset?.y ?: 0
         prependBatch++
-        val prepended =
-            buildPrependedSocialShelves(prependBatch).items.map { section ->
-                if (section.rowHeightDp < ROW_HEIGHT_COMPACT_DP) {
-                    section.copy(rowHeightDp = ROW_HEIGHT_COMPACT_DP)
-                } else {
-                    section
-                }
-            }
+        val prepended = buildNormalizedPrependedShelves(prependBatch)
         shelves = SocialShelfList(prepended + shelves.items)
         if (engine != ShowcaseEngine.PARCHMENT_NATIVE) {
             pendingNewCount += prepended.size
@@ -145,12 +187,27 @@ private class SocialFeedHostStates(
     val shelfStore: ShelfStateStore,
 )
 
+private fun buildNormalizedPrependedShelves(batch: Int): List<SocialShelfSection> =
+    buildPrependedSocialShelves(batch).items.map { section ->
+        if (section.rowHeightDp < ROW_HEIGHT_COMPACT_DP) {
+            section.copy(rowHeightDp = ROW_HEIGHT_COMPACT_DP)
+        } else {
+            section
+        }
+    }
+
+private fun socialFeedUiStateSaver(): Saver<SocialFeedUiState, Bundle> =
+    Saver(
+        save = { it.saveToBundle() },
+        restore = { bundle -> SocialFeedUiState(buildSocialShelves()).apply { restoreFromBundle(bundle) } },
+    )
+
 @Composable
 internal fun SocialDiscoveryScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
 ) {
-    val uiState = remember { SocialFeedUiState(buildSocialShelves()) }
+    val uiState = rememberSaveable(saver = socialFeedUiStateSaver()) { SocialFeedUiState(buildSocialShelves()) }
     val nativeListState = rememberParchmentState()
     val viewListState = rememberLazyListState()
     val foundationListState = rememberLazyListState()
@@ -336,13 +393,24 @@ private fun NativeSocialFeed(
             SocialSectionShell(
                 section = section,
                 editedDraft = uiState.editedDraft && index == 0,
+                canMoveUp = index > 0,
+                canMoveDown = index < shelves.size - 1,
+                onMoveUp = { uiState.shelves = reorderShelves(uiState.shelves, index, index - 1) },
+                onMoveDown = { uiState.shelves = reorderShelves(uiState.shelves, index, index + 1) },
+                onReact = { uiState.shelves = incrementShelfReactions(uiState.shelves, section.id) },
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .animateItem()
                         .parchmentItemGestures(section.id, index, gestureState, gestureConfig, gestureCallbacks),
             ) {
-                SocialFeedParts.NativeShelfRail(section, shelfState, cardHeightDp, cardExtentProvider)
+                SocialFeedParts.NativeShelfRail(
+                    section = section,
+                    shelfState = shelfState,
+                    cardHeightDp = cardHeightDp,
+                    extentProvider = cardExtentProvider,
+                    onReactCard = { uiState.shelves = incrementShelfReactions(uiState.shelves, section.id) },
+                )
             }
         }
     }
@@ -371,7 +439,7 @@ private fun ViewHostSocialFeed(
             items = shelves.items,
             key = { _, section -> section.id },
             contentType = { _, _ -> SOCIAL_SHELF_CONTENT_TYPE },
-        ) { _, section ->
+        ) { index, section ->
             val cardHeightDp = resolveSocialCardHeightDp(section, density.fontScale)
             val cardHeightPx = with(density) { cardHeightDp.roundToPx().coerceAtLeast(1) }
             val adapter =
@@ -381,6 +449,11 @@ private fun ViewHostSocialFeed(
             SocialSectionShell(
                 section = section,
                 editedDraft = uiState.editedDraft && headId == section.id,
+                canMoveUp = index > 0,
+                canMoveDown = index < shelves.size - 1,
+                onMoveUp = { uiState.shelves = reorderShelves(uiState.shelves, index, index - 1) },
+                onMoveDown = { uiState.shelves = reorderShelves(uiState.shelves, index, index + 1) },
+                onReact = { uiState.shelves = incrementShelfReactions(uiState.shelves, section.id) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 ParchmentShelf(
@@ -414,7 +487,7 @@ private fun FoundationSocialFeed(
             items = shelves.items,
             key = { _, section -> section.id },
             contentType = { _, _ -> SOCIAL_SHELF_CONTENT_TYPE },
-        ) { _, section ->
+        ) { index, section ->
             val cardHeightDp = resolveSocialCardHeightDp(section, density.fontScale)
             val rowState =
                 remember(section.id, uiState.resetEpoch) {
@@ -423,9 +496,19 @@ private fun FoundationSocialFeed(
             SocialSectionShell(
                 section = section,
                 editedDraft = uiState.editedDraft && headId == section.id,
+                canMoveUp = index > 0,
+                canMoveDown = index < shelves.size - 1,
+                onMoveUp = { uiState.shelves = reorderShelves(uiState.shelves, index, index - 1) },
+                onMoveDown = { uiState.shelves = reorderShelves(uiState.shelves, index, index + 1) },
+                onReact = { uiState.shelves = incrementShelfReactions(uiState.shelves, section.id) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                SocialFeedParts.FoundationShelfRail(section, rowState, cardHeightDp)
+                SocialFeedParts.FoundationShelfRail(
+                    section = section,
+                    rowState = rowState,
+                    cardHeightDp = cardHeightDp,
+                    onReactCard = { uiState.shelves = incrementShelfReactions(uiState.shelves, section.id) },
+                )
             }
         }
     }
@@ -461,26 +544,62 @@ private object SocialFeedParts {
         shelfState: ParchmentState,
         cardHeightDp: Dp,
         extentProvider: ItemExtentProvider,
+        onReactCard: () -> Unit,
     ) {
         val tokens = LocalCoastalTokens.current
-        LazyParchmentShelf(
-            modifier = Modifier.fillMaxWidth().height(cardHeightDp).parchmentFrameRate(shelfState),
-            state = shelfState,
-            spacing = tokens.spacing.sm,
-            extentProvider = extentProvider,
-        ) {
-            items(
-                count = section.cards.size,
-                key = { section.id * CARD_ID_STRIDE + it },
-                contentType = { SOCIAL_CARD_CONTENT_TYPE },
-            ) { cardIndex ->
-                SocialPhotoCard(
-                    title = section.cards[cardIndex],
-                    indexLabel = CoastalDatasetStyle.twoDigit(cardIndex + 1),
-                    plate = resolveSocialCardPlate(section, cardIndex),
-                    heightDp = cardHeightDp,
-                    artworkModifier = Modifier.parchmentImageParallax(shelfState, cardIndex),
+        val tvConfig = LocalShowcaseTvConfig.current
+        val density = LocalDensity.current
+        val startPadDp = if (tvConfig.isTv) tokens.spacing.sm else 0.dp
+        val startPadPx = with(density) { startPadDp.roundToPx() }
+        val shelfBringIntoView =
+            remember(startPadPx) {
+                ParchmentPivotBringIntoViewSpec(
+                    pivotFraction = SOCIAL_TV_SHELF_PIVOT_FRACTION,
+                    leadingInsetPx = { startPadPx.toFloat() },
                 )
+            }
+        var focusedCardIndex by remember { mutableIntStateOf(-1) }
+        var focusRevealGeneration by remember { mutableIntStateOf(0) }
+
+        LaunchedEffect(tvConfig.isTv, focusedCardIndex, focusRevealGeneration) {
+            if (!tvConfig.isTv || focusedCardIndex < 0) return@LaunchedEffect
+            withFrameNanos { }
+            withFrameNanos { }
+            val info = shelfState.layoutInfo
+            val focusedItem = info.visibleItemsInfo.firstOrNull { it.index == focusedCardIndex }
+            if (focusedItem != null && focusedItem.offset.x < startPadPx) {
+                shelfState.animateScrollToItem(focusedCardIndex)
+            }
+        }
+
+        val activeBringIntoView = if (tvConfig.isTv) shelfBringIntoView else LocalBringIntoViewSpec.current
+        CompositionLocalProvider(LocalBringIntoViewSpec provides activeBringIntoView) {
+            LazyParchmentShelf(
+                modifier = Modifier.fillMaxWidth().height(cardHeightDp).parchmentFrameRate(shelfState),
+                state = shelfState,
+                contentPadding = PaddingValues(horizontal = startPadDp),
+                spacing = tokens.spacing.sm,
+                extentProvider = extentProvider,
+            ) {
+                items(
+                    count = section.cards.size,
+                    key = { section.id * CARD_ID_STRIDE + it },
+                    contentType = { SOCIAL_CARD_CONTENT_TYPE },
+                ) { cardIndex ->
+                    SocialPhotoCard(
+                        title = section.cards[cardIndex],
+                        indexLabel = CoastalDatasetStyle.twoDigit(cardIndex + 1),
+                        plate = resolveSocialCardPlate(section, cardIndex),
+                        heightDp = cardHeightDp,
+                        artworkModifier = Modifier.parchmentImageParallax(shelfState, cardIndex),
+                        tag = "g1:card_${section.id}_$cardIndex",
+                        onFocused = {
+                            focusedCardIndex = cardIndex
+                            focusRevealGeneration++
+                        },
+                        onClick = onReactCard,
+                    )
+                }
             }
         }
     }
@@ -490,6 +609,7 @@ private object SocialFeedParts {
         section: SocialShelfSection,
         rowState: LazyListState,
         cardHeightDp: Dp,
+        onReactCard: () -> Unit,
     ) {
         val tokens = LocalCoastalTokens.current
         LazyRow(
@@ -507,6 +627,8 @@ private object SocialFeedParts {
                     indexLabel = CoastalDatasetStyle.twoDigit(cardIndex + 1),
                     plate = resolveSocialCardPlate(section, cardIndex),
                     heightDp = cardHeightDp,
+                    tag = "g1:card_${section.id}_$cardIndex",
+                    onClick = onReactCard,
                 )
             }
         }

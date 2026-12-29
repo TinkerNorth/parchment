@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.content.res.TypedArray;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
@@ -13,6 +14,7 @@ import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
+import mobi.parchment.R;
 
 /**
  * Lightweight, allocation-free page indicator view supporting Material 3 carousels and generic
@@ -65,11 +67,9 @@ public class CarouselIndicatorView extends View {
     private final Paint mInactivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mScratchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mDrawRect = new RectF();
-    private final StringBuilder mA11yBuilder = new StringBuilder(24);
     private final int[] mPageStateScratch = new int[2];
     private final float[] mOffsetScratch = new float[1];
-    private final HostScrollListener mScrollListener = new HostScrollListener(this);
-    private final HostLayoutListener mLayoutListener = new HostLayoutListener(this);
+    private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
 
     private Style mStyle = Style.WORM;
     @ColorInt private int mActiveColor = DEFAULT_ACTIVE_COLOR;
@@ -88,6 +88,7 @@ public class CarouselIndicatorView extends View {
     private int mLastA11yCount = -1;
 
     @Nullable private AbstractAdapterView<?, ?> mAttachedHost;
+    boolean mHostListenersRegistered;
 
     private int mLastDrawnDotCount;
     private float mLastDrawnMinDotScale = 1f;
@@ -100,7 +101,7 @@ public class CarouselIndicatorView extends View {
      */
     public CarouselIndicatorView(@NonNull final Context context) {
         super(context);
-        init(context);
+        init(context, null, 0);
     }
 
     /**
@@ -112,7 +113,7 @@ public class CarouselIndicatorView extends View {
     public CarouselIndicatorView(
             @NonNull final Context context, @Nullable final AttributeSet attrs) {
         super(context, attrs);
-        init(context);
+        init(context, attrs, 0);
     }
 
     /**
@@ -127,13 +128,78 @@ public class CarouselIndicatorView extends View {
             @Nullable final AttributeSet attrs,
             final int defStyleAttr) {
         super(context, attrs, defStyleAttr);
-        init(context);
+        init(context, attrs, defStyleAttr);
     }
 
-    private void init(final Context context) {
+    private void init(
+            final Context context, @Nullable final AttributeSet attrs, final int defStyleAttr) {
         final float density = context.getResources().getDisplayMetrics().density;
         mDotDiameterPx = Math.max(1f, Math.round(DEFAULT_DOT_DIAMETER_DP * density));
         mDotSpacingPx = Math.max(0f, Math.round(DEFAULT_DOT_SPACING_DP * density));
+        if (attrs != null) {
+            final TypedArray values =
+                    context.obtainStyledAttributes(
+                            attrs, R.styleable.CarouselIndicatorView, defStyleAttr, 0);
+            try {
+                switch (values.getInt(
+                        R.styleable.CarouselIndicatorView_parchment_indicatorStyle, 0)) {
+                    case 1:
+                        mStyle = Style.EXPANDING_PILL;
+                        break;
+                    case 2:
+                        mStyle = Style.SCROLLING_DOTS;
+                        break;
+                    case 3:
+                        mStyle = Style.SEGMENTED_BAR;
+                        break;
+                    default:
+                        mStyle = Style.WORM;
+                        break;
+                }
+                mActiveColor =
+                        values.getColor(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorActiveColor,
+                                DEFAULT_ACTIVE_COLOR);
+                mInactiveColor =
+                        values.getColor(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorInactiveColor,
+                                DEFAULT_INACTIVE_COLOR);
+                final float dotSize =
+                        values.getDimension(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorDotSize,
+                                mDotDiameterPx);
+                if (Float.isFinite(dotSize) && dotSize > 0f) {
+                    mDotDiameterPx = dotSize;
+                }
+                final float dotSpacing =
+                        values.getDimension(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorDotSpacing,
+                                mDotSpacingPx);
+                if (Float.isFinite(dotSpacing) && dotSpacing >= 0f) {
+                    mDotSpacingPx = dotSpacing;
+                }
+                final float pillMultiplier =
+                        values.getFloat(
+                                R.styleable
+                                        .CarouselIndicatorView_parchment_indicatorPillWidthMultiplier,
+                                DEFAULT_PILL_WIDTH_MULTIPLIER);
+                if (Float.isFinite(pillMultiplier) && pillMultiplier >= 1f) {
+                    mPillWidthMultiplier = pillMultiplier;
+                }
+                final int maxVisibleDots =
+                        values.getInt(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorMaxVisibleDots,
+                                DEFAULT_MAX_VISIBLE_DOTS);
+                mMaxVisibleDots =
+                        Math.max(MIN_VISIBLE_DOTS, Math.min(MAX_VISIBLE_DOTS, maxVisibleDots));
+                mCircular =
+                        values.getBoolean(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorCircular,
+                                false);
+            } finally {
+                values.recycle();
+            }
+        }
         mActivePaint.setStyle(Paint.Style.FILL);
         mActivePaint.setColor(mActiveColor);
         mInactivePaint.setStyle(Paint.Style.FILL);
@@ -379,10 +445,17 @@ public class CarouselIndicatorView extends View {
         }
         mCircular = circular;
         if (mPageCount > 0) {
-            setPageState(mPageCount, mCurrentPage, mPageOffsetFraction);
-        } else {
-            invalidate();
+            final int normalizedPage =
+                    mCircular
+                            ? CarouselGeometry.floorModInt(mCurrentPage, mPageCount)
+                            : Math.max(0, Math.min(mPageCount - 1, mCurrentPage));
+            final float normalizedOffset =
+                    !mCircular && normalizedPage >= mPageCount - 1 ? 0f : mPageOffsetFraction;
+            mCurrentPage = normalizedPage;
+            mPageOffsetFraction = normalizedOffset;
+            updateAccessibilityDescription();
         }
+        invalidate();
     }
 
     /**
@@ -463,25 +536,50 @@ public class CarouselIndicatorView extends View {
     public void attachTo(@NonNull final AbstractAdapterView<?, ?> host) {
         Objects.requireNonNull(host, "host");
         if (mAttachedHost == host) {
+            setHostListenersRegistered(true);
             syncFromHost();
             return;
         }
         detach();
         mAttachedHost = host;
-        host.addOnScrollListener(mScrollListener);
-        host.addOnLayoutChangeListener(mLayoutListener);
+        setHostListenersRegistered(true);
         syncFromHost();
     }
 
     /** Detaches from the currently observed host collection and removes all listeners. */
     public void detach() {
+        setHostListenersRegistered(false);
+        mAttachedHost = null;
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        if (mAttachedHost != null) {
+            setHostListenersRegistered(true);
+            syncFromHost();
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        setHostListenersRegistered(false);
+        super.onDetachedFromWindow();
+    }
+
+    private void setHostListenersRegistered(final boolean register) {
         final AbstractAdapterView<?, ?> host = mAttachedHost;
-        if (host == null) {
+        if (host == null || mHostListenersRegistered == register) {
             return;
         }
-        host.removeOnScrollListener(mScrollListener);
-        host.removeOnLayoutChangeListener(mLayoutListener);
-        mAttachedHost = null;
+        if (register) {
+            host.addOnScrollListener(mHostCallbacks);
+            host.addOnLayoutChangeListener(mHostCallbacks);
+        } else {
+            host.removeOnScrollListener(mHostCallbacks);
+            host.removeOnLayoutChangeListener(mHostCallbacks);
+        }
+        mHostListenersRegistered = register;
     }
 
     void syncFromHost() {
@@ -489,16 +587,16 @@ public class CarouselIndicatorView extends View {
         if (host == null) {
             return;
         }
+        final LayoutManager<?> layout = host.sceneLayout();
         if (host instanceof MaskedCarouselView) {
             final MaskedCarouselView<?> carousel = (MaskedCarouselView<?>) host;
-            final boolean circular = carousel.isCircularScroll();
-            if (mCircular != circular) {
-                mCircular = circular;
-            }
+            setCircular(carousel.isCircularScroll());
             if (carousel.readIndicatorPageState(mPageStateScratch, mOffsetScratch)) {
                 setPageState(mPageStateScratch[0], mPageStateScratch[1], mOffsetScratch[0]);
                 return;
             }
+        } else if (layout != null) {
+            setCircular(layout.isCircular());
         }
         final int count = host.getCount();
         if (count <= 0) {
@@ -506,14 +604,89 @@ public class CarouselIndicatorView extends View {
             return;
         }
         if (host.getChildCount() > 0) {
-            final View first = host.getChildAt(0);
-            final int firstPos = Math.max(0, host.getFirstVisiblePosition());
-            final boolean vertical = host.sceneLayout().isVerticalScroll();
-            final int extent = vertical ? first.getHeight() : first.getWidth();
-            final int paddingStart = vertical ? host.getPaddingTop() : host.getPaddingLeft();
-            final int childStart = vertical ? first.getTop() : first.getLeft();
+            final ScrollDirectionManager direction =
+                    layout != null ? layout.getScrollDirectionManager() : null;
+            final boolean vertical = direction != null && direction.isVerticalScroll();
+            final int spacing = layout != null ? Math.max(0, layout.getCellSpacing()) : 0;
+            final boolean centeredHost =
+                    layout != null
+                            && direction != null
+                            && (layout.getEffectiveSnapPosition() == SnapPosition.center
+                                    || SnapAlignment.CENTER.equals(layout.sceneSnapAlignment())
+                                    || host.getItemMotionPolicy() instanceof SpatialMotionPolicy);
+            if (centeredHost) {
+                final int paddingStart = layout.getStartSizePadding();
+                final int viewportExtent = layout.getSizeInsidePadding(host);
+                final float viewportCenter = paddingStart + viewportExtent * 0.5f;
+                final View pinnedHeading = layout.getPinnedHeading();
+                View floorChild = null;
+                int floorPos = LayoutManager.INVALID_POSITION;
+                float floorDist = Float.POSITIVE_INFINITY;
+                View leadingChild = null;
+                int leadingPos = LayoutManager.INVALID_POSITION;
+                float leadingCenter = Float.POSITIVE_INFINITY;
+                final int childCount = host.getChildCount();
+                for (int i = 0; i < childCount; i++) {
+                    final View child = host.getChildAt(i);
+                    if (child == null || child == pinnedHeading) {
+                        continue;
+                    }
+                    final int pos = host.getPositionForView(child);
+                    if (pos < 0) {
+                        continue;
+                    }
+                    final float childCenter =
+                            (direction.getViewStart(child) + direction.getViewEnd(child)) * 0.5f;
+                    final float signedDist = viewportCenter - childCenter;
+                    if (signedDist >= -0.5f) {
+                        final float clampedDist = Math.max(0f, signedDist);
+                        if (clampedDist < floorDist) {
+                            floorDist = clampedDist;
+                            floorChild = child;
+                            floorPos = pos;
+                        }
+                    }
+                    if (childCenter < leadingCenter) {
+                        leadingCenter = childCenter;
+                        leadingChild = child;
+                        leadingPos = pos;
+                    }
+                }
+                if (floorChild != null) {
+                    final int itemExtent =
+                            vertical ? floorChild.getHeight() : floorChild.getWidth();
+                    final int step = itemExtent + spacing;
+                    final float frac = step > 0 ? clamp01(floorDist / (float) step) : 0f;
+                    setPageState(count, floorPos, frac);
+                    return;
+                }
+                if (leadingChild != null) {
+                    setPageState(count, leadingPos, 0f);
+                    return;
+                }
+            }
+            final int visibleFirstPos = host.getFirstVisiblePosition();
+            final View boundFirst =
+                    layout != null && visibleFirstPos >= 0
+                            ? layout.getViewForPosition(visibleFirstPos)
+                            : null;
+            final View first = boundFirst != null ? boundFirst : host.getChildAt(0);
+            final int firstPos =
+                    visibleFirstPos >= 0
+                            ? visibleFirstPos
+                            : Math.max(0, host.getPositionForView(first));
+            final int itemExtent = vertical ? first.getHeight() : first.getWidth();
+            final int step = itemExtent + spacing;
+            final int paddingStart =
+                    layout != null
+                            ? layout.getStartSizePadding()
+                            : (vertical ? host.getPaddingTop() : host.getPaddingLeft());
+            final int childStart =
+                    direction != null
+                            ? direction.getViewStart(first)
+                            : (vertical ? first.getTop() : first.getLeft());
             final float frac =
-                    extent > 0 ? clamp01((float) (paddingStart - childStart) / (float) extent) : 0f;
+                    step > 0 ? clamp01((float) (paddingStart - childStart) / (float) step) : 0f;
             setPageState(count, firstPos, frac);
             return;
         }
@@ -530,9 +703,12 @@ public class CarouselIndicatorView extends View {
             setContentDescription(null);
             return;
         }
-        mA11yBuilder.setLength(0);
-        mA11yBuilder.append("Page ").append(mCurrentPage + 1).append(" of ").append(mPageCount);
-        setContentDescription(mA11yBuilder.toString());
+        setContentDescription(
+                getResources()
+                        .getString(
+                                R.string.parchment_page_indicator_description,
+                                mCurrentPage + 1,
+                                mPageCount));
     }
 
     @Override
@@ -713,13 +889,22 @@ public class CarouselIndicatorView extends View {
         final float centerX = contentLeft + contentWidth * 0.5f;
         final double continuousPos = (double) mCurrentPage + (double) mPageOffsetFraction;
 
-        if (count <= 1 || (!mCircular && count <= mMaxVisibleDots)) {
+        if (count <= 1 || count <= vis) {
             final double half = (count - 1) * 0.5;
             for (int i = 0; i < count; i++) {
                 final float delta = (float) (i - half);
                 final float cx = rtl ? (centerX - delta * step) : (centerX + delta * step);
-                final float activeWeight =
-                        (float) Math.max(0.0, 1.0 - Math.abs((double) i - continuousPos));
+                final float activeWeight;
+                if (count == 1) {
+                    activeWeight = 1f;
+                } else if (mCircular) {
+                    final double rawDiff = Math.abs((double) i - continuousPos);
+                    final double wrappedDiff = Math.min(rawDiff, (double) count - rawDiff);
+                    activeWeight = (float) Math.max(0.0, 1.0 - wrappedDiff);
+                } else {
+                    activeWeight =
+                            (float) Math.max(0.0, 1.0 - Math.abs((double) i - continuousPos));
+                }
                 mScratchPaint.setColor(blendArgb(mInactiveColor, mActiveColor, activeWeight));
                 canvas.drawCircle(cx, centerY, baseRadius, mScratchPaint);
                 mLastDrawnDotCount++;
@@ -893,10 +1078,11 @@ public class CarouselIndicatorView extends View {
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
-    private static final class HostScrollListener implements OnScrollListener {
+    private static final class HostCallbacks
+            implements OnScrollListener, View.OnLayoutChangeListener {
         private final CarouselIndicatorView mIndicator;
 
-        private HostScrollListener(final CarouselIndicatorView indicator) {
+        HostCallbacks(final CarouselIndicatorView indicator) {
             mIndicator = indicator;
         }
 
@@ -915,14 +1101,6 @@ public class CarouselIndicatorView extends View {
         public void onScrollStateChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {
             mIndicator.syncFromHost();
-        }
-    }
-
-    private static final class HostLayoutListener implements View.OnLayoutChangeListener {
-        private final CarouselIndicatorView mIndicator;
-
-        private HostLayoutListener(final CarouselIndicatorView indicator) {
-            mIndicator = indicator;
         }
 
         @Override

@@ -74,7 +74,6 @@ HSPLmobi/parchment/showcase/ShowcaseDatasetsKt;->**(**)**
 Lmobi/parchment/showcase/CoastalDatasetStyle;
 Lmobi/parchment/showcase/ShowcaseOpsKt;
 HSPLmobi/parchment/showcase/ShowcaseOpsKt;->**(**)**
-Lmobi/parchment/showcase/TravelParallaxOps;
 Lmobi/parchment/showcase/MillionArchiveSnapshot;
 Lmobi/parchment/showcase/ShowcaseViewAdapter;
 HSPLmobi/parchment/showcase/ShowcaseViewAdapter;->**(**)**
@@ -86,6 +85,8 @@ Lmobi/parchment/showcase/ShowcaseSeekCoalescer;
 # Seven Showcase stages (G1-G7) and supporting chrome/hosts
 Lmobi/parchment/showcase/SocialDiscoveryScreenKt;
 HSPLmobi/parchment/showcase/SocialDiscoveryScreenKt;->**(**)**
+Lmobi/parchment/showcase/SocialDiscoveryChromeKt;
+HSPLmobi/parchment/showcase/SocialDiscoveryChromeKt;->**(**)**
 Lmobi/parchment/showcase/PhotoLibraryScreenKt;
 HSPLmobi/parchment/showcase/PhotoLibraryScreenKt;->**(**)**
 Lmobi/parchment/showcase/PhotoLibraryChromeKt;
@@ -96,8 +97,12 @@ Lmobi/parchment/showcase/PublicationIssueChromeKt;
 HSPLmobi/parchment/showcase/PublicationIssueChromeKt;->**(**)**
 Lmobi/parchment/showcase/TravelStoryScreenKt;
 HSPLmobi/parchment/showcase/TravelStoryScreenKt;->**(**)**
+Lmobi/parchment/showcase/TravelStoryChromeKt;
+HSPLmobi/parchment/showcase/TravelStoryChromeKt;->**(**)**
 Lmobi/parchment/showcase/MediaBrowserScreenKt;
 HSPLmobi/parchment/showcase/MediaBrowserScreenKt;->**(**)**
+Lmobi/parchment/showcase/MediaBrowserChromeKt;
+HSPLmobi/parchment/showcase/MediaBrowserChromeKt;->**(**)**
 Lmobi/parchment/showcase/SpatialGalleryScreenKt;
 HSPLmobi/parchment/showcase/SpatialGalleryScreenKt;->**(**)**
 Lmobi/parchment/showcase/SpatialGalleryViewHostKt;

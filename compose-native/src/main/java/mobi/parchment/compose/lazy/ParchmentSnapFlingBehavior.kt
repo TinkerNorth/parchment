@@ -13,6 +13,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.FocusEventModifierNode
+import androidx.compose.ui.focus.FocusState
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -410,7 +412,28 @@ public fun Modifier.parchmentTapToFocus(
     enabled: Boolean = true,
 ): Modifier {
     require(itemIndex >= 0) { "itemIndex must be nonnegative." }
-    return this.then(ParchmentTapToFocusElement(state, itemIndex, alignment, enabled))
+    return this.then(ParchmentTapToFocusElement(state, itemIndex, alignment, enabled, triggerOnFocus = false))
+}
+
+/**
+ * Smoothly animates [state] to align [itemIndex] with [alignment] whenever this item gains
+ * Compose focus (for example via Android TV D-pad or keyboard traversal), acting as the
+ * focus-driven sibling to [parchmentTapToFocus].
+ *
+ * @param state Hoisted [ParchmentState] driving the enclosing native Parchment lazy layout.
+ * @param itemIndex Zero-based index of the item to bring into [alignment] on focus.
+ * @param alignment Target [SnapAlignment] reading line (defaults to [SnapAlignment.CENTER]).
+ * @param enabled Whether focus-to-align scrolling is active.
+ * @return A [Modifier] attaching the focus-to-align observer node.
+ */
+public fun Modifier.parchmentFocusToAlign(
+    state: ParchmentState,
+    itemIndex: Int,
+    alignment: SnapAlignment = SnapAlignment.CENTER,
+    enabled: Boolean = true,
+): Modifier {
+    require(itemIndex >= 0) { "itemIndex must be nonnegative." }
+    return this.then(ParchmentTapToFocusElement(state, itemIndex, alignment, enabled, triggerOnFocus = true))
 }
 
 internal fun computeTapToFocusDelta(
@@ -503,23 +526,49 @@ internal suspend fun animateTapToFocus(
     }
 }
 
-private data class ParchmentTapToFocusElement(
-    val state: ParchmentState,
-    val itemIndex: Int,
-    val alignment: SnapAlignment,
-    val enabled: Boolean,
+private class ParchmentTapToFocusElement(
+    private val state: ParchmentState,
+    private val itemIndex: Int,
+    private val alignment: SnapAlignment,
+    private val enabled: Boolean,
+    private val triggerOnFocus: Boolean = false,
 ) : ModifierNodeElement<ParchmentTapToFocusNode>() {
-    override fun create(): ParchmentTapToFocusNode = ParchmentTapToFocusNode(state, itemIndex, alignment, enabled)
+    override fun create(): ParchmentTapToFocusNode =
+        ParchmentTapToFocusNode(
+            state = state,
+            itemIndex = itemIndex,
+            alignment = alignment,
+            enabled = enabled,
+            triggerOnFocus = triggerOnFocus,
+        )
 
     override fun update(node: ParchmentTapToFocusNode) {
-        node.updateTarget(state, itemIndex, alignment, enabled)
+        node.updateTarget(state, itemIndex, alignment, enabled, triggerOnFocus)
     }
 
     override fun InspectorInfo.inspectableProperties() {
-        name = "parchmentTapToFocus"
+        name = if (triggerOnFocus) "parchmentFocusToAlign" else "parchmentTapToFocus"
         properties["itemIndex"] = itemIndex
         properties["alignment"] = alignment
         properties["enabled"] = enabled
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentTapToFocusElement &&
+            state == other.state &&
+            itemIndex == other.itemIndex &&
+            alignment == other.alignment &&
+            enabled == other.enabled &&
+            triggerOnFocus == other.triggerOnFocus
+    }
+
+    override fun hashCode(): Int {
+        var result = state.hashCode()
+        result = HASH_MULTIPLIER * result + itemIndex
+        result = HASH_MULTIPLIER * result + alignment.hashCode()
+        result = HASH_MULTIPLIER * result + enabled.hashCode()
+        return HASH_MULTIPLIER * result + triggerOnFocus.hashCode()
     }
 }
 
@@ -528,12 +577,15 @@ private class ParchmentTapToFocusNode(
     private var itemIndex: Int,
     private var alignment: SnapAlignment,
     private var enabled: Boolean,
+    private var triggerOnFocus: Boolean,
 ) : Modifier.Node(),
     PointerInputModifierNode,
+    FocusEventModifierNode,
     CompositionLocalConsumerModifierNode {
     private var trackedPointerId: PointerId? = null
     private var downPosition: Offset = Offset.Zero
     private var slopExceeded: Boolean = false
+    private var wasFocused: Boolean = false
     private var focusJob: Job? = null
 
     fun updateTarget(
@@ -541,11 +593,13 @@ private class ParchmentTapToFocusNode(
         nextItemIndex: Int,
         nextAlignment: SnapAlignment,
         nextEnabled: Boolean,
+        nextTriggerOnFocus: Boolean,
     ) {
         state = nextState
         itemIndex = nextItemIndex
         alignment = nextAlignment
         enabled = nextEnabled
+        triggerOnFocus = nextTriggerOnFocus
         if (!nextEnabled) {
             trackedPointerId = null
             slopExceeded = false
@@ -554,12 +608,21 @@ private class ParchmentTapToFocusNode(
         }
     }
 
+    override fun onFocusEvent(focusState: FocusState) {
+        val focused = focusState.isFocused || focusState.hasFocus
+        val alignEnabled = triggerOnFocus && enabled
+        if (alignEnabled && focused && !wasFocused) {
+            launchTapToFocus()
+        }
+        wasFocused = focused
+    }
+
     override fun onPointerEvent(
         pointerEvent: PointerEvent,
         pass: PointerEventPass,
         bounds: IntSize,
     ) {
-        if (pass != PointerEventPass.Main || !enabled) return
+        if (triggerOnFocus || pass != PointerEventPass.Main || !enabled) return
         val activeId = trackedPointerId
         if (activeId == null) {
             beginTrackingDown(pointerEvent)
@@ -617,6 +680,7 @@ private class ParchmentTapToFocusNode(
     override fun onDetach() {
         trackedPointerId = null
         slopExceeded = false
+        wasFocused = false
         focusJob?.cancel()
         focusJob = null
     }

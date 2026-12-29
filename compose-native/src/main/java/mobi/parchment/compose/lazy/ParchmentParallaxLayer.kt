@@ -7,10 +7,8 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -178,23 +176,9 @@ public fun ParchmentParallaxStage(
             MultiLayerStageHost(state, ParallaxStageResolver(state), MultiLayerParallaxCache())
         }
 
-    DisposableEffect(state, host.resolver) {
-        state.attach(host.resolver, host.resolver)
-        onDispose { state.detach(host.resolver) }
-    }
-
     val scrollOptions =
         ScrollSurfaceOptions(Orientation.Vertical, false, flingBehavior, userScrollEnabled, overscrollEffect, false)
-    val surfaceModifier =
-        modifier
-            .parchmentScrollSurface(
-                state = state,
-                engine = state.scrollEngine,
-                interactionSource = state.interactionSource,
-                contentPadding = PaddingValues(0.dp),
-                options = scrollOptions,
-            ).then(ParchmentBeyondBoundsElement(host.resolver, Orientation.Vertical, false))
-            .parchmentSemantics(host.resolver)
+    val surfaceModifier = modifier.parchmentParallaxSurface(state, host.resolver, scrollOptions)
 
     SubcomposeLayout(modifier = surfaceModifier) { constraints ->
         measureMultiLayerStage(constraints, params, host, foregroundContent)
@@ -202,7 +186,7 @@ public fun ParchmentParallaxStage(
 }
 
 @Composable
-private fun rememberSceneEntries(
+internal fun rememberSceneEntries(
     scenes: ParchmentSceneList,
     density: Density,
 ): List<ParallaxSceneEntry> =
@@ -261,30 +245,30 @@ internal class MultiLayerParallaxCache {
 }
 
 private class MultiLayerStageHost(
-    val state: ParchmentState,
-    val resolver: ParallaxStageResolver,
-    val cache: MultiLayerParallaxCache,
+    @JvmField val state: ParchmentState,
+    @JvmField val resolver: ParallaxStageResolver,
+    @JvmField val cache: MultiLayerParallaxCache,
 )
 
 private class PreparedParallaxLayer(
-    val layerId: Int,
-    val depthFactor: Float,
-    val entries: List<ParallaxSceneEntry>,
-    val gapPx: Int,
-    val content: @Composable (Long) -> Unit,
+    @JvmField val layerId: Int,
+    @JvmField val depthFactor: Float,
+    @JvmField val entries: List<ParallaxSceneEntry>,
+    @JvmField val gapPx: Int,
+    @JvmField val content: @Composable (Long) -> Unit,
 )
 
 private class MultiLayerFlags(
-    val isInspection: Boolean,
-    val reducedMotion: Boolean,
+    @JvmField val isInspection: Boolean,
+    @JvmField val reducedMotion: Boolean,
 )
 
 private class MultiLayerStageParams(
-    val fgEntries: List<ParallaxSceneEntry>,
-    val fgGapPx: Int,
-    val layers: List<PreparedParallaxLayer>,
-    val options: ParallaxOptions,
-    val flags: MultiLayerFlags,
+    @JvmField val fgEntries: List<ParallaxSceneEntry>,
+    @JvmField val fgGapPx: Int,
+    @JvmField val layers: List<PreparedParallaxLayer>,
+    @JvmField val options: ParallaxOptions,
+    @JvmField val flags: MultiLayerFlags,
 )
 
 private fun SubcomposeMeasureScope.measureMultiLayerStage(
@@ -310,7 +294,7 @@ private fun SubcomposeMeasureScope.measureMultiLayerStage(
             viewport = size,
             decorative = false,
             extraFocusIndex = host.resolver.pendingFocusSceneIndex,
-        )
+        ).withPinned(host.state.pinnedItems, collectPinnedIndices(host.state, host.resolver))
     val fgInfos = ArrayList<ParchmentItemInfo>()
     measurePlane(fgSpec, foregroundContent, children, fgInfos)
     publishParallaxForegroundState(host.state, fgStrip, fgInfos, offset, size)

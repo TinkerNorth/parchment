@@ -11,7 +11,7 @@ import {
 import { join } from "node:path";
 import sharp from "sharp";
 import woff2 from "wawoff2";
-import { demos } from "../src/lib/motion.mjs";
+import { demosForTrack } from "../src/lib/motion.mjs";
 
 const root = join(import.meta.dirname, "..");
 const assets = join(root, "public/assets");
@@ -35,7 +35,7 @@ const recipe = digestBytes(
 );
 
 const previous = existsSync(cacheManifest) ? JSON.parse(readFileSync(cacheManifest, "utf8")) : {};
-const currentCache = { fonts: {}, prints: {}, preview: null };
+const currentCache = { fonts: {}, prints: {}, previews: {}, screens: {} };
 const expected = new Set();
 
 function cachedFileMatches(file, expectedDigest) {
@@ -161,34 +161,77 @@ for (const [name, focus] of Object.entries(prints)) {
     currentCache.prints[name] = { key: inputKey, catalog: printCatalog, files: printFiles };
 }
 
-const first = demos[0].id;
-const posterSource = join(root, "public/motion", first + ".webp");
-const previewKey = recipe + ":" + first + ":" + digestFile(posterSource);
-let previewManifest;
-if (
-    previous.preview?.key === previewKey &&
-    cachedFileMatches(previous.preview.file, previous.preview.digest)
-) {
-    const { id, file, width, height, digest } = previous.preview;
-    previewManifest = { id, file, width, height, digest };
-    currentCache.preview = previous.preview;
-    expected.add(file);
-} else {
+const previewTracks = {
+    stable: demosForTrack(false)[0].id,
+    next: demosForTrack(true)[0].id,
+};
+const previewsManifest = {};
+for (const [track, id] of Object.entries(previewTracks)) {
+    const posterSource = join(root, "public/motion", id + ".webp");
+    const previewKey = recipe + ":" + id + ":" + digestFile(posterSource);
+    const saved = previous.previews?.[track] ?? (track === "stable" ? previous.preview : undefined);
+    if (saved?.key === previewKey && cachedFileMatches(saved.file, saved.digest)) {
+        const { file, width, height, digest } = saved;
+        previewsManifest[track] = { id, file, width, height, digest };
+        currentCache.previews[track] = saved;
+        expected.add(file);
+        continue;
+    }
     const encoded = await sharp(posterSource)
         .resize(390)
         .webp({ quality: 72, effort: 5 })
         .toBuffer({ resolveWithObject: true });
     const fullDigest = digestBytes(encoded.data);
-    const file = first + "-preview-" + fullDigest.slice(0, 12) + ".webp";
+    const file = id + "-preview-" + fullDigest.slice(0, 12) + ".webp";
     writeFileSync(join(assets, file), encoded.data);
-    previewManifest = {
-        id: first,
+    previewsManifest[track] = {
+        id,
         file,
         width: encoded.info.width,
         height: encoded.info.height,
         digest: fullDigest,
     };
-    currentCache.preview = { key: previewKey, ...previewManifest };
+    currentCache.previews[track] = { key: previewKey, ...previewsManifest[track] };
+    expected.add(file);
+}
+
+const previewScreens = [
+    ["spatial-3d", 360],
+    ["compose-showcase-3d", 360],
+    ["compose-showcase-carousel", 360],
+    ["compose-showcase-deck", 360],
+    ["tv-browse-views", 480],
+    ["tv-spatial-3d", 480],
+    ["tv-card-deck", 480],
+    ["tv-browse-compose", 480],
+    ["tv-browse-compose-carousel", 480],
+];
+const screensManifest = {};
+for (const [name, targetWidth] of previewScreens) {
+    const sourcePath = join(root, "public/screens", name + ".png");
+    const screenKey = recipe + ":screen:" + name + ":" + targetWidth + ":" + digestFile(sourcePath);
+    const saved = previous.screens?.[name];
+    if (saved?.key === screenKey && cachedFileMatches(saved.file, saved.digest)) {
+        const { file, width, height, digest } = saved;
+        screensManifest[name] = { file, width, height, digest };
+        currentCache.screens[name] = saved;
+        expected.add(file);
+        continue;
+    }
+    const encoded = await sharp(sourcePath)
+        .resize(targetWidth)
+        .webp({ quality: 78, effort: 5 })
+        .toBuffer({ resolveWithObject: true });
+    const fullDigest = digestBytes(encoded.data);
+    const file = "screen-" + name + "-" + fullDigest.slice(0, 12) + ".webp";
+    writeFileSync(join(assets, file), encoded.data);
+    screensManifest[name] = {
+        file,
+        width: encoded.info.width,
+        height: encoded.info.height,
+        digest: fullDigest,
+    };
+    currentCache.screens[name] = { key: screenKey, ...screensManifest[name] };
     expected.add(file);
 }
 
@@ -199,6 +242,11 @@ for (const entry of readdirSync(assets)) {
 writeFileSync(join(cache, "artwork.json"), JSON.stringify(catalog));
 writeFileSync(
     join(cache, "assets.json"),
-    JSON.stringify({ fonts: fontsManifest, preview: previewManifest }),
+    JSON.stringify({
+        fonts: fontsManifest,
+        preview: previewsManifest.stable,
+        previews: previewsManifest,
+        screens: screensManifest,
+    }),
 );
 writeFileSync(cacheManifest, JSON.stringify(currentCache));

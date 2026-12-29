@@ -1,0 +1,226 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Compact 16:9 landscape / TV layout giving >= 60% of 540dp height to the editorial/1M list. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/editorial_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fitsSystemWindows="true"
+    android:orientation="vertical"
+    android:paddingStart="@dimen/suite_space_md"
+    android:paddingEnd="@dimen/suite_space_md"
+    android:paddingBottom="@dimen/suite_space_xs">
+
+    <TextView
+        android:id="@+id/editorial_status"
+        style="@style/SuiteMonoFace"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:paddingTop="@dimen/suite_space_xs"
+        android:paddingBottom="@dimen/suite_space_xs"
+        android:textColor="@color/suite_accent"
+        android:textSize="14sp" />
+
+    <FrameLayout
+        android:id="@+id/editorial_hero_slot"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/editorial_hero_height"
+        android:layout_marginBottom="@dimen/suite_space_xs"
+        android:clipChildren="true">
+
+        <FrameLayout
+            android:id="@+id/editorial_hero_banner"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/editorial_hero_height"
+            android:background="@drawable/suite_panel"
+            tools:ignore="UselessParent">
+
+            <mobi.parchment.CoastImage
+                android:id="@+id/editorial_hero_art"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:background="@drawable/demo_caption_scrim"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="@dimen/suite_space_xs">
+
+                <TextView
+                    style="@style/MenuEyebrow"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginEnd="@dimen/suite_space_md"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/editorial_hero_kicker"
+                    android:textColor="@color/suite_gold" />
+
+                <TextView
+                    android:id="@+id/editorial_hero_title"
+                    style="@style/SuiteHeading"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/editorial_hero_title"
+                    android:textColor="@android:color/white"
+                    android:textSize="16sp" />
+            </LinearLayout>
+        </FrameLayout>
+    </FrameLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/editorial_controls_scroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipToPadding="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/editorial_controls_primary"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/editorial_add_preface"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minHeight="36dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="2dp"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="2dp"
+                android:text="@string/editorial_add_preface"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/editorial_toggle_all"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minHeight="36dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="2dp"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="2dp"
+                android:text="@string/editorial_collapse_all"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/editorial_jump_feature"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minHeight="36dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="2dp"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="2dp"
+                android:text="@string/editorial_jump_feature"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/editorial_million_toggle"
+                style="@style/SuiteSecondaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minHeight="36dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="2dp"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="2dp"
+                android:text="@string/editorial_million_mode"
+                android:textSize="14sp" />
+
+            <Button
+                android:id="@+id/editorial_jump_750k"
+                style="@style/SuitePrimaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/suite_space_xs"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:minHeight="36dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingTop="2dp"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:paddingBottom="2dp"
+                android:text="@string/editorial_jump_750k"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <mobi.parchment.widget.adapterview.SectionScrubber
+        android:id="@+id/editorial_scrubber"
+        android:layout_width="match_parent"
+        android:layout_height="32dp"
+        android:contentDescription="@string/editorial_scrubber_label"
+        android:minHeight="32dp" />
+
+    <FrameLayout
+        android:id="@+id/editorial_list_container"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/parchment_view"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:parchment_cellSpacing="@dimen/suite_space_xs"
+            app:parchment_orientation="vertical"
+            app:parchment_snapPosition="onScreen" />
+
+        <LinearLayout
+            android:id="@+id/editorial_floating_bar"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="@dimen/suite_space_md"
+            android:background="@drawable/suite_card"
+            android:elevation="4dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="@dimen/suite_space_xs">
+
+            <Button
+                android:id="@+id/editorial_floating_top"
+                style="@style/SuitePrimaryButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/editorial_floating_top_action"
+                android:minWidth="48dp"
+                android:minHeight="44dp"
+                android:paddingStart="@dimen/suite_space_md"
+                android:paddingEnd="@dimen/suite_space_md"
+                android:text="@string/editorial_floating_top"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </FrameLayout>
+</LinearLayout>

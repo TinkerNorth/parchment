@@ -49,6 +49,7 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     static ShaderMaskFactory sShaderMaskFactoryForTest;
 
     private final Rect mVisible = new Rect();
+    @Nullable private ArrayList<View> mFocusableScratch;
     private View mContent;
     private boolean mHasMeasuredContent;
     private boolean mMeasuredContentRtl;
@@ -348,13 +349,22 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     @Override
     protected boolean onRequestFocusInDescendants(final int direction, final Rect previous) {
         if (!isCropped()) return super.onRequestFocusInDescendants(direction, previous);
-        final ArrayList<View> visible = getFocusables(direction);
-        final boolean forward = (direction & FOCUS_FORWARD) != 0;
-        for (int i = 0; i < visible.size(); i++) {
-            final View child = visible.get(forward ? i : visible.size() - 1 - i);
-            if (child != this && child.requestFocus(direction, previous)) return true;
+        if (mFocusableScratch == null) {
+            mFocusableScratch = new ArrayList<>(4);
         }
-        return false;
+        final ArrayList<View> visible = mFocusableScratch;
+        visible.clear();
+        try {
+            addFocusables(visible, direction);
+            final boolean forward = (direction & FOCUS_FORWARD) != 0;
+            for (int i = 0; i < visible.size(); i++) {
+                final View child = visible.get(forward ? i : visible.size() - 1 - i);
+                if (child != this && child.requestFocus(direction, previous)) return true;
+            }
+            return false;
+        } finally {
+            visible.clear();
+        }
     }
 
     boolean isCropped() {
@@ -422,7 +432,7 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                 setClipToOutline(false);
             }
             if ((installed || geometryChanged)
-                    && (getClipToOutline() || getElevation() != 0f || getTranslationZ() != 0f)) {
+                    && (getElevation() != 0f || getTranslationZ() != 0f)) {
                 mAgslOutlineInvalidationCount++;
                 invalidateOutline();
             }
@@ -657,6 +667,8 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
 
     private static final class RoundedOutlineProvider extends ViewOutlineProvider {
         private float mRadiusPx;
+
+        RoundedOutlineProvider() {}
 
         void setRadius(final float radiusPx) {
             mRadiusPx = radiusPx;

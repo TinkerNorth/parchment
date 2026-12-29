@@ -45,6 +45,10 @@ HSPLmobi/parchment/compose/lazy/ParchmentItemAnimator;->drawDisappearing(Landroi
 Lmobi/parchment/compose/lazy/ParchmentSemantics;
 Lmobi/parchment/compose/lazy/ParchmentSemanticsNode;
 HSPLmobi/parchment/compose/lazy/ParchmentSemanticsNode;->applySemantics(Landroidx/compose/ui/semantics/SemanticsPropertyReceiver;)V
+Lmobi/parchment/compose/lazy/ParchmentCircularMathKt;
+HSPLmobi/parchment/compose/lazy/ParchmentCircularMathKt;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentBeyondBoundsNode;
+HSPLmobi/parchment/compose/lazy/ParchmentBeyondBoundsNode;->**(**)**
 
 # Native layout composables, measure controllers, and measure/placement support
 Lmobi/parchment/compose/lazy/LazyParchmentListKt;
@@ -115,6 +119,16 @@ Lmobi/parchment/compose/lazy/SlotDecorationNode;
 HSPLmobi/parchment/compose/lazy/SlotDecorationNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
 Lmobi/parchment/compose/lazy/ParchmentItemGesturesKt;
 HSPLmobi/parchment/compose/lazy/ParchmentItemGesturesKt;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentItemGestureState;
+HSPLmobi/parchment/compose/lazy/ParchmentItemGestureState;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentItemGestureNode;
+HSPLmobi/parchment/compose/lazy/ParchmentItemGestureNode;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentDragSourceNode;
+HSPLmobi/parchment/compose/lazy/ParchmentDragSourceNode;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentDropTargetNode;
+HSPLmobi/parchment/compose/lazy/ParchmentDropTargetNode;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentSelectionState;
+HSPLmobi/parchment/compose/lazy/ParchmentSelectionState;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentWorkloadHintsKt;
 HSPLmobi/parchment/compose/lazy/ParchmentWorkloadHintsKt;->parchmentWorkloadHints(**)Landroidx/compose/ui/Modifier;
 Lmobi/parchment/compose/lazy/WorkloadHintsNode;
@@ -133,6 +147,8 @@ HSPLmobi/parchment/compose/lazy/ParchmentSpatialMotionPolicyKt;->parchmentSpatia
 HSPLmobi/parchment/compose/lazy/ParchmentSpatialMotionPolicyKt;->**(**)**
 Lmobi/parchment/compose/lazy/CardSurfaceDrawNode;
 HSPLmobi/parchment/compose/lazy/CardSurfaceDrawNode;->draw(Landroidx/compose/ui/graphics/drawscope/ContentDrawScope;)V
+Lmobi/parchment/compose/lazy/SpatialMotionFrameCache;
+HSPLmobi/parchment/compose/lazy/SpatialMotionFrameCache;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentMotionTransformScope;
 HSPLmobi/parchment/compose/lazy/ParchmentMotionTransformScope;->reset()V
 HSPLmobi/parchment/compose/lazy/ParchmentMotionTransformScope;->**(**)**
@@ -144,9 +160,12 @@ HSPLmobi/parchment/compose/lazy/ParchmentCardDeckState;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentCardDeckStateKt;
 HSPLmobi/parchment/compose/lazy/ParchmentCardDeckStateKt;->**(**)**
 Lmobi/parchment/compose/lazy/LazyParchmentCardDeckKt;
+HSPLmobi/parchment/compose/lazy/LazyParchmentCardDeckKt;->LazyParchmentCardDeck-7SJ-wSw(**)V
 HSPLmobi/parchment/compose/lazy/LazyParchmentCardDeckKt;->LazyParchmentCardDeck-Fsagccs(**)V
 HSPLmobi/parchment/compose/lazy/LazyParchmentCardDeckKt;->DeckCardSlot(**)V
 HSPLmobi/parchment/compose/lazy/LazyParchmentCardDeckKt;->**(**)**
+Lmobi/parchment/compose/lazy/ParchmentTvKeySupportKt;
+HSPLmobi/parchment/compose/lazy/ParchmentTvKeySupportKt;->**(**)**
 Lmobi/parchment/compose/lazy/ParchmentAutoPlayController;
 HSPLmobi/parchment/compose/lazy/ParchmentAutoPlayController;->advanceNow()V
 HSPLmobi/parchment/compose/lazy/ParchmentAutoPlayController;->runAutoPlayLoop$parchment_compose_native(Lkotlin/coroutines/Continuation;)Ljava/lang/Object;

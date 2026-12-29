@@ -593,6 +593,15 @@ public final class SectionAdapter extends IncrementalAdapter
         return null;
     }
 
+    boolean isCollapsedHeaderAt(final int position) {
+        if (position < 0) return false;
+        final Section section = findSection(position);
+        return section != null
+                && !section.mExpanded
+                && section.mCollapseMode == CollapseMode.KEEP_FIRST_ROW_HEADER
+                && section.localPosition(position) == 0;
+    }
+
     private Section indexedSectionAt(final int position) {
         final long total = indexedRowCountBefore(null);
         if (position >= total) return null;
@@ -1255,6 +1264,8 @@ public final class SectionAdapter extends IncrementalAdapter
                 }
                 if (update.mapPosition(0) != 0) {
                     mParent.dispatchUpdate(new HeaderReplacedUpdate(offset));
+                } else if (update.payloadAt(0) != AdapterUpdate.UNCHANGED) {
+                    mParent.notifyItemRangeChanged(offset, 1, update.payloadAt(0));
                 }
                 return;
             }
@@ -1332,6 +1343,11 @@ public final class SectionAdapter extends IncrementalAdapter
         @Override
         public int changedEnd() {
             return mStart + Math.min(mNext, mChild.changedEnd());
+        }
+
+        @Override
+        public int prependedCount() {
+            return mStart == 0 ? mChild.prependedCount() : 0;
         }
 
         @Override

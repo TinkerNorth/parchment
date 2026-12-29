@@ -12,10 +12,10 @@ import androidx.compose.ui.unit.Constraints
 private val EMPTY_PREFETCH_INDICES: IntArray = IntArray(0)
 
 internal class PrefetchWindow(
-    val scrollDelta: Long,
-    val firstVisible: Int,
-    val lastVisible: Int,
-    val itemCount: Int,
+    @JvmField val scrollDelta: Long,
+    @JvmField val firstVisible: Int,
+    @JvmField val lastVisible: Int,
+    @JvmField val itemCount: Int,
 )
 
 /**

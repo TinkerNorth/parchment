@@ -34,7 +34,7 @@ against `main` (`0d562eea6d`):
 | Suite | Result | Verified hardware behavior |
 | --- | ---: | --- |
 | `:adpf:connectedDebugAndroidTest` | **2 / 2 PASS** | Live Android 17 Power HAL ADPF CPU and GPU workload burst hints (`M6G`) accepted (`RESULT_OK`). |
-| `:starter:connectedDebugAndroidTest` | **12 / 12 PASS** | Cold/recreated Kotlin `BaseAdapter` shelf, 2× text layout, and state retention. |
+| `:starter:connectedDebugAndroidTest` (retired post-`0d562eea6d`) | **12 / 12 PASS** | Cold/recreated Kotlin `BaseAdapter` shelf, 2× text layout, and state retention. |
 | `:showcase:connectedDebugAndroidTest` | **6 / 6 PASS** | `G1–G5` screens, live Native / View / Foundation 3-engine switcher, and `G3` 1,000,000-row jump. |
 | `A5AutomatedInputMatrixTest` | **6 / 6 PASS** | Keyboard/Tab/D-pad, mouse/rotary, adaptive breakpoints, IME insets, 2× font, RTL, and reduced motion. |
 | `mobi.parchment.compose.lazy.*` | **31 / 31 PASS** | Native `LazyLayout` pattern, list, shelf, grid, masonry, justified, carousel, pager, parallax, sticky headers, scrubber, drag/drop, morph, and Stage 10 motion recipes. |

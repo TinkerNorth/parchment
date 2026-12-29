@@ -179,7 +179,11 @@ test("Reorder, dismiss, and undo restore items to their exact original index", (
 });
 
 test("LAB_SECTIONS catalog avoids search-isolated terms iOS/iPhone/gif in metadata", () => {
-    assert.equal(LAB_SECTIONS.length, 9);
+    const stableSections = LAB_SECTIONS.filter((s) => !s.previewOnly);
+    const previewSections = LAB_SECTIONS.filter((s) => s.previewOnly === true);
+    assert.equal(stableSections.length, 9, "Expected 9 stable motion lab sections");
+    assert.equal(previewSections.length, 10, "Expected 10 Next preview-only motion lab sections");
+    assert.equal(LAB_SECTIONS.length, 19, "Expected 19 total motion lab sections");
     const ids = new Set(LAB_SECTIONS.map((s) => s.id));
     assert.equal(ids.size, LAB_SECTIONS.length);
     for (const section of LAB_SECTIONS) {
@@ -196,41 +200,55 @@ test("LAB_SECTIONS catalog avoids search-isolated terms iOS/iPhone/gif in metada
     }
 });
 
-test("demos.js sets loading=lazy before Object.assign(..., artwork(...)) at every dynamic img site", () => {
-    const source = readFileSync(new URL("../src/scripts/demos.js", import.meta.url), "utf8");
-    const lines = source.split("\n");
-    const assignIndices = [];
-    for (let i = 0; i < lines.length; i++) {
-        const match = lines[i].match(/Object\.assign\((\w+),\s*artwork\(/);
-        if (match) assignIndices.push({ line: i, varName: match[1] });
-    }
-    assert.equal(assignIndices.length, 4, "Expected 4 dynamic artwork img sites in demos.js");
-    for (const { line, varName } of assignIndices) {
-        const createLine = lines
-            .slice(Math.max(0, line - 5), line)
-            .findIndex((text) => text.includes(`const ${varName} = document.createElement("img")`));
-        assert.notEqual(
-            createLine,
-            -1,
-            `Line ${line + 1}: expected createElement("img") for ${varName}`,
+test("demos.js and demos-next.js set loading=lazy before Object.assign(..., artwork(...)) at every dynamic img site", () => {
+    const targets = [
+        { file: "../src/scripts/demos.js", expectedSites: 4 },
+        { file: "../src/scripts/demos-next.js", expectedSites: 1 },
+    ];
+    for (const { file, expectedSites } of targets) {
+        const source = readFileSync(new URL(file, import.meta.url), "utf8");
+        const lines = source.split("\n");
+        const assignIndices = [];
+        for (let i = 0; i < lines.length; i++) {
+            const match = lines[i].match(/Object\.assign\((\w+),\s*artwork\(/);
+            if (match) assignIndices.push({ line: i, varName: match[1] });
+        }
+        assert.equal(
+            assignIndices.length,
+            expectedSites,
+            `Expected ${expectedSites} dynamic artwork img site(s) in ${file}`,
         );
-        const precedingBlock = lines.slice(Math.max(0, line - 5) + createLine, line).join("\n");
-        assert.ok(
-            precedingBlock.includes(`${varName}.loading = "lazy";`),
-            `Line ${line + 1}: ${varName}.loading = "lazy" must be set before Object.assign(${varName}, artwork(...))`,
-        );
+        for (const { line, varName } of assignIndices) {
+            const createLine = lines
+                .slice(Math.max(0, line - 5), line)
+                .findIndex((text) =>
+                    text.includes(`const ${varName} = document.createElement("img")`),
+                );
+            assert.notEqual(
+                createLine,
+                -1,
+                `${file}:${line + 1}: expected createElement("img") for ${varName}`,
+            );
+            const precedingBlock = lines.slice(Math.max(0, line - 5) + createLine, line).join("\n");
+            assert.ok(
+                precedingBlock.includes(`${varName}.loading = "lazy";`),
+                `${file}:${line + 1}: ${varName}.loading = "lazy" must be set before Object.assign(${varName}, artwork(...))`,
+            );
+        }
     }
 });
 
-test("MotionLab.astro sources every preview track label from paths.mjs instead of hardcoding Next", () => {
-    const source = readFileSync(
-        new URL("../src/components/MotionLab.astro", import.meta.url),
-        "utf8",
-    );
-    const template = source.split("---").slice(2).join("---");
-    assert.doesNotMatch(
-        template,
-        /\bNext\b/,
-        "MotionLab.astro markup must use {nextName}/{trackLabel(true)}/{eyebrowLabel(next)} instead of hardcoded 'Next'",
-    );
+test("MotionLab.astro and NextMotionLabs.astro source every preview track label from paths.mjs instead of hardcoding Next", () => {
+    for (const file of [
+        "../src/components/MotionLab.astro",
+        "../src/components/NextMotionLabs.astro",
+    ]) {
+        const source = readFileSync(new URL(file, import.meta.url), "utf8");
+        const template = source.split("---").slice(2).join("---");
+        assert.doesNotMatch(
+            template,
+            /\bNext\b/,
+            `${file} markup must use paths.mjs track helpers instead of hardcoded 'Next'`,
+        );
+    }
 });

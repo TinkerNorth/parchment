@@ -37,9 +37,9 @@ import org.jetbrains.uast.UThrowExpression;
 import org.jetbrains.uast.visitor.AbstractUastVisitor;
 
 /**
- * Flags passing the same single-owner Parchment controller or {@code ParchmentState} instance to
- * two sibling {@code Parchment*} / {@code LazyParchment*} hosts in the same non-exclusive
- * composition scope.
+ * Flags passing the same single-owner Parchment controller, {@code ParchmentState}, or {@code
+ * ParchmentCardDeckState} instance to two sibling {@code Parchment*} / {@code LazyParchment*} hosts
+ * in the same non-exclusive composition scope.
  *
  * <p>Mutually exclusive branches ({@code if}/{@code else}, {@code when}) and multi-host {@code
  * ShelfStateStore} instances are intentionally allowed.
@@ -51,8 +51,9 @@ public final class ParchmentDuplicateHostControllerDetector extends Detector
             Issue.create(
                     "ParchmentDuplicateHostController",
                     "Single-owner Parchment controller or state shared by sibling hosts",
-                    "ParchmentHostController subclasses and ParchmentState enforce strict"
-                            + " single-owner attachment and throw IllegalStateException when"
+                    "ParchmentHostController subclasses, ParchmentState, and"
+                            + " ParchmentCardDeckState enforce strict single-owner attachment and"
+                            + " throw IllegalStateException or corrupt shared gestures when"
                             + " attached to two active hosts simultaneously. Create a dedicated"
                             + " controller or state per sibling host.",
                     Category.CORRECTNESS,
@@ -109,11 +110,7 @@ public final class ParchmentDuplicateHostControllerDetector extends Detector
 
     private static boolean isRepeatingLambda(final ULambdaExpression lambda) {
         final UCallExpression enclosing = ParchmentLintSupport.enclosingCallForLambda(lambda);
-        if (enclosing == null) {
-            return false;
-        }
-        final String name = ParchmentLintSupport.callName(enclosing);
-        return name != null && ParchmentLintSupport.REPEATING_LAMBDA_METHODS.contains(name);
+        return ParchmentLintSupport.isRepeatingLambdaCall(enclosing);
     }
 
     private static boolean isDescendableLambda(final ULambdaExpression lambda) {

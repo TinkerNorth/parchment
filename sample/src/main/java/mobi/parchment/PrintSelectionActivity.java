@@ -7,14 +7,20 @@ import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.content.DialogInterface;
 import android.graphics.Rect;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import com.bumptech.glide.Glide;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.generated.PrintSelectionTileFactory;
 import mobi.parchment.sample.R;
@@ -42,6 +48,7 @@ public final class PrintSelectionActivity extends Activity
 
     private GridView<CoastAdapter> mPrints;
     private Dialog mHelp;
+    private Dialog mTvOptionsDialog;
     private GridPinchZoomController mPinchZoom;
     private DragRangeSelectController mDragRangeSelect;
     private AsyncPoolWarmer mAsyncWarmer;
@@ -49,15 +56,24 @@ public final class PrintSelectionActivity extends Activity
     private int mZoomColumns;
     private boolean mLassoEnabled;
     private boolean mHingeEnabled;
+    @Nullable private TvAudioFeedback mAudio;
+    @Nullable private TvControllerHintBar mHintBar;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_print_selection);
+        final boolean tvMode = TvMode.isTelevision(this);
         final ActionBar bar = getActionBar();
         if (bar != null) {
-            bar.setDisplayHomeAsUpEnabled(true);
+            if (tvMode) {
+                bar.hide();
+            } else {
+                bar.setDisplayHomeAsUpEnabled(true);
+            }
         }
+        mAudio = new TvAudioFeedback(this);
         mPrints = findViewById(R.id.parchment_view);
         mPrints.setAdapter(
                 new CoastAdapter(
@@ -98,6 +114,23 @@ public final class PrintSelectionActivity extends Activity
 
         findViewById(R.id.print_selection_clear).setOnClickListener(this);
         findViewById(R.id.print_selection_help).setOnClickListener(this);
+        final View tvOptions = findViewById(R.id.print_selection_tv_options);
+        tvOptions.setOnClickListener(this);
+        if (tvMode) {
+            tvOptions.setVisibility(View.VISIBLE);
+            final View header = findViewById(R.id.print_selection_header);
+            final View hint = findViewById(R.id.print_selection_hint_view);
+            clearHorizontalMargins(header);
+            clearHorizontalMargins(hint);
+            clearHorizontalMargins(mPrints);
+            TvMode.applyTopAndHorizontalOverscanPadding(header);
+            TvMode.applyHorizontalOverscanPadding(hint);
+            TvMode.applyHorizontalOverscanPadding(mPrints);
+            TvFocusHelper.disableClippingForFocus(mPrints);
+            mAudio.manageSystemSoundSuppression(mPrints);
+            final LinearLayout root = findViewById(R.id.print_selection_root);
+            mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_selection, mAudio);
+        }
         mHelp =
                 new AlertDialog.Builder(this)
                         .setTitle(R.string.print_selection_guide_title)
@@ -106,8 +139,20 @@ public final class PrintSelectionActivity extends Activity
                         .create();
         if (state != null && state.getBoolean(HELP_OPEN)) {
             mHelp.show();
+        } else if (tvMode) {
+            TvFocusHelper.requestInitialContentFocus(mPrints);
         }
         onCheckedItemsChanged(mPrints);
+    }
+
+    private static void clearHorizontalMargins(final View view) {
+        if (view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams lp =
+                    (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+            lp.setMarginStart(0);
+            lp.setMarginEnd(0);
+            view.setLayoutParams(lp);
+        }
     }
 
     @Override
@@ -126,7 +171,200 @@ public final class PrintSelectionActivity extends Activity
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (mAudio != null) {
+            mAudio.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mAudio != null) {
+            mAudio.onResume();
+        }
+        if (mHintBar != null) {
+            mHintBar.refreshSoundChip();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mAudio != null) {
+            mAudio.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN && mAsyncWarmer != null) {
+            mAsyncWarmer.close();
+            mAsyncWarmer = null;
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            if (handleSelectionKeyDown(keyCode, event)) {
+                mHandledKeyCode = keyCode;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleSelectionKeyDown(final int keyCode, final KeyEvent event) {
+        final boolean repeating = event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!repeating && mAudio != null) {
+                final boolean on = mAudio.toggleUserEnabled();
+                if (mHintBar != null) {
+                    mHintBar.refreshSoundChip();
+                }
+                if (on) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!repeating) {
+                showTvOptionsDialog();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+            if (!repeating && mPinchZoom != null) {
+                syncPinchZoomToResolvedLanesIfUnset();
+                mPinchZoom.zoomOut();
+                if (mAudio != null) {
+                    mAudio.playFocusTick();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
+            if (!repeating && mPinchZoom != null) {
+                syncPinchZoomToResolvedLanesIfUnset();
+                mPinchZoom.zoomIn();
+                if (mAudio != null) {
+                    mAudio.playFocusTick();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+            if (!repeating) {
+                selectRangeToFocusedTile();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+            if (!repeating) {
+                mPrints.clearChoices();
+                if (mAudio != null) {
+                    mAudio.playDeckUndo();
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void selectRangeToFocusedTile() {
+        if (mPrints == null || mPrints.getCount() == 0) {
+            return;
+        }
+        int end = AdapterView.INVALID_POSITION;
+        final View focused = mPrints.findFocus();
+        if (focused != null && focused != mPrints) {
+            end = mPrints.getPositionForView(focused);
+        }
+        if (end < 0 || end >= mPrints.getCount()) {
+            end = Math.max(0, mPrints.getFirstVisiblePosition());
+        }
+        int start = end;
+        final long[] ids = mPrints.getCheckedItemIds();
+        if (ids.length > 0) {
+            final long lastId = ids[ids.length - 1];
+            for (int position = 0; position < mPrints.getCount(); position++) {
+                if (mPrints.getItemIdAtPosition(position) == lastId) {
+                    start = position;
+                    break;
+                }
+            }
+        }
+        final int step = start <= end ? 1 : -1;
+        for (int position = start; position != end + step; position += step) {
+            mPrints.setItemChecked(position, true);
+        }
+        if (mAudio != null) {
+            mAudio.playSelectChime();
+        }
+    }
+
+    void showTvOptionsDialog() {
+        if (mTvOptionsDialog != null) {
+            mTvOptionsDialog.dismiss();
+        }
+        final String on = getString(R.string.tv_state_on);
+        final String off = getString(R.string.tv_state_off);
+        final CharSequence[] items = {
+            getString(R.string.print_selection_zoom_in),
+            getString(R.string.print_selection_zoom_out),
+            getString(R.string.print_selection_lasso) + ": " + (mLassoEnabled ? on : off),
+            getString(R.string.print_selection_hinge) + ": " + (mHingeEnabled ? on : off)
+        };
+        mTvOptionsDialog =
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.tv_options_title)
+                        .setItems(items, new SelectionTvOptionChoice(this))
+                        .setNegativeButton(R.string.demo_close, null)
+                        .create();
+        mTvOptionsDialog.show();
+    }
+
+    private void onTvOptionChosen(final int which) {
+        if (which == 0 && mPinchZoom != null) {
+            syncPinchZoomToResolvedLanesIfUnset();
+            mPinchZoom.zoomIn();
+        } else if (which == 1 && mPinchZoom != null) {
+            syncPinchZoomToResolvedLanesIfUnset();
+            mPinchZoom.zoomOut();
+        } else if (which == 2) {
+            setLassoEnabled(!mLassoEnabled);
+        } else if (which == 3) {
+            setHingeEnabled(!mHingeEnabled);
+        }
+    }
+
+    @Override
     protected void onDestroy() {
+        if (mAudio != null) {
+            mAudio.release();
+            mAudio = null;
+        }
+        if (mTvOptionsDialog != null) {
+            mTvOptionsDialog.dismiss();
+            mTvOptionsDialog = null;
+        }
         if (mPrints != null) {
             mPrints.removeOnLayoutChangeListener(mHingeLayoutListener);
         }
@@ -198,6 +436,8 @@ public final class PrintSelectionActivity extends Activity
     public void onClick(final View control) {
         if (control.getId() == R.id.print_selection_help) {
             mHelp.show();
+        } else if (control.getId() == R.id.print_selection_tv_options) {
+            showTvOptionsDialog();
         } else {
             mPrints.clearChoices();
         }
@@ -436,6 +676,20 @@ public final class PrintSelectionActivity extends Activity
                             || (bottom - top) != (oldBottom - oldTop))) {
                 mActivity.applyHingeBounds();
             }
+        }
+    }
+
+    private static final class SelectionTvOptionChoice implements DialogInterface.OnClickListener {
+        private final PrintSelectionActivity mActivity;
+
+        private SelectionTvOptionChoice(final PrintSelectionActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onClick(final DialogInterface dialog, final int which) {
+            dialog.dismiss();
+            mActivity.onTvOptionChosen(which);
         }
     }
 

@@ -11,7 +11,7 @@ import { localVersion, nextRef, sampleCheckout } from "../../src/lib/paths.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const GRADLE_RETRY = join(REPO_ROOT, "scripts", "gradle-with-maven-retry.sh");
-const STARTER_APK = "examples/compose/starter/build/outputs/apk/debug/starter-debug.apk";
+const SHOWCASE_APK = "examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk";
 
 export function gradleInvocation(platform, args, env = process.env) {
     if (platform === "win32") {
@@ -79,13 +79,8 @@ export function runPreview(options, execute = execFileSync, environment = proces
         );
         if (options.includes("--verify-companions")) {
             run(source, python, "-B", "scripts/verify_compose_consumer.py", ...offline);
-            gradle(
-                "-p",
-                "examples/compose",
-                ":starter:checkStarterInputs",
-                ":starter:assembleDebug",
-            );
-            execute(python, ["-B", "scripts/check_starter_apk.py", STARTER_APK], {
+            gradle("-p", "examples/compose", ":showcase:assembleDebug");
+            execute(python, ["-B", "scripts/check_showcase_apk.py", SHOWCASE_APK], {
                 cwd: source,
                 env: analyzerEnvironment(env),
                 stdio: "inherit",

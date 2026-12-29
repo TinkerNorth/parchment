@@ -3,17 +3,21 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -22,12 +26,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -52,6 +59,9 @@ private const val TRAVEL_PREWARM_STRIP_W_DP: Int = 136
 private const val TRAVEL_PREWARM_STRIP_H_DP: Int = 72
 private const val TRAVEL_PREWARM_STAGE_W_DP: Int = 360
 private const val TRAVEL_PREWARM_STAGE_H_DP: Int = 460
+private const val KEY_TRAVEL_NOTE_INDEX: String = "travel_note_index"
+private const val KEY_TRAVEL_SYNC_OWNER: String = "travel_sync_owner"
+private const val KEY_TRAVEL_MOTION: String = "travel_motion"
 
 @Stable
 private class TravelStoryUiState {
@@ -60,6 +70,19 @@ private class TravelStoryUiState {
     var motionEnabled: Boolean by mutableStateOf(true)
     var programmaticCount: Int by mutableIntStateOf(0)
     var stageTopYPx: Int by mutableIntStateOf(0)
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putInt(KEY_TRAVEL_NOTE_INDEX, activeNoteIndex)
+            putString(KEY_TRAVEL_SYNC_OWNER, syncOwner)
+            putBoolean(KEY_TRAVEL_MOTION, motionEnabled)
+        }
+
+    fun restoreFromBundle(bundle: Bundle) {
+        activeNoteIndex = bundle.getInt(KEY_TRAVEL_NOTE_INDEX, 0).coerceAtLeast(0)
+        syncOwner = bundle.getString(KEY_TRAVEL_SYNC_OWNER) ?: "init"
+        motionEnabled = bundle.getBoolean(KEY_TRAVEL_MOTION, true)
+    }
 
     fun statusText(
         engine: ShowcaseEngine,
@@ -109,13 +132,19 @@ private class TravelStoryUiState {
     }
 }
 
+private fun travelStoryUiStateSaver(): Saver<TravelStoryUiState, Bundle> =
+    Saver(
+        save = { it.saveToBundle() },
+        restore = { bundle -> TravelStoryUiState().apply { restoreFromBundle(bundle) } },
+    )
+
 @Composable
 internal fun TravelStoryScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
 ) {
     val notes = remember { buildTravelNotes() }
-    val uiState = remember { TravelStoryUiState() }
+    val uiState = rememberSaveable(saver = travelStoryUiStateSaver()) { TravelStoryUiState() }
     val stageState = rememberParchmentState()
     val stripState = rememberParchmentState()
     val viewController = rememberParchmentParallaxController()
@@ -152,23 +181,68 @@ internal fun TravelStoryScreen(
             )
         },
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            TravelFilmstripShelf(
-                notes = notes,
-                activeIndexProvider = { uiState.activeNoteIndex },
-                stripState = states.stripState,
-                onSelect = { idx -> jumpToNote(idx, "strip") },
-            )
+        TravelStageParts.StageColumn(chrome, notes, uiState, states, jumpToNote, scope) {
+            callbacks.onSelectLoadState(FeedLoadState.READY)
+        }
+    }
+}
+
+@Immutable
+private object TravelStageParts {
+    @Composable
+    fun StageColumn(
+        chrome: ShowcaseStageChromeState,
+        notes: TravelNoteList,
+        uiState: TravelStoryUiState,
+        states: TravelStageStates,
+        jumpToNote: (Int, String) -> Unit,
+        scope: CoroutineScope,
+        onRestore: () -> Unit,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .showcasePreviewKeyDownHandler { key ->
+                        handleShortcutKey(key, uiState.activeNoteIndex, jumpToNote)
+                    },
+        ) {
+            if (!chrome.stageOnly) {
+                TravelFilmstripShelf(
+                    notes = notes,
+                    activeIndexProvider = { uiState.activeNoteIndex },
+                    stripState = states.stripState,
+                    onSelect = { idx -> jumpToNote(idx, "strip") },
+                )
+            }
             TravelStageHost(
                 chrome = chrome,
                 notes = notes,
                 uiState = uiState,
                 states = states,
-                onRestore = { callbacks.onSelectLoadState(FeedLoadState.READY) },
+                onNoteFocused = { idx -> uiState.onUserScrolled(idx, states.stripState, scope) },
+                onRestore = onRestore,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             )
         }
     }
+
+    private fun handleShortcutKey(
+        key: Key,
+        activeNoteIndex: Int,
+        onJump: (Int, String) -> Unit,
+    ): Boolean =
+        when {
+            ShowcaseTvKeys.isNextModeKey(key) -> {
+                onJump(activeNoteIndex + 1, "toolbar")
+                true
+            }
+            ShowcaseTvKeys.isPrevModeKey(key) -> {
+                onJump(activeNoteIndex - 1, "toolbar")
+                true
+            }
+            else -> false
+        }
 }
 
 @Composable
@@ -177,9 +251,12 @@ private fun TravelStageHost(
     notes: TravelNoteList,
     uiState: TravelStoryUiState,
     states: TravelStageStates,
+    onNoteFocused: (Int) -> Unit,
     onRestore: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val density = LocalDensity.current
+    val safeTopPx = WindowInsets.safeDrawing.getTop(density)
     val screenHinge = LocalParchmentHingeBounds.current
     val stageHinge =
         remember(screenHinge, uiState.stageTopYPx) {
@@ -188,7 +265,7 @@ private fun TravelStageHost(
     Box(
         modifier =
             modifier.onGloballyPositioned { coords ->
-                val nextTop = coords.positionInParent().y.roundToInt()
+                val nextTop = (coords.positionInRoot().y.roundToInt() - safeTopPx).coerceAtLeast(0)
                 if (uiState.stageTopYPx != nextTop) {
                     uiState.stageTopYPx = nextTop
                 }
@@ -201,6 +278,7 @@ private fun TravelStageHost(
                 notes = notes,
                 motionEnabled = uiState.motionEnabled,
                 states = states,
+                onNoteFocused = onNoteFocused,
                 onRestore = onRestore,
             )
         }
@@ -286,6 +364,7 @@ private fun TravelStageBody(
     notes: TravelNoteList,
     motionEnabled: Boolean,
     states: TravelStageStates,
+    onNoteFocused: (Int) -> Unit,
     onRestore: () -> Unit,
 ) {
     when {
@@ -296,13 +375,13 @@ private fun TravelStageBody(
             CoastalEmptyState(message = "No tidal atlas notes loaded.", onRestore = onRestore)
         }
         engine == ShowcaseEngine.PARCHMENT_NATIVE -> {
-            NativeTravelParallax(notes, motionEnabled, states.stageState)
+            NativeTravelParallax(notes, motionEnabled, states.stageState, onNoteFocused)
         }
         engine == ShowcaseEngine.PARCHMENT_VIEW -> {
             ViewTravelParallax(notes, motionEnabled, states.viewController)
         }
         else -> {
-            FoundationTravelParallax(notes, states.foundationState)
+            FoundationTravelParallax(notes, states.foundationState, onNoteFocused)
         }
     }
 }
@@ -312,6 +391,7 @@ private fun NativeTravelParallax(
     notes: TravelNoteList,
     motionEnabled: Boolean,
     stageState: ParchmentState,
+    onNoteFocused: (Int) -> Unit,
 ) {
     val fgScenes = remember(notes) { TravelBackdropChrome.buildForegroundScenes(notes) }
     val bgLayers =
@@ -324,6 +404,7 @@ private fun NativeTravelParallax(
         }
     val options = remember(notes, motionEnabled) { TravelBackdropChrome.buildSceneOptions(notes, motionEnabled) }
     val byId = remember(notes) { notes.items.associateBy { it.id } }
+    val indexById = remember(notes) { notes.items.mapIndexed { idx, item -> item.id to idx }.toMap() }
     val hinge = LocalParchmentHingeBounds.current
     val useTabletopSplit = !hinge.isVerticalHinge && hinge.isSeparating && !hinge.isEmpty && hinge.topPx > 0
     val stageModifier = Modifier.fillMaxSize().parchmentFrameRate(stageState)
@@ -339,7 +420,8 @@ private fun NativeTravelParallax(
             backgroundContent = { sceneId -> TravelBackdropChrome.FarCoastalLayer(sceneId) },
             foregroundContent = { sceneId ->
                 val note = byId[sceneId]
-                if (note != null) TravelAtlasNoteCard(note)
+                val idx = indexById[sceneId] ?: 0
+                if (note != null) TravelAtlasNoteCard(note) { onNoteFocused(idx) }
             },
         )
     } else {
@@ -352,7 +434,8 @@ private fun NativeTravelParallax(
             foregroundSpacing = TRAVEL_FG_SPACING_DP.dp,
         ) { sceneId ->
             val note = byId[sceneId]
-            if (note != null) TravelAtlasNoteCard(note)
+            val idx = indexById[sceneId] ?: 0
+            if (note != null) TravelAtlasNoteCard(note) { onNoteFocused(idx) }
         }
     }
 }
@@ -385,6 +468,7 @@ private fun ViewTravelParallax(
 private fun FoundationTravelParallax(
     notes: TravelNoteList,
     foundationState: LazyListState,
+    onNoteFocused: (Int) -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         TravelBackdropChrome.FarCoastalLayer(TRAVEL_BG_FAR_ID_BASE)
@@ -393,8 +477,8 @@ private fun FoundationTravelParallax(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(TRAVEL_FG_SPACING_DP.dp),
         ) {
-            itemsIndexed(items = notes.items, key = { _, item -> item.id }) { _, note ->
-                TravelAtlasNoteCard(note)
+            itemsIndexed(items = notes.items, key = { _, item -> item.id }) { idx, note ->
+                TravelAtlasNoteCard(note) { onNoteFocused(idx) }
             }
         }
     }

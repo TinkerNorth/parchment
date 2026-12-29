@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# ART Baseline Profile for mobi.parchment:parchment-coroutines (:parchment-coroutines)
+# Hot coroutine flow adapters, async diff await, scroll completion receipts,
+# and working-range / viewport / checked-items callback emitters.
+
+Lmobi/parchment/coroutines/AsyncListAdapterAwaitKt;
+HSPLmobi/parchment/coroutines/AsyncListAdapterAwaitKt;->**(**)**
+Lmobi/parchment/coroutines/ListSubmissionReceipt;
+HSPLmobi/parchment/coroutines/ListSubmissionReceipt;->onListSubmitted(Lmobi/parchment/widget/adapterview/AsyncListAdapter$SubmitOutcome;)V
+Lmobi/parchment/coroutines/CheckedItemsFlowKt;
+HSPLmobi/parchment/coroutines/CheckedItemsFlowKt;->**(**)**
+Lmobi/parchment/coroutines/CheckedItemsEmitter;
+HSPLmobi/parchment/coroutines/CheckedItemsEmitter;->onCheckedItemsChanged(Lmobi/parchment/widget/adapterview/AbstractAdapterView;)V
+Lmobi/parchment/coroutines/ScrollAwaitKt;
+HSPLmobi/parchment/coroutines/ScrollAwaitKt;->**(**)**
+Lmobi/parchment/coroutines/ScrollReceipt;
+HSPLmobi/parchment/coroutines/ScrollReceipt;->onFinished(Lmobi/parchment/widget/adapterview/ScrollCompletion$Outcome;)V
+Lmobi/parchment/coroutines/ViewportFlowKt;
+HSPLmobi/parchment/coroutines/ViewportFlowKt;->**(**)**
+Lmobi/parchment/coroutines/ViewportEmitter;
+HSPLmobi/parchment/coroutines/ViewportEmitter;->onViewportChanged(Landroid/view/View;Lmobi/parchment/widget/adapterview/ViewportState;)V
+Lmobi/parchment/coroutines/WorkingRangeFlowKt;
+HSPLmobi/parchment/coroutines/WorkingRangeFlowKt;->**(**)**
+Lmobi/parchment/coroutines/WorkingRangeSnapshotEmitter;
+HSPLmobi/parchment/coroutines/WorkingRangeSnapshotEmitter;->onWorkingRangeChanged(Landroid/view/View;Lmobi/parchment/widget/adapterview/WorkingRangeSnapshot;)V
+Lmobi/parchment/coroutines/WorkingRangeEventEmitter;
+HSPLmobi/parchment/coroutines/WorkingRangeEventEmitter;->onWorkingRangeChanged(Landroid/view/View;Lmobi/parchment/widget/adapterview/WorkingRangeSnapshot;)V
+HSPLmobi/parchment/coroutines/WorkingRangeEventEmitter;->onItemEnteredRange(ILmobi/parchment/widget/adapterview/WorkingRangeTier;)V
+HSPLmobi/parchment/coroutines/WorkingRangeEventEmitter;->onItemExitedRange(ILmobi/parchment/widget/adapterview/WorkingRangeTier;)V
+Lmobi/parchment/coroutines/WorkingRangeEvent;
+Lmobi/parchment/coroutines/WorkingRangeEvent$SnapshotChanged;
+Lmobi/parchment/coroutines/WorkingRangeEvent$ItemEntered;
+Lmobi/parchment/coroutines/WorkingRangeEvent$ItemExited;
+Lmobi/parchment/coroutines/PlaybackFocusFlowKt;
+HSPLmobi/parchment/coroutines/PlaybackFocusFlowKt;->**(**)**
+Lmobi/parchment/coroutines/PlaybackFocusEmitter;
+HSPLmobi/parchment/coroutines/PlaybackFocusEmitter;->onActivePlaybackItemChanged(IJIJZ)V
+Lmobi/parchment/coroutines/PlaybackFocusState;
+Lmobi/parchment/coroutines/PlaybackFocusState$Companion;

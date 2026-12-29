@@ -3,12 +3,14 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -18,7 +20,9 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
+import com.bumptech.glide.Glide;
 import java.util.Arrays;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.playground.OrientationOption;
@@ -50,7 +54,10 @@ public final class ParallaxGalleryActivity extends Activity {
     private AtlasWalk mWalk;
     private AtlasPair mCustom;
     private AlertDialog mChooser;
+    private AlertDialog mTvOptionsDialog;
     private TextView mPlaneStatus;
+    @Nullable private TvAudioFeedback mAudio;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
     private View mAttachListenerPair;
     private View mObservedPair;
     private ViewTreeObserver mObservedTree;
@@ -64,6 +71,7 @@ public final class ParallaxGalleryActivity extends Activity {
     private AdpfWorkloadHintSink mAdpfSink;
     private AbstractAdapterView<?, ?> mAdpfHost;
     private AbstractAdapterView<?, ?> mCropHost;
+    @Nullable private CaptureHooks.Session mCaptureHarness;
     private View mBlurredBackground;
     private AbstractAdapterView<?, ?> mBackdropParchmentScroller;
     private RecyclerView mBackdropRecyclerScroller;
@@ -94,16 +102,26 @@ public final class ParallaxGalleryActivity extends Activity {
         mCropParallaxEnabled = savedState != null && savedState.getBoolean(CROP_PARALLAX);
         mAdpfSink = AdpfWorkloadHintSink.create();
         mPlaneStatus = findViewById(R.id.atlas_plane_status);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
-        final Bundle custom = getIntent().getBundleExtra(CUSTOM);
+        final boolean tvMode = TvMode.isTelevision(this);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            if (tvMode) {
+                actionBar.hide();
+            } else {
+                actionBar.setDisplayHomeAsUpEnabled(true);
+            }
+        }
+        mAudio = new TvAudioFeedback(this);
+        final Intent intent = getIntent();
+        final Bundle custom = intent == null ? null : intent.getBundleExtra(CUSTOM);
         final Button navigate = findViewById(R.id.atlas_navigate);
         if (custom == null) {
             setTitle(R.string.atlas_name);
             final String walk =
                     savedState == null
-                            ? getIntent().getStringExtra(WALK)
+                            ? (intent == null ? null : intent.getStringExtra(WALK))
                             : savedState.getString(WALK);
-            showWalk(walk == null ? AtlasWalk.PASSAGE : AtlasWalk.valueOf(walk));
+            showWalk(parseWalk(walk));
             navigate.setText(R.string.atlas_choose_walk);
             if (savedState != null && savedState.getBoolean(CHOOSING_WALK)) chooseWalk();
         } else {
@@ -117,6 +135,40 @@ public final class ParallaxGalleryActivity extends Activity {
             navigate.setText(R.string.atlas_edit_setup);
         }
         navigate.setOnClickListener(new Navigate(this));
+        final View tvOptions = findViewById(R.id.atlas_tv_options);
+        if (tvOptions != null) {
+            tvOptions.setOnClickListener(new ShowAtlasTvOptions(this));
+            if (tvMode) {
+                tvOptions.setVisibility(View.VISIBLE);
+            }
+        }
+        if (tvMode) {
+            final TextView modeHint = findViewById(R.id.atlas_mode);
+            if (modeHint != null) {
+                modeHint.setContentDescription(getString(R.string.tv_hint_atlas));
+            }
+        }
+        mCaptureHarness =
+                CaptureHooks.attachScroll(
+                        this,
+                        findViewById(R.id.atlas_stage),
+                        resolveActiveAdapterPlane(currentPair()),
+                        R.id.atlas_walk_title,
+                        R.id.atlas_walk_hint,
+                        R.id.atlas_plane_status,
+                        R.id.atlas_mode,
+                        R.id.atlas_navigate);
+    }
+
+    private static AtlasWalk parseWalk(@Nullable final String raw) {
+        if (raw == null) {
+            return AtlasWalk.PASSAGE;
+        }
+        try {
+            return AtlasWalk.valueOf(raw);
+        } catch (final IllegalArgumentException ignored) {
+            return AtlasWalk.PASSAGE;
+        }
     }
 
     @Override
@@ -242,7 +294,192 @@ public final class ParallaxGalleryActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (mAudio != null) {
+            mAudio.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mAudio != null) {
+            mAudio.onResume();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mAudio != null) {
+            mAudio.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            if (handleAtlasKeyDown(keyCode, event)) {
+                mHandledKeyCode = keyCode;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleAtlasKeyDown(final int keyCode, final KeyEvent event) {
+        final boolean repeating = event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!repeating && mAudio != null) {
+                if (mAudio.toggleUserEnabled()) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!repeating) {
+                showTvOptionsDialog();
+            }
+            return true;
+        }
+        if (mCustom == null && mWalk != null) {
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+                if (!repeating) {
+                    stepWalk(-1);
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
+                if (!repeating) {
+                    stepWalk(1);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void stepWalk(final int delta) {
+        final AtlasWalk[] walks = AtlasWalk.values();
+        final int next = (mWalk.ordinal() + delta + walks.length) % walks.length;
+        showWalk(walks[next]);
+        if (mAudio != null) {
+            mAudio.playFocusTick();
+        }
+    }
+
+    void showTvOptionsDialog() {
+        if (mTvOptionsDialog != null) {
+            mTvOptionsDialog.dismiss();
+        }
+        final String on = getString(R.string.tv_state_on);
+        final String off = getString(R.string.tv_state_off);
+        final CharSequence[] items = {
+            getString(R.string.atlas_choose_walk),
+            getString(mReduced ? R.string.system_motion : R.string.reduce_motion),
+            getString(R.string.atlas_hardware_plane) + ": " + (mHardwarePlane ? on : off),
+            getString(R.string.atlas_depth_backdrop) + ": " + (mDepthBackdropEnabled ? on : off),
+            getString(R.string.atlas_crop_parallax) + ": " + (mCropParallaxEnabled ? on : off)
+        };
+        mTvOptionsDialog =
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.tv_options_title)
+                        .setItems(items, new AtlasTvOptionChoice(this))
+                        .setNegativeButton(R.string.demo_close, null)
+                        .show();
+    }
+
+    private void onAtlasTvOptionChosen(final int which) {
+        if (which == 0) {
+            if (mCustom == null) {
+                chooseWalk();
+            } else {
+                finish();
+            }
+        } else if (which == 1) {
+            toggleReducedMotion();
+        } else if (which == 2) {
+            toggleHardwarePlane();
+        } else if (which == 3) {
+            toggleDepthBackdrop();
+        } else if (which == 4) {
+            toggleCropParallax();
+        }
+    }
+
+    private void toggleReducedMotion() {
+        mReduced = !mReduced;
+        if (mDepthBackdrop != null) {
+            mDepthBackdrop.setReducedMotion(mReduced);
+        }
+        if (mCropParallaxPolicy != null) {
+            mCropParallaxPolicy.setReducedMotion(mReduced);
+            if (mCropHost != null) {
+                mCropHost.refreshItemMotion();
+            }
+        }
+        final View pair = currentPair();
+        if (pair != null) {
+            applyMotion(pair);
+            if (mHardwarePlane) {
+                updatePlaneStatus(pair);
+            }
+        }
+    }
+
+    private void toggleHardwarePlane() {
+        mHardwarePlane = !mHardwarePlane;
+        final View pair = currentPair();
+        if (pair != null) {
+            applyHardwarePlane(pair, mHardwarePlane);
+        }
+        syncPlaneStatusObservation(pair);
+    }
+
+    private void toggleDepthBackdrop() {
+        mDepthBackdropEnabled = !mDepthBackdropEnabled;
+        syncDepthBackdropAndBlur(currentPair());
+    }
+
+    private void toggleCropParallax() {
+        mCropParallaxEnabled = !mCropParallaxEnabled;
+        syncCropParallax(currentPair());
+    }
+
+    @Override
     protected void onDestroy() {
+        if (mCaptureHarness != null) {
+            mCaptureHarness.close();
+            mCaptureHarness = null;
+        }
+        if (mAudio != null) {
+            mAudio.release();
+            mAudio = null;
+        }
+        if (mTvOptionsDialog != null) {
+            mTvOptionsDialog.dismiss();
+            mTvOptionsDialog = null;
+        }
         clearDepthBackdropAndBlur();
         clearCropParallax();
         detachAdpfHost();
@@ -676,6 +913,33 @@ public final class ParallaxGalleryActivity extends Activity {
                         new GridPatternItemDefinition(0, 0, 3, 4),
                         new GridPatternItemDefinition(3, 0, 2, 2),
                         new GridPatternItemDefinition(3, 2, 2, 2)));
+    }
+
+    private static final class ShowAtlasTvOptions implements View.OnClickListener {
+        private final ParallaxGalleryActivity mActivity;
+
+        private ShowAtlasTvOptions(final ParallaxGalleryActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onClick(final View view) {
+            mActivity.showTvOptionsDialog();
+        }
+    }
+
+    private static final class AtlasTvOptionChoice implements DialogInterface.OnClickListener {
+        private final ParallaxGalleryActivity mActivity;
+
+        private AtlasTvOptionChoice(final ParallaxGalleryActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onClick(final DialogInterface dialog, final int which) {
+            dialog.dismiss();
+            mActivity.onAtlasTvOptionChosen(which);
+        }
     }
 
     private static final class Navigate implements View.OnClickListener {

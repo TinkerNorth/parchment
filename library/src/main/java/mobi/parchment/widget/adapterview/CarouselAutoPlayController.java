@@ -3,13 +3,22 @@
 
 package mobi.parchment.widget.adapterview;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.database.ContentObserver;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.view.View;
+import android.view.ViewParent;
 import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -56,20 +65,14 @@ public final class CarouselAutoPlayController {
         long uptimeMillis();
     }
 
-    private final Clock mClock;
-    private final TickRunnable mTickRunnable = new TickRunnable(this);
-    private final ResumeRunnable mResumeRunnable = new ResumeRunnable(this);
-    private final HostAttachListener mAttachListener = new HostAttachListener(this);
-    private final HostScrollListener mScrollListener = new HostScrollListener(this);
-    private final HostLayoutListener mLayoutListener = new HostLayoutListener(this);
-    private final HostWindowFocusListener mWindowFocusListener = new HostWindowFocusListener(this);
-    private final HostVisibilityPreDrawListener mPreDrawListener =
-            new HostVisibilityPreDrawListener(this);
-    private final TouchExplorationListener mTouchExplorationListener =
-            new TouchExplorationListener(this);
+    @Nullable private final Clock mClock;
+    private final ScheduledAction mTickRunnable = new ScheduledAction(this, false);
+    private final ScheduledAction mResumeRunnable = new ScheduledAction(this, true);
+    private final HostCallbacks mCallbacks = new HostCallbacks(this);
 
     private long mIntervalMillis = DEFAULT_INTERVAL_MILLIS;
     private boolean mPauseOnTouch = true;
+    private boolean mPauseOnFocus = true;
     private long mResumeDelayMillis = DEFAULT_RESUME_DELAY_MILLIS;
     private boolean mPauseOnReducedMotion = true;
     private boolean mPauseOnTalkBack = true;
@@ -79,18 +82,25 @@ public final class CarouselAutoPlayController {
 
     @Nullable private AbstractAdapterView<?, ?> mHost;
     @Nullable private AccessibilityManager mAccessibilityManager;
+    @Nullable private ViewTreeObserver mObservedPreDrawTree;
+    @Nullable private ViewTreeObserver mObservedFocusTree;
+    @Nullable ContentResolver mObservedContentResolver;
+    @Nullable private ReducedMotionObserver mReducedMotionObserver;
     private boolean mPreDrawRegistered;
     private boolean mWindowFocusRegistered;
-    private boolean mTouchExplorationRegistered;
+    boolean mTouchExplorationRegistered;
 
     private boolean mTouchPaused;
     private boolean mStoppedAtEnd;
     private boolean mAdvancingProgrammatically;
+    private int mPendingAdvanceCompletions;
     private boolean mBlockedSinceLastRun;
+    private boolean mWindowFocusLost;
     private int mDirection = 1;
     private int mCurrentPosition;
     private long mStepStartTimeMs;
     private long mElapsedBeforePauseMs;
+    private long mResumeRequestedAtMs;
     private long mResumeAtMs;
     private float mProgress;
     private boolean mHasScheduledTick;
@@ -98,11 +108,15 @@ public final class CarouselAutoPlayController {
 
     /** Creates an auto-play controller backed by {@link SystemClock#uptimeMillis()}. */
     public CarouselAutoPlayController() {
-        this(SystemUptimeClock.INSTANCE);
+        mClock = null;
     }
 
     CarouselAutoPlayController(@NonNull final Clock clock) {
         mClock = Objects.requireNonNull(clock, "clock");
+    }
+
+    private long nowMillis() {
+        return mClock != null ? mClock.uptimeMillis() : SystemClock.uptimeMillis();
     }
 
     /**
@@ -124,24 +138,27 @@ public final class CarouselAutoPlayController {
                 context != null ? context.getSystemService(Context.ACCESSIBILITY_SERVICE) : null;
         mAccessibilityManager =
                 service instanceof AccessibilityManager ? (AccessibilityManager) service : null;
-        if (mAccessibilityManager != null) {
-            mAccessibilityManager.addTouchExplorationStateChangeListener(mTouchExplorationListener);
-            mTouchExplorationRegistered = true;
+        host.addOnAttachStateChangeListener(mCallbacks);
+        host.addOnScrollListener(mCallbacks);
+        host.addOnLayoutChangeListener(mCallbacks);
+        if (host.isAttachedToWindow()) {
+            setTouchExplorationListening(true);
+            setReducedMotionObserving(host, true);
+            setWindowFocusListening(host, true);
         }
-        host.addOnAttachStateChangeListener(mAttachListener);
-        host.addOnScrollListener(mScrollListener);
-        host.addOnLayoutChangeListener(mLayoutListener);
-        registerWindowFocusListener(host);
 
-        mTouchPaused = false;
+        mTouchPaused = mPauseOnTouch && host.currentScrollState() == ScrollState.dragging;
         mStoppedAtEnd = false;
+        mPendingAdvanceCompletions = 0;
         mBlockedSinceLastRun = false;
+        mWindowFocusLost = false;
         mDirection = 1;
+        mResumeRequestedAtMs = 0L;
         mResumeAtMs = 0L;
         mElapsedBeforePauseMs = 0L;
         mProgress = 0f;
         mCurrentPosition = readHostPosition(host);
-        mStepStartTimeMs = mClock.uptimeMillis();
+        mStepStartTimeMs = nowMillis();
         updateScheduling();
     }
 
@@ -151,22 +168,22 @@ public final class CarouselAutoPlayController {
         if (host == null) {
             return;
         }
-        cancelScheduledCallbacks(host);
-        unregisterPreDrawListener(host);
-        unregisterWindowFocusListener(host);
-        host.removeOnAttachStateChangeListener(mAttachListener);
-        host.removeOnScrollListener(mScrollListener);
-        host.removeOnLayoutChangeListener(mLayoutListener);
-        if (mAccessibilityManager != null && mTouchExplorationRegistered) {
-            mAccessibilityManager.removeTouchExplorationStateChangeListener(
-                    mTouchExplorationListener);
-            mTouchExplorationRegistered = false;
-        }
+        cancelCallbacks(host, true, true);
+        setPreDrawListening(host, false);
+        setWindowFocusListening(host, false);
+        setReducedMotionObserving(host, false);
+        setTouchExplorationListening(false);
+        host.removeOnAttachStateChangeListener(mCallbacks);
+        host.removeOnScrollListener(mCallbacks);
+        host.removeOnLayoutChangeListener(mCallbacks);
         mHost = null;
         mAccessibilityManager = null;
         mTouchPaused = false;
         mStoppedAtEnd = false;
+        mPendingAdvanceCompletions = 0;
         mBlockedSinceLastRun = false;
+        mWindowFocusLost = false;
+        mResumeRequestedAtMs = 0L;
         mResumeAtMs = 0L;
         mElapsedBeforePauseMs = 0L;
         mProgress = 0f;
@@ -205,6 +222,10 @@ public final class CarouselAutoPlayController {
             return;
         }
         mIntervalMillis = intervalMillis;
+        if (mElapsedBeforePauseMs >= intervalMillis) {
+            mElapsedBeforePauseMs = Math.max(0L, intervalMillis - 1L);
+            mProgress = clamp01((float) mElapsedBeforePauseMs / (float) mIntervalMillis);
+        }
         updateScheduling();
     }
 
@@ -230,7 +251,15 @@ public final class CarouselAutoPlayController {
         mPauseOnTouch = pauseOnTouch;
         if (!pauseOnTouch) {
             mTouchPaused = false;
+            mResumeRequestedAtMs = 0L;
             mResumeAtMs = 0L;
+        } else if (mHost != null && mHost.currentScrollState() == ScrollState.dragging) {
+            mTouchPaused = true;
+            mPendingAdvanceCompletions = 0;
+            mResumeRequestedAtMs = 0L;
+            mResumeAtMs = 0L;
+            mElapsedBeforePauseMs = 0L;
+            mProgress = 0f;
         }
         updateScheduling();
     }
@@ -255,7 +284,24 @@ public final class CarouselAutoPlayController {
             throw new IllegalArgumentException(
                     "Resume delay must be nonnegative: " + resumeDelayMillis);
         }
+        if (mResumeDelayMillis == resumeDelayMillis) {
+            return;
+        }
         mResumeDelayMillis = resumeDelayMillis;
+        if (mResumeAtMs > 0L) {
+            final long now = nowMillis();
+            final long updatedResumeAt = mResumeRequestedAtMs + resumeDelayMillis;
+            if (updatedResumeAt <= now) {
+                mResumeAtMs = 0L;
+                mResumeRequestedAtMs = 0L;
+                mElapsedBeforePauseMs = 0L;
+                mStepStartTimeMs = now;
+                mProgress = 0f;
+            } else {
+                mResumeAtMs = updatedResumeAt;
+            }
+            updateScheduling();
+        }
     }
 
     /**
@@ -283,19 +329,44 @@ public final class CarouselAutoPlayController {
     }
 
     /**
-     * Returns whether TalkBack touch exploration automatically pauses auto-play. The default is
-     * {@code true}.
+     * Returns whether View focus inside the host in non-touch mode automatically pauses auto-play.
+     * The default is {@code true}.
      *
-     * @return {@code true} when TalkBack touch exploration pauses auto-play
+     * @return {@code true} when non-touch focus pauses auto-play
+     */
+    public boolean isPauseOnFocus() {
+        return mPauseOnFocus;
+    }
+
+    /**
+     * Configures whether View focus on the host or any descendant in non-touch mode (such as
+     * Android TV D-pad navigation) pauses auto-play.
+     *
+     * @param pauseOnFocus {@code true} to pause while focused in non-touch mode
+     */
+    public void setPauseOnFocus(final boolean pauseOnFocus) {
+        if (mPauseOnFocus == pauseOnFocus) {
+            return;
+        }
+        mPauseOnFocus = pauseOnFocus;
+        updateScheduling();
+    }
+
+    /**
+     * Returns whether TalkBack touch exploration or spoken accessibility services automatically
+     * pause auto-play. The default is {@code true}.
+     *
+     * @return {@code true} when TalkBack pauses auto-play
      */
     public boolean isPauseOnTalkBack() {
         return mPauseOnTalkBack;
     }
 
     /**
-     * Configures whether active TalkBack touch exploration pauses auto-play.
+     * Configures whether active TalkBack (touch exploration or spoken feedback accessibility
+     * services on Android TV) pauses auto-play.
      *
-     * @param pauseOnTalkBack {@code true} to pause while touch exploration is active
+     * @param pauseOnTalkBack {@code true} to pause while TalkBack is active
      */
     public void setPauseOnTalkBack(final boolean pauseOnTalkBack) {
         if (mPauseOnTalkBack == pauseOnTalkBack) {
@@ -354,14 +425,14 @@ public final class CarouselAutoPlayController {
                 mStoppedAtEnd = false;
                 mElapsedBeforePauseMs = 0L;
                 mProgress = 0f;
-                mStepStartTimeMs = mClock.uptimeMillis();
+                mStepStartTimeMs = nowMillis();
                 updateScheduling();
             }
             return;
         }
-        final long now = mClock.uptimeMillis();
+        final long now = nowMillis();
         if (paused) {
-            if (isActivelyAdvancing(now)) {
+            if (mHost != null && canRunNow(mHost, now)) {
                 mElapsedBeforePauseMs =
                         Math.min(mIntervalMillis, Math.max(0L, now - mStepStartTimeMs));
                 mProgress = clamp01((float) mElapsedBeforePauseMs / (float) mIntervalMillis);
@@ -382,7 +453,7 @@ public final class CarouselAutoPlayController {
      * @return {@code true} when auto-play is actively ticking
      */
     public boolean isRunning() {
-        return isActivelyAdvancing(mClock.uptimeMillis());
+        return mHost != null && canRunNow(mHost, nowMillis());
     }
 
     /**
@@ -400,8 +471,8 @@ public final class CarouselAutoPlayController {
      * @return elapsed progress fraction in {@code [0, 1]}
      */
     public float getProgress() {
-        final long now = mClock.uptimeMillis();
-        if (isActivelyAdvancing(now)) {
+        final long now = nowMillis();
+        if (mHost != null && canRunNow(mHost, now)) {
             if (mBlockedSinceLastRun) {
                 mBlockedSinceLastRun = false;
                 mStepStartTimeMs = now - mElapsedBeforePauseMs;
@@ -448,17 +519,18 @@ public final class CarouselAutoPlayController {
         if (host == null) {
             return false;
         }
-        final int count = host.getCount();
-        if (count <= 1) {
+        final int stopCount = readStopCount(host);
+        if (stopCount <= 1) {
             return false;
         }
-        final int current = Math.max(0, Math.min(count - 1, mCurrentPosition));
-        final int next = computeNextPosition(current, count);
+        final int current = Math.max(0, Math.min(stopCount - 1, mCurrentPosition));
+        final int next = computeNextPosition(current, stopCount);
         if (next < 0) {
             mStoppedAtEnd = true;
+            mPendingAdvanceCompletions = 0;
             mElapsedBeforePauseMs = mIntervalMillis;
             mProgress = 1f;
-            cancelScheduledCallbacks(host);
+            cancelCallbacks(host, true, true);
             notifyProgress(current, 1f);
             return false;
         }
@@ -466,17 +538,41 @@ public final class CarouselAutoPlayController {
         mBlockedSinceLastRun = false;
         mCurrentPosition = next;
         mElapsedBeforePauseMs = 0L;
-        mStepStartTimeMs = mClock.uptimeMillis();
+        mStepStartTimeMs = nowMillis();
         mProgress = 0f;
+        mPendingAdvanceCompletions++;
         mAdvancingProgrammatically = true;
+        final boolean accepted;
         try {
-            host.smoothScrollToPosition(next);
+            accepted = host.smoothScrollToPosition(next, mCallbacks);
         } finally {
             mAdvancingProgrammatically = false;
+        }
+        if (!accepted && mPendingAdvanceCompletions > 0) {
+            mPendingAdvanceCompletions--;
         }
         notifyProgress(next, 0f);
         updateScheduling();
         return true;
+    }
+
+    void onProgrammaticAdvanceFinished(final ScrollCompletion.Outcome outcome) {
+        if (mHost == null) {
+            return;
+        }
+        if (mPendingAdvanceCompletions > 0) {
+            mPendingAdvanceCompletions--;
+        }
+        if (mPendingAdvanceCompletions == 0
+                && (outcome == ScrollCompletion.Outcome.INTERRUPTED
+                        || outcome == ScrollCompletion.Outcome.TARGET_REMOVED)) {
+            final int hostPos = readHostPosition(mHost);
+            mCurrentPosition = hostPos;
+            if (mStoppedAtEnd && hostPos < readStopCount(mHost) - 1) {
+                mStoppedAtEnd = false;
+            }
+            updateScheduling();
+        }
     }
 
     private int computeNextPosition(final int current, final int count) {
@@ -509,13 +605,14 @@ public final class CarouselAutoPlayController {
         if (host == null) {
             return;
         }
-        final long now = mClock.uptimeMillis();
+        final long now = nowMillis();
         if (mResumeAtMs > 0L) {
             if (now < mResumeAtMs) {
                 scheduleResumeIfNeeded(host, mResumeAtMs - now);
                 return;
             }
             mResumeAtMs = 0L;
+            mResumeRequestedAtMs = 0L;
             mElapsedBeforePauseMs = 0L;
             mStepStartTimeMs = now;
             mProgress = 0f;
@@ -545,12 +642,13 @@ public final class CarouselAutoPlayController {
         if (host == null) {
             return;
         }
-        final long now = mClock.uptimeMillis();
+        final long now = nowMillis();
         if (mResumeAtMs > now) {
             scheduleResumeIfNeeded(host, mResumeAtMs - now);
             return;
         }
         mResumeAtMs = 0L;
+        mResumeRequestedAtMs = 0L;
         if (!mTouchPaused && !mUserPaused && !mStoppedAtEnd) {
             mElapsedBeforePauseMs = 0L;
             mStepStartTimeMs = now;
@@ -564,9 +662,13 @@ public final class CarouselAutoPlayController {
         if (host == null) {
             return;
         }
-        registerWindowFocusListener(host);
+        mWindowFocusLost = false;
+        mTouchPaused = mPauseOnTouch && host.currentScrollState() == ScrollState.dragging;
+        setTouchExplorationListening(true);
+        setReducedMotionObserving(host, true);
+        setWindowFocusListening(host, true);
         mCurrentPosition = readHostPosition(host);
-        mStepStartTimeMs = mClock.uptimeMillis() - mElapsedBeforePauseMs;
+        mStepStartTimeMs = nowMillis() - mElapsedBeforePauseMs;
         updateScheduling();
     }
 
@@ -575,19 +677,21 @@ public final class CarouselAutoPlayController {
         if (host == null) {
             return;
         }
-        final long now = mClock.uptimeMillis();
+        final long now = nowMillis();
         if (!mBlockedSinceLastRun
                 && !mUserPaused
                 && !mTouchPaused
                 && !mStoppedAtEnd
                 && mResumeAtMs == 0L) {
-            mElapsedBeforePauseMs = Math.min(mIntervalMillis, Math.max(0L, now - mStepStartTimeMs));
-            mProgress = clamp01((float) mElapsedBeforePauseMs / (float) mIntervalMillis);
+            freezeElapsedDwell(now);
         }
+        mPendingAdvanceCompletions = 0;
         mBlockedSinceLastRun = true;
-        cancelScheduledCallbacks(host);
-        unregisterPreDrawListener(host);
-        unregisterWindowFocusListener(host);
+        cancelCallbacks(host, true, true);
+        setPreDrawListening(host, false);
+        setWindowFocusListening(host, false);
+        setReducedMotionObserving(host, false);
+        setTouchExplorationListening(false);
     }
 
     void onHostScrollStateChanged(
@@ -595,23 +699,25 @@ public final class CarouselAutoPlayController {
         if (view != mHost) {
             return;
         }
-        final long now = mClock.uptimeMillis();
+        final long now = nowMillis();
         if (scrollState == ScrollState.dragging) {
+            mPendingAdvanceCompletions = 0;
             if (mPauseOnTouch) {
                 mTouchPaused = true;
+                mResumeRequestedAtMs = 0L;
                 mResumeAtMs = 0L;
                 mElapsedBeforePauseMs = 0L;
                 mProgress = 0f;
-                cancelScheduledCallbacks(view);
+                cancelCallbacks(view, true, true);
                 notifyProgress(mCurrentPosition, 0f);
             }
             return;
         }
         if (scrollState == ScrollState.idle) {
             final int settledPos = readHostPosition(view);
-            if (!mAdvancingProgrammatically) {
+            if (!mAdvancingProgrammatically && mPendingAdvanceCompletions == 0) {
                 mCurrentPosition = settledPos;
-                if (mStoppedAtEnd && settledPos < view.getCount() - 1) {
+                if (mStoppedAtEnd && settledPos < readStopCount(view) - 1) {
                     mStoppedAtEnd = false;
                 }
             }
@@ -620,11 +726,13 @@ public final class CarouselAutoPlayController {
                 mElapsedBeforePauseMs = 0L;
                 mProgress = 0f;
                 if (mResumeDelayMillis > 0L) {
+                    mResumeRequestedAtMs = now;
                     mResumeAtMs = now + mResumeDelayMillis;
-                    cancelScheduledCallbacks(view);
+                    cancelCallbacks(view, true, true);
                     scheduleResumeIfNeeded(view, mResumeDelayMillis);
                     notifyProgress(mCurrentPosition, 0f);
                 } else {
+                    mResumeRequestedAtMs = 0L;
                     mResumeAtMs = 0L;
                     mStepStartTimeMs = now;
                     notifyProgress(mCurrentPosition, 0f);
@@ -635,26 +743,112 @@ public final class CarouselAutoPlayController {
     }
 
     void onHostScrollItemsChanged(final AbstractAdapterView<?, ?> view) {
-        if (view != mHost || mAdvancingProgrammatically) {
+        if (view != mHost || mAdvancingProgrammatically || mPendingAdvanceCompletions > 0) {
             return;
         }
         if (!mTouchPaused && view.currentScrollState() == ScrollState.idle) {
             final int hostPos = readHostPosition(view);
             if (hostPos != mCurrentPosition) {
                 mCurrentPosition = hostPos;
-                if (mStoppedAtEnd && hostPos < view.getCount() - 1) {
+                if (mStoppedAtEnd && hostPos < readStopCount(view) - 1) {
                     mStoppedAtEnd = false;
+                }
+                if (!view.isInTouchMode()) {
+                    noteNonTouchUserInteraction(view);
+                    return;
                 }
             }
         }
         updateScheduling();
     }
 
-    void onHostLayoutChanged() {
+    void onHostScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+        if (view != mHost
+                || displacement == 0
+                || mAdvancingProgrammatically
+                || mPendingAdvanceCompletions > 0
+                || mTouchPaused) {
+            return;
+        }
+        if (!view.isInTouchMode() && view.currentScrollState() == ScrollState.idle) {
+            noteNonTouchUserInteraction(view);
+        }
+    }
+
+    void onHostGlobalFocusChanged(@Nullable final View oldFocus, @Nullable final View newFocus) {
+        final AbstractAdapterView<?, ?> host = mHost;
+        if (host == null) {
+            return;
+        }
+        if (!mAdvancingProgrammatically
+                && mPendingAdvanceCompletions == 0
+                && !host.isInTouchMode()
+                && oldFocus != null
+                && newFocus != null
+                && oldFocus != newFocus
+                && isDescendantOrSame(host, oldFocus)
+                && isDescendantOrSame(host, newFocus)) {
+            noteNonTouchUserInteraction(host);
+            return;
+        }
         updateScheduling();
     }
 
-    void onHostWindowFocusChanged() {
+    private void noteNonTouchUserInteraction(final AbstractAdapterView<?, ?> host) {
+        final long now = nowMillis();
+        mElapsedBeforePauseMs = 0L;
+        mProgress = 0f;
+        mStepStartTimeMs = now;
+        if (mResumeDelayMillis > 0L) {
+            mResumeRequestedAtMs = now;
+            mResumeAtMs = now + mResumeDelayMillis;
+            cancelCallbacks(host, true, true);
+        } else {
+            mResumeRequestedAtMs = 0L;
+            mResumeAtMs = 0L;
+        }
+        notifyProgress(mCurrentPosition, 0f);
+        updateScheduling();
+    }
+
+    private static boolean isDescendantOrSame(final View ancestor, final View descendant) {
+        View current = descendant;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            final ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    private boolean isFocusPaused(final AbstractAdapterView<?, ?> host) {
+        return mPauseOnFocus && !host.isInTouchMode() && host.hasFocus();
+    }
+
+    private boolean isTalkBackActive() {
+        final AccessibilityManager am = mAccessibilityManager;
+        if (am == null) {
+            return false;
+        }
+        if (am.isTouchExplorationEnabled()) {
+            return true;
+        }
+        if (!am.isEnabled()) {
+            return false;
+        }
+        try {
+            final List<AccessibilityServiceInfo> services =
+                    am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_SPOKEN);
+            return services != null && !services.isEmpty();
+        } catch (final RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    void onHostWindowFocusChanged(final boolean hasFocus) {
+        mWindowFocusLost = !hasFocus;
         updateScheduling();
     }
 
@@ -664,7 +858,7 @@ public final class CarouselAutoPlayController {
             return;
         }
         if (isHostVisible(host)) {
-            unregisterPreDrawListener(host);
+            setPreDrawListening(host, false);
             updateScheduling();
         }
     }
@@ -673,31 +867,38 @@ public final class CarouselAutoPlayController {
         updateScheduling();
     }
 
-    private void updateScheduling() {
+    void updateScheduling() {
         final AbstractAdapterView<?, ?> host = mHost;
         if (host == null) {
             return;
         }
-        final long now = mClock.uptimeMillis();
+        final long now = nowMillis();
         if (mResumeAtMs > 0L) {
             if (now < mResumeAtMs) {
-                cancelTick(host);
+                cancelCallbacks(host, true, false);
+                final boolean reducedBlocked =
+                        mPauseOnReducedMotion
+                                && ItemMotionPose.isSystemReducedMotion(host.getContext());
+                final boolean talkBackBlocked = mPauseOnTalkBack && isTalkBackActive();
                 if (host.isAttachedToWindow()
                         && isHostVisible(host)
                         && !mUserPaused
                         && !mTouchPaused
-                        && !isReducedMotionBlocked(host)
-                        && !isTalkBackBlocked()) {
+                        && !isFocusPaused(host)
+                        && !reducedBlocked
+                        && !talkBackBlocked) {
                     scheduleResumeIfNeeded(host, mResumeAtMs - now);
                 } else {
-                    cancelResume(host);
-                    if (host.isAttachedToWindow() && !isHostVisible(host)) {
-                        registerPreDrawListener(host);
+                    cancelCallbacks(host, false, true);
+                    if (host.isAttachedToWindow()
+                            && (!host.isShown() || host.getWindowVisibility() != View.VISIBLE)) {
+                        setPreDrawListening(host, true);
                     }
                 }
                 return;
             }
             mResumeAtMs = 0L;
+            mResumeRequestedAtMs = 0L;
             mStepStartTimeMs = now;
             mElapsedBeforePauseMs = 0L;
         }
@@ -709,16 +910,17 @@ public final class CarouselAutoPlayController {
             mBlockedSinceLastRun = false;
             mStepStartTimeMs = now - mElapsedBeforePauseMs;
         }
-        unregisterPreDrawListener(host);
+        setPreDrawListening(host, false);
         final long elapsed = Math.max(0L, now - mStepStartTimeMs);
         final long remaining = Math.max(0L, mIntervalMillis - elapsed);
         scheduleNextTick(host, remaining);
     }
 
     private void freezeIfHiddenOrBlocked(final AbstractAdapterView<?, ?> host, final long now) {
-        cancelScheduledCallbacks(host);
-        if (host.isAttachedToWindow() && !isHostVisible(host)) {
-            registerPreDrawListener(host);
+        cancelCallbacks(host, true, true);
+        if (host.isAttachedToWindow()
+                && (!host.isShown() || host.getWindowVisibility() != View.VISIBLE)) {
+            setPreDrawListening(host, true);
         }
         if (mTouchPaused) {
             mProgress = 0f;
@@ -728,49 +930,47 @@ public final class CarouselAutoPlayController {
                 && !mStoppedAtEnd
                 && mResumeAtMs == 0L
                 && now >= mStepStartTimeMs) {
-            mElapsedBeforePauseMs = Math.min(mIntervalMillis, now - mStepStartTimeMs);
-            mProgress = clamp01((float) mElapsedBeforePauseMs / (float) mIntervalMillis);
+            freezeElapsedDwell(now);
         }
         mBlockedSinceLastRun = true;
     }
 
-    private boolean isActivelyAdvancing(final long now) {
-        final AbstractAdapterView<?, ?> host = mHost;
-        return host != null && canRunNow(host, now);
+    private void freezeElapsedDwell(final long now) {
+        final long elapsed = Math.max(0L, now - mStepStartTimeMs);
+        if (elapsed >= mIntervalMillis) {
+            mElapsedBeforePauseMs = 0L;
+            mProgress = 0f;
+        } else {
+            mElapsedBeforePauseMs = elapsed;
+            mProgress = clamp01((float) elapsed / (float) mIntervalMillis);
+        }
     }
 
     private boolean canRunNow(final AbstractAdapterView<?, ?> host, final long now) {
         if (!host.isAttachedToWindow() || !isHostVisible(host)) {
             return false;
         }
-        if (mUserPaused || mTouchPaused || mStoppedAtEnd) {
+        if (mUserPaused || mTouchPaused || mStoppedAtEnd || isFocusPaused(host)) {
             return false;
         }
         if (mResumeAtMs > 0L && now < mResumeAtMs) {
             return false;
         }
-        if (isReducedMotionBlocked(host) || isTalkBackBlocked()) {
+        if (mPauseOnReducedMotion && ItemMotionPose.isSystemReducedMotion(host.getContext())) {
             return false;
         }
-        return host.getCount() > 1;
+        if (mPauseOnTalkBack && isTalkBackActive()) {
+            return false;
+        }
+        return readStopCount(host) > 1;
     }
 
     private boolean isHostVisible(final AbstractAdapterView<?, ?> host) {
-        return host.isShown() && host.getWindowVisibility() == View.VISIBLE;
-    }
-
-    private boolean isReducedMotionBlocked(final AbstractAdapterView<?, ?> host) {
-        return mPauseOnReducedMotion && ItemMotionPose.isSystemReducedMotion(host.getContext());
-    }
-
-    private boolean isTalkBackBlocked() {
-        return mPauseOnTalkBack
-                && mAccessibilityManager != null
-                && mAccessibilityManager.isTouchExplorationEnabled();
+        return !mWindowFocusLost && host.isShown() && host.getWindowVisibility() == View.VISIBLE;
     }
 
     private void scheduleNextTick(final AbstractAdapterView<?, ?> host, final long remainingMs) {
-        cancelTick(host);
+        cancelCallbacks(host, true, false);
         mHasScheduledTick = true;
         if (mProgressListener != null || remainingMs <= 0L) {
             host.postOnAnimation(mTickRunnable);
@@ -780,72 +980,129 @@ public final class CarouselAutoPlayController {
     }
 
     private void scheduleResumeIfNeeded(final AbstractAdapterView<?, ?> host, final long delayMs) {
-        cancelResume(host);
+        cancelCallbacks(host, false, true);
         mHasScheduledResume = true;
         host.postDelayed(mResumeRunnable, Math.max(0L, delayMs));
     }
 
-    private void cancelScheduledCallbacks(final AbstractAdapterView<?, ?> host) {
-        cancelTick(host);
-        cancelResume(host);
-    }
-
-    private void cancelTick(final AbstractAdapterView<?, ?> host) {
-        if (mHasScheduledTick) {
+    private void cancelCallbacks(
+            final AbstractAdapterView<?, ?> host, final boolean tick, final boolean resume) {
+        if (tick && mHasScheduledTick) {
             host.removeCallbacks(mTickRunnable);
             mHasScheduledTick = false;
         }
-    }
-
-    private void cancelResume(final AbstractAdapterView<?, ?> host) {
-        if (mHasScheduledResume) {
+        if (resume && mHasScheduledResume) {
             host.removeCallbacks(mResumeRunnable);
             mHasScheduledResume = false;
         }
     }
 
-    private void registerPreDrawListener(final AbstractAdapterView<?, ?> host) {
-        if (mPreDrawRegistered) {
+    private void setTouchExplorationListening(final boolean enable) {
+        if (mAccessibilityManager == null || mTouchExplorationRegistered == enable) {
             return;
         }
-        final ViewTreeObserver observer = host.getViewTreeObserver();
-        if (observer != null && observer.isAlive()) {
-            observer.addOnPreDrawListener(mPreDrawListener);
-            mPreDrawRegistered = true;
+        if (enable) {
+            mAccessibilityManager.addTouchExplorationStateChangeListener(mCallbacks);
+            mAccessibilityManager.addAccessibilityStateChangeListener(mCallbacks);
+        } else {
+            mAccessibilityManager.removeTouchExplorationStateChangeListener(mCallbacks);
+            mAccessibilityManager.removeAccessibilityStateChangeListener(mCallbacks);
+        }
+        mTouchExplorationRegistered = enable;
+    }
+
+    private void setReducedMotionObserving(
+            final AbstractAdapterView<?, ?> host, final boolean enable) {
+        if (enable) {
+            if (mObservedContentResolver != null) {
+                return;
+            }
+            final Context context = host.getContext();
+            final ContentResolver resolver = context != null ? context.getContentResolver() : null;
+            final Uri uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE);
+            if (resolver == null || uri == null) {
+                return;
+            }
+            if (mReducedMotionObserver == null) {
+                mReducedMotionObserver =
+                        new ReducedMotionObserver(new Handler(Looper.getMainLooper()), this);
+            }
+            try {
+                resolver.registerContentObserver(uri, false, mReducedMotionObserver);
+                mObservedContentResolver = resolver;
+            } catch (final RuntimeException ignored) {
+                // Restricted environments may disallow registering system settings observers.
+            }
+            return;
+        }
+        final ContentResolver resolver = mObservedContentResolver;
+        if (resolver == null) {
+            return;
+        }
+        mObservedContentResolver = null;
+        if (mReducedMotionObserver != null) {
+            try {
+                resolver.unregisterContentObserver(mReducedMotionObserver);
+            } catch (final RuntimeException ignored) {
+                // Best-effort cleanup on detach.
+            }
         }
     }
 
-    private void unregisterPreDrawListener(final AbstractAdapterView<?, ?> host) {
-        if (!mPreDrawRegistered) {
+    private void setPreDrawListening(final AbstractAdapterView<?, ?> host, final boolean enable) {
+        if (mPreDrawRegistered == enable) {
             return;
         }
-        final ViewTreeObserver observer = host.getViewTreeObserver();
-        if (observer != null && observer.isAlive()) {
-            observer.removeOnPreDrawListener(mPreDrawListener);
+        if (enable) {
+            final ViewTreeObserver observer = host.getViewTreeObserver();
+            if (observer != null && observer.isAlive()) {
+                observer.addOnPreDrawListener(mCallbacks);
+                mObservedPreDrawTree = observer;
+                mPreDrawRegistered = true;
+            }
+            return;
         }
+        final ViewTreeObserver registered = mObservedPreDrawTree;
+        mObservedPreDrawTree = null;
         mPreDrawRegistered = false;
-    }
-
-    private void registerWindowFocusListener(final AbstractAdapterView<?, ?> host) {
-        if (mWindowFocusRegistered) {
-            return;
-        }
-        final ViewTreeObserver observer = host.getViewTreeObserver();
-        if (observer != null && observer.isAlive()) {
-            observer.addOnWindowFocusChangeListener(mWindowFocusListener);
-            mWindowFocusRegistered = true;
+        if (registered != null && registered.isAlive()) {
+            registered.removeOnPreDrawListener(mCallbacks);
+        } else {
+            final ViewTreeObserver current = host.getViewTreeObserver();
+            if (current != null && current.isAlive()) {
+                current.removeOnPreDrawListener(mCallbacks);
+            }
         }
     }
 
-    private void unregisterWindowFocusListener(final AbstractAdapterView<?, ?> host) {
-        if (!mWindowFocusRegistered) {
+    private void setWindowFocusListening(
+            final AbstractAdapterView<?, ?> host, final boolean enable) {
+        if (mWindowFocusRegistered == enable) {
             return;
         }
-        final ViewTreeObserver observer = host.getViewTreeObserver();
-        if (observer != null && observer.isAlive()) {
-            observer.removeOnWindowFocusChangeListener(mWindowFocusListener);
+        if (enable) {
+            final ViewTreeObserver observer = host.getViewTreeObserver();
+            if (observer != null && observer.isAlive()) {
+                observer.addOnWindowFocusChangeListener(mCallbacks);
+                observer.addOnGlobalFocusChangeListener(mCallbacks);
+                mObservedFocusTree = observer;
+                mWindowFocusRegistered = true;
+            }
+            return;
         }
+        final ViewTreeObserver registered = mObservedFocusTree;
+        mObservedFocusTree = null;
         mWindowFocusRegistered = false;
+        if (registered != null && registered.isAlive()) {
+            registered.removeOnWindowFocusChangeListener(mCallbacks);
+            registered.removeOnGlobalFocusChangeListener(mCallbacks);
+        } else {
+            final ViewTreeObserver current = host.getViewTreeObserver();
+            if (current != null && current.isAlive()) {
+                current.removeOnWindowFocusChangeListener(mCallbacks);
+                current.removeOnGlobalFocusChangeListener(mCallbacks);
+            }
+        }
     }
 
     private void notifyProgress(final int position, final float fraction) {
@@ -855,9 +1112,21 @@ public final class CarouselAutoPlayController {
         }
     }
 
-    private static int readHostPosition(final AbstractAdapterView<?, ?> host) {
+    private static int readStopCount(final AbstractAdapterView<?, ?> host) {
         final int count = host.getCount();
         if (count <= 0) {
+            return 0;
+        }
+        if (host instanceof MaskedCarouselView) {
+            return Math.max(
+                    0, Math.min(count, ((MaskedCarouselView<?>) host).getAutoPlayStopCount()));
+        }
+        return count;
+    }
+
+    private static int readHostPosition(final AbstractAdapterView<?, ?> host) {
+        final int stopCount = readStopCount(host);
+        if (stopCount <= 0) {
             return 0;
         }
         final int pos;
@@ -869,7 +1138,7 @@ public final class CarouselAutoPlayController {
         if (pos < 0) {
             return 0;
         }
-        return Math.min(count - 1, pos);
+        return Math.min(stopCount - 1, pos);
     }
 
     private static float clamp01(final float value) {
@@ -879,47 +1148,38 @@ public final class CarouselAutoPlayController {
         return Math.min(1f, value);
     }
 
-    private static final class SystemUptimeClock implements Clock {
-        static final SystemUptimeClock INSTANCE = new SystemUptimeClock();
-
-        private SystemUptimeClock() {}
-
-        @Override
-        public long uptimeMillis() {
-            return SystemClock.uptimeMillis();
-        }
-    }
-
-    private static final class TickRunnable implements Runnable {
+    private static final class ScheduledAction implements Runnable {
         private final CarouselAutoPlayController mController;
+        private final boolean mResume;
 
-        private TickRunnable(final CarouselAutoPlayController controller) {
+        ScheduledAction(final CarouselAutoPlayController controller, final boolean resume) {
             mController = controller;
+            mResume = resume;
         }
 
         @Override
         public void run() {
-            mController.onTick();
+            if (mResume) {
+                mController.onResumeDelayElapsed();
+            } else {
+                mController.onTick();
+            }
         }
     }
 
-    private static final class ResumeRunnable implements Runnable {
+    private static final class HostCallbacks
+            implements View.OnAttachStateChangeListener,
+                    OnScrollListener,
+                    View.OnLayoutChangeListener,
+                    ViewTreeObserver.OnWindowFocusChangeListener,
+                    ViewTreeObserver.OnGlobalFocusChangeListener,
+                    ViewTreeObserver.OnPreDrawListener,
+                    AccessibilityManager.TouchExplorationStateChangeListener,
+                    AccessibilityManager.AccessibilityStateChangeListener,
+                    ScrollCompletion {
         private final CarouselAutoPlayController mController;
 
-        private ResumeRunnable(final CarouselAutoPlayController controller) {
-            mController = controller;
-        }
-
-        @Override
-        public void run() {
-            mController.onResumeDelayElapsed();
-        }
-    }
-
-    private static final class HostAttachListener implements View.OnAttachStateChangeListener {
-        private final CarouselAutoPlayController mController;
-
-        private HostAttachListener(final CarouselAutoPlayController controller) {
+        HostCallbacks(final CarouselAutoPlayController controller) {
             mController = controller;
         }
 
@@ -932,14 +1192,6 @@ public final class CarouselAutoPlayController {
         public void onViewDetachedFromWindow(final View v) {
             mController.onHostDetached();
         }
-    }
-
-    private static final class HostScrollListener implements OnScrollListener {
-        private final CarouselAutoPlayController mController;
-
-        private HostScrollListener(final CarouselAutoPlayController controller) {
-            mController = controller;
-        }
 
         @Override
         public void onScrollItemsChanged(
@@ -948,20 +1200,14 @@ public final class CarouselAutoPlayController {
         }
 
         @Override
-        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {}
+        public void onScrolled(final AbstractAdapterView<?, ?> view, final int displacement) {
+            mController.onHostScrolled(view, displacement);
+        }
 
         @Override
         public void onScrollStateChanged(
                 final AbstractAdapterView<?, ?> view, final ScrollState scrollState) {
             mController.onHostScrollStateChanged(view, scrollState);
-        }
-    }
-
-    private static final class HostLayoutListener implements View.OnLayoutChangeListener {
-        private final CarouselAutoPlayController mController;
-
-        private HostLayoutListener(final CarouselAutoPlayController controller) {
-            mController = controller;
         }
 
         @Override
@@ -975,30 +1221,18 @@ public final class CarouselAutoPlayController {
                 final int oldTop,
                 final int oldRight,
                 final int oldBottom) {
-            mController.onHostLayoutChanged();
-        }
-    }
-
-    private static final class HostWindowFocusListener
-            implements ViewTreeObserver.OnWindowFocusChangeListener {
-        private final CarouselAutoPlayController mController;
-
-        private HostWindowFocusListener(final CarouselAutoPlayController controller) {
-            mController = controller;
+            mController.updateScheduling();
         }
 
         @Override
         public void onWindowFocusChanged(final boolean hasFocus) {
-            mController.onHostWindowFocusChanged();
+            mController.onHostWindowFocusChanged(hasFocus);
         }
-    }
 
-    private static final class HostVisibilityPreDrawListener
-            implements ViewTreeObserver.OnPreDrawListener {
-        private final CarouselAutoPlayController mController;
-
-        private HostVisibilityPreDrawListener(final CarouselAutoPlayController controller) {
-            mController = controller;
+        @Override
+        public void onGlobalFocusChanged(
+                @Nullable final View oldFocus, @Nullable final View newFocus) {
+            mController.onHostGlobalFocusChanged(oldFocus, newFocus);
         }
 
         @Override
@@ -1006,19 +1240,34 @@ public final class CarouselAutoPlayController {
             mController.onHostPreDraw();
             return true;
         }
-    }
-
-    private static final class TouchExplorationListener
-            implements AccessibilityManager.TouchExplorationStateChangeListener {
-        private final CarouselAutoPlayController mController;
-
-        private TouchExplorationListener(final CarouselAutoPlayController controller) {
-            mController = controller;
-        }
 
         @Override
         public void onTouchExplorationStateChanged(final boolean enabled) {
             mController.onTouchExplorationStateChanged();
+        }
+
+        @Override
+        public void onAccessibilityStateChanged(final boolean enabled) {
+            mController.onTouchExplorationStateChanged();
+        }
+
+        @Override
+        public void onFinished(final Outcome outcome) {
+            mController.onProgrammaticAdvanceFinished(outcome);
+        }
+    }
+
+    private static final class ReducedMotionObserver extends ContentObserver {
+        private final CarouselAutoPlayController mController;
+
+        ReducedMotionObserver(final Handler handler, final CarouselAutoPlayController controller) {
+            super(handler);
+            mController = controller;
+        }
+
+        @Override
+        public void onChange(final boolean selfChange) {
+            mController.updateScheduling();
         }
     }
 }

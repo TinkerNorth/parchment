@@ -65,14 +65,25 @@ internal fun LazyLayoutMeasureScope.measurePagerPass(
 
     val measured = ArrayList<MeasuredPage>()
     val seenDataIndices = HashSet<Int>()
+    val clearDist = (frame.viewport.stride / 2).coerceAtLeast(1).toLong()
+    val leadPad = frame.padding.beforePx
     var slot = firstSlot
     while (slot <= lastSlot) {
-        val mainStart = (slot * strideLong - frame.currentOffset).toInt() + frame.padding.beforePx
+        val mainStart = (slot * strideLong - frame.currentOffset).toInt() + leadPad
         val inViewport =
             mainStart + frame.viewport.pageMain > -overscan &&
                 mainStart < frame.viewport.mainExtent + overscan
         val dataIndex = if (frame.effectiveCircular) circularDataIndex(slot, count) else slot.toInt()
-        if (inViewport && seenDataIndices.add(dataIndex)) {
+        val preferredDir =
+            if (!frame.effectiveCircular || !inViewport) {
+                null
+            } else if (frame.focus.index == dataIndex) {
+                frame.focus.forward
+            } else {
+                frame.focus.wrapTracker?.preferredForwardFor(dataIndex, frame.currentOffset, clearDist)
+            }
+        val skipOpposite = preferredDir != null && (if (preferredDir) mainStart < leadPad else mainStart > leadPad)
+        if (inViewport && !skipOpposite && seenDataIndices.add(dataIndex)) {
             measurePageAt(frame, dataIndex, mainStart, childConstraints, isFocusExtra = false)?.let(measured::add)
         }
         slot++
@@ -87,19 +98,33 @@ private fun LazyLayoutMeasureScope.measurePagerFocusExtra(
     seenDataIndices: HashSet<Int>,
     childConstraints: Constraints,
 ) {
+    val count = frame.provider.itemCount
     val focusIndex = frame.focus.index
-    if (focusIndex !in 0 until frame.provider.itemCount || !seenDataIndices.add(focusIndex)) return
-    val firstVisible = measured.firstOrNull()?.dataIndex
-    val lastVisible = measured.lastOrNull()?.dataIndex
-    val isLeading =
-        when {
-            frame.effectiveCircular -> !frame.focus.forward
-            firstVisible != null && focusIndex < firstVisible -> true
-            lastVisible != null && focusIndex > lastVisible -> false
-            else -> !frame.focus.forward
+    if (focusIndex in 0 until count && seenDataIndices.add(focusIndex)) {
+        val firstVisible = measured.firstOrNull()?.dataIndex
+        val lastVisible = measured.lastOrNull()?.dataIndex
+        val isLeading =
+            when {
+                frame.effectiveCircular -> !frame.focus.forward
+                firstVisible != null && focusIndex < firstVisible -> true
+                lastVisible != null && focusIndex > lastVisible -> false
+                else -> !frame.focus.forward
+            }
+        val focusMainStart = resolvePagerFocusMainStart(isLeading, frame.viewport.pageMain, frame.viewport.mainExtent)
+        measurePageAt(frame, focusIndex, focusMainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
+    }
+    val pinned = frame.focus.pinnedIndices
+    val strideLong = frame.viewport.stride.toLong()
+    val period = if (frame.effectiveCircular) count.toLong() * strideLong else 0L
+    val effectiveWrapped =
+        if (period > 0L) wrapCircularPosition(frame.currentOffset - frame.padding.beforePx.toLong(), period) else 0L
+    for (i in pinned.indices) {
+        val pos = pinned[i]
+        if (pos in 0 until count && seenDataIndices.add(pos)) {
+            val mainStart = frame.resolvePinnedMainStart(pos, period, effectiveWrapped)
+            measurePageAt(frame, pos, mainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
         }
-    val focusMainStart = resolvePagerFocusMainStart(isLeading, frame.viewport.pageMain, frame.viewport.mainExtent)
-    measurePageAt(frame, focusIndex, focusMainStart, childConstraints, isFocusExtra = true)?.let(measured::add)
+    }
 }
 
 private fun LazyLayoutMeasureScope.measurePageAt(
@@ -114,7 +139,7 @@ private fun LazyLayoutMeasureScope.measurePageAt(
     val primary = measurables[0].measure(childConstraints)
     val flags =
         if (measurables.size == 1) {
-            if (isFocusExtra) MeasuredPageFlags.FocusExtra else MeasuredPageFlags.Normal
+            if (isFocusExtra) FOCUS_EXTRA_MEASURED_PAGE_FLAGS else NORMAL_MEASURED_PAGE_FLAGS
         } else {
             val extras = List(measurables.size - 1) { idx -> measurables[idx + 1].measure(childConstraints) }
             MeasuredPageFlags(extraPlaceables = extras, isFocusExtra = isFocusExtra)
@@ -139,40 +164,54 @@ internal fun publishPagerInfo(
     val axis = PagerAxisFlags(config.orientation == Orientation.Vertical, isRtl, config.reverseLayout)
     val viewportSize = IntSize(frame.viewport.width, frame.viewport.height)
     val items = ArrayList<ParchmentItemInfo>(measured.size)
-    var first: MeasuredPage? = null
-    var anchorPage: MeasuredPage? = null
-    var bestAnchorDistance = Int.MAX_VALUE
+    var firstVisible: MeasuredPage? = null
+    var firstFallback: MeasuredPage? = null
+    var bestVisible: MeasuredPage? = null
+    var bestVisibleDist = Int.MAX_VALUE
+    var bestFallback: MeasuredPage? = null
+    var bestFallbackDist = Int.MAX_VALUE
     for (page in measured) {
         if (page.isFocusExtra) continue
-        if (first == null) first = page
-        val distanceFromPadding = abs(page.mainStart - frame.padding.beforePx)
-        if (distanceFromPadding < bestAnchorDistance) {
-            bestAnchorDistance = distanceFromPadding
-            anchorPage = page
-        }
         val pageSize = IntSize(page.placeable.width, page.placeable.height)
         val offset = resolvePagerPageOffset(page.mainStart, page.crossStart, pageSize, viewportSize, axis)
         items.add(ParchmentItemInfo(page.dataIndex, page.key, offset, pageSize))
+        if (firstFallback == null) firstFallback = page
+        val inViewport = page.mainStart + frame.viewport.pageMain > 0 && page.mainStart < frame.viewport.mainExtent
+        val dist = abs(page.mainStart - frame.padding.beforePx)
+        if (inViewport) {
+            if (firstVisible == null) firstVisible = page
+            if (dist < bestVisibleDist) {
+                bestVisibleDist = dist
+                bestVisible = page
+            }
+        }
+        if (dist < bestFallbackDist) {
+            bestFallbackDist = dist
+            bestFallback = page
+        }
     }
-    val firstIndex = first?.dataIndex ?: 0
-    val firstOffset = if (first != null) (frame.padding.beforePx - first.mainStart).coerceAtLeast(0) else 0
+    val first = firstVisible ?: firstFallback
+    val anchorPage = bestVisible ?: bestFallback
+    val firstIndex: Int
+    val firstOffset: Int
+    if (first != null) {
+        firstIndex = first.dataIndex
+        firstOffset = (frame.padding.beforePx - first.mainStart).coerceAtLeast(0)
+    } else {
+        firstIndex = 0
+        firstOffset = 0
+    }
+    val pad = frame.padding
     val nextAnchor =
-        anchorPage?.let { ParchmentAnchor(it.key, it.dataIndex, it.mainStart - frame.padding.beforePx) }
+        if (anchorPage != null) {
+            ParchmentAnchor(anchorPage.key, anchorPage.dataIndex, anchorPage.mainStart - pad.beforePx)
+        } else {
+            null
+        }
+    val axisCfg = ParchmentAxisConfig(config.orientation, config.reverseLayout, pad.beforePx, pad.afterPx)
+    val endOffset = frame.currentOffset + frame.viewport.mainExtent.toLong()
     val info =
-        ParchmentLayoutInfo(
-            visibleItemsInfo = items,
-            viewportStartOffset = frame.currentOffset,
-            viewportEndOffset = frame.currentOffset + frame.viewport.mainExtent.toLong(),
-            totalItemsCount = frame.provider.itemCount,
-            viewportSize = viewportSize,
-            axisConfig =
-                ParchmentAxisConfig(
-                    orientation = config.orientation,
-                    reverseLayout = config.reverseLayout,
-                    beforeContentPadding = frame.padding.beforePx,
-                    afterContentPadding = frame.padding.afterPx,
-                ),
-        )
+        ParchmentLayoutInfo(items, frame.currentOffset, endOffset, frame.provider.itemCount, viewportSize, axisCfg)
     state.applyMeasureResult(info, firstIndex, firstOffset, nextAnchor)
 }
 
@@ -224,8 +263,10 @@ internal fun resolvePagerAxisExtent(
     maxExtent: Int,
     previewFallback: Int,
     isInspection: Boolean,
+    minExtent: Int = 0,
 ): Int {
-    val unboundedFallback = if (isInspection) previewFallback else max(min(maxExtent, previewFallback), 1)
+    val desired = max(previewFallback, minExtent)
+    val unboundedFallback = if (isInspection) max(desired, 1) else max(min(maxExtent, desired), 1)
     return if (bounded) maxExtent else unboundedFallback
 }
 

@@ -4,11 +4,16 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
 
@@ -57,7 +62,8 @@ public fun ParchmentJustifiedGrid(
 }
 
 /**
- * Single-owner controller for [ParchmentJustifiedGrid] exposing the active target row height.
+ * Single-owner controller for [ParchmentJustifiedGrid] exposing the snapshot-backed active target
+ * row height.
  *
  * @param state reading-position state store owned or shared by this controller
  */
@@ -65,9 +71,20 @@ public fun ParchmentJustifiedGrid(
 public class ParchmentJustifiedGridController(
     state: ShelfStateStore,
 ) : ParchmentHostController(state) {
-    /** Active target row height in pixels of the attached justified grid, or `0` while detached. */
+    private var targetRowHeightPxState: Int by mutableIntStateOf(0)
+
+    /** Snapshot-backed active target row height in pixels of the attached justified grid, or `0` while detached. */
     public val targetRowHeightPx: Int
-        get() = (attachedView as? JustifiedGridView<*>)?.targetRowHeight ?: 0
+        get() = targetRowHeightPxState
+
+    override fun syncViewState(view: AbstractAdapterView<*, *>) {
+        val grid = view as? JustifiedGridView<*> ?: return
+        targetRowHeightPxState = grid.targetRowHeight
+    }
+
+    override fun clearViewState() {
+        targetRowHeightPxState = 0
+    }
 }
 
 /**
@@ -93,7 +110,10 @@ public fun rememberParchmentJustifiedGridController(state: ShelfStateStore): Par
     return controller
 }
 
-private fun createJustifiedGrid(context: Context): JustifiedGridView<Adapter> = JustifiedGridView(context)
+private fun createJustifiedGrid(context: Context): JustifiedGridView<Adapter> =
+    JustifiedGridView<Adapter>(context).apply {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun applyRowHeight(
     grid: JustifiedGridView<Adapter>,

@@ -23,9 +23,14 @@ import check
 import fixtures
 
 MOSAIC_SCHEDULE = "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl"
-COMPOSE_STARTER = """./gradlew -p examples/compose :starter:assembleDebug
-adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
-adb shell am start -W -n mobi.parchment.starter/.StarterActivity"""
+COMPOSE_SHOWCASE = """./gradlew -p examples/compose :showcase:assembleDebug
+adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
+adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity"""
+COMPOSE_NATIVE_ASSEMBLE = "./gradlew -p examples/compose :parchment-compose-native:assembleRelease"
+VERIFY_COMPOSE_NATIVE = "python3 -B scripts/verify_compose_native_consumer.py --offline"
+COMPOSE_NATIVE_METRICS = r"""./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \
+  -PparchmentComposeMetrics=true --rerun-tasks
+python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics"""
 SAMPLE_LAUNCH = """./gradlew -PparchmentUsbArtwork=true :sample:assembleDebug
 adb install -r sample/build/outputs/apk/debug/sample-debug.apk
 adb shell am start -n mobi.parchment.sample/mobi.parchment.MenuActivity"""
@@ -130,16 +135,24 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 60)):
+        for cases, count in ((stable, 62), (preview, 106)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(62, len(preview.blocks))
+        self.assertEqual(108, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
-        self.assertEqual(10, len(preview.keys_of_kind("command")))
+        self.assertEqual(14, len(preview.keys_of_kind("command")))
         self.assertNotIn("mosaic_schedule", stable.blocks)
         self.assertEqual(MOSAIC_SCHEDULE, preview.command("mosaic_schedule"))
-        self.assertNotIn("compose_starter", stable.blocks)
-        self.assertEqual(COMPOSE_STARTER, preview.command("compose_starter"))
+        self.assertNotIn("compose_showcase", stable.blocks)
+        self.assertEqual(COMPOSE_SHOWCASE, preview.command("compose_showcase"))
+        self.assertNotIn("tutorial_compose_native_showcase", stable.blocks)
+        self.assertEqual(COMPOSE_SHOWCASE, preview.command("tutorial_compose_native_showcase"))
+        self.assertNotIn("compose_native_assemble", stable.blocks)
+        self.assertEqual(COMPOSE_NATIVE_ASSEMBLE, preview.command("compose_native_assemble"))
+        self.assertNotIn("verify_compose_native", stable.blocks)
+        self.assertEqual(VERIFY_COMPOSE_NATIVE, preview.command("verify_compose_native"))
+        self.assertNotIn("compose_native_metrics", stable.blocks)
+        self.assertEqual(COMPOSE_NATIVE_METRICS, preview.command("compose_native_metrics"))
         self.assertNotIn("verify_companions", stable.blocks)
         self.assertEqual("python3 -B scripts/verify_compose_consumer.py", preview.command("verify_companions"))
         self.assertNotIn("carousel_host", stable.blocks)
@@ -165,17 +178,30 @@ def pinned_android_tests(project, source):
         return expected_tests(Path(directory))
 
 
-class StarterActivityTest(unittest.TestCase):
-    def test_pinned_starter_checks_edits_and_permanent_removal(self):
-        source = "src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt"
-        active = pinned_android_tests("examples/compose/starter", source)
+class ShowcaseActivityTest(unittest.TestCase):
+    def test_pinned_showcase_checks_stages_engines_and_editorial_parity(self):
+        screens_source = "src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt"
+        active_screens = pinned_android_tests("examples/compose/showcase", screens_source)
         for test in (
-            "prependingShiftsBothPositionsAndSurvivesRecreation",
-            "hidingKeepsTheAdapterAndRecreationWhileHiddenKeepsTheReading",
-            "removingTheShelfDiscardsTheEditAndReadingPosition",
+            "g1SocialMoveDeleteReactAndEngineSwitch",
+            "g2PhotosCarouselPresetsIndicatorAndAutoPlay",
+            "g6SpatialGalleryModesCardDeckUndoAndEngineSwitch",
+            "activityRecreationPreservesSelectedScreenAndEngine",
         ):
             with self.subTest(test=test):
-                self.assertIn(f"mobi.parchment.starter.StarterActivityTest#{test}", active)
+                self.assertIn(f"mobi.parchment.showcase.ShowcaseScreensTest#{test}", active_screens)
+
+        parity_source = "src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt"
+        active_parity = pinned_android_tests("examples/compose/showcase", parity_source)
+        for test in (
+            "coldLaunchLandsOnCoastalHomeAndNavigatesAllStages",
+            "g6AccordionFoldNativeAndViewHostAndInteractivePin",
+            "g7CustomStudioLiveLayoutAndAxisSwitching",
+        ):
+            with self.subTest(test=test):
+                self.assertIn(
+                    f"mobi.parchment.showcase.ShowcaseEditorialParityTest#{test}", active_parity
+                )
 
 
 class GalleryTest(unittest.TestCase):
@@ -275,27 +301,27 @@ class ShellCommandValidationTest(unittest.TestCase):
         fixtures.shell_commands(self.stable, False, self.meta)
         fixtures.shell_commands(self.preview, True, self.meta)
 
-    def test_starter_rejects_changed_flags_formatting_and_extra_commands(self):
+    def test_showcase_rejects_changed_flags_formatting_and_extra_commands(self):
         ref = self.meta["next"]["ref"]
         for script in (
-            COMPOSE_STARTER.replace(" -W", ""),
-            COMPOSE_STARTER.replace(" -r", ""),
-            COMPOSE_STARTER.replace(" -p", "  -p"),
-            COMPOSE_STARTER + "\necho done",
+            COMPOSE_SHOWCASE.replace(" -W", ""),
+            COMPOSE_SHOWCASE.replace(" -r", ""),
+            COMPOSE_SHOWCASE.replace(" -p", "  -p"),
+            COMPOSE_SHOWCASE + "\necho done",
         ):
             with self.subTest(script=script), self.assertRaisesRegex(ValueError, "Review the shell commands"):
-                fixtures.validate_shell_command("compose_starter", script, ref)
+                fixtures.validate_shell_command("compose_showcase", script, ref)
 
-    def test_preview_rejects_the_sample_launcher_or_a_missing_starter_root(self):
-        for script in (SAMPLE_LAUNCH, COMPOSE_STARTER.replace("-p examples/compose ", "")):
+    def test_preview_rejects_the_sample_launcher_or_a_missing_showcase_root(self):
+        for script in (SAMPLE_LAUNCH, COMPOSE_SHOWCASE.replace("-p examples/compose ", "")):
             with self.subTest(script=script):
-                self.preview.blocks["compose_starter"]["source"] = script
-                with self.assertRaisesRegex(ValueError, "Review the shell commands for compose_starter"):
+                self.preview.blocks["compose_showcase"]["source"] = script
+                with self.assertRaisesRegex(ValueError, "Review the shell commands for compose_showcase"):
                     fixtures.shell_commands(self.preview, True, self.meta)
 
-    def test_starter_requires_the_activity_source_in_the_installed_module(self):
+    def test_showcase_requires_the_activity_source_in_the_installed_module(self):
         ref = self.meta["next"]["ref"]
-        path = "examples/compose/starter/src/main/java/mobi/parchment/starter/StarterActivity"
+        path = "examples/compose/showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity"
         lookup = fixtures.git_object_type
 
         def without_activity(spec):
@@ -305,11 +331,11 @@ class ShellCommandValidationTest(unittest.TestCase):
 
         with patch.object(fixtures, "git_object_type", side_effect=without_activity):
             with self.assertRaisesRegex(ValueError, f"activity source {path}"):
-                fixtures.validate_shell_command("compose_starter", COMPOSE_STARTER, ref)
+                fixtures.validate_shell_command("compose_showcase", COMPOSE_SHOWCASE, ref)
 
     def test_launcher_checks_build_install_and_start_independently_of_exact_text(self):
         ref = self.meta["next"]["ref"]
-        for script, other in ((COMPOSE_STARTER, SAMPLE_LAUNCH), (SAMPLE_LAUNCH, COMPOSE_STARTER)):
+        for script, other in ((COMPOSE_SHOWCASE, SAMPLE_LAUNCH), (SAMPLE_LAUNCH, COMPOSE_SHOWCASE)):
             build, install, _ = script.splitlines()
             _, other_install, other_start = other.splitlines()
             with self.subTest(build=build):
@@ -321,24 +347,24 @@ class ShellCommandValidationTest(unittest.TestCase):
 
     def test_launcher_rejects_missing_or_ambiguous_module(self):
         ref = self.meta["next"]["ref"]
-        build, install, start = COMPOSE_STARTER.splitlines()
+        build, install, start = COMPOSE_SHOWCASE.splitlines()
         sample_build, sample_install, sample_start = SAMPLE_LAUNCH.splitlines()
         for script, error in (
-            (COMPOSE_STARTER.replace("-p examples/compose ", ""), "starter/build.gradle.kts"),
-            (COMPOSE_STARTER.replace(":starter:", ":sample:"), "examples/compose/sample/build.gradle.kts"),
-            (COMPOSE_STARTER.replace(":starter:", ""), "module"),
-            (COMPOSE_STARTER.replace(":starter:", ":nested:starter:"), "module:task"),
-            (COMPOSE_STARTER.replace("-p ", "-p examples/compose -p "), "-p"),
-            (COMPOSE_STARTER.replace("/build/outputs/apk/", "/outputs/apk/"), "adb install"),
-            (f"{sample_build}\n{COMPOSE_STARTER}", "module"),
+            (COMPOSE_SHOWCASE.replace("-p examples/compose ", ""), "showcase/build.gradle.kts"),
+            (COMPOSE_SHOWCASE.replace(":showcase:", ":sample:"), "examples/compose/sample/build.gradle.kts"),
+            (COMPOSE_SHOWCASE.replace(":showcase:", ""), "module"),
+            (COMPOSE_SHOWCASE.replace(":showcase:", ":nested:showcase:"), "module:task"),
+            (COMPOSE_SHOWCASE.replace("-p ", "-p examples/compose -p "), "-p"),
+            (COMPOSE_SHOWCASE.replace("/build/outputs/apk/", "/outputs/apk/"), "adb install"),
+            (f"{sample_build}\n{COMPOSE_SHOWCASE}", "module"),
             (f"{sample_build} :library:assembleDebug\n{sample_install}\n{sample_start}", "module"),
             (f"{build}\n{install} {install.split()[-1]}\n{start}", "adb install"),
             (f"{build}\n{install}\n{install}\n{start}", "adb install"),
             (f"{build}\n{install}", "adb start"),
-            (f"{COMPOSE_STARTER}\n{start}", "adb start"),
-            (f"{COMPOSE_STARTER} -n {sample_start.split()[-1]}", "component"),
-            (COMPOSE_STARTER.replace(" -n ", " "), "component"),
-            (COMPOSE_STARTER.replace("starter/.StarterActivity", "starter"), "component"),
+            (f"{COMPOSE_SHOWCASE}\n{start}", "adb start"),
+            (f"{COMPOSE_SHOWCASE} -n {sample_start.split()[-1]}", "component"),
+            (COMPOSE_SHOWCASE.replace(" -n ", " "), "component"),
+            (COMPOSE_SHOWCASE.replace("showcase/.ShowcaseActivity", "showcase"), "component"),
             (f"{install}\n{start}", "module"),
             (f"{build}\n{start}", "adb install"),
             (start, "adb install"),
@@ -351,7 +377,10 @@ class ShellCommandValidationTest(unittest.TestCase):
         for key, source in (
             ("verify_companions", "scripts/verify_compose_consumer.py"),
             ("mosaic_schedule", "scripts/mosaic_schedule.py"),
-            ("compose_starter", "examples/compose/README.md"),
+            ("compose_showcase", "examples/compose/README.md"),
+            ("compose_native_assemble", "compose-native/build.gradle.kts"),
+            ("verify_compose_native", "scripts/verify_compose_native_consumer.py"),
+            ("compose_native_metrics", "scripts/check_compose_metrics.py"),
         ):
             command = self.preview.command(key)
             for kind in (None, "tree"):
@@ -360,6 +389,22 @@ class ShellCommandValidationTest(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "expected git blob"):
                             fixtures.validate_shell_command(key, command, ref)
                         lookup.assert_called_once_with(f"{ref}:{source}")
+
+    def test_compose_native_commands_reject_altered_arguments_and_unknown_properties(self):
+        ref = self.meta["next"]["ref"]
+        for key, script in (
+            ("compose_native_assemble", COMPOSE_NATIVE_ASSEMBLE.replace("assembleRelease", "assembleDebug")),
+            ("verify_compose_native", VERIFY_COMPOSE_NATIVE.replace(" --offline", "")),
+            ("compose_native_metrics", COMPOSE_NATIVE_METRICS.replace("--rerun-tasks", "")),
+        ):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                fixtures.validate_shell_command(key, script, ref)
+        with self.assertRaisesRegex(ValueError, "Gradle property 'noSuchComposeFlag'"):
+            fixtures.validate_shell_command(
+                "metrics_probe",
+                "./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin -PnoSuchComposeFlag=true",
+                ref,
+            )
 
     def test_mosaic_schedule_command_creates_the_documented_plan_from_pinned_sources(self):
         ref = self.meta["next"]["ref"]
@@ -554,6 +599,131 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
         self.assertNotIn(".*", manager_java)
         self.assertNotIn("@Suppress", manager_java)
         self.assertNotIn("{{", manager_java)
+
+        feature_java = fixtures.next_feature_fragments(preview)
+        self.assertTrue(feature_java.startswith("// SPDX-License-Identifier: Apache-2.0\n"))
+        self.assertNotIn(".*", feature_java)
+        self.assertNotIn("@Suppress", feature_java)
+        for token in (
+            "CarouselAutoPlayController",
+            "CardTransformPresets.coverFlow3D()",
+            "CardDeckTouchController",
+            "ImageCropParallax",
+            "FoldHingeBounds",
+            "SectionAdapter.CollapseMode.KEEP_FIRST_ROW_HEADER",
+            "CollapsingChromeTracker.attach(",
+            "HapticDetentConfig.Builder()",
+            "DragRangeSelectController.attach(",
+            "GridPinchZoomController.attach(",
+            "PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR",
+            "PlaybackFocusConfig.Builder()",
+            "setKeyboardControlEnabled(true)",
+            "setPauseOnFocus(true)",
+        ):
+            self.assertIn(token, feature_java)
+
+        tutorial_java = fixtures.next_tutorial_fragments(preview)
+        self.assertTrue(tutorial_java.startswith("// SPDX-License-Identifier: Apache-2.0\n"))
+        self.assertNotIn(".*", tutorial_java)
+        self.assertNotIn("@Suppress", tutorial_java)
+        for token in (
+            "CardTransformPresets.coverFlow3D()",
+            "CardTransformPresets.cylindricalWheel()",
+            "CardTransformPresets.cardCube()",
+            "CardTransformPresets.bookFlip()",
+            "CardTransformPresets.accordionFold()",
+            "CardTransformPresets.helixDepthWheel()",
+            "CardTransformPresets.cardDeckStack()",
+            "setTapBackgroundToFocusEnabled(true)",
+            "undoLastDismiss()",
+            "deck.saveState()",
+            "deck.restoreState(",
+            "setItemMaskParallaxFactor(0.5f)",
+            "setTapToFocusEnabled(true)",
+            "CarouselIndicatorView.Style.SEGMENTED_BAR",
+            "CarouselAutoPlayController",
+            "SnapAlignment.keyline(0.16, 0)",
+            "preferFocusedItem(true)",
+        ):
+            self.assertIn(token, tutorial_java)
+        head_tutorial_java = fixtures.next_tutorial_fragments(preview, "HEAD")
+        self.assertIn("final CardDeckTouchController deck,", head_tutorial_java)
+        self.assertNotIn("interface DeckStateController", head_tutorial_java)
+
+    def test_full_consumer_staging_consumes_every_block_for_both_tracks(self):
+        for is_preview in (False, True):
+            with self.subTest(preview=is_preview), tempfile.TemporaryDirectory() as directory:
+                tmp = Path(directory)
+                repo = tmp / "dev-maven"
+                repo.mkdir()
+                root = tmp / "project"
+                stable, preview_blocks, meta = fixtures.guide_cases()
+                active = preview_blocks if is_preview else stable
+                check.project(
+                    root,
+                    repository=repo if is_preview else None,
+                    preview=is_preview,
+                    stable=stable,
+                    blocks=active,
+                    meta=meta,
+                )
+                check.examples(root, preview=is_preview, stable=stable, blocks=active)
+                check.motion_examples(root, preview=is_preview, blocks=active)
+                fixtures.fragments(root, active, is_preview, meta)
+                active.check()
+                settings = (root / "settings.gradle.kts").read_text(encoding="utf-8")
+                cmd = check.gradle_command(root, preview=is_preview)
+                if is_preview:
+                    self.assertIn('include(":compose-native", ":coroutines")', settings)
+                    self.assertIn(":compose-native:assembleRelease", cmd)
+                    self.assertIn(":coroutines:assembleRelease", cmd)
+                    self.assertTrue(
+                        (root / "app/src/main/java/com/example/coast/NextFeatureFragments.java").is_file()
+                    )
+                    self.assertTrue(
+                        (root / "app/src/main/java/com/example/coast/NextTutorialFragments.java").is_file()
+                    )
+                    for layout_name in (
+                        "tutorial_spatial_xml.xml",
+                        "tutorial_deck_xml.xml",
+                        "tutorial_carousel_xml.xml",
+                        "tutorial_tv_rail_xml.xml",
+                    ):
+                        self.assertTrue(
+                            (root / "app/src/main/res/layout" / layout_name).is_file(),
+                            layout_name,
+                        )
+                    self.assertTrue(
+                        (root / "compose-native/src/main/java/com/example/coast/lazy/NativePatternSample.kt").is_file()
+                    )
+                    self.assertTrue(
+                        (root / "compose-native/src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt").is_file()
+                    )
+                    self.assertTrue(
+                        (root / "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentPattern.kt").is_file()
+                    )
+                    for name in (
+                        "CoroutinesGuideViewport.kt",
+                        "CoroutinesGuideLifecycle.kt",
+                        "CoroutinesGuideScroll.kt",
+                        "CoroutinesGuideAdapter.kt",
+                        "CoroutinesGuideChecked.kt",
+                        "CoroutinesGuideWorkingRange.kt",
+                        "CoroutinesGuideUpcomingMedia.kt",
+                        "CoroutinesGuideSavedState.kt",
+                    ):
+                        self.assertTrue(
+                            (root / "coroutines/src/main/java/com/example/coast/coroutines" / name).is_file(),
+                            name,
+                        )
+                    self.assertTrue(
+                        (root / "coroutines/src/main/java/mobi/parchment/coroutines/ViewportFlow.kt").is_file()
+                    )
+                else:
+                    self.assertNotIn(":compose-native", settings)
+                    self.assertNotIn(":coroutines", settings)
+                    self.assertNotIn(":compose-native:assembleRelease", cmd)
+                    self.assertNotIn(":coroutines:assembleRelease", cmd)
 
     def test_manifest_xml_registers_all_activities_as_valid_xml(self):
         xml_text = check.manifest_xml("MainActivity", check.app_activities(preview=True))

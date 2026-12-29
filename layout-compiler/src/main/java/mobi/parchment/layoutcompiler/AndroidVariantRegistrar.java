@@ -8,7 +8,6 @@ import com.android.build.api.variant.ApplicationAndroidComponentsExtension;
 import com.android.build.api.variant.LibraryAndroidComponentsExtension;
 import com.android.build.api.variant.SourceDirectories;
 import com.android.build.api.variant.Variant;
-import java.io.File;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.gradle.api.Action;
@@ -64,13 +63,13 @@ final class AndroidVariantRegistrar {
         final String taskName = variant.computeTaskName("generate", "ParchmentLayoutFactories");
         final Provider<String> namespace = variant.getNamespace();
         final SourceDirectories.Layered resSources = variant.getSources().getRes();
-        final Provider<List<File>> layoutFilesProvider =
+        final Provider<List<FileTree>> layoutTreesProvider =
                 resSources != null
                         ? resSources
                                 .getStatic()
                                 .zip(
                                         extension.getLayouts(),
-                                        ParchmentLayoutCompilerPlugin::resolveLayoutFiles)
+                                        ParchmentLayoutCompilerPlugin::resolveLayoutTrees)
                         : null;
         final Provider<List<FileTree>> qualifiedLayoutTreesProvider =
                 resSources != null
@@ -80,13 +79,13 @@ final class AndroidVariantRegistrar {
                                         extension.getLayouts(),
                                         ParchmentLayoutCompilerPlugin::resolveQualifiedLayoutTrees)
                         : null;
-        final Provider<List<File>> includedLayoutFilesProvider =
+        final Provider<List<FileTree>> includedLayoutTreesProvider =
                 resSources != null
                         ? resSources
                                 .getStatic()
                                 .zip(
                                         extension.getLayouts(),
-                                        ParchmentLayoutCompilerPlugin::resolveIncludedLayoutFiles)
+                                        ParchmentLayoutCompilerPlugin::resolveAllBaseLayoutTrees)
                         : null;
         final Provider<List<FileTree>> includedQualifiedLayoutTreesProvider =
                 resSources != null
@@ -95,7 +94,7 @@ final class AndroidVariantRegistrar {
                                 .zip(
                                         extension.getLayouts(),
                                         ParchmentLayoutCompilerPlugin
-                                                ::resolveIncludedQualifiedLayoutTrees)
+                                                ::resolveAllQualifiedLayoutTrees)
                         : null;
 
         final TaskProvider<GenerateLayoutFactoriesTask> taskProvider =
@@ -122,16 +121,16 @@ final class AndroidVariantRegistrar {
                                     task.getLayouts().set(extension.getLayouts());
                                     task.getFallbackToLayoutInflater()
                                             .set(extension.getFallbackToLayoutInflater());
-                                    if (layoutFilesProvider != null) {
-                                        task.getLayoutFiles().from(layoutFilesProvider);
+                                    if (layoutTreesProvider != null) {
+                                        task.getLayoutFiles().from(layoutTreesProvider);
                                     }
                                     if (qualifiedLayoutTreesProvider != null) {
                                         task.getQualifiedLayoutFiles()
                                                 .from(qualifiedLayoutTreesProvider);
                                     }
-                                    if (includedLayoutFilesProvider != null) {
+                                    if (includedLayoutTreesProvider != null) {
                                         task.getIncludedLayoutFiles()
-                                                .from(includedLayoutFilesProvider);
+                                                .from(includedLayoutTreesProvider);
                                     }
                                     if (includedQualifiedLayoutTreesProvider != null) {
                                         task.getIncludedQualifiedLayoutFiles()

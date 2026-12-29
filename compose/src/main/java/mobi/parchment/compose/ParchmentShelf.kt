@@ -6,13 +6,19 @@ package mobi.parchment.compose
 import android.content.Context
 import android.view.View
 import android.widget.Adapter
+import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import mobi.parchment.compose.library.R
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.listview.ListView
+
+private const val NO_SHELF_FOLLOW_TAIL = -1
 
 private val shelfHost =
     CollectionHost<ListView<Adapter>, Unit>(
@@ -95,14 +101,102 @@ public fun ParchmentShelf(
 }
 
 /**
- * Single-owner controller for a horizontal [ParchmentShelf].
+ * Single-owner controller for a horizontal [ParchmentShelf] adding tail-follow, snap alignment,
+ * and stable-ID smooth scrolling.
  *
  * @param state reading-position state store owned or shared by this controller
  */
 @Stable
 public class ParchmentShelfController(
     state: ShelfStateStore,
-) : ParchmentHostController(state)
+) : ParchmentHostController(state) {
+    private var followTailThresholdPx: Int = NO_SHELF_FOLLOW_TAIL
+    private var snapAlignment: SnapAlignment? = null
+    private var useLogicalDirection: Boolean = false
+
+    private val attachedShelf: ListView<*>?
+        get() = attachedView as? ListView<*>
+
+    /**
+     * Enables tail-follow within [distancePx] pixels of the trailing edge on the attached shelf.
+     *
+     * @param distancePx nonnegative threshold in pixels
+     */
+    @MainThread
+    public fun setFollowTailThreshold(distancePx: Int) {
+        require(distancePx >= 0) { "The follow distance must be nonnegative." }
+        followTailThresholdPx = distancePx
+        attachedShelf?.setFollowTailThreshold(distancePx)
+    }
+
+    /** Disables tail-follow on the attached shelf. */
+    @MainThread
+    public fun clearFollowTailThreshold() {
+        followTailThresholdPx = NO_SHELF_FOLLOW_TAIL
+        attachedShelf?.clearFollowTailThreshold()
+    }
+
+    /**
+     * Sets or clears snap alignment on the attached shelf.
+     *
+     * @param alignment snap alignment rule, or `null` to disable snapping
+     */
+    @MainThread
+    public fun setSnapAlignment(alignment: SnapAlignment?) {
+        snapAlignment = alignment
+        attachedShelf?.setSnapAlignment(alignment)
+    }
+
+    /**
+     * Configures whether horizontal item progression and reading lines follow the host's layout
+     * direction in RTL layouts, retaining [enabled] across reattachments.
+     *
+     * @param enabled `true` to mirror horizontal progression in RTL layouts
+     */
+    @MainThread
+    public fun setUseLogicalDirection(enabled: Boolean) {
+        useLogicalDirection = enabled
+        attachedShelf?.setUseLogicalDirection(enabled)
+    }
+
+    /**
+     * Starts an animated scroll to stable [itemId] using [alignment] (or the configured snap rule
+     * when `null`) on the main looper and awaits its terminal [Outcome]. Returns `null` when
+     * detached or when the shelf rejects the request.
+     *
+     * Cancellation before main-thread dispatch skips the request. After submission, cancellation
+     * stops only this wait.
+     *
+     * @param itemId stable adapter item ID
+     * @param alignment optional snap alignment overriding the configured rule for this scroll
+     * @return terminal scroll [Outcome], or `null` when detached or rejected
+     */
+    public suspend fun smoothScrollToItemId(
+        itemId: Long,
+        alignment: SnapAlignment? = null,
+    ): Outcome? =
+        bridge.awaitScroll { receipt ->
+            attachedShelf?.smoothScrollToItemId(itemId, alignment, receipt) == true
+        }
+
+    internal fun applyShelfSettings(view: AbstractAdapterView<*, *>) {
+        val shelf = view as? ListView<*> ?: return
+        if (followTailThresholdPx >= 0) {
+            shelf.setFollowTailThreshold(followTailThresholdPx)
+        } else {
+            shelf.clearFollowTailThreshold()
+        }
+        shelf.setSnapAlignment(snapAlignment)
+        shelf.setUseLogicalDirection(useLogicalDirection)
+    }
+
+    override fun resetViewSettings(view: AbstractAdapterView<*, *>) {
+        val shelf = view as? ListView<*> ?: return
+        shelf.clearFollowTailThreshold()
+        shelf.setSnapAlignment(null)
+        shelf.setUseLogicalDirection(false)
+    }
+}
 
 /**
  * Remembers a [ParchmentShelfController] backed by a saveable [ShelfStateStore].
@@ -133,5 +227,6 @@ private fun createShelf(context: Context): ListView<Adapter> =
 private fun releaseShelf(shelf: ListView<Adapter>) {
     shelf.clearFollowTailThreshold()
     shelf.setSnapAlignment(null)
+    shelf.setUseLogicalDirection(false)
     releaseCollection(shelf)
 }

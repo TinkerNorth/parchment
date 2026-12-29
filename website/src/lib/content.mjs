@@ -17,7 +17,7 @@ import {
 } from "./guides.mjs";
 import { demos, motionGuide } from "./motion.mjs";
 import { repo, stable, releaseRef, nextRef, slug, to, trackName } from "./paths.mjs";
-import { renderTutorial } from "./tutorials.mjs";
+import { renderTutorial, stableTutorials } from "./tutorials.mjs";
 
 const read = (name) => readFileSync("src/" + name, "utf8");
 const types = JSON.parse(read("data/api.json"));
@@ -27,8 +27,20 @@ const source = (ref, file) => execFileSync("git", ["show", ref + ":" + file], { 
 const md = new MarkdownIt({ html: false });
 const carouselScreen = "/screens/compose-carousel-focus.png";
 const masonryScreen = "/screens/compose-masonry.png";
-const starterScreen = "/screens/compose-starter.png";
-const galleryScreens = new Set([carouselScreen, masonryScreen, starterScreen]);
+const galleryScreens = new Map([
+    [carouselScreen, [904, 1400]],
+    [masonryScreen, [904, 1400]],
+    ["/screens/spatial-3d.png", [1080, 2400]],
+    ["/screens/card-deck.png", [1080, 2400]],
+    ["/screens/compose-showcase-3d.png", [1080, 2400]],
+    ["/screens/compose-showcase-carousel.png", [1080, 2400]],
+    ["/screens/compose-showcase-deck.png", [1080, 2400]],
+    ["/screens/tv-browse-views.png", [1920, 1080]],
+    ["/screens/tv-spatial-3d.png", [1920, 1080]],
+    ["/screens/tv-card-deck.png", [1920, 1080]],
+    ["/screens/tv-browse-compose.png", [1920, 1080]],
+    ["/screens/tv-browse-compose-carousel.png", [1920, 1080]],
+]);
 const escape = md.utils.escapeHtml;
 const code = (language, example) =>
     `<div class="block"><div><span>${escape(language || "Code")}</span><button type="button" class="copy" hidden>Copy</button></div><pre tabindex="0"><code>${escape(example.trimEnd())}</code></pre></div>`;
@@ -40,6 +52,10 @@ const documentGuides = new Map([
     ["recyclerview/README.md", "bridge"],
     ["examples/compose/README.md", "compose"],
     ["docs/TESTING.md", "testing"],
+]);
+const nextDocumentGuides = new Map([
+    ["compose-native/README.md", "compose-native"],
+    ["coroutines/README.md", "coroutines"],
 ]);
 const gitTypes = new Map();
 function gitType(ref, path) {
@@ -67,19 +83,22 @@ export function guideLink(url, file, ref) {
     const anchor = target.hash.slice(1);
     const prefix = ref === stable ? "" : "next/";
     if (path === "docs/USAGE.md") return to(prefix + "guides/" + (anchor ? anchor + "/" : ""));
-    const topic = documentGuides.get(path);
+    const topic =
+        documentGuides.get(path) || (ref !== stable ? nextDocumentGuides.get(path) : undefined);
     if (
         anchor &&
         (topic === "compose" ||
+            topic === "compose-native" ||
+            topic === "coroutines" ||
             path === "compose/README.md" ||
-            path === "coroutines/README.md" ||
             path === "checks/mosaic-trial/README.md")
     ) {
         const headings = [...source(ref, path).matchAll(/^#{1,6} (.+)$/gm)];
         if (headings.filter(([, name]) => slug(textOf(name)) === anchor).length !== 1) {
             throw Error("Expected one README section for #" + anchor + " in " + path);
         }
-    } else if (topic) {
+    }
+    if (topic && !(anchor && topic === "compose")) {
         return to(prefix + "guides/" + topic + "/" + (anchor ? "#" + anchor : ""));
     }
     if (path === "CHANGELOG.md") return to(prefix + "releases/");
@@ -112,12 +131,20 @@ function render(raw, file, ref) {
             seen.add(id);
         }
         for (const child of token.children || []) {
-            if (child.type === "image" && galleryScreens.has(child.attrGet("src"))) {
+            const screenDims =
+                child.type === "image" ? galleryScreens.get(child.attrGet("src")) : null;
+            if (screenDims) {
                 child.attrSet("src", to(child.attrGet("src")));
-                child.attrSet("class", "gallery-screen");
-                child.attrSet("width", "904");
-                child.attrSet("height", "1400");
+                child.attrSet(
+                    "class",
+                    screenDims[0] > screenDims[1]
+                        ? "gallery-screen gallery-screen-tv"
+                        : "gallery-screen",
+                );
+                child.attrSet("width", String(screenDims[0]));
+                child.attrSet("height", String(screenDims[1]));
                 child.attrSet("loading", "lazy");
+                child.attrSet("decoding", "async");
             }
             const url = child.attrGet("href");
             if (
@@ -167,6 +194,26 @@ const links = {
     snapping: ["AbstractAdapterView", "Center snap"],
     paging: ["ListView", "Paging"],
 };
+const nextLinks = {
+    "spatial-3d-motion-and-card-transforms": ["SpatialMotionPolicy", "Spatial 3D gallery"],
+    "interactive-card-decks": ["CardDeckTouchController", "Spatial 3D gallery"],
+    "crop-parallax-and-depth-backdrops": ["ImageCropParallax", "Headland passage"],
+    "foldable-hinges-and-multi-pane-grids": ["FoldHingeBounds", "Print selection"],
+    "collapsible-accordion-sections": ["SectionAdapter", "Editorial issue & 1M survey"],
+    "collapsing-headers-and-chrome": ["CollapsingChromeTracker", "Editorial issue & 1M survey"],
+    "haptic-detents": ["HapticDetentConfig", "Coastal shelves"],
+    "pinch-to-zoom-grid-columns": ["GridPinchZoomController", "Print selection"],
+    "zero-jump-prepend-anchoring": ["PrependAnchorPolicy", "Coastal dispatches"],
+    "active-playback-focus": ["ActivePlaybackFocusController", "Shoreline cinema"],
+    "compose-native": ["ItemExtentProvider", "Compose shelves"],
+    coroutines: ["ViewportState", "Scroll listener"],
+    "spatial-3d": ["CardTransformPresets", "Spatial 3D gallery"],
+    "card-deck": ["CardDeckTouchController", "Spatial 3D gallery"],
+    "m3-carousel": ["MaskedCarouselView", "Coastal carousel"],
+    "android-tv": ["ShelfStateStore", "Coastal shelves"],
+    "android-tv-google-tv-and-10-foot-ui": ["ShelfStateStore", "Coastal shelves"],
+    "compose-native-start": ["SpatialMotionPolicy", "Compose shelves"],
+};
 const shots = {
     "Configure a grid": "grid",
     "Design a mosaic": "pinwheel",
@@ -181,6 +228,12 @@ const shots = {
     "Row recycling": "recycling",
     "Survey index": "survey-far",
     Paging: "paging-preview",
+    "Spatial 3D gallery": "spatial-3d",
+    "Editorial issue & 1M survey": "editorial-1m",
+    "Shoreline cinema": "shoreline-cinema",
+};
+const nextShots = {
+    "Coastal shelves": "tv-browse-views",
 };
 const guideFor = {
     "Linear list": "start",
@@ -201,6 +254,9 @@ const guideFor = {
     "Chapter mosaics": "scrub-to-a-named-chapter",
     "Chapter field guide": "give-a-chapter-a-header-footer-and-background",
     "Coastal shelves": "remember-an-independently-scrolling-shelf",
+    "Editorial issue & 1M survey": "collapsible-accordion-sections",
+    "Spatial 3D gallery": "spatial-3d-motion-and-card-transforms",
+    "Shoreline cinema": "active-playback-focus",
     "Configure paging": "paging-through-adapter-cells",
     "Order & direction": "horizontal-reading-direction",
     "Pixel controls": "pixel-movement-and-exact-offsets",
@@ -235,52 +291,47 @@ function stableComposeChoices(previewRef) {
     return `- **Compose interop.** Keep your \`android.widget.Adapter\` and let \`AndroidView\` host the scrolling list. The \`ParchmentShelf\` wrapper below is example code. Parchment ${stable} has no published Compose artifact.
 - **Native Compose tiles.** To study the internal mosaic experiment, open \`examples/compose\` on the [repository’s main branch](${repo}). ${availability} A \`LazyColumn\` scrolls groups of tiles. Each visible group measures every tile. Keep edits above the list, keyed by tile ID, so they survive moves between groups.`;
 }
-function hasStarter(ref) {
-    const starter = "examples/compose/starter/build.gradle.kts";
+function hasShowcase(ref) {
+    const showcase = "examples/compose/showcase/build.gradle.kts";
     return (
-        execFileSync("git", ["ls-tree", "--full-tree", "--name-only", ref, starter], {
+        execFileSync("git", ["ls-tree", "--full-tree", "--name-only", ref, showcase], {
             encoding: "utf8",
-        }).trim() === starter
+        }).trim() === showcase
     );
 }
 function previewComposeChoices(ref) {
-    const starterSection = hasStarter(ref)
+    const showcaseSection = hasShowcase(ref)
         ? `
 
-## Launch the Kotlin shelf
+## Run the Compose Showcase
 
-Try one Android adapter in Compose. The [starter](./README.md#launch-the-kotlin-shelf) needs JDK 21, Android SDK platforms 37 and 37.1, and \`adb\` on your path. Connect one device or emulator running API 24 or later. Follow the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app) through \`git checkout --detach\`. From the repository root, run these commands.
+Explore the standalone [Compose Showcase](./README.md#run-the-showcase) in [examples/compose/showcase/](./showcase/). [ShowcaseActivity.kt](./showcase/src/main/java/mobi/parchment/showcase/ShowcaseActivity.kt) is the Nord Coastal Jetpack Compose editorial twin of \`:sample\`, sharing its coastal palette, artwork prints, and typography.
+
+It launches seven offline stages (\`G1–G6\` plus \`Custom Studio\`) covering horizontal shelves, repeating pattern, masonry and justified grids, all five Material 3 carousel presets (horizontal, vertical, circular and auto-play), nested sticky headers and collapsible accordions, 1,000,000-row jumps, paired parallax, active playback focus, all seven 3D spatial presets (\`CoverFlow\`, \`Cylinder\`, \`Cube\`, \`Book Flip\`, \`Accordion\`, \`Helix\`, and \`Card Deck\` with undo and pin actions), and simulated \`Book\`/\`Tabletop\` fold postures. A collapsible live 3-engine switcher compares \`:parchment-compose-native\`, \`:parchment-compose\`, and Compose Foundation side by side.
+
+Building the showcase requires JDK 21, Android SDK platforms 37 and 37.1, and \`adb\` on your path with one device or emulator running API 24 or later. Follow the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app) through \`git checkout --detach\`, then run these commands from the repository root.
 
 \`\`\`sh
-./gradlew -p examples/compose :starter:assembleDebug
-adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk
-adb shell am start -W -n mobi.parchment.starter/.StarterActivity
+./gradlew -p examples/compose :showcase:assembleDebug
+adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
+adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity
 \`\`\`
 
-On a fresh install, **Print shelf** opens with 40 prints. Swipe sideways to browse. With a keyboard, press Tab until a print has a white outline, then use the left and right arrow keys. If you can’t see the buttons, scroll the panel above the prints.
+For production profiling, build the R8-minified APK with bundled ART baseline and startup profiles using \`./gradlew -p examples/compose :showcase:assembleRelease\`, and verify Compose compiler stability metrics with \`python3 -B scripts/check_compose_metrics.py examples/compose/showcase/build/compose-metrics --include-non-public\`.
 
-![The Print shelf screen shows 40 prints. Add print and Hide shelf sit above teal Print 01 and rust Print 02.](${starterScreen})
-
-1. Swipe left across the prints until **Print 01** is out of view. Note the print at the left edge, then choose **Add print**. The count rises to **41 prints** and the same print stays in place. The new **Print 00** is at the start.
-2. Rotate the device. Choose **Hide shelf**, then **Show shelf**. You return to the same print.
-3. Hide the shelf again. Choose **Remove shelf**, then **New shelf**. You start at **Print 01** with the original 40 prints.
-
-In [StarterActivity](./starter/src/main/java/mobi/parchment/starter/StarterActivity.kt), \`getItemId\` returns the print number even when its position changes. The adapter declares these stable IDs with \`hasStableIds()\`. Keep \`remember\` for the adapter and \`rememberShelfStateStore()\` above the visibility check. Edit the same adapter and call \`notifyDataSetChanged()\`.
-
-The store saves your place by \`shelfId\`. Save the edit separately with \`rememberSaveable\` so the recreated activity can rebuild the same list. Call \`state.forget(PRINT_SHELF_ID)\` when removing the hidden shelf permanently and clear the saved edit separately.
-
-The [starter build](./starter/build.gradle.kts) uses the Compose wrapper from this checkout. The [layout](./starter/src/main/res/layout/starter_screen.xml) lets the controls scroll separately. The [device test](./starter/src/androidTest/java/mobi/parchment/starter/StarterActivityTest.kt) checks that **Print 18** keeps 24 px clipped on the left and **Print 19** stays selected. [Run the reading position checks](./README.md#verify-the-reading-position) on a disposable emulator.`
+The [showcase build](./showcase/build.gradle.kts) compiles against local core, [Parchment Compose](../../compose/README.md), and [Parchment Native Compose](/next/guides/compose-native/). Run [ShowcaseScreensTest.kt](./showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseScreensTest.kt) and [ShowcaseEditorialParityTest.kt](./showcase/src/androidTest/java/mobi/parchment/showcase/ShowcaseEditorialParityTest.kt) on a connected device or emulator with \`./gradlew -p examples/compose :showcase:connectedDebugAndroidTest\`.`
         : "";
     return `- **Compose interop.** Keep your \`android.widget.Adapter\` and choose one of [eight AndroidView hosts](../../compose/README.md). Start with the shelf below. The same library covers lists, fixed and pattern grids, masonry, justified rows, a masked carousel and paired parallax.
-- **Native Compose.** To try composable children, [run the internal comparison gallery](./README.md#run-the-gallery) from the development test APK. Choose a layout and switch between Views and Compose to [compare the same prints](./README.md#compare-the-same-prints). Each switch returns to the first print. In a narrow window, find **5 prints** below **Views** and **Compose**. In a short window, scroll the controls to reach the layout picker or hint without moving the prints.
-- **Coroutines with Views.** [Collect \`viewportStates\` or wait for a scroll](../../coroutines/README.md) without adding Compose. Cancelling \`awaitSmoothScrollToPosition\` stops the wait. An accepted scroll can continue.
+- **Native Compose.** Explore [Parchment Native Compose](/next/guides/compose-native/) (\`:parchment-compose-native\`) for pure \`LazyLayout\` collections backed by Parchment’s 64-bit scroll engine and 3D spatial solvers. To compare composable children side by side with Android views, [run the internal comparison gallery](./README.md#run-the-gallery) from the development test APK. Choose a layout and switch between Views and Compose to [compare the same prints](./README.md#compare-the-same-prints). Each switch returns to the first print. In a narrow window, find **5 prints** below **Views** and **Compose**. In a short window, scroll the controls to reach the layout picker or hint without moving the prints.
+- **Coroutines with Views.** [Collect \`viewportStates\` or wait for a scroll](../../coroutines/README.md) in the [Coroutines guide](/next/guides/coroutines/) without adding Compose. Cancelling \`awaitSmoothScrollToPosition\` stops the wait. An accepted scroll can continue.
 - **Paging.** Run the [optional Paging test](../../checks/paging/README.md) to see a placeholder become a clickable row and retry a failed load.
+- **Version alignment.** Inspect [parchment-bom](../../bom/build.gradle.kts) for the constraints-only BOM platform aligning published Parchment modules.
 
 ## Check the Kotlin libraries
 
-The two libraries are source projects in the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app). Parchment ${stable} has no published Compose artifact. Within the standalone \`examples/compose\` build, use \`implementation(project(":parchment-compose"))\` for an AndroidView host or \`implementation(project(":parchment-coroutines"))\` for a View with Flow and suspend functions.
+The three Kotlin companion libraries are source projects in the [pinned ${trackName(true)} checkout](/next/guides/start/#run-the-matching-app). Parchment ${stable} has no published Compose artifact. Within the standalone \`examples/compose\` build, use \`implementation(project(":parchment-compose"))\` for an AndroidView host, \`implementation(project(":parchment-compose-native"))\` for pure Compose \`LazyLayout\` collections, or \`implementation(project(":parchment-coroutines"))\` for a View with Flow and suspend functions.
 
-To check both libraries without a device, use Python 3.11 or later and JDK 21 with \`javap\`. Set \`ANDROID_HOME\` to an SDK with platforms 37.0 and 37.1. Run this command in Bash from the repository root.
+To check the AndroidView Compose and coroutines libraries without a device, use Python 3.11 or later and JDK 21 with \`javap\`. Set \`ANDROID_HOME\` to an SDK with platforms 37.0 and 37.1. Run this command in Bash from the repository root.
 
 \`\`\`sh
 python3 -B scripts/verify_compose_consumer.py
@@ -294,9 +345,9 @@ Expect six Android library builds. Each row runs once with Gradle module metadat
 | Coroutines | Built into AGP 9.5.3 | 37.0 | 21 |
 | Coroutines | Kotlin plugin 2.4.21 | 37.0 | 21 |
 
-With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../coroutines/README.md#compile-a-plain-android-consumer) resolves Kotlin standard library 2.2.10. The other two configurations resolve 2.4.21. Only the [Compose builds](../../compose/README.md#verify-the-private-android-consumer) require Compose UI.
+With the Android Gradle plugin (AGP) defaults, the [plain Kotlin client](../../coroutines/README.md#compile-a-plain-android-consumer) resolves Kotlin standard library 2.2.10. The other two configurations resolve 2.4.21. Only the [Compose builds](../../compose/README.md#verify-the-private-android-consumer) require Compose UI. For isolated \`:parchment-compose-native\` archive and stability checks, see [Parchment Native Compose](/next/guides/compose-native/#verification-and-compose-stability-metrics).
 
-The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.${starterSection}
+The script checks the archives, dependencies and compiled calls, then removes the temporary Maven repository. Minimum API comes from each library manifest.${showcaseSection}
 
 ## Use an Android carousel in Compose
 
@@ -304,7 +355,7 @@ To keep your Android adapter, open the [development gallery](./README.md#run-the
 
 Start with the [Kotlin Covers example](../../compose/README.md#masked-carousels). Keep the adapter and carousel ID stable across recompositions. Pass them to \`ParchmentCarousel\` with a \`CarouselStyle\`, the store from \`rememberShelfStateStore()\` and a modifier that bounds the strip. The style takes pixels. In [GalleryActivity.kt](./src/androidTest/java/mobi/parchment/compose/GalleryActivity.kt), \`CarouselPrints\` uses the current density to convert a preferred width of 180 dp and a corner radius of 12 dp.
 
-If a card loads a thumbnail, cancel the previous request in \`RowLifecycle.onRowUnbound()\`. Dispose of the card’s own resources in \`onRowReleased()\`. A list and carousel using the same Android \`Context\` instance can [share compatible cards](../../docs/USAGE.md#row-resources) through \`SharedRowPoolProvider\`. The Compose host has no prefetch setting.
+If a card loads a thumbnail, cancel the previous request in \`RowLifecycle.onRowUnbound()\`. Dispose of the card’s own resources in \`onRowReleased()\`. A list and carousel using the same Android \`Context\` instance can [share compatible cards](../../docs/USAGE.md#row-resources) through \`SharedRowPoolProvider\`. Prefetching is off by default; when using a controller-managed host, assign \`controller.prefetchConfig\` (\`ParchmentPrefetchConfig\`) to opt into speculative item prefetch and concentric working ranges, or reset it to \`null\` or \`ParchmentPrefetchConfig.Disabled\` to cancel active preparations.
 
 With the gallery test APK installed and one device connected, run the [three AndroidView host checks](./src/androidTest/java/mobi/parchment/compose/CarouselHostTest.kt) in Bash.
 
@@ -415,7 +466,7 @@ For a separate correctness check, [run one settled work trial](../../checks/mosa
 
 For offline analysis, \`telemetry_runs\` in [check_mosaic_telemetry.py](../../scripts/check_mosaic_telemetry.py) keeps all five validated callback timestamps separate from the outer setup and drain bounds. Once \`check_recording\` finishes with \`--processes\`, pass its validated UTC \`Recording\` directly to [mosaic_pairs.py](../../scripts/mosaic_pairs.py) to confirm checked primers, exclude them from measured blocks, extract paired contrasts per block and classify deltas only against an explicit caller margin. Both checks verify format and synthetic fixtures only.
 
-**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. The checks cannot confirm the display rate throughout the run. Matched physical trials of the four renderers at 60 Hz and 120 Hz are pending. Work counts alone cannot establish speed or parity.
+**Performance status.** The [Pixel 8 release measurements](../../benchmark/results/release-suite/README.md) compare Parchment Views with RecyclerView. In one API 35 emulator rehearsal, all 48 launches scheduled for 60 Hz passed the checks. An earlier session failed at launch 34 because no frame report covered the return move. Log checks alone cannot confirm the display rate throughout a run; on a physical Pixel 8 (API 37), a full 96-launch dual-rate 60 Hz and 120 Hz pilot passed with a continuous display-history trace, while multi-tier handset and 90 Hz panel confirmation remains open. Work counts alone cannot establish speed or parity.
 
 ### Check the assigned device before recording
 
@@ -456,7 +507,7 @@ export function guides(next, ref) {
             ...render(text, file, ref),
             description,
             source: file ? repo + "/blob/" + ref + "/" + file + anchor : "",
-            related: links[id],
+            related: next ? nextLinks[id] || links[id] : links[id],
         });
     }
     function full(id, group, file) {
@@ -472,7 +523,7 @@ export function guides(next, ref) {
         put(id, h.replace(/^# /, ""), group, body, file);
     }
     if (next) full("start", "Getting started");
-    else for (const key of ["start", "grid", "bridge", "adapters"]) full(key, "Add to your app");
+    else for (const key of stableTutorials) full(key, "Add to your app");
     const file = "docs/USAGE.md";
     const usage = source(ref, file);
     put(
@@ -537,6 +588,10 @@ $&`,
             );
         put(key, topicNames[key] || textOf(text), group, body, file, "#" + key);
     });
+    if (next) {
+        for (const id of ["spatial-3d", "card-deck", "m3-carousel", "android-tv"])
+            full(id, "Layouts");
+    }
     full("update-data", "Data and interaction", "docs/ADAPTER_UPDATES.md");
     if (next) {
         full("bridge", "Integrations", "recyclerview/README.md");
@@ -550,6 +605,11 @@ $&`,
         composeChoices(next, ref) + "\n\n" + shelf,
         composeFile,
     );
+    if (next) {
+        full("compose-native", "Integrations", "compose-native/README.md");
+        full("compose-native-start", "Integrations");
+        full("coroutines", "Integrations", "coroutines/README.md");
+    }
     full("testing", "Integrations", "docs/TESTING.md");
     const order = [
         "Add to your app",
@@ -577,7 +637,9 @@ function pagesFor(key) {
         page("", "", "Scrolling layouts for Android"),
         page("demos", "", "Interactive motion lab", {
             group: "Motion lab",
-            terms: "interactive comparisons snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction",
+            terms: next
+                ? "interactive comparisons 3d spatial motion coverflow cylindrical wheel cube book flip accordion helix swipeable card deck material 3 masked carousels indicators auto-play pinch to zoom drag lasso foldable hinge prepend anchor collapsing chrome million rows depth parallax snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction"
+                : "interactive comparisons snap paging parallax scrubber adaptive reflow masonry justified reorder swipe undo nested shelves chapter scrubber stable id android edge stretch fling friction",
         }),
         page("guides", "", "Guides"),
         page("samples", "", "Sample gallery"),
@@ -587,7 +649,8 @@ function pagesFor(key) {
     for (const g of allGuides) pages.push(page("guides", g.id, g.title, g));
     for (const sample of examples[key]) {
         const id = slug(sample.title);
-        const demo = demos.find((d) => d.sample === id);
+        const sampleDemos = demos.filter((d) => (next || !d.preview) && d.sample === id);
+        const demo = sampleDemos[0];
         const guide = demo
             ? motionGuide(demo, next)
             : (next && nextGuideFor[sample.title]) || guideFor[sample.title];
@@ -608,11 +671,12 @@ function pagesFor(key) {
         pages.push(
             page("samples", id, sample.title, {
                 demo,
+                demos: sampleDemos,
                 group: sample.topic,
                 description: sample.detail,
                 terms: sample.terms,
                 source: sample.source,
-                photo: shots[sample.title] || null,
+                photo: (next && nextShots[sample.title]) || shots[sample.title] || null,
                 guide: topic,
                 guideAnchor: anchor,
             }),
@@ -734,7 +798,9 @@ export const titleFor = (kind) =>
 export const summaryFor = (p) =>
     p.description ||
     {
-        demos: "Compare Parchment snap vs paging, paired parallax, scrubbing, 416 dp reflow, masonry vs justified, undo, nested shelves, and chapters.",
+        demos: p.next
+            ? "Explore 3D spatial motion, swipeable card deck, Material 3 carousels, and modern interactions alongside paired comparisons."
+            : "Compare Parchment snap vs paging, paired parallax, scrubbing, 416 dp reflow, masonry vs justified, undo, nested shelves, and chapters.",
         guides: "Set up Parchment in your Android app with Gradle, XML, Kotlin and Java examples.",
         api: "Browse Android collection views, adapters, layouts and the optional RecyclerView bridge.",
         samples:

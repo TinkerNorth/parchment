@@ -13,6 +13,7 @@ import android.util.DisplayMetrics;
 import android.view.View;
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
+import java.util.WeakHashMap;
 
 /**
  * Immutable read-only viewport motion snapshot supplied to {@link ItemMotionPolicy} for one laid
@@ -24,6 +25,8 @@ public final class ItemMotionPose {
     private static final float HALF = 0.5f;
     private static final float DEFAULT_CAMERA_DISTANCE_DP = 1280f;
     private static final float CAMERA_DISTANCE_EPSILON = 1e-2f;
+    private static final WeakHashMap<View, Boolean> LEGACY_EXPLICIT_PIVOT_VIEWS =
+            new WeakHashMap<>();
 
     private final int mPosition;
     private final float mCenterDistancePx;
@@ -198,11 +201,20 @@ public final class ItemMotionPose {
     }
 
     static boolean isSystemReducedMotion(@NonNull final Context context) {
-        final ContentResolver resolver = context != null ? context.getContentResolver() : null;
-        if (resolver != null
-                && Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
-                        <= 0f) {
-            return true;
+        if (context != null) {
+            try {
+                final ContentResolver resolver = context.getContentResolver();
+                if (resolver != null) {
+                    final float scale =
+                            Settings.Global.getFloat(
+                                    resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+                    if (!Float.isFinite(scale) || scale <= 0f) {
+                        return true;
+                    }
+                }
+            } catch (final RuntimeException ignored) {
+                // Fall back to ValueAnimator.areAnimatorsEnabled() when settings access fails.
+            }
         }
         return isAnimatorGloballyDisabled();
     }
@@ -222,6 +234,60 @@ public final class ItemMotionPose {
         return DEFAULT_CAMERA_DISTANCE_DP * displayDensity(itemView);
     }
 
+    static void markLegacyExplicitPivot(@NonNull final View itemView) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            return;
+        }
+        synchronized (LEGACY_EXPLICIT_PIVOT_VIEWS) {
+            LEGACY_EXPLICIT_PIVOT_VIEWS.put(itemView, Boolean.TRUE);
+        }
+    }
+
+    static void resetPivotLegacy(
+            @NonNull final View itemView, final boolean resetX, final boolean resetY) {
+        final boolean explicitlySet;
+        synchronized (LEGACY_EXPLICIT_PIVOT_VIEWS) {
+            explicitlySet =
+                    !LEGACY_EXPLICIT_PIVOT_VIEWS.isEmpty()
+                            && LEGACY_EXPLICIT_PIVOT_VIEWS.get(itemView) != null;
+        }
+        final int width = itemView.getWidth();
+        final int height = itemView.getHeight();
+        if (resetX) {
+            final float curX = itemView.getPivotX();
+            if (width > 0) {
+                final float half = width * HALF;
+                final boolean centered =
+                        Float.compare(curX, half) == 0
+                                || (width > 1 && Float.compare(curX, (float) (width / 2)) == 0);
+                if ((explicitlySet || Float.compare(curX, 0f) != 0) && !centered) {
+                    itemView.setPivotX(half);
+                }
+            } else if (Float.compare(curX, 0f) != 0) {
+                itemView.setPivotX(0f);
+            }
+        }
+        if (resetY) {
+            final float curY = itemView.getPivotY();
+            if (height > 0) {
+                final float half = height * HALF;
+                final boolean centered =
+                        Float.compare(curY, half) == 0
+                                || (height > 1 && Float.compare(curY, (float) (height / 2)) == 0);
+                if ((explicitlySet || Float.compare(curY, 0f) != 0) && !centered) {
+                    itemView.setPivotY(half);
+                }
+            } else if (Float.compare(curY, 0f) != 0) {
+                itemView.setPivotY(0f);
+            }
+        }
+        if (explicitlySet && resetX && resetY && width > 0 && height > 0) {
+            synchronized (LEGACY_EXPLICIT_PIVOT_VIEWS) {
+                LEGACY_EXPLICIT_PIVOT_VIEWS.remove(itemView);
+            }
+        }
+    }
+
     static void resetCameraDistanceAndPivot(@NonNull final View itemView) {
         final float defaultCameraDistance = defaultCameraDistance(itemView);
         if (Math.abs(itemView.getCameraDistance() - defaultCameraDistance)
@@ -233,20 +299,7 @@ public final class ItemMotionPose {
                 Api28Pivot.resetPivot(itemView);
             }
         } else {
-            final int width = itemView.getWidth();
-            final int height = itemView.getHeight();
-            if (width > 0) {
-                final float centerX = width * HALF;
-                if (Float.compare(itemView.getPivotX(), centerX) != 0) {
-                    itemView.setPivotX(centerX);
-                }
-            }
-            if (height > 0) {
-                final float centerY = height * HALF;
-                if (Float.compare(itemView.getPivotY(), centerY) != 0) {
-                    itemView.setPivotY(centerY);
-                }
-            }
+            resetPivotLegacy(itemView, true, true);
         }
     }
 
@@ -321,7 +374,7 @@ public final class ItemMotionPose {
     }
 
     @RequiresApi(Build.VERSION_CODES.P)
-    private static final class Api28Pivot {
+    static final class Api28Pivot {
         private Api28Pivot() {}
 
         static boolean isPivotSet(@NonNull final View view) {

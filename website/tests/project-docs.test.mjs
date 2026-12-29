@@ -49,6 +49,7 @@ function walkMarkdown(relativeDir) {
 const jetpackGuides = [
     "examples/compose/README.md",
     "compose/README.md",
+    "compose-native/README.md",
     "coroutines/README.md",
     "checks/paging/README.md",
     "checks/mosaic-trial/README.md",
@@ -376,6 +377,8 @@ test("working-tree docs/USAGE.md sections and linked docs yield complete-sentenc
         ["recyclerview/README.md", "bridge", (body) => body],
         ["recyclerview/README.md (next)", "bridge", rewriteNextBridge],
         ["examples/compose/README.md", "compose", (body) => body],
+        ["compose-native/README.md", "compose-native", (body) => body],
+        ["coroutines/README.md", "coroutines", (body) => body],
         ["docs/TESTING.md", "testing", (body) => body],
     ]) {
         const sourcePath = file.replace(/ \(next\)$/, "");

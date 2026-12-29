@@ -5,12 +5,14 @@ package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.IntOffset
@@ -54,14 +56,14 @@ public class ParchmentSectionDecoration(
 }
 
 internal class StickyHeaderEntry(
-    val position: Int,
-    val level: Int,
+    @JvmField val position: Int,
+    @JvmField val level: Int,
 )
 
 internal class SectionDecorationRange(
-    val startIndex: Int,
-    val endIndex: Int,
-    val decoration: ParchmentSectionDecoration,
+    @JvmField val startIndex: Int,
+    @JvmField val endIndex: Int,
+    @JvmField val decoration: ParchmentSectionDecoration,
 )
 
 internal class StickyPinTracker {
@@ -74,6 +76,61 @@ internal class StickyPinTracker {
     var pinnedChildKey: Long by mutableLongStateOf(0L)
     var childPinProgress: Float by mutableFloatStateOf(0f)
     var childPushProgress: Float by mutableFloatStateOf(0f)
+
+    var activePinnedInsetPx: Int = 0
+    private var previousExpandedChildren: HashMap<Long, IntRange>? = null
+    private var previousSnapshot: ParchmentSnapshot? = null
+    private var pendingHeaderFocusKey: Long = 0L
+    private var hasPendingHeaderFocus: Boolean = false
+
+    fun syncAccordionSections(
+        current: ParchmentSnapshot,
+        expandedChildren: HashMap<Long, IntRange>?,
+        pinnedItems: LazyLayoutPinnedItemList?,
+    ) {
+        val prevMap = previousExpandedChildren
+        val prevSnap = previousSnapshot
+        if (prevMap != null && prevSnap != null && pinnedItems != null) {
+            Snapshot.withoutReadObservation {
+                detectCollapsedFocusedSection(current, prevSnap, prevMap, expandedChildren, pinnedItems)
+            }
+        }
+        previousExpandedChildren = expandedChildren
+        previousSnapshot = current
+    }
+
+    private fun detectCollapsedFocusedSection(
+        current: ParchmentSnapshot,
+        prevSnap: ParchmentSnapshot,
+        prevMap: HashMap<Long, IntRange>,
+        expandedChildren: HashMap<Long, IntRange>?,
+        pinnedItems: LazyLayoutPinnedItemList,
+    ) {
+        if (pinnedItems.isEmpty()) return
+        for ((sectionKey, childRange) in prevMap) {
+            val stillHasHeader = current.positionForStableId(sectionKey) >= 0
+            val nowCollapsed = expandedChildren == null || sectionKey !in expandedChildren
+            if (!stillHasHeader || !nowCollapsed) continue
+            for (i in 0 until pinnedItems.size) {
+                val pinnedKey = pinnedItems[i].key
+                val prevIdx = if (pinnedKey is Long) prevSnap.positionForStableId(pinnedKey) else pinnedItems[i].index
+                val removed = pinnedKey !is Long || current.positionForStableId(pinnedKey) < 0
+                if (prevIdx in childRange && removed) {
+                    pendingHeaderFocusKey = sectionKey
+                    hasPendingHeaderFocus = true
+                    return
+                }
+            }
+        }
+    }
+
+    fun isPendingHeaderFocus(sectionKey: Long): Boolean = hasPendingHeaderFocus && pendingHeaderFocusKey == sectionKey
+
+    fun clearPendingHeaderFocus(sectionKey: Long) {
+        if (hasPendingHeaderFocus && pendingHeaderFocusKey == sectionKey) {
+            hasPendingHeaderFocus = false
+        }
+    }
 
     fun stateFor(
         index: Int,
@@ -106,6 +163,7 @@ internal class StickyPinTracker {
         pinnedParentIndex = -1
         parentPinProgress = 0f
         parentPushProgress = 0f
+        activePinnedInsetPx = 0
     }
 
     fun clearChild() {
@@ -142,7 +200,7 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
     val enabled = entries.isNotEmpty() && !pass.config.circular
     val parentSlotIdx =
         if (enabled) {
-            findActiveParentSlotIndex(entries, parentSlots, offset, pass.surface::startOf)
+            findActiveParentSlotIndex(entries, parentSlots, offset) { pos -> pass.surface.startOf(pos) }
         } else {
             -1
         }
@@ -163,14 +221,22 @@ internal fun LazyLayoutMeasureScope.applyNestedStickyHeaders(
                 startSlot = parentSlot + 1,
                 endExclusiveSlot = nextParentSlot,
                 thresholdOffset = thresholdOffset,
-                startOf = pass.surface::startOf,
+                startOf = { pos -> pass.surface.startOf(pos) },
             )
         if (childSlot < 0) {
             tracker.clearChild()
+            tracker.activePinnedInsetPx = if (tracker.parentPinProgress > 0f) parentEnd.coerceAtLeast(0) else 0
         } else {
             val childPos = entries[childSlot].position
             val nextBoundaryPos = if (childSlot + 1 < entries.size) entries[childSlot + 1].position else -1
-            pinChildHeader(state, pass, tracker, StickyHeaderBounds(childPos, nextBoundaryPos, parentEnd), offset)
+            val childEnd =
+                pinChildHeader(state, pass, tracker, StickyHeaderBounds(childPos, nextBoundaryPos, parentEnd), offset)
+            tracker.activePinnedInsetPx =
+                when {
+                    tracker.childPinProgress > 0f -> childEnd.coerceAtLeast(0)
+                    tracker.parentPinProgress > 0f -> parentEnd.coerceAtLeast(0)
+                    else -> 0
+                }
         }
     }
 }
@@ -259,7 +325,7 @@ private fun LazyLayoutMeasureScope.pinChildHeader(
     tracker: StickyPinTracker,
     bounds: StickyHeaderBounds,
     offset: Long,
-) {
+): Int {
     val childPos = bounds.headerPos
     val nextBoundaryPos = bounds.nextBoundaryPos
     val pinEdgePx = bounds.pinEdgePx
@@ -267,7 +333,7 @@ private fun LazyLayoutMeasureScope.pinChildHeader(
     val resolved = with(bounds) { resolve(state, pass) }
     if (resolved == null) {
         tracker.clearChild()
-        return
+        return pinEdgePx
     }
     val childExtent = (if (pass.vertical) resolved.height else resolved.width).coerceAtLeast(1)
     val nextEdge =
@@ -293,6 +359,7 @@ private fun LazyLayoutMeasureScope.pinChildHeader(
     if (resolved.existingIndex >= 0) pass.rows[resolved.existingIndex] = overlay else pass.rows.add(overlay)
     val size = IntSize(resolved.width, resolved.height)
     updatePinnedItemInfo(pass.infos, ParchmentItemInfo(childPos, childKey, pinnedOffset, size))
+    return pinnedMain + childExtent
 }
 
 internal fun updatePinnedItemInfo(

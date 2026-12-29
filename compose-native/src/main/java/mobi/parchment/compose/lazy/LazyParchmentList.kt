@@ -9,11 +9,10 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.layout.LazyLayout
 import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -250,7 +249,7 @@ public fun LazyParchmentShelf(
 ) {
     ParchmentListLayout(
         orientation = Orientation.Horizontal,
-        modifier = modifier,
+        modifier = modifier.parchmentTvFocusGroup(),
         state = state,
         contentPadding = contentPadding,
         reverseLayout = reverseLayout,
@@ -262,7 +261,7 @@ public fun LazyParchmentShelf(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
-        prependOptions = PrependAnchorOptions.Default,
+        prependOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
         content = content,
     )
 }
@@ -299,8 +298,8 @@ private fun ParchmentListLayout(
     val latestContent = rememberUpdatedState(content)
     val stickyTracker = remember(state) { StickyPinTracker() }
     val providerState =
-        remember(latestContent, stickyTracker) {
-            derivedStateOf { ListItemProvider.collect(stickyTracker, latestContent.value) }
+        remember(latestContent, stickyTracker, state) {
+            derivedStateOf { ListItemProvider.collect(stickyTracker, state.pinnedItems, latestContent.value) }
         }
     val controller =
         remember(state, providerState, stickyTracker) {
@@ -310,30 +309,28 @@ private fun ParchmentListLayout(
     val config = ListLayoutConfig(orientation, spacingPx, extentProvider, followTailPx, contentPadding, flags)
     controller.sync(config, clipToPadding, isInspection, animationsDisabled)
 
-    DisposableEffect(state, controller) {
-        state.attach(controller, controller)
-        onDispose {
-            controller.dispose()
-            state.detach(controller)
+    val stickyInsetProvider =
+        remember(stickyTracker, circular) {
+            if (circular) null else ({ stickyTracker.activePinnedInsetPx.toFloat() })
         }
-    }
-
     val scrollOptions =
         ScrollSurfaceOptions(
-            orientation,
-            reverseLayout,
-            flingBehavior,
-            userScrollEnabled,
-            overscrollEffect,
-            clipToPadding,
+            orientation = orientation,
+            reverseLayout = reverseLayout,
+            flingBehavior = flingBehavior,
+            userScrollEnabled = userScrollEnabled,
+            overscrollEffect = overscrollEffect,
+            clipToPadding = clipToPadding,
         )
-    val surfaceModifier =
-        modifier
-            .parchmentScrollSurface(state, state.scrollEngine, state.interactionSource, contentPadding, scrollOptions)
-            .then(ParchmentBeyondBoundsElement(controller, orientation, reverseLayout))
-            .parchmentSemantics(controller)
-            .parchmentListDecorations(state, controller)
-    LazyLayout({ controller.currentProvider }, surfaceModifier, controller.prefetcher.prefetchState, controller)
+    ParchmentLazyHost(
+        state = state,
+        controller = controller,
+        modifier = modifier,
+        contentPadding = contentPadding,
+        scrollOptions = scrollOptions,
+        leadingInsetPx = stickyInsetProvider,
+        extraModifier = Modifier.parchmentListDecorations(state, controller),
+    )
 }
 
 private fun Modifier.parchmentListDecorations(
@@ -368,6 +365,7 @@ internal class ListItemProvider(
     companion object {
         fun collect(
             tracker: StickyPinTracker,
+            pinnedItems: LazyLayoutPinnedItemList? = null,
             content: ParchmentListScope.() -> Unit,
         ): ListItemProvider {
             val inner = PatternContentCollector()
@@ -376,7 +374,8 @@ internal class ListItemProvider(
             val decorationStarts = ArrayList<Pair<Int, ParchmentSectionDecoration>>()
             val scope = ListCollectorScope(inner, tracker, stickyList, footerList, decorationStarts)
             scope.content()
-            val built = inner.build()
+            val built = inner.build(pinnedItems)
+            tracker.syncAccordionSections(built, scope.expandedSectionRanges, pinnedItems)
             val footers = IntArray(footerList.size) { footerList[it] }
             val decorations = buildDecorationRanges(decorationStarts, built.itemCount)
             return ListItemProvider(built, stickyList, footers, decorations, buildParentHeaderSlots(stickyList))
@@ -401,7 +400,7 @@ internal class ListItemProvider(
     }
 }
 
-private class ListCollectorScope(
+internal class ListCollectorScope(
     private val inner: PatternContentCollector,
     private val tracker: StickyPinTracker,
     private val stickyList: MutableList<StickyHeaderEntry>,
@@ -409,6 +408,26 @@ private class ListCollectorScope(
     private val decorationStarts: MutableList<Pair<Int, ParchmentSectionDecoration>>,
 ) : ParchmentListScope,
     ParchmentPatternScope by inner {
+    internal val accordionTracker: StickyPinTracker
+        get() = tracker
+
+    internal val currentItemCount: Int
+        get() = inner.currentCount
+
+    internal var expandedSectionRanges: HashMap<Long, IntRange>? = null
+        private set
+
+    internal fun recordExpandedSection(
+        sectionKey: Long,
+        startChildIndex: Int,
+    ) {
+        val endExclusive = inner.currentCount
+        if (endExclusive > startChildIndex) {
+            val map = expandedSectionRanges ?: HashMap<Long, IntRange>().also { expandedSectionRanges = it }
+            map[sectionKey] = startChildIndex until endExclusive
+        }
+    }
+
     override fun stickyHeader(
         key: Long?,
         contentType: Any?,
@@ -427,9 +446,8 @@ private class ListCollectorScope(
         content: @Composable ParchmentItemScope.() -> Unit,
     ) {
         val position = inner.currentCount
-        val resolvedKey = key ?: position.toLong()
         footerList.add(position)
-        inner.item(key = resolvedKey, contentType = contentType, content = content)
+        inner.item(key = key, contentType = contentType, content = content)
     }
 
     override fun sectionDecoration(decoration: ParchmentSectionDecoration) {
@@ -445,7 +463,7 @@ private class ListCollectorScope(
         val position = inner.currentCount
         val resolvedKey = key ?: position.toLong()
         stickyList.add(StickyHeaderEntry(position, level = level))
-        inner.item(key = resolvedKey, contentType = contentType) {
+        inner.item(key = key, contentType = contentType) {
             val itemScope = this
             Box(
                 modifier = Modifier.semantics { heading() },

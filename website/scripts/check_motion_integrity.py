@@ -230,14 +230,29 @@ def validate_manifest_schema(manifest: dict[str, Any]) -> list[str]:
             errors.append(f"{prefix}: missing captureLabel")
 
         device = clip.get("device")
-        if not isinstance(device, dict) or not _is_int(device.get("apiLevel")) or device.get("apiLevel") != 35:
-            errors.append(f"{prefix}: device must specify apiLevel=35")
-        elif (
-            device.get("contentAreaPx") != "960x640"
-            or not _is_int(device.get("densityScale"))
-            or device.get("densityScale") != 2
-        ):
-            errors.append(f"{prefix}: device must specify 960x640 contentAreaPx at densityScale=2")
+        if not isinstance(device, dict):
+            errors.append(f"{prefix}: device must be an object")
+        else:
+            form_factor = device.get("formFactor", "phone")
+            api_level = device.get("apiLevel")
+            content_area = device.get("contentAreaPx")
+            density_scale = device.get("densityScale")
+            if form_factor == "tv":
+                if not _is_int(api_level) or api_level not in (35, 36):
+                    errors.append(f"{prefix}: TV device must specify apiLevel in (35, 36)")
+                elif content_area != "1920x1080" or not _is_int(density_scale) or density_scale != 2:
+                    errors.append(
+                        f"{prefix}: TV device must specify 1920x1080 contentAreaPx at densityScale=2"
+                    )
+            elif form_factor == "phone":
+                if not _is_int(api_level) or api_level != 35:
+                    errors.append(f"{prefix}: device must specify apiLevel=35")
+                elif content_area != "960x640" or not _is_int(density_scale) or density_scale != 2:
+                    errors.append(
+                        f"{prefix}: device must specify 960x640 contentAreaPx at densityScale=2"
+                    )
+            else:
+                errors.append(f"{prefix}: unsupported device.formFactor {form_factor!r}")
 
         crop = clip.get("crop")
         if not isinstance(crop, str) or not re.match(r"^\d+:\d+:\d+:\d+$", crop):

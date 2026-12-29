@@ -8,7 +8,7 @@ import {
     sampleCheckout,
     stable,
 } from "./paths.mjs";
-import { renderTutorial } from "./tutorials.mjs";
+import { nextTutorials, renderTutorial, stableTutorials } from "./tutorials.mjs";
 
 export const headingKey = (value) =>
     value
@@ -64,6 +64,38 @@ export function trimDescription(raw, limit = 160) {
 export const guideDescriptions = {
     xml: "Declare a Parchment ListView, GridView, or GridPatternView in Android XML with orientation, spacing, snapping, and paging attributes.",
     java: "Attach an Android Adapter to a Parchment view in Java and configure repeating GridPatternView tile groups in code.",
+    "spatial-3d":
+        "Build a 3D spatial gallery in Android Views and Compose Native using CoverFlow 3D, Cylinder, Cube, Book Flip, Accordion, and Helix.",
+    "card-deck":
+        "Build a 2D swipeable card deck with LIKE, NOPE, and SUPER overlays, in-card pin buttons, background tap-to-focus, and multi-step undo.",
+    "m3-carousel":
+        "Build Material 3 masked carousels across all five presets with vertical and circular modes, mask parallax, indicators, and auto-play.",
+    "android-tv":
+        "Build 10-foot Android TV and Google TV browse shelves, 3D galleries, card decks, and carousels in Views and Compose Native.",
+    "compose-native-start":
+        "Build LazyParchmentList and LazyParchmentGrid screens with 3D spatial motion, pinch-to-zoom columns, and the Compose Showcase.",
+    "spatial-3d-motion-and-card-transforms":
+        "Apply zero-allocation 3D spatial transforms, cover-flow, wheel, cube, flip, accordion, and helix presets to Parchment collections.",
+    "interactive-card-decks":
+        "Drive 2D swipe-to-dismiss card decks with rotational tilt, spring snap-back, background-card focus, and bounded undo history.",
+    "crop-parallax-and-depth-backdrops":
+        "Add bounded image-inside-frame crop parallax and multi-layer repeating depth backdrops with automatic reduced-motion fallback.",
+    "foldable-hinges-and-multi-pane-grids":
+        "Partition vertical grids around foldable display hinges and compute hinge-aware snap alignments for book and tabletop postures.",
+    "android-tv-google-tv-and-10-foot-ui":
+        "Build 10-foot Android TV and Google TV browse shelves, 3D spatial galleries, card decks, carousels, and gamepad controls.",
+    "collapsible-accordion-sections":
+        "Expand and collapse keyed sections with incremental range updates, header-preserving collapse modes, and saved-state persistence.",
+    "collapsing-headers-and-chrome":
+        "Track hero collapse progress and directional floating-chrome visibility from exact scroll offsets with optional edge snapping.",
+    "haptic-detents":
+        "Configure velocity-gated, cooldown-throttled tactile detents for snap crossings, chapter scrubbing, and drag or swipe gestures.",
+    "pinch-to-zoom-grid-columns":
+        "Morph regular and masonry grids smoothly between column tiers with two-finger pinch gestures, focal anchoring, and zoom actions.",
+    "zero-jump-prepend-anchoring":
+        "Keep the visible reading position locked without visual jumps when older or newer rows prepend at the start of a collection.",
+    "active-playback-focus":
+        "Select a single active video or media item with dwell hysteresis, velocity gating, and directional pre-buffer lookahead hints.",
     "lists-with-known-variable-row-sizes":
         "Implement ItemExtentProvider or FixedItemExtentProvider so Parchment can compute exact scroll distances without binding every row.",
     "horizontal-reading-direction":
@@ -98,6 +130,11 @@ export const guideGroups = [
             "masonry-photo-grids",
             "justified-photo-rows",
             "masked-photo-carousels",
+            "spatial-3d-motion-and-card-transforms",
+            "interactive-card-decks",
+            "crop-parallax-and-depth-backdrops",
+            "foldable-hinges-and-multi-pane-grids",
+            "android-tv-google-tv-and-10-foot-ui",
             "paired-parallax",
             "androidx-foreground",
         ],
@@ -111,6 +148,8 @@ export const guideGroups = [
             "give-a-chapter-a-header-footer-and-background",
             "navigate-by-accessibility-heading",
             "remember-an-independently-scrolling-shelf",
+            "collapsible-accordion-sections",
+            "collapsing-headers-and-chrome",
         ],
     ],
     [
@@ -126,6 +165,7 @@ export const guideGroups = [
             "scroll-listener",
             "current-target-and-settled-items",
             "snapping",
+            "haptic-detents",
             "paging",
             "fragment-pages-and-tabs",
             "paging-through-adapter-cells",
@@ -143,6 +183,9 @@ export const guideGroups = [
             "adapter-updates-and-reuse",
             "row-resources",
             "tile-visibility-and-dwell",
+            "pinch-to-zoom-grid-columns",
+            "zero-jump-prepend-anchoring",
+            "active-playback-focus",
             "upcoming-media",
             "independent-viewport-observers",
             "loading-an-empty-result-and-retry",
@@ -164,6 +207,8 @@ export const workingTreeDocs = [
     "docs/TESTING.md",
     "recyclerview/README.md",
     "examples/compose/README.md",
+    "compose-native/README.md",
+    "coroutines/README.md",
 ];
 
 export function extractComposeShelf(readme) {
@@ -299,6 +344,9 @@ export function checkWorkingTree(repoRoot) {
         if (!entry) throw Error(`Missing tutorial website/src/content/${track}/${name}`);
         return entry.rendered;
     };
+    for (const id of stableTutorials) {
+        getTutorial("stable", `${id}.md`);
+    }
     const stableStart = getTutorial("stable", "start.md");
     if (!stableStart.includes(`${coreArtifact}:${stable}`)) {
         throw Error(`stable/start.md must reference ${coreArtifact}:${stable}`);
@@ -307,8 +355,10 @@ export function checkWorkingTree(repoRoot) {
     if (!stableBridge.includes(`${bridgeArtifact}:${stable}`)) {
         throw Error(`stable/bridge.md must reference ${bridgeArtifact}:${stable}`);
     }
+    for (const id of nextTutorials) {
+        getTutorial("next", `${id}.md`);
+    }
     const nextStart = getTutorial("next", "start.md");
-    getTutorial("next", "grid.md");
     for (const expected of [
         sampleCheckout(true),
         `-PVERSION_NAME=${localVersion}`,

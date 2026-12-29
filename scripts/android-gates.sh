@@ -11,7 +11,7 @@ case "${1:-}" in
     python3 scripts/check_version_consistency.py
     python3 -B scripts/check_kotlin_kdoc.py --strict
     python3 -B scripts/check_compatibility_matrix.py
-    python3 -m unittest discover -s scripts -p '*_test.py'
+    python3 -B -m unittest discover -s scripts -p '*_test.py'
     scripts/gradle-with-maven-retry.sh --console=plain --no-configuration-cache resolveRuntimeDependencies
     scripts/gradle-with-maven-retry.sh --console=plain spotlessCheck :layout-compiler:check :lint:check \
       :library:lintDebug :sample:lintDebug \
@@ -50,6 +50,7 @@ case "${1:-}" in
     python3 -B scripts/check_aar_extras.py --aar adpf/build/outputs/aar/adpf-release.aar --require-lint
     python3 -B scripts/check_aar_extras.py --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint
+    python3 -B scripts/check_aar_extras.py --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint
     python3 -B scripts/check_footprint_budgets.py --check
     python3 -B scripts/verify_compose_native_consumer.py
     PATH="$analyzer_path" python3 -B scripts/verify_compose_consumer.py

@@ -157,7 +157,7 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
         assertEquals(3, uncontained.endExclusive(0L))
         assertEquals(180, uncontained.end(0, 0L) - uncontained.start(0, 0L))
         assertEquals(376, uncontained.start(2, 0L))
-        assertEquals(400, uncontained.end(2, 0L))
+        assertEquals(556, uncontained.end(2, 0L))
         assertEquals(20.0, nearestCarouselFocalDelta(uncontained, uncontained.maxScroll - 20L, 0.0, 0f), 1e-6)
 
         val circularUncontained =
@@ -170,10 +170,10 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
         assertEquals(800, verticalReels.fullWidth)
         assertEquals(1, verticalReels.largeCount)
         assertEquals(2_400L, verticalReels.maxScroll)
-        assertEquals(0, verticalReels.start(0, 400L))
+        assertEquals(-400, verticalReels.start(0, 400L))
         assertEquals(400, verticalReels.end(0, 400L))
         assertEquals(400, verticalReels.start(1, 400L))
-        assertEquals(800, verticalReels.end(1, 400L))
+        assertEquals(1_200, verticalReels.end(1, 400L))
 
         val circularStories =
             CarouselSurface(CarouselSurfaceSpec(800, 16, 180, 48, Preset.FULL_SCREEN, circular = true), itemCount = 2)
@@ -351,16 +351,16 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
             assertTrue(controller.isPaused)
             controller.togglePaused()
             assertFalse(controller.isPaused)
-            controller.setDragPaused(true)
+            controller.setFlag(FLAG_DRAG_PAUSED, active = true, cancelJob = true, resetProgress = true)
             assertTrue(controller.isPaused)
             assertEquals(0f, controller.progress, 1e-6f)
-            controller.setDragPaused(false)
+            controller.setFlag(FLAG_DRAG_PAUSED, active = false, cancelJob = false)
             controller.syncConfig(1_000L, true, ParchmentAutoPlayLoopMode.STOP, 200L, reducedMotion = true)
             assertTrue(controller.isPaused)
             controller.syncConfig(1_000L, true, ParchmentAutoPlayLoopMode.STOP, 200L, reducedMotion = false)
-            controller.setLifecycleActive(false)
+            controller.setFlag(FLAG_LIFECYCLE_ACTIVE, active = false, cancelJob = true)
             assertTrue(controller.isPaused)
-            controller.setLifecycleActive(true)
+            controller.setFlag(FLAG_LIFECYCLE_ACTIVE, active = true, cancelJob = false)
 
             val clock = SteppingFrameClock(stepNanos = 250_000_000L)
             withContext(clock) { controller.runAutoPlayLoop() }

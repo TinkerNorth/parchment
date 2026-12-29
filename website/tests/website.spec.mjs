@@ -99,14 +99,16 @@ test("guides, code and support routes also work without scripts", async ({ brows
     await expect(page.locator("code").first()).toBeVisible();
     await page.close();
 });
-for (const width of [320, 390, 768, 910, 1040, 1380]) {
+for (const width of [320, 390, 768, 870, 910, 1040, 1380]) {
     test("no page overflow at " + width + "px", async ({ page }) => {
         await page.setViewportSize({ width, height: 860 });
         for (const route of [
             "/",
+            "/next/",
             "/guides/start/",
             "/guides/bridge/",
             "/samples/",
+            "/next/samples/",
             "/api/GridView/",
             "/donate/",
             "/guides/adaptive/",
@@ -130,9 +132,11 @@ for (const width of [320, 390, 768, 910, 1040, 1380]) {
 }
 for (const route of [
     "/",
+    "/next/",
     "/guides/start/",
     "/guides/bridge/",
     "/samples/",
+    "/next/samples/",
     "/api/GridView/",
     "/donate/",
     "/next/guides/adaptive/",
@@ -221,17 +225,18 @@ function composeTestCommand(testClass) {
     ].join("\n");
 }
 
-test("Next Compose starter opens from setup and copies the launch commands at 320px", async ({
+test("Next Compose showcase opens from setup and copies the launch commands at 320px", async ({
     page,
     context,
     browserName,
 }) => {
-    const anchor = "#launch-the-kotlin-shelf";
-    const title = "Launch the Kotlin shelf";
+    const anchor = "#run-the-compose-showcase";
+    const title = "Run the Compose Showcase";
     await enableClipboard(page, context, browserName);
     await page.setViewportSize({ width: 320, height: 860 });
     await page.goto("/next/guides/start/");
-    await page.getByRole("link", { name: title, exact: true }).click();
+    await page.getByRole("link", { name: "run the Compose Showcase", exact: true }).click();
+    await expect(page).toHaveURL(/\/next\/guides\/compose\/#run-the-compose-showcase$/);
     await expect(page.locator("h2:target")).toHaveText(title);
     await page.evaluate(() => document.fonts.ready);
     await expect(page.locator(anchor)).toBeInViewport();
@@ -242,13 +247,22 @@ test("Next Compose starter opens from setup and copies the launch commands at 32
     await expectCommandCopy(
         page,
         [
-            "./gradlew -p examples/compose :starter:assembleDebug",
-            "adb install -r examples/compose/starter/build/outputs/apk/debug/starter-debug.apk",
-            "adb shell am start -W -n mobi.parchment.starter/.StarterActivity",
+            "./gradlew -p examples/compose :showcase:assembleDebug",
+            "adb install -r examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
+            "adb shell am start -W -n mobi.parchment.showcase/.ShowcaseActivity",
         ].join("\n"),
     );
-    const image = page.locator('img[src$="/screens/compose-starter.png"]');
-    await expectComposeCapture(image, /40 prints.*Add print.*Hide shelf.*Print 01.*Print 02/);
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
+    ).toBeLessThan(2);
+
+    await page
+        .locator(".prose")
+        .getByRole("link", { name: "Parchment Native Compose", exact: true })
+        .first()
+        .click();
+    await expect(page).toHaveURL(/\/next\/guides\/compose-native\/$/);
+    await expect(page.locator("h1")).toHaveText("Parchment Native Compose");
     expect(
         await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
     ).toBeLessThan(2);
@@ -256,8 +270,7 @@ test("Next Compose starter opens from setup and copies the launch commands at 32
     await page.goto("/guides/compose/");
     await expect(link).toHaveCount(0);
     await expect(page.locator(anchor)).toHaveCount(0);
-    await expect(page.locator(".prose")).not.toContainText("StarterActivity");
-    await expect(image).toHaveCount(0);
+    await expect(page.locator(".prose")).not.toContainText("ShowcaseActivity");
 });
 
 test("Next Compose Android carousel links to the host checks and copies the command at 320px", async ({
@@ -443,6 +456,166 @@ test("Next Compose compatibility table scrolls by keyboard and copies the verifi
     ).toBeLessThan(2);
 
     await expectCommandCopy(page, "python3 -B scripts/verify_compose_consumer.py");
+});
+
+test("Next Compose motion labs run spatial 3D, card deck pin, M3 carousel canvas, and TwinCodeTabs cleanly at 390px", async ({
+    page,
+}) => {
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("console", (msg) => {
+        if (msg.type() === "error") errors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/next/demos/");
+    await page.evaluate(() => document.fonts.ready);
+
+    // Spatial 3D: coverflow -> cylinder -> deck + ★ Pin
+    const spatialStage = page.locator("[data-spatial-stage]");
+    await expect(spatialStage).toHaveAttribute("data-hydrated", "true");
+    await expect(spatialStage).toHaveAttribute("data-preset", "coverflow");
+    await page.locator('[data-spatial-preset="cylinder"]').click();
+    await expect(spatialStage).toHaveAttribute("data-preset", "cylinder");
+    await page.locator('[data-spatial-preset="deck"]').click();
+    await expect(spatialStage).toHaveAttribute("data-preset", "deck");
+    const pinBtn = page.locator('[data-spatial-pin="light"]');
+    await pinBtn.click();
+    await expect(pinBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-spatial-metric="pins"]')).toHaveText("Pinned: 1");
+    await expect(page.locator('[data-spatial-metric="pose"]')).toContainText("6 left");
+
+    // Material 3 Carousel: centeredHero + canvas indicator
+    const carouselStage = page.locator("[data-carousel-stage]");
+    await expect(carouselStage).toHaveAttribute("data-hydrated", "true");
+    await page.locator('[data-carousel-preset="centeredHero"]').click();
+    await expect(carouselStage).toHaveAttribute("data-preset", "centeredHero");
+    await page.locator('[data-indicator-style="dots"]').click();
+    const canvas = page.locator("[data-carousel-indicator]");
+    await expect(canvas).toHaveAttribute("aria-label", /Scrolling Dots/);
+    const canvasDrawn = await canvas.evaluate((el) => {
+        const ctx = el.getContext("2d");
+        const data = ctx.getImageData(0, 0, el.width, el.height).data;
+        let count = 0;
+        for (let i = 3; i < data.length; i += 4) if (data[i] > 0) count++;
+        return { width: el.width, height: el.height, count };
+    });
+    expect(canvasDrawn.width).toBeGreaterThan(0);
+    expect(canvasDrawn.height).toBeGreaterThan(0);
+    expect(canvasDrawn.count).toBeGreaterThan(20);
+
+    // Synced TwinCodeTabs switching
+    const firstDetails = page.locator("#lab-spatial-3d details.twin-snippet");
+    const secondDetails = page.locator("#lab-m3-carousel details.twin-snippet");
+    await firstDetails.locator("summary").click();
+    await firstDetails.locator('[data-twin-tab="compose"]').click();
+    await expect(firstDetails.locator('[data-twin-tab="compose"]')).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(firstDetails.locator('[data-twin-panel="compose"]')).toBeVisible();
+    await expect(secondDetails.locator('[data-twin-tab="compose"]')).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+
+    expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        "390px horizontal overflow on /next/demos/",
+    ).toBeLessThan(2);
+    expect(errors, "Zero console/page errors on /next/demos/").toEqual([]);
+});
+
+test("Next Compose new 3D, card deck, M3 carousel, and quickstart tutorials pass 320px layout, lab links, and axe WCAG 2.1 AA", async ({
+    page,
+}) => {
+    const tutorials = [
+        ["/next/guides/spatial-3d/", "lab-spatial-3d"],
+        ["/next/guides/card-deck/", "lab-spatial-3d"],
+        ["/next/guides/m3-carousel/", "lab-m3-carousel"],
+        ["/next/guides/android-tv/", "lab-nested-shelves"],
+        ["/next/guides/compose-native-start/", "twin-showcase-apps"],
+    ];
+
+    for (const [route, expectedLab] of tutorials) {
+        await page.setViewportSize({ width: 320, height: 860 });
+        for (const colorScheme of ["light", "dark"]) {
+            await page.emulateMedia({ colorScheme });
+            await page.goto(route);
+            await page.evaluate(() => document.fonts.ready);
+            expect(
+                await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+                `${route} (${colorScheme}) 320px overflow`,
+            ).toBeLessThan(2);
+            const results = await new AxeBuilder({ page })
+                .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+                .analyze();
+            expect(
+                results.violations.map((v) => [v.id, v.nodes.map((x) => x.target)]),
+                `${route} (${colorScheme}) axe violations`,
+            ).toEqual([]);
+        }
+        const labLink = page.locator(`.related a[href="/next/demos/#${expectedLab}"]`);
+        await expect(labLink).toBeVisible();
+        await labLink.click();
+        await expect(page).toHaveURL(new RegExp(`/next/demos/#${expectedLab}$`));
+        await expect(page.locator(`#${expectedLab}`)).toBeVisible();
+    }
+});
+
+test("Next Compose homepage spotlights 3D spatial motion, Compose Native, Twin Showcases, and Motion lab nav while keeping Stable 3.1.0 pure", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto("/next/");
+    await expect(page.locator("nav").getByRole("link", { name: "Motion lab" })).toHaveAttribute(
+        "href",
+        "/next/demos/",
+    );
+    await expect(page.locator("h1")).toContainText("3D & scrolling layouts");
+    await expect(page.getByRole("link", { name: "Try 3D motion lab" })).toHaveAttribute(
+        "href",
+        "/next/demos/#lab-spatial-3d",
+    );
+    await expect(page.getByRole("link", { name: "Compose Native", exact: true })).toHaveAttribute(
+        "href",
+        "/next/guides/compose-native-start/",
+    );
+    await expect(page.getByRole("link", { name: "Source build", exact: true })).toHaveAttribute(
+        "href",
+        "/next/guides/start/",
+    );
+    await expect(page.locator(".paths")).toContainText("3D Spatial Motion & Card Decks");
+    await expect(page.locator(".paths")).toContainText("Jetpack Compose Native");
+    await expect(page.locator(".paths")).toContainText(
+        "Material 3 Carousels & Modern Interactions",
+    );
+    await expect(page.locator(".paths")).toContainText("Android TV & Google TV (10-Foot UI)");
+    await expect(page.locator(".try-twins .twin-card")).toHaveCount(3);
+    await expect(page.locator(".try-twins .twin-card-tv")).toBeVisible();
+    await expect(page.locator(".try-twins")).toContainText("./gradlew :sample:installDebug");
+    await expect(page.locator(".try-twins")).toContainText(
+        "./gradlew -p examples/compose :showcase:installDebug",
+    );
+
+    await page.goto("/next/samples/");
+    await expect(page.locator(".twin-showcase-panel")).toBeVisible();
+    await expect(page.locator(".twin-showcase-shot")).toHaveCount(5);
+    await expect(page.locator(".twin-showcase-shot-tv")).toHaveCount(2);
+    await expect(page.locator(".twin-showcase-panel")).toContainText(
+        "./gradlew -p examples/compose :showcase:installDebug",
+    );
+
+    await page.goto("/");
+    await expect(page.locator("nav").getByRole("link", { name: "Motion lab" })).toHaveAttribute(
+        "href",
+        "/demos/",
+    );
+    await expect(page.locator("h1")).toContainText("Scrolling layouts");
+    await expect(page.locator("h1")).not.toContainText("3D");
+    await expect(page.locator(".try-twins")).toHaveCount(0);
+    await expect(page.locator("#demo-coverflow")).toHaveCount(0);
+    await expect(page.locator("#demo-tv-browse")).toHaveCount(0);
 });
 
 test("copy puts only the Gradle block on the clipboard and announces success", async ({

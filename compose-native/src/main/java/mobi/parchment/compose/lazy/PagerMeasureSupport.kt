@@ -43,11 +43,11 @@ internal fun nearestCircularSlot(
 }
 
 internal class PagerScrollBounds(
-    val itemCount: Int,
-    val stridePx: Int,
-    val circular: Boolean,
-    val currentScrollOffset: Long,
-    val maxScrollOffset: Long,
+    @JvmField val itemCount: Int,
+    @JvmField val stridePx: Int,
+    @JvmField val circular: Boolean,
+    @JvmField val currentScrollOffset: Long,
+    @JvmField val maxScrollOffset: Long,
 )
 
 internal fun resolvePagerScrollOffsetForItem(
@@ -68,11 +68,11 @@ internal fun resolvePagerScrollOffsetForItem(
 }
 
 internal class PagerRestoreRequest(
-    val count: Int,
-    val stride: Long,
-    val effectiveCircular: Boolean,
-    val circularInitialized: Boolean,
-    val geometryChanged: Boolean,
+    @JvmField val count: Int,
+    @JvmField val stride: Long,
+    @JvmField val effectiveCircular: Boolean,
+    @JvmField val circularInitialized: Boolean,
+    @JvmField val geometryChanged: Boolean,
 )
 
 internal fun restorePagerScrollOffset(
@@ -122,12 +122,12 @@ internal fun restorePagerScrollOffset(
 }
 
 internal class PagerLayoutConfig(
-    val orientation: Orientation,
-    val circular: Boolean,
-    val spacingPx: Int,
-    val contentPadding: PaddingValues,
-    val isInspection: Boolean,
-    val reverseLayout: Boolean = false,
+    @JvmField val orientation: Orientation,
+    @JvmField val circular: Boolean,
+    @JvmField val spacingPx: Int,
+    @JvmField val contentPadding: PaddingValues,
+    @JvmField val isInspection: Boolean,
+    @JvmField val reverseLayout: Boolean = false,
 ) {
     fun matchesLayout(other: PagerLayoutConfig): Boolean =
         orientation == other.orientation &&
@@ -139,45 +139,68 @@ internal class PagerLayoutConfig(
 }
 
 internal class PagerViewportSpec(
-    val width: Int,
-    val height: Int,
-    val mainExtent: Int,
-    val pageMain: Int,
-    val pageCross: Int,
-    val stride: Int,
+    @JvmField val width: Int,
+    @JvmField val height: Int,
+    @JvmField val mainExtent: Int,
+    @JvmField val pageMain: Int,
+    @JvmField val pageCross: Int,
+    @JvmField val stride: Int,
 )
 
 internal class PagerFocusRequest(
-    val index: Int = -1,
-    val forward: Boolean = true,
+    @JvmField val index: Int = -1,
+    @JvmField val forward: Boolean = true,
+    @JvmField val pinnedIndices: IntArray = EMPTY_PINNED_INDICES,
+    @JvmField val wrapTracker: CircularFocusWrapTracker? = null,
 )
 
 internal class PagerMeasureFrame(
-    val provider: PatternItemProvider,
-    val viewport: PagerViewportSpec,
-    val padding: ResolvedContentPadding,
+    @JvmField val provider: PatternItemProvider,
+    @JvmField val viewport: PagerViewportSpec,
+    @JvmField val padding: ResolvedContentPadding,
     val currentOffset: Long,
     val effectiveCircular: Boolean,
     val focus: PagerFocusRequest = PagerFocusRequest(),
-)
-
-internal class MeasuredPageFlags(
-    val extraPlaceables: List<Placeable> = emptyList(),
-    val isFocusExtra: Boolean = false,
 ) {
-    companion object {
-        val Normal: MeasuredPageFlags = MeasuredPageFlags()
-        val FocusExtra: MeasuredPageFlags = MeasuredPageFlags(isFocusExtra = true)
+    fun resolvePinnedMainStart(
+        pos: Int,
+        period: Long,
+        effectiveWrapped: Long,
+    ): Int {
+        val strideLong = viewport.stride.toLong()
+        val wrapTracker = focus.wrapTracker
+        return if (period > 0L && wrapTracker != null) {
+            val clearDist = (viewport.stride / 2).coerceAtLeast(1).toLong()
+            val preferred = wrapTracker.preferredForwardFor(pos, currentOffset, clearDist)
+            wrapTracker.resolvePinnedMainCoord(
+                period = period,
+                deltaInPeriod = pos.toLong() * strideLong - effectiveWrapped,
+                itemMainExtent = viewport.pageMain,
+                viewportMain = viewport.mainExtent,
+                preferredForward = preferred,
+            )
+        } else {
+            val raw = pos.toLong() * strideLong - currentOffset + padding.beforePx.toLong()
+            raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
+        }
     }
 }
 
+internal class MeasuredPageFlags(
+    @JvmField val extraPlaceables: List<Placeable> = emptyList(),
+    @JvmField val isFocusExtra: Boolean = false,
+)
+
+internal val NORMAL_MEASURED_PAGE_FLAGS: MeasuredPageFlags = MeasuredPageFlags()
+internal val FOCUS_EXTRA_MEASURED_PAGE_FLAGS: MeasuredPageFlags = MeasuredPageFlags(isFocusExtra = true)
+
 internal class MeasuredPage(
-    val dataIndex: Int,
-    val key: Long,
-    val mainStart: Int,
-    val crossStart: Int,
-    val placeable: Placeable,
-    val flags: MeasuredPageFlags = MeasuredPageFlags.Normal,
+    @JvmField val dataIndex: Int,
+    @JvmField val key: Long,
+    @JvmField val mainStart: Int,
+    @JvmField val crossStart: Int,
+    @JvmField val placeable: Placeable,
+    @JvmField val flags: MeasuredPageFlags = NORMAL_MEASURED_PAGE_FLAGS,
 ) {
     val extraPlaceables: List<Placeable>
         get() = flags.extraPlaceables
@@ -187,17 +210,17 @@ internal class MeasuredPage(
 }
 
 internal class PagerPlacementBatch(
-    val placedVisible: List<MeasuredTilePlacement>,
-    val extraPlaced: List<Pair<Placeable, IntOffset>>,
-    val animInputs: List<VisibleItemAnimationInput>,
-    val firstVisibleIndex: Int,
-    val lastVisibleIndex: Int,
+    @JvmField val placedVisible: List<MeasuredTilePlacement>,
+    @JvmField val extraPlaced: List<Pair<Placeable, IntOffset>>,
+    @JvmField val animInputs: List<VisibleItemAnimationInput>,
+    @JvmField val firstVisibleIndex: Int,
+    @JvmField val lastVisibleIndex: Int,
 )
 
 internal class PagerAxisFlags(
-    val vertical: Boolean,
-    val isRtl: Boolean,
-    val reverseLayout: Boolean = false,
+    @JvmField val vertical: Boolean,
+    @JvmField val isRtl: Boolean,
+    @JvmField val reverseLayout: Boolean = false,
 )
 
 internal fun pagerChildConstraints(

@@ -80,6 +80,30 @@ public final class GuideActivity extends Activity implements View.OnClickListene
         bindCommandSection();
         bindDeviceCaption();
         bindRepositoryAction(state);
+        if (TvMode.isTelevision(this)) {
+            adaptForTelevision();
+        }
+    }
+
+    private void adaptForTelevision() {
+        final View scroll = findViewById(R.id.guide_scroll);
+        if (scroll != null) {
+            TvMode.applyOverscanPadding(scroll);
+        }
+        final TextView sourceView = findViewById(R.id.guide_source);
+        sourceView.setTextIsSelectable(false);
+        sourceView.setFocusable(false);
+        final TextView commandView = findViewById(R.id.guide_command);
+        commandView.setTextIsSelectable(false);
+        commandView.setFocusable(false);
+        if (!mRevision.isEmpty()) {
+            final TextView deviceView = findViewById(R.id.guide_device);
+            deviceView.setText(
+                    getString(
+                            R.string.tv_guide_device_note,
+                            deviceView.getText(),
+                            getString(R.string.tv_guide_browser_note)));
+        }
     }
 
     @Override

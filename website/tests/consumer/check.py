@@ -169,6 +169,25 @@ def manifest_xml(launcher, activities):
 </manifest>"""
 
 
+PREVIEW_MEDIA = (
+    "CoverFlow",
+    "Deck",
+    "Cube",
+    "CarouselM3",
+    "TvBrowse",
+)
+
+PREVIEW_LAYOUTS = frozenset(
+    {
+        "motion_coverflow.xml",
+        "motion_deck.xml",
+        "motion_cube.xml",
+        "motion_carousel_m3.xml",
+        "motion_tv_browse.xml",
+    }
+)
+
+
 def app_activities(preview):
     activities = [
         "MainActivity",
@@ -195,6 +214,8 @@ def app_activities(preview):
     for item in media:
         activities.extend([item + "Activity", item + "JavaActivity"])
     if preview:
+        for item in PREVIEW_MEDIA:
+            activities.extend([item + "Activity", item + "JavaActivity"])
         activities.extend(
             [
                 "NextGridActivity",
@@ -246,6 +267,8 @@ dependencyResolutionManagement {
     versionCatalogs { create("ui") { from(files("gradle/compose.versions.toml")) } }
 }
 include(":compose")"""
+    if preview:
+        extra += '\ninclude(":compose-native", ":coroutines")'
     if preview:
         stable_core = stable.declaration("core")
         if "\ndependencies {" not in stable_core:
@@ -403,7 +426,13 @@ def motion_examples(root, preview=False, blocks=None):
     for item in media:
         shutil.copy(kotlin / f"{item}Activity.kt", package)
         shutil.copy(source / f"{item}JavaActivity.java", package)
+    if preview:
+        for item in PREVIEW_MEDIA:
+            shutil.copy(kotlin / f"{item}Activity.kt", package)
+            shutil.copy(source / f"{item}JavaActivity.java", package)
     for layout in source.glob("*.xml"):
+        if not preview and layout.name in PREVIEW_LAYOUTS:
+            continue
         shutil.copy(layout, app / "main/res/layout" / layout.name)
     copy_test(root, "app", "MotionTest.kt")
     copy_test(root, "app", "PreviewMotionTest.kt")
@@ -647,8 +676,14 @@ def verify_release_outputs(root, preview):
     if preview:
         app_kept.extend(
             [
+                "com.example.coast.CoverFlowActivity",
+                "com.example.coast.DeckActivity",
+                "com.example.coast.CubeActivity",
+                "com.example.coast.CarouselM3Activity",
+                "com.example.coast.TvBrowseActivity",
                 "com.example.coast.NextGridActivity",
                 "com.example.coast.NextPatternActivity",
+                "mobi.parchment.widget.adapterview.CarouselIndicatorView",
             ]
         )
     app_mapping = (root / "app/build/outputs/mapping/release/mapping.txt").read_text(encoding="utf-8")
@@ -684,6 +719,49 @@ def verify_release_outputs(root, preview):
         if entry not in names:
             raise ValueError(f"Missing compiled Compose class {entry} in {aar}")
 
+    if preview:
+        native_aar = root / "compose-native/build/outputs/aar/compose-native-release.aar"
+        if not native_aar.is_file():
+            raise ValueError(
+                f"Expected release AAR {native_aar} from :compose-native:assembleRelease"
+            )
+        with zipfile.ZipFile(native_aar) as bundle:
+            native_classes_bytes = bundle.read("classes.jar")
+        with zipfile.ZipFile(io.BytesIO(native_classes_bytes)) as classes:
+            native_names = set(classes.namelist())
+        for entry in (
+            "com/example/coast/lazy/NativePatternSampleKt.class",
+            "com/example/coast/lazy/NativeTutorialSamplesKt.class",
+            "mobi/parchment/compose/lazy/LazyParchmentPatternKt.class",
+        ):
+            if entry not in native_names:
+                raise ValueError(f"Missing compiled Compose Native class {entry} in {native_aar}")
+
+        coroutines_aar = root / "coroutines/build/outputs/aar/coroutines-release.aar"
+        if not coroutines_aar.is_file():
+            raise ValueError(
+                f"Expected release AAR {coroutines_aar} from :coroutines:assembleRelease"
+            )
+        with zipfile.ZipFile(coroutines_aar) as bundle:
+            coroutines_classes_bytes = bundle.read("classes.jar")
+        with zipfile.ZipFile(io.BytesIO(coroutines_classes_bytes)) as classes:
+            coroutines_names = set(classes.namelist())
+        for entry in (
+            "com/example/coast/coroutines/CoroutinesGuideViewportKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideLifecycleKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideScrollKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideAdapterKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideCheckedKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideWorkingRangeKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideUpcomingMediaKt.class",
+            "com/example/coast/coroutines/CoroutinesGuideSavedStateKt.class",
+            "mobi/parchment/coroutines/ViewportFlowKt.class",
+        ):
+            if entry not in coroutines_names:
+                raise ValueError(
+                    f"Missing compiled Coroutines class {entry} in {coroutines_aar}"
+                )
+
 
 def gradle_command(root, *, preview=False, offline=False, os_name=None, repo_root=ROOT):
     platform_name = os.name if os_name is None else os_name
@@ -704,6 +782,8 @@ def gradle_command(root, *, preview=False, offline=False, os_name=None, repo_roo
         ":bridge:compileDebugAndroidTestJavaWithJavac",
         ":compose:assembleRelease",
     ]
+    if preview:
+        command.extend([":compose-native:assembleRelease", ":coroutines:assembleRelease"])
     if offline:
         command.append("--offline")
     return command

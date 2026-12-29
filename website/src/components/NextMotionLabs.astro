@@ -1,0 +1,1663 @@
+---
+import { artwork } from "../lib/artwork.mjs";
+import { PRINTS } from "../lib/lab.mjs";
+import { localVersion, to, trackLabel } from "../lib/paths.mjs";
+import Icon from "./Icon.astro";
+import TwinCodeTabs from "./TwinCodeTabs.astro";
+import "../styles/demos-next.css";
+
+const previewTrack = trackLabel(true);
+const prefix = "next/";
+
+const spatialViewsCode = `// Apply a 3D spatial motion preset on any Parchment ListView or GridView
+listView.setItemMotionPolicy(CardTransformPresets.coverFlow3D());
+// Other presets: cylindricalWheel(), cardCube(), bookFlip(),
+// accordionFold(), helixDepthWheel(), cardDeckStack()
+
+// Or attach an interactive swipe-peel card deck with multi-step undo
+final CardDeckTouchController deck = new CardDeckTouchController();
+deck.setOnCardDismissedListener((pos, id, dir) -> updateDeckStatus(pos, dir));
+deck.attach(listView);`;
+
+const spatialComposeCode = `val state = rememberParchmentState()
+
+LazyParchmentShelf(state = state, spacing = 12.dp) {
+    itemsIndexed(prints, key = { _, p -> p.id }) { index, print ->
+        PrintCard(
+            print = print,
+            modifier = Modifier.parchmentSpatialMotion(
+                state = state,
+                itemIndex = index,
+                policy = ParchmentMotionPresets.coverFlow3D(),
+            ),
+        )
+    }
+}
+
+// Interactive swipe-peel card deck with graphics-layer physics & undo
+val deckState = rememberParchmentCardDeckState()
+LazyParchmentCardDeck(
+    state = deckState,
+    onCardDismissed = { index, key, dir -> handleSwipe(index, dir) },
+) {
+    items(count = prints.size, key = { prints[it].id }) { index ->
+        val print = prints[index]
+        PrintCard(print)
+    }
+}`;
+
+const carouselViewsCode = `<mobi.parchment.widget.adapterview.MaskedCarouselView
+    android:id="@+id/carousel"
+    android:layout_width="match_parent"
+    android:layout_height="240dp"
+    parchment:parchment_carouselPreset="hero"
+    parchment:parchment_cardCornerRadius="16dp" />
+
+// Configure mask parallax, circular scroll, indicator & auto-play in Java
+carousel.setItemMaskParallaxFactor(0.5f);
+carousel.setCircularScroll(true);
+indicator.attachTo(carousel);
+indicator.setStyle(CarouselIndicatorView.Style.EXPANDING_PILL);
+final CarouselAutoPlayController autoPlay = new CarouselAutoPlayController();
+autoPlay.attach(carousel);`;
+
+const carouselComposeCode = `val state = rememberParchmentState()
+val autoPlay = rememberParchmentAutoPlayController(
+    state = state,
+    intervalMillis = 4_000L,
+)
+
+LazyParchmentCarousel(
+    state = state,
+    preset = MaskedCarouselView.Preset.HERO,
+    options = ParchmentCarouselOptions(
+        circular = true,
+        itemMaskParallaxFactor = 0.5f,
+        tapToFocus = true,
+    ),
+) {
+    items(prints, key = { it.id }) { print -> CarouselPrintCard(print) }
+}
+
+ParchmentPageIndicator(
+    state = state,
+    style = ParchmentIndicatorStyle.EXPANDING_PILL,
+    circular = true,
+    autoPlayProgress = { autoPlay.progress },
+)`;
+
+const pinchViewsCode = `final int[] tiers = { 1, 2, 3, 4 };
+final GridPinchZoomController zoom = GridPinchZoomController.attach(
+    gridView,
+    tiers,
+    (columns, tierIndex, focalStableId, focalPosition) -> updateColumnReadout(columns)
+);
+// Step programmatically or via accessibility actions:
+zoom.zoomIn();
+zoom.setColumnCount(3);`;
+
+const pinchComposeCode = `val state = rememberParchmentState()
+val zoomState = rememberParchmentPinchZoomState(
+    columnTiers = intArrayOf(1, 2, 3, 4),
+    initialColumns = 3,
+)
+
+LazyParchmentGrid(
+    columns = ParchmentGridCells.Fixed(zoomState.columnCount),
+    state = state,
+    modifier = Modifier.parchmentPinchToZoom(
+        state = state,
+        zoomState = zoomState,
+        onTierChanged = { cols -> announceTier(cols) },
+    ),
+) {
+    items(prints, key = { it.id }) { print -> PrintTile(print) }
+}`;
+
+const lassoViewsCode = `final DragRangeSelectController lasso = DragRangeSelectController.attach(
+    gridView,
+    gridView.getCheckedItems(),
+    (anchorPos, currentPos, count) -> updateSelectionBadge(count)
+);
+// Long-press a tile to start a 2D range sweep with edge auto-scroll:
+lasso.startSelection(anchorPosition);`;
+
+const lassoComposeCode = `val state = rememberParchmentState()
+val selection = rememberParchmentSelectionState(maxSavedKeys = 512)
+val orderedKeys = remember(prints) { prints.map { it.id } }
+
+LazyParchmentGrid(
+    columns = ParchmentGridCells.Fixed(4),
+    state = state,
+    modifier = Modifier.parchmentDragRangeSelect(
+        state = state,
+        selectionState = selection,
+        orderedKeys = { orderedKeys },
+    ),
+) {
+    items(prints, key = { it.id }) { print ->
+        SelectableTile(print, selected = selection.isSelected(print.id))
+    }
+}`;
+
+const hingeViewsCode = `// Forward WindowLayoutInfo FoldingFeature bounds into FoldHingeBounds
+final FoldHingeBounds hinge = new FoldHingeBounds(
+    localHingeRect,
+    /* verticalHinge = */ true,
+    /* separating = */ true
+);
+gridView.setFoldHingeBounds(hinge);
+// Book posture splits columns cleanly left and right of the crease;
+// tabletop posture splits parallax foreground and backdrop panes.`;
+
+const hingeComposeCode = `val hinge = remember(foldingFeature) {
+    ParchmentHingeBounds(
+        leftPx = localHingeRect.left,
+        topPx = localHingeRect.top,
+        rightPx = localHingeRect.right,
+        bottomPx = localHingeRect.bottom,
+        isVerticalHinge = true,
+        isSeparating = true,
+    )
+}
+
+CompositionLocalProvider(LocalParchmentHingeBounds provides hinge) {
+    LazyParchmentGrid(columns = ParchmentGridCells.Fixed(4), state = state) {
+        items(prints, key = { it.id }) { print -> PrintCard(print) }
+    }
+}`;
+
+const prependViewsCode = `listView.setPrependAnchorPolicy(PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR);
+listView.setOnPrependAnchorListener((prependedCount, firstNewPosition) -> {
+    showNewDispatchesPill(prependedCount);
+});
+// Insert new items at index 0 while preserving the visible viewport anchor:
+adapter.prependDispatches(incoming);
+adapter.notifyItemRangeInserted(0, incoming.size());`;
+
+const prependComposeCode = `LazyParchmentList(
+    state = state,
+    prependAnchorPolicy = ParchmentPrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR,
+    onPrepend = { event ->
+        pendingNewCount += event.prependedCount
+    },
+) {
+    items(dispatches, key = { it.id }) { dispatch ->
+        DispatchRow(dispatch)
+    }
+}`;
+
+const chromeViewsCode = `final CollapsingChromeTracker chrome = CollapsingChromeTracker.attach(
+    listView,
+    collapseRangePx,
+    hideThresholdPx,
+    showThresholdPx,
+    (collapseProgress, chromeVisible) -> {
+        heroHeader.setTranslationY(-collapseProgress * collapseRangePx * 0.5f);
+        fab.setVisibility(chromeVisible ? View.VISIBLE : View.INVISIBLE);
+    }
+);
+chrome.setSnapHeaderToNearestEdge(true);`;
+
+const chromeComposeCode = `val state = rememberParchmentState()
+val chrome = rememberParchmentChromeScrollState(
+    state = state,
+    collapseRange = 160.dp,
+    hideThreshold = 24.dp,
+    showThreshold = 16.dp,
+)
+
+Box {
+    LazyParchmentList(state = state) { /* sections & rows */ }
+    HeroBanner(Modifier.parchmentCollapsingHeader(chrome, parallaxFactor = 0.5f))
+    ParchmentSectionScrubber(sections = chapterSections, state = state)
+}`;
+
+const millionViewsCode = `// Uniform rows implement FixedItemExtentProvider for O(1) prefix sums;
+// measured overrides settle in a sparse residual-delta SumTree in O(log K).
+class SurveyAdapter extends BaseAdapter implements FixedItemExtentProvider {
+    @Override public int getCount() { return 1_000_000; }
+    @Override public int getFixedItemExtent(ViewGroup parent, boolean vertical) {
+        return rowHeightPx;
+    }
+}
+listView.scrollToPosition(749_999);`;
+
+const millionComposeCode = `val state = rememberParchmentState()
+val extentProvider = remember(rowHeightPx) {
+    object : ItemExtentProvider {
+        override fun getItemExtent(pos: Int, viewport: ViewGroup?, vertical: Boolean) =
+            rowHeightPx
+
+        override fun getItemExtentPrefix(end: Int, viewport: ViewGroup?, vertical: Boolean) =
+            end.toLong() * rowHeightPx
+    }
+}
+
+LazyParchmentList(state = state, extentProvider = extentProvider) {
+    items(count = 1_000_000, key = { it.toLong() }) { idx -> SurveyRow(idx) }
+}`;
+
+const depthViewsCode = `final ImageCropParallax cropParallax = new ImageCropParallax(0.55f, maxTravelPx);
+listView.setItemMotionPolicy(new ItemMotionPolicy() {
+    @Override
+    public void apply(final View view, final ItemMotionPose pose) {
+        final ImageView photo = view.findViewById(R.id.card_photo);
+        cropParallax.applyToImageView(photo, pose, overscanPx);
+    }
+
+    @Override
+    public void reset(final View view) {
+        ImageCropParallax.resetImageView(view.findViewById(R.id.card_photo));
+    }
+});
+// Backdrop planes follow ParallaxView speed curves and freeze under reduced motion.`;
+
+const depthComposeCode = `val state = rememberParchmentState()
+val depthLayers = remember {
+    ParchmentDepthLayerList.of(
+        ParchmentDepthLayer(speed = 0.25f),
+        ParchmentDepthLayer(speed = 0.55f),
+    )
+}
+
+Box {
+    ParchmentDepthBackdrop(
+        state = state,
+        layers = depthLayers,
+        orientation = Orientation.Horizontal,
+    ) { layerIdx ->
+        CoastalBackdropPlane(layerIdx)
+    }
+    LazyParchmentShelf(state = state) {
+        itemsIndexed(prints, key = { _, p -> p.id }) { i, print ->
+            PrintCard(print, Modifier.parchmentImageParallax(state, i, speed = 0.55f))
+        }
+    }
+}`;
+
+const pinchTiles = [...PRINTS, ...PRINTS].map((p, idx) => ({
+    ...p,
+    tileIndex: idx,
+    label: idx < PRINTS.length ? p.title : `${p.title} II`,
+}));
+
+const lassoTiles = Array.from({ length: 16 }, (_, idx) => {
+    const p = PRINTS[idx % PRINTS.length];
+    return {
+        index: idx,
+        code: `#${String(idx + 1).padStart(2, "0")}`,
+        title: p.title,
+        print: p.print,
+    };
+});
+
+const initialDispatches = Array.from({ length: 18 }, (_, idx) => {
+    const p = PRINTS[idx % PRINTS.length];
+    return {
+        id: idx + 1,
+        title: `Dispatch #${idx + 1} · ${p.title}`,
+        detail: p.subtitle,
+    };
+});
+
+const chromeSections = [
+    { key: 0, name: "Headland", rows: PRINTS.slice(0, 4) },
+    { key: 1, name: "Harbor", rows: PRINTS.slice(2, 6) },
+    { key: 2, name: "Basin", rows: [PRINTS[4], PRINTS[5], PRINTS[0], PRINTS[1]] },
+    { key: 3, name: "Shoal", rows: [PRINTS[3], PRINTS[1], PRINTS[5], PRINTS[2]] },
+];
+
+const initialMillionRows = Array.from({ length: 7 }, (_, idx) => {
+    const p = PRINTS[idx % PRINTS.length];
+    return {
+        index: idx,
+        offsetPx: idx * 64,
+        station: p.title,
+    };
+});
+
+const modernJumpLinks = [
+    ["lab-pinch-zoom", "Pinch-to-Zoom"],
+    ["lab-drag-lasso", "2D Drag Lasso"],
+    ["lab-foldable-hinge", "Foldable Hinge"],
+    ["lab-prepend-anchor", "Prepend Anchor"],
+    ["lab-collapsing-chrome", "Collapsing Chrome"],
+    ["lab-million-rows", "1M-Row Jump"],
+    ["lab-depth-parallax", "Depth Parallax"],
+];
+---
+
+<!-- Section 1: Spatial 3D Stage & Swipe Card Deck -->
+<section class="lab-card next-lab-card" id="lab-spatial-3d" aria-labelledby="heading-spatial-3d">
+    <div class="lab-card-head">
+        <h2 id="heading-spatial-3d">Spatial 3D Stage &amp; Swipe Card Deck</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge model">Interactive web model</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Explore Parchment’s six GPU-composited 3D spatial presets (<code>CoverFlow 3D</code>,{" "}
+        <code>Cylindrical Wheel</code>, <code>3D Cube</code>, <code>Book Flip</code>,{" "}
+        <code>Accordion Fold</code>, and <code>Helix Depth</code>) plus the interactive{" "}
+        <code>Swipe Card Deck</code>. Toggle <code>SRC_ATOP shading</code> against{" "}
+        <code>Show unclipped bug</code> on rounded and transparent arched cards to see why Parchment
+        clips depth scrims and specular sheen inside an offscreen layer, and try in-card{" "}
+        <code>★ Pin</code> buttons without triggering accidental swipes.
+    </p>
+
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Spatial 3D and card deck presets">
+            <button
+                type="button"
+                class="lab-btn"
+                data-spatial-preset="coverflow"
+                aria-pressed="true"
+            >
+                CoverFlow 3D
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-spatial-preset="cylinder"
+                aria-pressed="false"
+            >
+                Cylindrical Wheel
+            </button>
+            <button type="button" class="lab-btn" data-spatial-preset="cube" aria-pressed="false">
+                3D Cube
+            </button>
+            <button type="button" class="lab-btn" data-spatial-preset="book" aria-pressed="false">
+                Book Flip
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-spatial-preset="accordion"
+                aria-pressed="false"
+            >
+                Accordion Fold
+            </button>
+            <button type="button" class="lab-btn" data-spatial-preset="helix" aria-pressed="false">
+                Helix Depth
+            </button>
+            <button type="button" class="lab-btn" data-spatial-preset="deck" aria-pressed="false">
+                Swipe Card Deck
+            </button>
+        </div>
+
+        <div class="next-btn-group" role="group" aria-label="Surface shape and SRC_ATOP shading">
+            <button type="button" class="lab-btn" data-spatial-toggle="rounded" aria-pressed="true">
+                Rounded 16px
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-spatial-toggle="transparent"
+                aria-pressed="false"
+            >
+                Transparent arch
+            </button>
+            <button type="button" class="lab-btn" data-spatial-toggle="scrim" aria-pressed="true">
+                SRC_ATOP shading
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-spatial-toggle="unclipped"
+                aria-pressed="false"
+            >
+                Show unclipped bug
+            </button>
+        </div>
+
+        <div class="lab-slider-row" data-spatial-scrub-wrap>
+            <div class="lab-slider-head">
+                <label for="spatial-scrub">3D spatial scroll scrub</label>
+                <output id="spatial-scrub-out" for="spatial-scrub">
+                    Card 1 / 6 (0.00)
+                </output>
+            </div>
+            <input id="spatial-scrub" type="range" min="0" max="500" step="1" value="0" />
+        </div>
+
+        <div
+            class="next-deck-actions"
+            data-deck-controls
+            role="group"
+            aria-label="Swipe card deck actions"
+            hidden
+        >
+            <button type="button" class="lab-btn gesture-dismiss" data-deck-action="nope">
+                Nope (Swipe left)
+            </button>
+            <button type="button" class="lab-btn" data-deck-action="like">
+                Like (Swipe right)
+            </button>
+            <button type="button" class="lab-btn" data-deck-action="undo" disabled>
+                <Icon name="undo" /> Undo
+            </button>
+            <button type="button" class="lab-btn" data-deck-action="reset">
+                Reset deck
+            </button>
+        </div>
+    </div>
+
+    <div class="spatial-stage-shell">
+        <div
+            class="lab-overlay top-left"
+            id="spatial-overlay"
+            data-spatial-overlay
+            aria-hidden="true"
+        >
+            CoverFlow 3D · cameraDistance 12× · SRC_ATOP clipped
+        </div>
+        <div
+            class="spatial-stage"
+            data-spatial-stage
+            data-preset="coverflow"
+            data-rounded="true"
+            data-transparent="false"
+            data-scrim="true"
+            data-unclipped="false"
+            tabindex="0"
+            role="region"
+            aria-label="Interactive 3D spatial preview stage"
+        >
+            {PRINTS.map((print, i) => (
+                <article
+                    class="spatial-card"
+                    data-spatial-card
+                    data-card-index={String(i)}
+                    data-card-id={print.id}
+                    data-active={i === 0 ? "true" : "false"}
+                >
+                    <div class="spatial-card-unclipped-ghost" aria-hidden="true"></div>
+                    <div class="spatial-card-surface">
+                        <img
+                            {...artwork(print.print, "portrait")}
+                            alt={print.title}
+                            loading="lazy"
+                        />
+                        <div class="spatial-card-scrim" aria-hidden="true"></div>
+                        <div class="spatial-card-spec" aria-hidden="true"></div>
+                        <div class="spatial-card-body">
+                            <div class="spatial-card-copy">
+                                <strong>{print.title}</strong>
+                                <span>{print.subtitle}</span>
+                            </div>
+                            <button
+                                type="button"
+                                class="spatial-pin-btn"
+                                data-spatial-pin={print.id}
+                                aria-pressed="false"
+                                aria-label={`Pin ${print.title}`}
+                            >
+                                ★ Pin
+                            </button>
+                        </div>
+                    </div>
+                </article>
+            ))}
+        </div>
+    </div>
+
+    <div class="lab-metrics">
+        <span data-spatial-metric="preset">Preset: CoverFlow 3D</span>
+        <span data-spatial-metric="pose">Focus: Signal Point · rotY 0° · scale 1.00</span>
+        <span data-spatial-metric="shading">Shading: SRC_ATOP clipped · Rounded 16px</span>
+        <span data-spatial-metric="pins">Pinned: 0</span>
+    </div>
+    <p class="lab-status" data-spatial-status role="status" aria-live="polite">
+        Drag the 3D stage, scrub the slider, or switch presets to inspect spatial transforms and
+        card deck swipes.
+    </p>
+    <noscript>
+        <p class="next-noscript-note">
+            Enable JavaScript to scrub across all six 3D presets, inspect SRC_ATOP clipping on
+            arched cards, and swipe or undo cards in the deck.
+        </p>
+    </noscript>
+
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/spatial-3d-motion-and-card-transforms/")}>
+                Spatial 3D guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "guides/interactive-card-decks/")}>
+                Card deck guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/spatial-3d-gallery/")}>
+                Spatial 3D sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/SpatialMotionPolicy/")}>
+                <Icon name="code" /> SpatialMotionPolicy
+            </a>
+            <a href={to(prefix + "api/CardTransformPresets/")}>
+                <Icon name="code" /> CardTransformPresets
+            </a>
+            <a href={to(prefix + "api/CardDeckTouchController/")}>
+                <Icon name="code" /> CardDeckTouchController
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="spatial-3d"
+            summary="Compare Views & Compose 3D spatial and card deck code"
+            viewsFile="SpatialGallerySetup.java"
+            viewsCode={spatialViewsCode}
+            composeFile="SpatialGalleryScreen.kt"
+            composeCode={spatialComposeCode}
+        />
+    </div>
+</section>
+
+<!-- Section 2: Material 3 Carousel Lab -->
+<section class="lab-card next-lab-card" id="lab-m3-carousel" aria-labelledby="heading-m3-carousel">
+    <div class="lab-card-head">
+        <h2 id="heading-m3-carousel">Material 3 Carousel Lab</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge model">Interactive web model</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Compare all five Material 3 carousel arrangements (<code>Hero</code>,{" "}
+        <code>Multi-Browse</code>, <code>Centered Hero</code>, <code>Uncontained</code>, and{" "}
+        <code>Full Screen</code>) across horizontal or vertical axes, circular looping, 100-item
+        scale, tap-to-focus, mask parallax, four live canvas page indicator styles, and
+        lifecycle-safe auto-play.
+    </p>
+
+    <div class="lab-controls next-controls" data-lab-interactive hidden>
+        <div class="next-btn-group" role="group" aria-label="Material 3 carousel presets">
+            <button type="button" class="lab-btn" data-carousel-preset="hero" aria-pressed="true">
+                Hero
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-preset="multiBrowse"
+                aria-pressed="false"
+            >
+                Multi-Browse
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-preset="centeredHero"
+                aria-pressed="false"
+            >
+                Centered Hero
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-preset="uncontained"
+                aria-pressed="false"
+            >
+                Uncontained
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-preset="fullScreen"
+                aria-pressed="false"
+            >
+                Full Screen
+            </button>
+        </div>
+
+        <div class="next-btn-group" role="group" aria-label="Carousel behavior options">
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-toggle="vertical"
+                aria-pressed="false"
+            >
+                Vertical
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-toggle="circular"
+                aria-pressed="false"
+            >
+                Circular loop
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-toggle="autoplay"
+                aria-pressed="false"
+            >
+                Auto-play
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-toggle="tapFocus"
+                aria-pressed="true"
+            >
+                Tap to focus
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-carousel-toggle="hundredItems"
+                aria-pressed="false"
+            >
+                100 items
+            </button>
+        </div>
+
+        <div class="next-btn-group" role="group" aria-label="Page indicator style">
+            <button type="button" class="lab-btn" data-indicator-style="worm" aria-pressed="false">
+                Worm
+            </button>
+            <button type="button" class="lab-btn" data-indicator-style="pill" aria-pressed="true">
+                Expanding Pill
+            </button>
+            <button type="button" class="lab-btn" data-indicator-style="dots" aria-pressed="false">
+                Scrolling Dots
+            </button>
+            <button
+                type="button"
+                class="lab-btn"
+                data-indicator-style="segmented"
+                aria-pressed="false"
+            >
+                Segmented Bar
+            </button>
+        </div>
+
+        <div class="lab-slider-row">
+            <div class="lab-slider-head">
+                <label for="carousel-parallax">
+                    Mask parallax factor (image shift inside masked bounds)
+                </label>
+                <output id="carousel-parallax-out" for="carousel-parallax">
+                    0.50 (centered crop)
+                </output>
+            </div>
+            <input id="carousel-parallax" type="range" min="0" max="100" step="1" value="50" />
+        </div>
+
+        <div class="lab-slider-row">
+            <div class="lab-slider-head">
+                <label for="carousel-scrub">Carousel scroll position</label>
+                <output id="carousel-scrub-out" for="carousel-scrub">
+                    Item 1 / 6 (0.00)
+                </output>
+            </div>
+            <input id="carousel-scrub" type="range" min="0" max="500" step="1" value="0" />
+        </div>
+    </div>
+
+    <div class="carousel-stage-shell">
+        <div
+            class="lab-overlay top-left"
+            id="carousel-overlay"
+            data-carousel-overlay
+            aria-hidden="true"
+        >
+            Hero · Horizontal · parallax 0.50 · Expanding Pill
+        </div>
+        <div
+            class="m3-carousel-stage"
+            data-carousel-stage
+            data-preset="hero"
+            data-axis="horizontal"
+            tabindex="0"
+            role="region"
+            aria-label="Material 3 carousel preview stage"
+        >
+            {PRINTS.map((print, i) => (
+                <figure
+                    class="m3-carousel-card"
+                    data-carousel-card
+                    data-card-index={String(i)}
+                    data-card-id={print.id}
+                    data-active={i === 0 ? "true" : "false"}
+                >
+                    <img {...artwork(print.print, "landscape")} alt={print.title} loading="lazy" />
+                    <figcaption class="m3-carousel-caption">
+                        <strong>{print.title}</strong>
+                        <span>{print.subtitle}</span>
+                    </figcaption>
+                </figure>
+            ))}
+        </div>
+        <div class="m3-indicator-bar">
+            <canvas
+                class="m3-indicator-canvas"
+                data-carousel-indicator
+                width="320"
+                height="28"
+                role="img"
+                aria-label="Carousel page indicator"
+            ></canvas>
+        </div>
+    </div>
+
+    <div class="lab-metrics">
+        <span data-carousel-metric="preset">Preset: Hero · Horizontal</span>
+        <span data-carousel-metric="active">Active: 1 / 6 · Signal Point</span>
+        <span data-carousel-metric="mask">Mask parallax: 0.50 · Expanding Pill</span>
+        <span data-carousel-metric="autoplay">Auto-play: Off</span>
+    </div>
+    <p class="lab-status" data-carousel-status role="status" aria-live="polite">
+        Pick a Material 3 carousel preset, scrub across masked cards, or compare the four canvas
+        indicator styles.
+    </p>
+    <noscript>
+        <p class="next-noscript-note">
+            Enable JavaScript to compare all five Material 3 carousel presets, scrub mask parallax,
+            test 100-item scrolling, and render live canvas page indicators.
+        </p>
+    </noscript>
+
+    <div class="lab-footer">
+        <div class="lab-links">
+            <a href={to(prefix + "guides/masked-photo-carousels/")}>
+                Masked carousels guide <Icon name="arrow" />
+            </a>
+            <a href={to(prefix + "samples/coastal-carousel/")}>
+                Coastal carousel sample <Icon name="phone" />
+            </a>
+            <a href={to(prefix + "api/MaskedCarouselView/")}>
+                <Icon name="code" /> MaskedCarouselView
+            </a>
+            <a href={to(prefix + "api/CarouselIndicatorView/")}>
+                <Icon name="code" /> CarouselIndicatorView
+            </a>
+            <a href={to(prefix + "api/CarouselAutoPlayController/")}>
+                <Icon name="code" /> CarouselAutoPlayController
+            </a>
+        </div>
+        <TwinCodeTabs
+            id="m3-carousel"
+            summary="Compare Views & Compose Material 3 carousel, indicator, and auto-play code"
+            viewsFile="CoastalCarouselSetup.xml"
+            viewsCode={carouselViewsCode}
+            composeFile="CoastalCarouselScreen.kt"
+            composeCode={carouselComposeCode}
+        />
+    </div>
+</section>
+
+<!-- Section 3: Modern Interactions & Layouts Lab -->
+<section
+    class="lab-card next-lab-card next-modern-section"
+    id="lab-modern-interactions"
+    aria-labelledby="heading-modern-interactions"
+>
+    <div class="lab-card-head">
+        <h2 id="heading-modern-interactions">Modern Interactions &amp; Layouts Lab</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge model">7 focused interactive models</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Seven focused labs covering focal-anchored pinch-to-zoom grids, 2D drag lasso range
+        selection, foldable book and tabletop hinges, zero-jump prepend anchoring, scroll-linked
+        collapsing chrome, 1,000,000-row <code>O(log K)</code> jumps, and 3-layer paired parallax
+        depth.
+    </p>
+    <div class="modern-subnav" role="group" aria-label="Modern interaction lab sections">
+        {modernJumpLinks.map(([targetId, label]) => (
+            <a href={"#" + targetId}>{label}</a>
+        ))}
+    </div>
+
+    <!-- 3.1 Pinch/Zoom Column Tier Morph -->
+    <article class="modern-subcard" id="lab-pinch-zoom" aria-labelledby="heading-pinch-zoom">
+        <div class="modern-subcard-head">
+            <h3 id="heading-pinch-zoom">1. Pinch/Zoom Column Tier Morph</h3>
+            <span class="lab-badge model">Focal anchor</span>
+        </div>
+        <p class="lab-summary">
+            Step across 1 to 4 column tiers or drag the continuous pinch slider while keeping the
+            focal coastal print locked at <code>Δ focal Y: 0 px</code>.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <div class="next-btn-group" role="group" aria-label="Column tier presets">
+                <button type="button" class="lab-btn" data-zoom-cols="1" aria-pressed="false">
+                    1 col
+                </button>
+                <button type="button" class="lab-btn" data-zoom-cols="2" aria-pressed="false">
+                    2 cols
+                </button>
+                <button type="button" class="lab-btn" data-zoom-cols="3" aria-pressed="true">
+                    3 cols
+                </button>
+                <button type="button" class="lab-btn" data-zoom-cols="4" aria-pressed="false">
+                    4 cols
+                </button>
+            </div>
+            <div class="next-btn-group" role="group" aria-label="Pinch step controls">
+                <button type="button" class="lab-btn" data-zoom-action="in">
+                    Zoom in (− cols)
+                </button>
+                <button type="button" class="lab-btn" data-zoom-action="out">
+                    Zoom out (+ cols)
+                </button>
+            </div>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="pinch-zoom-slider">Continuous pinch tier morph</label>
+                    <output id="pinch-zoom-out" for="pinch-zoom-slider">
+                        3 columns (1.00×)
+                    </output>
+                </div>
+                <input
+                    id="pinch-zoom-slider"
+                    type="range"
+                    min="100"
+                    max="400"
+                    step="1"
+                    value="300"
+                />
+            </div>
+        </div>
+        <div class="pinch-viewport">
+            <div class="pinch-grid" data-pinch-grid data-cols="3">
+                {pinchTiles.map((tile) => (
+                    <div
+                        class="pinch-tile"
+                        data-pinch-tile={String(tile.tileIndex)}
+                        data-focal={tile.tileIndex === 4 ? "true" : "false"}
+                    >
+                        <img {...artwork(tile.print, "adaptive")} alt={tile.label} loading="lazy" />
+                        <span>
+                            {tile.label}
+                            <small>#{tile.tileIndex + 1}</small>
+                        </span>
+                    </div>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span data-pinch-metric="cols">Columns: 3</span>
+            <span data-pinch-metric="anchor">Focal anchor: Tide Pool (#5)</span>
+            <span data-pinch-metric="delta">Δ focal Y: 0 px</span>
+        </div>
+        <p class="lab-status" data-pinch-status role="status" aria-live="polite">
+            Switch column tiers or scrub the pinch slider to morph the grid around the focal print.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/pinch-to-zoom-grid-columns/")}>
+                    Pinch-to-zoom guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "api/GridPinchZoomController/")}>
+                    <Icon name="code" /> GridPinchZoomController
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="pinch-zoom"
+                summary="Compare Views & Compose pinch-to-zoom code"
+                viewsFile="GridPinchSetup.java"
+                viewsCode={pinchViewsCode}
+                composeFile="GridPinchScreen.kt"
+                composeCode={pinchComposeCode}
+            />
+        </div>
+    </article>
+
+    <!-- 3.2 2D Drag Lasso Range Selection -->
+    <article class="modern-subcard" id="lab-drag-lasso" aria-labelledby="heading-drag-lasso">
+        <div class="modern-subcard-head">
+            <h3 id="heading-drag-lasso">2. 2D Drag Lasso Range Selection</h3>
+            <span class="lab-badge model">Multi-select</span>
+        </div>
+        <p class="lab-summary">
+            Press and drag across the 16 coastal tiles (or click and use Shift+Click / Space) to
+            sweep a contiguous 2D selection range backed by stable IDs.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-lasso-sample>
+                Select range #03–#10
+            </button>
+            <button type="button" class="lab-btn" data-lasso-clear>
+                Clear selection
+            </button>
+        </div>
+        <div
+            class="lasso-grid"
+            data-lasso-grid
+            role="group"
+            aria-label="Sixteen coastal tiles for 2D drag lasso range selection"
+        >
+            {lassoTiles.map((tile) => (
+                <button
+                    type="button"
+                    class="lasso-tile"
+                    data-lasso-tile={String(tile.index)}
+                    aria-pressed="false"
+                >
+                    <img {...artwork(tile.print, "adaptive")} alt="" loading="lazy" />
+                    <span class="lasso-tile-meta">
+                        <strong>{tile.code}</strong> <small>{tile.title}</small>
+                    </span>
+                </button>
+            ))}
+        </div>
+        <div class="lab-metrics">
+            <span data-lasso-metric="count">Selected: 0 / 16</span>
+            <span data-lasso-metric="range">Range: none</span>
+        </div>
+        <p class="lab-status" data-lasso-status role="status" aria-live="polite">
+            Drag across coastal tiles or activate tiles by keyboard to build a 2D range selection.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/check-multiple-rows/")}>
+                    Multi-select &amp; lasso guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "samples/print-selection/")}>
+                    Print selection sample <Icon name="phone" />
+                </a>
+                <a href={to(prefix + "api/DragRangeSelectController/")}>
+                    <Icon name="code" /> DragRangeSelectController
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="drag-lasso"
+                summary="Compare Views & Compose 2D drag lasso code"
+                viewsFile="LassoSelectionSetup.java"
+                viewsCode={lassoViewsCode}
+                composeFile="LassoSelectionScreen.kt"
+                composeCode={lassoComposeCode}
+            />
+        </div>
+    </article>
+
+    <!-- 3.3 Foldable Hinge Split -->
+    <article
+        class="modern-subcard"
+        id="lab-foldable-hinge"
+        aria-labelledby="heading-foldable-hinge"
+    >
+        <div class="modern-subcard-head">
+            <h3 id="heading-foldable-hinge">3. Foldable Hinge Split</h3>
+            <span class="lab-badge model">Book &amp; tabletop</span>
+        </div>
+        <p class="lab-summary">
+            Switch between flat, vertical book posture, and horizontal tabletop posture to see how{" "}
+            <code>FoldHingeBounds</code> and <code>LocalParchmentHingeBounds</code> keep every
+            coastal card clear of the hinge crease.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <div class="next-btn-group" role="group" aria-label="Device posture">
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-hinge-posture="flat"
+                    aria-pressed="false"
+                >
+                    Flat
+                </button>
+                <button type="button" class="lab-btn" data-hinge-posture="book" aria-pressed="true">
+                    Book posture
+                </button>
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-hinge-posture="tabletop"
+                    aria-pressed="false"
+                >
+                    Tabletop posture
+                </button>
+            </div>
+            <div class="next-btn-group" role="group" aria-label="Hinge pane placement">
+                <button type="button" class="lab-btn" data-hinge-span="left" aria-pressed="false">
+                    Left / top pane
+                </button>
+                <button type="button" class="lab-btn" data-hinge-span="right" aria-pressed="false">
+                    Right / bottom pane
+                </button>
+                <button type="button" class="lab-btn" data-hinge-span="across" aria-pressed="true">
+                    Split across hinge
+                </button>
+            </div>
+        </div>
+        <div
+            class="hinge-stage"
+            data-hinge-stage
+            data-posture="book"
+            data-span="across"
+            role="region"
+            aria-label="Foldable hinge split preview"
+        >
+            <div class="hinge-pane pane-primary" data-hinge-pane="primary">
+                {PRINTS.slice(0, 3).map((print) => (
+                    <div class="hinge-card">
+                        <img
+                            {...artwork(print.print, "adaptive")}
+                            alt={print.title}
+                            loading="lazy"
+                        />
+                        <span>{print.title}</span>
+                    </div>
+                ))}
+            </div>
+            <div class="hinge-crease" data-hinge-crease aria-hidden="true">
+                <span>Hinge</span>
+            </div>
+            <div class="hinge-pane pane-secondary" data-hinge-pane="secondary">
+                {PRINTS.slice(3, 6).map((print) => (
+                    <div class="hinge-card">
+                        <img
+                            {...artwork(print.print, "adaptive")}
+                            alt={print.title}
+                            loading="lazy"
+                        />
+                        <span>{print.title}</span>
+                    </div>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span data-hinge-metric="posture">Posture: Book (vertical hinge)</span>
+            <span data-hinge-metric="split">Layout: Split across hinge (2 + 2 cols)</span>
+            <span data-hinge-metric="occluded">Occluded cards: 0</span>
+        </div>
+        <p class="lab-status" data-hinge-status role="status" aria-live="polite">
+            Toggle foldable postures and pane spans to verify zero hinge occlusion.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/foldable-hinges-and-multi-pane-grids/")}>
+                    Foldable hinge guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "api/FoldHingeBounds/")}>
+                    <Icon name="code" /> FoldHingeBounds
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="foldable-hinge"
+                summary="Compare Views & Compose foldable hinge code"
+                viewsFile="FoldableGridSetup.java"
+                viewsCode={hingeViewsCode}
+                composeFile="FoldableGridScreen.kt"
+                composeCode={hingeComposeCode}
+            />
+        </div>
+    </article>
+
+    <!-- 3.4 Zero-Jump Prepend Anchor -->
+    <article
+        class="modern-subcard"
+        id="lab-prepend-anchor"
+        aria-labelledby="heading-prepend-anchor"
+    >
+        <div class="modern-subcard-head">
+            <h3 id="heading-prepend-anchor">4. Zero-Jump Prepend Anchor</h3>
+            <span class="lab-badge model">Stable anchor</span>
+        </div>
+        <p class="lab-summary">
+            Scroll midway into the dispatches feed, then prepend five new items. With{" "}
+            <code>MAINTAIN_VIEWPORT_ANCHOR</code>, the row you are reading stays motionless while
+            the floating <code>↑ N new</code> pill announces incoming dispatches.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <div class="next-btn-group" role="group" aria-label="Prepend anchor policy">
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-prepend-policy="maintain"
+                    aria-pressed="true"
+                >
+                    MAINTAIN_VIEWPORT_ANCHOR
+                </button>
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-prepend-policy="pinTop"
+                    aria-pressed="false"
+                >
+                    PIN_TOP_IF_AT_TOP
+                </button>
+            </div>
+            <div class="next-btn-group" role="group" aria-label="Feed prepend actions">
+                <button type="button" class="lab-btn" data-prepend-add>
+                    +5 new dispatches
+                </button>
+                <button type="button" class="lab-btn" data-prepend-scroll-mid>
+                    Scroll to Dispatch #10
+                </button>
+                <button type="button" class="lab-btn" data-prepend-reset>
+                    Reset feed
+                </button>
+            </div>
+        </div>
+        <div class="prepend-stage-shell">
+            <button type="button" class="prepend-pill" data-prepend-pill hidden>
+                ↑ 0 new
+            </button>
+            <div
+                class="prepend-viewport"
+                data-prepend-viewport
+                tabindex="0"
+                role="region"
+                aria-label="Coastal dispatches feed with prepend anchoring"
+            >
+                {initialDispatches.map((row) => (
+                    <div class="prepend-row" data-dispatch-id={String(row.id)}>
+                        <strong>{row.title}</strong>
+                        <small>{row.detail}</small>
+                    </div>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span data-prepend-metric="policy">Policy: MAINTAIN_VIEWPORT_ANCHOR</span>
+            <span data-prepend-metric="anchor">Top visible: Dispatch #1 · Δ jump: 0 px</span>
+            <span data-prepend-metric="total">Total dispatches: 18</span>
+        </div>
+        <p class="lab-status" data-prepend-status role="status" aria-live="polite">
+            Scroll down into the dispatches feed and prepend five rows to test zero-jump anchoring.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/zero-jump-prepend-anchoring/")}>
+                    Prepend anchoring guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "samples/coastal-dispatches/")}>
+                    Coastal dispatches sample <Icon name="phone" />
+                </a>
+                <a href={to(prefix + "api/PrependAnchorPolicy/")}>
+                    <Icon name="code" /> PrependAnchorPolicy
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="prepend-anchor"
+                summary="Compare Views & Compose prepend anchor code"
+                viewsFile="PrependAnchorSetup.java"
+                viewsCode={prependViewsCode}
+                composeFile="PrependAnchorScreen.kt"
+                composeCode={prependComposeCode}
+            />
+        </div>
+    </article>
+
+    <!-- 3.5 Scroll-Linked Collapsing Hero Chrome & Section Scrubber -->
+    <article
+        class="modern-subcard"
+        id="lab-collapsing-chrome"
+        aria-labelledby="heading-collapsing-chrome"
+    >
+        <div class="modern-subcard-head">
+            <h3 id="heading-collapsing-chrome">
+                5. Scroll-Linked Collapsing Hero Chrome &amp; Section Scrubber
+            </h3>
+            <span class="lab-badge model">Hysteretic chrome</span>
+        </div>
+        <p class="lab-summary">
+            Scroll the coastal issue or jump via the section scrubber rail to watch the hero banner
+            collapse with <code>0.5×</code> parallax, optional nearest-edge snapping, and hysteretic
+            floating-action visibility.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <button type="button" class="lab-btn" data-chrome-snap aria-pressed="true">
+                Snap hero to nearest edge
+            </button>
+            <button type="button" class="lab-btn" data-chrome-jump="0">
+                Top (Expanded)
+            </button>
+            <button type="button" class="lab-btn" data-chrome-jump="160">
+                Collapse hero
+            </button>
+            <button type="button" class="lab-btn" data-chrome-jump="480">
+                Deep scroll
+            </button>
+        </div>
+        <div class="chrome-shell">
+            <div class="chrome-viewport-wrap">
+                <div class="chrome-hero" data-chrome-hero>
+                    <img {...artwork("arch", "landscape")} alt="" loading="lazy" />
+                    <div class="chrome-hero-copy">
+                        <strong>North Coast Field Issue</strong>
+                        <span>Collapsing banner · 0.5× image parallax</span>
+                    </div>
+                </div>
+                <div
+                    class="chrome-viewport"
+                    data-chrome-viewport
+                    tabindex="0"
+                    role="region"
+                    aria-label="Collapsing hero coastal feed"
+                >
+                    {chromeSections.map((sec) => (
+                        <div class="chrome-section" data-chrome-group={String(sec.key)}>
+                            <h4>{sec.name}</h4>
+                            {sec.rows.map((row, rIdx) => (
+                                <div class="chrome-row">
+                                    <strong>{row.title}</strong>
+                                    <small>
+                                        {sec.name} · #{rIdx + 1} · {row.subtitle}
+                                    </small>
+                                </div>
+                            ))}
+                        </div>
+                    ))}
+                </div>
+                <button
+                    type="button"
+                    class="chrome-fab"
+                    data-chrome-fab
+                    aria-label="Scroll to top of collapsing hero feed"
+                >
+                    ↑ Top
+                </button>
+            </div>
+            <div
+                class="chrome-scrubber"
+                data-chrome-scrubber
+                role="group"
+                aria-label="Section scrubber rail"
+            >
+                {chromeSections.map((sec, idx) => (
+                    <button
+                        type="button"
+                        data-chrome-section={String(sec.key)}
+                        aria-current={idx === 0 ? "true" : undefined}
+                    >
+                        {sec.name}
+                    </button>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span data-chrome-metric="collapse">Collapse progress: 0%</span>
+            <span data-chrome-metric="fab">Floating chrome: Visible</span>
+            <span data-chrome-metric="section">Active section: Headland</span>
+        </div>
+        <p class="lab-status" data-chrome-status role="status" aria-live="polite">
+            Scroll the viewport or choose a chapter on the scrubber rail to inspect hero collapse
+            and FAB hysteresis.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/collapsing-headers-and-chrome/")}>
+                    Collapsing chrome guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "api/CollapsingChromeTracker/")}>
+                    <Icon name="code" /> CollapsingChromeTracker
+                </a>
+                <a href={to(prefix + "api/SectionScrubber/")}>
+                    <Icon name="code" /> SectionScrubber
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="collapsing-chrome"
+                summary="Compare Views & Compose collapsing chrome code"
+                viewsFile="CollapsingChromeSetup.java"
+                viewsCode={chromeViewsCode}
+                composeFile="CollapsingChromeScreen.kt"
+                composeCode={chromeComposeCode}
+            />
+        </div>
+    </article>
+
+    <!-- 3.6 1,000,000-Row Instant O(log K) Jump -->
+    <article class="modern-subcard" id="lab-million-rows" aria-labelledby="heading-million-rows">
+        <div class="modern-subcard-head">
+            <h3 id="heading-million-rows">
+                6. 1,000,000-Row Instant <code>O(log K)</code> Jump
+            </h3>
+            <span class="lab-badge model">64-bit SumTree</span>
+        </div>
+        <p class="lab-summary">
+            Jump directly across 1,000,000 virtual rows (0-based indices <code>#0</code>–
+            <code>#999,999</code>) without measuring intermediate items. Patch row{" "}
+            <code>#499,999</code> by <code>+40 px</code> to add a single sparse delta entry and
+            verify that every downstream 64-bit pixel offset updates in <code>O(log K)</code>.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <div class="next-btn-group" role="group" aria-label="Million-row jump presets">
+                <button type="button" class="lab-btn" data-million-jump="0" aria-pressed="true">
+                    Row #0
+                </button>
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-million-jump="249999"
+                    aria-pressed="false"
+                >
+                    #249,999
+                </button>
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-million-jump="749999"
+                    aria-pressed="false"
+                >
+                    #749,999
+                </button>
+                <button
+                    type="button"
+                    class="lab-btn"
+                    data-million-jump="999999"
+                    aria-pressed="false"
+                >
+                    #999,999
+                </button>
+            </div>
+            <div class="million-input-group">
+                <label for="million-jump-input">Row index</label>
+                <input
+                    id="million-jump-input"
+                    class="next-num-input"
+                    type="number"
+                    min="0"
+                    max="999999"
+                    value="0"
+                />
+                <button type="button" class="lab-btn" data-million-go>
+                    Jump
+                </button>
+                <button type="button" class="lab-btn" data-million-patch>
+                    Patch #499,999 (+40 px)
+                </button>
+            </div>
+        </div>
+        <div
+            class="million-viewport"
+            data-million-viewport
+            tabindex="0"
+            role="region"
+            aria-label="Virtual 1,000,000-row survey window"
+        >
+            {initialMillionRows.map((row) => (
+                <div class="million-row" data-row-index={String(row.index)}>
+                    <strong>Row #{row.index.toLocaleString("en-US")}</strong>
+                    <span>{row.station} station</span>
+                    <small>y = {row.offsetPx.toLocaleString("en-US")} px · h = 64 px</small>
+                </div>
+            ))}
+        </div>
+        <div class="lab-metrics">
+            <span data-million-metric="row">Row: #0 / 1,000,000</span>
+            <span data-million-metric="offset">64-bit offset: 0 px</span>
+            <span data-million-metric="deltas">Sparse deltas K: 0</span>
+            <span data-million-metric="time">Lookup: &lt; 0.1 ms</span>
+        </div>
+        <p class="lab-status" data-million-status role="status" aria-live="polite">
+            Pick a milestone or enter any index up to 999,999 to inspect 64-bit prefix offsets and
+            sparse delta patching.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/lists-with-known-variable-row-sizes/")}>
+                    Known variable row sizes guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "samples/editorial-issue-1m-survey/")}>
+                    1M survey sample <Icon name="phone" />
+                </a>
+                <a href={to(prefix + "api/ItemExtentProvider/")}>
+                    <Icon name="code" /> ItemExtentProvider
+                </a>
+                <a href={to(prefix + "api/FixedItemExtentProvider/")}>
+                    <Icon name="code" /> FixedItemExtentProvider
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="million-rows"
+                summary="Compare Views & Compose 1,000,000-row extent provider code"
+                viewsFile="SurveyAdapter.java"
+                viewsCode={millionViewsCode}
+                composeFile="SurveyScreen.kt"
+                composeCode={millionComposeCode}
+            />
+        </div>
+    </article>
+
+    <!-- 3.7 3-Layer Paired Parallax Depth -->
+    <article
+        class="modern-subcard"
+        id="lab-depth-parallax"
+        aria-labelledby="heading-depth-parallax"
+    >
+        <div class="modern-subcard-head">
+            <h3 id="heading-depth-parallax">7. 3-Layer Paired Parallax Depth</h3>
+            <span class="lab-badge model">Reduced-motion aware</span>
+        </div>
+        <p class="lab-summary">
+            Scrub across three synchronized depth planes — <code>far 0.25×</code>,{" "}
+            <code>mid 0.55×</code>, and <code>fore 1.00×</code>. Activate{" "}
+            <strong>Simulate reduced motion</strong> in the toolbar above to lock backdrop planes at{" "}
+            <code>0 px</code> while keeping foreground reading smooth.
+        </p>
+        <div class="lab-controls next-controls" data-lab-interactive hidden>
+            <div class="lab-slider-row">
+                <div class="lab-slider-head">
+                    <label for="depth-parallax-slider">Three-layer parallax scroll position</label>
+                    <output id="depth-parallax-out" for="depth-parallax-slider">
+                        35% · far 0.25× · mid 0.55× · fore 1.00×
+                    </output>
+                </div>
+                <input
+                    id="depth-parallax-slider"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value="35"
+                />
+            </div>
+        </div>
+        <div
+            class="depth-stage"
+            data-depth-stage
+            role="region"
+            aria-label="Three-layer paired parallax depth stage"
+        >
+            <div
+                class="lab-overlay top-left"
+                id="depth-overlay"
+                data-depth-overlay
+                aria-hidden="true"
+            >
+                far −35px (0.25×) · mid −77px (0.55×) · fore −140px (1.00×)
+            </div>
+            <div
+                class="depth-layer depth-far"
+                data-depth-layer="far"
+                data-speed="0.25"
+                style="transform: translate3d(-35px, 0, 0);"
+            >
+                {PRINTS.slice(0, 4).map((p) => (
+                    <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
+                ))}
+            </div>
+            <div
+                class="depth-layer depth-mid"
+                data-depth-layer="mid"
+                data-speed="0.55"
+                style="transform: translate3d(-77px, 0, 0);"
+            >
+                {PRINTS.slice(2, 6).map((p) => (
+                    <div class="depth-mid-card">
+                        <img {...artwork(p.print, "landscape")} alt="" loading="lazy" />
+                        <span>Mid · {p.title}</span>
+                    </div>
+                ))}
+            </div>
+            <div
+                class="depth-layer depth-fore"
+                data-depth-layer="fore"
+                data-speed="1.0"
+                style="transform: translate3d(-140px, 0, 0);"
+            >
+                {PRINTS.slice(0, 5).map((p) => (
+                    <div class="depth-fore-card">
+                        <strong>{p.title}</strong>
+                        <span>{p.subtitle}</span>
+                    </div>
+                ))}
+            </div>
+        </div>
+        <div class="lab-metrics">
+            <span data-depth-metric="far">Far (0.25×): −35 px</span>
+            <span data-depth-metric="mid">Mid (0.55×): −77 px</span>
+            <span data-depth-metric="fore">Fore (1.00×): −140 px</span>
+            <span data-depth-metric="motion">Motion: Active</span>
+        </div>
+        <p class="lab-status" data-depth-status role="status" aria-live="polite">
+            Scrub the depth slider or toggle Simulate reduced motion to compare active parallax with
+            locked backdrops.
+        </p>
+        <div class="lab-footer">
+            <div class="lab-links">
+                <a href={to(prefix + "guides/crop-parallax-and-depth-backdrops/")}>
+                    Crop parallax &amp; depth guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "guides/paired-parallax/")}>
+                    Paired parallax guide <Icon name="arrow" />
+                </a>
+                <a href={to(prefix + "samples/headland-passage/")}>
+                    Headland passage sample <Icon name="phone" />
+                </a>
+                <a href={to(prefix + "api/ImageCropParallax/")}>
+                    <Icon name="code" /> ImageCropParallax
+                </a>
+                <a href={to(prefix + "api/ParallaxView/")}>
+                    <Icon name="code" /> ParallaxView
+                </a>
+            </div>
+            <TwinCodeTabs
+                id="depth-parallax"
+                summary="Compare Views & Compose 3-layer parallax code"
+                viewsFile="DepthParallaxSetup.java"
+                viewsCode={depthViewsCode}
+                composeFile="DepthParallaxScreen.kt"
+                composeCode={depthComposeCode}
+            />
+        </div>
+    </article>
+</section>
+
+<!-- Section 4: Twin Coastal Editorial Showcase Apps -->
+<section
+    class="lab-card next-lab-card twin-showcase-section"
+    id="twin-showcase-apps"
+    aria-labelledby="heading-twin-showcase"
+>
+    <div class="lab-card-head">
+        <h2 id="heading-twin-showcase">Twin Coastal Editorial Showcase Apps</h2>
+        <div class="lab-badges">
+            <span class="lab-badge preview">{previewTrack}</span>
+            <span class="lab-badge">{localVersion}</span>
+        </div>
+    </div>
+    <p class="lab-summary">
+        Parchment ships two matched coastal editorial apps powered by the same pure-Java layout
+        solvers, 64-bit scroll math, and coastal artwork — one built with Android Views and one
+        built natively in Jetpack Compose.
+    </p>
+
+    <div class="twin-showcase-grid">
+        <article class="showcase-app-card" aria-labelledby="heading-app-views">
+            <div class="showcase-app-art">
+                <img
+                    {...artwork("light", "landscape")}
+                    alt="Signal Point coastal print featured in the Android Views sample app"
+                    loading="lazy"
+                />
+                <span class="showcase-app-pill">Pure Java · Android Views</span>
+            </div>
+            <div class="showcase-app-body">
+                <h3 id="heading-app-views">
+                    Android Views Sample App (<code>:sample</code>)
+                </h3>
+                <p>
+                    Run <strong>48 interactive Android screens</strong> covering snapping lists,
+                    adaptive grids, mosaics, masonry, justified photo rows, Material 3 carousels, 3D
+                    spatial presets, 1,000,000-row surveys, foldable hinges, and paired parallax on
+                    API 21+ with zero runtime dependencies.
+                </p>
+                <ul class="showcase-app-stats">
+                    <li>
+                        <strong>48</strong> runnable screens across every layout &amp; gesture
+                    </li>
+                    <li>
+                        Pure Java <code>:library</code> engine · API 21+ Views
+                    </li>
+                </ul>
+                <div class="block">
+                    <div>
+                        <span>Shell · Install Views sample</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>./gradlew :sample:installDebug</code></pre>
+                </div>
+                <div class="lab-links">
+                    <a href={to(prefix + "samples/")}>
+                        Browse all 48 Android samples <Icon name="phone" />
+                    </a>
+                    <a href={to(prefix + "guides/exploring-the-sample-app/")}>
+                        Sample app walkthrough <Icon name="arrow" />
+                    </a>
+                </div>
+            </div>
+        </article>
+
+        <article class="showcase-app-card" aria-labelledby="heading-app-compose">
+            <div class="showcase-app-art">
+                <img
+                    {...artwork("wharf", "landscape")}
+                    alt="Red Wharf coastal print featured in the Jetpack Compose Native showcase app"
+                    loading="lazy"
+                />
+                <span class="showcase-app-pill">Kotlin · Jetpack Compose Native</span>
+            </div>
+            <div class="showcase-app-body">
+                <h3 id="heading-app-compose">
+                    Compose Editorial Showcase (<code>examples/compose:showcase</code>)
+                </h3>
+                <p>
+                    Explore <strong>7 editorial stages</strong> plus a live{" "}
+                    <strong>3-engine switcher</strong> comparing{" "}
+                    <code>:parchment-compose-native</code>, View interop, and standard Lazy layouts
+                    side by side — verified at <strong>68/68 stable classes</strong> and{" "}
+                    <strong>163/163 skippable composables</strong>.
+                </p>
+                <ul class="showcase-app-stats">
+                    <li>
+                        <strong>7 stages</strong> + live <strong>3-engine switcher</strong>
+                    </li>
+                    <li>
+                        <strong>68/68</strong> stable classes · <strong>163/163</strong> skippable
+                        composables
+                    </li>
+                </ul>
+                <div class="block">
+                    <div>
+                        <span>Shell · Build Compose showcase</span>
+                        <button type="button" class="copy" hidden>
+                            Copy
+                        </button>
+                    </div>
+                    <pre tabindex="0"><code>./gradlew -p examples/compose :showcase:assembleDebug</code></pre>
+                </div>
+                <div class="lab-links">
+                    <a href={to(prefix + "guides/compose/#run-the-compose-showcase")}>
+                        Run the Compose showcase <Icon name="arrow" />
+                    </a>
+                    <a href={to(prefix + "guides/compose-native/")}>
+                        Compose Native guide <Icon name="code" />
+                    </a>
+                </div>
+            </div>
+        </article>
+    </div>
+</section>
+
+<script>
+    import "../scripts/demos-next.js";
+</script>

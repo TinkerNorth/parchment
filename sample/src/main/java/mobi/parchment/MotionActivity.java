@@ -3,6 +3,7 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.content.res.Resources;
 import android.os.Bundle;
@@ -59,7 +60,10 @@ public final class MotionActivity extends Activity
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_motion);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setDisplayHomeAsUpEnabled(true);
+        }
         if (state != null) {
             final float savedPeak = state.getFloat(STATE_PEAK_PREDICTION_PX, 0f);
             mPeakPredictionPx = Float.isFinite(savedPeak) && savedPeak > 0f ? savedPeak : 0f;
@@ -92,6 +96,7 @@ public final class MotionActivity extends Activity
         } else {
             renderAdpfStatus();
         }
+        TvMode.applyOverscanToActivityRoot(this);
     }
 
     @Override

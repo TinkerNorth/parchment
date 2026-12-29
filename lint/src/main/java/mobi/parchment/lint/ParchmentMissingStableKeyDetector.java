@@ -84,10 +84,18 @@ public final class ParchmentMissingStableKeyDetector extends Detector implements
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
                                     "LazyParchmentPager",
+                                    "LazyParchmentCardDeck",
                                     "LazyColumn",
                                     "LazyRow",
                                     "LazyVerticalGrid",
-                                    "LazyHorizontalGrid")));
+                                    "LazyHorizontalGrid",
+                                    "TvLazyColumn",
+                                    "TvLazyRow",
+                                    "TvLazyVerticalGrid",
+                                    "TvLazyHorizontalGrid",
+                                    "NavigationDrawer",
+                                    "ModalNavigationDrawer",
+                                    "ImmersiveList")));
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {

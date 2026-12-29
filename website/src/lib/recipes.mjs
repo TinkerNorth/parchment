@@ -134,6 +134,94 @@ const studies = {
         intro: "Scroll down through the East coast tiles. East coast stays pinned at the top until West coast arrives and pushes it out of the way.",
         check: "The first item in each chapter adapter is a real heading view measured against the available viewport width so multiline titles keep their true height. Accessibility services identify it as a heading and the collection exposes Next chapter and Previous chapter actions to jump directly between non-empty chapter titles. When items are inserted into or removed from a chapter adapter, SectionAdapter recalculates section ranges so the pinned header tracks the updated chapter bounds cleanly. Re-measure and reinstall the lookup if host width or font scale changes.",
     },
+    coverflow: {
+        preview: true,
+        className: "CoverFlow",
+        layout: "coverflow",
+        rows: ["card"],
+        paired: false,
+        apis: ["ListView", "CardTransformPresets", "SpatialMotionPolicy"],
+        highlights: [
+            "CardTransformPresets.coverFlow3D()",
+            "setItemMotionPolicy",
+            "setGpuWorkloadHintsEnabled(true)",
+            'parchment_snapPosition="center"',
+        ],
+        intro: "Swipe horizontally across the centered cards. Side cards angle inward around the vertical axis with depth dimming while the focal print lifts in front.",
+        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" on the ListView so 3D-tilted card corners never clip against parent padding. CardTransformPresets.coverFlow3D() writes into a reused MotionTransform3D container with zero per-frame allocations, applies density-squared camera distance and SRC_ATOP depth shading inside rounded card bounds, routes touch hits by sibling zOrder, and falls back to flat neutral identity transforms whenever system reduced motion is enabled.',
+    },
+    deck: {
+        preview: true,
+        className: "Deck",
+        layout: "deck",
+        rows: ["card"],
+        paired: false,
+        apis: ["ListView", "CardTransformPresets", "CardDeckTouchController"],
+        highlights: [
+            "CardTransformPresets.cardDeckStack()",
+            "CardDeckTouchController",
+            "setAllowedDirections(true, true, true, false)",
+            "undoLastDismiss()",
+        ],
+        intro: "Drag the front card left, right, or up to peel and dismiss it while the next card scales up underneath, or tap a peeking card behind it to bring it forward.",
+        check: "CardDeckTouchController only intercepts gestures after pointer travel passes touch slop along an allowed axis, so buttons inside the top card remain clickable without triggering accidental swipes. Swipes released below the 0.38 dismiss threshold snap back with a critically damped zero-overshoot spring, dismissed entries push onto an O(1) bounded undo stack (default capacity 64), TalkBack exposes directional dismiss and undo actions automatically, and calling detach() in onDestroy() releases host listeners cleanly.",
+    },
+    cube: {
+        preview: true,
+        className: "Cube",
+        layout: "cube",
+        rows: ["card"],
+        paired: false,
+        apis: ["ListView", "CardTransformPresets", "SpatialMotionPolicy"],
+        highlights: [
+            "CardTransformPresets.cardCube()",
+            "setItemMotionPolicy",
+            'parchment_cellSpacing="0dp"',
+            'parchment_snapPosition="center"',
+        ],
+        intro: "Drag horizontally between neighboring cards to rotate them 90 degrees around their shared edge like adjacent faces of a 3D cube.",
+        check: "Use zero cell spacing and unclipped children so neighboring card faces meet cleanly at the shared hinge seam without gaps or corner clipping. MotionTransform3D scales camera distance with display density squared and enforces minimum view-extent clearance so wide faces never clip into the camera plane. Under reduced motion, cardCube() automatically drops to flat neutral scrolling.",
+    },
+    "carousel-m3": {
+        preview: true,
+        className: "CarouselM3",
+        layout: "carousel_m3",
+        rows: ["card"],
+        paired: false,
+        apis: ["MaskedCarouselView", "MaskedCarouselView.Preset", "CarouselIndicatorView"],
+        highlights: [
+            "MaskedCarouselView.Preset.CENTERED_HERO",
+            "setCircularScroll(true)",
+            "setItemMaskParallaxFactor(MASK_PARALLAX_FACTOR)",
+            "CarouselIndicatorView.Style.EXPANDING_PILL",
+        ],
+        intro: "Swipe through the circular Centered Hero strip. The active card stays framed by symmetric previews with inner mask parallax while the expanding pill indicator tracks scroll progress.",
+        check: "MaskedCarouselView measures every card at its full hero width and clips the exposed slice using analytic AGSL rounded-rectangle shaders on Android 13+ (falling back to outline/path clipping on older APIs) so text never reflows while resizing. CarouselIndicatorView pre-allocates its Paint and RectF objects for zero per-frame allocations in onDraw; detach it in onDestroy().",
+    },
+    "tv-browse": {
+        preview: true,
+        className: "TvBrowse",
+        layout: "tv_browse",
+        rows: ["card"],
+        paired: false,
+        apis: [
+            "ListView",
+            "ShelfStateStore",
+            "SharedRowPool",
+            "SharedRowPoolProvider",
+            "SnapAlignment",
+            "PlaybackFocusConfig",
+        ],
+        highlights: [
+            "SnapAlignment.keyline(TV_KEYLINE_FRACTION, 0)",
+            "shelves.bind(FEATURED_RAIL_ID, rail, adapter, true)",
+            "SharedRowPoolProvider",
+            "PlaybackFocusConfig.Builder().preferFocusedItem(true)",
+            'android:paddingStart="48dp"',
+        ],
+        intro: "Step along a 10-foot browse rail with a D-pad or gamepad inside the 5% TV overscan safe zone. Focused cards align cleanly to the 16% keyline, share detached views across rails, remember their card per shelf, and drive focus-aware hero or trailer playback.",
+        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" with 48dp horizontal and 27dp vertical overscan padding so focused TV cards can scale and glow without clipping. AbstractAdapterView defaults to FOCUS_AFTER_DESCENDANTS when XML omits android:descendantFocusability, ShelfStateStore.bind(..., true) preserves typed scrap across compatible rails sharing a SharedRowPool, and PlaybackFocusConfig.Builder().preferFocusedItem(true) prioritizes the focused card in non-touch TV mode while honoring dwellMillis. Close both ActivePlaybackFocusController and SharedRowPool in onDestroy().',
+    },
 };
 
 const sampleBase = "sample/src/main/java/mobi/parchment/";
@@ -250,8 +338,13 @@ const read = (file) => {
 
 export function recipeFor(id, sampleId, ref, next) {
     const study = studies[id];
-    const name = id[0].toUpperCase() + id.slice(1);
-    const files = [id, ...study.rows].map((key) => "motion_" + key + ".xml");
+    if (!study) throw Error(`Unknown motion recipe "${id}"`);
+    if (study.preview && !next) {
+        throw Error(`Preview-only motion recipe "${id}" cannot render on the stable track`);
+    }
+    const name = study.className || id[0].toUpperCase() + id.slice(1);
+    const layout = study.layout || id.replaceAll("-", "_");
+    const files = [layout, ...study.rows].map((key) => "motion_" + key + ".xml");
     const activities = [name + "Activity.kt", name + "JavaActivity.java"];
     return {
         intro: study.intro,

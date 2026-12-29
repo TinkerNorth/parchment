@@ -7,6 +7,7 @@
         <attr name="parchment_stackFromEnd" format="boolean"/>
         <attr name="parchment_alignCircularItems" format="boolean"/>
         <attr name="android:focusable"/>
+        <attr name="android:descendantFocusability"/>
         <attr name="android:nestedScrollingEnabled"/>
     </declare-styleable>
 
@@ -64,9 +65,28 @@
         <attr name="parchment_carouselPreset" format="enum">
             <enum name="hero" value="0" />
             <enum name="multiBrowse" value="1" />
+            <enum name="centeredHero" value="2" />
+            <enum name="uncontained" value="3" />
+            <enum name="fullScreen" value="4" />
         </attr>
         <attr name="parchment_preferredCardWidth" format="dimension" />
         <attr name="parchment_cardCornerRadius" format="dimension" />
         <attr name="parchment_cellSpacing" />
+    </declare-styleable>
+
+    <declare-styleable name="CarouselIndicatorView">
+        <attr name="parchment_indicatorStyle" format="enum">
+            <enum name="worm" value="0" />
+            <enum name="expandingPill" value="1" />
+            <enum name="scrollingDots" value="2" />
+            <enum name="segmentedBar" value="3" />
+        </attr>
+        <attr name="parchment_indicatorActiveColor" format="color" />
+        <attr name="parchment_indicatorInactiveColor" format="color" />
+        <attr name="parchment_indicatorDotSize" format="dimension" />
+        <attr name="parchment_indicatorDotSpacing" format="dimension" />
+        <attr name="parchment_indicatorPillWidthMultiplier" format="float" />
+        <attr name="parchment_indicatorMaxVisibleDots" format="integer" />
+        <attr name="parchment_indicatorCircular" format="boolean" />
     </declare-styleable>
 </resources>

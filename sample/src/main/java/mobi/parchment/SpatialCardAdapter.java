@@ -79,6 +79,8 @@ final class SpatialCardAdapter extends BaseAdapter
     private final Set<Long> mPinnedIds = new HashSet<>();
     private final int mAccentColor;
     private final int mOnAccentColor;
+    private final boolean mTvMode;
+    private boolean mDeckMode;
     private int mCardWidthPx;
     private int mCardHeightPx;
 
@@ -98,6 +100,28 @@ final class SpatialCardAdapter extends BaseAdapter
                 initialPinnedIds,
                 cardWidthPx,
                 cardHeightPx,
+                false,
+                pinToggleListener);
+    }
+
+    SpatialCardAdapter(
+            @NonNull final Resources resources,
+            @NonNull final SharedRowPool cardPool,
+            @NonNull final List<SpatialCard> initialCards,
+            @NonNull final Set<Long> initialPinnedIds,
+            final int cardWidthPx,
+            final int cardHeightPx,
+            final boolean tvMode,
+            @NonNull final OnPinToggleListener pinToggleListener) {
+        this(
+                resources,
+                cardPool,
+                SpatialGalleryCardFactory.INSTANCE,
+                initialCards,
+                initialPinnedIds,
+                cardWidthPx,
+                cardHeightPx,
+                tvMode,
                 pinToggleListener);
     }
 
@@ -109,12 +133,14 @@ final class SpatialCardAdapter extends BaseAdapter
             @NonNull final Set<Long> initialPinnedIds,
             final int cardWidthPx,
             final int cardHeightPx,
+            final boolean tvMode,
             @NonNull final OnPinToggleListener pinToggleListener) {
         mCardPool = cardPool;
         mViewFactory = viewFactory;
         mPinToggleListener = pinToggleListener;
         mAccentColor = resolveColor(resources, R.color.suite_accent);
         mOnAccentColor = resolveColor(resources, R.color.suite_on_accent);
+        mTvMode = tvMode;
         mCardWidthPx = cardWidthPx;
         mCardHeightPx = cardHeightPx;
         mCards.addAll(initialCards);
@@ -150,6 +176,14 @@ final class SpatialCardAdapter extends BaseAdapter
         return mViewFactory;
     }
 
+    int cardWidthPx() {
+        return mCardWidthPx;
+    }
+
+    int cardHeightPx() {
+        return mCardHeightPx;
+    }
+
     void setCardDimensions(final int widthPx, final int heightPx) {
         if (mCardWidthPx == widthPx && mCardHeightPx == heightPx) {
             return;
@@ -157,6 +191,10 @@ final class SpatialCardAdapter extends BaseAdapter
         mCardWidthPx = widthPx;
         mCardHeightPx = heightPx;
         notifyDataSetChanged();
+    }
+
+    void setDeckMode(final boolean deckMode) {
+        mDeckMode = deckMode;
     }
 
     void setCards(@NonNull final List<SpatialCard> cards) {
@@ -263,7 +301,12 @@ final class SpatialCardAdapter extends BaseAdapter
         holder.mBadgeView.setText(item.mBadge);
         holder.mTitleView.setText(item.mTitle);
         holder.mSubtitleView.setText(item.mSubtitle);
+        holder.mSubtitleView.setAlpha(mDeckMode && position > 0 ? 0f : 1f);
         card.setContentDescription(item.mDescription);
+        if (mTvMode) {
+            holder.mPinButton.setFocusable(false);
+            holder.mPinButton.setFocusableInTouchMode(false);
+        }
         bindPinButton(holder.mPinButton, item, mPinnedIds.contains(Long.valueOf(item.mId)));
         return card;
     }

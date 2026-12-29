@@ -6,7 +6,6 @@ package mobi.parchment.widget.adapterview;
 import android.os.Build;
 import android.view.View;
 import androidx.annotation.NonNull;
-import androidx.annotation.RequiresApi;
 import java.util.Objects;
 import java.util.WeakHashMap;
 
@@ -398,26 +397,40 @@ public final class MotionTransform3D {
     }
 
     static float computeCameraDistance(final float multiplier, final float density) {
-        final float safeDensity = Float.isFinite(density) && density > 1f ? density : 1f;
-        final float safeMultiplier =
+        final double safeDensity = Float.isFinite(density) && density > 1f ? density : 1.0;
+        final double safeMultiplier =
                 Float.isFinite(multiplier) && multiplier > 0f
                         ? multiplier
                         : DEFAULT_CAMERA_DISTANCE_MULTIPLIER;
-        return CAMERA_DISTANCE_BASE_DP * safeDensity * safeDensity * safeMultiplier;
+        final double distance =
+                (double) CAMERA_DISTANCE_BASE_DP * safeDensity * safeDensity * safeMultiplier;
+        return clampFinitePositive(distance);
     }
 
     static float computeCameraDistanceForView(
             final float multiplier, final float density, final float maxExtentPx) {
-        final float safeDensity = Float.isFinite(density) && density > 1f ? density : 1f;
-        float distance = computeCameraDistance(multiplier, safeDensity);
+        final double safeDensity = Float.isFinite(density) && density > 1f ? density : 1.0;
+        double distance = computeCameraDistance(multiplier, (float) safeDensity);
         if (Float.isFinite(maxExtentPx) && maxExtentPx > 0f) {
-            final float minClearanceDistance =
-                    MIN_CAMERA_CLEARANCE_FACTOR * maxExtentPx * safeDensity;
-            if (distance < minClearanceDistance) {
+            final double minClearanceDistance =
+                    (double) MIN_CAMERA_CLEARANCE_FACTOR * (double) maxExtentPx * safeDensity;
+            if (!Double.isFinite(minClearanceDistance)) {
+                distance = Float.MAX_VALUE;
+            } else if (distance < minClearanceDistance) {
                 distance = minClearanceDistance;
             }
         }
-        return distance;
+        return clampFinitePositive(distance);
+    }
+
+    static float clampFinitePositive(final double value) {
+        if (!Double.isFinite(value) || value >= Float.MAX_VALUE) {
+            return Float.MAX_VALUE;
+        }
+        if (value <= 0.0) {
+            return 0f;
+        }
+        return (float) value;
     }
 
     void applyToView(@NonNull final View view, final float density) {
@@ -431,24 +444,41 @@ public final class MotionTransform3D {
             view.setCameraDistance(cameraDistance);
         }
 
-        final boolean centeredPivot =
-                Float.compare(mPivotFractionX, DEFAULT_PIVOT_FRACTION) == 0
-                        && Float.compare(mPivotFractionY, DEFAULT_PIVOT_FRACTION) == 0;
-        if (centeredPivot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (Api28Pivot.isPivotSet(view)) {
-                Api28Pivot.resetPivot(view);
+        final boolean centeredPivotX = Float.compare(mPivotFractionX, DEFAULT_PIVOT_FRACTION) == 0;
+        final boolean centeredPivotY = Float.compare(mPivotFractionY, DEFAULT_PIVOT_FRACTION) == 0;
+        if (centeredPivotX && centeredPivotY) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                if (ItemMotionPose.Api28Pivot.isPivotSet(view)) {
+                    ItemMotionPose.Api28Pivot.resetPivot(view);
+                }
+            } else {
+                ItemMotionPose.resetPivotLegacy(view, true, true);
             }
         } else {
-            if (width > 0) {
+            if (centeredPivotX && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                ItemMotionPose.resetPivotLegacy(view, true, false);
+            } else if (width > 0) {
                 final float pivotX = normalizeZero(mPivotFractionX * width);
-                if (Float.compare(view.getPivotX(), pivotX) != 0) {
-                    view.setPivotX(pivotX);
+                if (Float.isFinite(pivotX)) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P && !centeredPivotX) {
+                        ItemMotionPose.markLegacyExplicitPivot(view);
+                    }
+                    if (Float.compare(view.getPivotX(), pivotX) != 0) {
+                        view.setPivotX(pivotX);
+                    }
                 }
             }
-            if (height > 0) {
+            if (centeredPivotY && Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                ItemMotionPose.resetPivotLegacy(view, false, true);
+            } else if (height > 0) {
                 final float pivotY = normalizeZero(mPivotFractionY * height);
-                if (Float.compare(view.getPivotY(), pivotY) != 0) {
-                    view.setPivotY(pivotY);
+                if (Float.isFinite(pivotY)) {
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P && !centeredPivotY) {
+                        ItemMotionPose.markLegacyExplicitPivot(view);
+                    }
+                    if (Float.compare(view.getPivotY(), pivotY) != 0) {
+                        view.setPivotY(pivotY);
+                    }
                 }
             }
         }
@@ -547,7 +577,7 @@ public final class MotionTransform3D {
                 final float itemExtentPx,
                 final boolean vertical,
                 final boolean reducedMotion,
-                final boolean rtl,
+                final boolean axisReversed,
                 final float density,
                 @NonNull final MotionTransform3D out) {
             evaluateRaw(
@@ -559,19 +589,6 @@ public final class MotionTransform3D {
                     vertical,
                     reducedMotion,
                     out);
-        }
-    }
-
-    @RequiresApi(Build.VERSION_CODES.P)
-    private static final class Api28Pivot {
-        private Api28Pivot() {}
-
-        static boolean isPivotSet(@NonNull final View view) {
-            return view.isPivotSet();
-        }
-
-        static void resetPivot(@NonNull final View view) {
-            view.resetPivot();
         }
     }
 }

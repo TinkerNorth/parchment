@@ -7,6 +7,7 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.util.packFloats
 
@@ -98,18 +99,29 @@ public class ParchmentMotionTransformScope {
 }
 
 internal class MutableSpatialPose {
-    var itemIndex: Int = 0
-    var centerDistancePx: Float = 0f
-    var normalizedProgress: Float = 0f
-    var visibleFraction: Float = 1f
-    var viewportExtentPx: Int = 1
-    var reducedMotion: Boolean = false
-    var orientation: Orientation = Orientation.Vertical
-    var itemExtentPx: Int = 0
-    var scrollVelocityPxPerSecond: Float = 0f
-    var isRtl: Boolean = false
-    var reverseLayout: Boolean = false
-    var density: Float = 1f
+    @JvmField var itemIndex: Int = 0
+
+    @JvmField var centerDistancePx: Float = 0f
+
+    @JvmField var normalizedProgress: Float = 0f
+
+    @JvmField var visibleFraction: Float = 1f
+
+    @JvmField var viewportExtentPx: Int = 1
+
+    @JvmField var reducedMotion: Boolean = false
+
+    @JvmField var orientation: Orientation = Orientation.Vertical
+
+    @JvmField var itemExtentPx: Int = 0
+
+    @JvmField var scrollVelocityPxPerSecond: Float = 0f
+
+    @JvmField var isRtl: Boolean = false
+
+    @JvmField var reverseLayout: Boolean = false
+
+    @JvmField var density: Float = 1f
 }
 
 internal interface DirectSpatialMotionPolicy : ParchmentSpatialMotionPolicy {
@@ -121,17 +133,56 @@ internal interface DirectSpatialMotionPolicy : ParchmentSpatialMotionPolicy {
  * [ParchmentMotionTransformScope.zIndex] to the parent lazy layout while rendering optional depth
  * dimming, focal specular sheen, and back-face culling without recomposing items.
  *
- * Cuts cleanly to neutral identity when `MotionDurationScale == 0f`.
+ * Cuts cleanly to neutral identity when `MotionDurationScale == 0f`. Supplying a non-null
+ * [clipShape] (such as a rounded rectangle) clips the card layer to that shape and enables the
+ * `saveLayer`-free `BlendMode.SrcOver` shading fast path for GPU-constrained TV hardware.
+ *
+ * @param state hoisted [ParchmentState] owning scroll and viewport layout info
+ * @param itemIndex zero-based item index within the layout
+ * @param policy zero-allocation [ParchmentSpatialMotionPolicy] computing 3D transforms and shading
+ * @param cullOffscreen whether projected offscreen or back-face culled cards skip placement
+ * @param clipShape optional clipping [Shape] enabling `saveLayer`-free `BlendMode.SrcOver` shading
+ * @return modified [Modifier] applying 3D transforms, focus z-order boost, and surface shading
  */
 public fun Modifier.parchmentSpatialMotion(
     state: ParchmentState,
     itemIndex: Int,
     policy: ParchmentSpatialMotionPolicy,
     cullOffscreen: Boolean = false,
+    clipShape: Shape? = null,
 ): Modifier =
     this
-        .then(CardTransformElement(state, itemIndex, policy, candidateOverscanPx = 0, cullOffscreen = cullOffscreen))
-        .then(CardSurfaceDrawElement(state, itemIndex, policy))
+        .then(
+            CardTransformElement(
+                state = state,
+                itemIndex = itemIndex,
+                policy = policy,
+                candidateOverscanPx = 0,
+                cullOffscreen = cullOffscreen,
+                clipShape = clipShape,
+            ),
+        ).then(CardSurfaceDrawElement(state, itemIndex, policy, clipShape))
+
+/**
+ * Binary-compatibility overload forwarding precompiled callers to [parchmentSpatialMotion] with
+ * `clipShape = null`.
+ *
+ * @param state hoisted [ParchmentState] owning scroll and viewport layout info
+ * @param itemIndex zero-based item index within the layout
+ * @param policy zero-allocation [ParchmentSpatialMotionPolicy] computing 3D transforms and shading
+ * @param cullOffscreen whether projected offscreen or back-face culled cards skip placement
+ * @return modified [Modifier] applying 3D transforms and surface shading
+ */
+@Deprecated(
+    message = "Binary compatibility overload for callers compiled before clipShape was added.",
+    level = DeprecationLevel.HIDDEN,
+)
+public fun Modifier.parchmentSpatialMotion(
+    state: ParchmentState,
+    itemIndex: Int,
+    policy: ParchmentSpatialMotionPolicy,
+    cullOffscreen: Boolean = false,
+): Modifier = parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen, clipShape = null)
 
 /** Returns a copy of this transform with updated [transformOrigin]. */
 public fun ParchmentTransformResult.withTransformOrigin(transformOrigin: TransformOrigin): ParchmentTransformResult =

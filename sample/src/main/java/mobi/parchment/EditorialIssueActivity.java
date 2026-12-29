@@ -7,13 +7,17 @@ import android.app.ActionBar;
 import android.app.Activity;
 import android.os.Bundle;
 import android.util.SparseArray;
+import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.Adapter;
 import android.widget.AdapterView;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import com.bumptech.glide.Glide;
 import java.util.ArrayList;
 import java.util.List;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
@@ -61,6 +65,7 @@ public final class EditorialIssueActivity extends Activity {
     private EditorialMillionAdapter mMillionAdapter;
     private ListView<Adapter> mList;
     private TextView mStatus;
+    private View mHeroSlot;
     private View mHeroBanner;
     private View mFloatingBar;
     private SectionScrubber mScrubber;
@@ -71,23 +76,34 @@ public final class EditorialIssueActivity extends Activity {
     private AsyncPoolWarmer mAsyncWarmer;
     private AdpfWorkloadHintSink mAdpfSink;
     private float mHeroCollapseRangePx;
+    private int mHeroBottomMarginPx;
     private float mFloatingHideOffsetPx;
     private int mCellSpacingPx;
     private boolean mHasPreface;
     private boolean mMillionMode;
+    @Nullable private TvAudioFeedback mAudio;
+    @Nullable private TvControllerHintBar mHintBar;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_editorial_issue);
         setTitle(R.string.editorial_issue_title);
+        final boolean tvMode = TvMode.isTelevision(this);
         final ActionBar bar = getActionBar();
         if (bar != null) {
-            bar.setDisplayHomeAsUpEnabled(true);
+            if (tvMode) {
+                bar.hide();
+            } else {
+                bar.setDisplayHomeAsUpEnabled(true);
+            }
         }
+        mAudio = new TvAudioFeedback(this);
 
         mStatus = findViewById(R.id.editorial_status);
         mList = findViewById(R.id.parchment_view);
+        mHeroSlot = findViewById(R.id.editorial_hero_slot);
         mHeroBanner = findViewById(R.id.editorial_hero_banner);
         mHeroBanner.setClipToOutline(true);
         mFloatingBar = findViewById(R.id.editorial_floating_bar);
@@ -99,6 +115,7 @@ public final class EditorialIssueActivity extends Activity {
         heroArt.showCentered(R.drawable.atlas_stacks);
 
         mHeroCollapseRangePx = getResources().getDimensionPixelSize(R.dimen.editorial_hero_height);
+        mHeroBottomMarginPx = getResources().getDimensionPixelSize(R.dimen.suite_space_xs);
         final float hideThresholdPx =
                 getResources().getDimensionPixelSize(R.dimen.editorial_chrome_hide_threshold);
         final float showThresholdPx =
@@ -159,6 +176,178 @@ public final class EditorialIssueActivity extends Activity {
         mMillionToggleButton.setOnClickListener(mControlClickListener);
         findViewById(R.id.editorial_jump_750k).setOnClickListener(mControlClickListener);
         findViewById(R.id.editorial_floating_top).setOnClickListener(mControlClickListener);
+
+        if (tvMode) {
+            final LinearLayout root = findViewById(R.id.editorial_root);
+            root.setPadding(0, 0, 0, 0);
+            final int overscanH = TvMode.overscanHorizontalPx(this);
+            final int overscanV = TvMode.overscanVerticalPx(this);
+            mStatus.setPadding(overscanH, overscanV, overscanH, TvMode.dpPx(this, 2));
+            for (int index = 1; index < root.getChildCount(); index++) {
+                TvMode.applyHorizontalOverscanPadding(root.getChildAt(index));
+            }
+            mAudio.manageSystemSoundSuppression(mList);
+            mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_editorial, mAudio);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (mAudio != null) {
+            mAudio.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mAudio != null) {
+            mAudio.onResume();
+        }
+        if (mHintBar != null) {
+            mHintBar.refreshSoundChip();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mAudio != null) {
+            mAudio.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN && mAsyncWarmer != null) {
+            mAsyncWarmer.close();
+            mAsyncWarmer = null;
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            if (handleEditorialKeyDown(keyCode, event)) {
+                mHandledKeyCode = keyCode;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleEditorialKeyDown(final int keyCode, final KeyEvent event) {
+        final boolean repeating = event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!repeating && mAudio != null) {
+                final boolean on = mAudio.toggleUserEnabled();
+                if (mHintBar != null) {
+                    mHintBar.refreshSoundChip();
+                }
+                if (on) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+            if (!repeating) {
+                stepSectionJump(-1);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
+            if (!repeating) {
+                stepSectionJump(1);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+            if (!repeating) {
+                applyMode(!mMillionMode, true);
+                if (mAudio != null) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+            if (!repeating) {
+                if (mMillionMode) {
+                    jumpTo750k();
+                } else {
+                    jumpToFeature();
+                }
+                if (mAudio != null) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void stepSectionJump(final int delta) {
+        final int currentPos = Math.max(0, mList.getFirstVisiblePosition());
+        if (mMillionMode) {
+            int currentIdx = 0;
+            for (int index = 0; index < SURVEY_MILESTONE_POSITIONS.length; index++) {
+                if (currentPos >= SURVEY_MILESTONE_POSITIONS[index]) {
+                    currentIdx = index;
+                }
+            }
+            final int nextIdx =
+                    Math.max(
+                            0, Math.min(SURVEY_MILESTONE_POSITIONS.length - 1, currentIdx + delta));
+            final int target = SURVEY_MILESTONE_POSITIONS[nextIdx];
+            mList.scrollToPositionWithOffset(target, 0);
+            mScrubber.showPosition(target);
+            updateStatus();
+            if (mAudio != null) {
+                mAudio.playFocusTick();
+            }
+            return;
+        }
+        final int sectionCount = mIssueAdapter.getSectionCount();
+        if (sectionCount == 0) {
+            return;
+        }
+        final int[] starts = new int[sectionCount];
+        int offset = 0;
+        int currentIdx = 0;
+        for (int index = 0; index < sectionCount; index++) {
+            starts[index] = offset;
+            if (currentPos >= offset) {
+                currentIdx = index;
+            }
+            final EditorialChapterAdapter adapter =
+                    (EditorialChapterAdapter) mIssueAdapter.getSectionAdapter(index);
+            final int key = adapter.getChapterKey();
+            offset += mIssueAdapter.isSectionExpanded(key) ? adapter.getCount() : 1;
+        }
+        final int nextIdx = Math.max(0, Math.min(sectionCount - 1, currentIdx + delta));
+        final int target = starts[nextIdx];
+        mList.scrollToPositionWithOffset(target, 0);
+        mScrubber.showPosition(target);
+        updateStatus();
+        if (mAudio != null) {
+            mAudio.playFocusTick();
+        }
     }
 
     @Override
@@ -171,6 +360,10 @@ public final class EditorialIssueActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (mAudio != null) {
+            mAudio.release();
+            mAudio = null;
+        }
         if (mChromeTracker != null) {
             mChromeTracker.close();
             mChromeTracker = null;
@@ -532,11 +725,29 @@ public final class EditorialIssueActivity extends Activity {
         final float clamped = Math.max(0f, Math.min(1f, collapseProgress));
         mHeroBanner.setTranslationY(-clamped * mHeroCollapseRangePx);
         mHeroBanner.setAlpha(1f - clamped);
+        final int targetHeight = Math.max(0, Math.round((1f - clamped) * mHeroCollapseRangePx));
+        final int targetBottomMargin =
+                Math.max(0, Math.round((1f - clamped) * mHeroBottomMarginPx));
+        final LinearLayout.LayoutParams slotParams =
+                (LinearLayout.LayoutParams) mHeroSlot.getLayoutParams();
+        if (slotParams.height != targetHeight || slotParams.bottomMargin != targetBottomMargin) {
+            slotParams.height = targetHeight;
+            slotParams.bottomMargin = targetBottomMargin;
+            if (mHeroSlot.isInLayout()) {
+                mHeroSlot.post(mHeroSlot::requestLayout);
+            } else {
+                mHeroSlot.setLayoutParams(slotParams);
+            }
+        }
         if (chromeVisible) {
             mFloatingBar.setVisibility(View.VISIBLE);
             mFloatingBar.setAlpha(1f);
             mFloatingBar.setTranslationY(0f);
         } else {
+            // Hand off focus to the list before hiding so TV/D-pad focus never disappears.
+            if (mFloatingBar.hasFocus()) {
+                mList.requestFocus();
+            }
             mFloatingBar.setAlpha(0f);
             mFloatingBar.setTranslationY(mFloatingHideOffsetPx);
             mFloatingBar.setVisibility(View.GONE);

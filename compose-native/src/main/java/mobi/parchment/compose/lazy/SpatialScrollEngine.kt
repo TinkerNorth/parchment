@@ -4,7 +4,10 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.OverscrollEffect
+import androidx.compose.foundation.clipScrollableContainer
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.gestures.ScrollableState
@@ -13,23 +16,32 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.lazy.layout.LazyLayout
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
+import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
 import androidx.compose.foundation.overscroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.layout.RemeasurementModifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
 import kotlin.math.roundToLong
 
 private const val MIN_VELOCITY_DT_NANOS = 1_000_000L
@@ -58,9 +70,14 @@ internal class SpatialScrollEngine : RemeasurementModifier {
         private set
     var lastConsumedPixels: Long = 0L
         private set
+
+    @JvmField internal var layoutDirection: LayoutDirection = LayoutDirection.Ltr
     var zOrderRevision: Int by mutableIntStateOf(0)
         private set
-    internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
+
+    @JvmField internal val velocityTracker: ScrollVelocityTracker = ScrollVelocityTracker()
+
+    @JvmField internal val spatialEvalCache: SpatialMotionFrameCache = SpatialMotionFrameCache()
     val scrollVelocityPxPerSec: Float
         get() = velocityTracker.velocityPxPerSec
     internal var velocityClockNanos: () -> Long
@@ -76,6 +93,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
     fun detachHost() {
         host = null
         velocityTracker.clear()
+        spatialEvalCache.clear()
     }
 
     fun canScrollForward(): Boolean = host != null && (offset < maximum || fraction < 0.0)
@@ -159,7 +177,7 @@ internal class SpatialScrollEngine : RemeasurementModifier {
 internal class ScrollVelocityTracker {
     var velocityPxPerSec: Float = 0f
         private set
-    var clockNanos: () -> Long = System::nanoTime
+    var clockNanos: () -> Long = { System.nanoTime() }
     private var lastVelocityNanos: Long = 0L
     private var pendingDeltaPx: Float = 0f
     private var wasScrollInProgress: Boolean = false
@@ -211,10 +229,10 @@ internal class ScrollVelocityTracker {
 }
 
 internal class ResolvedContentPadding(
-    val beforePx: Int,
-    val afterPx: Int,
-    val crossStartPx: Int,
-    val crossEndPx: Int,
+    @JvmField val beforePx: Int,
+    @JvmField val afterPx: Int,
+    @JvmField val crossStartPx: Int,
+    @JvmField val crossEndPx: Int,
 ) {
     val crossTotalPx: Int
         get() = crossStartPx + crossEndPx
@@ -248,12 +266,12 @@ internal fun Density.resolveContentPadding(
 }
 
 internal class ScrollSurfaceOptions(
-    val orientation: Orientation,
-    val reverseLayout: Boolean,
-    val flingBehavior: FlingBehavior,
-    val userScrollEnabled: Boolean,
-    val overscrollEffect: OverscrollEffect?,
-    val clipToPadding: Boolean,
+    @JvmField val orientation: Orientation,
+    @JvmField val reverseLayout: Boolean,
+    @JvmField val flingBehavior: FlingBehavior,
+    @JvmField val userScrollEnabled: Boolean,
+    @JvmField val overscrollEffect: OverscrollEffect?,
+    @JvmField val clipToPadding: Boolean,
 )
 
 @Composable
@@ -263,8 +281,11 @@ internal fun Modifier.parchmentScrollSurface(
     interactionSource: MutableInteractionSource,
     contentPadding: PaddingValues,
     options: ScrollSurfaceOptions,
+    bringIntoViewSpec: BringIntoViewSpec? = null,
+    leadingInsetPx: (() -> Float)? = null,
 ): Modifier {
     val layoutDirection = LocalLayoutDirection.current
+    engine.layoutDirection = layoutDirection
     val reverseDirection =
         ScrollableDefaults.reverseDirection(
             layoutDirection = layoutDirection,
@@ -273,15 +294,22 @@ internal fun Modifier.parchmentScrollSurface(
         )
     val clipped =
         if (options.clipToPadding) {
-            clipToBounds().clipToContentPadding(contentPadding, layoutDirection)
+            clipScrollableContainer(options.orientation).clipToContentPadding(contentPadding, layoutDirection)
         } else {
-            clipToBounds()
+            clipScrollableContainer(options.orientation)
         }
     val withOverscroll =
         if (options.overscrollEffect != null) {
             clipped.overscroll(options.overscrollEffect)
         } else {
             clipped
+        }
+    val effectiveBringIntoViewSpec =
+        if (leadingInsetPx != null) {
+            val baseSpec = bringIntoViewSpec ?: LocalBringIntoViewSpec.current
+            remember(baseSpec, leadingInsetPx) { StickyInsetBringIntoViewSpec(baseSpec, leadingInsetPx) }
+        } else {
+            bringIntoViewSpec
         }
     return withOverscroll
         .then(engine)
@@ -293,6 +321,7 @@ internal fun Modifier.parchmentScrollSurface(
             reverseDirection = reverseDirection,
             flingBehavior = options.flingBehavior,
             interactionSource = interactionSource,
+            bringIntoViewSpec = effectiveBringIntoViewSpec,
         )
 }
 
@@ -309,3 +338,203 @@ private fun Modifier.clipToContentPadding(
             this@drawWithContent.drawContent()
         }
     }
+
+internal abstract class BaseParchmentLayoutController(
+    protected val state: ParchmentState,
+    scope: CoroutineScope,
+    graphicsContext: GraphicsContext?,
+) : LazyLayoutMeasurePolicy,
+    ScrollTargetResolver,
+    ParchmentSemantics,
+    BeyondBoundsNavigator {
+    val prefetcher: ParchmentPrefetcher = ParchmentPrefetcher()
+    val animator: ParchmentItemAnimator = ParchmentItemAnimator(scope, graphicsContext)
+
+    protected var lastScrollOffset: Long? = null
+    protected var extraFocusIndex: Int = -1
+    protected var extraFocusForward: Boolean = true
+    protected val wrapTracker: CircularFocusWrapTracker = CircularFocusWrapTracker()
+    protected var measuredViewportExtent: Int by mutableIntStateOf(0)
+    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
+
+    abstract val activeItemProvider: LazyLayoutItemProvider
+
+    override val scrollHostState: ParchmentState
+        get() = state
+
+    override val viewportExtent: Int
+        get() = measuredViewportExtent
+
+    override val itemCount: Int
+        get() = activeItemProvider.itemCount
+
+    override val scrollOffset: Long
+        get() = state.scrollOffsetPixels
+
+    override val maxScrollOffset: Long
+        get() = state.scrollEngine.maximum
+
+    override fun indexForKey(key: Any): Int = activeItemProvider.getIndex(key)
+
+    open fun dispose() {
+        prefetcher.cancelAll()
+        animator.releaseAll()
+    }
+
+    override fun onDetached() {
+        dispose()
+    }
+
+    protected open fun canScrollToIndex(position: Int): Boolean =
+        state.scrollEngine.host != null && position in 0 until itemCount && measuredViewportExtent > 0
+
+    override fun scrollToIndex(position: Int): Boolean {
+        val target = if (canScrollToIndex(position)) scrollOffsetForItem(position, 0) else null
+        if (target == null) return false
+        state.scrollEngine.jumpTo(target)
+        return true
+    }
+
+    override fun <T> searchBeyondBounds(
+        forward: Boolean,
+        focusedBounds: () -> Rect?,
+        block: () -> T?,
+    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+
+    protected fun prepareAnimatorFrame(
+        provider: ParchmentSnapshot,
+        offset: Long,
+        shift: IntOffset,
+        animationsDisabled: Boolean,
+        entries: List<VisibleItemAnimationInput>,
+    ) {
+        val frame =
+            AnimationFrameContext(offset, shift, animationsDisabled) { k ->
+                provider.positionForStableId(k) >= 0
+            }
+        animator.prepareFrame(entries = entries, frame = frame)
+    }
+
+    protected fun <T> searchLinearBeyondBounds(
+        forward: Boolean,
+        maxSteps: Int,
+        baseIndex: Int,
+        circular: Boolean,
+        block: (hasMoreContent: Boolean) -> T?,
+    ): T? {
+        val count = itemCount
+        if (count <= 0) return null
+        return runBeyondBoundsFocusSearch(
+            host = state.scrollEngine.host,
+            maxSteps = maxSteps,
+            hasTarget = { step ->
+                val raw = if (forward) baseIndex + step else baseIndex - step
+                if (circular) step <= count else raw in 0 until count
+            },
+            onStep = { step ->
+                if (step == 0) {
+                    extraFocusIndex = -1
+                    extraFocusForward = true
+                } else {
+                    val raw = if (forward) baseIndex + step else baseIndex - step
+                    extraFocusIndex = if (circular) Math.floorMod(raw, count) else raw
+                    extraFocusForward = forward
+                }
+            },
+            block = { hasMore ->
+                val found = block(hasMore)
+                val probed = extraFocusIndex
+                if (circular && found != null && probed >= 0) {
+                    wrapTracker.record(probed, forward, state.scrollEngine.offset)
+                }
+                found
+            },
+        )
+    }
+
+    protected fun resetEmptyMeasure(
+        provider: ParchmentSnapshot,
+        animationsDisabled: Boolean,
+        emptyInfo: ParchmentLayoutInfo,
+    ) {
+        lastScrollOffset = null
+        prefetcher.cancelAll()
+        prepareAnimatorFrame(provider, 0L, IntOffset.Zero, animationsDisabled, emptyList())
+        state.scrollEngine.updateBounds(0L)
+        state.applyMeasureResult(emptyInfo, 0, 0, null)
+    }
+}
+
+@Composable
+internal fun BindParchmentResolver(
+    state: ParchmentState,
+    resolver: ScrollTargetResolver,
+) {
+    DisposableEffect(state, resolver) {
+        state.attach(resolver, resolver)
+        onDispose {
+            resolver.onDetached()
+            state.detach(resolver)
+        }
+    }
+}
+
+@Composable
+internal fun ParchmentLazyHost(
+    state: ParchmentState,
+    controller: BaseParchmentLayoutController,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+    scrollOptions: ScrollSurfaceOptions,
+    leadingInsetPx: (() -> Float)? = null,
+    extraModifier: Modifier = Modifier,
+    bringIntoViewSpec: BringIntoViewSpec? = null,
+) {
+    BindParchmentResolver(state, controller)
+    val baseModifier =
+        modifier
+            .then(ParchmentBeyondBoundsElement(controller, scrollOptions.orientation, scrollOptions.reverseLayout))
+            .parchmentScrollSurface(
+                state = state,
+                engine = state.scrollEngine,
+                interactionSource = state.interactionSource,
+                contentPadding = contentPadding,
+                options = scrollOptions,
+                bringIntoViewSpec = bringIntoViewSpec,
+                leadingInsetPx = leadingInsetPx,
+            ).parchmentSemantics(controller)
+    val surfaceModifier =
+        if (extraModifier === Modifier) {
+            baseModifier.drawWithContent {
+                check(controller.animator.frameRevision >= 0)
+                drawContent()
+                controller.animator.drawDisappearing(this)
+            }
+        } else {
+            baseModifier.then(extraModifier)
+        }
+    LazyLayout(
+        itemProvider = { controller.activeItemProvider },
+        modifier = surfaceModifier,
+        prefetchState = controller.prefetcher.prefetchState,
+        measurePolicy = controller,
+    )
+}
+
+@Composable
+internal fun Modifier.parchmentParallaxSurface(
+    state: ParchmentState,
+    resolver: ParallaxStageResolver,
+    scrollOptions: ScrollSurfaceOptions,
+): Modifier {
+    BindParchmentResolver(state, resolver)
+    return this
+        .then(ParchmentBeyondBoundsElement(resolver, Orientation.Vertical, false))
+        .parchmentScrollSurface(
+            state = state,
+            engine = state.scrollEngine,
+            interactionSource = state.interactionSource,
+            contentPadding = PaddingValues(0.dp),
+            options = scrollOptions,
+        ).parchmentSemantics(resolver)
+}

@@ -39,7 +39,9 @@ import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UClass;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
+import org.jetbrains.uast.UFile;
 import org.jetbrains.uast.UIdentifier;
+import org.jetbrains.uast.UImportStatement;
 import org.jetbrains.uast.ULambdaExpression;
 import org.jetbrains.uast.UMethod;
 import org.jetbrains.uast.UNamedExpression;
@@ -81,7 +83,8 @@ final class ParchmentLintSupport {
                                     "LazyParchmentMasonryGrid",
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
-                                    "LazyParchmentPager")));
+                                    "LazyParchmentPager",
+                                    "LazyParchmentCardDeck")));
 
     static final Set<String> ALL_COMPOSE_HOSTS =
             Collections.unmodifiableSet(
@@ -104,6 +107,7 @@ final class ParchmentLintSupport {
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
                                     "LazyParchmentPager",
+                                    "LazyParchmentCardDeck",
                                     "ParchmentParallaxStage")));
 
     static final Set<String> SINGLE_OWNER_CONTROLLER_TYPES =
@@ -120,6 +124,7 @@ final class ParchmentLintSupport {
                                     "mobi.parchment.compose.ParchmentCarouselController",
                                     "mobi.parchment.compose.ParchmentParallaxController",
                                     "mobi.parchment.compose.lazy.ParchmentState",
+                                    "mobi.parchment.compose.lazy.ParchmentCardDeckState",
                                     "ParchmentHostController",
                                     "ParchmentListController",
                                     "ParchmentShelfController",
@@ -129,7 +134,8 @@ final class ParchmentLintSupport {
                                     "ParchmentJustifiedGridController",
                                     "ParchmentCarouselController",
                                     "ParchmentParallaxController",
-                                    "ParchmentState")));
+                                    "ParchmentState",
+                                    "ParchmentCardDeckState")));
 
     static final Set<String> ID_PARAMETER_NAMES =
             Collections.unmodifiableSet(
@@ -203,7 +209,11 @@ final class ParchmentLintSupport {
                                     "LazyParchmentJustifiedGrid",
                                     "LazyParchmentCarousel",
                                     "LazyParchmentPager",
+                                    "LazyParchmentCardDeck",
                                     "ParchmentParallaxStage",
+                                    "ParchmentMorphContainer",
+                                    "ParchmentDepthBackdrop",
+                                    "ParchmentDragHost",
                                     "setContent",
                                     "Column",
                                     "Row",
@@ -218,8 +228,19 @@ final class ParchmentLintSupport {
                                     "LazyRow",
                                     "LazyVerticalGrid",
                                     "LazyHorizontalGrid",
+                                    "TvLazyColumn",
+                                    "TvLazyRow",
+                                    "TvLazyVerticalGrid",
+                                    "TvLazyHorizontalGrid",
+                                    "NavigationDrawer",
+                                    "ModalNavigationDrawer",
+                                    "ImmersiveList",
                                     "HorizontalPager",
                                     "VerticalPager")));
+
+    private static final String TV_MATERIAL3_PACKAGE_PREFIX = "androidx.tv.material3.";
+    private static final String TV_MATERIAL3_PACKAGE = "androidx.tv.material3";
+    private static final String TV_MATERIAL3_CAROUSEL_IMPORT = "androidx.tv.material3.Carousel";
 
     private static final String COMPOSABLE_ANNOTATION = "androidx.compose.runtime.Composable";
     private static final String COMPOSER_FQCN = "androidx.compose.runtime.Composer";
@@ -484,7 +505,8 @@ final class ParchmentLintSupport {
                 }
             }
             final String callName = callName(enclosingCall);
-            if (callName != null && KNOWN_COMPOSABLE_CONTAINERS.contains(callName)) {
+            if ((callName != null && KNOWN_COMPOSABLE_CONTAINERS.contains(callName))
+                    || isTvMaterial3CarouselCall(enclosingCall)) {
                 return true;
             }
             return false;
@@ -712,6 +734,69 @@ final class ParchmentLintSupport {
             return name != null && REMEMBER_FUNCTIONS.contains(name);
         }
         return false;
+    }
+
+    static boolean isRepeatingLambdaCall(final UCallExpression call) {
+        if (call == null) {
+            return false;
+        }
+        final String name = callName(call);
+        if (name == null) {
+            return false;
+        }
+        if (REPEATING_LAMBDA_METHODS.contains(name)) {
+            return true;
+        }
+        return "Carousel".equals(name) && isTvMaterial3CarouselCall(call);
+    }
+
+    static boolean isTvMaterial3CarouselCall(final UCallExpression call) {
+        if (call == null || !"Carousel".equals(callName(call))) {
+            return false;
+        }
+        final PsiMethod resolved = call.resolve();
+        if (resolved != null) {
+            final PsiClass owner = resolved.getContainingClass();
+            final String ownerFqn = owner != null ? owner.getQualifiedName() : null;
+            return ownerFqn != null && ownerFqn.startsWith(TV_MATERIAL3_PACKAGE_PREFIX);
+        }
+        UExpression receiver = call.getReceiver();
+        if (receiver == null && call.getUastParent() instanceof UQualifiedReferenceExpression) {
+            final UQualifiedReferenceExpression parent =
+                    (UQualifiedReferenceExpression) call.getUastParent();
+            if (parent.getSelector() == call) {
+                receiver = parent.getReceiver();
+            }
+        }
+        if (receiver != null) {
+            final String receiverText = receiver.asSourceString();
+            return TV_MATERIAL3_PACKAGE.equals(receiverText);
+        }
+        final UFile file = UastUtils.getParentOfType(call, UFile.class, false);
+        if (file == null) {
+            return false;
+        }
+        final List<UImportStatement> imports = file.getImports();
+        for (int i = 0; i < imports.size(); i++) {
+            final UImportStatement imp = imports.get(i);
+            final UElement ref = imp.getImportReference();
+            if (ref == null) {
+                continue;
+            }
+            final String text = ref.asSourceString();
+            if (TV_MATERIAL3_CAROUSEL_IMPORT.equals(text)
+                    || (imp.isOnDemand()
+                            && (TV_MATERIAL3_PACKAGE.equals(text)
+                                    || (TV_MATERIAL3_PACKAGE_PREFIX + "*").equals(text)))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isClassOrSuperInSet(final PsiClass psiClass, final Set<String> targetNames) {
+        return psiClass != null
+                && isClassOrSuperInSet(psiClass, targetNames, new HashSet<String>());
     }
 
     static boolean isTypeAssignableTo(final PsiType type, final Set<String> targetNames) {

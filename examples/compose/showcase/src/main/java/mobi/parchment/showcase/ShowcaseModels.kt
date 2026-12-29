@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import mobi.parchment.compose.lazy.ParchmentMorphMode
 
 internal const val SHOWCASE_MILLION_ROWS: Int = 1_000_000
 internal const val SHOWCASE_MILLION_TARGET: Int = 750_000
@@ -127,7 +128,10 @@ internal enum class ShowcaseFoldPosture(
         }
 
     companion object {
-        fun fromCode(raw: String?): ShowcaseFoldPosture = entries.firstOrNull { it.code == raw } ?: FLAT
+        fun fromCode(raw: String?): ShowcaseFoldPosture {
+            val normalized = raw?.trim()?.lowercase()
+            return entries.firstOrNull { it.code == normalized } ?: FLAT
+        }
     }
 }
 
@@ -144,7 +148,47 @@ internal enum class SpatialGalleryMode(
     BOOK_FLIP("book", "Book Flip", "spatial_mode_book"),
     HELIX_DEPTH("helix", "Helix Depth", "spatial_mode_helix"),
     CARD_DECK("deck", "Swipe Card Deck", "spatial_mode_deck"),
+    ;
+
+    companion object {
+        fun fromCode(raw: String?): SpatialGalleryMode {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return COVER_FLOW_3D
+            val lowered = trimmed.lowercase()
+            val direct = entries.firstOrNull { it.code == lowered || it.name.equals(trimmed, ignoreCase = true) }
+            return direct
+                ?: when (lowered.replace("_", "").replace("-", "").replace(" ", "")) {
+                    "coverflow3d" -> COVER_FLOW_3D
+                    "cylinder", "cylindrical", "cylindricalwheel" -> CYLINDRICAL_WHEEL
+                    "accordionfold", "fold" -> ACCORDION
+                    "cardcube", "3dcube" -> CARD_CUBE
+                    "bookflip", "flip" -> BOOK_FLIP
+                    "helixdepth", "helixdepthwheel" -> HELIX_DEPTH
+                    "carddeck", "swipecarddeck", "swipe" -> CARD_DECK
+                    else -> COVER_FLOW_3D
+                }
+        }
+    }
 }
+
+internal fun parsePhotoMorphMode(raw: String?): ParchmentMorphMode =
+    when (raw?.trim()?.lowercase()) {
+        "masonry" -> ParchmentMorphMode.MASONRY
+        "justified" -> ParchmentMorphMode.JUSTIFIED
+        "carousel" -> ParchmentMorphMode.CAROUSEL
+        else -> ParchmentMorphMode.GRID
+    }
+
+@Immutable
+internal data class ShowcaseLaunchConfig(
+    val spatialMode: SpatialGalleryMode = SpatialGalleryMode.COVER_FLOW_3D,
+    val photoMode: ParchmentMorphMode = ParchmentMorphMode.GRID,
+    val carouselPreset: PhotoCarouselPreset = PhotoCarouselPreset.CENTERED_HERO,
+    val carouselVertical: Boolean = false,
+    val carouselCircular: Boolean = false,
+    val carouselAutoPlay: Boolean = false,
+    val stageOnly: Boolean = false,
+)
 
 internal enum class CustomStudioLayout(
     val code: String,
@@ -282,6 +326,7 @@ internal data class MediaClip(
     val subtitle: String = "",
     val artworkRes: Int = R.drawable.atlas_light,
     val framing: CoastFraming = CoastFraming.Center,
+    val isVideo: Boolean = true,
 )
 
 @Immutable
@@ -307,6 +352,10 @@ internal data class ViewRowSpec(
     val artworkRes: Int = 0,
     val framing: CoastFraming = CoastFraming.Center,
     val fullBleedArtwork: Boolean = false,
+    val badge: String = "",
+    val badgeFillHex: Long = COASTAL_RAISED_HEX,
+    val badgeInkHex: Long = COASTAL_ACCENT_HEX,
+    val badgeBorderHex: Long = COASTAL_OUTLINE_HEX,
 )
 
 @Immutable
@@ -448,6 +497,7 @@ internal data class ShowcaseStageChromeState(
     val loadState: FeedLoadState,
     val foldPosture: ShowcaseFoldPosture,
     val controlsOpen: Boolean,
+    val stageOnly: Boolean = false,
 )
 
 @Immutable

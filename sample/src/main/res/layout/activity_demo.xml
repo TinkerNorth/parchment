@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/demo_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
@@ -52,6 +53,7 @@
         android:layout_weight="1" />
 
     <LinearLayout
+        android:id="@+id/demo_bottom_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/suite_surface"
@@ -93,6 +95,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
         </LinearLayout>
+
+        <Button
+            android:id="@+id/demo_tv_options"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/tv_options_button"
+            android:textAllCaps="false"
+            android:textColor="@color/suite_gold"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/demo_show_xml"

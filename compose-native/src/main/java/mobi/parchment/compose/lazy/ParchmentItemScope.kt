@@ -45,13 +45,27 @@ internal object ParchmentItemScopeImpl : ParchmentItemScope {
     ): Modifier = this.then(ParchmentItemAnimationElement(fadeInSpec, placementSpec, fadeOutSpec))
 }
 
-internal data class ParchmentItemAnimationSpec(
-    val fadeInSpec: FiniteAnimationSpec<Float>?,
-    val placementSpec: FiniteAnimationSpec<IntOffset>?,
-    val fadeOutSpec: FiniteAnimationSpec<Float>?,
+internal class ParchmentItemAnimationSpec(
+    @JvmField val fadeInSpec: FiniteAnimationSpec<Float>?,
+    @JvmField val placementSpec: FiniteAnimationSpec<IntOffset>?,
+    @JvmField val fadeOutSpec: FiniteAnimationSpec<Float>?,
 ) {
     val isEnabled: Boolean
         get() = fadeInSpec != null || placementSpec != null || fadeOutSpec != null
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentItemAnimationSpec &&
+            fadeInSpec == other.fadeInSpec &&
+            placementSpec == other.placementSpec &&
+            fadeOutSpec == other.fadeOutSpec
+    }
+
+    override fun hashCode(): Int {
+        var result = fadeInSpec?.hashCode() ?: 0
+        result = ELEMENT_HASH_MULTIPLIER * result + (placementSpec?.hashCode() ?: 0)
+        return ELEMENT_HASH_MULTIPLIER * result + (fadeOutSpec?.hashCode() ?: 0)
+    }
 }
 
 internal fun interface ParchmentZIndexProvider {
@@ -59,13 +73,13 @@ internal fun interface ParchmentZIndexProvider {
 }
 
 internal class ParchmentZIndexParentData(
-    val provider: ParchmentZIndexProvider,
-    val previous: Any,
+    @JvmField val provider: ParchmentZIndexProvider,
+    @JvmField val previous: Any,
 )
 
 internal class ParchmentCompositeParentData(
-    val animationSpec: ParchmentItemAnimationSpec,
-    val previous: Any,
+    @JvmField val animationSpec: ParchmentItemAnimationSpec,
+    @JvmField val previous: Any,
 )
 
 internal fun chainZIndexParentData(
@@ -106,10 +120,12 @@ internal fun extractZIndexProvider(parentData: Any?): ParchmentZIndexProvider? {
     return found
 }
 
-internal data class ParchmentItemAnimationElement(
-    val fadeInSpec: FiniteAnimationSpec<Float>?,
-    val placementSpec: FiniteAnimationSpec<IntOffset>?,
-    val fadeOutSpec: FiniteAnimationSpec<Float>?,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+internal class ParchmentItemAnimationElement(
+    private val fadeInSpec: FiniteAnimationSpec<Float>?,
+    private val placementSpec: FiniteAnimationSpec<IntOffset>?,
+    private val fadeOutSpec: FiniteAnimationSpec<Float>?,
 ) : ModifierNodeElement<ParchmentItemAnimationNode>() {
     override fun create(): ParchmentItemAnimationNode =
         ParchmentItemAnimationNode(ParchmentItemAnimationSpec(fadeInSpec, placementSpec, fadeOutSpec))
@@ -123,6 +139,20 @@ internal data class ParchmentItemAnimationElement(
         properties["fadeInSpec"] = fadeInSpec
         properties["placementSpec"] = placementSpec
         properties["fadeOutSpec"] = fadeOutSpec
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentItemAnimationElement &&
+            fadeInSpec == other.fadeInSpec &&
+            placementSpec == other.placementSpec &&
+            fadeOutSpec == other.fadeOutSpec
+    }
+
+    override fun hashCode(): Int {
+        var result = fadeInSpec?.hashCode() ?: 0
+        result = ELEMENT_HASH_MULTIPLIER * result + (placementSpec?.hashCode() ?: 0)
+        return ELEMENT_HASH_MULTIPLIER * result + (fadeOutSpec?.hashCode() ?: 0)
     }
 }
 

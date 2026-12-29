@@ -3,19 +3,22 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.GraphicsLayerScope
-import androidx.compose.ui.input.pointer.SuspendingPointerInputModifierNode
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyInputModifierNode
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
-import androidx.compose.ui.node.DelegatingNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ParentDataModifierNode
+import androidx.compose.ui.node.PointerInputModifierNode
 import androidx.compose.ui.node.SemanticsModifierNode
 import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.invalidateSemantics
@@ -23,18 +26,32 @@ import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.sign
 
+private const val HASH_MULTIPLIER = 31
 private const val ACTION_MOVE_EARLIER = "Move earlier"
 private const val ACTION_MOVE_LATER = "Move later"
 private const val ACTION_SWIPE_START = "Swipe start"
 private const val ACTION_SWIPE_END = "Swipe end"
 private const val MAX_CUSTOM_ACTIONS = 4
+private const val MODE_IDLE = 0
+private const val MODE_PENDING = 1
+private const val MODE_DRAG = 2
+private const val MODE_SWIPE = 3
 internal const val DRAG_LIFT_Z_INDEX: Float = 100f
 internal const val DRAG_LIFT_SCALE: Float = 1.03f
 internal const val DRAG_LIFT_ELEVATION_DP: Int = 8
@@ -130,7 +147,7 @@ internal fun buildGestureAccessibilityActions(
     return actions
 }
 
-internal data class ParchmentItemGestureElement(
+internal class ParchmentItemGestureElement(
     val key: Long,
     val index: Int,
     val gestureState: ParchmentItemGestureState,
@@ -158,21 +175,44 @@ internal data class ParchmentItemGestureElement(
         properties["swipeStartEnabled"] = config.swipeStartEnabled
         properties["swipeEndEnabled"] = config.swipeEndEnabled
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentItemGestureElement) return false
+        val identityMatch = key == other.key && index == other.index && gestureState == other.gestureState
+        return identityMatch && config == other.config && callbacks == other.callbacks
+    }
+
+    override fun hashCode(): Int {
+        var result = key.hashCode()
+        result = HASH_MULTIPLIER * result + index
+        result = HASH_MULTIPLIER * result + gestureState.hashCode()
+        result = HASH_MULTIPLIER * result + config.hashCode()
+        return HASH_MULTIPLIER * result + callbacks.hashCode()
+    }
 }
 
 internal class ParchmentItemGestureNode(
-    private var itemKey: Long,
-    private var itemIndex: Int,
-    private var gestureState: ParchmentItemGestureState,
-    private var config: ParchmentItemGestureConfig,
-    private var callbacks: ParchmentItemGestureCallbacks,
-) : DelegatingNode(),
+    @JvmField var itemKey: Long,
+    @JvmField var itemIndex: Int,
+    @JvmField var gestureState: ParchmentItemGestureState,
+    @JvmField var config: ParchmentItemGestureConfig,
+    @JvmField var callbacks: ParchmentItemGestureCallbacks,
+) : Modifier.Node(),
     LayoutModifierNode,
     ParentDataModifierNode,
+    PointerInputModifierNode,
+    KeyInputModifierNode,
     SemanticsModifierNode,
     CompositionLocalConsumerModifierNode {
-    private var dragPointerNode: SuspendingPointerInputModifierNode? = null
-    private var swipePointerNode: SuspendingPointerInputModifierNode? = null
+    @JvmField var gestureMode: Int = MODE_IDLE
+    var trackedPointerId: PointerId? = null
+
+    @JvmField var totalDx: Float = 0f
+
+    @JvmField var totalDy: Float = 0f
+
+    @JvmField var longPressJob: Job? = null
 
     fun updateTarget(
         nextKey: Long,
@@ -182,6 +222,16 @@ internal class ParchmentItemGestureNode(
         nextCallbacks: ParchmentItemGestureCallbacks,
     ) {
         val keyChanged = itemKey != nextKey
+        val swipeEnabled = nextConfig.swipeStartEnabled || nextConfig.swipeEndEnabled
+        val modeDisabled =
+            when (gestureMode) {
+                MODE_DRAG -> !nextConfig.dragEnabled
+                MODE_SWIPE -> !swipeEnabled
+                else -> !nextConfig.dragEnabled && !swipeEnabled
+            }
+        if (keyChanged || gestureState !== nextGestureState || modeDisabled) {
+            onCancelPointerInput()
+        }
         val semanticsChanged =
             keyChanged || itemIndex != nextIndex || config != nextConfig || callbacks != nextCallbacks
         itemKey = nextKey
@@ -189,21 +239,13 @@ internal class ParchmentItemGestureNode(
         gestureState = nextGestureState
         config = nextConfig
         callbacks = nextCallbacks
-        if (keyChanged) {
-            dragPointerNode?.resetPointerInputHandler()
-            swipePointerNode?.resetPointerInputHandler()
-        }
-        syncPointerDelegates()
         if (semanticsChanged && isAttached) {
             invalidateSemantics()
         }
     }
 
-    override fun onAttach() {
-        syncPointerDelegates()
-    }
-
     override fun onDetach() {
+        onCancelPointerInput()
         if (gestureState.activeDragKey == itemKey) {
             gestureState.endDrag(itemKey)
         }
@@ -242,78 +284,200 @@ internal class ParchmentItemGestureNode(
         }
     }
 
-    private fun syncPointerDelegates() {
-        if (config.dragEnabled) {
-            if (dragPointerNode == null) {
-                dragPointerNode = delegate(createDragPointerNode())
+    override fun onPreKeyEvent(event: KeyEvent): Boolean = false
+
+    override fun onKeyEvent(event: KeyEvent): Boolean =
+        handleItemGestureKeyEvent(
+            node = this,
+            event = event,
+            layoutDirection = if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr,
+            hostView = if (isAttached) currentValueOf(LocalView) else null,
+        )
+
+    override fun onPointerEvent(
+        pointerEvent: PointerEvent,
+        pass: PointerEventPass,
+        bounds: IntSize,
+    ) {
+        val anyEnabled = config.dragEnabled || config.swipeStartEnabled || config.swipeEndEnabled
+        if (!anyEnabled) return
+        if (pass == PointerEventPass.Main) {
+            if (gestureMode <= MODE_PENDING) {
+                handleIdleOrPendingEvent(pointerEvent)
+            } else {
+                handleActiveGesturePointerEvent(this, pointerEvent)
             }
-        } else {
-            dragPointerNode?.let { undelegate(it) }
-            dragPointerNode = null
-        }
-        val swipeActive = config.swipeStartEnabled || config.swipeEndEnabled
-        if (swipeActive) {
-            if (swipePointerNode == null) {
-                swipePointerNode = delegate(createSwipePointerNode())
+        } else if (pass == PointerEventPass.Final && gestureMode == MODE_PENDING) {
+            val tracked = pointerEvent.changes.firstOrNull { it.id == trackedPointerId }
+            if (tracked == null || (tracked.previousPressed && tracked.isConsumed)) {
+                onCancelPointerInput()
             }
-        } else {
-            swipePointerNode?.let { undelegate(it) }
-            swipePointerNode = null
         }
     }
 
-    private fun createDragPointerNode(): SuspendingPointerInputModifierNode =
-        SuspendingPointerInputModifierNode {
-            detectDragGesturesAfterLongPress(
-                onDragStart = {
-                    val activeState = gestureState
-                    activeState.hapticHostView = currentValueOf(LocalView)
-                    val zonePx = with(requireDensity()) { config.autoScrollZone.toPx() }
-                    activeState.beginDrag(itemKey, zonePx, requireLayoutDirection(), callbacks.onMove)
-                },
-                onDragEnd = { gestureState.endDrag(itemKey) },
-                onDragCancel = { gestureState.endDrag(itemKey) },
-                onDrag = { change, amount ->
-                    change.consume()
-                    val activeState = gestureState
-                    activeState.hapticHostView = currentValueOf(LocalView)
-                    activeState.activeDragLayoutDirection = requireLayoutDirection()
-                    val zonePx = with(requireDensity()) { config.autoScrollZone.toPx() }
-                    activeState.advanceDrag2D(itemKey, amount.x, amount.y, zonePx, callbacks.onMove)
-                },
-            )
+    override fun onCancelPointerInput() {
+        longPressJob?.cancel()
+        longPressJob = null
+        val previousMode = gestureMode
+        gestureMode = MODE_IDLE
+        trackedPointerId = null
+        totalDx = 0f
+        totalDy = 0f
+        if (previousMode == MODE_DRAG) {
+            gestureState.endDrag(itemKey)
+        } else if (previousMode == MODE_SWIPE) {
+            val direction = if (isAttached) requireLayoutDirection() else LayoutDirection.Ltr
+            gestureState.finishSwipe(itemKey, itemIndex, Float.MAX_VALUE, callbacks, direction)
         }
+    }
 
-    private fun createSwipePointerNode(): SuspendingPointerInputModifierNode =
-        SuspendingPointerInputModifierNode {
-            detectHorizontalDragGestures(
-                onDragStart = {
-                    val activeState = gestureState
-                    activeState.hapticHostView = currentValueOf(LocalView)
-                    activeState.activeSwipeThresholdPx = with(requireDensity()) { config.swipeThreshold.toPx() }
-                },
-                onDragEnd = {
-                    val activeState = gestureState
-                    activeState.hapticHostView = currentValueOf(LocalView)
-                    val thresholdPx = with(requireDensity()) { config.swipeThreshold.toPx() }
-                    activeState.finishSwipe(itemKey, itemIndex, thresholdPx, callbacks, requireLayoutDirection())
-                },
-                onDragCancel = {
-                    gestureState.finishSwipe(itemKey, itemIndex, Float.MAX_VALUE, callbacks, requireLayoutDirection())
-                },
-                onHorizontalDrag = { change, dragAmount ->
-                    change.consume()
-                    val activeState = gestureState
-                    activeState.hapticHostView = currentValueOf(LocalView)
-                    activeState.activeSwipeThresholdPx = with(requireDensity()) { config.swipeThreshold.toPx() }
-                    activeState.updateSwipe(
-                        key = itemKey,
-                        deltaPx = dragAmount,
-                        allowStart = config.swipeStartEnabled,
-                        allowEnd = config.swipeEndEnabled,
-                        layoutDirection = requireLayoutDirection(),
-                    )
-                },
+    private fun handleIdleOrPendingEvent(pointerEvent: PointerEvent) {
+        if (gestureMode == MODE_IDLE) {
+            val changes = pointerEvent.changes
+            val down = if (changes.size == 1) changes[0].takeIf { it.pressed && !it.previousPressed } else null
+            if (down == null) return
+            trackedPointerId = down.id
+            totalDx = 0f
+            totalDy = 0f
+            gestureMode = MODE_PENDING
+            if (config.dragEnabled) {
+                val timeoutMs = currentValueOf(LocalViewConfiguration).longPressTimeoutMillis
+                longPressJob?.cancel()
+                longPressJob =
+                    coroutineScope.launch {
+                        delay(timeoutMs)
+                        activatePendingLongPressDrag(this@ParchmentItemGestureNode)
+                    }
+            }
+            return
+        }
+        handlePendingPointerMove(this, pointerEvent)
+    }
+}
+
+private fun activatePendingLongPressDrag(node: ParchmentItemGestureNode) {
+    val active = node.isAttached && node.gestureMode == MODE_PENDING && node.config.dragEnabled
+    if (!active || node.trackedPointerId == null) return
+    node.gestureState.hapticHostView = node.currentValueOf(LocalView)
+    val zonePx = with(node.requireDensity()) { node.config.autoScrollZone.toPx() }
+    node.gestureState.beginDrag(node.itemKey, zonePx, node.requireLayoutDirection(), node.callbacks.onMove)
+    if (node.gestureState.activeDragKey == node.itemKey) {
+        node.gestureMode = MODE_DRAG
+    } else {
+        node.onCancelPointerInput()
+    }
+}
+
+private fun handlePendingPointerMove(
+    node: ParchmentItemGestureNode,
+    pointerEvent: PointerEvent,
+) {
+    val tracked = pointerEvent.changes.firstOrNull { it.id == node.trackedPointerId }
+    val invalidPointer = tracked == null || !tracked.pressed || tracked.isConsumed
+    if (invalidPointer || pointerEvent.changes.size > 1) {
+        node.onCancelPointerInput()
+        return
+    }
+    val delta = tracked.position - tracked.previousPosition
+    node.totalDx += delta.x
+    node.totalDy += delta.y
+    val touchSlop = node.currentValueOf(LocalViewConfiguration).touchSlop
+    val swipeEnabled = node.config.swipeStartEnabled || node.config.swipeEndEnabled
+    val swipeAllowed = swipeEnabled && node.gestureState.activeDragKey == null
+    val absX = abs(node.totalDx)
+    if (swipeAllowed && absX > touchSlop && absX > abs(node.totalDy)) {
+        beginHorizontalSwipe(node, tracked, touchSlop)
+    } else if (hypot(node.totalDx, node.totalDy) > touchSlop) {
+        node.onCancelPointerInput()
+    }
+}
+
+private fun beginHorizontalSwipe(
+    node: ParchmentItemGestureNode,
+    tracked: PointerInputChange,
+    touchSlop: Float,
+) {
+    node.longPressJob?.cancel()
+    node.longPressJob = null
+    tracked.consume()
+    node.gestureMode = MODE_SWIPE
+    node.gestureState.hapticHostView = node.currentValueOf(LocalView)
+    node.gestureState.activeSwipeThresholdPx = with(node.requireDensity()) { node.config.swipeThreshold.toPx() }
+    val swipeDelta = node.totalDx - sign(node.totalDx) * touchSlop
+    if (swipeDelta != 0f) {
+        node.gestureState.updateSwipe(
+            key = node.itemKey,
+            deltaPx = swipeDelta,
+            allowStart = node.config.swipeStartEnabled,
+            allowEnd = node.config.swipeEndEnabled,
+            layoutDirection = node.requireLayoutDirection(),
+        )
+    }
+}
+
+private fun handleActiveGesturePointerEvent(
+    node: ParchmentItemGestureNode,
+    pointerEvent: PointerEvent,
+) {
+    val tracked = pointerEvent.changes.firstOrNull { it.id == node.trackedPointerId }
+    if (node.gestureMode == MODE_DRAG) {
+        handleActiveDragPointer(node, tracked)
+    } else {
+        handleActiveSwipePointer(node, tracked)
+    }
+}
+
+private fun handleActiveDragPointer(
+    node: ParchmentItemGestureNode,
+    tracked: PointerInputChange?,
+) {
+    if (tracked == null || !tracked.pressed || tracked.isConsumed) {
+        if (tracked != null && !tracked.pressed && !tracked.isConsumed) tracked.consume()
+        node.onCancelPointerInput()
+        return
+    }
+    val amount = tracked.position - tracked.previousPosition
+    tracked.consume()
+    val activeState = node.gestureState
+    activeState.hapticHostView = node.currentValueOf(LocalView)
+    activeState.activeDragLayoutDirection = node.requireLayoutDirection()
+    val zonePx = with(node.requireDensity()) { node.config.autoScrollZone.toPx() }
+    activeState.advanceDrag2D(node.itemKey, amount.x, amount.y, zonePx, node.callbacks.onMove)
+}
+
+private fun handleActiveSwipePointer(
+    node: ParchmentItemGestureNode,
+    tracked: PointerInputChange?,
+) {
+    val activeState = node.gestureState
+    if (tracked == null || tracked.isConsumed) {
+        node.onCancelPointerInput()
+    } else if (!tracked.pressed) {
+        tracked.consume()
+        activeState.hapticHostView = node.currentValueOf(LocalView)
+        val thresholdPx = with(node.requireDensity()) { node.config.swipeThreshold.toPx() }
+        activeState.finishSwipe(
+            key = node.itemKey,
+            index = node.itemIndex,
+            thresholdPx = thresholdPx,
+            callbacks = node.callbacks,
+            layoutDirection = node.requireLayoutDirection(),
+        )
+        node.gestureMode = MODE_IDLE
+        node.trackedPointerId = null
+    } else {
+        val dragAmount = tracked.position.x - tracked.previousPosition.x
+        tracked.consume()
+        activeState.hapticHostView = node.currentValueOf(LocalView)
+        activeState.activeSwipeThresholdPx = with(node.requireDensity()) { node.config.swipeThreshold.toPx() }
+        if (dragAmount != 0f) {
+            activeState.updateSwipe(
+                key = node.itemKey,
+                deltaPx = dragAmount,
+                allowStart = node.config.swipeStartEnabled,
+                allowEnd = node.config.swipeEndEnabled,
+                layoutDirection = node.requireLayoutDirection(),
             )
         }
+    }
 }

@@ -6,17 +6,26 @@ package mobi.parchment;
 import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import mobi.parchment.playground.Preset;
 import mobi.parchment.sample.R;
 
 public final class MenuActivity extends Activity {
+    @Nullable private TvBrowseHome mTvHome;
+
     @Override
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
+        if (TvMode.isTelevision(this)) {
+            mTvHome = new TvBrowseHome(this, state);
+            return;
+        }
         setContentView(R.layout.activity_menu);
         findViewById(R.id.menu_search)
                 .setOnClickListener(new MenuCard(new Intent(this, CatalogActivity.class)));
@@ -79,6 +88,76 @@ public final class MenuActivity extends Activity {
                 R.drawable.atlas_pool,
                 new Intent(this, CoastalCinemaActivity.class));
         items.addView(flagships);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (mTvHome != null) {
+            mTvHome.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mTvHome != null) {
+            mTvHome.onResume();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mTvHome != null) {
+            mTvHome.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    protected void onSaveInstanceState(@NonNull final Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (mTvHome != null) {
+            mTvHome.onSaveInstanceState(outState);
+        }
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        if (mTvHome != null) {
+            mTvHome.onTrimMemory(level);
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        if (mTvHome != null) {
+            mTvHome.onLowMemory();
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (mTvHome != null) {
+            mTvHome.onDestroy();
+            mTvHome = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        if (mTvHome != null && mTvHome.handleKeyEvent(event)) {
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Nullable
+    TvBrowseHome tvHomeForTest() {
+        return mTvHome;
     }
 
     private void addFlagship(

@@ -25,6 +25,7 @@ private const val PLATE_ID_BASE: Long = 2500L
 private const val ISSUE_ID_BASE: Long = 3001L
 private const val TRAVEL_ID_BASE: Long = 4001L
 private const val MEDIA_PAGE_SIZE: Int = 8
+private const val MEDIA_STILL_INTERVAL: Int = 4
 private const val MEDIA_ID_BASE: Long = 5001L
 private const val SPATIAL_ID_BASE: Long = 6001L
 private const val MEDIA_DURATION_BASE_MS: Long = 24_000L
@@ -518,14 +519,16 @@ internal fun buildMediaPage(page: Int): MediaClipList =
         List(MEDIA_PAGE_SIZE) { offset ->
             val ordinal = page * MEDIA_PAGE_SIZE + offset
             val plate = coastalPlateForIndex(ordinal)
+            val isVideo = ((ordinal + 1) % MEDIA_STILL_INTERVAL) != 0
             MediaClip(
                 id = MEDIA_ID_BASE + ordinal,
                 title = "Clip P${page + 1}-${offset + 1} · ${plate.title}",
-                durationMs = MEDIA_DURATION_BASE_MS + (offset * MEDIA_DURATION_STEP_MS),
+                durationMs = if (isVideo) MEDIA_DURATION_BASE_MS + (offset * MEDIA_DURATION_STEP_MS) else 0L,
                 tint = CoastalDatasetStyle.tintForIndex(ordinal),
-                subtitle = plate.note,
+                subtitle = if (isVideo) plate.note else "Still photo interstitial · ${plate.note}",
                 artworkRes = plate.artworkRes,
                 framing = plate.framing,
+                isVideo = isVideo,
             )
         },
     )

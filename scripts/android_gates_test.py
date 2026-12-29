@@ -64,7 +64,8 @@ class AndroidGatesTest(unittest.TestCase):
                 encoding="utf-8",
             )
             (scripts / "stub_test.py").write_text(
-                "import unittest\nclass StubTest(unittest.TestCase):\n    def test_ok(self): pass\n",
+                "import sys, unittest\nclass StubTest(unittest.TestCase):\n"
+                "    def test_ok(self): self.assertTrue(sys.flags.dont_write_bytecode)\n",
                 encoding="utf-8",
             )
             trial = root / "checks/mosaic-trial"
@@ -217,6 +218,7 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_aar_extras --aar adpf/build/outputs/aar/adpf-release.aar --require-lint",
                 "check_aar_extras --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint",
+                "check_aar_extras --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint",
                 "check_footprint_budgets --check",
                 "verify_compose_native_consumer",
                 "verify_compose_consumer",
