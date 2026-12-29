@@ -32,11 +32,17 @@ from check_showcase_apk import (  # noqa: E402
 MANIFEST = f"""
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{PACKAGE}">
     <uses-sdk android:minSdkVersion="24" />
-    <application android:debuggable="true">
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <application android:debuggable="true" android:banner="@drawable/tv_banner">
         <activity android:name="{ACTIVITY}" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
         <provider
@@ -99,6 +105,18 @@ class ShowcaseChecks(unittest.TestCase):
             ("<category", '<data android:scheme="http"/><category'),
             ("<category", "</intent-filter><intent-filter><category"),
             ("android.intent.category.LAUNCHER", "android.intent.category.DEFAULT"),
+            ("android.intent.category.LEANBACK_LAUNCHER", "android.intent.category.DEFAULT"),
+            (' android:banner="@drawable/tv_banner"', ""),
+            ('<uses-feature android:name="android.software.leanback" android:required="false" />', ""),
+            (
+                '<uses-feature android:name="android.software.leanback" android:required="false" />',
+                '<uses-feature android:name="android.software.leanback" android:required="true" />',
+            ),
+            ('<uses-feature android:name="android.hardware.touchscreen" android:required="false" />', ""),
+            (
+                '<uses-feature android:name="android.hardware.touchscreen" android:required="false" />',
+                '<uses-feature android:name="android.hardware.touchscreen" android:required="true" />',
+            ),
             ("</application>", '<activity-alias android:exported="true"/></application>'),
             ("</application>", '<activity android:name=".Extra" android:exported="true"/></application>'),
         ):

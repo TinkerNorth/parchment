@@ -15,6 +15,9 @@ PACKAGE = "mobi.parchment.showcase"
 ACTIVITY = PACKAGE + ".ShowcaseActivity"
 MAIN = "android.intent.action.MAIN"
 LAUNCHER = "android.intent.category.LAUNCHER"
+LEANBACK_LAUNCHER = "android.intent.category.LEANBACK_LAUNCHER"
+FEATURE_LEANBACK = "android.software.leanback"
+FEATURE_TOUCHSCREEN = "android.hardware.touchscreen"
 SHELF = "mobi.parchment.compose.ParchmentShelfKt"
 LAZY_STATE = "mobi.parchment.compose.lazy.ParchmentStateKt"
 LIST = "mobi.parchment.widget.adapterview.listview.ListView"
@@ -93,6 +96,23 @@ def verify_manifest(xml):
         for intent in exported[0].findall("intent-filter")
     ):
         raise ValueError("MAIN and LAUNCHER must share a filter without data requirements")
+    if not any(
+        any(node.get(ANDROID + "name") == MAIN for node in intent.findall("action"))
+        and any(node.get(ANDROID + "name") == LEANBACK_LAUNCHER for node in intent.findall("category"))
+        and intent.find("data") is None
+        for intent in exported[0].findall("intent-filter")
+    ):
+        raise ValueError("MAIN and LEANBACK_LAUNCHER must share a filter without data requirements")
+    if not app.get(ANDROID + "banner"):
+        raise ValueError("Expected android:banner on application for Google TV launcher discovery")
+    features = {
+        tag.get(ANDROID + "name"): tag.get(ANDROID + "required", "true")
+        for tag in manifest.findall("uses-feature")
+    }
+    if features.get(FEATURE_LEANBACK) != "false":
+        raise ValueError("Expected optional android.software.leanback uses-feature (required=\"false\")")
+    if features.get(FEATURE_TOUCHSCREEN) != "false":
+        raise ValueError("Expected optional android.hardware.touchscreen uses-feature (required=\"false\")")
 
 
 def verify_classes(classes):

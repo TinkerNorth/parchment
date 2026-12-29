@@ -7,35 +7,47 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -45,13 +57,17 @@ import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.parchmentTvFocusGroup
 
 private const val TOP_BAR_MIN_HEIGHT_DP: Int = 52
 private const val TOUCH_TARGET_MIN_DP: Int = 48
 private const val CONTROLS_SHEET_MAX_FRACTION: Float = 0.68f
+private const val TV_CONTROLS_DRAWER_WIDTH_DP: Int = 360
+private const val TV_CONTROLS_CORNER_DP: Int = 20
 private const val SHEET_SCRIM_ALPHA: Float = 0.62f
 private const val CHIP_PAD_H_DP: Int = 14
 private const val CHIP_PAD_V_DP: Int = 10
+private const val CHIP_PILL_CORNER_DP: Int = 20
 private const val BADGE_PAD_H_DP: Int = 8
 private const val BADGE_PAD_V_DP: Int = 4
 private const val CHEVRON_SIZE_DP: Int = 18
@@ -77,28 +93,59 @@ internal fun ShowcaseStageScaffold(
     content: @Composable () -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
-    Box(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .background(tokens.colors.surfaces.canvas),
-    ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (!chrome.stageOnly) {
-                ShowcaseStageTopBar(chrome = chrome, callbacks = callbacks)
+    val tvConfig = LocalShowcaseTvConfig.current
+    val focusHost = LocalShowcaseTvFocusHost.current
+    val topControlsRequester = remember { FocusRequester() }
+    var topControlsAttached by remember { mutableStateOf(false) }
+
+    StageChromeParts.ControlsFocusRestoreEffect(
+        controlsOpen = chrome.controlsOpen,
+        isTv = tvConfig.isTv,
+        focusHost = focusHost,
+        topControlsRequester = topControlsRequester,
+        topControlsAttached = { topControlsAttached },
+    )
+    DisposableEffect(focusHost) {
+        focusHost.stageContentAttached = true
+        onDispose { focusHost.stageContentAttached = false }
+    }
+    LaunchedEffect(chrome.screen, tvConfig.isTv) {
+        if (tvConfig.isTv && !chrome.controlsOpen) {
+            withFrameNanos { }
+            if (!focusHost.requestStageContentFocus()) {
+                return@LaunchedEffect
             }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        }
+    }
+    val backgroundBlocked = chrome.controlsOpen || focusHost.isModalActive
+
+    Box(modifier = Modifier.fillMaxSize().background(tokens.colors.surfaces.canvas)) {
+        Column(modifier = Modifier.fillMaxSize().tvFocusBlocked(backgroundBlocked)) {
+            if (!chrome.stageOnly && !tvConfig.isTv) {
+                DisposableEffect(Unit) {
+                    topControlsAttached = true
+                    onDispose { topControlsAttached = false }
+                }
+                ShowcaseStageTopBar(
+                    chrome = chrome,
+                    callbacks = callbacks,
+                    controlsRequester = topControlsRequester,
+                    onControlsTriggered = { focusHost.controlsOpenedFromTrigger = true },
+                )
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .focusRequester(focusHost.stageContentRequester)
+                        .parchmentTvFocusGroup(),
+            ) {
                 content()
             }
         }
         if (chrome.controlsOpen && !chrome.stageOnly) {
-            ShowcaseControlsSheet(
-                chrome = chrome,
-                callbacks = callbacks,
-                statusTag = statusTag,
-                statusProvider = statusProvider,
-                controlsContent = controlsContent,
-            )
+            ShowcaseControlsSheet(chrome, callbacks, statusTag, statusProvider, controlsContent)
         }
     }
 }
@@ -108,6 +155,8 @@ internal fun ShowcaseStageTopBar(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
     modifier: Modifier = Modifier,
+    controlsRequester: FocusRequester? = null,
+    onControlsTriggered: () -> Unit = {},
 ) {
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
@@ -141,7 +190,16 @@ internal fun ShowcaseStageTopBar(
             )
             StageChromeParts.ControlsToggleButton(
                 controlsOpen = chrome.controlsOpen,
-                onClick = { callbacks.onToggleControls(!chrome.controlsOpen) },
+                modifier =
+                    if (controlsRequester != null) {
+                        Modifier.focusRequester(controlsRequester)
+                    } else {
+                        Modifier
+                    },
+                onClick = {
+                    onControlsTriggered()
+                    callbacks.onToggleControls(!chrome.controlsOpen)
+                },
             )
         }
         Box(
@@ -162,12 +220,26 @@ internal fun ShowcaseControlsSheet(
     statusProvider: () -> String,
     controlsContent: @Composable () -> Unit,
 ) {
-    val tokens = LocalCoastalTokens.current
     val shapes = LocalCoastalShapes.current
-    val sheetConsumeSource = remember { MutableInteractionSource() }
+    val tvConfig = LocalShowcaseTvConfig.current
+    val focusHost = LocalShowcaseTvFocusHost.current
+    val closeFocusRequester = remember { FocusRequester() }
+    var closeAttached by remember { mutableStateOf(false) }
+
+    DisposableEffect(focusHost) {
+        focusHost.pushModal()
+        onDispose { focusHost.popModal() }
+    }
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        closeFocusRequester.requestFocusIfAttached(closeAttached)
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val maxSheetHeight = maxHeight * CONTROLS_SHEET_MAX_FRACTION
+        val drawerShape =
+            remember {
+                RoundedCornerShape(topStart = TV_CONTROLS_CORNER_DP.dp, bottomStart = TV_CONTROLS_CORNER_DP.dp)
+            }
         Box(
             modifier =
                 Modifier
@@ -176,39 +248,34 @@ internal fun ShowcaseControlsSheet(
                     .semantics {
                         testTag = "controls:scrim"
                         contentDescription = "Close controls"
-                    }.clickable(role = Role.Button) {
-                        callbacks.onToggleControls(false)
+                    }.pointerInput(callbacks) {
+                        detectTapGestures { callbacks.onToggleControls(false) }
                     },
         )
-        Column(
-            modifier =
+        val panelMod =
+            if (tvConfig.isTv) {
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(TV_CONTROLS_DRAWER_WIDTH_DP.dp.coerceAtMost(maxWidth))
+                    .fillMaxHeight()
+                    .semantics { testTag = "tv:controls_drawer" }
+            } else {
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-                    .clip(shapes.sheetTop)
-                    .background(tokens.colors.surfaces.surface)
-                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.sheetTop)
-                    .clickable(interactionSource = sheetConsumeSource, indication = null, onClick = {})
-                    .padding(tokens.spacing.lg),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-        ) {
-            StageChromeParts.SheetHeader(onClose = { callbacks.onToggleControls(false) })
-            CoastalTelemetryStatusLeaf(statusTag = statusTag, statusProvider = statusProvider)
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f, fill = false)
-                        .semantics { testTag = "controls:sheet_scroll" }
-                        .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-            ) {
-                StageChromeParts.EngineAndFoldSection(chrome = chrome, callbacks = callbacks)
-                StageChromeParts.LoadStateSection(loadState = chrome.loadState, onSelect = callbacks.onSelectLoadState)
-                controlsContent()
+                    .heightIn(max = maxHeight * CONTROLS_SHEET_MAX_FRACTION)
             }
-        }
+        StageChromeParts.ControlsPanel(
+            chrome = chrome,
+            callbacks = callbacks,
+            statusTag = statusTag,
+            statusProvider = statusProvider,
+            panelShape = if (tvConfig.isTv) drawerShape else shapes.sheetTop,
+            closeRequester = closeFocusRequester,
+            onCloseAttachChanged = { closeAttached = it },
+            modifier = panelMod,
+            controlsContent = controlsContent,
+        )
     }
 }
 
@@ -223,6 +290,8 @@ internal fun CoastalChip(
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
     val backgroundColor = if (selected) tokens.colors.ink.accent else tokens.colors.surfaces.raised
     val textColor = if (selected) tokens.colors.ink.onAccent else tokens.colors.ink.text
     val borderColor = if (selected) tokens.colors.ink.accent else tokens.colors.surfaces.outline
@@ -232,14 +301,17 @@ internal fun CoastalChip(
             modifier
                 .widthIn(min = TOUCH_TARGET_MIN_DP.dp)
                 .heightIn(min = TOUCH_TARGET_MIN_DP.dp)
+                .coastalTvFocusable(cornerRadius = CHIP_PILL_CORNER_DP.dp)
                 .clip(shapes.pill)
                 .background(backgroundColor)
                 .border(SHOWCASE_BORDER_DP.dp, borderColor, shapes.pill)
                 .semantics {
                     testTag = tag
                     this.selected = selected
-                }.clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = CHIP_PAD_H_DP.dp, vertical = CHIP_PAD_V_DP.dp),
+                }.clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onClick()
+                }.padding(horizontal = CHIP_PAD_H_DP.dp, vertical = CHIP_PAD_V_DP.dp),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(
@@ -390,18 +462,105 @@ internal fun CoastalTelemetryStatusLeaf(
 @Immutable
 private object StageChromeParts {
     @Composable
+    fun ControlsFocusRestoreEffect(
+        controlsOpen: Boolean,
+        isTv: Boolean,
+        focusHost: ShowcaseTvFocusHost,
+        topControlsRequester: FocusRequester,
+        topControlsAttached: () -> Boolean,
+    ) {
+        var wasControlsOpen by remember { mutableStateOf(controlsOpen) }
+        LaunchedEffect(controlsOpen, isTv) {
+            if (wasControlsOpen && !controlsOpen) {
+                withFrameNanos { }
+                val restored =
+                    if (focusHost.controlsOpenedFromTrigger) {
+                        if (isTv) {
+                            focusHost.requestRailControlsFocus()
+                        } else if (topControlsAttached()) {
+                            topControlsRequester.requestFocus()
+                        } else {
+                            false
+                        }
+                    } else {
+                        focusHost.restoreStageFocusAfterControls()
+                    }
+                if (!restored && isTv && !focusHost.restoreStageFocusAfterControls()) {
+                    focusHost.controlsOpenedFromTrigger = false
+                } else {
+                    focusHost.controlsOpenedFromTrigger = false
+                }
+            }
+            wasControlsOpen = controlsOpen
+        }
+    }
+
+    @Composable
+    fun ControlsPanel(
+        chrome: ShowcaseStageChromeState,
+        callbacks: ShowcaseStageChromeCallbacks,
+        statusTag: String,
+        statusProvider: () -> String,
+        panelShape: RoundedCornerShape,
+        closeRequester: FocusRequester,
+        onCloseAttachChanged: (Boolean) -> Unit,
+        modifier: Modifier = Modifier,
+        controlsContent: @Composable () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val tvConfig = LocalShowcaseTvConfig.current
+        Column(
+            modifier =
+                modifier
+                    .clip(panelShape)
+                    .background(tokens.colors.surfaces.surface)
+                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, panelShape)
+                    .pointerInput(Unit) { detectTapGestures { } }
+                    .tvFocusTrapGroup()
+                    .padding(tokens.spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+        ) {
+            DisposableEffect(Unit) {
+                onCloseAttachChanged(true)
+                onDispose { onCloseAttachChanged(false) }
+            }
+            SheetHeader(closeRequester = closeRequester, onClose = { callbacks.onToggleControls(false) })
+            CoastalTelemetryStatusLeaf(statusTag = statusTag, statusProvider = statusProvider)
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = !tvConfig.isTv)
+                        .semantics { testTag = "controls:sheet_scroll" }
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+            ) {
+                EngineAndFoldSection(chrome = chrome, callbacks = callbacks)
+                LoadStateSection(loadState = chrome.loadState, onSelect = callbacks.onSelectLoadState)
+                controlsContent()
+            }
+        }
+    }
+
+    @Composable
     fun BackButton(onClick: () -> Unit) {
         val tokens = LocalCoastalTokens.current
         val shapes = LocalCoastalShapes.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
         Box(
             modifier =
                 Modifier
                     .size(TOUCH_TARGET_MIN_DP.dp)
+                    .coastalTvFocusable(cornerRadius = tokens.spacing.sm)
                     .clip(shapes.badge)
                     .semantics {
                         testTag = "stage:back"
                         contentDescription = "Back to Home"
-                    }.clickable(role = Role.Button, onClick = onClick),
+                    }.clickable(role = Role.Button) {
+                        audio.playClick(view)
+                        onClick()
+                    },
             contentAlignment = Alignment.Center,
         ) {
             CoastalChevronIcon(direction = CoastalChevronDirection.BACK, tint = tokens.colors.ink.accent)
@@ -412,27 +571,33 @@ private object StageChromeParts {
     fun ControlsToggleButton(
         controlsOpen: Boolean,
         onClick: () -> Unit,
+        modifier: Modifier = Modifier,
     ) {
         val tokens = LocalCoastalTokens.current
         val typography = LocalCoastalTypography.current
         val shapes = LocalCoastalShapes.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
         val bg = if (controlsOpen) tokens.colors.ink.accent else tokens.colors.surfaces.raised
         val border = if (controlsOpen) tokens.colors.ink.accent else tokens.colors.surfaces.outline
         val textColor = if (controlsOpen) tokens.colors.ink.onAccent else tokens.colors.ink.text
 
         Box(
             modifier =
-                Modifier
+                modifier
                     .widthIn(min = TOUCH_TARGET_MIN_DP.dp)
                     .heightIn(min = TOUCH_TARGET_MIN_DP.dp)
+                    .coastalTvFocusable(cornerRadius = CHIP_PILL_CORNER_DP.dp)
                     .clip(shapes.pill)
                     .background(bg)
                     .border(SHOWCASE_BORDER_DP.dp, border, shapes.pill)
                     .semantics {
                         testTag = "stage:controls_toggle"
                         selected = controlsOpen
-                    }.clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
+                    }.clickable(role = Role.Button) {
+                        audio.playClick(view)
+                        onClick()
+                    }.padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
@@ -445,7 +610,10 @@ private object StageChromeParts {
     }
 
     @Composable
-    fun SheetHeader(onClose: () -> Unit) {
+    fun SheetHeader(
+        closeRequester: FocusRequester,
+        onClose: () -> Unit,
+    ) {
         val typography = LocalCoastalTypography.current
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -459,7 +627,13 @@ private object StageChromeParts {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            CoastalChip(label = "Close", selected = false, tag = "stage:controls_close", onClick = onClose)
+            CoastalChip(
+                label = "Close",
+                selected = false,
+                tag = "stage:controls_close",
+                modifier = Modifier.focusRequester(closeRequester),
+                onClick = onClose,
+            )
         }
     }
 

@@ -13,20 +13,33 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -37,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.LazyParchmentList
+import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.ParchmentWorkingRangeObserver
@@ -66,6 +80,11 @@ private const val HOME_THUMBNAIL_SIZE_DP: Int = 56
 private const val HOME_PREFETCH_LOOKAHEAD: Int = 3
 private const val HOME_TOPIC_FIRST_INDEX: Int = 4
 private const val HOME_MAX_TEXT_LINES: Int = 2
+private const val HOME_TV_WIDESCREEN_DP: Int = 560
+private const val HOME_TV_HERO_WEIGHT: Float = 1.35f
+private const val HOME_TV_TOPIC_SHELF_HEIGHT_DP: Int = 112
+private const val HOME_TV_TOPIC_CARD_WIDTH_DP: Int = 232
+private const val HOME_PILL_CORNER_DP: Int = 20
 
 private const val HOME_KEY_HEADER: Long = 10_001L
 private const val HOME_KEY_HERO: Long = 10_002L
@@ -82,8 +101,19 @@ internal fun CoastalHomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val tokens = LocalCoastalTokens.current
+    val tvConfig = LocalShowcaseTvConfig.current
     val listState = rememberParchmentState()
+    val heroFocusRequester = remember { FocusRequester() }
+    var heroAttached by remember { mutableStateOf(false) }
+
     HomeThumbnailPrefetchEffect(listState = listState, topics = topics)
+
+    LaunchedEffect(tvConfig.isTv, heroAttached) {
+        if (tvConfig.isTv && heroAttached) {
+            withFrameNanos { }
+            heroFocusRequester.requestFocusIfAttached(heroAttached)
+        }
+    }
 
     BoxWithConstraints(
         modifier =
@@ -93,20 +123,34 @@ internal fun CoastalHomeScreen(
     ) {
         val columnMaxWidth =
             when {
+                tvConfig.isTv -> maxWidth
                 maxWidth >= HOME_BREAKPOINT_LARGE_DP.dp -> HOME_MAX_WIDTH_LARGE_DP.dp
                 maxWidth >= HOME_BREAKPOINT_MEDIUM_DP.dp -> HOME_MAX_WIDTH_MEDIUM_DP.dp
                 else -> maxWidth
             }
         val effectiveColumnWidth = (columnMaxWidth - (HOME_HORIZONTAL_PAD_DP * 2).dp).coerceAtLeast(0.dp)
-        CoastalHomeList(
-            listState = listState,
-            columnMaxWidth = columnMaxWidth,
-            effectiveColumnWidth = effectiveColumnWidth,
-            engine = engine,
-            topics = topics,
-            onOpenScreen = onOpenScreen,
-            onCycleEngine = onCycleEngine,
-        )
+        if (tvConfig.isTv && maxWidth >= HOME_TV_WIDESCREEN_DP.dp) {
+            CoastalTvWidescreenHome(
+                engine = engine,
+                topics = topics,
+                heroFocusRequester = heroFocusRequester,
+                onHeroAttachChanged = { heroAttached = it },
+                onOpenScreen = onOpenScreen,
+                onCycleEngine = onCycleEngine,
+            )
+        } else {
+            CoastalHomeList(
+                listState = listState,
+                columnMaxWidth = columnMaxWidth,
+                effectiveColumnWidth = effectiveColumnWidth,
+                engine = engine,
+                topics = topics,
+                heroFocusRequester = if (tvConfig.isTv) heroFocusRequester else null,
+                onHeroAttachChanged = { heroAttached = it },
+                onOpenScreen = onOpenScreen,
+                onCycleEngine = onCycleEngine,
+            )
+        }
     }
 }
 
@@ -137,25 +181,78 @@ private fun HomeThumbnailPrefetchEffect(
 }
 
 @Composable
+private fun CoastalTvWidescreenHome(
+    engine: ShowcaseEngine,
+    topics: HomeTopicList,
+    heroFocusRequester: FocusRequester,
+    onHeroAttachChanged: (Boolean) -> Unit,
+    onOpenScreen: (ShowcaseScreen) -> Unit,
+    onCycleEngine: () -> Unit,
+) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shelfState = rememberParchmentState()
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+    ) {
+        CoastalHomeHeader(engine, onCycleEngine)
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+        ) {
+            CoastalHomeParts.HeroSlot(
+                requester = heroFocusRequester,
+                onAttachChanged = onHeroAttachChanged,
+                modifier = Modifier.weight(HOME_TV_HERO_WEIGHT).fillMaxHeight(),
+                onClick = { onOpenScreen(ShowcaseScreen.G4_TRAVEL) },
+            )
+            CoastalHomeParts.TvSpotlightColumn(
+                modifier = Modifier.weight(1f).fillMaxHeight(),
+                onOpenGallery = { onOpenScreen(ShowcaseScreen.G2_PHOTOS) },
+                onOpenSpatial = { onOpenScreen(ShowcaseScreen.SPATIAL_GALLERY) },
+            )
+        }
+        BasicText(
+            text = "EXPLORE BY FEATURE",
+            style = typography.eyebrow,
+            modifier = Modifier.fillMaxWidth().semantics { heading() },
+        )
+        LazyParchmentShelf(
+            modifier = Modifier.fillMaxWidth().height(HOME_TV_TOPIC_SHELF_HEIGHT_DP.dp).parchmentFrameRate(shelfState),
+            state = shelfState,
+            spacing = tokens.spacing.md,
+        ) {
+            items(count = topics.size, key = { HOME_KEY_TOPIC_BASE + topics[it].screen.ordinal }) { index ->
+                val topic = topics[index]
+                CoastalHomeParts.TopicCard(
+                    topic = topic,
+                    modifier = Modifier.width(HOME_TV_TOPIC_CARD_WIDTH_DP.dp).fillMaxHeight(),
+                    onClick = { onOpenScreen(topic.screen) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun CoastalHomeList(
     listState: ParchmentState,
     columnMaxWidth: Dp,
     effectiveColumnWidth: Dp,
     engine: ShowcaseEngine,
     topics: HomeTopicList,
+    heroFocusRequester: FocusRequester?,
+    onHeroAttachChanged: (Boolean) -> Unit,
     onOpenScreen: (ShowcaseScreen) -> Unit,
     onCycleEngine: () -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
-
+    val horizontalPad = if (LocalShowcaseTvConfig.current.isTv) tokens.spacing.xs else HOME_HORIZONTAL_PAD_DP.dp
     val listPadding =
-        PaddingValues(
-            start = HOME_HORIZONTAL_PAD_DP.dp,
-            top = tokens.spacing.md,
-            end = HOME_HORIZONTAL_PAD_DP.dp,
-            bottom = tokens.spacing.xl,
-        )
+        PaddingValues(start = horizontalPad, top = tokens.spacing.md, end = horizontalPad, bottom = tokens.spacing.xl)
 
     LazyParchmentList(
         modifier = Modifier.fillMaxSize().parchmentFrameRate(listState),
@@ -165,11 +262,18 @@ private fun CoastalHomeList(
     ) {
         item(key = HOME_KEY_HEADER) { HomeColumnSlot(columnMaxWidth) { CoastalHomeHeader(engine, onCycleEngine) } }
         item(key = HOME_KEY_HERO) {
-            HomeColumnSlot(columnMaxWidth) { CoastalHomeHeroCard { onOpenScreen(ShowcaseScreen.G4_TRAVEL) } }
+            HomeColumnSlot(columnMaxWidth) {
+                CoastalHomeParts.HeroSlot(
+                    requester = heroFocusRequester,
+                    onAttachChanged = onHeroAttachChanged,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenScreen(ShowcaseScreen.G4_TRAVEL) },
+                )
+            }
         }
         item(key = HOME_KEY_SPOTLIGHTS) {
             HomeColumnSlot(columnMaxWidth) {
-                CoastalHomeSpotlightRow(
+                CoastalHomeParts.SpotlightRow(
                     availableWidth = effectiveColumnWidth,
                     onOpenGallery = { onOpenScreen(ShowcaseScreen.G2_PHOTOS) },
                     onOpenSpatial = { onOpenScreen(ShowcaseScreen.SPATIAL_GALLERY) },
@@ -187,7 +291,11 @@ private fun CoastalHomeList(
         }
         items(count = topics.size, key = { HOME_KEY_TOPIC_BASE + topics[it].screen.ordinal }) { index ->
             val topic = topics[index]
-            HomeColumnSlot(columnMaxWidth) { CoastalHomeTopicCard(topic) { onOpenScreen(topic.screen) } }
+            HomeColumnSlot(columnMaxWidth) {
+                CoastalHomeParts.TopicCard(topic = topic, modifier = Modifier.fillMaxWidth()) {
+                    onOpenScreen(topic.screen)
+                }
+            }
         }
     }
 }
@@ -247,51 +355,113 @@ private fun HomeEnginePill(
     val tokens = LocalCoastalTokens.current
     val typography = LocalCoastalTypography.current
     val shapes = LocalCoastalShapes.current
+    val audio = LocalShowcaseTvAudio.current
+    val view = LocalView.current
 
     Box(
         modifier =
             Modifier
                 .widthIn(min = HOME_ENGINE_MIN_DP.dp)
                 .heightIn(min = HOME_ENGINE_MIN_DP.dp)
+                .coastalTvFocusable(cornerRadius = HOME_PILL_CORNER_DP.dp)
                 .clip(shapes.pill)
                 .background(tokens.colors.surfaces.raised)
                 .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.pill)
                 .semantics {
                     testTag = "home:engine_pill"
                     contentDescription = "Engine ${engine.label}. Tap to switch"
-                }.clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
+                }.clickable(role = Role.Button) {
+                    audio.playClick(view)
+                    onClick()
+                }.padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
         contentAlignment = Alignment.Center,
     ) {
         BasicText(text = engine.label, style = typography.monoBadge, maxLines = 1, softWrap = false)
     }
 }
 
-@Composable
-private fun CoastalHomeHeroCard(onClick: () -> Unit) {
-    val tokens = LocalCoastalTokens.current
-    val typography = LocalCoastalTypography.current
-    val shapes = LocalCoastalShapes.current
-
-    Box(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = HOME_HERO_MIN_HEIGHT_DP.dp)
-                .clip(shapes.card)
-                .background(tokens.colors.surfaces.surface)
-                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
-                .semantics(mergeDescendants = true) {
-                    testTag = "home:hero_atlas"
-                    contentDescription = "Explore Tidal atlas, the parallax gallery"
-                }.clickable(role = Role.Button, onClick = onClick),
+@Immutable
+private object CoastalHomeParts {
+    @Composable
+    fun HeroSlot(
+        requester: FocusRequester?,
+        onAttachChanged: (Boolean) -> Unit,
+        modifier: Modifier,
+        onClick: () -> Unit,
     ) {
-        CoastalArtworkCanvas(tokens.atlasPrints.light, CoastFraming.Top, Modifier.matchParentSize())
+        if (requester != null) {
+            DisposableEffect(Unit) {
+                onAttachChanged(true)
+                onDispose { onAttachChanged(false) }
+            }
+        }
+        val focusMod = if (requester != null) modifier.focusRequester(requester) else modifier
+        HeroCard(modifier = focusMod, onClick = onClick)
+    }
+
+    @Composable
+    fun TvSpotlightColumn(
+        modifier: Modifier,
+        onOpenGallery: () -> Unit,
+        onOpenSpatial: () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(tokens.spacing.md)) {
+            SpotlightCard(
+                title = "Coastal Gallery",
+                artworkRes = tokens.atlasPrints.arch,
+                tag = "home:spotlight_gallery",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onOpenGallery,
+            )
+            SpotlightCard(
+                title = "Spatial 3D Folio",
+                artworkRes = tokens.atlasPrints.wharf,
+                tag = "home:spotlight_spatial",
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                onClick = onOpenSpatial,
+            )
+        }
+    }
+
+    @Composable
+    fun HeroCard(
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val shapes = LocalCoastalShapes.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
+
+        Box(
+            modifier =
+                modifier
+                    .heightIn(min = HOME_HERO_MIN_HEIGHT_DP.dp)
+                    .coastalTvFocusable(cornerRadius = tokens.spacing.cardRadius)
+                    .clip(shapes.card)
+                    .background(tokens.colors.surfaces.surface)
+                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                    .semantics(mergeDescendants = true) {
+                        testTag = "home:hero_atlas"
+                        contentDescription = "Explore Tidal atlas, the parallax gallery"
+                    }.clickable(role = Role.Button) {
+                        audio.playClick(view)
+                        onClick()
+                    },
+        ) {
+            CoastalArtworkCanvas(tokens.atlasPrints.light, CoastFraming.Top, Modifier.matchParentSize())
+            HeroCaption(Modifier.align(Alignment.BottomStart).fillMaxWidth())
+        }
+    }
+
+    @Composable
+    private fun HeroCaption(modifier: Modifier = Modifier) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
         Column(
             modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
+                modifier
                     .background(tokens.colors.semantic.scrimBrush)
                     .padding(
                         start = HOME_HERO_PAD_H_DP.dp,
@@ -323,150 +493,165 @@ private fun CoastalHomeHeroCard(onClick: () -> Unit) {
             }
         }
     }
-}
 
-@Composable
-private fun CoastalHomeSpotlightRow(
-    availableWidth: Dp,
-    onOpenGallery: () -> Unit,
-    onOpenSpatial: () -> Unit,
-) {
-    val tokens = LocalCoastalTokens.current
-    val fontScale = LocalDensity.current.fontScale
-    val stackVertically =
-        fontScale >= HOME_SPOTLIGHT_STACK_FONT_SCALE || availableWidth < HOME_SPOTLIGHT_STACK_WIDTH_DP.dp
+    @Composable
+    fun SpotlightRow(
+        availableWidth: Dp,
+        onOpenGallery: () -> Unit,
+        onOpenSpatial: () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val fontScale = LocalDensity.current.fontScale
+        val stackVertically =
+            fontScale >= HOME_SPOTLIGHT_STACK_FONT_SCALE || availableWidth < HOME_SPOTLIGHT_STACK_WIDTH_DP.dp
 
-    if (stackVertically) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-        ) {
-            CoastalHomeSpotlightCard(
-                "Coastal Gallery",
-                tokens.atlasPrints.arch,
-                "home:spotlight_gallery",
-                Modifier.fillMaxWidth(),
-                onOpenGallery,
-            )
-            CoastalHomeSpotlightCard(
-                "Spatial 3D Folio",
-                tokens.atlasPrints.wharf,
-                "home:spotlight_spatial",
-                Modifier.fillMaxWidth(),
-                onOpenSpatial,
-            )
-        }
-    } else {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-        ) {
-            CoastalHomeSpotlightCard(
-                "Coastal Gallery",
-                tokens.atlasPrints.arch,
-                "home:spotlight_gallery",
-                Modifier.weight(1f),
-                onOpenGallery,
-            )
-            CoastalHomeSpotlightCard(
-                "Spatial 3D Folio",
-                tokens.atlasPrints.wharf,
-                "home:spotlight_spatial",
-                Modifier.weight(1f),
-                onOpenSpatial,
-            )
+        if (stackVertically) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+            ) {
+                SpotlightCard(
+                    "Coastal Gallery",
+                    tokens.atlasPrints.arch,
+                    "home:spotlight_gallery",
+                    Modifier.fillMaxWidth(),
+                    onOpenGallery,
+                )
+                SpotlightCard(
+                    "Spatial 3D Folio",
+                    tokens.atlasPrints.wharf,
+                    "home:spotlight_spatial",
+                    Modifier.fillMaxWidth(),
+                    onOpenSpatial,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
+            ) {
+                SpotlightCard(
+                    "Coastal Gallery",
+                    tokens.atlasPrints.arch,
+                    "home:spotlight_gallery",
+                    Modifier.weight(1f),
+                    onOpenGallery,
+                )
+                SpotlightCard(
+                    "Spatial 3D Folio",
+                    tokens.atlasPrints.wharf,
+                    "home:spotlight_spatial",
+                    Modifier.weight(1f),
+                    onOpenSpatial,
+                )
+            }
         }
     }
-}
 
-@Composable
-private fun CoastalHomeSpotlightCard(
-    title: String,
-    artworkRes: Int,
-    tag: String,
-    modifier: Modifier,
-    onClick: () -> Unit,
-) {
-    val tokens = LocalCoastalTokens.current
-    val typography = LocalCoastalTypography.current
-    val shapes = LocalCoastalShapes.current
-
-    Box(
-        modifier =
-            modifier
-                .heightIn(min = HOME_SPOTLIGHT_MIN_HEIGHT_DP.dp)
-                .clip(shapes.card)
-                .background(tokens.colors.surfaces.surface)
-                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
-                .semantics(mergeDescendants = true) { testTag = tag }
-                .clickable(role = Role.Button, onClick = onClick),
+    @Composable
+    fun SpotlightCard(
+        title: String,
+        artworkRes: Int,
+        tag: String,
+        modifier: Modifier,
+        onClick: () -> Unit,
     ) {
-        CoastalArtworkCanvas(artworkRes, CoastFraming.Center, Modifier.matchParentSize())
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        val shapes = LocalCoastalShapes.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
+
+        Box(
+            modifier =
+                modifier
+                    .heightIn(min = HOME_SPOTLIGHT_MIN_HEIGHT_DP.dp)
+                    .coastalTvFocusable(cornerRadius = tokens.spacing.cardRadius)
+                    .clip(shapes.card)
+                    .background(tokens.colors.surfaces.surface)
+                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                    .semantics(mergeDescendants = true) { testTag = tag }
+                    .clickable(role = Role.Button) {
+                        audio.playClick(view)
+                        onClick()
+                    },
+        ) {
+            CoastalArtworkCanvas(artworkRes, CoastFraming.Center, Modifier.matchParentSize())
+            Row(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(tokens.colors.semantic.scrimBrush)
+                        .padding(
+                            start = HOME_SPOTLIGHT_PAD_START_DP.dp,
+                            top = HOME_SPOTLIGHT_PAD_TOP_DP.dp,
+                            end = HOME_SPOTLIGHT_PAD_END_DP.dp,
+                            bottom = HOME_SPOTLIGHT_PAD_BOTTOM_DP.dp,
+                        ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+            ) {
+                BasicText(
+                    text = title,
+                    style = typography.cardTitle.copy(color = Color.White),
+                    modifier = Modifier.weight(1f),
+                    maxLines = HOME_MAX_TEXT_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                CoastalChevronIcon(CoastalChevronDirection.FORWARD, tokens.colors.ink.accent)
+            }
+        }
+    }
+
+    @Composable
+    fun TopicCard(
+        topic: HomeTopicCardModel,
+        modifier: Modifier = Modifier,
+        onClick: () -> Unit,
+    ) {
+        val tokens = LocalCoastalTokens.current
+        val typography = LocalCoastalTypography.current
+        val shapes = LocalCoastalShapes.current
+        val audio = LocalShowcaseTvAudio.current
+        val view = LocalView.current
+
         Row(
             modifier =
-                Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(tokens.colors.semantic.scrimBrush)
-                    .padding(
-                        start = HOME_SPOTLIGHT_PAD_START_DP.dp,
-                        top = HOME_SPOTLIGHT_PAD_TOP_DP.dp,
-                        end = HOME_SPOTLIGHT_PAD_END_DP.dp,
-                        bottom = HOME_SPOTLIGHT_PAD_BOTTOM_DP.dp,
-                    ),
+                modifier
+                    .heightIn(min = HOME_TOPIC_MIN_HEIGHT_DP.dp)
+                    .coastalTvFocusable(cornerRadius = tokens.spacing.cardRadius)
+                    .clip(shapes.card)
+                    .background(tokens.colors.surfaces.surface)
+                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
+                    .semantics(mergeDescendants = true) { testTag = topic.tag }
+                    .clickable(role = Role.Button) {
+                        audio.playClick(view)
+                        onClick()
+                    }.padding(tokens.spacing.md),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
         ) {
-            BasicText(
-                text = title,
-                style = typography.cardTitle.copy(color = Color.White),
-                modifier = Modifier.weight(1f),
-                maxLines = HOME_MAX_TEXT_LINES,
-                overflow = TextOverflow.Ellipsis,
+            CoastalArtworkCanvas(
+                resId = topic.artworkRes,
+                framing = topic.framing,
+                modifier = Modifier.size(HOME_THUMBNAIL_SIZE_DP.dp).clip(shapes.thumbnail),
             )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                BasicText(
+                    text = topic.title,
+                    style = typography.cardTitle,
+                    maxLines = if (LocalShowcaseTvConfig.current.isTv) 1 else HOME_MAX_TEXT_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                BasicText(
+                    text = topic.subtitle,
+                    style = typography.subtitle,
+                    maxLines = HOME_MAX_TEXT_LINES,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             CoastalChevronIcon(CoastalChevronDirection.FORWARD, tokens.colors.ink.accent)
         }
-    }
-}
-
-@Composable
-private fun CoastalHomeTopicCard(
-    topic: HomeTopicCardModel,
-    onClick: () -> Unit,
-) {
-    val tokens = LocalCoastalTokens.current
-    val typography = LocalCoastalTypography.current
-    val shapes = LocalCoastalShapes.current
-
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = HOME_TOPIC_MIN_HEIGHT_DP.dp)
-                .clip(shapes.card)
-                .background(tokens.colors.surfaces.surface)
-                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.card)
-                .semantics(mergeDescendants = true) { testTag = topic.tag }
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(tokens.spacing.md),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(tokens.spacing.md),
-    ) {
-        CoastalArtworkCanvas(
-            resId = topic.artworkRes,
-            framing = topic.framing,
-            modifier = Modifier.size(HOME_THUMBNAIL_SIZE_DP.dp).clip(shapes.thumbnail),
-        )
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            BasicText(
-                text = topic.title,
-                style = typography.cardTitle,
-            )
-            BasicText(
-                text = topic.subtitle,
-                style = typography.subtitle,
-            )
-        }
-        CoastalChevronIcon(CoastalChevronDirection.FORWARD, tokens.colors.ink.accent)
     }
 }

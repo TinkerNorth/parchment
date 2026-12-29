@@ -258,9 +258,12 @@ internal fun rememberCoastalTokens(): CoastalTokens {
 }
 
 @Composable
-internal fun rememberCoastalTypography(tokens: CoastalTokens): CoastalTypography =
-    remember(tokens.colors, tokens.fonts) {
-        buildCoastalTypography(tokens.colors, tokens.fonts)
+internal fun rememberCoastalTypography(
+    tokens: CoastalTokens,
+    textScale: Float = 1f,
+): CoastalTypography =
+    remember(tokens.colors, tokens.fonts, textScale) {
+        buildCoastalTypography(tokens.colors, tokens.fonts, textScale)
     }
 
 @Composable
@@ -347,20 +350,22 @@ private fun buildCoastalSemanticColors(
 private fun buildCoastalTypography(
     colors: CoastalColors,
     fonts: CoastalFonts,
+    textScale: Float = 1f,
 ): CoastalTypography =
     CoastalTypography(
-        heroDisplay = coastalStyle(Color.White, HERO_DISPLAY_SP, FontFamily.Serif, FontWeight.Normal),
-        brandTitle = coastalStyle(colors.ink.text, BRAND_TITLE_SP, fonts.mono, FontWeight.SemiBold),
-        stageTitle = coastalStyle(colors.ink.text, STAGE_TITLE_SP, fonts.body, FontWeight.SemiBold),
-        eyebrow = coastalMonoSpacedStyle(colors.ink.accent, EYEBROW_SP, fonts.mono),
-        cardTitle = coastalStyle(colors.ink.text, CARD_TITLE_SP, fonts.body, FontWeight.SemiBold),
-        body = coastalStyle(colors.ink.text, BODY_SP, fonts.body, FontWeight.Normal),
-        subtitle = coastalStyle(colors.ink.muted, SUBTITLE_SP, fonts.body, FontWeight.Normal),
-        caption = coastalStyle(colors.ink.muted, CAPTION_SP, fonts.body, FontWeight.Normal),
-        monoBadge = coastalStyle(colors.ink.accent, MONO_BADGE_SP, fonts.mono, FontWeight.SemiBold),
-        atlasStation = coastalMonoSpacedStyle(colors.atlas.red, ATLAS_STATION_SP, fonts.mono),
-        atlasPlace = coastalStyle(colors.atlas.ink, ATLAS_PLACE_SP, fonts.mono, FontWeight.SemiBold),
-        atlasObservation = coastalStyle(colors.atlas.ink, ATLAS_OBSERVATION_SP, fonts.body, FontWeight.Normal),
+        heroDisplay = coastalStyle(Color.White, HERO_DISPLAY_SP, FontFamily.Serif, FontWeight.Normal, textScale),
+        brandTitle = coastalStyle(colors.ink.text, BRAND_TITLE_SP, fonts.mono, FontWeight.SemiBold, textScale),
+        stageTitle = coastalStyle(colors.ink.text, STAGE_TITLE_SP, fonts.body, FontWeight.SemiBold, textScale),
+        eyebrow = coastalMonoSpacedStyle(colors.ink.accent, EYEBROW_SP, fonts.mono, textScale),
+        cardTitle = coastalStyle(colors.ink.text, CARD_TITLE_SP, fonts.body, FontWeight.SemiBold, textScale),
+        body = coastalStyle(colors.ink.text, BODY_SP, fonts.body, FontWeight.Normal, textScale),
+        subtitle = coastalStyle(colors.ink.muted, SUBTITLE_SP, fonts.body, FontWeight.Normal, textScale),
+        caption = coastalStyle(colors.ink.muted, CAPTION_SP, fonts.body, FontWeight.Normal, textScale),
+        monoBadge = coastalStyle(colors.ink.accent, MONO_BADGE_SP, fonts.mono, FontWeight.SemiBold, textScale),
+        atlasStation = coastalMonoSpacedStyle(colors.atlas.red, ATLAS_STATION_SP, fonts.mono, textScale),
+        atlasPlace = coastalStyle(colors.atlas.ink, ATLAS_PLACE_SP, fonts.mono, FontWeight.SemiBold, textScale),
+        atlasObservation =
+            coastalStyle(colors.atlas.ink, ATLAS_OBSERVATION_SP, fonts.body, FontWeight.Normal, textScale),
     )
 
 private fun coastalStyle(
@@ -368,10 +373,11 @@ private fun coastalStyle(
     sizeSp: Int,
     family: FontFamily,
     weight: FontWeight,
+    textScale: Float = 1f,
 ): TextStyle =
     TextStyle(
         color = color,
-        fontSize = sizeSp.sp,
+        fontSize = (sizeSp * textScale).sp,
         fontFamily = family,
         fontWeight = weight,
     )
@@ -380,10 +386,11 @@ private fun coastalMonoSpacedStyle(
     color: Color,
     sizeSp: Int,
     monoFamily: FontFamily,
+    textScale: Float = 1f,
 ): TextStyle =
     TextStyle(
         color = color,
-        fontSize = sizeSp.sp,
+        fontSize = (sizeSp * textScale).sp,
         fontFamily = monoFamily,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = EYEBROW_LETTER_SPACING_EM.em,

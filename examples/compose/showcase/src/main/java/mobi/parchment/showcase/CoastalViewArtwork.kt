@@ -174,7 +174,10 @@ internal class CoastalPlateImageView(
             return
         }
         val meta = CoastalPlates.metaFor(boundResId)
-        val sample = computeInSampleSize(meta.widthPx, meta.heightPx, boundFraming, targetWidth, targetHeight)
+        val density = context.resources.displayMetrics.density
+        val cappedW = capDecodeExtentForDensity(targetWidth, density)
+        val cappedH = capDecodeExtentForDensity(targetHeight, density)
+        val sample = computeInSampleSize(meta.widthPx, meta.heightPx, boundFraming, cappedW, cappedH)
         val syncHit = cache.peek(boundResId, sample)
         if (syncHit != null) {
             currentBitmap = syncHit.bitmap

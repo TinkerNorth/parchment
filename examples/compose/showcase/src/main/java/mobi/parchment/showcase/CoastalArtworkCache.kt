@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.res.Resources
 import android.graphics.Bitmap
@@ -32,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -86,10 +88,14 @@ private const val CLOSEUP_STACKS_B_X: Float = 0.84f
 private const val CLOSEUP_STACKS_B_Y: Float = 0.50f
 
 private const val MAX_CACHE_KB: Int = 16_384
+private const val LOW_RAM_MAX_CACHE_KB: Int = 8_192
 private const val MIN_CACHE_KB: Int = 2_048
 private const val HEAP_CACHE_DIVISOR: Int = 8
 private const val BYTES_PER_KB: Int = 1024
 private const val INITIAL_PEEK_SAMPLE: Int = 16
+private const val ULTRA_HD_DENSITY_THRESHOLD: Float = 3f
+private const val ULTRA_HD_MAX_DECODE_DIM_PX: Int = 1080
+private const val ULTRA_HD_PREWARM_MAX_DENSITY: Float = 2.5f
 
 private const val HOME_HERO_WIDTH_DP: Int = 360
 private const val HOME_HERO_HEIGHT_DP: Int = 184
@@ -375,7 +381,7 @@ internal class CoastalArtworkCache(
     private val decodeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val inFlight: ConcurrentHashMap<CoastalDecodeKey, Deferred<CachedCoastalPlate?>> = ConcurrentHashMap()
     private val memoryCache: LruCache<CoastalDecodeKey, CachedCoastalPlate> =
-        createMemoryCache(computeCacheBudgetKb())
+        createMemoryCache(computeCacheBudgetKb(appContext.applicationContext))
 
     fun peek(
         resId: Int,
@@ -405,8 +411,11 @@ internal class CoastalArtworkCache(
         targetWidthPx: Int,
         targetHeightPx: Int,
     ) {
+        val density = resources.displayMetrics.density
+        val cappedW = capDecodeExtentForDensity(targetWidthPx, density)
+        val cappedH = capDecodeExtentForDensity(targetHeightPx, density)
         val meta = CoastalPlates.metaFor(resId)
-        val sample = computeInSampleSize(meta.widthPx, meta.heightPx, framing, targetWidthPx, targetHeightPx)
+        val sample = computeInSampleSize(meta.widthPx, meta.heightPx, framing, cappedW, cappedH)
         if (peek(resId, sample) == null) {
             val deferred = getOrStartDecode(CoastalDecodeKey(resId, sample))
             check(deferred.isActive || deferred.isCompleted || deferred.isCancelled)
@@ -414,7 +423,12 @@ internal class CoastalArtworkCache(
     }
 
     fun prewarmHomePlates(density: Float) {
-        val safeDensity = density.coerceAtLeast(1f)
+        val safeDensity =
+            if (density >= ULTRA_HD_DENSITY_THRESHOLD) {
+                ULTRA_HD_PREWARM_MAX_DENSITY
+            } else {
+                density.coerceAtLeast(1f)
+            }
         val heroW = (HOME_HERO_WIDTH_DP * safeDensity).toInt()
         val heroH = (HOME_HERO_HEIGHT_DP * safeDensity).toInt()
         val spotW = (HOME_SPOTLIGHT_WIDTH_DP * safeDensity).toInt()
@@ -426,6 +440,10 @@ internal class CoastalArtworkCache(
         for (meta in CoastalPlates.AllMeta) {
             prewarm(meta.resId, CoastFraming.Center, thumbPx, thumbPx)
         }
+    }
+
+    fun trimToSize(maxSizeKb: Int) {
+        memoryCache.trimToSize(maxSizeKb.coerceAtLeast(0))
     }
 
     fun clear() {
@@ -476,9 +494,11 @@ internal class CoastalArtworkCache(
     }
 
     companion object {
-        private fun computeCacheBudgetKb(): Int {
+        private fun computeCacheBudgetKb(appContext: Context): Int {
+            val activityManager = appContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val capKb = if (activityManager?.isLowRamDevice == true) LOW_RAM_MAX_CACHE_KB else MAX_CACHE_KB
             val maxMemoryKb = (Runtime.getRuntime().maxMemory() / BYTES_PER_KB).toInt()
-            return minOf(MAX_CACHE_KB, (maxMemoryKb / HEAP_CACHE_DIVISOR).coerceAtLeast(MIN_CACHE_KB))
+            return minOf(capKb, (maxMemoryKb / HEAP_CACHE_DIVISOR).coerceAtLeast(MIN_CACHE_KB))
         }
 
         private fun createMemoryCache(budgetKb: Int): LruCache<CoastalDecodeKey, CachedCoastalPlate> =
@@ -507,13 +527,16 @@ internal fun CoastalArtworkCanvas(
     contentDescription: String? = null,
 ) {
     val meta = CoastalPlates.metaFor(resId)
+    val densityValue = LocalDensity.current.density
     val sizeHolder = remember { MeasuredSizeHolder() }
     var targetSample by
-        remember(resId, framing) {
+        remember(resId, framing, densityValue) {
             val current = sizeHolder.size
             val initial =
                 if (current.width > 0 && current.height > 0) {
-                    computeInSampleSize(meta.widthPx, meta.heightPx, framing, current.width, current.height)
+                    val cappedW = capDecodeExtentForDensity(current.width, densityValue)
+                    val cappedH = capDecodeExtentForDensity(current.height, densityValue)
+                    computeInSampleSize(meta.widthPx, meta.heightPx, framing, cappedW, cappedH)
                 } else {
                     0
                 }
@@ -539,7 +562,9 @@ internal fun CoastalArtworkCanvas(
                     sizeHolder.size = size
                     val computed =
                         if (size.width > 0 && size.height > 0) {
-                            computeInSampleSize(meta.widthPx, meta.heightPx, framing, size.width, size.height)
+                            val cappedW = capDecodeExtentForDensity(size.width, densityValue)
+                            val cappedH = capDecodeExtentForDensity(size.height, densityValue)
+                            computeInSampleSize(meta.widthPx, meta.heightPx, framing, cappedW, cappedH)
                         } else {
                             0
                         }
@@ -612,5 +637,10 @@ private fun Modifier.coastalArtworkDraw(
             }
         }
     }
+
+internal fun capDecodeExtentForDensity(
+    extentPx: Int,
+    density: Float,
+): Int = if (density >= ULTRA_HD_DENSITY_THRESHOLD) minOf(extentPx, ULTRA_HD_MAX_DECODE_DIM_PX) else extentPx
 
 private fun normalizeSampleSize(sample: Int): Int = if (sample <= 1) 1 else Integer.highestOneBit(sample)
