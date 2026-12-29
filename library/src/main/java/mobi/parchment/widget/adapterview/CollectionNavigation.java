@@ -23,9 +23,13 @@ final class CollectionNavigation {
     }
 
     boolean move(final int key) {
+        return move(key, false);
+    }
+
+    boolean move(final int key, final boolean repeating) {
         if (!mView.isEnabled() || !mLayout.hasAScrollTarget()) return false;
         if (isPageOrBoundaryKey(key)) {
-            return movePageOrBoundary(key);
+            return movePageOrBoundary(key, repeating);
         }
         final boolean horizontal =
                 key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
@@ -40,7 +44,10 @@ final class CollectionNavigation {
         final View focused = mView.findFocus();
         final int focusedPosition = mView.getPositionForView(focused);
         final int direction = focusDirection(key);
-        if (moveWithinItem(focusedPosition, focused, direction)) return true;
+        if (moveWithinItem(focusedPosition, focused, direction)) {
+            mView.playNavigationSound(direction, repeating);
+            return true;
+        }
         final int source =
                 focusedPosition == LayoutManager.INVALID_POSITION
                         ? mView.getSelectedItemPosition()
@@ -55,21 +62,80 @@ final class CollectionNavigation {
                             ? ((SpatialLayout) mLayout).neighbor(source, direction)
                             : neighbor(source, horizontal, forward, along);
         }
-        if (target == LayoutManager.INVALID_POSITION) return false;
-        mView.focusItem(target, direction);
+        if (target == LayoutManager.INVALID_POSITION) {
+            if (along && mView.getCount() == 1) {
+                final int physicalDir = physicalForward ? 1 : -1;
+                if (mView.canScrollInDirection(physicalDir)) {
+                    final int viewport = mLayout.getSizeInsidePadding(mView);
+                    final int step = Math.max(1, viewport / 5);
+                    if (mView.scrollForInput(-physicalDir * step, false, repeating) != 0) {
+                        mView.playNavigationSound(direction, repeating);
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+        final int beforeSelected = mView.getSelectedItemPosition();
+        mView.focusItem(target, direction, repeating, false);
+        if (target != source || target != beforeSelected || mView.findFocus() != focused) {
+            mView.playNavigationSound(direction, repeating);
+        }
         return true;
+    }
+
+    boolean enterVisibleFocus(final int key) {
+        if (!mView.isEnabled() || !mLayout.hasAScrollTarget()) return false;
+        final boolean physicalForward =
+                key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_DOWN;
+        final boolean forward = mLayout.axisDelta(1) < 0 ? !physicalForward : physicalForward;
+        final int selected = mView.getSelectedItemPosition();
+        final int target =
+                selected != LayoutManager.INVALID_POSITION
+                                && mLayout.isPositionDrawn(selected)
+                                && enabled(selected)
+                        ? selected
+                        : firstEnabled(forward);
+        if (target == LayoutManager.INVALID_POSITION) return false;
+        final int direction = focusDirection(key);
+        final View beforeFocus = mView.findFocus();
+        mView.focusItem(target, direction, false, false);
+        if (mView.findFocus() != beforeFocus || mView.getSelectedItemPosition() == target) {
+            mView.playNavigationSound(direction, false);
+            return true;
+        }
+        return false;
+    }
+
+    static boolean isDirectionalKey(final int key) {
+        return key == KeyEvent.KEYCODE_DPAD_LEFT
+                || key == KeyEvent.KEYCODE_DPAD_RIGHT
+                || key == KeyEvent.KEYCODE_DPAD_UP
+                || key == KeyEvent.KEYCODE_DPAD_DOWN;
+    }
+
+    static boolean isNavigationKey(final int key) {
+        return isDirectionalKey(key) || isPageOrBoundaryKey(key);
     }
 
     static boolean isPageOrBoundaryKey(final int key) {
         return key == KeyEvent.KEYCODE_PAGE_UP
                 || key == KeyEvent.KEYCODE_PAGE_DOWN
+                || key == KeyEvent.KEYCODE_BUTTON_L1
+                || key == KeyEvent.KEYCODE_BUTTON_R1
+                || key == KeyEvent.KEYCODE_CHANNEL_UP
+                || key == KeyEvent.KEYCODE_CHANNEL_DOWN
                 || key == KeyEvent.KEYCODE_MOVE_HOME
                 || key == KeyEvent.KEYCODE_MOVE_END;
     }
 
-    private boolean movePageOrBoundary(final int key) {
+    private boolean movePageOrBoundary(final int key, final boolean repeating) {
         final int count = mView.getCount();
         if (count <= 0) return false;
+        final View beforeFocus = mView.findFocus();
+        final int beforePos = mView.getPositionForView(beforeFocus);
+        final int beforeSelected = mView.getSelectedItemPosition();
+        final int source = beforePos == LayoutManager.INVALID_POSITION ? beforeSelected : beforePos;
         if (key == KeyEvent.KEYCODE_MOVE_HOME || key == KeyEvent.KEYCODE_MOVE_END) {
             final boolean toEnd = key == KeyEvent.KEYCODE_MOVE_END;
             final int target =
@@ -77,20 +143,21 @@ final class CollectionNavigation {
                             ? findEnabledInDirection(count - 1, -1, count)
                             : findEnabledInDirection(0, 1, count);
             if (target == LayoutManager.INVALID_POSITION) return false;
-            mView.focusItem(target, axisFocusDirection(toEnd));
+            final int direction = axisFocusDirection(toEnd);
+            mView.focusItem(target, direction, repeating, true);
+            if (target != source || target != beforeSelected || mView.findFocus() != beforeFocus) {
+                mView.playNavigationSound(direction, repeating);
+            }
             return true;
         }
-        boolean forward = key == KeyEvent.KEYCODE_PAGE_DOWN;
+        boolean forward =
+                key == KeyEvent.KEYCODE_PAGE_DOWN
+                        || key == KeyEvent.KEYCODE_BUTTON_R1
+                        || key == KeyEvent.KEYCODE_CHANNEL_DOWN;
         if (mLayout.getScrollDirectionManager().reversedFromReadingLine()) {
             forward = !forward;
         }
         final int direction = axisFocusDirection(forward);
-        final View focused = mView.findFocus();
-        final int focusedPosition = mView.getPositionForView(focused);
-        final int source =
-                focusedPosition == LayoutManager.INVALID_POSITION
-                        ? mView.getSelectedItemPosition()
-                        : focusedPosition;
         final int step = computePageStep();
         final int target;
         if (source == LayoutManager.INVALID_POSITION) {
@@ -107,7 +174,10 @@ final class CollectionNavigation {
             target = resolvePageTarget(source, step, forward, count);
         }
         if (target == LayoutManager.INVALID_POSITION) return false;
-        mView.focusItem(target, direction);
+        mView.focusItem(target, direction, repeating, true);
+        if (target != source || target != beforeSelected || mView.findFocus() != beforeFocus) {
+            mView.playNavigationSound(direction, repeating);
+        }
         return true;
     }
 
