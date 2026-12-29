@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="id" name="parchment_card_deck_dismiss_left" />
+    <item type="id" name="parchment_card_deck_dismiss_right" />
+    <item type="id" name="parchment_card_deck_dismiss_up" />
+    <item type="id" name="parchment_card_deck_dismiss_down" />
+    <item type="id" name="parchment_card_deck_undo" />
+    <string name="parchment_card_deck_dismiss_left">Dismiss card left</string>
+    <string name="parchment_card_deck_dismiss_right">Dismiss card right</string>
+    <string name="parchment_card_deck_dismiss_up">Dismiss card up</string>
+    <string name="parchment_card_deck_dismiss_down">Dismiss card down</string>
+    <string name="parchment_card_deck_undo">Undo dismissed card</string>
+</resources>

@@ -278,8 +278,7 @@ mobi/parchment/compose/lazy/ParchmentItemGestureCallbacks.class
 mobi/parchment/compose/lazy/ParchmentItemGestureConfig$Companion.class
 mobi/parchment/compose/lazy/ParchmentItemGestureConfig.class
 mobi/parchment/compose/lazy/ParchmentItemGestureElement.class
-mobi/parchment/compose/lazy/ParchmentItemGestureNode$createDragPointerNode$1.class
-mobi/parchment/compose/lazy/ParchmentItemGestureNode$createSwipePointerNode$1.class
+mobi/parchment/compose/lazy/ParchmentItemGestureNode$handleIdleOrPendingEvent$1.class
 mobi/parchment/compose/lazy/ParchmentItemGestureNode.class
 mobi/parchment/compose/lazy/ParchmentItemGestureState$runDragAutoScrollLoop$1.class
 mobi/parchment/compose/lazy/ParchmentItemGestureState.class

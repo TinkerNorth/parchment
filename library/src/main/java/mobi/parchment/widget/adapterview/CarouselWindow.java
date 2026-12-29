@@ -422,7 +422,7 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
                 setClipToOutline(false);
             }
             if ((installed || geometryChanged)
-                    && (getClipToOutline() || getElevation() != 0f || getTranslationZ() != 0f)) {
+                    && (getElevation() != 0f || getTranslationZ() != 0f)) {
                 mAgslOutlineInvalidationCount++;
                 invalidateOutline();
             }
@@ -657,6 +657,8 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
 
     private static final class RoundedOutlineProvider extends ViewOutlineProvider {
         private float mRadiusPx;
+
+        RoundedOutlineProvider() {}
 
         void setRadius(final float radiusPx) {
             mRadiusPx = radiusPx;

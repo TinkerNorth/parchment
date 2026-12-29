@@ -392,23 +392,43 @@ public final class ViewMotionAndDeckHardeningTest {
     public void evaluateRawWithContextReceivesRtlAndDisplayDensity() {
         final ListView<BaseAdapter> listView =
                 createHorizontalListView(new ButtonCardAdapter(mContext, 3, 120), 360, 200);
-        final AtomicBoolean recordedRtl = new AtomicBoolean(false);
+        final AtomicBoolean recordedReversed = new AtomicBoolean(false);
         final AtomicReference<Float> recordedDensity = new AtomicReference<>(0f);
 
         final ContextAwareSpatialPolicy policy =
-                new ContextAwareSpatialPolicy(recordedRtl, recordedDensity);
+                new ContextAwareSpatialPolicy(recordedReversed, recordedDensity);
         listView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
-        listView.layout(0, 0, 360, 200);
+        layoutView(listView, 360, 200);
         listView.setItemMotionPolicy(policy);
-        assertFalse(recordedRtl.get());
+        assertFalse(recordedReversed.get());
         assertEquals(ItemMotionPose.displayDensity(listView), recordedDensity.get(), 0.001f);
 
+        // RTL with useLogicalDirection=false keeps physical LTR layout -> axisReversed == false.
         listView.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        listView.layout(0, 0, 360, 200);
+        layoutView(listView, 360, 200);
         assertEquals(View.LAYOUT_DIRECTION_RTL, listView.getLayoutDirection());
         listView.refreshItemMotion();
-        assertTrue(recordedRtl.get());
+        assertFalse(recordedReversed.get());
         assertEquals(ItemMotionPose.displayDensity(listView), recordedDensity.get(), 0.001f);
+
+        // RTL with useLogicalDirection=true mirrors layout -> axisReversed == true.
+        listView.setUseLogicalDirection(true);
+        layoutView(listView, 360, 200);
+        listView.refreshItemMotion();
+        assertTrue(recordedReversed.get());
+        assertEquals(ItemMotionPose.displayDensity(listView), recordedDensity.get(), 0.001f);
+
+        // Adding reverseLayout=true under logical RTL cancels mirroring -> axisReversed == false.
+        listView.setReverseLayout(true);
+        layoutView(listView, 360, 200);
+        listView.refreshItemMotion();
+        assertFalse(recordedReversed.get());
+
+        // Switching to LTR while reverseLayout=true keeps axisReversed == true.
+        listView.setLayoutDirection(View.LAYOUT_DIRECTION_LTR);
+        layoutView(listView, 360, 200);
+        listView.refreshItemMotion();
+        assertTrue(recordedReversed.get());
     }
 
     @Test
