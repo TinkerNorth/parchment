@@ -167,12 +167,35 @@ internal class CardTransformNode(
         val placeable = measurable.measure(constraints)
         return layout(placeable.width, placeable.height) {
             if (!cullOffscreen) {
-                placeable.placeWithLayer(0, 0) {
-                    applyDeferredLayerTransform()
+                if (isCardVisibleForPlacement()) {
+                    placeable.placeWithLayer(0, 0) {
+                        applyDeferredLayerTransform()
+                    }
                 }
             } else {
                 placeWithCulling(placeable)
             }
+        }
+    }
+
+    private fun isCardVisibleForPlacement(): Boolean {
+        val currentPolicy = policy
+        val reduced = isAttached && coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
+        val info = if (currentPolicy is DirectLayerTransformPolicy || reduced) null else state.layoutInfo
+        val item = info?.findVisibleItem(itemIndex)
+        return if (info == null || item == null) {
+            true
+        } else {
+            reusablePose.density = sanitizeDensity(currentDensity())
+            populateSpatialPose(
+                info = info,
+                item = item,
+                velocityPxPerSec = readLiveScrollVelocity(state),
+                target = reusablePose,
+                isRtl = currentIsRtl(),
+            )
+            evaluatePolicyIntoScope(currentPolicy, reusablePose, reusableScope)
+            reusableScope.visible
         }
     }
 

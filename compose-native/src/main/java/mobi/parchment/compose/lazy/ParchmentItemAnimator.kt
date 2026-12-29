@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
@@ -56,7 +57,10 @@ private class ActiveItemSlot(
     var placementJob: Job? = null,
     var fadeInJob: Job? = null,
     var layer: GraphicsLayer? = null,
-)
+) {
+    var pendingPlacementDelta: IntOffset? = null
+    var pendingAlpha: Float? = null
+}
 
 private class DisappearingItemSlot(
     val key: Long,
@@ -131,12 +135,13 @@ internal class ParchmentItemAnimator(
         targetOffset: IntOffset,
     ): ItemAnimationPlacement {
         val slot = activeSlots[key]
-        val delta = slot?.placement?.value ?: IntOffset.Zero
-        val alpha = slot?.alpha?.value ?: 1f
+        val delta = slot?.pendingPlacementDelta ?: slot?.placement?.value ?: IntOffset.Zero
+        val alpha = slot?.pendingAlpha ?: slot?.alpha?.value ?: 1f
         return ItemAnimationPlacement(targetOffset + delta, alpha, slot?.layer)
     }
 
     fun drawDisappearing(drawScope: ContentDrawScope) {
+        check(frameRevision >= 0)
         if (disappearing.isEmpty()) return
         for (index in disappearing.indices) {
             val slot = disappearing[index]
@@ -246,11 +251,17 @@ internal class ParchmentItemAnimator(
             val displacement = previous.offset + scrollShift - entry.offset
             val placementSpec = spec.placementSpec
             if (displacement != IntOffset.Zero && placementSpec != null) {
-                val startDelta = Snapshot.withoutReadObservation { slot.placement.value } + displacement
+                val currentDelta =
+                    slot.pendingPlacementDelta ?: Snapshot.withoutReadObservation { slot.placement.value }
+                val startDelta = currentDelta + displacement
+                slot.pendingPlacementDelta = startDelta
                 slot.placementJob?.cancel()
                 slot.placementJob =
-                    scope.launch {
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
                         slot.placement.snapTo(startDelta)
+                        if (slot.pendingPlacementDelta == startDelta) {
+                            slot.pendingPlacementDelta = null
+                        }
                         slot.placement.animateTo(IntOffset.Zero, placementSpec) {
                             frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
                         }
@@ -258,10 +269,12 @@ internal class ParchmentItemAnimator(
             }
         } else if (hadPrevious && spec.fadeInSpec != null && previousInSnapshot?.invoke(entry.key) != true) {
             val fadeInSpec = spec.fadeInSpec
+            slot.pendingAlpha = 0f
             slot.fadeInJob?.cancel()
             slot.fadeInJob =
-                scope.launch {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
                     slot.alpha.snapTo(0f)
+                    slot.pendingAlpha = null
                     slot.alpha.animateTo(1f, fadeInSpec) {
                         frameRevision = Snapshot.withoutReadObservation { frameRevision } + 1
                     }
@@ -278,8 +291,8 @@ internal class ParchmentItemAnimator(
             val fadeOutSpec = previous.spec?.fadeOutSpec
             val layer = slot.layer
             if (!frame.isStillInSnapshot(key) && fadeOutSpec != null) {
-                val activeDelta = Snapshot.withoutReadObservation { slot.placement.value }
-                val initialAlpha = Snapshot.withoutReadObservation { slot.alpha.value }
+                val activeDelta = slot.pendingPlacementDelta ?: Snapshot.withoutReadObservation { slot.placement.value }
+                val initialAlpha = slot.pendingAlpha ?: Snapshot.withoutReadObservation { slot.alpha.value }
                 val startOffset = previous.offset + activeDelta + frame.scrollShift
                 lastRemovedStartOffset = startOffset
                 if (layer != null) {
@@ -296,9 +309,10 @@ internal class ParchmentItemAnimator(
         initialAlpha: Float,
         fadeOutSpec: FiniteAnimationSpec<Float>,
     ) {
+        item.layer.alpha = initialAlpha
         disappearing += item
         item.job =
-            scope.launch {
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 try {
                     val fadeOut = Animatable(initialAlpha)
                     fadeOut.animateTo(0f, fadeOutSpec) {
