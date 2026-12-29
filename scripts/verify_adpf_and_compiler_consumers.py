@@ -6,16 +6,39 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
+import importlib.util
 import io
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
-import zipfile
+
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load parchment_verify package from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import (  # noqa: E402
+    open_verified_zip,
+    sha256_bytes,
+)
+from parchment_verify.gradle_runner import find_javap, run_gradle  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,10 +69,6 @@ COMPILER_REQUIRED_BYTECODE = (
     "probe/compiler/generated/CompiledCardRowFactory",
     "mobi/parchment/widget/adapterview/TypedViewFactory.createView:",
 )
-
-
-def sha256_bytes(path: Path) -> bytes:
-    return hashlib.sha256(path.read_bytes()).digest()
 
 
 def verify_plugin_marker(repository: Path, version: str = VERSION) -> None:
@@ -90,7 +109,9 @@ def verify_adpf_inputs(lines: list[str], staged: dict[str, Path], version: str =
             if sha256_bytes(Path(file_path)) != expected.pop(key):
                 raise ValueError(f"Swapped or corrupted bytes for {key}")
         elif (group, name) not in ADPF_ALLOWED_NON_PARCHMENT:
-            raise ValueError(f"Unexpected transitive dependency in ADPF consumer ({scope}): {group}:{name}:{resolved_version}")
+            raise ValueError(
+                f"Unexpected transitive dependency in ADPF consumer ({scope}): {group}:{name}:{resolved_version}"
+            )
     if expected:
         raise ValueError(f"Missing required Parchment inputs: {sorted(expected)}")
 
@@ -102,11 +123,11 @@ def verify_adpf_bytecode(javap_output: str) -> None:
 
 
 def verify_compiler_aar_classes(aar: Path) -> set[str]:
-    with zipfile.ZipFile(aar, "r") as archive:
+    with open_verified_zip(aar) as archive:
         if "classes.jar" not in archive.namelist():
             raise ValueError(f"Missing classes.jar in {aar}")
         jar_bytes = archive.read("classes.jar")
-    with zipfile.ZipFile(io.BytesIO(jar_bytes), "r") as jar:
+    with open_verified_zip(io.BytesIO(jar_bytes), f"{aar.name}!/classes.jar") as jar:
         names = set(jar.namelist())
     missing = [entry for entry in COMPILER_REQUIRED_CLASSES if entry not in names]
     if missing:
@@ -121,32 +142,23 @@ def verify_compiler_bytecode(javap_output: str) -> None:
 
 
 def disassemble_aar_class(aar: Path, class_entry: str) -> str:
-    with zipfile.ZipFile(aar, "r") as archive:
+    with open_verified_zip(aar) as archive:
         jar_bytes = archive.read("classes.jar")
-    with zipfile.ZipFile(io.BytesIO(jar_bytes), "r") as jar, tempfile.TemporaryDirectory() as tmp:
+    with open_verified_zip(io.BytesIO(jar_bytes), f"{aar.name}!/classes.jar") as jar, tempfile.TemporaryDirectory() as tmp:
         if class_entry not in jar.namelist():
             raise ValueError(f"Missing class {class_entry} in {aar}!/classes.jar")
         target = Path(tmp) / Path(class_entry).name
         target.write_bytes(jar.read(class_entry))
-        java_home = os.environ.get("JAVA_HOME")
-        javap = str(Path(java_home) / "bin/javap") if java_home else "javap"
-        return subprocess.check_output([javap, "-c", "-v", str(target)], text=True)
+        return subprocess.check_output([find_javap(), "-c", "-v", str(target)], text=True)
 
 
 def gradle(project: Path, offline: bool, *tasks: str) -> None:
-    flags = ["--offline"] if offline else []
-    subprocess.run(
-        [
-            str(ROOT / "scripts/gradle-with-maven-retry.sh"),
-            "--console=plain",
-            "--no-configuration-cache",
-            "-p",
-            str(project),
-            *flags,
-            *tasks,
-        ],
-        cwd=ROOT,
-        check=True,
+    run_gradle(
+        ROOT,
+        project,
+        tasks,
+        offline=offline,
+        no_configuration_cache=True,
     )
 
 

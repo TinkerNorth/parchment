@@ -14,23 +14,30 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 
-def _load_release_manifest():
-    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
-    for name in ("release_manifest", "scripts.release_manifest"):
-        existing = sys.modules.get(name)
-        if existing is not None and getattr(existing, "__file__", None):
-            if Path(existing.__file__).resolve() == manifest_path:
-                return existing
-    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load {manifest_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["release_manifest"] = module
-    spec.loader.exec_module(module)
-    return module
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
 
 
-_MANIFEST = _load_release_manifest()
+_bootstrap_parchment_verify()
+
+from parchment_verify import manifest as _MANIFEST  # noqa: E402
 
 USER_AGENT = "Parchment-Release-Check/1.0 (+https://github.com/TinkerNorth/parchment)"
 PUBLICATIONS = tuple(

@@ -6,22 +6,45 @@ from __future__ import annotations
 import argparse
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-import io
+import importlib.util
 from pathlib import Path
 import re
-import struct
 import sys
-from zipfile import BadZipFile, ZipFile
 
-ISSUE_REGISTRY_SERVICE = "META-INF/services/com.android.tools.lint.client.api.IssueRegistry"
-DEFAULT_ALLOWED_PROFILE_PREFIXES: tuple[str, ...] = ("Lmobi/parchment/",)
-DEFAULT_FORBIDDEN_LINT_PREFIXES: tuple[str, ...] = (
-    "kotlin/",
-    "kotlinx/",
-    "com/android/tools/lint/",
-    "org/jetbrains/uast/",
-    "com/intellij/",
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import (  # noqa: E402, F401
+    DEFAULT_FORBIDDEN_LINT_PREFIXES,
+    ISSUE_REGISTRY_SERVICE,
+    EmbeddedLintResult,
+    check_embedded_lint_jar,
+    open_verified_zip as _open_verified_zip,
 )
+from parchment_verify.classfile import parse_class_methods  # noqa: E402, F401
+
+DEFAULT_ALLOWED_PROFILE_PREFIXES: tuple[str, ...] = ("Lmobi/parchment/",)
 PROFILE_FILENAMES: tuple[str, ...] = ("baseline-prof.txt", "startup-prof.txt")
 
 _HRF_LINE_RE = re.compile(
@@ -29,7 +52,6 @@ _HRF_LINE_RE = re.compile(
 )
 _CLASS_INTERNAL_RE = re.compile(r"^[A-Za-z0-9_$*-]+(?:/[A-Za-z0-9_$*-]+)*$")
 _METHOD_NAME_RE = re.compile(r"^(?:<init>|<clinit>|\*{1,2}|[A-Za-z0-9_$*-]+)$")
-_FQCN_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$")
 _PRIMITIVE_TYPES = frozenset(("Z", "B", "C", "S", "I", "J", "F", "D"))
 
 
@@ -61,31 +83,6 @@ class BaselineProfileResult:
     rule_count: int
     class_count: int
     method_count: int
-
-
-@dataclass(frozen=True)
-class EmbeddedLintResult:
-    present: bool
-    service_classes: tuple[str, ...]
-    class_count: int
-
-
-def _open_verified_zip(source: Path | bytes, label: str) -> ZipFile:
-    try:
-        zf = ZipFile(io.BytesIO(source)) if isinstance(source, bytes) else ZipFile(source)
-    except BadZipFile as error:
-        raise ValueError(f"{label} is not a valid zip archive") from error
-    try:
-        names = zf.namelist()
-        if len(set(names)) != len(names):
-            raise ValueError(f"{label} contains duplicate zip entries")
-        bad_entry = zf.testzip()
-        if bad_entry is not None:
-            raise ValueError(f"{label} has corrupt zip entry {bad_entry!r}")
-    except Exception:
-        zf.close()
-        raise
-    return zf
 
 
 def _consume_hrf_type(text: str, pos: int, *, allow_void: bool) -> int:
@@ -159,108 +156,6 @@ def _wildcard_to_regex(internal_pattern: str, *, allow_slash_for_single_star: bo
             idx += 1
     parts.append("$")
     return re.compile("".join(parts))
-
-
-def parse_class_methods(
-    data: bytes,
-    label: str = "<class>",
-) -> tuple[str, frozenset[tuple[str, str]]]:
-    """Parse (internal_class_name, frozenset[(method_name, descriptor)]) from JVMS classfile bytes."""
-    if len(data) < 10:
-        raise ValueError(f"{label} is truncated ({len(data)} bytes)")
-    magic, _, _, cp_count = struct.unpack_from(">IHHH", data, 0)
-    if magic != 0xCAFEBABE:
-        raise ValueError(f"{label} does not have a valid 0xCAFEBABE class header")
-    if cp_count < 1:
-        raise ValueError(f"{label} has invalid constant pool count {cp_count}")
-
-    pos = 10
-    cp: list[tuple[int | str, object] | None] = [None] * cp_count
-    index = 1
-    try:
-        while index < cp_count:
-            tag = data[pos]
-            pos += 1
-            if tag == 1:  # CONSTANT_Utf8
-                (length,) = struct.unpack_from(">H", data, pos)
-                pos += 2
-                end = pos + length
-                if end > len(data):
-                    raise ValueError(f"{label} has truncated CONSTANT_Utf8 at cp[{index}]")
-                cp[index] = ("Utf8", data[pos:end].decode("utf-8", "replace"))
-                pos = end
-            elif tag in (3, 4):  # Integer, Float
-                pos += 4
-            elif tag in (5, 6):  # Long, Double (occupy two constant pool slots)
-                pos += 8
-                if index + 1 >= cp_count:
-                    raise ValueError(f"{label} two-slot constant extends past cp_count at cp[{index}]")
-                index += 1
-            elif tag in (7, 8, 16, 19, 20):  # Class, String, MethodType, Module, Package
-                (ref,) = struct.unpack_from(">H", data, pos)
-                pos += 2
-                cp[index] = (tag, ref)
-            elif tag in (9, 10, 11, 12, 17, 18):  # Fieldref..InvokeDynamic
-                pos += 4
-            elif tag == 15:  # MethodHandle
-                pos += 3
-            else:
-                raise ValueError(f"{label} has unsupported constant pool tag {tag} at cp[{index}]")
-            if pos > len(data):
-                raise ValueError(f"{label} constant pool extends past EOF at cp[{index}]")
-            index += 1
-
-        _, this_class, _, iface_count = struct.unpack_from(">HHHH", data, pos)
-        pos += 8 + 2 * iface_count
-        if pos > len(data):
-            raise ValueError(f"{label} interfaces table extends past EOF")
-
-        (fields_count,) = struct.unpack_from(">H", data, pos)
-        pos += 2
-        for _ in range(fields_count):
-            _, _, _, attr_count = struct.unpack_from(">HHHH", data, pos)
-            pos += 8
-            for _ in range(attr_count):
-                _, attr_len = struct.unpack_from(">HI", data, pos)
-                pos += 6 + attr_len
-                if pos > len(data):
-                    raise ValueError(f"{label} field attribute extends past EOF")
-
-        (methods_count,) = struct.unpack_from(">H", data, pos)
-        pos += 2
-        methods: list[tuple[str, str]] = []
-        for _ in range(methods_count):
-            _, name_idx, desc_idx, attr_count = struct.unpack_from(">HHHH", data, pos)
-            pos += 8
-            name_entry = cp[name_idx] if 0 < name_idx < cp_count else None
-            desc_entry = cp[desc_idx] if 0 < desc_idx < cp_count else None
-            if (
-                name_entry is None
-                or name_entry[0] != "Utf8"
-                or desc_entry is None
-                or desc_entry[0] != "Utf8"
-            ):
-                raise ValueError(
-                    f"{label} method has invalid name/descriptor constant pool indices "
-                    f"({name_idx}, {desc_idx})"
-                )
-            methods.append((str(name_entry[1]), str(desc_entry[1])))
-            for _ in range(attr_count):
-                _, attr_len = struct.unpack_from(">HI", data, pos)
-                pos += 6 + attr_len
-                if pos > len(data):
-                    raise ValueError(f"{label} method attribute extends past EOF")
-    except (IndexError, struct.error) as error:
-        raise ValueError(f"{label} is truncated or malformed Java bytecode") from error
-
-    cls_entry = cp[this_class] if 0 < this_class < cp_count else None
-    if cls_entry is None or cls_entry[0] != 7:
-        raise ValueError(f"{label} has invalid this_class constant pool index {this_class}")
-    owner_idx = cls_entry[1]
-    owner_entry = cp[owner_idx] if isinstance(owner_idx, int) and 0 < owner_idx < cp_count else None
-    if owner_entry is None or owner_entry[0] != "Utf8":
-        raise ValueError(f"{label} has invalid this_class name index {owner_idx}")
-    return str(owner_entry[1]), frozenset(methods)
 
 
 def extract_jar_class_methods(
@@ -543,77 +438,6 @@ def check_baseline_profile(
         rule_count=len(all_rules),
         class_count=class_count,
         method_count=method_count,
-    )
-
-
-def _parse_service_loader_classes(text: str, label: str) -> tuple[str, ...]:
-    classes: list[str] = []
-    for line_no, raw_line in enumerate(text.splitlines(), start=1):
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-        if not _FQCN_RE.fullmatch(line):
-            raise ValueError(f"{label}:{line_no}: Invalid IssueRegistry class name {line!r}")
-        classes.append(line)
-    if not classes:
-        raise ValueError(f"{label} declares no IssueRegistry implementation")
-    return tuple(classes)
-
-
-def check_embedded_lint_jar(
-    aar_path: Path,
-    *,
-    require_present: bool = False,
-    forbidden_prefixes: tuple[str, ...] = DEFAULT_FORBIDDEN_LINT_PREFIXES,
-) -> EmbeddedLintResult:
-    path = Path(aar_path)
-    if not path.is_file() or path.stat().st_size == 0:
-        raise ValueError(f"AAR file does not exist or is empty: {path}")
-
-    with _open_verified_zip(path, path.name) as aar:
-        if "lint.jar" not in aar.namelist():
-            if require_present:
-                raise ValueError(f"{path.name} is missing required lint.jar")
-            return EmbeddedLintResult(present=False, service_classes=(), class_count=0)
-        lint_bytes = aar.read("lint.jar")
-
-    label = f"{path.name}!lint.jar"
-    with _open_verified_zip(lint_bytes, label) as lint_jar:
-        names = lint_jar.namelist()
-        name_set = set(names)
-        if ISSUE_REGISTRY_SERVICE not in name_set:
-            raise ValueError(f"{label} is missing {ISSUE_REGISTRY_SERVICE}")
-
-        service_text = lint_jar.read(ISSUE_REGISTRY_SERVICE).decode("utf-8")
-        service_classes = _parse_service_loader_classes(
-            service_text, f"{label}!{ISSUE_REGISTRY_SERVICE}"
-        )
-
-        class_entries = [entry for entry in names if entry.endswith(".class")]
-        if not class_entries:
-            raise ValueError(f"{label} contains zero compiled .class entries")
-
-        for entry in class_entries:
-            for prefix in forbidden_prefixes:
-                if entry.startswith(prefix):
-                    raise ValueError(
-                        f"{label} bundles forbidden shaded class {entry!r} (prefix {prefix!r})"
-                    )
-            data = lint_jar.read(entry)
-            if len(data) < 10 or data[:4] != b"\xca\xfe\xba\xbe":
-                raise ValueError(f"{label}!{entry} does not have a valid 0xCAFEBABE class header")
-
-        for fqcn in service_classes:
-            expected_entry = fqcn.replace(".", "/") + ".class"
-            if expected_entry not in name_set:
-                raise ValueError(
-                    f"{label} service {fqcn!r} points to missing class {expected_entry!r}"
-                )
-
-    return EmbeddedLintResult(
-        present=True,
-        service_classes=service_classes,
-        class_count=len(class_entries),
     )
 
 

@@ -44,6 +44,9 @@ class CodeQLConfigTest(unittest.TestCase):
     def test_workflow_uses_full_security_and_quality_suites_and_config_file(self) -> None:
         text = WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("languages: java-kotlin", text)
+        self.assertIn("languages: c-cpp", text)
+        self.assertIn('category: "/language:java-kotlin"', text)
+        self.assertIn('category: "/language:c-cpp"', text)
         self.assertIn("queries: security-extended,security-and-quality", text)
         self.assertIn("config-file: ./.github/codeql/codeql-config.yml", text)
         self.assertTrue(CONFIG.is_file(), f"Missing {CONFIG}")
@@ -53,9 +56,12 @@ class CodeQLConfigTest(unittest.TestCase):
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", text)
 
     def test_init_and_analyze_pin_the_same_codeql_action_commit(self) -> None:
-        pins = dict(ACTION_PIN_RE.findall(WORKFLOW.read_text(encoding="utf-8")))
-        self.assertEqual({"init", "analyze"}, set(pins))
-        self.assertEqual(pins["init"], pins["analyze"])
+        matches = ACTION_PIN_RE.findall(WORKFLOW.read_text(encoding="utf-8"))
+        actions = {action for action, _ in matches}
+        shas = {sha for _, sha in matches}
+        self.assertEqual({"init", "analyze"}, actions)
+        self.assertEqual(len(matches), 4)
+        self.assertEqual(len(shas), 1)
 
     def test_exactly_compose_stable_field_mask_rule_is_excluded(self) -> None:
         self.assertEqual(sorted(EXCLUDED_RULES), sorted(_excluded_rule_ids()))

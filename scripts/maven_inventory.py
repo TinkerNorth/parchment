@@ -1,6 +1,5 @@
 """Write the Maven components inside the release for the fleet's SBOM cataloger."""
 import argparse
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
@@ -9,23 +8,31 @@ from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
 
-def _load_release_manifest():
-    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
-    for name in ("release_manifest", "scripts.release_manifest"):
-        existing = sys.modules.get(name)
-        if existing is not None and getattr(existing, "__file__", None):
-            if Path(existing.__file__).resolve() == manifest_path:
-                return existing
-    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load {manifest_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["release_manifest"] = module
-    spec.loader.exec_module(module)
-    return module
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
 
 
-_MANIFEST = _load_release_manifest()
+_bootstrap_parchment_verify()
+
+from parchment_verify import manifest as _MANIFEST  # noqa: E402
+from parchment_verify.archives import pom_child_text as _pom_text, sha256_file  # noqa: E402
 _PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
 _PACKAGING_BY_SUFFIX = _MANIFEST.packaging_rules_by_suffix()
 MARKER_GROUP = _PLUGIN_MARKER.group_id
@@ -40,14 +47,6 @@ def component(group, artifact, version):
         "version": version,
         "purl": f"pkg:maven/{quote(group, safe='')}/{quote(artifact, safe='')}@{quote(version, safe='')}",
     }
-
-
-def _pom_text(element, field, label):
-    node = element.find(f"{{*}}{field}")
-    value = node.text.strip() if node is not None and node.text else ""
-    if not value:
-        raise ValueError(f"{label} is missing <{field}>")
-    return value
 
 
 def _pom_licenses(pom, label):
@@ -86,7 +85,7 @@ def _marker_component(marker_pom_path, plugin_coords, plugin_licenses):
         raise ValueError(f"{label} dependency {dep_coords} does not match plugin {plugin_coords}")
     marker = component(group, artifact, version)
     marker["purl"] += "?type=pom"
-    marker["hashes"] = [{"alg": "SHA-256", "content": hashlib.sha256(marker_pom_path.read_bytes()).hexdigest()}]
+    marker["hashes"] = [{"alg": "SHA-256", "content": sha256_file(marker_pom_path)}]
     marker["licenses"] = licenses
     return marker
 
@@ -111,7 +110,7 @@ def inventory(pom_path, artifact_path, lock_path, marker_pom_path=None):
     licenses = _pom_licenses(pom, pom_path.name)
     library = component(*coords)
     library["purl"] += purl_suffix
-    library["hashes"] = [{"alg": "SHA-256", "content": hashlib.sha256(artifact_path.read_bytes()).hexdigest()}]
+    library["hashes"] = [{"alg": "SHA-256", "content": sha256_file(artifact_path)}]
     library["licenses"] = licenses
 
     packages = [library]

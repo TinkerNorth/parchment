@@ -7,32 +7,50 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 from dataclasses import dataclass
+import importlib.util
 import json
-import os
 from pathlib import Path
-import re
-import shutil
-import struct
 import subprocess
+import sys
 import tempfile
 from zipfile import BadZipFile, ZipFile
 
-DEX_HEADER_SIZE = 0x70
-DEX_ENDIAN_CONSTANT = 0x12345678
-MIN_DEX_VERSION = 35
-MAX_DEX_VERSION = 41
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import (  # noqa: E402, F401
+    DEX_ENDIAN_CONSTANT,
+    DEX_HEADER_SIZE,
+    MAX_DEX_VERSION,
+    MIN_DEX_VERSION,
+    DexStats,
+    open_verified_zip,
+    parse_dex_header,
+)
+from parchment_verify.gradle_runner import find_d8, read_version_name as _read_version_name  # noqa: E402
+
 DEFAULT_CONFIG = Path("checks/budgets/footprint.json")
-
-
-@dataclass(frozen=True)
-class DexStats:
-    version: str
-    string_ids_size: int
-    type_ids_size: int
-    proto_ids_size: int
-    field_ids_size: int
-    method_ids_size: int
-    class_defs_size: int
 
 
 @dataclass(frozen=True)
@@ -117,47 +135,6 @@ def load_budgets(config_path: Path) -> tuple[ModuleBudget, ...]:
     return tuple(budgets)
 
 
-def parse_dex_header(data: bytes, label: str = "classes.dex") -> DexStats:
-    """Parse a little-endian DEX header (versions 035..041) in pure Python."""
-    if len(data) < DEX_HEADER_SIZE:
-        raise ValueError(f"{label} is too small to be a DEX file ({len(data)} bytes)")
-    magic = data[:8]
-    if magic[:4] != b"dex\n" or magic[7:8] != b"\x00":
-        raise ValueError(f"{label} does not start with valid DEX magic: {magic!r}")
-    version_bytes = magic[4:7]
-    if not re.fullmatch(rb"[0-9]{3}", version_bytes):
-        raise ValueError(f"{label} has invalid DEX version digits: {version_bytes!r}")
-    version_num = int(version_bytes.decode("ascii"))
-    if not MIN_DEX_VERSION <= version_num <= MAX_DEX_VERSION:
-        raise ValueError(
-            f"{label} has unsupported DEX version {version_num:03d}; "
-            f"expected {MIN_DEX_VERSION:03d}..{MAX_DEX_VERSION:03d}"
-        )
-    file_size, header_size, endian_tag = struct.unpack_from("<III", data, 32)
-    if header_size != DEX_HEADER_SIZE:
-        raise ValueError(f"{label} has unexpected DEX header_size 0x{header_size:x}")
-    if endian_tag != DEX_ENDIAN_CONSTANT:
-        raise ValueError(f"{label} has unexpected DEX endian_tag 0x{endian_tag:x}")
-    if file_size > len(data):
-        raise ValueError(f"{label} DEX file_size ({file_size}) exceeds actual size ({len(data)})")
-
-    string_ids_size, = struct.unpack_from("<I", data, 56)
-    type_ids_size, = struct.unpack_from("<I", data, 64)
-    proto_ids_size, = struct.unpack_from("<I", data, 72)
-    field_ids_size, = struct.unpack_from("<I", data, 80)
-    method_ids_size, = struct.unpack_from("<I", data, 88)
-    class_defs_size, = struct.unpack_from("<I", data, 96)
-    return DexStats(
-        version=version_bytes.decode("ascii"),
-        string_ids_size=string_ids_size,
-        type_ids_size=type_ids_size,
-        proto_ids_size=proto_ids_size,
-        field_ids_size=field_ids_size,
-        method_ids_size=method_ids_size,
-        class_defs_size=class_defs_size,
-    )
-
-
 def count_locked_dependencies(lockfile_path: Path, configuration: str) -> tuple[str, ...]:
     """Count exact locked dependencies for one Gradle configuration in gradle.lockfile."""
     if not lockfile_path.is_file():
@@ -189,51 +166,11 @@ def measure_archive_footprint(archive_path: Path) -> tuple[int, dict[str, int]]:
         raise FileNotFoundError(f"Archive not found: {archive_path}")
     archive_bytes = archive_path.stat().st_size
     so_sizes: dict[str, int] = {}
-    with ZipFile(archive_path) as zf:
-        names = zf.namelist()
-        if len(set(names)) != len(names) or zf.testzip() is not None:
-            raise ValueError(f"Duplicate or corrupt entries in {archive_path.name}")
+    with open_verified_zip(archive_path, archive_path.name) as zf:
         for info in zf.infolist():
             if info.filename.endswith(".so"):
                 so_sizes[info.filename] = info.file_size
     return archive_bytes, so_sizes
-
-
-def _version_sort_key(path: Path) -> tuple[int, ...]:
-    return tuple(int(part) for part in re.findall(r"\d+", path.parent.name))
-
-
-def find_d8(explicit: Path | None = None) -> Path | None:
-    if explicit is not None:
-        if not explicit.is_file():
-            raise FileNotFoundError(f"Explicit d8 binary not found: {explicit}")
-        return explicit
-    on_path = shutil.which("d8")
-    if on_path:
-        return Path(on_path)
-    candidates: list[Path] = []
-    sdk_roots = [
-        os.environ.get("ANDROID_HOME"),
-        os.environ.get("ANDROID_SDK_ROOT"),
-        str(Path.home() / "Library/Android/sdk"),
-        str(Path.home() / "Android/Sdk"),
-    ]
-    for raw_root in sdk_roots:
-        if not raw_root:
-            continue
-        build_tools = Path(raw_root) / "build-tools"
-        if not build_tools.is_dir():
-            continue
-        for tool in build_tools.glob("*/d8"):
-            if tool.is_file():
-                candidates.append(tool)
-        for tool in build_tools.glob("*/d8.bat"):
-            if tool.is_file():
-                candidates.append(tool)
-    if not candidates:
-        return None
-    candidates.sort(key=_version_sort_key)
-    return candidates[-1]
 
 
 def measure_dex_methods(
@@ -274,16 +211,6 @@ def measure_dex_methods(
         if not produced:
             raise ValueError(f"d8 produced no classes*.dex for {archive_path.name}")
         return sum(parse_dex_header(path.read_bytes(), path.name).method_ids_size for path in produced)
-
-
-def _read_version_name(repo_root: Path) -> str:
-    props = repo_root / "gradle.properties"
-    if not props.is_file():
-        raise FileNotFoundError(f"Missing {props}")
-    for line in props.read_text(encoding="utf-8").splitlines():
-        if line.startswith("VERSION_NAME="):
-            return line.split("=", 1)[1].strip()
-    raise ValueError(f"VERSION_NAME not found in {props}")
 
 
 def _resolve_archive_path(repo_root: Path, template: str) -> Path:

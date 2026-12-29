@@ -5,21 +5,53 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import dataclass
+import importlib.util
 import io
 from pathlib import Path
 import re
-import struct
 import sys
 from zipfile import BadZipFile, ZipFile
 
-ACC_PUBLIC = 0x0001
-ACC_SYNTHETIC = 0x1000
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.classfile import (  # noqa: E402, F401
+    ACC_BRIDGE,
+    ACC_PUBLIC,
+    ACC_SYNTHETIC,
+    extract_public_classes_from_jar_bytes as _public_classes_from_jar_bytes,
+    parse_classfile,
+    parse_classfile_header as _parse_classfile_header,
+)
+from parchment_verify.source_lex import split_top_level_commas as _shared_split_commas  # noqa: E402
 
 VISIBILITIES = frozenset(("public", "internal", "private", "protected"))
 CLASS_STABILITIES = frozenset(("stable", "unstable", "runtime"))
 PARAM_STABILITIES = frozenset(
     ("stable", "unstable", "runtime", "uncertain", "certain", "static", "different", "same")
 )
+_UNSTABLE_PARAM_STABILITIES = frozenset(("unstable", "runtime", "uncertain"))
 COMPOSABLE_FLAGS = frozenset(
     (
         "restartable",
@@ -51,7 +83,7 @@ _FUN_HEAD_RE = re.compile(
 _PARAM_MODIFIERS = frozenset(
     ("unused", "stable", "unstable", "runtime", "uncertain", "certain", "static", "different", "same")
 )
-_PARAM_STABILITY_TOKENS = frozenset(("stable", "unstable", "runtime"))
+_PARAM_STABILITY_TOKENS = frozenset(("stable", "unstable", "runtime", "uncertain"))
 _PARAM_LINE_RE = re.compile(r"^(?P<head>[^:]+?)\s*:\s*(?P<type>.+)$")
 
 
@@ -171,35 +203,13 @@ def parse_classes_report(text: str, source_file: str = "<classes>") -> tuple[Cla
 
 
 def _split_top_level_commas(param_text: str) -> list[str]:
-    parts: list[str] = []
-    current: list[str] = []
-    angle_depth = 0
-    paren_depth = 0
-    bracket_depth = 0
-    for ch in param_text:
-        if ch == "<":
-            angle_depth += 1
-        elif ch == ">" and angle_depth > 0:
-            angle_depth -= 1
-        elif ch == "(":
-            paren_depth += 1
-        elif ch == ")" and paren_depth > 0:
-            paren_depth -= 1
-        elif ch == "[":
-            bracket_depth += 1
-        elif ch == "]" and bracket_depth > 0:
-            bracket_depth -= 1
-        if ch == "," and angle_depth == 0 and paren_depth == 0 and bracket_depth == 0:
-            chunk = "".join(current).strip()
-            if chunk:
-                parts.append(chunk)
-            current = []
-        else:
-            current.append(ch)
-    tail = "".join(current).strip()
-    if tail:
-        parts.append(tail)
-    return parts
+    return _shared_split_commas(
+        param_text,
+        track_angles=True,
+        track_strings=False,
+        strip_items=True,
+        keep_empty=False,
+    )
 
 
 def _parse_param(raw_param: str, source_file: str, line_no: int) -> ComposableParam:
@@ -210,9 +220,19 @@ def _parse_param(raw_param: str, source_file: str, line_no: int) -> ComposablePa
             f"{source_file}:{line_no}: Unrecognized composable parameter line: {raw_param!r}"
         )
     head_tokens = match.group("head").split()
-    if len(head_tokens) < 2:
+    if not head_tokens:
         raise ValueError(
-            f"{source_file}:{line_no}: Missing parameter stability/modifier in: {raw_param!r}"
+            f"{source_file}:{line_no}: Missing parameter name in: {raw_param!r}"
+        )
+    # Compose 2.x Strong Skipping omits stability modifiers for runtime/uncertain parameters
+    # (e.g., `allowedDirections: Set<ParchmentCardSwipeDirection>? = @dynamic <expression>`).
+    if len(head_tokens) == 1:
+        return ComposableParam(
+            name=head_tokens[0],
+            param_type=match.group("type").strip(),
+            stability="runtime",
+            unused=False,
+            raw=cleaned,
         )
     name = head_tokens[-1]
     modifiers = head_tokens[:-1]
@@ -408,6 +428,7 @@ def _expand_class_names(raw_names: set[str]) -> frozenset[str]:
         dotted = entry.replace("/", ".")
         expanded.add(entry)
         expanded.add(dotted)
+        expanded.add(dotted.replace("$", "."))
         tail = dotted.rsplit(".", 1)[-1]
         expanded.add(tail)
         expanded.add(tail.replace("$", "."))
@@ -430,82 +451,7 @@ def load_public_classes(path: Path) -> frozenset[str]:
     return _expand_class_names(raw_names)
 
 
-def _parse_classfile_header(data: bytes) -> tuple[str, int]:
-    if len(data) < 16:
-        raise ValueError("Truncated Java classfile")
-    magic, _, _, cp_count = struct.unpack_from(">IHHH", data, 0)
-    if magic != 0xCAFEBABE:
-        raise ValueError("Invalid Java classfile magic")
-    pos = 10
-    cp: list[tuple[str, object] | None] = [None] * cp_count
-    index = 1
-    while index < cp_count:
-        tag = data[pos]
-        pos += 1
-        if tag == 1:
-            (length,) = struct.unpack_from(">H", data, pos)
-            pos += 2
-            cp[index] = ("Utf8", data[pos : pos + length].decode("utf-8", "replace"))
-            pos += length
-        elif tag in (3, 4):
-            pos += 4
-        elif tag in (5, 6):
-            pos += 8
-            index += 1
-        elif tag in (7, 8, 16, 19, 20):
-            (ref,) = struct.unpack_from(">H", data, pos)
-            pos += 2
-            if tag == 7:
-                cp[index] = ("Class", ref)
-        elif tag in (9, 10, 11, 12, 17, 18):
-            pos += 4
-        elif tag == 15:
-            pos += 3
-        else:
-            raise ValueError(f"Unsupported constant pool tag {tag}")
-        index += 1
-    access_flags, this_class = struct.unpack_from(">HH", data, pos)
-    cls_entry = cp[this_class]
-    if cls_entry is None or cls_entry[0] != "Class":
-        raise ValueError("Malformed this_class constant pool entry")
-    name_idx = cls_entry[1]
-    if not isinstance(name_idx, int):
-        raise ValueError("Malformed this_class name index")
-    utf8_entry = cp[name_idx]
-    if utf8_entry is None or utf8_entry[0] != "Utf8":
-        raise ValueError("Malformed class name constant pool entry")
-    internal_name = utf8_entry[1]
-    if not isinstance(internal_name, str):
-        raise ValueError("Malformed class name UTF-8 payload")
-    return internal_name, access_flags
-
-
-def _is_anonymous_or_special(internal_name: str) -> bool:
-    simple = internal_name.rsplit("/", 1)[-1]
-    if simple in ("package-info", "module-info"):
-        return True
-    return any(part.isdigit() for part in simple.split("$")[1:])
-
-
-def _public_classes_from_jar_bytes(jar_bytes: bytes, label: str) -> set[str]:
-    raw_names: set[str] = set()
-    try:
-        with ZipFile(io.BytesIO(jar_bytes)) as jar:
-            for entry in jar.namelist():
-                if not entry.endswith(".class"):
-                    continue
-                internal_name, access_flags = _parse_classfile_header(jar.read(entry))
-                if not (access_flags & ACC_PUBLIC) or (access_flags & ACC_SYNTHETIC):
-                    continue
-                if _is_anonymous_or_special(internal_name):
-                    continue
-                raw_names.add(internal_name)
-    except BadZipFile as error:
-        raise ValueError(f"{label} is not a valid zip archive") from error
-    return raw_names
-
-
-def load_public_classes_from_archive(archive_path: Path) -> frozenset[str]:
+def _read_classes_jar_bytes(archive_path: Path) -> tuple[bytes, str]:
     path = Path(archive_path)
     if not path.is_file() or path.stat().st_size == 0:
         raise ValueError(f"Archive does not exist or is empty: {path}")
@@ -515,17 +461,76 @@ def load_public_classes_from_archive(archive_path: Path) -> frozenset[str]:
             with ZipFile(io.BytesIO(raw_bytes)) as aar:
                 if "classes.jar" not in aar.namelist():
                     raise ValueError(f"{path.name} is missing classes.jar")
-                jar_bytes = aar.read("classes.jar")
+                return aar.read("classes.jar"), f"{path.name}!classes.jar"
         except BadZipFile as error:
             raise ValueError(f"{path.name} is not a valid zip archive") from error
-        raw_names = _public_classes_from_jar_bytes(jar_bytes, f"{path.name}!classes.jar")
-    elif path.suffix == ".jar":
-        raw_names = _public_classes_from_jar_bytes(raw_bytes, path.name)
-    else:
-        raise ValueError(f"Unsupported archive type for --archive: {path.name}")
+    if path.suffix == ".jar":
+        return raw_bytes, path.name
+    raise ValueError(f"Unsupported archive type for --archive: {path.name}")
+
+
+def load_public_classes_from_archive(archive_path: Path) -> frozenset[str]:
+    jar_bytes, label = _read_classes_jar_bytes(archive_path)
+    raw_names = _public_classes_from_jar_bytes(jar_bytes, label)
     if not raw_names:
-        raise ValueError(f"Archive {path.name} contains zero public non-synthetic classes")
+        raise ValueError(f"Archive {Path(archive_path).name} contains zero public non-synthetic classes")
     return _expand_class_names(raw_names)
+
+
+def load_public_api_from_archive(
+    archive_path: Path,
+) -> tuple[frozenset[str], frozenset[str] | None]:
+    """Return (public_class_names, public_kotlin_function_names_or_None) decoded via Kotlin @Metadata."""
+    jar_bytes, label = _read_classes_jar_bytes(archive_path)
+    public_internal = _public_classes_from_jar_bytes(jar_bytes, label)
+    if not public_internal:
+        raise ValueError(f"Archive {Path(archive_path).name} contains zero public non-synthetic classes")
+
+    saw_kotlin_metadata = False
+    public_functions: set[str] = set()
+    try:
+        with ZipFile(io.BytesIO(jar_bytes)) as jar:
+            for entry in jar.namelist():
+                if not entry.endswith(".class"):
+                    continue
+                cls = parse_classfile(jar.read(entry), f"{label}!{entry}")
+                if cls.kotlin_metadata is not None:
+                    saw_kotlin_metadata = True
+                if cls.internal_name not in public_internal:
+                    continue
+                pkg_cls = cls.internal_name.replace("/", ".")
+                pkg = pkg_cls.rsplit(".", 1)[0] if "." in pkg_cls else ""
+                is_facade = cls.kotlin_metadata is not None and cls.kotlin_metadata.kind in (2, 5)
+                dotted_owner = pkg_cls.replace("$", ".")
+                for method in cls.methods:
+                    if not (method.access_flags & ACC_PUBLIC):
+                        continue
+                    if method.access_flags & (ACC_SYNTHETIC | ACC_BRIDGE):
+                        continue
+                    if cls.kotlin_metadata is not None and cls.kotlin_metadata.is_method_non_public(
+                        method.name, method.descriptor
+                    ):
+                        continue
+                    base_name = method.name.split("-", 1)[0]
+                    public_functions.add(base_name)
+                    if is_facade:
+                        public_functions.add(f"{pkg}.{base_name}" if pkg else base_name)
+                    else:
+                        public_functions.add(f"{dotted_owner}.{base_name}")
+    except BadZipFile as error:
+        raise ValueError(f"{label} is not a valid zip archive") from error
+
+    return (
+        _expand_class_names(public_internal),
+        frozenset(public_functions) if saw_kotlin_metadata else None,
+    )
+
+
+def _is_allowlisted(name: str, allowlist: frozenset[str]) -> bool:
+    if name in allowlist:
+        return True
+    short = name.rsplit(".", 1)[-1]
+    return short in allowlist
 
 
 def check_metrics(
@@ -534,6 +539,7 @@ def check_metrics(
     allowlist: frozenset[str] = frozenset(),
     include_non_public: bool = False,
     public_classes: frozenset[str] | None = None,
+    public_composables: frozenset[str] | None = None,
 ) -> ComposeMetricsCheckResult:
     if include_non_public:
         checked_classes = report.classes
@@ -545,16 +551,27 @@ def check_metrics(
         )
     else:
         checked_classes = tuple(cls for cls in report.classes if cls.visibility == "public")
-    checked_composables = tuple(
-        comp for comp in report.composables if include_non_public or comp.visibility == "public"
-    )
+
+    if include_non_public:
+        checked_composables = report.composables
+    elif public_composables is not None:
+        checked_composables = tuple(
+            comp
+            for comp in report.composables
+            if comp.visibility == "public" and comp.name in public_composables
+        )
+    else:
+        checked_composables = tuple(
+            comp for comp in report.composables if comp.visibility == "public"
+        )
+
     unstable_classes: list[ClassMetric] = []
     violations: list[str] = []
 
     for cls in checked_classes:
         if cls.stability == "unstable":
             unstable_classes.append(cls)
-            if cls.name not in allowlist:
+            if not _is_allowlisted(cls.name, allowlist):
                 unstable_fields = [f for f in cls.fields if f.startswith("unstable ")]
                 detail = f" ({'; '.join(unstable_fields)})" if unstable_fields else ""
                 violations.append(
@@ -565,15 +582,21 @@ def check_metrics(
     skippable_restartable = tuple(comp for comp in restartable_checked if comp.skippable)
 
     for comp in checked_composables:
-        if comp.name in allowlist:
+        if _is_allowlisted(comp.name, allowlist):
             continue
         if comp.restartable and not comp.skippable:
             violations.append(
                 f"{comp.source_file}: non-skippable restartable {comp.visibility} composable {comp.name}"
             )
-        unstable_params = [param for param in comp.params if param.stability == "unstable"]
+        unstable_params = [
+            param
+            for param in comp.params
+            if not param.unused and param.stability in _UNSTABLE_PARAM_STABILITIES
+        ]
         if unstable_params:
-            param_summary = ", ".join(f"{param.name}: {param.param_type}" for param in unstable_params)
+            param_summary = ", ".join(
+                f"{param.name}: {param.param_type}" for param in unstable_params
+            )
             violations.append(
                 f"{comp.source_file}: {comp.visibility} composable {comp.name} has unstable parameter(s): {param_summary}"
             )
@@ -615,8 +638,8 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         default=None,
         help=(
-            "Optional .aar or .jar archive whose non-synthetic ACC_PUBLIC classes filter "
-            "*-classes.txt (use --public-classes when Kotlin internal classes are present)"
+            "Optional .aar or .jar archive whose Kotlin @Metadata public classes and composables "
+            "filter *-classes.txt and *-composables.txt"
         ),
     )
     parser.add_argument(
@@ -628,10 +651,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         allowlist = load_allowlist(args.allowlist)
         public_classes: frozenset[str] | None = None
+        public_composables: frozenset[str] | None = None
         if args.public_classes is not None:
             public_classes = load_public_classes(args.public_classes)
         if args.archive is not None:
-            archive_classes = load_public_classes_from_archive(args.archive)
+            archive_classes, public_composables = load_public_api_from_archive(args.archive)
             public_classes = (
                 archive_classes if public_classes is None else (public_classes & archive_classes)
             )
@@ -641,6 +665,7 @@ def main(argv: list[str] | None = None) -> int:
             allowlist=allowlist,
             include_non_public=args.include_non_public,
             public_classes=public_classes,
+            public_composables=public_composables,
         )
     except (OSError, ValueError) as error:
         print(f"Compose metrics check failed: {error}", file=sys.stderr)

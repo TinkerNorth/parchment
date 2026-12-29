@@ -338,7 +338,7 @@ class ChangeScopeTest(unittest.TestCase):
             "checks/coroutines": ("build.gradle.kts", "src/main/java/probe/nativeview/Reader.kt"),
             "checks/consumers": (
                 "settings.gradle.kts", "record-inputs.gradle.kts", "gradle.properties",
-                "compose.tsv", "coroutines.tsv", "compose-classes.txt", "coroutines-classes.txt",
+                "compose.tsv", "compose-native.tsv", "coroutines.tsv",
             ),
             "checks/paging": ("README.md", "src/test/java/test/parchment/paging/GalleryTest.kt"),
             "checks/mosaic-trial": ("README.md", "src/test/java/mobi/parchment/measurement/mosaic/TilePixelsTest.kt"),
@@ -481,6 +481,9 @@ class ChangeScopeTest(unittest.TestCase):
             "python3 -I scripts/check_version_consistency.py",
             "python3 -I -B scripts/check_compatibility_matrix.py",
             "scripts/android-gates.sh build",
+            "~/.robolectric",
+            "  consumers:\n",
+            "scripts/android-gates.sh consumers",
             "checks/mosaic-trial/build/reports/lint-results-*.html",
             "checks/mosaic-trial/build/reports/ktlint/",
             "checks/mosaic-trial/build/reports/tests/",

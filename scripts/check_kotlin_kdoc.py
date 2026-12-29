@@ -7,9 +7,36 @@ from __future__ import annotations
 import argparse
 from collections.abc import Sequence
 import dataclasses
+import importlib.util
 from pathlib import Path
 import re
 import sys
+
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.source_lex import split_token_commas as _split_top_level_commas  # noqa: E402
 
 
 _MODIFIERS: frozenset[str] = frozenset(
@@ -297,40 +324,6 @@ def _skip_annotation(tokens: Sequence[_Token], idx: int) -> tuple[int, bool]:
     if idx < n and tokens[idx].text == "(":
         idx = _skip_balanced(tokens, idx, "(", ")")
     return idx, is_file
-
-
-def _split_top_level_commas(tokens: Sequence[_Token]) -> list[list[_Token]]:
-    groups: list[list[_Token]] = []
-    current: list[_Token] = []
-    paren = angle = brace = bracket = 0
-    for tok in tokens:
-        t = tok.text
-        if t == "(":
-            paren += 1
-        elif t == ")" and paren > 0:
-            paren -= 1
-        elif t == "<":
-            angle += 1
-        elif t == ">" and angle > 0:
-            angle -= 1
-        elif t == "{":
-            brace += 1
-        elif t == "}" and brace > 0:
-            brace -= 1
-        elif t == "[":
-            bracket += 1
-        elif t == "]" and bracket > 0:
-            bracket -= 1
-
-        if t == "," and paren == angle == brace == bracket == 0:
-            if current:
-                groups.append(current)
-                current = []
-        else:
-            current.append(tok)
-    if current:
-        groups.append(current)
-    return groups
 
 
 def _extract_type_param_names(tokens: Sequence[_Token]) -> tuple[str, ...]:

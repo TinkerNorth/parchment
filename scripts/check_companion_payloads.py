@@ -1,37 +1,136 @@
-"""Check the contents of the two private Kotlin release AARs."""
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+"""Check the release AAR payload and package purity of Kotlin companion modules."""
 
+from __future__ import annotations
+
+import importlib.util
 import io
 from pathlib import Path
 import re
+import sys
 import xml.etree.ElementTree as ET
-from zipfile import BadZipFile
 
-from check_aar_extras import (
-    _wildcard_to_regex,
-    extract_jar_class_methods,
-    parse_hrf_profile,
-    verify_profile_rules_against_bytecode,
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load parchment_verify package from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+def _load_sibling(module_name: str):
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    path = Path(__file__).resolve().with_name(f"{module_name}.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load {module_name} from {path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import (  # noqa: E402
+    FORBIDDEN_LINT_PREFIXES,
+    ISSUE_REGISTRY_SERVICE,
+    open_verified_zip as _open_verified_zip,
+    verify_lint_jar_bytes,
+    verify_zip_entries,
 )
-from check_maven_archives import _open_verified_zip, _parse_classfile
+from parchment_verify.classfile import (  # noqa: E402
+    extract_public_classes_from_jar_bytes,
+    parse_class_structure as _parse_classfile,
+)
+
+_check_aar_extras = _load_sibling("check_aar_extras")
+_wildcard_to_regex = _check_aar_extras._wildcard_to_regex
+extract_jar_class_methods = _check_aar_extras.extract_jar_class_methods
+parse_hrf_profile = _check_aar_extras.parse_hrf_profile
+verify_profile_rules_against_bytecode = _check_aar_extras.verify_profile_rules_against_bytecode
 
 
 ROOT = Path(__file__).resolve().parents[1]
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 AAR_METADATA = "META-INF/com/android/build/gradle/aar-metadata.properties"
 OPTIONAL_AAR_ENTRIES = frozenset({"proguard.txt", "baseline-prof.txt", "startup-prof.txt", "lint.jar"})
-ISSUE_REGISTRY_SERVICE = "META-INF/services/com.android.tools.lint.client.api.IssueRegistry"
-FORBIDDEN_LINT_PREFIXES = (
-    "kotlin/",
-    "kotlinx/",
-    "com/android/tools/lint/",
-    "org/jetbrains/uast/",
-    "com/intellij/",
-)
-_FQCN_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$")
 SETTINGS = {
     "compose": ("mobi.parchment.compose.library", "24", 1),
+    "compose-native": ("mobi.parchment.compose.lazy", "24", 1),
     "coroutines": ("mobi.parchment.coroutines", "21", 0),
 }
+ALLOWED_PACKAGE_PREFIXES = {
+    "compose": ("mobi/parchment/compose/",),
+    "compose-native": ("mobi/parchment/compose/lazy/", "mobi/parchment/widget/adapterview/"),
+    "coroutines": ("mobi/parchment/coroutines/",),
+}
+FORBIDDEN_CLASS_PREFIXES = {
+    "compose": (
+        "mobi/parchment/compose/lazy/",
+        "mobi/parchment/compose/Gallery",
+        "mobi/parchment/compose/ShelfConsumerActivity",
+        "mobi/parchment/compose/LazyMosaic",
+    ),
+    "compose-native": (
+        "mobi/parchment/compose/Gallery",
+        "mobi/parchment/compose/ShelfConsumerActivity",
+        "mobi/parchment/measurement/",
+    ),
+    "coroutines": (),
+}
+REQUIRED_PUBLIC_CLASSES = {
+    "compose": frozenset(
+        {
+            "mobi/parchment/compose/CarouselStyle",
+            "mobi/parchment/compose/ParallaxLayers",
+            "mobi/parchment/compose/ParchmentCarouselKt",
+            "mobi/parchment/compose/ParchmentGridKt",
+            "mobi/parchment/compose/ParchmentJustifiedGridKt",
+            "mobi/parchment/compose/ParchmentListKt",
+            "mobi/parchment/compose/ParchmentMasonryGridKt",
+            "mobi/parchment/compose/ParchmentParallaxKt",
+            "mobi/parchment/compose/ParchmentPatternGridKt",
+            "mobi/parchment/compose/ParchmentShelfKt",
+            "mobi/parchment/compose/ShelfStateKt",
+        }
+    ),
+    "compose-native": frozenset(
+        {
+            "mobi/parchment/compose/lazy/LazyParchmentCarouselKt",
+            "mobi/parchment/compose/lazy/LazyParchmentGridKt",
+            "mobi/parchment/compose/lazy/LazyParchmentListKt",
+            "mobi/parchment/compose/lazy/LazyParchmentMasonryGridKt",
+            "mobi/parchment/compose/lazy/LazyParchmentPagerKt",
+            "mobi/parchment/compose/lazy/LazyParchmentPatternKt",
+            "mobi/parchment/compose/lazy/ParchmentState",
+            "mobi/parchment/compose/lazy/ParchmentStateKt",
+        }
+    ),
+    "coroutines": frozenset(
+        {
+            "mobi/parchment/coroutines/AsyncListAdapterAwaitKt",
+            "mobi/parchment/coroutines/CheckedItemsFlowKt",
+            "mobi/parchment/coroutines/ScrollAwaitKt",
+            "mobi/parchment/coroutines/ViewportFlowKt",
+            "mobi/parchment/coroutines/WorkingRangeEvent",
+            "mobi/parchment/coroutines/WorkingRangeFlowKt",
+        }
+    ),
+}
+_FORBIDDEN_TEST_SEGMENTS = frozenset({"test", "androidTest", "testing"})
+_FORBIDDEN_CLASS_SIMPLE_RE = re.compile(r"^(?:R|BuildConfig|.*(?:Test|Probe))$")
 HOST_LAYOUTS = {
     "ParchmentShelf": "compose_shelf",
     "ParchmentList": "parchment_compose_list",
@@ -45,17 +144,7 @@ HOST_LAYOUTS = {
 
 
 def verify_entries(archive, expected, optional=()):
-    allowed = set(expected) | set(optional)
-    files = set()
-    for item in archive.infolist():
-        if item.is_dir() and not item.file_size and any(name.startswith(item.filename) for name in allowed):
-            continue
-        files.add(item.filename)
-    missing = set(expected) - files
-    unexpected = files - allowed
-    if missing or unexpected:
-        raise ValueError(f"Unexpected or missing files in {archive.filename}: {sorted(missing | unexpected)}")
-    return files & set(optional)
+    return verify_zip_entries(archive, expected, optional)
 
 
 def verify_manifest(data, module, package, minimum):
@@ -70,21 +159,73 @@ def verify_manifest(data, module, package, minimum):
         raise ValueError(f"Unexpected {module} SDK requirements")
 
 
+def _validate_companion_class_owner(owner: str, module: str) -> None:
+    allowed = ALLOWED_PACKAGE_PREFIXES[module]
+    if not any(owner.startswith(prefix) for prefix in allowed):
+        raise ValueError(f"Class {owner!r} in {module} is outside allowed packages {allowed}")
+    forbidden = FORBIDDEN_CLASS_PREFIXES[module]
+    if any(owner.startswith(prefix) for prefix in forbidden):
+        raise ValueError(f"Class {owner!r} in {module} matches forbidden prefix")
+    parts = owner.split("/")
+    if any(seg in _FORBIDDEN_TEST_SEGMENTS for seg in parts[:-1]):
+        raise ValueError(f"Class {owner!r} in {module} belongs to a forbidden test package")
+    outer_simple = parts[-1].split("$", 1)[0]
+    if _FORBIDDEN_CLASS_SIMPLE_RE.fullmatch(outer_simple):
+        raise ValueError(f"Class {owner!r} in {module} is a forbidden generated/test/probe class")
+
+
 def verify_classes(data, module):
-    inventory = ROOT / "checks/consumers" / f"{module}-classes.txt"
-    classes = inventory.read_text(encoding="utf-8").splitlines()
+    """Verify package purity, bytecode owner alignment, Kotlin metadata, and public API anchors."""
+    if module not in SETTINGS:
+        raise ValueError(f"Unknown companion: {module}")
     metadata = f"META-INF/parchment-{module}.kotlin_module"
+    label = f"parchment-{module}.aar!/classes.jar"
     stream = io.BytesIO(data)
-    stream.name = f"parchment-{module}.aar!/classes.jar"
-    with _open_verified_zip(stream) as jar:
-        verify_entries(jar, {*classes, metadata})
-        if not jar.read(metadata):
-            raise ValueError(f"Empty Kotlin metadata for {module}")
-        for name in classes:
-            owner, _, _ = _parse_classfile(jar.read(name))
+    stream.name = label
+    class_entries: list[str] = []
+    known_classes: set[str] = set()
+    has_metadata = False
+
+    with _open_verified_zip(stream, label) as jar:
+        for item in jar.infolist():
+            name = item.filename
+            if item.is_dir():
+                if item.file_size:
+                    raise ValueError(f"Non-empty directory entry in {label}: {name!r}")
+                parts = name[:-1].split("/")
+                if "\\" in name or ":" in name or any(part in ("", ".", "..") for part in parts):
+                    raise ValueError(f"Malformed directory entry in {label}: {name!r}")
+                continue
+            if name == metadata:
+                has_metadata = True
+                if not jar.read(metadata):
+                    raise ValueError(f"Empty Kotlin metadata for {module}")
+            elif name.endswith(".class"):
+                class_entries.append(name)
+            else:
+                raise ValueError(f"Unexpected non-class file in {label}: {name!r}")
+
+        if not has_metadata:
+            raise ValueError(f"Missing Kotlin metadata {metadata!r} in {label}")
+        if not class_entries:
+            raise ValueError(f"No .class entries found in {label}")
+
+        for name in class_entries:
+            owner, _, _ = _parse_classfile(jar.read(name), f"{label}!/{name}")
             if f"{owner}.class" != name:
                 raise ValueError(f"Wrong class in {name}: {owner}")
-    return frozenset(name.removesuffix(".class") for name in classes if name.endswith(".class"))
+            _validate_companion_class_owner(owner, module)
+            known_classes.add(owner)
+
+    public_classes = extract_public_classes_from_jar_bytes(data, label=label)
+    if not public_classes:
+        raise ValueError(f"No public classes found in {label}")
+    missing_anchors = REQUIRED_PUBLIC_CLASSES[module] - public_classes
+    if missing_anchors:
+        raise ValueError(
+            f"Missing required public anchor classes in {label}: {sorted(missing_anchors)}"
+        )
+    return frozenset(known_classes)
 
 
 def verify_proguard(data, module):
@@ -145,39 +286,7 @@ def verify_profile(data, filename, module, known_classes, *, class_methods=None,
 
 
 def verify_lint_jar(data, module):
-    stream = io.BytesIO(data)
-    stream.name = f"parchment-{module}.aar!/lint.jar"
-    try:
-        jar = _open_verified_zip(stream)
-    except BadZipFile as error:
-        raise ValueError(f"{module} lint.jar is not a valid ZIP archive") from error
-    with jar:
-        names = set(jar.namelist())
-        if ISSUE_REGISTRY_SERVICE not in names:
-            raise ValueError(f"{module} lint.jar is missing {ISSUE_REGISTRY_SERVICE}")
-        try:
-            service_text = jar.read(ISSUE_REGISTRY_SERVICE).decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise ValueError(f"{module} lint.jar IssueRegistry service is not valid UTF-8") from error
-        registries = [
-            line.strip()
-            for line in service_text.splitlines()
-            if line.strip() and not line.strip().startswith("#")
-        ]
-        if not registries:
-            raise ValueError(f"{module} lint.jar IssueRegistry service file is empty")
-        for fqcn in registries:
-            if not _FQCN_RE.fullmatch(fqcn):
-                raise ValueError(f"{module} lint.jar declares invalid IssueRegistry class {fqcn!r}")
-            class_entry = f"{fqcn.replace('.', '/')}.class"
-            if class_entry not in names:
-                raise ValueError(f"{module} lint.jar is missing declared IssueRegistry class {class_entry!r}")
-        for entry in names:
-            if any(entry.startswith(prefix) for prefix in FORBIDDEN_LINT_PREFIXES):
-                raise ValueError(f"{module} lint.jar must not bundle shaded dependency {entry!r}")
-            if entry.endswith(".class"):
-                if not jar.read(entry).startswith(b"\xca\xfe\xba\xbe"):
-                    raise ValueError(f"{module} lint.jar class entry {entry!r} lacks 0xCAFEBABE magic")
+    verify_lint_jar_bytes(data, f"{module} lint.jar")
 
 
 def verify_resources(archive, module, layouts):
@@ -212,8 +321,13 @@ def verify_payload(library, module):
         package, minimum, minor = SETTINGS[module]
         verify_manifest(archive.read("AndroidManifest.xml"), module, package, minimum)
         expected = (
-            "aarFormatVersion=1.0", "aarMetadataVersion=1.0", "minCompileSdk=37", f"minCompileMinorSdk={minor}",
-            "minCompileSdkExtension=0", "minAndroidGradlePluginVersion=1.0.0", "coreLibraryDesugaringEnabled=false",
+            "aarFormatVersion=1.0",
+            "aarMetadataVersion=1.0",
+            "minCompileSdk=37",
+            f"minCompileMinorSdk={minor}",
+            "minCompileSdkExtension=0",
+            "minAndroidGradlePluginVersion=1.0.0",
+            "coreLibraryDesugaringEnabled=false",
         )
         if sorted(archive.read(AAR_METADATA).decode().splitlines()) != sorted(expected):
             raise ValueError(f"Unexpected {module} AAR metadata")
@@ -235,6 +349,7 @@ def verify_payload(library, module):
                     module,
                     known_classes,
                     class_methods=class_methods,
+                    classes_jar_bytes=classes_bytes,
                 )
         if "lint.jar" in optional_present:
             verify_lint_jar(archive.read("lint.jar"), module)
