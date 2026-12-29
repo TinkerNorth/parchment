@@ -388,6 +388,7 @@ class VersionConsistencyTest(unittest.TestCase):
                 (root / subdir).mkdir()
             script = root / "scripts/check_version_consistency.py"
             shutil.copyfile(source, script)
+            shutil.copytree(source.with_name("parchment_verify"), root / "scripts/parchment_verify")
             (root / "gradle.properties").write_text(self.properties, encoding="utf-8")
             (root / "CHANGELOG.md").write_text(self.candidate, encoding="utf-8")
             (root / "README.md").write_text(self.snippets("2.2.0", "2.2.0"), encoding="utf-8")
@@ -535,6 +536,7 @@ class VersionConsistencyTest(unittest.TestCase):
                 (root / subdir).mkdir()
             script = root / "scripts/check_version_consistency.py"
             shutil.copyfile(source, script)
+            shutil.copytree(source.with_name("parchment_verify"), root / "scripts/parchment_verify")
             (root / "gradle.properties").write_text(self.properties, encoding="utf-8")
             (root / "CHANGELOG.md").write_text(self.candidate, encoding="utf-8")
             (root / "README.md").write_text(self.snippets("2.2.0", "2.2.0"), encoding="utf-8")

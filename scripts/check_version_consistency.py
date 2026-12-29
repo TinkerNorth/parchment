@@ -1,12 +1,41 @@
 """Check the build version, release notes, documentation manifest, and consumer installation examples."""
 
 import argparse
+import importlib.util
 import json
 import os
 import re
 import subprocess
+import sys
 from datetime import date
 from pathlib import Path
+
+
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.manifest import BOM_CONSTRAINT_ARTIFACTS  # noqa: E402
+from parchment_verify.source_lex import split_top_level_commas, strip_kotlin_comments  # noqa: E402, F401
 
 
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
@@ -31,12 +60,7 @@ BOM_GRADLE_PROPERTY = re.compile(
     r'providers\s*\.\s*gradleProperty\s*\(\s*"([^"]+)"\s*\)\s*\.\s*get\s*\(\s*\)'
 )
 BOM_CONSTRAINT_API = re.compile(r'\bapi\s*\(\s*"([^"]+)"\s*\)')
-BOM_EXPECTED_ARTIFACTS = (
-    "parchment",
-    "parchment-recyclerview",
-    "parchment-adpf",
-    "parchment-layout-compiler",
-)
+BOM_EXPECTED_ARTIFACTS = BOM_CONSTRAINT_ARTIFACTS
 LINT_REGISTRY_ATTR = re.compile(
     r'"Lint-Registry-v2"\s+to\s+"mobi\.parchment\.lint\.ParchmentIssueRegistry"'
 )
@@ -46,89 +70,14 @@ def semver(version):
     return tuple(map(int, version.split(".")))
 
 
-def strip_kotlin_comments(source):
-    out = []
-    i = 0
-    length = len(source)
-    block_depth = 0
-    in_string = False
-    while i < length:
-        ch = source[i]
-        nxt = source[i + 1] if i + 1 < length else ""
-        if block_depth:
-            if ch == "/" and nxt == "*":
-                block_depth += 1
-                i += 2
-            elif ch == "*" and nxt == "/":
-                block_depth -= 1
-                i += 2
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-        elif in_string:
-            out.append(ch)
-            if ch == "\\" and i + 1 < length:
-                out.append(nxt)
-                i += 2
-            else:
-                if ch == '"':
-                    in_string = False
-                i += 1
-        elif ch == '"':
-            in_string = True
-            out.append(ch)
-            i += 1
-        elif ch == "/" and nxt == "/":
-            while i < length and source[i] != "\n":
-                i += 1
-        elif ch == "/" and nxt == "*":
-            block_depth = 1
-            i += 2
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
-
-
 def split_kotlin_args(call_args):
-    args = []
-    current = []
-    depth = 0
-    in_string = False
-    i = 0
-    length = len(call_args)
-    while i < length:
-        ch = call_args[i]
-        if in_string:
-            current.append(ch)
-            if ch == "\\" and i + 1 < length:
-                current.append(call_args[i + 1])
-                i += 2
-                continue
-            if ch == '"':
-                in_string = False
-        elif ch == '"':
-            in_string = True
-            current.append(ch)
-        elif ch in "([{":
-            depth += 1
-            current.append(ch)
-        elif ch in ")]}":
-            depth = max(0, depth - 1)
-            current.append(ch)
-        elif ch == "," and depth == 0:
-            part = "".join(current).strip()
-            if part:
-                args.append(part)
-            current = []
-        else:
-            current.append(ch)
-        i += 1
-    tail = "".join(current).strip()
-    if tail:
-        args.append(tail)
-    return args
+    return split_top_level_commas(
+        call_args,
+        track_angles=False,
+        track_strings=True,
+        strip_items=True,
+        keep_empty=False,
+    )
 
 
 def split_named_kotlin_arg(arg):

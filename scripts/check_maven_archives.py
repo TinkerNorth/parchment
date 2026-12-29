@@ -1,7 +1,6 @@
 """Check the actual Maven source and Javadoc artifacts without network access."""
 import argparse
 from contextlib import contextmanager
-import hashlib
 from html.parser import HTMLParser
 import importlib.util
 import io
@@ -9,35 +8,55 @@ import json
 from pathlib import Path
 import posixpath
 import re
-import struct
 import sys
 from urllib.parse import unquote, urlsplit
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 
-def _load_release_manifest():
-    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
-    for name in ("release_manifest", "scripts.release_manifest"):
-        existing = sys.modules.get(name)
-        if existing is not None and getattr(existing, "__file__", None):
-            if Path(existing.__file__).resolve() == manifest_path:
-                return existing
-    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load {manifest_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["release_manifest"] = module
-    spec.loader.exec_module(module)
-    return module
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
 
 
-_MANIFEST = _load_release_manifest()
+_bootstrap_parchment_verify()
+
+from parchment_verify import manifest as _MANIFEST  # noqa: E402
+from parchment_verify.archives import (  # noqa: E402
+    ELFCLASS32,
+    ELFCLASS64,
+    check_elf_adpf_binary,
+    open_verified_zip as _open_verified_zip,
+    pom_child_text as _pom_text,
+    sha256_file as _sha256_file,
+    verify_central_portal_metadata as _check_central_portal_metadata,
+)
+from parchment_verify.classfile import (  # noqa: E402
+    ACC_PUBLIC,
+    ACC_SYNTHETIC,
+    parse_class_structure as _parse_classfile,
+)
+from parchment_verify.gradle_runner import read_version_name as _read_version_name  # noqa: E402
+
 _PLUGIN_SPEC = _MANIFEST.default_plugin_artifact()
 _PLUGIN_MARKER = _PLUGIN_SPEC.marker
 
-ACC_PUBLIC = 0x0001
-ACC_SYNTHETIC = 0x1000
 BOOKMARKS_MANIFEST = Path(__file__).resolve().parent / "dokka_2_4_0_bookmarks.json"
 MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
 PRODUCT_NAMES = _MANIFEST.product_names()
@@ -61,30 +80,6 @@ ADPF_ELF32_SOS = (
     "jni/armeabi-v7a/libparchment_adpf.so",
     "jni/x86/libparchment_adpf.so",
 )
-ELF64_PAGE_ALIGNMENT = 0x4000
-ELF_PT_LOAD = 1
-ELF_PT_DYNAMIC = 2
-ELF_PT_NOTE = 4
-ELF_PT_GNU_STACK = 0x6474E551
-ELF_PT_GNU_RELRO = 0x6474E552
-ELF_PF_X = 0x1
-ELF_SHT_STRTAB = 3
-ELF_SHT_DYNAMIC = 6
-ELF_SHT_NOTE = 7
-ELF_SHT_DYNSYM = 11
-ELF_DT_NULL = 0
-ELF_DT_NEEDED = 1
-ELF_DT_BIND_NOW = 24
-ELF_DT_FLAGS = 30
-ELF_DT_FLAGS_1 = 0x6FFFFFFB
-ELF_DF_BIND_NOW = 0x8
-ELF_DF_1_NOW = 0x1
-ELF_STB_GLOBAL = 1
-ELF_STB_WEAK = 2
-ELF_STT_FUNC = 2
-ELF_SHN_UNDEF = 0
-ELF_NT_GNU_BUILD_ID = 3
-ELF_GNU_NOTE_NAME = b"GNU\x00"
 ADPF_ALLOWED_NEEDED = frozenset({"libc.so", "libdl.so"})
 ADPF_EXPECTED_JNI_SYMBOLS = frozenset({
     "Java_mobi_parchment_adpf_AdpfNativeBridge_nativeIsSupported",
@@ -128,71 +123,6 @@ class Page(HTMLParser):
     def handle_data(self, data):
         if self.in_title:
             self.title += data
-
-
-def _parse_classfile(data):
-    """Extract (internal_name, access_flags, inner_classes) from JVMS classfile bytes."""
-    magic, _, _, cp_count = struct.unpack_from(">IHHH", data, 0)
-    if magic != 0xCAFEBABE:
-        raise ValueError("Invalid Java classfile header")
-    pos = 10
-    cp = [None] * cp_count
-    index = 1
-    while index < cp_count:
-        tag = data[pos]
-        pos += 1
-        if tag == 1:  # CONSTANT_Utf8
-            length, = struct.unpack_from(">H", data, pos)
-            pos += 2
-            cp[index] = ("Utf8", data[pos:pos + length].decode("utf-8", "replace"))
-            pos += length
-        elif tag in (3, 4):  # Integer, Float
-            pos += 4
-        elif tag in (5, 6):  # Long, Double (occupy two constant pool slots)
-            pos += 8
-            index += 1
-        elif tag in (7, 8, 16, 19, 20):  # Class, String, MethodType, Module, Package
-            ref, = struct.unpack_from(">H", data, pos)
-            pos += 2
-            cp[index] = (tag, ref)
-        elif tag in (9, 10, 11, 12, 17, 18):  # Fieldref..InvokeDynamic
-            pos += 4
-        elif tag == 15:  # MethodHandle
-            pos += 3
-        else:
-            raise ValueError(f"Unsupported constant pool tag {tag}")
-        index += 1
-
-    access_flags, this_class, _, iface_count = struct.unpack_from(">HHHH", data, pos)
-    pos += 8 + 2 * iface_count
-    for _ in range(2):  # fields, then methods
-        member_count, = struct.unpack_from(">H", data, pos)
-        pos += 2
-        for _ in range(member_count):
-            _, _, _, attr_count = struct.unpack_from(">HHHH", data, pos)
-            pos += 8
-            for _ in range(attr_count):
-                _, attr_len = struct.unpack_from(">HI", data, pos)
-                pos += 6 + attr_len
-
-    attr_count, = struct.unpack_from(">H", data, pos)
-    pos += 2
-    inner_classes = []
-    for _ in range(attr_count):
-        name_idx, attr_len = struct.unpack_from(">HI", data, pos)
-        pos += 6
-        if cp[name_idx][1] == "InnerClasses":
-            num, = struct.unpack_from(">H", data, pos)
-            cursor = pos + 2
-            for _ in range(num):
-                inner_idx, outer_idx, inner_name_idx, inner_flags = struct.unpack_from(">HHHH", data, cursor)
-                cursor += 8
-                inner_cls = cp[cp[inner_idx][1]][1] if inner_idx else None
-                outer_cls = cp[cp[outer_idx][1]][1] if outer_idx else None
-                inner_name = cp[inner_name_idx][1] if inner_name_idx else None
-                inner_classes.append((inner_cls, outer_cls, inner_name, inner_flags))
-        pos += attr_len
-    return cp[cp[this_class][1]][1], access_flags, inner_classes
 
 
 def _public_pages_from_classes_zip(classes_jar):
@@ -314,269 +244,26 @@ def check_sources(jar, root):
     return public_pages
 
 
-def _open_verified_zip(path):
-    jar = ZipFile(path)
-    try:
-        if len(set(jar.namelist())) != len(jar.namelist()) or jar.testzip() is not None:
-            raise ValueError(f"Duplicate or corrupt entries in {path.name}")
-    except Exception:
-        jar.close()
-        raise
-    return jar
-
-
-def _align4(size):
-    return (size + 3) & ~3
-
-
-def _read_elf_cstr(data, tab_off, tab_size, idx, label):
-    if idx >= tab_size:
-        raise ValueError(f"{label} ELF string offset {idx} out of bounds (table size {tab_size})")
-    start = tab_off + idx
-    end = tab_off + tab_size
-    nul = data.find(b"\x00", start, end)
-    if nul == -1:
-        raise ValueError(f"{label} contains unterminated ELF string at offset {idx}")
-    try:
-        return data[start:nul].decode("utf-8")
-    except UnicodeDecodeError as error:
-        raise ValueError(f"{label} contains non-UTF-8 ELF string at offset {idx}") from error
-
-
-def _check_no_gnu_build_id_note(data, offset, size, label):
-    if offset > len(data) or size > len(data) - offset:
-        raise ValueError(f"{label} ELF note range extends past EOF")
-    cursor = offset
-    end = offset + size
-    while cursor + 12 <= end:
-        namesz, descsz, note_type = struct.unpack_from("<III", data, cursor)
-        name_start = cursor + 12
-        name_end = name_start + namesz
-        desc_start = name_start + _align4(namesz)
-        desc_end = desc_start + descsz
-        if name_end > end or desc_end > end:
-            raise ValueError(f"{label} contains truncated ELF note entry")
-        if data[name_start:name_end] == ELF_GNU_NOTE_NAME and note_type == ELF_NT_GNU_BUILD_ID:
-            raise ValueError(
-                f"{label} contains a non-deterministic GNU build-ID note (expected -Wl,--build-id=none)"
-            )
-        cursor = desc_start + _align4(descsz)
-
-
-def _check_elf_adpf_binary(data, label, *, expected_class):
-    """Validate ELF64/ELF32 layout, 16 KB alignment (ELF64), NX, full RELRO, DT_NEEDED, .dynsym, and no build-ID."""
-    is_elf64 = expected_class == 2
-    kind = "ELF64" if is_elf64 else "ELF32"
-    min_ehdr = 64 if is_elf64 else 52
-    min_phent = 56 if is_elf64 else 32
-    min_shent = 64 if is_elf64 else 40
-
-    if len(data) < min_ehdr:
-        raise ValueError(f"{label} is too small to be an {kind} binary ({len(data)} bytes)")
-    if data[:4] != b"\x7fELF":
-        raise ValueError(f"{label} does not start with ELF magic")
-    ei_class, ei_data = data[4], data[5]
-    if ei_class != expected_class:
-        raise ValueError(f"{label} expected {kind} (EI_CLASS={expected_class}), got EI_CLASS={ei_class}")
-    if ei_data != 1:
-        raise ValueError(f"{label} expected little-endian {kind} (EI_DATA=1), got EI_DATA={ei_data}")
-
-    if is_elf64:
-        (
-            e_phoff, e_shoff, _, _, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx
-        ) = struct.unpack_from("<QQIHHHHHH", data, 32)
-    else:
-        (
-            e_phoff, e_shoff, _, _, e_phentsize, e_phnum, e_shentsize, e_shnum, e_shstrndx
-        ) = struct.unpack_from("<IIIHHHHHH", data, 28)
-
-    if e_phoff < min_ehdr or e_phentsize < min_phent or e_phnum == 0:
-        raise ValueError(
-            f"{label} has invalid {kind} program header table "
-            f"(e_phoff={e_phoff}, e_phentsize={e_phentsize}, e_phnum={e_phnum})"
-        )
-    table_end = e_phoff + e_phentsize * e_phnum
-    if table_end > len(data):
-        raise ValueError(
-            f"{label} {kind} program header table extends past EOF ({table_end} > {len(data)})"
-        )
-
-    pt_load_count = 0
-    pt_dynamic_count = 0
-    gnu_stack_flags = []
-    pt_gnu_relro_count = 0
-    pt_notes = []
-    for index in range(e_phnum):
-        offset = e_phoff + index * e_phentsize
-        if is_elf64:
-            p_type, p_flags, p_offset, p_vaddr, _, p_filesz, _, p_align = struct.unpack_from(
-                "<IIQQQQQQ", data, offset
-            )
-        else:
-            p_type, p_offset, p_vaddr, _, p_filesz, _, p_flags, p_align = struct.unpack_from(
-                "<IIIIIIII", data, offset
-            )
-        if p_type == ELF_PT_LOAD:
-            pt_load_count += 1
-            if is_elf64:
-                if (
-                    p_align < ELF64_PAGE_ALIGNMENT
-                    or (p_align & (p_align - 1)) != 0
-                    or (p_align % ELF64_PAGE_ALIGNMENT) != 0
-                ):
-                    raise ValueError(
-                        f"{label} PT_LOAD segment {index} has p_align=0x{p_align:x}; "
-                        f"expected a power-of-two 16 KB multiple (>= 0x{ELF64_PAGE_ALIGNMENT:x})"
-                    )
-                if (p_vaddr % p_align) != (p_offset % p_align):
-                    raise ValueError(
-                        f"{label} PT_LOAD segment {index} violates mmap congruence "
-                        f"(p_vaddr=0x{p_vaddr:x}, p_offset=0x{p_offset:x}, p_align=0x{p_align:x})"
-                    )
-        elif p_type == ELF_PT_DYNAMIC:
-            pt_dynamic_count += 1
-            if p_offset > len(data) or p_filesz > len(data) - p_offset:
-                raise ValueError(f"{label} PT_DYNAMIC segment extends past EOF")
-        elif p_type == ELF_PT_GNU_STACK:
-            gnu_stack_flags.append(p_flags)
-        elif p_type == ELF_PT_GNU_RELRO:
-            pt_gnu_relro_count += 1
-        elif p_type == ELF_PT_NOTE:
-            pt_notes.append((p_offset, p_filesz))
-
-    if pt_load_count == 0:
-        raise ValueError(f"{label} contains no PT_LOAD segments")
-    if not gnu_stack_flags:
-        raise ValueError(f"{label} is missing PT_GNU_STACK (non-executable stack)")
-    if any((flags & ELF_PF_X) != 0 for flags in gnu_stack_flags):
-        raise ValueError(f"{label} has executable PT_GNU_STACK (p_flags={gnu_stack_flags})")
-    if pt_gnu_relro_count == 0:
-        raise ValueError(f"{label} is missing PT_GNU_RELRO")
-    for note_off, note_size in pt_notes:
-        _check_no_gnu_build_id_note(data, note_off, note_size, label)
-
-    if e_shoff < min_ehdr or e_shentsize < min_shent or e_shnum == 0:
-        raise ValueError(
-            f"{label} is missing valid {kind} section header table "
-            f"(e_shoff={e_shoff}, e_shentsize={e_shentsize}, e_shnum={e_shnum})"
-        )
-    sh_end = e_shoff + e_shentsize * e_shnum
-    if sh_end > len(data):
-        raise ValueError(
-            f"{label} {kind} section header table extends past EOF ({sh_end} > {len(data)})"
-        )
-
-    sh_fmt = "<IIQQQQIIQQ" if is_elf64 else "<IIIIIIIIII"
-    shdrs = [
-        struct.unpack_from(sh_fmt, data, e_shoff + index * e_shentsize)
-        for index in range(e_shnum)
-    ]
-
-    shstr_bounds = None
-    if 0 < e_shstrndx < e_shnum:
-        shstr = shdrs[e_shstrndx]
-        if shstr[1] == ELF_SHT_STRTAB and shstr[4] <= len(data) and shstr[5] <= len(data) - shstr[4]:
-            shstr_bounds = (shstr[4], shstr[5])
-
-    dynamic_sections = []
-    dynsym_sections = []
-    for sh_name, sh_type, _, _, sh_offset, sh_size, sh_link, _, _, sh_entsize in shdrs:
-        if shstr_bounds is not None:
-            section_name = _read_elf_cstr(data, shstr_bounds[0], shstr_bounds[1], sh_name, label)
-            if section_name == ".note.gnu.build-id":
-                raise ValueError(
-                    f"{label} contains .note.gnu.build-id section (expected -Wl,--build-id=none)"
-                )
-        if sh_type == ELF_SHT_NOTE:
-            _check_no_gnu_build_id_note(data, sh_offset, sh_size, label)
-        elif sh_type == ELF_SHT_DYNAMIC:
-            dynamic_sections.append((sh_offset, sh_size, sh_link, sh_entsize))
-        elif sh_type == ELF_SHT_DYNSYM:
-            dynsym_sections.append((sh_offset, sh_size, sh_link, sh_entsize))
-
-    if pt_dynamic_count == 0 or len(dynamic_sections) != 1:
-        raise ValueError(f"{label} expected exactly one .dynamic section and PT_DYNAMIC segment")
-    if len(dynsym_sections) != 1:
-        raise ValueError(f"{label} expected exactly one .dynsym section")
-
-    def linked_strtab(sh_link, owner):
-        if sh_link >= e_shnum:
-            raise ValueError(f"{label} {owner} sh_link {sh_link} out of bounds")
-        strtab = shdrs[sh_link]
-        if strtab[1] != ELF_SHT_STRTAB or strtab[4] > len(data) or strtab[5] > len(data) - strtab[4]:
-            raise ValueError(f"{label} {owner} does not link to a valid SHT_STRTAB section")
-        return strtab[4], strtab[5]
-
-    dyn_off, dyn_size, dyn_link, dyn_entsize = dynamic_sections[0]
-    min_dyn_ent = 16 if is_elf64 else 8
-    dyn_step = dyn_entsize or min_dyn_ent
-    if dyn_off > len(data) or dyn_size > len(data) - dyn_off or dyn_step < min_dyn_ent or dyn_size % dyn_step != 0:
-        raise ValueError(f"{label} has malformed .dynamic section")
-    dynstr_off, dynstr_size = linked_strtab(dyn_link, ".dynamic")
-    dyn_fmt = "<qQ" if is_elf64 else "<iI"
-    needed = []
-    bind_now = False
-    for pos in range(dyn_off, dyn_off + dyn_size, dyn_step):
-        d_tag, d_val = struct.unpack_from(dyn_fmt, data, pos)
-        if d_tag == ELF_DT_NULL:
-            break
-        if d_tag == ELF_DT_NEEDED:
-            needed.append(_read_elf_cstr(data, dynstr_off, dynstr_size, d_val, label))
-        elif d_tag == ELF_DT_BIND_NOW:
-            bind_now = True
-        elif d_tag == ELF_DT_FLAGS and (d_val & ELF_DF_BIND_NOW):
-            bind_now = True
-        elif d_tag == ELF_DT_FLAGS_1 and (d_val & ELF_DF_1_NOW):
-            bind_now = True
-
-    if not bind_now:
-        raise ValueError(f"{label} lacks full RELRO BIND_NOW dynamic flag")
-    if not needed:
-        raise ValueError(f"{label} declares no DT_NEEDED shared libraries")
-    forbidden_needed = sorted(set(needed) - ADPF_ALLOWED_NEEDED)
-    if forbidden_needed:
-        raise ValueError(f"{label} links forbidden DT_NEEDED libraries: {forbidden_needed}")
-
-    sym_off, sym_size, sym_link, sym_entsize = dynsym_sections[0]
-    min_sym_ent = 24 if is_elf64 else 16
-    sym_step = sym_entsize or min_sym_ent
-    if sym_off > len(data) or sym_size > len(data) - sym_off or sym_step < min_sym_ent or sym_size % sym_step != 0:
-        raise ValueError(f"{label} has malformed .dynsym section")
-    symstr_off, symstr_size = linked_strtab(sym_link, ".dynsym")
-    exported_funcs = set()
-    non_func_exports = set()
-    for pos in range(sym_off, sym_off + sym_size, sym_step):
-        if is_elf64:
-            st_name, st_info, _, st_shndx, _, _ = struct.unpack_from("<IBBHQQ", data, pos)
-        else:
-            st_name, _, _, st_info, _, st_shndx = struct.unpack_from("<IIIBBH", data, pos)
-        bind = st_info >> 4
-        sym_type = st_info & 0xF
-        if st_shndx != ELF_SHN_UNDEF and bind in (ELF_STB_GLOBAL, ELF_STB_WEAK):
-            sym_name = _read_elf_cstr(data, symstr_off, symstr_size, st_name, label)
-            if sym_type == ELF_STT_FUNC:
-                exported_funcs.add(sym_name)
-            else:
-                non_func_exports.add(sym_name)
-
-    if non_func_exports:
-        raise ValueError(f"{label} exports non-function .dynsym symbols: {sorted(non_func_exports)}")
-    if exported_funcs != ADPF_EXPECTED_JNI_SYMBOLS:
-        missing = sorted(ADPF_EXPECTED_JNI_SYMBOLS - exported_funcs)
-        unexpected = sorted(exported_funcs - ADPF_EXPECTED_JNI_SYMBOLS)
-        raise ValueError(
-            f"{label} exported .dynsym symbols mismatch (missing={missing}, unexpected={unexpected})"
-        )
-
-
 def check_elf64_16kb_alignment(data, label):
     """Validate ELF64 16 KB alignment, NX, full RELRO, DT_NEEDED allowlist, JNI exports, and no build-ID."""
-    _check_elf_adpf_binary(data, label, expected_class=2)
+    check_elf_adpf_binary(
+        data,
+        label,
+        expected_class=ELFCLASS64,
+        allowed_needed=ADPF_ALLOWED_NEEDED,
+        expected_jni_symbols=ADPF_EXPECTED_JNI_SYMBOLS,
+    )
 
 
 def check_elf32_binary(data, label):
     """Validate ELF32 layout, NX, full RELRO, DT_NEEDED allowlist, JNI exports, and no build-ID."""
-    _check_elf_adpf_binary(data, label, expected_class=1)
+    check_elf_adpf_binary(
+        data,
+        label,
+        expected_class=ELFCLASS32,
+        allowed_needed=ADPF_ALLOWED_NEEDED,
+        expected_jni_symbols=ADPF_EXPECTED_JNI_SYMBOLS,
+    )
 
 
 def check_aar_proguard_rules(module, aar_path, repo_root=None):
@@ -682,36 +369,6 @@ def check_plugin_jar(jar_path):
         impl_entry = LAYOUT_COMPILER_IMPL_CLASS.replace(".", "/") + ".class"
         if impl_entry not in name_set:
             raise ValueError(f"{jar_path.name} is missing implementation class {impl_entry}")
-
-
-def _pom_text(element, field, label):
-    node = element.find(f"{{*}}{field}")
-    value = node.text.strip() if node is not None and node.text else ""
-    if not value:
-        raise ValueError(f"{label} is missing <{field}>")
-    return value
-
-
-def _check_central_portal_metadata(root, label):
-    for field in ("name", "description", "url"):
-        _pom_text(root, field, label)
-    licenses = root.findall("{*}licenses/{*}license")
-    if not licenses:
-        raise ValueError(f"{label} is missing <licenses>")
-    for lic in licenses:
-        _pom_text(lic, "name", label)
-        _pom_text(lic, "url", label)
-    developers = root.findall("{*}developers/{*}developer")
-    if not developers:
-        raise ValueError(f"{label} is missing <developers>")
-    for dev in developers:
-        _pom_text(dev, "id", label)
-        _pom_text(dev, "name", label)
-    scm = root.find("{*}scm")
-    if scm is None:
-        raise ValueError(f"{label} is missing <scm>")
-    for field in ("url", "connection", "developerConnection"):
-        _pom_text(scm, field, label)
 
 
 def check_plugin_pom(pom_path, expected_version):
@@ -866,7 +523,7 @@ def check_docs(jar, title, public_pages, bridge, extra_bookmarks=(), adpf=False,
 @contextmanager
 def archive(prefix, variants, kind):
     path = Path(f"{prefix}-{kind}.jar")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = _sha256_file(path)
     files = variants.get(kind, [])
     if not any(file["url"] == path.name and file["sha256"] == digest for file in files):
         raise ValueError(f"Missing or mismatched {kind} variant in Gradle metadata")
@@ -954,11 +611,7 @@ def check_publication(module, prefix, marker_pom=None, repo_root=Path(".")):
 
 
 def check_built(module, repo_root=Path(".")):
-    version = next(
-        line.split("=", 1)[1].strip()
-        for line in (repo_root / "gradle.properties").read_text(encoding="utf-8").splitlines()
-        if line.startswith("VERSION_NAME=")
-    )
+    version = _read_version_name(Path(repo_root))
     product = PRODUCT_NAMES[module]
     if module == "layout-compiler":
         jar_path = repo_root / module / f"build/libs/{LAYOUT_COMPILER_ARTIFACT_ID}-{version}.jar"

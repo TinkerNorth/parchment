@@ -160,10 +160,11 @@ The `{stdlib}` value follows the compiler selected for the coroutines reader.
 For an intentional dependency change, explain the affected rows in the PR,
 update the relevant table and rerun all six builds.
 
-The same command checks the private release AARs and sources. Review the
-class lists in `checks/consumers/compose-classes.txt` and
-`checks/consumers/coroutines-classes.txt` when code or compiler output
-changes. Include generated classes and check the owner of each addition.
+The same command checks the private release AARs and sources. Package purity,
+bytecode owner alignment, and Kotlin public API anchors are enforced by
+`scripts/check_companion_payloads.py` (and `scripts/verify_compose_native_consumer.py`
+for `:parchment-compose-native`), while binary API compatibility for published
+modules is gated by `scripts/check_public_abi.py` against `checks/abi/3.1.0/`.
 Keep gallery activities, measurements and tests in their own source sets.
 Review changed manifest requirements, resources and consumer rules separately.
 

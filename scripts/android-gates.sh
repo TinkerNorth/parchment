@@ -12,10 +12,11 @@ case "${1:-}" in
     python3 -B scripts/check_kotlin_kdoc.py --strict
     python3 -B scripts/check_compatibility_matrix.py
     python3 -B -m unittest discover -s scripts -p '*_test.py'
+    python3 -B -m unittest discover -s benchmark/scripts -p '*_test.py'
     scripts/gradle-with-maven-retry.sh --console=plain --no-configuration-cache resolveRuntimeDependencies
     scripts/gradle-with-maven-retry.sh --console=plain spotlessCheck :layout-compiler:check :lint:check \
-      :library:lintDebug :sample:lintDebug \
-      :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug \
+      :library:lintDebug :sample:lintDebug :sample:lintRelease \
+      :library:test :sample:testDebugUnitTest :library:assembleRelease :sample:assembleDebug :sample:assembleRelease \
       :benchmark:lintRelease :benchmark:testDebugUnitTest :benchmark:assembleRelease \
       :recyclerview:lintDebug :recyclerview:testDebugUnitTest :recyclerview:assembleRelease \
       :adpf:lintDebug :adpf:testDebugUnitTest :adpf:assembleRelease \
@@ -27,33 +28,52 @@ case "${1:-}" in
       -p examples/compose -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true \
       help ktlintCheck detekt
     scripts/gradle-with-maven-retry.sh --console=plain -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
+      -PparchmentComposeMetrics=true \
       checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
       :parchment-compose:assembleRelease \
-      :parchment-compose-native:testDebugUnitTest --rerun :parchment-compose-native:assembleRelease \
+      :parchment-compose-native:testDebugUnitTest --rerun \
+      :parchment-compose-native:compileReleaseKotlin --rerun :parchment-compose-native:assembleRelease \
       :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
       :paging-check:testDebugUnitTest --rerun \
       :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
       :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
-      :parchment-compose:checkComposeInputs :showcase:lintDebug :showcase:lintRelease :showcase:assembleDebug :showcase:assembleRelease
+      :parchment-compose:checkComposeInputs :showcase:lintDebug :showcase:lintRelease \
+      :showcase:assembleDebug :showcase:compileReleaseKotlin --rerun :showcase:assembleRelease
     python3 -B scripts/jvm_reports.py
     python3 -B -m unittest discover -s checks/mosaic-trial -p '*_test.py'
     PATH="$analyzer_path" python3 -B checks/mosaic-trial/check_apk.py \
       checks/mosaic-trial/build/outputs/apk/release/*.apk
     PATH="$analyzer_path" python3 -B scripts/check_showcase_apk.py \
       examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk
+    PATH="$analyzer_path" python3 -B scripts/check_showcase_apk.py --release \
+      examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk
+    python3 -B scripts/check_16kb_alignment.py --require-native adpf/build/outputs/aar/adpf-release.aar
+    python3 -B scripts/check_16kb_alignment.py \
+      sample/build/outputs/apk/release/sample-release-unsigned.apk \
+      examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk
     python3 scripts/check_maven_archives.py --built library
     python3 scripts/check_maven_archives.py --built recyclerview
     python3 scripts/check_maven_archives.py --built adpf
     python3 scripts/check_maven_archives.py --built layout-compiler
+    python3 -B scripts/check_public_abi.py --check --compat --repo . --abi-dir checks/abi/3.1.0
     python3 -B scripts/check_aar_extras.py --aar library/build/outputs/aar/library-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar adpf/build/outputs/aar/adpf-release.aar --require-lint
     python3 -B scripts/check_aar_extras.py --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint
     python3 -B scripts/check_aar_extras.py --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint
+    python3 -B scripts/check_compose_metrics.py compose-native/build/compose-metrics \
+      --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \
+      --allowlist checks/compose-metrics/allowlist.txt
+    python3 -B scripts/check_compose_metrics.py examples/compose/showcase/build/compose-metrics --include-non-public
     python3 -B scripts/check_footprint_budgets.py --check
     python3 -B scripts/verify_compose_native_consumer.py
     PATH="$analyzer_path" python3 -B scripts/verify_compose_consumer.py
+    ;;
+  consumers)
+    python3 -B scripts/verify_bom_consumer.py
+    python3 -B scripts/verify_adpf_and_compiler_consumers.py
+    python3 -B scripts/verify_r8_consumers.py
     ;;
   instrumented)
     scripts/gradle-with-maven-retry.sh --console=plain :library:connectedDebugAndroidTest
@@ -94,5 +114,5 @@ case "${1:-}" in
         ;;
     esac
     ;;
-  *) echo "Usage: $0 build|instrumented|shard [0-5]" >&2; exit 2 ;;
+  *) echo "Usage: $0 build|consumers|instrumented|shard [0-5]" >&2; exit 2 ;;
 esac

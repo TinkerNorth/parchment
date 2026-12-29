@@ -254,8 +254,9 @@ script automatically.
 The script stages core, Compose and coroutines in a temporary Maven repository
 at version `0.0.0-compose-test`. It compares the staged coroutines AAR with the
 local release AAR byte for byte. It checks the sources JAR against the Kotlin
-files in the checkout, verifies Kotlin metadata and exact compiled classes
-(`checks/consumers/coroutines-classes.txt`) covering all six public Kotlin API
+files in the checkout, verifies Kotlin metadata, archive package purity, and
+required public API anchors via `scripts/check_companion_payloads.py` covering
+all six public Kotlin API
 files (`ViewportFlowKt`, `ScrollAwaitKt`, `AsyncListAdapterAwaitKt`,
 `CheckedItemsFlowKt`, `WorkingRangeEvent`, and `WorkingRangeFlowKt`), and
 verifies compiled `invokestatic` calls in the consumer reader.

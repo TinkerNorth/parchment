@@ -1,37 +1,47 @@
 """Verify offline Gradle resolution of staged Maven sources and Javadoc archives."""
 import argparse
-import hashlib
 import importlib.util
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import tempfile
 from zipfile import BadZipFile, ZipFile
 
-from check_maven_archives import check_resolved_archives
 
-
-def _load_release_manifest():
-    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
-    for name in ("release_manifest", "scripts.release_manifest"):
-        existing = sys.modules.get(name)
-        if existing is not None and getattr(existing, "__file__", None):
-            if Path(existing.__file__).resolve() == manifest_path:
-                return existing
-    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load {manifest_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["release_manifest"] = module
-    spec.loader.exec_module(module)
-    return module
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
 
 
-_MANIFEST = _load_release_manifest()
+_bootstrap_parchment_verify()
+
+from check_maven_archives import check_resolved_archives  # noqa: E402
+from parchment_verify import manifest as _MANIFEST  # noqa: E402
+from parchment_verify.archives import sha256_file as _sha256  # noqa: E402
+from parchment_verify.gradle_runner import (  # noqa: E402
+    find_android_jar as _find_android_jar,
+    find_javac as _shared_find_javac,
+    read_sdk_dir_from_local_properties as _read_sdk_dir_from_local_properties,
+)
 _PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
 MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
 LAYOUT_COMPILER_PLUGIN_ID = _PLUGIN_MARKER.plugin_id
@@ -282,77 +292,13 @@ def verify_generated_factory(generated_path):
 _PACKAGE_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;", re.MULTILINE)
 _R_IMPORT_RE = re.compile(r"^\s*import\s+([A-Za-z_][A-Za-z0-9_.]*)\.R\s*;", re.MULTILINE)
 _R_REF_RE = re.compile(r"\bR\.(id|layout|string|dimen|color|drawable|style|attr)\.([A-Za-z_][A-Za-z0-9_]*)\b")
-_LOCAL_PROPERTIES_SDK_RE = re.compile(r"^\s*sdk\.dir\s*=\s*(.+?)\s*$")
-
-
-def _api_sort_key(platform_dir):
-    suffix = platform_dir.name.removeprefix("android-")
-    parts = suffix.split(".")
-    if parts and all(part.isdigit() for part in parts):
-        return (1, tuple(int(part) for part in parts), platform_dir.name)
-    return (0, (), platform_dir.name)
-
-
-def _read_sdk_dir_from_local_properties(repo_root):
-    if repo_root is None:
-        return None
-    props = Path(repo_root) / "local.properties"
-    if not props.is_file():
-        return None
-    for line in props.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith(("#", "!")):
-            continue
-        match = _LOCAL_PROPERTIES_SDK_RE.match(line)
-        if match:
-            raw = match.group(1).replace("\\:", ":").replace("\\\\", "\\")
-            if raw:
-                return Path(raw)
-    return None
-
-
-def _find_android_jar(repo_root=None):
-    candidates = []
-    for env_name in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        value = os.environ.get(env_name, "").strip()
-        if value:
-            candidates.append(Path(value))
-    local_sdk = _read_sdk_dir_from_local_properties(repo_root)
-    if local_sdk is not None:
-        candidates.append(local_sdk)
-
-    for sdk_root in candidates:
-        platforms_dir = sdk_root / "platforms"
-        if not platforms_dir.is_dir():
-            continue
-        jars = [
-            (platform_dir, platform_dir / "android.jar")
-            for platform_dir in platforms_dir.iterdir()
-            if platform_dir.is_dir()
-            and platform_dir.name.startswith("android-")
-            and (platform_dir / "android.jar").is_file()
-        ]
-        if jars:
-            jars.sort(key=lambda item: _api_sort_key(item[0]))
-            return jars[-1][1]
-    return None
 
 
 def _find_javac(javac_executable=None):
-    if javac_executable is not None:
-        candidate = Path(javac_executable)
-        if not candidate.is_file():
-            raise ValueError(f"gradle-plugin: javac executable not found at {candidate}")
-        return str(candidate)
-    java_home = os.environ.get("JAVA_HOME", "").strip()
-    if java_home:
-        candidate = Path(java_home) / "bin" / "javac"
-        if candidate.is_file():
-            return str(candidate)
-    found = shutil.which("javac")
-    if not found:
-        raise ValueError("gradle-plugin: javac not found in JAVA_HOME or PATH")
-    return found
+    try:
+        return _shared_find_javac(javac_executable)
+    except ValueError as error:
+        raise ValueError(f"gradle-plugin: {error}") from error
 
 
 def _write_java_source(src_root, rel_path, content):
@@ -535,10 +481,6 @@ def compile_generated_factory(
                 f"gradle-plugin: javac did not emit valid bytecode at {expected_rel_class}"
             )
         return expected_rel_class
-
-
-def _sha256(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def verify_manifest(mode, manifest, repo_dir, version, repo_root, archive_checker=check_resolved_archives):

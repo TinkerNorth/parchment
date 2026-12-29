@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
+#
+# Shrinking allowlist for Compose compiler stability/skippability gate
+# (scripts/check_compose_metrics.py --allowlist checks/compose-metrics/allowlist.txt).
+#
+# Every entry here is a known public Compose API in :parchment-compose-native with an
+# unstable/runtime-stability standard collection or array parameter under Kotlin 2.4 +
+# Compose 2.x Strong Skipping. Entries must ONLY shrink (burned down to zero in Wave C3/E2);
+# never add new entries without an architectural justification.
+#
+# Allowed parameters to fix in Wave C3:
+#   - LazyParchmentCardDeck: allowedDirections: Set<ParchmentCardSwipeDirection>?
+#   - rememberParchmentAccordionState: initialExpandedKeys: Set<Long>?
+#   - rememberParchmentPinchZoomState: columnTiers: IntArray?
+mobi.parchment.compose.lazy.LazyParchmentCardDeck
+mobi.parchment.compose.lazy.rememberParchmentAccordionState
+mobi.parchment.compose.lazy.rememberParchmentPinchZoomState

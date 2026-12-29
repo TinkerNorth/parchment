@@ -6,6 +6,8 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import dataclass
+import importlib.util
 import os
 from pathlib import Path
 import re
@@ -14,7 +16,28 @@ import subprocess
 import sys
 import tempfile
 import time
-import zipfile
+
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load parchment_verify package from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import open_verified_zip, parse_dex_header  # noqa: E402
+from parchment_verify.gradle_runner import find_adb, run_gradle  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +50,12 @@ ARTIFACTS = {
     "parchment-compose": "compose",
     "parchment-compose-native": "compose-native",
 }
+# Post-R8 shrunk DEX budgets for r8-consumer-release.apk (consuming all 6 Parchment AARs).
+# Baseline on HEAD: 15,000 DEX methods / 2,225,104 DEX bytes (single DEX).
+# Catches over-broad -keep rules or accidental transitive bloat while giving ~20% headroom.
+DEFAULT_MAX_SHRUNK_DEX_METHODS = 18_000
+DEFAULT_MAX_SHRUNK_DEX_BYTES = 2_662_400  # 2,600 KiB
+
 REQUIRED_MAPPING_KEEPS = (
     "mobi.parchment.adpf.AdpfNativeBridge -> mobi.parchment.adpf.AdpfNativeBridge:",
     "mobi.parchment.widget.adapterview.CarouselGeometry -> mobi.parchment.widget.adapterview.CarouselGeometry:",
@@ -52,9 +81,17 @@ REQUIRED_DEX_MARKERS = (
 REPACKAGE_RE = re.compile(r"^\S+ -> obf\.[A-Za-z0-9_$]+:$", re.MULTILINE)
 
 
+@dataclass(frozen=True)
+class R8DexReport:
+    dex_files: tuple[str, ...]
+    total_dex_bytes: int
+    total_dex_methods: int
+    total_dex_classes: int
+
+
 def verify_aar_proguard(aar: Path, module_dir: str, repo_root: Path = ROOT) -> None:
     expected = (repo_root / module_dir / "consumer-rules.pro").read_bytes()
-    with zipfile.ZipFile(aar, "r") as archive:
+    with open_verified_zip(aar) as archive:
         if "proguard.txt" not in archive.namelist():
             raise ValueError(f"Missing proguard.txt in {aar}")
         actual = archive.read("proguard.txt")
@@ -62,7 +99,13 @@ def verify_aar_proguard(aar: Path, module_dir: str, repo_root: Path = ROOT) -> N
         raise ValueError(f"Staged proguard.txt in {aar} differs from {module_dir}/consumer-rules.pro")
 
 
-def verify_r8_outputs(mapping_dir: Path, apk: Path) -> None:
+def verify_r8_outputs(
+    mapping_dir: Path,
+    apk: Path,
+    *,
+    max_dex_methods: int = DEFAULT_MAX_SHRUNK_DEX_METHODS,
+    max_dex_bytes: int = DEFAULT_MAX_SHRUNK_DEX_BYTES,
+) -> R8DexReport:
     missing_rules = mapping_dir / "missing_rules.txt"
     if missing_rules.is_file():
         lines = [line.strip() for line in missing_rules.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -82,30 +125,53 @@ def verify_r8_outputs(mapping_dir: Path, apk: Path) -> None:
 
     if not apk.is_file():
         raise ValueError(f"Missing minified APK: {apk}")
-    with zipfile.ZipFile(apk, "r") as archive:
-        dex_entries = [name for name in archive.namelist() if re.fullmatch(r"classes\d*\.dex", name)]
+    dex_blobs: list[bytes] = []
+    total_methods = 0
+    total_bytes = 0
+    total_classes = 0
+    with open_verified_zip(apk) as archive:
+        dex_entries = sorted(name for name in archive.namelist() if re.fullmatch(r"classes\d*\.dex", name))
         if not dex_entries:
             raise ValueError(f"No DEX files in {apk}")
-        dex_bytes = b"".join(archive.read(name) for name in dex_entries)
+        for name in dex_entries:
+            raw = archive.read(name)
+            stats = parse_dex_header(raw, f"{apk.name}!/{name}")
+            total_methods += stats.method_ids_size
+            total_bytes += len(raw)
+            total_classes += stats.class_defs_size
+            dex_blobs.append(raw)
+
+    dex_bytes = b"".join(dex_blobs)
     missing_markers = [marker.decode("ascii") for marker in REQUIRED_DEX_MARKERS if marker not in dex_bytes]
     if missing_markers:
         raise ValueError(f"Minified DEX stripped required live markers: {missing_markers}")
 
+    if total_methods > max_dex_methods:
+        raise ValueError(
+            f"Post-R8 shrunk DEX method count {total_methods} exceeds budget {max_dex_methods} "
+            f"(+{total_methods - max_dex_methods} methods across {len(dex_entries)} DEX file(s))"
+        )
+    if total_bytes > max_dex_bytes:
+        raise ValueError(
+            f"Post-R8 shrunk DEX size {total_bytes} bytes exceeds budget {max_dex_bytes} bytes "
+            f"(+{total_bytes - max_dex_bytes} bytes across {len(dex_entries)} DEX file(s))"
+        )
+
+    return R8DexReport(
+        dex_files=tuple(dex_entries),
+        total_dex_bytes=total_bytes,
+        total_dex_methods=total_methods,
+        total_dex_classes=total_classes,
+    )
+
 
 def gradle(project: Path, offline: bool, *tasks: str) -> None:
-    flags = ["--offline"] if offline else []
-    subprocess.run(
-        [
-            str(ROOT / "scripts/gradle-with-maven-retry.sh"),
-            "--console=plain",
-            "--no-configuration-cache",
-            "-p",
-            str(project),
-            *flags,
-            *tasks,
-        ],
-        cwd=ROOT,
-        check=True,
+    run_gradle(
+        ROOT,
+        project,
+        tasks,
+        offline=offline,
+        no_configuration_cache=True,
     )
 
 
@@ -135,7 +201,14 @@ def stage_all(repository: Path, offline: bool) -> dict[str, Path]:
     return staged
 
 
-def build_minified_consumer(work: Path, repository: Path, offline: bool) -> Path:
+def build_minified_consumer(
+    work: Path,
+    repository: Path,
+    offline: bool,
+    *,
+    max_dex_methods: int = DEFAULT_MAX_SHRUNK_DEX_METHODS,
+    max_dex_bytes: int = DEFAULT_MAX_SHRUNK_DEX_BYTES,
+) -> Path:
     project = work / "r8-consumer"
     shutil.copytree(ROOT / "checks/r8-consumer", project)
     catalogs = project / "gradle"
@@ -146,13 +219,23 @@ def build_minified_consumer(work: Path, repository: Path, offline: bool) -> Path
     gradle(project, offline, "assembleRelease")
     mapping_dir = project / "build/outputs/mapping/release"
     apk = project / "build/outputs/apk/release/r8-consumer-release.apk"
-    verify_r8_outputs(mapping_dir, apk)
-    print(f"Verified R8 full-mode -repackageclasses 'obf' APK: {apk.name} ({apk.stat().st_size} bytes)", flush=True)
+    report = verify_r8_outputs(
+        mapping_dir,
+        apk,
+        max_dex_methods=max_dex_methods,
+        max_dex_bytes=max_dex_bytes,
+    )
+    print(
+        f"Verified R8 full-mode -repackageclasses 'obf' APK: {apk.name} "
+        f"({apk.stat().st_size} bytes, {report.total_dex_methods}/{max_dex_methods} shrunk DEX methods, "
+        f"{report.total_dex_bytes}/{max_dex_bytes} DEX bytes)",
+        flush=True,
+    )
     return apk
 
 
 def smoke_on_device(apk: Path, serial: str | None) -> None:
-    adb = ["adb"]
+    adb = [find_adb()]
     if serial:
         adb.extend(["-s", serial])
     subprocess.run([*adb, "install", "-r", str(apk)], check=True)
@@ -203,12 +286,20 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--device", action="store_true", help="Install and smoke-launch the minified APK via adb.")
     parser.add_argument("--serial", default=os.environ.get("ANDROID_SERIAL"))
+    parser.add_argument("--max-dex-methods", type=int, default=DEFAULT_MAX_SHRUNK_DEX_METHODS)
+    parser.add_argument("--max-dex-bytes", type=int, default=DEFAULT_MAX_SHRUNK_DEX_BYTES)
     args = parser.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix="parchment-r8-") as directory:
         root = Path(directory)
         repo = root / "producer-maven"
         stage_all(repo, args.offline)
-        apk = build_minified_consumer(root, repo, args.offline)
+        apk = build_minified_consumer(
+            root,
+            repo,
+            args.offline,
+            max_dex_methods=args.max_dex_methods,
+            max_dex_bytes=args.max_dex_bytes,
+        )
         if args.device:
             smoke_on_device(apk, args.serial)
     return 0
