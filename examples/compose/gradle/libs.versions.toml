@@ -1,9 +1,9 @@
 [versions]
-kotlin = "2.4.21"
-coroutinesStdlib = "2.2.10"
-coroutines = "1.9.0"
+kotlin = "2.5.0"
+coroutinesStdlib = "2.2.21"
+coroutines = "1.11.0"
 composeBom = "2026.12.00"
-androidxCore = "1.16.0"
+androidxCore = "1.20.0"
 poolingContainer = "1.1.0"
 activity = "1.13.0"
 ktlintPlugin = "14.2.0"
