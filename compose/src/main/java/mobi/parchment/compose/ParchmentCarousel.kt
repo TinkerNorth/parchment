@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
@@ -18,7 +19,15 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 
-private val carouselHost = CollectionHost(::createCarousel, ::applyCarouselStyle, ::releaseCarousel)
+private val carouselHost =
+    CollectionHost<MaskedCarouselView<Adapter>, CarouselStyle, ParchmentCarouselController>(
+        create = ::createCarousel,
+        configure = ::applyCarouselStyle,
+        release = ::releaseCarousel,
+        resolveAxis = { carousel ->
+            if (carousel.isVertical) View.SCROLL_AXIS_VERTICAL else View.SCROLL_AXIS_HORIZONTAL
+        },
+    )
 
 /**
  * Hosts a Parchment [MaskedCarouselView] styled by [style] and backed by [state].
@@ -42,7 +51,8 @@ public fun ParchmentCarousel(
 }
 
 /**
- * Hosts a controller-managed Parchment [MaskedCarouselView] styled by [style].
+ * Hosts a controller-managed Parchment [MaskedCarouselView] styled by [style] with optional item
+ * callbacks and same-axis nested scroll handoff.
  *
  * @param carouselId stable state key for reading position restoration
  * @param adapter adapter supplying carousel item views
@@ -51,6 +61,7 @@ public fun ParchmentCarousel(
  * @param controller single-owner controller attached to this carousel
  * @param modifier layout modifier applied to the host
  * @param callbacks optional item click, long-click, and multi-select callbacks
+ * @param nestedScroll opt-in same-axis nested drag/fling sharing mode
  */
 @Composable
 public fun ParchmentCarousel(
@@ -60,8 +71,9 @@ public fun ParchmentCarousel(
     controller: ParchmentCarouselController,
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+    nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
 ) {
-    carouselHost.Content(carouselId, adapter, controller, style, modifier, callbacks)
+    carouselHost.Content(carouselId, adapter, controller, style, modifier, callbacks, nestedScroll)
 }
 
 /**
@@ -90,15 +102,13 @@ public class ParchmentCarouselController(
 
     /**
      * Returns the focal scroll offset in pixels that places [position] in its resting focal slot,
-     * clamped to [Int] bounds, or `0` while detached or unmeasured.
+     * or `0L` while detached or unmeasured.
      *
      * @param position target adapter position
-     * @return focal scroll offset in pixels, or `0` when detached or unmeasured
+     * @return focal scroll offset in pixels, or `0L` when detached or unmeasured
      */
-    public fun focalOffsetForPosition(position: Int): Int {
-        val raw = (attachedView as? MaskedCarouselView<*>)?.focalOffsetForPosition(position) ?: return 0
-        return raw.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
-    }
+    public fun focalOffsetForPosition(position: Int): Long =
+        (attachedView as? MaskedCarouselView<*>)?.focalOffsetForPosition(position) ?: 0L
 
     override fun syncViewState(view: AbstractAdapterView<*, *>) {
         val carousel = view as? MaskedCarouselView<*> ?: return
@@ -137,6 +147,7 @@ public fun rememberParchmentCarouselController(state: ShelfStateStore): Parchmen
 
 private fun createCarousel(context: Context): MaskedCarouselView<Adapter> =
     MaskedCarouselView<Adapter>(context).apply {
+        isSaveEnabled = false
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
     }
 
@@ -144,7 +155,15 @@ private fun applyCarouselStyle(
     carousel: MaskedCarouselView<Adapter>,
     style: CarouselStyle,
 ) {
-    style.apply(carousel)
+    carousel.preset = style.preset
+    carousel.preferredCardWidth = style.preferredCardWidthPx
+    carousel.cardCornerRadius = style.cornerRadiusPx
+    carousel.isHardwareShaderMaskingEnabled = style.hardwareShaderMasking
+    carousel.isVertical = style.isVertical
+    carousel.isCircularScroll = style.isCircular
+    carousel.itemMaskParallaxFactor = style.itemMaskParallaxFactor
+    carousel.isTapToFocusEnabled = style.tapToFocus
+    carousel.isFocalSnapEnabled = style.focalSnap
 }
 
 private fun releaseCarousel(carousel: MaskedCarouselView<Adapter>) {

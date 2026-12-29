@@ -51,7 +51,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ItemAspectRatios
 import mobi.parchment.widget.adapterview.MaskedCarouselView
@@ -68,7 +67,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -159,7 +157,7 @@ class ComposeBridgeTvFocusTest {
     @Test
     fun focusAlignmentCenterAlignsFocusedCardAndResetsAcrossDetachAndRebind() {
         val cards = TvCards(10_000L, widthPx = 120, heightPx = ViewGroup.LayoutParams.MATCH_PARENT)
-        val configured = ParchmentShelfController(ShelfStateStore()).apply { setFocusAlignment(SnapAlignment.CENTER) }
+        val configured = ParchmentShelfController(ShelfStateStore()).apply { focusAlignment = SnapAlignment.CENTER }
         val fresh = ParchmentShelfController(ShelfStateStore())
         val active = mutableStateOf(configured)
         val reuseKey = mutableIntStateOf(0)
@@ -187,7 +185,7 @@ class ComposeBridgeTvFocusTest {
             active.value = fresh
             reuseKey.intValue = 1
             harness.awaitCondition("fresh shelf attached") { fresh.isAttached && !configured.isAttached }
-            assertSame(shelf, host.findViewById(R.id.compose_shelf))
+            assertSame(shelf, host.findFirstHostView<ListView<*>>())
             assertTrue(fresh.focusPosition(0))
             harness.awaitCondition("fresh initial focus 0") { fresh.focusedPosition == 0 }
         }
@@ -217,8 +215,8 @@ class ComposeBridgeTvFocusTest {
         val foreground = TvCards(16_000L, ViewGroup.LayoutParams.MATCH_PARENT, 72)
         val configured =
             ParchmentParallaxController(ShelfStateStore()).apply {
-                setFocusAlignment(SnapAlignment.CENTER)
-                setSnapAlignment(SnapAlignment.CENTER)
+                focusAlignment = SnapAlignment.CENTER
+                snapAlignment = SnapAlignment.CENTER
             }
         val fresh = ParchmentParallaxController(ShelfStateStore())
         val active = mutableStateOf(configured)
@@ -236,11 +234,11 @@ class ComposeBridgeTvFocusTest {
             }
             screen.setContentView(host, ViewGroup.LayoutParams(STAGE_WIDTH, STAGE_HEIGHT))
             harness.awaitCondition("parallax foreground ready") {
-                val fg = host.findViewById<ListView<*>>(R.id.parchment_compose_foreground)
+                val fg = host.findFirstHostView<ParallaxView>()?.foregroundPlane()
                 configured.isAttached && fg != null && fg.hasWindowFocus() && fg.isNotEmpty()
             }
-            val stage = host.findViewById<ParallaxView>(R.id.parchment_compose_pair)
-            val fg = host.findViewById<ListView<*>>(R.id.parchment_compose_foreground)
+            val stage = checkNotNull(host.findFirstHostView<ParallaxView>())
+            val fg = stage.foregroundPlane()
             assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, stage.descendantFocusability)
             assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, fg.descendantFocusability)
             assertTrue(configured.focusPosition(0))
@@ -249,7 +247,7 @@ class ComposeBridgeTvFocusTest {
 
         harness.stepDpad(KeyEvent.KEYCODE_DPAD_DOWN, 1..4, configured)
         harness.onMain { screen ->
-            val fg = host.findViewById<ListView<*>>(R.id.parchment_compose_foreground)
+            val fg = checkNotNull(host.findFirstHostView<ParallaxView>()).foregroundPlane()
             harness.awaitCondition("parallax row 4 centered") {
                 val focusedRow = fg.findFocus()
                 !fg.isLayoutRequested &&
@@ -338,14 +336,14 @@ class ComposeBridgeTvFocusTest {
             }
             screen.setContentView(host, ViewGroup.LayoutParams(STAGE_WIDTH, STAGE_HEIGHT))
             harness.awaitCondition {
-                val list = host.findViewById<ListView<*>>(R.id.parchment_compose_list)
+                val list = host.findFirstHostView<ListView<*>>()
                 controller.isAttached && list != null && list.hasWindowFocus() && list.isNotEmpty()
             }
 
             assertFalse(controller.focusPosition(-1))
             assertFalse(controller.focusPosition(ITEM_COUNT))
 
-            val list = host.findViewById<ListView<*>>(R.id.parchment_compose_list)
+            val list = checkNotNull(host.findFirstHostView<ListView<*>>())
             assertTrue(controller.focusPosition(2))
             harness.awaitCondition { controller.focusedPosition == 2 }
             assertEquals(2, list.getPositionForView(checkNotNull(list.findFocus())))
@@ -362,13 +360,15 @@ class ComposeBridgeTvFocusTest {
     @Test
     fun shelfLogicalDirectionAndPlaybackFocusObservationWorkEndToEnd() {
         val cards = TvCards(40_000L, widthPx = 120, heightPx = ViewGroup.LayoutParams.MATCH_PARENT)
-        val logical = ParchmentShelfController(ShelfStateStore()).apply { setUseLogicalDirection(true) }
+        val logical = ParchmentShelfController(ShelfStateStore()).apply { useLogicalDirection = true }
         val reset = ParchmentShelfController(ShelfStateStore())
         val active = mutableStateOf(logical)
         val reuseKey = mutableIntStateOf(0)
 
         harness.onMain { screen ->
-            assertNull(logical.observePlaybackFocus { _, _, _, _, _ -> })
+            val detachedPlayback = logical.observePlaybackFocus { _, _, _, _, _ -> }
+            assertEquals(AdapterView.INVALID_POSITION, detachedPlayback.activePosition)
+            detachedPlayback.close()
             val host = ComposeView(screen)
             host.setContent {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -439,7 +439,6 @@ class ComposeBridgeTvFocusTest {
             val shelf0 = checkNotNull(visibleShelf(host, 50_000L))
             val focusedBefore = checkNotNull(shelf0.findFocus())
             assertEquals(3, shelf0.getPositionForView(focusedBefore))
-            assertNotEquals(View.NO_ID, focusedBefore.id)
 
             var reused = false
             for (index in 1 until 12) {
@@ -458,7 +457,6 @@ class ComposeBridgeTvFocusTest {
             assertTrue(restored.requestFocus(View.FOCUS_FORWARD))
             val restoredFocus = checkNotNull(restored.findFocus())
             assertEquals(3, restored.getPositionForView(restoredFocus))
-            assertNotEquals(View.NO_ID, restoredFocus.id)
             screen.setContentView(View(screen))
         }
     }
@@ -680,10 +678,12 @@ private fun verifyDeterministicComposeRowIds(screen: ShelfConsumerActivity) {
     val rowB = ParchmentComposeRow(screen)
     val composeViewA = rowA.getChildAt(0) as ComposeView
     val composeViewB = rowB.getChildAt(0) as ComposeView
-    assertNotEquals(View.NO_ID, composeViewA.id)
-    assertEquals(composeViewA.id, composeViewB.id)
+    assertEquals(View.NO_ID, rowA.id)
+    assertEquals(View.NO_ID, composeViewA.id)
+    assertEquals(View.NO_ID, composeViewB.id)
+    assertFalse(rowA.isSaveEnabled)
+    assertFalse(composeViewA.isSaveEnabled)
     assertEquals(ViewGroup.FOCUS_AFTER_DESCENDANTS, rowA.descendantFocusability)
-    assertSame(composeViewA, rowA.findViewById(composeViewA.id))
 
     val hostContext = ComposeViewContext(parent)
     rowA.setComposeViewContext(hostContext)
@@ -694,21 +694,19 @@ private fun verifyDeterministicComposeRowIds(screen: ShelfConsumerActivity) {
     val innerB = composeViewB.getChildAt(0)
     assertNotNull(innerA)
     assertNotNull(innerB)
-    assertNotEquals(View.NO_ID, innerA.id)
-    assertEquals(innerA.id, innerB.id)
-    assertSame(innerA, rowA.findViewById(innerA.id))
     rowA.onRowReleased()
     rowB.onRowReleased()
 }
 
 private fun readyShelf(host: ComposeView): ListView<*>? {
-    val shelf = host.findViewById<ListView<*>>(R.id.compose_shelf) ?: return null
+    val shelf = host.findFirstHostView<ListView<*>>() ?: return null
     return if (shelf.hasWindowFocus() && shelf.isNotEmpty()) shelf else null
 }
 
 private fun findInteractiveAdapterView(root: View): AbstractAdapterView<*, *>? {
-    val foreground = root.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_foreground)
-    return foreground ?: root.allViews.filterIsInstance<AbstractAdapterView<*, *>>().firstOrNull()
+    val parallax = root.findFirstHostView<ParallaxView>()
+    if (parallax != null) return parallax.foregroundPlane()
+    return root.allViews.filterIsInstance<AbstractAdapterView<*, *>>().firstOrNull()
 }
 
 private fun visibleShelf(

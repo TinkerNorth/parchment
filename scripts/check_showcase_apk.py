@@ -54,7 +54,10 @@ SHELF = "mobi.parchment.compose.ParchmentShelfKt"
 LAZY_STATE = "mobi.parchment.compose.lazy.ParchmentStateKt"
 LIST = "mobi.parchment.widget.adapterview.listview.ListView"
 REQUIRED_CLASSES = frozenset({ACTIVITY, SHELF, LAZY_STATE, LIST})
-RELEASE_REQUIRED_CLASSES = frozenset({ACTIVITY, LIST})
+# Minified release APKs keep manifest entry points un-obfuscated; :parchment-compose
+# instantiates ListView programmatically without XML layout AAPT keep rules, so R8
+# legitimately minifies ListView alongside Compose helpers.
+RELEASE_REQUIRED_CLASSES = frozenset({ACTIVITY})
 DEFAULT_APK = Path("examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk")
 DEFAULT_RELEASE_APK = Path(
     "examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk"

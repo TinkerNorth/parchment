@@ -393,9 +393,9 @@ private fun StudioViewStage(
     val adapters = StudioViewParts.rememberAdapters(plates, config.spacingDp / 2)
 
     LaunchedEffect(snapAlignment, listController, gridController, patternController) {
-        listController.setSnapAlignment(snapAlignment)
-        gridController.setSnapAlignment(snapAlignment)
-        patternController.setSnapAlignment(snapAlignment)
+        listController.snapAlignment = snapAlignment
+        gridController.snapAlignment = snapAlignment
+        patternController.snapAlignment = snapAlignment
     }
 
     when (config.layout) {

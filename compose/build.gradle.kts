@@ -13,6 +13,7 @@ parchmentKotlin {
 
 android {
     namespace = "mobi.parchment.compose.library"
+    resourcePrefix = "parchment_"
 }
 
 val verificationDirectory = providers.gradleProperty("composeVerificationDirectory")
@@ -31,6 +32,10 @@ dependencies {
     implementation(libs.androidx.core)
     implementation(libs.pooling.container)
     lintPublish(libs.parchment.lint)
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.activity)
+    testImplementation(libs.compose.foundation)
 }
 
 fun resolveExternalModules(configuration: Configuration): List<String> {

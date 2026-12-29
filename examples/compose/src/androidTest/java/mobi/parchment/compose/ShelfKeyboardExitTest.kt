@@ -34,7 +34,6 @@ import org.junit.runner.RunWith
 import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import mobi.parchment.compose.library.R as Host
 
 private const val FOCUS_SHELF_ID = 1L
 private const val FOCUS_PRINT_COUNT = 40
@@ -97,7 +96,7 @@ class ShelfKeyboardExitTest {
     }
 
     private fun focusFirstPrint(screen: ShelfFocusPanelActivity) {
-        val shelf = screen.findViewById<ListView<*>>(Host.id.compose_shelf)
+        val shelf = requireNotNull(screen.findFirstHostView<ListView<*>>())
         assertTrue(shelf.getChildAt(0).requestFocusFromTouch())
     }
 
@@ -158,7 +157,7 @@ class ShelfKeyboardExitTest {
         }
 
         private fun ready(): Boolean {
-            val shelf = root.findViewById<ListView<*>>(Host.id.compose_shelf) ?: return false
+            val shelf = root.findFirstHostView<ListView<*>>() ?: return false
             return !shelf.isLayoutRequested && !shelf.isEmpty()
         }
     }

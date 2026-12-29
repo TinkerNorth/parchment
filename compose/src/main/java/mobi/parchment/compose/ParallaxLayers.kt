@@ -47,4 +47,8 @@ public class ParallaxLayers(
         result = HASH_MULTIPLIER * result + hardwareBackgroundPlane.hashCode()
         return result
     }
+
+    public override fun toString(): String =
+        "ParallaxLayers(background=$background, foreground=$foreground, options=$options, " +
+            "motionEnabled=$motionEnabled, hardwareBackgroundPlane=$hardwareBackgroundPlane)"
 }

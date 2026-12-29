@@ -46,6 +46,7 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.NativeCarousel
 import mobi.parchment.widget.adapterview.PairedStage
+import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.VerticalMosaic
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
@@ -62,7 +63,6 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import mobi.parchment.compose.library.R as CompanionResources
 
 @RunWith(AndroidJUnit4::class)
 class GalleryScenariosAndResizeTest {
@@ -446,10 +446,10 @@ class GalleryScenariosAndResizeTest {
 
     private suspend fun ComposeView.awaitParallaxForeground(count: Int): ListView<*> {
         awaitPhotoLayout(compose = false) {
-            val fg = findViewById<ListView<*>>(CompanionResources.id.parchment_compose_foreground)
+            val fg = findFirstHostView<ParallaxView>()?.foregroundPlane()
             fg != null && fg.isShown && fg.isNotEmpty() && !fg.isLayoutRequested && fg.adapter?.count == count
         }
-        return findViewById(CompanionResources.id.parchment_compose_foreground)
+        return requireNotNull(findFirstHostView<ParallaxView>()).foregroundPlane()
     }
 
     private suspend fun ComposeView.awaitComposePrints(count: Int): Map<Long, GalleryPrint> {
@@ -797,13 +797,13 @@ private class ParallaxReplay(
         }
     }
 
-    private fun foreground(): ListView<*> = host.findViewById(CompanionResources.id.parchment_compose_foreground)
+    private fun foreground(): ListView<*> = requireNotNull(host.findFirstHostView<ParallaxView>()).foregroundPlane()
 
     private fun ready(): Boolean =
         if (compose) {
             ::native.isInitialized
         } else {
-            val fg = host.findViewById<ListView<*>>(CompanionResources.id.parchment_compose_foreground)
+            val fg = host.findFirstHostView<ParallaxView>()?.foregroundPlane()
             fg != null && fg.isNotEmpty() && !fg.isLayoutRequested
         }
 

@@ -16,8 +16,16 @@ import androidx.compose.ui.Modifier
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
+import kotlin.math.roundToInt
 
-private val justifiedHost = CollectionHost(::createJustifiedGrid, ::applyRowHeight)
+private const val DEFAULT_JUSTIFIED_ROW_HEIGHT_DP = 120
+
+private val justifiedHost =
+    CollectionHost<JustifiedGridView<Adapter>, Int, ParchmentJustifiedGridController>(
+        create = ::createJustifiedGrid,
+        configure = ::applyRowHeight,
+        release = ::releaseJustifiedGrid,
+    )
 
 /**
  * Hosts a Parchment [JustifiedGridView] with pixel [targetRowHeightPx] backed by [state].
@@ -36,11 +44,13 @@ public fun ParchmentJustifiedGrid(
     state: ShelfStateStore,
     modifier: Modifier = Modifier,
 ) {
+    require(targetRowHeightPx > 0) { "Target row height must be positive." }
     justifiedHost.Content(gridId, adapter, state, targetRowHeightPx, modifier)
 }
 
 /**
- * Hosts a controller-managed Parchment [JustifiedGridView] with pixel [targetRowHeightPx].
+ * Hosts a controller-managed Parchment [JustifiedGridView] with pixel [targetRowHeightPx],
+ * optional item callbacks, and same-axis nested scroll handoff.
  *
  * @param gridId stable state key for reading position restoration
  * @param adapter adapter supplying views and optional [mobi.parchment.widget.adapterview.ItemAspectRatios]
@@ -48,6 +58,7 @@ public fun ParchmentJustifiedGrid(
  * @param controller single-owner controller attached to this justified grid
  * @param modifier layout modifier applied to the host
  * @param callbacks optional item click, long-click, and multi-select callbacks
+ * @param nestedScroll opt-in same-axis nested drag/fling sharing mode
  */
 @Composable
 public fun ParchmentJustifiedGrid(
@@ -57,8 +68,10 @@ public fun ParchmentJustifiedGrid(
     controller: ParchmentJustifiedGridController,
     modifier: Modifier = Modifier,
     callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
+    nestedScroll: ParchmentNestedScroll = ParchmentNestedScroll.NONE,
 ) {
-    justifiedHost.Content(gridId, adapter, controller, targetRowHeightPx, modifier, callbacks)
+    require(targetRowHeightPx > 0) { "Target row height must be positive." }
+    justifiedHost.Content(gridId, adapter, controller, targetRowHeightPx, modifier, callbacks, nestedScroll)
 }
 
 /**
@@ -112,6 +125,7 @@ public fun rememberParchmentJustifiedGridController(state: ShelfStateStore): Par
 
 private fun createJustifiedGrid(context: Context): JustifiedGridView<Adapter> =
     JustifiedGridView<Adapter>(context).apply {
+        isSaveEnabled = false
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
     }
 
@@ -120,4 +134,11 @@ private fun applyRowHeight(
     targetRowHeightPx: Int,
 ) {
     grid.setTargetRowHeight(targetRowHeightPx)
+}
+
+private fun releaseJustifiedGrid(grid: JustifiedGridView<Adapter>) {
+    val density = grid.context.resources.displayMetrics.density
+    val defaultHeight = (DEFAULT_JUSTIFIED_ROW_HEIGHT_DP * density).roundToInt().coerceAtLeast(1)
+    grid.setTargetRowHeight(defaultHeight)
+    releaseCollection(grid)
 }

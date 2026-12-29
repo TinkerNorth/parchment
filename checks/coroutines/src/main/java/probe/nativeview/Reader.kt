@@ -37,7 +37,7 @@ fun diffExecutor(dispatcher: CoroutineDispatcher): Executor = dispatcher.asDiffE
 
 suspend fun <T> submit(
     adapter: AsyncListAdapter<T>,
-    items: List<T>,
+    items: List<T>?,
 ): Boolean = adapter.submitListAndAwait(items)
 
 suspend fun seek(

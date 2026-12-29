@@ -14,6 +14,7 @@ import androidx.core.view.NestedScrollingChildHelper
 import androidx.core.view.NestedScrollingParentHelper
 import androidx.core.view.ViewCompat
 import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.NestedTouchConnection
 
 /**
  * Opt-in same-axis nested scrolling bridge mode for Parchment Compose hosts inside a scrollable
@@ -37,32 +38,74 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         private set
     internal val hasChildView: Boolean
         get() = ::childView.isInitialized
-    private var axis: Int = View.SCROLL_AXIS_VERTICAL
-    private var vertical: Boolean = true
+    internal var resolveAxis: () -> Int = { View.SCROLL_AXIS_VERTICAL }
+        private set
+    internal var axis: Int = View.SCROLL_AXIS_VERTICAL
+    internal var vertical: Boolean = true
     internal val helper = NestedScrollingChildHelper(this)
     internal val parentHelper = NestedScrollingParentHelper(this)
-    private val location = IntArray(2)
-    private val nestedOffset = IntArray(2)
-    private var previousOrigin = 0
-    private var adjustment = 0
-    private var inTouchDispatch = false
+    internal val location = IntArray(2)
+    internal val nestedOffset = IntArray(2)
+    internal var previousOrigin = 0
+    internal var adjustment = 0
+    internal var inTouchDispatch = false
     internal var disallowInterceptRequested = false
     internal var cancellingTouch = false
     internal var flingConnection: ComposeNestedFling? = null
 
+    internal val touchConnection: NestedTouchConnection =
+        NestedTouchConnection { dxConsumed, dyConsumed, dxUnconsumed, dyUnconsumed, offsetInWindow, consumed ->
+            consumed[0] = 0
+            consumed[1] = 0
+            nestedOffset[0] = 0
+            nestedOffset[1] = 0
+            if (!helper.hasNestedScrollingParent(ViewCompat.TYPE_TOUCH)) {
+                false
+            } else {
+                helper.dispatchNestedScroll(
+                    dxConsumed,
+                    dyConsumed,
+                    dxUnconsumed,
+                    dyUnconsumed,
+                    nestedOffset,
+                    ViewCompat.TYPE_TOUCH,
+                    consumed,
+                )
+                if (offsetInWindow != null) {
+                    offsetInWindow[0] = nestedOffset[0]
+                    offsetInWindow[1] = nestedOffset[1]
+                }
+                if (inTouchDispatch) {
+                    previousOrigin += if (vertical) nestedOffset[1] else nestedOffset[0]
+                }
+                true
+            }
+        }
+
     init {
+        isSaveEnabled = false
         descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         isNestedScrollingEnabled = true
         helper.isNestedScrollingEnabled = true
     }
 
-    constructor(context: Context, child: V, scrollAxis: Int) : this(context) {
+    constructor(
+        context: Context,
+        child: V,
+        resolveAxis: (V) -> Int,
+    ) : this(context) {
         childView = child
-        axis = scrollAxis
-        vertical = scrollAxis == View.SCROLL_AXIS_VERTICAL
+        this.resolveAxis = { resolveAxis(child) }
+        val resolved = this.resolveAxis()
+        axis = resolved
+        vertical = resolved == View.SCROLL_AXIS_VERTICAL
         child.isNestedScrollingEnabled = true
+        child.setNestedTouchConnection(touchConnection)
         addView(child, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
+
+    internal val currentScrollAxis: Int
+        get() = axis
 
     override fun onDetachedFromWindow() {
         cancelActiveNestedTouch()
@@ -72,7 +115,10 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (cancellingTouch) return super.dispatchTouchEvent(event)
         val start = event.actionMasked == MotionEvent.ACTION_DOWN
-        if (start) disallowInterceptRequested = false
+        if (start) {
+            syncHostAxis()
+            disallowInterceptRequested = false
+        }
         getLocationInWindow(location)
         val before = if (vertical) location[1] else location[0]
         adjustment = if (start) 0 else adjustment + before - previousOrigin
@@ -103,8 +149,9 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
         target: View,
         axes: Int,
     ): Boolean {
-        if (!::childView.isInitialized || target !== childView || axes != axis) return false
-        return helper.startNestedScroll(axes, ViewCompat.TYPE_TOUCH)
+        if (!hasChildView || target !== childView) return false
+        syncHostAxis()
+        return axes == axis && helper.startNestedScroll(axes, ViewCompat.TYPE_TOUCH)
     }
 
     override fun onNestedScrollAccepted(
@@ -178,6 +225,26 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
     }
 }
 
+internal fun ParchmentNestedScrollHost<*>.syncConfiguration(mode: ParchmentNestedScroll) {
+    if (!hasChildView) return
+    syncHostAxis()
+    childView.setNestedTouchConnection(if (mode == ParchmentNestedScroll.NONE) null else touchConnection)
+    if (mode == ParchmentNestedScroll.DRAG_AND_FLING) {
+        val connection = flingConnection ?: ComposeNestedFling(childView).also { flingConnection = it }
+        childView.setNestedFlingConnection(connection)
+    } else {
+        childView.setNestedFlingConnection(null)
+    }
+}
+
+internal fun ParchmentNestedScrollHost<*>.releaseConnections() {
+    cancelActiveNestedTouch()
+    if (hasChildView) {
+        childView.setNestedTouchConnection(null)
+        childView.setNestedFlingConnection(null)
+    }
+}
+
 internal fun ParchmentNestedScrollHost<*>.cancelActiveNestedTouch() {
     if (!hasChildView || !childView.hasNestedScrollingParent()) return
     val time = SystemClock.uptimeMillis()
@@ -198,5 +265,17 @@ internal fun ParchmentNestedScrollHost<*>.cancelActiveNestedTouch() {
             disallowInterceptRequested = false
             requestDisallowInterceptTouchEvent(false)
         }
+    }
+}
+
+private fun ParchmentNestedScrollHost<*>.syncHostAxis() {
+    if (!hasChildView) return
+    val nextAxis = resolveAxis()
+    if (nextAxis != axis) {
+        cancelActiveNestedTouch()
+        axis = nextAxis
+        vertical = nextAxis == View.SCROLL_AXIS_VERTICAL
+        previousOrigin = 0
+        adjustment = 0
     }
 }

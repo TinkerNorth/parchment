@@ -11,16 +11,16 @@ private const val MAX_ITEM_PREFETCH_COUNT = 2
 
 /**
  * Immutable opt-in prefetch and concentric working-range configuration for a Parchment Compose
- * host controller.
+ * View-bridge host controller.
  *
- * Prefetching is disabled by default (`null` or [Disabled]) so hosts preserve zero speculative
- * work unless explicitly configured.
+ * Prefetching is disabled by default (`null` or [Disabled]) so hosts perform zero speculative work
+ * unless explicitly configured.
  *
  * @property itemPrefetchCount number of adjacent items to prefetch in `0..2`
  * @property workingRangeSpec concentric working-range specification for preload, display, and trailing zones
  */
 @Immutable
-public class ParchmentPrefetchConfig(
+public class ParchmentHostPrefetchConfig(
     public val itemPrefetchCount: Int = 0,
     public val workingRangeSpec: WorkingRangeSpec = WorkingRangeSpec.DEFAULT,
 ) {
@@ -32,7 +32,7 @@ public class ParchmentPrefetchConfig(
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
-        if (other !is ParchmentPrefetchConfig) return false
+        if (other !is ParchmentHostPrefetchConfig) return false
         return itemPrefetchCount == other.itemPrefetchCount &&
             workingRangeSpec == other.workingRangeSpec
     }
@@ -43,8 +43,11 @@ public class ParchmentPrefetchConfig(
         return result
     }
 
+    override fun toString(): String =
+        "ParchmentHostPrefetchConfig(itemPrefetchCount=$itemPrefetchCount, workingRangeSpec=$workingRangeSpec)"
+
     public companion object {
         /** Explicitly disabled prefetch configuration using default working-range bounds. */
-        public val Disabled: ParchmentPrefetchConfig = ParchmentPrefetchConfig()
+        public val Disabled: ParchmentHostPrefetchConfig = ParchmentHostPrefetchConfig()
     }
 }

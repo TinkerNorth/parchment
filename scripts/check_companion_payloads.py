@@ -132,14 +132,14 @@ REQUIRED_PUBLIC_CLASSES = {
 _FORBIDDEN_TEST_SEGMENTS = frozenset({"test", "androidTest", "testing"})
 _FORBIDDEN_CLASS_SIMPLE_RE = re.compile(r"^(?:R|BuildConfig|.*(?:Test|Probe))$")
 HOST_LAYOUTS = {
-    "ParchmentShelf": "compose_shelf",
-    "ParchmentList": "parchment_compose_list",
-    "ParchmentGrid": "parchment_compose_grid",
-    "ParchmentPatternGrid": "parchment_compose_pattern_grid",
+    "ParchmentShelf": None,
+    "ParchmentList": None,
+    "ParchmentGrid": None,
+    "ParchmentPatternGrid": None,
     "ParchmentMasonryGrid": None,
     "ParchmentJustifiedGrid": None,
     "ParchmentCarousel": None,
-    "ParchmentParallax": "parchment_compose_pair",
+    "ParchmentParallax": None,
 }
 
 
