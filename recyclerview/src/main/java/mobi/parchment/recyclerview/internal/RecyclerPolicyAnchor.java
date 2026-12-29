@@ -1,16 +1,38 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview.gridpatternview;
+package mobi.parchment.recyclerview.internal;
 
 import android.graphics.Rect;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.annotation.RestrictTo;
 import androidx.recyclerview.widget.RecyclerView;
+import mobi.parchment.engine.PatternPinnedHeader;
+import mobi.parchment.engine.PatternViewportEngine;
 
-/** The real item at a physical padded edge when the caller changes section policy. */
-final class RecyclerPolicyAnchor {
+/**
+ * Captures and restores the anchored tile and focused control across runtime section-policy
+ * switches and async empty restoration frames using {@link PatternViewportEngine}.
+ */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public final class RecyclerPolicyAnchor {
+
+    /** Computes a tile's leading inset from the padded viewport edge. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public interface LeadingInsetMeasure {
+        /**
+         * Returns the signed pixel distance from the logical leading viewport edge to {@code
+         * bounds}.
+         *
+         * @param bounds decorated child bounds in host coordinates
+         * @param viewport padded viewport rectangle in host coordinates
+         * @return leading inset in pixels
+         */
+        int leadingInset(Rect bounds, Rect viewport);
+    }
+
     private final RecyclerView.ViewHolder mHolder;
     private final int mPosition;
     private final long mId;
@@ -41,11 +63,22 @@ final class RecyclerPolicyAnchor {
         mKeyboard = Control.read(saved.getBundle("keyboard"));
     }
 
-    static RecyclerPolicyAnchor read(final Bundle state) {
+    /**
+     * Reads a serialized policy anchor from {@code state}, or returns {@code null}.
+     *
+     * @param state saved bundle, or {@code null}
+     * @return restored anchor, or {@code null}
+     */
+    public static RecyclerPolicyAnchor read(final Bundle state) {
         return state == null ? null : new RecyclerPolicyAnchor(state);
     }
 
-    Bundle save() {
+    /**
+     * Serializes this policy anchor into a compact {@link Bundle}.
+     *
+     * @return serialized bundle
+     */
+    public Bundle save() {
         final Bundle state = new Bundle();
         state.putInt("position", mPosition);
         state.putLong("id", mId);
@@ -55,11 +88,23 @@ final class RecyclerPolicyAnchor {
         return state;
     }
 
-    static RecyclerPolicyAnchor capture(
+    /**
+     * Captures the highest-priority visible tile (keyboard focus, accessibility focus, or first
+     * visible) and its leading inset prior to a section-policy switch.
+     *
+     * @param host attached RecyclerView, or {@code null}
+     * @param layout owning layout manager
+     * @param insetMeasure leading-inset calculator
+     * @param viewport committed padded viewport bounds
+     * @param pinned currently active pinned header, or {@code null}
+     * @return captured policy anchor, or {@code null} when no visible tile exists
+     */
+    public static RecyclerPolicyAnchor capture(
             final RecyclerView host,
-            final PatternLayoutManager layout,
+            final RecyclerView.LayoutManager layout,
+            final LeadingInsetMeasure insetMeasure,
             final Rect viewport,
-            final PatternChapterIndex.PinnedHeader pinned) {
+            final PatternPinnedHeader pinned) {
         if (host == null || viewport.isEmpty()) return null;
         final Rect bounds = new Rect();
         View first = null;
@@ -67,12 +112,14 @@ final class RecyclerPolicyAnchor {
         View accessible = null;
         for (int i = 0; i < layout.getChildCount(); i++) {
             final View row = layout.getChildAt(i);
+            if (row == null) continue;
             final int position = layout.getPosition(row);
             if (position < 0 || !visible(host, row, viewport, bounds)) continue;
             if (first == null || position < layout.getPosition(first)) first = row;
             final View focus = row.findFocus();
-            if (focus != null && visible(host, focus, viewport, bounds))
+            if (focus != null && visible(host, focus, viewport, bounds)) {
                 keyboard = new Control(host, row, focus);
+            }
             final View service = accessibleChild(row);
             if (service != null && visible(host, service, viewport, bounds)) accessible = row;
         }
@@ -80,13 +127,79 @@ final class RecyclerPolicyAnchor {
                 keyboard != null ? keyboard.mRow : accessible != null ? accessible : first;
         if (tile == null) return null;
         layout.getDecoratedBoundsWithMargins(tile, bounds);
-        final int edge = layout.leadingInset(bounds, viewport);
+        final int edge = insetMeasure.leadingInset(bounds, viewport);
         return new RecyclerPolicyAnchor(
                 host,
                 tile,
                 edge,
-                pinned != null && layout.getPosition(tile) == pinned.mPosition,
+                pinned != null && layout.getPosition(tile) == pinned.position(),
                 keyboard);
+    }
+
+    /**
+     * Computes the scroll offset that preserves this anchor's leading edge in {@code engine}.
+     *
+     * @param position resolved adapter position
+     * @param engine measured pattern viewport engine
+     * @param extent padded viewport extent along scroll axis
+     * @param fallback fallback scroll offset if a pinned header stays fixed
+     * @return target content scroll offset
+     */
+    public long offset(
+            final int position,
+            final PatternViewportEngine engine,
+            final int extent,
+            final long fallback) {
+        if (mPinned) {
+            final PatternPinnedHeader pin = engine.pinnedHeaderAt(fallback);
+            if (pin != null
+                    && pin.position() == position
+                    && pin.placedStart(fallback) - fallback == mEdge) {
+                return fallback;
+            }
+        }
+        return engine.scrollForTile(position, mEdge, extent);
+    }
+
+    /**
+     * Resolves this anchor's current adapter position in {@code adapter}.
+     *
+     * @param adapter active adapter
+     * @param count current item count
+     * @return clamped adapter position
+     */
+    public int resolve(final RecyclerView.Adapter<?> adapter, final int count) {
+        int position =
+                mHolder == null ? RecyclerView.NO_POSITION : mHolder.getAbsoluteAdapterPosition();
+        if (position < 0 || position >= count) position = Math.min(mPosition, count - 1);
+        if (mId != RecyclerView.NO_ID && adapter != null && adapter.hasStableIds()) {
+            final int found = PatternSectionIndexCache.findItemId(adapter, count, position, mId);
+            if (found != RecyclerView.NO_POSITION) return found;
+        }
+        return position;
+    }
+
+    /**
+     * Restores keyboard focus to the captured control when appropriate after layout completes.
+     *
+     * @param host attached RecyclerView, or {@code null}
+     * @param layout owning layout manager
+     * @param viewport committed padded viewport bounds
+     * @param ownedKeyboard {@code true} if {@code host} owned keyboard focus before layout
+     * @param position resolved adapter position
+     */
+    public void restoreFocus(
+            final RecyclerView host,
+            final RecyclerView.LayoutManager layout,
+            final Rect viewport,
+            final boolean ownedKeyboard,
+            final int position) {
+        if (host != null
+                && mKeyboard != null
+                && (ownedKeyboard || host.hasFocus() || host.getRootView().findFocus() == null)) {
+            final View target = mKeyboard.find(host, layout, viewport, position);
+            if (target != null && !target.isFocused()) target.requestFocus();
+        }
     }
 
     private static View accessibleChild(final View view) {
@@ -107,44 +220,6 @@ final class RecyclerPolicyAnchor {
         bounds.set(0, 0, view.getWidth(), view.getHeight());
         host.offsetDescendantRectToMyCoords(view, bounds);
         return Rect.intersects(bounds, viewport);
-    }
-
-    long offset(
-            final int position,
-            final PatternChapterIndex.Pixels pixels,
-            final int extent,
-            final long fallback) {
-        if (mPinned) {
-            final PatternChapterIndex.PinnedHeader pin = pixels.pinnedHeaderAt(fallback);
-            if (pin != null
-                    && pin.mPosition == position
-                    && pin.placedStart(fallback) - fallback == mEdge) return fallback;
-        }
-        return pixels.scrollForTile(position, mEdge, extent);
-    }
-
-    int resolve(final RecyclerView.Adapter<?> adapter, final int count) {
-        int position =
-                mHolder == null ? RecyclerView.NO_POSITION : mHolder.getAbsoluteAdapterPosition();
-        if (position < 0 || position >= count) position = Math.min(mPosition, count - 1);
-        if (mId != RecyclerView.NO_ID && adapter.hasStableIds()) {
-            final int found = RecyclerSections.findItemId(adapter, count, position, mId);
-            if (found != RecyclerView.NO_POSITION) return found;
-        }
-        return position;
-    }
-
-    void restoreFocus(
-            final RecyclerView host,
-            final PatternLayoutManager layout,
-            final Rect viewport,
-            final boolean ownedKeyboard,
-            final int position) {
-        if (mKeyboard != null
-                && (ownedKeyboard || host.hasFocus() || host.getRootView().findFocus() == null)) {
-            final View target = mKeyboard.find(host, layout, viewport, position);
-            if (target != null && !target.isFocused()) target.requestFocus();
-        }
     }
 
     private static final class Control {
@@ -186,7 +261,7 @@ final class RecyclerPolicyAnchor {
 
         View find(
                 final RecyclerView host,
-                final PatternLayoutManager layout,
+                final RecyclerView.LayoutManager layout,
                 final Rect viewport,
                 final int position) {
             final View row;

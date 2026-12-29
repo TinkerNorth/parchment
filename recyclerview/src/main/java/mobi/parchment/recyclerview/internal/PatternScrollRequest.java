@@ -1,42 +1,102 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview.gridpatternview;
+package mobi.parchment.recyclerview.internal;
 
 import android.graphics.PointF;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.View;
+import androidx.annotation.RestrictTo;
 import androidx.recyclerview.widget.LinearSmoothScroller;
 import androidx.recyclerview.widget.RecyclerView;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
+import mobi.parchment.widget.adapterview.gridpatternview.PatternSnapHelper;
 
-/** Tracks a single smooth scroller through its final RecyclerView deceleration. */
-final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implements Runnable {
-    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
-    private final PatternLayoutManager mLayout;
+/**
+ * Tracks a single smooth scroller through its final {@link RecyclerView} deceleration with an
+ * injectable {@link MainThreadPoster} (zero static {@code Handler} fields).
+ */
+@RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+public final class PatternScrollRequest extends RecyclerView.AdapterDataObserver
+        implements Runnable {
+
+    /** Callback contract supplied by {@code PatternLayoutManager}. */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    public interface Host {
+        /**
+         * Returns the owning {@link RecyclerView.LayoutManager}.
+         *
+         * @return layout manager
+         */
+        RecyclerView.LayoutManager layoutManager();
+
+        /**
+         * Returns the absolute pixel distance from the current scroll offset to {@code position}.
+         *
+         * @param position target adapter position
+         * @return nonnegative distance in pixels
+         */
+        long distanceToTileStart(int position);
+
+        /**
+         * Returns the clamped scroll offset reached after applying {@code delta} pixels.
+         *
+         * @param delta signed scroll delta in pixels
+         * @return clamped content offset
+         */
+        long scrollDestination(int delta);
+
+        /**
+         * Returns the signed snap delta in pixels for {@code position}.
+         *
+         * @param position target adapter position
+         * @return signed snap delta in pixels
+         */
+        long snapDistance(int position);
+
+        /**
+         * Notifies the host that {@code request} has reached a terminal outcome.
+         *
+         * @param request completed scroll request
+         */
+        void onScrollRequestFinished(PatternScrollRequest request);
+    }
+
+    private final Host mLayout;
     private final RecyclerView mHost;
     private final RecyclerView.Adapter<?> mAdapter;
     private final ScrollCompletion mCompletion;
+    private final MainThreadPoster mPoster;
     private int mPosition;
     private Scroller mScroller;
     private boolean mFound;
     private long mDestination;
     private ScrollCompletion.Outcome mOutcome;
 
-    PatternScrollRequest(
-            final PatternLayoutManager layout,
+    /**
+     * Creates a smooth-scroll request using the provided main-thread poster.
+     *
+     * @param layout layout manager callback host
+     * @param host attached RecyclerView
+     * @param position initial target adapter position
+     * @param completion completion callback
+     * @param poster main-thread poster used to deliver terminal outcomes
+     */
+    public PatternScrollRequest(
+            final Host layout,
             final RecyclerView host,
             final int position,
-            final ScrollCompletion completion) {
+            final ScrollCompletion completion,
+            final MainThreadPoster poster) {
         mLayout = layout;
         mHost = host;
         mAdapter = host.getAdapter();
         mPosition = position;
         mCompletion = completion;
+        mPoster = poster;
     }
 
-    void start() {
+    /** Registers adapter observation and starts smooth scrolling toward the target position. */
+    public void start() {
         mAdapter.registerAdapterDataObserver(this);
         seek();
     }
@@ -46,10 +106,16 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         mFound = false;
         mScroller = new Scroller(this);
         mScroller.setTargetPosition(mPosition);
-        mLayout.startSmoothScroll(mScroller);
+        mLayout.layoutManager().startSmoothScroll(mScroller);
     }
 
-    boolean owns(final RecyclerView.SmoothScroller scroller) {
+    /**
+     * Returns whether {@code scroller} was created by this request.
+     *
+     * @param scroller active smooth scroller
+     * @return {@code true} if owned by this request
+     */
+    public boolean owns(final RecyclerView.SmoothScroller scroller) {
         return scroller == mScroller;
     }
 
@@ -89,9 +155,15 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         seek();
     }
 
-    void stateChanged(final int state) {
-        if (state == RecyclerView.SCROLL_STATE_DRAGGING)
+    /**
+     * Processes a host scroll-state change for this in-flight request.
+     *
+     * @param state new {@link RecyclerView} scroll state
+     */
+    public void stateChanged(final int state) {
+        if (state == RecyclerView.SCROLL_STATE_DRAGGING) {
             finish(ScrollCompletion.Outcome.INTERRUPTED);
+        }
         if (state == RecyclerView.SCROLL_STATE_IDLE && mFound) settle();
     }
 
@@ -107,7 +179,7 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         if (!reached
                 && mHost.getOnFlingListener() instanceof PatternSnapHelper
                 && mPosition >= 0
-                && mPosition < mLayout.getItemCount()) {
+                && mPosition < mLayout.layoutManager().getItemCount()) {
             final long snapped =
                     mLayout.scrollDestination(clampDelta(mLayout.snapDistance(mPosition)));
             reached = current == snapped;
@@ -119,12 +191,17 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, distance));
     }
 
-    void finish(final ScrollCompletion.Outcome outcome) {
+    /**
+     * Completes this request once with {@code outcome} and schedules callback delivery.
+     *
+     * @param outcome terminal scroll outcome
+     */
+    public void finish(final ScrollCompletion.Outcome outcome) {
         if (mOutcome != null) return;
         mOutcome = outcome;
-        mLayout.finished(this);
+        mLayout.onScrollRequestFinished(this);
         mAdapter.unregisterAdapterDataObserver(this);
-        MAIN_HANDLER.post(this);
+        mPoster.post(this);
     }
 
     @Override
@@ -146,7 +223,7 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
             final int position = getTargetPosition();
             final PointF direction = computeScrollVectorForPosition(position);
             final long remaining = mRequest.mLayout.distanceToTileStart(position);
-            if (direction == null || remaining == 0) {
+            if (direction == null || remaining == 0L) {
                 super.updateActionForInterimTarget(action);
                 return;
             }
@@ -164,14 +241,15 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
         @Override
         protected void onTargetFound(
                 final View target, final RecyclerView.State state, final Action action) {
+            final RecyclerView.LayoutManager layout = mRequest.mLayout.layoutManager();
             if (mRequest.mHost.getOnFlingListener() instanceof PatternSnapHelper) {
-                final int position = mRequest.mLayout.getPosition(target);
+                final int position = layout.getPosition(target);
                 final int delta = clampDelta(mRequest.mLayout.snapDistance(position));
                 mRequest.mFound = true;
                 mRequest.mDestination = mRequest.mLayout.scrollDestination(delta);
                 final int time = calculateTimeForDeceleration(Math.abs(delta));
                 if (time > 0) {
-                    if (mRequest.mLayout.canScrollVertically()) {
+                    if (layout.canScrollVertically()) {
                         action.update(0, delta, time, mDecelerateInterpolator);
                     } else {
                         action.update(delta, 0, time, mDecelerateInterpolator);
@@ -182,7 +260,7 @@ final class PatternScrollRequest extends RecyclerView.AdapterDataObserver implem
                 return;
             }
             final int visibleAdjustment =
-                    mRequest.mLayout.canScrollVertically()
+                    layout.canScrollVertically()
                             ? calculateDyToMakeVisible(target, getVerticalSnapPreference())
                             : calculateDxToMakeVisible(target, getHorizontalSnapPreference());
             mRequest.mFound = true;
