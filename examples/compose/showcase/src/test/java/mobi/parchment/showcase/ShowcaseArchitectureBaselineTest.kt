@@ -61,8 +61,8 @@ internal class ShowcaseArchitectureBaselineTest {
     @Test
     fun millionRowAndGridBaselineConstantsAreConsistent() {
         assertEquals(1_000_000, SHOWCASE_MILLION_ROWS)
-        assertTrue(SHOWCASE_MILLION_TARGET in 1 until SHOWCASE_MILLION_ROWS)
-        assertTrue(CUSTOM_STUDIO_DEFAULT_COLUMNS >= 1)
+        assertEquals(750_000, SHOWCASE_MILLION_TARGET)
+        assertEquals(2, CUSTOM_STUDIO_DEFAULT_COLUMNS)
     }
 
     @Test
