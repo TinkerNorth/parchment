@@ -27,7 +27,7 @@ final class CollectionNavigation {
     }
 
     boolean move(final int key, final boolean repeating) {
-        if (!mView.isEnabled() || !mLayout.hasAScrollTarget()) return false;
+        if (!mView.isEnabled() || mView.getCount() <= 0 || mView.getChildCount() <= 0) return false;
         if (isPageOrBoundaryKey(key)) {
             return movePageOrBoundary(key, repeating);
         }
@@ -85,7 +85,7 @@ final class CollectionNavigation {
     }
 
     boolean enterVisibleFocus(final int key) {
-        if (!mView.isEnabled() || !mLayout.hasAScrollTarget()) return false;
+        if (!mView.isEnabled() || mView.getCount() <= 0 || mView.getChildCount() <= 0) return false;
         final boolean physicalForward =
                 key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_DOWN;
         final boolean forward = mLayout.axisDelta(1) < 0 ? !physicalForward : physicalForward;
@@ -243,7 +243,27 @@ final class CollectionNavigation {
         return physicalForward ? View.FOCUS_RIGHT : View.FOCUS_LEFT;
     }
 
-    private static int focusDirection(final int key) {
+    int neighborForKey(final int source, final int key) {
+        if (source == LayoutManager.INVALID_POSITION || mView.getCount() <= 0) {
+            return LayoutManager.INVALID_POSITION;
+        }
+        final boolean horizontal =
+                key == KeyEvent.KEYCODE_DPAD_LEFT || key == KeyEvent.KEYCODE_DPAD_RIGHT;
+        final boolean vertical =
+                key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_DOWN;
+        if (!horizontal && !vertical) return LayoutManager.INVALID_POSITION;
+        final boolean physicalForward =
+                key == KeyEvent.KEYCODE_DPAD_RIGHT || key == KeyEvent.KEYCODE_DPAD_DOWN;
+        final boolean along = vertical == mLayout.isVerticalScroll();
+        final boolean forward =
+                along && mLayout.axisDelta(1) < 0 ? !physicalForward : physicalForward;
+        final int direction = focusDirection(key);
+        return mLayout instanceof SpatialLayout
+                ? ((SpatialLayout) mLayout).neighbor(source, direction)
+                : neighbor(source, horizontal, forward, along);
+    }
+
+    static int focusDirection(final int key) {
         switch (key) {
             case KeyEvent.KEYCODE_DPAD_LEFT:
                 return View.FOCUS_LEFT;

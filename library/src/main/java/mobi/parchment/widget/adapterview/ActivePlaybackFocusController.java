@@ -64,6 +64,8 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
     private int mLastChildCount;
     private int mLastFirstChildPos;
     private int mLastFirstChildEdge;
+    @Nullable private View mLastFocusedChild;
+    private boolean mLastInTouchMode;
     @Nullable private Adapter mLastEvaluatedAdapter;
     private int mLastAdapterCount;
     int mEvaluationCount;
@@ -197,6 +199,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         resetVelocity();
         mObservedAdapter = null;
         mPreDrawSnapshotValid = false;
+        mLastFocusedChild = null;
         mLastEvaluatedAdapter = null;
         mEligibility = null;
 
@@ -236,6 +239,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             if (tree != null && tree.isAlive()) {
                 tree.addOnPreDrawListener(mWatch);
                 tree.addOnGlobalLayoutListener(mWatch);
+                tree.addOnGlobalFocusChangeListener(mWatch);
             }
         }
         wakeAt(SystemClock.uptimeMillis());
@@ -251,6 +255,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         resetVelocity();
         mObservedAdapter = null;
         mPreDrawSnapshotValid = false;
+        mLastFocusedChild = null;
         mLastEvaluatedAdapter = null;
         commitState(
                 AdapterView.INVALID_POSITION,
@@ -266,6 +271,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         if (observer != null && observer.isAlive()) {
             observer.removeOnPreDrawListener(mWatch);
             observer.removeOnGlobalLayoutListener(mWatch);
+            observer.removeOnGlobalFocusChangeListener(mWatch);
         }
         mTree = null;
     }
@@ -339,7 +345,9 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
                     && host.isShown() == mLastShown
                     && host.isAttachedToWindow() == mLastAttached
                     && host.isLaidOut() == mLastLaidOut
-                    && host.isPassiveCollection() == mLastPassive) {
+                    && host.isPassiveCollection() == mLastPassive
+                    && host.getFocusedChild() == mLastFocusedChild
+                    && host.isInTouchMode() == mLastInTouchMode) {
                 final Adapter adapter = host.getAdapter();
                 final int adapterCount = adapter == null ? -1 : adapter.getCount();
                 if (adapter == mLastEvaluatedAdapter && adapterCount == mLastAdapterCount) {
@@ -406,6 +414,8 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         mLastAttached = host.isAttachedToWindow();
         mLastLaidOut = host.isLaidOut();
         mLastPassive = host.isPassiveCollection();
+        mLastFocusedChild = host.getFocusedChild();
+        mLastInTouchMode = host.isInTouchMode();
         final Adapter snapshotAdapter = host.getAdapter();
         mLastEvaluatedAdapter = snapshotAdapter;
         mLastAdapterCount = snapshotAdapter == null ? -1 : snapshotAdapter.getCount();
@@ -503,10 +513,16 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         final AdapterViewManager manager = layout.getAdapterViewManager();
         final boolean adapterHasStableIds = manager.hasStableIds();
         final PlaybackEligibilityPredicate eligibility = mEligibility;
+        final View preferredFocusedChild =
+                mConfig.isPreferFocusedItem() && !host.isInTouchMode()
+                        ? host.getFocusedChild()
+                        : null;
 
         int winnerPos = AdapterView.INVALID_POSITION;
         long winnerStableId = AdapterView.INVALID_ROW_ID;
         float winnerScore = Float.POSITIVE_INFINITY;
+        int focusedWinnerPos = AdapterView.INVALID_POSITION;
+        long focusedWinnerStableId = AdapterView.INVALID_ROW_ID;
 
         boolean activeStillValid = false;
         int activeCurrentPos = AdapterView.INVALID_POSITION;
@@ -560,11 +576,19 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
                 activeCurrentPos = position;
                 score -= hysteresis;
             }
+            if (row == preferredFocusedChild) {
+                focusedWinnerPos = position;
+                focusedWinnerStableId = stableId;
+            }
             if (score < winnerScore || (score == winnerScore && position < winnerPos)) {
                 winnerScore = score;
                 winnerPos = position;
                 winnerStableId = stableId;
             }
+        }
+        if (focusedWinnerPos != AdapterView.INVALID_POSITION) {
+            winnerPos = focusedWinnerPos;
+            winnerStableId = focusedWinnerStableId;
         }
 
         final float velocity = currentVelocityPxPerSec(now);
@@ -775,6 +799,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
                     View.OnAttachStateChangeListener,
                     ViewTreeObserver.OnPreDrawListener,
                     ViewTreeObserver.OnGlobalLayoutListener,
+                    ViewTreeObserver.OnGlobalFocusChangeListener,
                     OnScrollListener {
         private final ActivePlaybackFocusController mOwner;
 
@@ -792,6 +817,19 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         public void onGlobalLayout() {
             mOwner.mPreDrawSnapshotValid = false;
             mOwner.evaluate(SystemClock.uptimeMillis());
+        }
+
+        @Override
+        public void onGlobalFocusChanged(
+                @Nullable final View oldFocus, @Nullable final View newFocus) {
+            final AbstractAdapterView<?, ?> host = mOwner.mHost;
+            if (host != null
+                    && mOwner.mConfig.isPreferFocusedItem()
+                    && !host.isInTouchMode()
+                    && host.getFocusedChild() != mOwner.mLastFocusedChild) {
+                mOwner.mPreDrawSnapshotValid = false;
+                mOwner.evaluate(SystemClock.uptimeMillis());
+            }
         }
 
         @Override

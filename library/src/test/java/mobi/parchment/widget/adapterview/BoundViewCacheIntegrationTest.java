@@ -515,7 +515,7 @@ public final class BoundViewCacheIntegrationTest {
 
         // Forward prefetch in RTL MaskedCarouselView must target lastVisible + 1.
         final int carouselForwardDisp = carouselLayout.getFrameDisplacement();
-        assertThat(carouselForwardDisp).isGreaterThan(0);
+        assertThat(carouselForwardDisp).isLessThan(0);
         assertThat(carouselLayout.adjacentPosition(carouselForwardDisp))
                 .isEqualTo(lastAfterForward + 1);
         carouselLayout.prefetchAdjacent(carouselForwardDisp, Long.MAX_VALUE);
@@ -533,7 +533,7 @@ public final class BoundViewCacheIntegrationTest {
         assertThat(carouselLayout.getViewForPosition(firstAfterForward - 1)).isSameAs(expectedCard);
 
         final int carouselBackwardDisp = carouselLayout.getFrameDisplacement();
-        assertThat(carouselBackwardDisp).isLessThan(0);
+        assertThat(carouselBackwardDisp).isGreaterThan(0);
         assertThat(carouselLayout.adjacentPosition(carouselBackwardDisp))
                 .isEqualTo(carousel.getFirstVisiblePosition() - 1);
         carouselLayout.prefetchAdjacent(carouselBackwardDisp, Long.MAX_VALUE);

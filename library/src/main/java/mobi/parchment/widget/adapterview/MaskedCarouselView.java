@@ -167,7 +167,16 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
         if (mCarouselLayout != null) {
+            mCarouselLayout.syncScrollDirection();
             mCarouselLayout.syncWindowMasks();
+        }
+    }
+
+    @Override
+    public void onRtlPropertiesChanged(final int layoutDirection) {
+        super.onRtlPropertiesChanged(layoutDirection);
+        if (mCarouselLayout != null) {
+            mCarouselLayout.syncScrollDirection();
         }
     }
 

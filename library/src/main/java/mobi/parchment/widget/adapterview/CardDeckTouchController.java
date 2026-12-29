@@ -9,7 +9,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.SoundEffectConstants;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -218,8 +220,7 @@ public final class CardDeckTouchController {
     private final ScrollPhysics mPhysicsX = new ScrollPhysics();
     private final ScrollPhysics mPhysicsY = new ScrollPhysics();
     private final Handler mMainHandler = new Handler(Looper.getMainLooper());
-    private final Runnable mAnimationTicker = new AnimationTicker(this);
-    private final View.OnAttachStateChangeListener mAttachListener = new HostAttachListener(this);
+    private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
     private final Matrix mInverseMatrix = new Matrix();
     private final float[] mTouchPoint = new float[2];
     private final int mActionDismissLeftId = R.id.parchment_card_deck_dismiss_left;
@@ -243,6 +244,8 @@ public final class CardDeckTouchController {
     private boolean mAllowUp = true;
     private boolean mAllowDown = true;
     private boolean mTapBackgroundToFocusEnabled = true;
+    private boolean mKeyboardControlEnabled = true;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     private OnSwipeProgressListener mOnSwipeProgressListener;
     private OnCardDismissedListener mOnCardDismissedListener;
@@ -258,6 +261,7 @@ public final class CardDeckTouchController {
     private long mActiveItemId = AbstractAdapterView.INVALID_ROW_ID;
     private int mTappedBackgroundPosition = AbstractAdapterView.INVALID_POSITION;
     private int mFocusedPosition = AbstractAdapterView.INVALID_POSITION;
+    private int mPendingFocusPosition = AbstractAdapterView.INVALID_POSITION;
 
     private float mDownX;
     private float mDownY;
@@ -348,20 +352,22 @@ public final class CardDeckTouchController {
                     Math.max(minFling, DEFAULT_DISMISS_VELOCITY_DP_PER_SEC * mDensity);
         }
         host.setCardDeckTouchController(this);
-        host.addOnAttachStateChangeListener(mAttachListener);
+        host.addOnAttachStateChangeListener(mHostCallbacks);
     }
 
     /** Detaches this controller from its current host and cancels any in-flight interaction. */
     @MainThread
     public void detach() {
         cancelActiveInteraction();
+        mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+        mPendingFocusPosition = AbstractAdapterView.INVALID_POSITION;
         restoreParkedCards(
                 AbstractAdapterView.INVALID_POSITION, AbstractAdapterView.INVALID_ROW_ID, true);
         recycleVelocityTracker();
         final AbstractAdapterView<?, ?> host = mHost;
         mHost = null;
         if (host != null) {
-            host.removeOnAttachStateChangeListener(mAttachListener);
+            host.removeOnAttachStateChangeListener(mHostCallbacks);
             host.setCardDeckTouchController(null);
         }
     }
@@ -524,6 +530,27 @@ public final class CardDeckTouchController {
      */
     public boolean isTapBackgroundToFocusEnabled() {
         return mTapBackgroundToFocusEnabled;
+    }
+
+    /**
+     * Enables or disables D-pad, keyboard, and gamepad deck controls ({@code DPAD_LEFT/RIGHT/UP/
+     * DOWN} and {@code BUTTON_X} to dismiss along allowed directions; {@code BUTTON_B}/{@code DEL}
+     * to undo in non-touch mode when undo history is non-empty). Enabled by default.
+     *
+     * @param enabled {@code true} to handle D-pad/keyboard/gamepad deck controls
+     */
+    public void setKeyboardControlEnabled(final boolean enabled) {
+        mKeyboardControlEnabled = enabled;
+    }
+
+    /**
+     * Returns whether D-pad, keyboard, and gamepad deck controls are enabled. The default is {@code
+     * true}.
+     *
+     * @return {@code true} when keyboard and D-pad deck controls are enabled
+     */
+    public boolean isKeyboardControlEnabled() {
+        return mKeyboardControlEnabled;
     }
 
     /**
@@ -800,6 +827,8 @@ public final class CardDeckTouchController {
         final SwipeDirection previousDirection = mUndoDirections[mUndoHead];
         mUndoDirections[mUndoHead] = null;
 
+        final AbstractAdapterView<?, ?> hostBefore = mHost;
+        final boolean hadFocus = hostBefore != null && hostBefore.hasFocus();
         restoreParkedCards(position, itemId, false);
 
         final OnCardUndoListener listener = mOnCardUndoListener;
@@ -819,6 +848,17 @@ public final class CardDeckTouchController {
                 host.scrollToPositionWithOffset(position, offset);
             }
             host.refreshItemMotion();
+            if (hadFocus) {
+                mPendingFocusPosition = position;
+                final LayoutManager<?> layout = host.sceneLayout();
+                final View restored =
+                        layout != null && position >= 0
+                                ? layout.getViewForPosition(position)
+                                : null;
+                if (restored != null && !isParkedDismissedChild(restored)) {
+                    transferFocusToCard(host, restored, null);
+                }
+            }
             host.invalidate();
         }
         return new DismissedCard(position, itemId, previousDirection);
@@ -837,6 +877,7 @@ public final class CardDeckTouchController {
         if (host == null || position < 0 || position >= host.getCount()) {
             return false;
         }
+        final boolean hadFocus = host.hasFocus();
         if (mState == State.DISMISSING) {
             finishPendingDismissImmediately();
         } else if (mState != State.IDLE) {
@@ -857,6 +898,13 @@ public final class CardDeckTouchController {
         final int offset = center ? computeCenteredOffset(currentHost, position) : 0;
         currentHost.scrollToPositionWithOffset(position, offset);
         currentHost.refreshItemMotion();
+        if (hadFocus) {
+            mPendingFocusPosition = position;
+            final View target = layout != null ? layout.getViewForPosition(position) : null;
+            if (target != null && !isParkedDismissedChild(target)) {
+                transferFocusToCard(currentHost, target, null);
+            }
+        }
         currentHost.invalidate();
         final OnCardFocusListener listener = mOnCardFocusListener;
         if (listener != null) {
@@ -1033,6 +1081,72 @@ public final class CardDeckTouchController {
                 }
                 return true;
             }
+        }
+        return false;
+    }
+
+    boolean onHostKeyEvent(@NonNull final KeyEvent event) {
+        final AbstractAdapterView<?, ?> host = mHost;
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (!mKeyboardControlEnabled
+                || host == null
+                || !host.isEnabled()
+                || action != KeyEvent.ACTION_DOWN
+                || !event.hasNoModifiers()) {
+            return false;
+        }
+        final View focused = host.findFocus();
+        if (focused != null && focused.onCheckIsTextEditor()) {
+            return false;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_DEL) {
+            if (event.getRepeatCount() == 0 && !host.isInTouchMode() && canUndo()) {
+                if (undoLastDismiss() != null) {
+                    host.playSoundEffect(SoundEffectConstants.CLICK);
+                    mHandledKeyCode = keyCode;
+                    return true;
+                }
+            }
+            return false;
+        }
+        final SwipeDirection direction;
+        final int focusDir;
+        switch (keyCode) {
+            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case KeyEvent.KEYCODE_BUTTON_X:
+                direction = SwipeDirection.LEFT;
+                focusDir = View.FOCUS_LEFT;
+                break;
+            case KeyEvent.KEYCODE_DPAD_RIGHT:
+                direction = SwipeDirection.RIGHT;
+                focusDir = View.FOCUS_RIGHT;
+                break;
+            case KeyEvent.KEYCODE_DPAD_UP:
+                direction = SwipeDirection.UP;
+                focusDir = View.FOCUS_UP;
+                break;
+            case KeyEvent.KEYCODE_DPAD_DOWN:
+                direction = SwipeDirection.DOWN;
+                focusDir = View.FOCUS_DOWN;
+                break;
+            default:
+                return false;
+        }
+        if (!isDirectionAllowed(direction)) {
+            return false;
+        }
+        if (event.getRepeatCount() > 0) {
+            return mState == State.DISMISSING || findFrontmostCard() != null;
+        }
+        if (dismiss(direction)) {
+            host.playNavigationSound(focusDir, false);
+            mHandledKeyCode = keyCode;
+            return true;
         }
         return false;
     }
@@ -1720,6 +1834,8 @@ public final class CardDeckTouchController {
         final long nextBindGeneration = mNextBindGeneration;
         final float targetX = mDismissTargetX;
         final float targetY = mDismissTargetY;
+        final boolean hadFocus =
+                host != null && (host.hasFocus() || (activeCard != null && activeCard.hasFocus()));
 
         if (activeCard != null && host != null && activeCard.getParent() == host) {
             activeCard.setTranslationX(baseTx + targetX);
@@ -1775,7 +1891,65 @@ public final class CardDeckTouchController {
             if (!currentHost.isLayoutRequested()) {
                 currentHost.refreshItemMotion();
             }
+            if (hadFocus) {
+                transferFocusToCard(currentHost, null, activeCard);
+            } else if (activeCard != null && activeCard.hasFocus()) {
+                activeCard.clearFocus();
+            }
             currentHost.invalidate();
+        }
+    }
+
+    void onHostLayoutComplete() {
+        final int pending = mPendingFocusPosition;
+        if (pending == AbstractAdapterView.INVALID_POSITION) {
+            return;
+        }
+        final AbstractAdapterView<?, ?> host = mHost;
+        if (host == null) {
+            mPendingFocusPosition = AbstractAdapterView.INVALID_POSITION;
+            return;
+        }
+        final LayoutManager<?> layout = host.sceneLayout();
+        if (layout != null && layout.hasPendingReveal()) {
+            return;
+        }
+        mPendingFocusPosition = AbstractAdapterView.INVALID_POSITION;
+        final View rootView = host.getRootView();
+        final View rootFocus = rootView != null ? rootView.findFocus() : null;
+        if (rootFocus != null && !host.hasFocus()) {
+            return;
+        }
+        final View target = layout != null ? layout.getViewForPosition(pending) : null;
+        transferFocusToCard(
+                host, target != null && !isParkedDismissedChild(target) ? target : null, null);
+    }
+
+    private void transferFocusToCard(
+            @NonNull final AbstractAdapterView<?, ?> host,
+            @Nullable final View preferredCard,
+            @Nullable final View excludedCard) {
+        final View target =
+                preferredCard != null && preferredCard != excludedCard
+                        ? preferredCard
+                        : findFrontmostCard();
+        if (target != null && target != excludedCard) {
+            if (target.hasFocus()
+                    || target.requestFocus()
+                    || (host.isInTouchMode() && target.requestFocusFromTouch())) {
+                if (excludedCard != null && excludedCard.hasFocus()) {
+                    excludedCard.clearFocus();
+                }
+                return;
+            }
+        }
+        if (excludedCard != null && excludedCard.hasFocus()) {
+            excludedCard.clearFocus();
+        }
+        if (!host.hasFocus()) {
+            if (!host.requestFocus() && host.isInTouchMode()) {
+                host.requestFocusFromTouch();
+            }
         }
     }
 
@@ -1920,18 +2094,18 @@ public final class CardDeckTouchController {
         }
         mAnimationPosted = true;
         if (mHost.isAttachedToWindow()) {
-            mHost.postOnAnimation(mAnimationTicker);
+            mHost.postOnAnimation(mHostCallbacks);
         } else {
-            mMainHandler.postDelayed(mAnimationTicker, DETACHED_FRAME_DELAY_MS);
+            mMainHandler.postDelayed(mHostCallbacks, DETACHED_FRAME_DELAY_MS);
         }
     }
 
     private void stopAnimationTicker() {
         mAnimationPosted = false;
         if (mHost != null) {
-            mHost.removeCallbacks(mAnimationTicker);
+            mHost.removeCallbacks(mHostCallbacks);
         }
-        mMainHandler.removeCallbacks(mAnimationTicker);
+        mMainHandler.removeCallbacks(mHostCallbacks);
     }
 
     private void recycleVelocityTracker() {
@@ -2114,16 +2288,24 @@ public final class CardDeckTouchController {
         return dy < 0f ? SwipeDirection.UP : SwipeDirection.DOWN;
     }
 
-    private static final class AnimationTicker implements Runnable {
+    private static final class HostCallbacks implements Runnable, View.OnAttachStateChangeListener {
         private final CardDeckTouchController mController;
 
-        AnimationTicker(@NonNull final CardDeckTouchController controller) {
+        HostCallbacks(@NonNull final CardDeckTouchController controller) {
             mController = controller;
         }
 
         @Override
         public void run() {
             mController.stepAnimationFrame();
+        }
+
+        @Override
+        public void onViewAttachedToWindow(@NonNull final View v) {}
+
+        @Override
+        public void onViewDetachedFromWindow(@NonNull final View v) {
+            mController.onHostInteractionCancelled();
         }
     }
 
@@ -2154,22 +2336,6 @@ public final class CardDeckTouchController {
             mBaseRotation = baseRotation;
             mBaseAlpha = baseAlpha;
             mBindGeneration = bindGeneration;
-        }
-    }
-
-    private static final class HostAttachListener implements View.OnAttachStateChangeListener {
-        private final CardDeckTouchController mController;
-
-        HostAttachListener(@NonNull final CardDeckTouchController controller) {
-            mController = controller;
-        }
-
-        @Override
-        public void onViewAttachedToWindow(@NonNull final View v) {}
-
-        @Override
-        public void onViewDetachedFromWindow(@NonNull final View v) {
-            mController.onHostInteractionCancelled();
         }
     }
 }

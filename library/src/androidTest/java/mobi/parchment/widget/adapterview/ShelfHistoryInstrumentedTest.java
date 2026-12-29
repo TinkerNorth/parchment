@@ -253,9 +253,11 @@ public final class ShelfHistoryInstrumentedTest {
     }
 
     private static final class Presented implements Runnable {
+        private static final int MAX_WAIT_FRAMES = 180;
         private final View mRoot;
         private final CountDownLatch mLatch;
-        private boolean mNext;
+        private int mFrames;
+        private int mIdleFrames;
 
         Presented(final View root, final CountDownLatch latch) {
             mRoot = root;
@@ -264,11 +266,36 @@ public final class ShelfHistoryInstrumentedTest {
 
         @Override
         public void run() {
-            if (mNext) mLatch.countDown();
-            else {
-                mNext = true;
+            mFrames++;
+            if (isSettling(mRoot)) {
+                mIdleFrames = 0;
+            } else {
+                mIdleFrames++;
+            }
+            if (mIdleFrames >= 2 || mFrames >= MAX_WAIT_FRAMES) {
+                mLatch.countDown();
+            } else {
                 mRoot.postOnAnimation(this);
             }
+        }
+
+        private static boolean isSettling(final View view) {
+            if (view instanceof RecyclerView) {
+                final RecyclerView recycler = (RecyclerView) view;
+                if (recycler.getScrollState() != RecyclerView.SCROLL_STATE_IDLE
+                        || recycler.isLayoutRequested()) {
+                    return true;
+                }
+            }
+            if (view instanceof ViewGroup) {
+                final ViewGroup group = (ViewGroup) view;
+                for (int i = 0; i < group.getChildCount(); i++) {
+                    if (isSettling(group.getChildAt(i))) {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
     }
 
