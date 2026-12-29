@@ -12,6 +12,8 @@ import mobi.parchment.engine.CarouselEngine
 import mobi.parchment.engine.GridSpanEngine
 import mobi.parchment.engine.SpatialIndexEngine
 import mobi.parchment.widget.adapterview.ItemAspectRatios
+import mobi.parchment.widget.adapterview.ParallaxOptions
+import mobi.parchment.widget.adapterview.ParallaxSceneMap
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,13 +136,43 @@ public class NativeLayoutsBridgeTest {
         val bgScenes = listOf(ParallaxSceneEntry(10L, 400), ParallaxSceneEntry(20L, 400))
         val fg = ParallaxPlaneStrip(viewportPx = 400, gapPx = 0, scenes = fgScenes)
         val bg = ParallaxPlaneStrip(viewportPx = 400, gapPx = 0, scenes = bgScenes)
-        val parallax = ParallaxSurface(fg, bg, ParchmentParallaxOptions.Default)
+        val parallax = ParallaxSurface(fg, bg, ParallaxOptions.DEFAULT)
 
         assertTrue(parallax.resolve(scrollOffset = 300L, reducedMotion = false))
         assertFalse(parallax.poseIsolated)
 
         assertTrue(parallax.resolve(scrollOffset = 300L, reducedMotion = true))
         assertTrue(parallax.poseIsolated)
+    }
+
+    @Test
+    public fun parallaxUnderfilledStripHonorsSharedStartAndEndGravity() {
+        val front = ParallaxPlaneStrip(400, 0, listOf(ParallaxSceneEntry(1L, 800)))
+        val back = ParallaxPlaneStrip(400, 0, listOf(ParallaxSceneEntry(10L, 200)))
+        val builder = ParallaxOptions.Builder().sceneMap(ParallaxSceneMap.byPosition(intArrayOf(0)))
+        val start = ParallaxSurface(front, back, builder.underfill(ParallaxOptions.Gravity.START).build())
+        val end = ParallaxSurface(front, back, builder.underfill(ParallaxOptions.Gravity.END).build())
+        assertTrue(start.resolve(200L, reducedMotion = false))
+        assertTrue(end.resolve(200L, reducedMotion = false))
+        assertEquals(0L, start.poseStartPx)
+        assertEquals(200L, end.poseStartPx)
+    }
+
+    @Test
+    public fun parallaxOversizedScenePansOrHoldsOneLandmarkAccordingToSharedOptions() {
+        val front = ParallaxPlaneStrip(400, 0, listOf(ParallaxSceneEntry(1L, 800)))
+        val back = ParallaxPlaneStrip(400, 0, listOf(ParallaxSceneEntry(10L, 600)))
+        val builder = ParallaxOptions.Builder().sceneMap(ParallaxSceneMap(longArrayOf(1L), longArrayOf(10L)))
+        val pan = ParallaxSurface(front, back, builder.interior(ParallaxOptions.Interior.PAN).build())
+        val held = ParallaxSurface(front, back, builder.interior(ParallaxOptions.Interior.LANDMARK).build())
+        assertTrue(pan.resolve(0L, reducedMotion = false))
+        assertTrue(held.resolve(0L, reducedMotion = false))
+        assertEquals(0L, pan.poseStartPx)
+        assertEquals(-100L, held.poseStartPx)
+        assertTrue(pan.resolve(400L, reducedMotion = false))
+        assertTrue(held.resolve(400L, reducedMotion = false))
+        assertEquals(-200L, pan.poseStartPx)
+        assertEquals(-100L, held.poseStartPx)
     }
 
     @Test

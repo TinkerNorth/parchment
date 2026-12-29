@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnableItem
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
@@ -47,6 +46,7 @@ import mobi.parchment.compose.lazy.ParchmentSnapshot
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.ParchmentZIndexProvider
 import mobi.parchment.compose.lazy.PatternItemProvider
+import mobi.parchment.compose.lazy.SnapshotItemProvider
 import mobi.parchment.compose.lazy.chainZIndexParentData
 import mobi.parchment.compose.lazy.computeCarouselContentShiftPx
 import mobi.parchment.compose.lazy.extractItemAnimationSpec
@@ -115,12 +115,8 @@ internal class MaskedCarouselItemProvider(
     private val options: ParchmentCarouselOptions = ParchmentCarouselOptions.Default,
     private val infoStore: CarouselItemInfoStore = CarouselItemInfoStore(),
     private val pinnedItems: LazyLayoutPinnedItemList? = null,
-) : LazyLayoutItemProvider by delegate,
-    ParchmentSnapshot by delegate {
+) : SnapshotItemProvider by delegate {
     private val itemAnimationSpecs = HashMap<Int, ParchmentItemAnimationSpec?>()
-
-    override val itemCount: Int
-        get() = delegate.itemCount
 
     fun animationSpecAt(index: Int): ParchmentItemAnimationSpec? = itemAnimationSpecs[index]
 

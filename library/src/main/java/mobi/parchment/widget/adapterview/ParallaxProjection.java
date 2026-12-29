@@ -3,8 +3,6 @@
 
 package mobi.parchment.widget.adapterview;
 
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import mobi.parchment.engine.ParallaxProjectionEngine;
 
 /**
@@ -110,28 +108,6 @@ final class ParallaxProjection {
         }
     }
 
-    private static final class SceneMapBridge implements ParallaxProjectionEngine.SceneMapping {
-        ParallaxSceneMap mMap;
-        Plane mForeground;
-        Plane mBackground;
-
-        @Override
-        public boolean usesKeys() {
-            return mMap.usesKeys();
-        }
-
-        @Nullable
-        @Override
-        public int[] resolve(
-                @NonNull final ParallaxProjectionEngine.Plane foreground,
-                @NonNull final ParallaxProjectionEngine.Plane background,
-                final long foregroundGeneration,
-                final long backgroundGeneration) {
-            return mMap.resolve(
-                    mForeground, mBackground, foregroundGeneration, backgroundGeneration);
-        }
-    }
-
     int mScene;
     int mForegroundFirstCell = -1;
     int mForegroundLastCell = -1;
@@ -148,16 +124,13 @@ final class ParallaxProjection {
     private final ParallaxProjectionEngine mEngine = new ParallaxProjectionEngine();
     private final PlaneBridge mForegroundBridge = new PlaneBridge();
     private final PlaneBridge mBackgroundBridge = new PlaneBridge();
-    private final SceneMapBridge mSceneMapBridge = new SceneMapBridge();
     private final ParallaxProjectionEngine.Config mConfig = new ParallaxProjectionEngine.Config();
 
     void clear() {
         mEngine.clear();
         mForegroundBridge.mPlane = null;
         mBackgroundBridge.mPlane = null;
-        mSceneMapBridge.mMap = null;
-        mSceneMapBridge.mForeground = null;
-        mSceneMapBridge.mBackground = null;
+        ParallaxOptions.DEFAULT.applyTo(mConfig);
         mWrap = false;
         mSubpixel = 0.0;
         mForegroundFirstCell = -1;
@@ -210,28 +183,7 @@ final class ParallaxProjection {
             final boolean reducedMotion) {
         mForegroundBridge.mPlane = foreground;
         mBackgroundBridge.mPlane = background;
-        final ParallaxProjectionEngine.SceneMapping mapping;
-        if (options.mSceneMap != null) {
-            mSceneMapBridge.mMap = options.mSceneMap;
-            mSceneMapBridge.mForeground = foreground;
-            mSceneMapBridge.mBackground = background;
-            mapping = mSceneMapBridge;
-        } else {
-            mSceneMapBridge.mMap = null;
-            mapping = null;
-        }
-        mConfig.set(
-                toEnginePresentation(options.mPresentation),
-                toEngineAlignment(options.mAlignment),
-                toEngineEdges(options.mEdges),
-                toEngineUnderfill(options.mUnderfill),
-                toEngineFallback(options.mFallback),
-                toEngineSeam(options.mSeam),
-                toEngineInterior(options.mInterior),
-                toEngineCurve(options.mCurve),
-                options.mHandoff,
-                mapping,
-                options.mSceneMap);
+        options.applyTo(mConfig);
         final boolean resolved =
                 mEngine.resolve(
                         mForegroundBridge,
@@ -265,25 +217,6 @@ final class ParallaxProjection {
         mReadingLine = mEngine.readingLine();
     }
 
-    private static int toEnginePresentation(final ParallaxOptions.Presentation value) {
-        return value == ParallaxOptions.Presentation.ONE_SCENE
-                ? ParallaxProjectionEngine.PRESENTATION_ONE_SCENE
-                : ParallaxProjectionEngine.PRESENTATION_STRIP;
-    }
-
-    private static int toEngineAlignment(final ParallaxOptions.Alignment value) {
-        switch (value) {
-            case START:
-                return ParallaxProjectionEngine.ALIGNMENT_START;
-            case CENTER:
-                return ParallaxProjectionEngine.ALIGNMENT_CENTER;
-            case END:
-                return ParallaxProjectionEngine.ALIGNMENT_END;
-            default:
-                return ParallaxProjectionEngine.ALIGNMENT_SNAP;
-        }
-    }
-
     private static int toEngineSnap(final SnapPosition value) {
         if (value == null) {
             return ParallaxProjectionEngine.SNAP_CENTER;
@@ -311,56 +244,5 @@ final class ParallaxProjection {
             default:
                 return SnapPosition.center;
         }
-    }
-
-    private static int toEngineEdges(final ParallaxOptions.Edges value) {
-        switch (value) {
-            case GUTTERS:
-                return ParallaxProjectionEngine.EDGES_GUTTERS;
-            case ENDS_TOGETHER:
-                return ParallaxProjectionEngine.EDGES_ENDS_TOGETHER;
-            default:
-                return ParallaxProjectionEngine.EDGES_CONTENT;
-        }
-    }
-
-    private static int toEngineUnderfill(final ParallaxOptions.Gravity value) {
-        switch (value) {
-            case START:
-                return ParallaxProjectionEngine.GRAVITY_START;
-            case END:
-                return ParallaxProjectionEngine.GRAVITY_END;
-            default:
-                return ParallaxProjectionEngine.GRAVITY_CENTER;
-        }
-    }
-
-    private static int toEngineFallback(final ParallaxOptions.Fallback value) {
-        return value == ParallaxOptions.Fallback.MEASURE
-                ? ParallaxProjectionEngine.FALLBACK_MEASURE
-                : ParallaxProjectionEngine.FALLBACK_LOCAL;
-    }
-
-    private static int toEngineSeam(final ParallaxOptions.Seam value) {
-        switch (value) {
-            case CUT:
-                return ParallaxProjectionEngine.SEAM_CUT;
-            case HOLD:
-                return ParallaxProjectionEngine.SEAM_HOLD;
-            default:
-                return ParallaxProjectionEngine.SEAM_WRAP;
-        }
-    }
-
-    private static int toEngineInterior(final ParallaxOptions.Interior value) {
-        return value == ParallaxOptions.Interior.LANDMARK
-                ? ParallaxProjectionEngine.INTERIOR_LANDMARK
-                : ParallaxProjectionEngine.INTERIOR_PAN;
-    }
-
-    private static int toEngineCurve(final ParallaxOptions.Curve value) {
-        return value == ParallaxOptions.Curve.SMOOTHSTEP
-                ? ParallaxProjectionEngine.CURVE_SMOOTHSTEP
-                : ParallaxProjectionEngine.CURVE_LINEAR;
     }
 }

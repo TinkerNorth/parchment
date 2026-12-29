@@ -734,11 +734,12 @@ private fun assertThrowsIllegalArgument(block: () -> Unit) {
     }
 }
 
-private class ListControllerHarness(
+internal class ListControllerHarness(
     private val state: ParchmentState,
     private val idsState: MutableState<List<Long>>,
     private val heightsByKey: Map<Long, Int>,
     private val policy: ParchmentPrependAnchorPolicy,
+    private val extentProvider: ParchmentItemExtentProvider? = null,
     private val onPrepend: (ParchmentPrependEvent) -> Unit,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -768,7 +769,7 @@ private class ListControllerHarness(
             ListLayoutConfig(
                 orientation = Orientation.Vertical,
                 spacingPx = 0,
-                extentProvider = null,
+                extentProvider = extentProvider,
                 followTailPx = 48,
                 contentPadding = PaddingValues(),
                 flags = flags,
@@ -792,7 +793,7 @@ private class ListControllerHarness(
         }
 }
 
-private class GridControllerHarness(
+internal class GridControllerHarness(
     private val state: ParchmentState,
     private val idsState: MutableState<List<Long>>,
     private val onPrepend: (ParchmentPrependEvent) -> Unit,

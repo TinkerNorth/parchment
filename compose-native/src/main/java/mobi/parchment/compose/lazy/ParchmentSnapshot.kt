@@ -32,14 +32,14 @@ private const val SHIFT_31 = 31
 private const val LOW_INT_MASK = 0xFFFF_FFFFL
 
 /**
- * Converts an arbitrary stable key (such as Jetpack Paging 3's `LazyPagingItems.itemKey`,
- * `PagingPlaceholderKey`, `String`, `UUID`, `Enum`, or boxed integer) into a deterministic
- * primitive `Long` key suitable for Parchment's zero-allocation `Long`-keyed snapshots and anchors.
+ * Converts a stable key, including a Paging placeholder, into a primitive `Long` for Parchment
+ * snapshots and anchors. Prefer a unique numeric ID when one is available.
  *
  * `Long`, `Int`, `Short`, and `Byte` values pass through directly as their numeric `Long` value.
- * All other key types use domain-separated 64-bit mixing so keys of different types (for example,
- * `"42"` vs `42L` or Paging placeholder keys vs loaded item IDs) remain deterministically distinct
- * without calling `toString()` or allocating temporary strings.
+ * Character sequences, UUIDs and enum values use separate hash domains. Other objects use
+ * their runtime class name and `hashCode()`, which must stay stable across process recreation.
+ * Hashes can collide, including with numeric IDs. Ensure the resulting keys are unique within
+ * each snapshot and use explicit IDs for objects with identity-based or colliding hashes.
  *
  * @param key non-null stable item key
  * @return deterministic 64-bit stable key
@@ -105,6 +105,18 @@ public interface ParchmentSnapshot : StableIdLookup {
     public fun idAt(position: Int): Long
 }
 
+internal fun ParchmentSnapshot.findStableIdNear(
+    itemId: Long,
+    position: Int,
+): Int {
+    val ids = if (this is SnapshotItemProvider) snapshot else this
+    return if (ids is SegmentedSnapshot) {
+        ids.positionForStableIdNear(itemId, position)
+    } else {
+        ids.positionForStableId(itemId)
+    }
+}
+
 /**
  * A reading position anchored by stable item identity, ordinal fallback, and signed leading edge
  * relative to the viewport's content padding.
@@ -128,12 +140,7 @@ public class ParchmentAnchor(
         if (snapshot == null) return null
         val count = snapshot.itemCount
         require(count >= 0) { "Negative snapshot size." }
-        val found =
-            if (snapshot is SegmentedSnapshot) {
-                snapshot.positionForStableIdNear(itemId, position)
-            } else {
-                snapshot.positionForStableId(itemId)
-            }
+        val found = snapshot.findStableIdNear(itemId, position)
         return if (found == NO_POSITION) {
             minOf(position, count - 1)
         } else {

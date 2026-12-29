@@ -6,8 +6,8 @@ package mobi.parchment.compose.lazy.internal.motion
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.setValue
-import mobi.parchment.compose.lazy.ParchmentParallaxOptions
 import mobi.parchment.engine.ParallaxProjectionEngine
+import mobi.parchment.widget.adapterview.ParallaxOptions
 
 private const val HASH_MULTIPLIER = 31
 
@@ -44,7 +44,7 @@ internal class ParallaxPlaneStrip(
 internal class ParallaxSurface(
     val foreground: ParallaxPlaneStrip,
     val background: ParallaxPlaneStrip,
-    options: ParchmentParallaxOptions,
+    options: ParallaxOptions,
 ) {
     private val engine: ParallaxProjectionEngine = ParallaxProjectionEngine()
     private val engineConfig: ParallaxProjectionEngine.Config = options.applyTo(ParallaxProjectionEngine.Config())
@@ -121,14 +121,14 @@ internal class ParallaxSurfaceCache {
     private var surface: ParallaxSurface? = null
     private var foregroundStrip: ParallaxPlaneStrip? = null
     private var backgroundStrip: ParallaxPlaneStrip? = null
-    private var options: ParchmentParallaxOptions? = null
+    private var options: ParallaxOptions? = null
 
     fun resolve(
         fgStrip: ParallaxPlaneStrip,
         bgViewportHeight: Int,
         bgGapPx: Int,
         bgEntries: List<ParallaxSceneEntry>,
-        options: ParchmentParallaxOptions,
+        options: ParallaxOptions,
     ): ParallaxSurface {
         val bgStrip = backgroundCache.resolve(bgViewportHeight, bgGapPx, bgEntries)
         val current = surface
@@ -201,7 +201,7 @@ internal class MultiLayerParallaxCache {
         fgStrip: ParallaxPlaneStrip,
         bgViewportHeight: Int,
         layer: PreparedParallaxLayer,
-        options: ParchmentParallaxOptions,
+        options: ParallaxOptions,
     ): ParallaxSurface {
         val surfaceCache = layerCaches.getOrPut(layerId) { ParallaxSurfaceCache() }
         return surfaceCache.resolve(fgStrip, bgViewportHeight, layer.gapPx, layer.entries, options)

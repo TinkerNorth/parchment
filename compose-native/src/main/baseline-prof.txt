@@ -41,7 +41,7 @@ HSPLmobi/parchment/compose/lazy/internal/core/LayoutPlacementCore;->**(**)**
 Lmobi/parchment/compose/lazy/internal/core/ListExtentSurface;
 HSPLmobi/parchment/compose/lazy/internal/core/ListExtentSurface;->**(**)**
 Lmobi/parchment/compose/lazy/internal/core/PrependAnchorCore;
-HSPLmobi/parchment/compose/lazy/internal/core/PrependAnchorCore;->detectPrependDelta(**)I
+HSPLmobi/parchment/compose/lazy/internal/core/PrependAnchorCore;->detectPrependPacked(**)J
 HSPLmobi/parchment/compose/lazy/internal/core/PrependAnchorCore;->resolvePrependAnchor(**)Lmobi/parchment/compose/lazy/internal/core/ResolvedPrependTarget;
 HSPLmobi/parchment/compose/lazy/internal/core/PrependAnchorCore;->**(**)**
 

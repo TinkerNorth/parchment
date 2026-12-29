@@ -27,6 +27,7 @@ import mobi.parchment.compose.lazy.internal.motion.measureMultiLayerStage
 import mobi.parchment.compose.lazy.internal.motion.parchmentParallaxSurface
 import mobi.parchment.compose.lazy.internal.motion.rememberPreparedLayers
 import mobi.parchment.compose.lazy.internal.motion.rememberSceneEntries
+import mobi.parchment.widget.adapterview.ParallaxOptions
 
 private const val LAYER_HASH_MULTIPLIER = 31
 
@@ -131,7 +132,7 @@ public fun ParchmentParallaxStage(
     backgroundLayers: ParchmentParallaxLayerList,
     modifier: Modifier = Modifier,
     state: ParchmentState = rememberParchmentState(),
-    options: ParchmentParallaxOptions = ParchmentParallaxOptions.Default,
+    options: ParallaxOptions = ParallaxOptions.DEFAULT,
     foregroundSpacing: Dp = 0.dp,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,

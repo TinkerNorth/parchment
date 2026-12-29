@@ -30,12 +30,15 @@ import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
 import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
 import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
 import mobi.parchment.widget.adapterview.ItemAspectRatios
+import mobi.parchment.widget.adapterview.ParallaxOptions
+import mobi.parchment.widget.adapterview.ParallaxSceneMap
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,6 +51,109 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 public class NativeTopologyYPagingAndApiCleanupsTest {
+    @Test
+    public fun mergedSeparatorDropsOnlyItsMeasurementOnPrependAndTailEviction() {
+        verifyMergedSeparator(null, 96)
+    }
+
+    @Test
+    public fun mergedSeparatorDropsItsSparseDeltaAndKeepsNeighborDeltas() {
+        val provider =
+            object : ParchmentItemExtentProvider {
+                override fun getItemExtent(
+                    position: Int,
+                    vertical: Boolean,
+                ): Int = 80
+
+                override fun getItemExtentPrefix(
+                    count: Int,
+                    vertical: Boolean,
+                ): Long = count.toLong() * 80L
+            }
+        verifyMergedSeparator(provider, 80)
+    }
+
+    private fun verifyMergedSeparator(
+        provider: ParchmentItemExtentProvider?,
+        estimate: Int,
+    ) {
+        val state = ParchmentState()
+        val ids = mutableStateOf(listOf(500L) + (10L until 100L))
+        val events = ArrayList<ParchmentPrependEvent>()
+        val harness =
+            ListControllerHarness(
+                state,
+                ids,
+                mapOf(500L to 240, 10L to 134),
+                ParchmentPrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR,
+                provider,
+            ) { events.add(it) }
+        try {
+            harness.measure(300, 600)
+            val extents = requireNotNull(harness.controller.currentExtentSurface)
+            assertEquals(240, extents.extentOf(0))
+            assertEquals(134, extents.extentOf(1))
+            state.scrollEngine.consume(700f)
+            harness.measure(300, 600)
+            val anchor = state.layoutInfo.visibleItemsInfo.first()
+
+            ids.value = listOf(501L) + (8L until 98L)
+            harness.measure(300, 600)
+
+            assertSame(extents, harness.controller.currentExtentSurface)
+            assertEquals(estimate, extents.extentOf(2))
+            assertEquals(134, extents.extentOf(3))
+            assertEquals(listOf(ParchmentPrependEvent(2, 0, anchor.key)), events)
+            val restored = state.layoutInfo.visibleItemsInfo.first { it.key == anchor.key }
+            assertEquals(anchor.offset, restored.offset)
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    public fun mergedSeparatorInvalidatesOnlyTheAffectedGridBandAfterAlignedPrepend() {
+        val ids = mutableStateOf(listOf(500L) + (10L until 100L))
+        val state = ParchmentState()
+        val events = ArrayList<ParchmentPrependEvent>()
+        val harness = GridControllerHarness(state, ids) { events.add(it) }
+        val policy = ParchmentPrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR
+        try {
+            harness.measure(policy)
+            val bands = requireNotNull(harness.controller.currentBandExtents)
+            val retainedHeight = bands.extentOf(1)
+            assertEquals(150, bands.extentOf(0))
+            state.scrollEngine.consume(700f)
+            harness.measure(policy)
+            val anchor = state.layoutInfo.visibleItemsInfo.first()
+
+            ids.value = listOf(501L) + (7L until 100L)
+            harness.measure(policy)
+
+            assertSame(bands, harness.controller.currentBandExtents)
+            assertEquals(96, bands.extentOf(1))
+            assertEquals(retainedHeight, bands.extentOf(2))
+            assertEquals(listOf(ParchmentPrependEvent(3, 0, anchor.key)), events)
+            val restored = state.layoutInfo.visibleItemsInfo.first { it.key == anchor.key }
+            assertEquals(anchor.offset, restored.offset)
+        } finally {
+            harness.dispose()
+        }
+    }
+
+    @Test
+    public fun oneDataRowAndFooterRecognizeAppendWithoutMisclassifyingReplacements() {
+        val before = PrependAnchorCore.capture(listSnapshot(listOf(10L, 999L)))
+        val after = listSnapshot(listOf(10L, 11L, 999L))
+        assertEquals(1, PrependAnchorCore.detectAppendFooterCount(after, before, ParchmentAnchor(999L, 1, 0)))
+        assertEquals(1, PrependAnchorCore.detectAppendFooterCount(after, before, ParchmentAnchor(10L, 0, 0)))
+        assertEquals(-1, PrependAnchorCore.detectAppendFooterCount(after, before, ParchmentAnchor(50L, 1, 0)))
+        val replaced = listSnapshot(listOf(10L, 11L, 12L))
+        assertEquals(-1, PrependAnchorCore.detectAppendFooterCount(replaced, before, null))
+        val pureAppend = listSnapshot(listOf(10L, 999L, 11L))
+        assertEquals(0, PrependAnchorCore.detectAppendFooterCount(pureAppend, before, null))
+    }
+
     @Test
     public fun boundaryMetaDetectsAppendWithFooterHeaderPrependSeparatorMergeAndRejectsRotations() {
         val base = listSnapshot(listOf(10L, 11L, 12L, 13L, 14L, 15L))
@@ -194,6 +300,42 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
         assertEquals(5, largeProvider.positionForStableId(10_005L))
         assertEquals(1_995, ParchmentAnchor(11_995L, 1_990, 0).positionIn(largeProvider))
         assertFalse("Neighborhood lookup must not touch middle item 1000", 1_000 in probed)
+    }
+
+    @Test
+    public fun listProviderForwardsTheAnchorNeighborhoodAcrossALargePrepend() {
+        var reads = 0
+        val provider =
+            ListItemProvider.collect(StickyPinTracker()) {
+                items(count = 4_116, key = { index ->
+                    reads++
+                    index.toLong() - 20L
+                }) { _ -> }
+            }
+        val anchor = ParchmentAnchor(2_000L, 2_000, 0)
+        assertEquals(2_020, anchor.positionIn(provider))
+        assertTrue("Expected a local anchor lookup, read $reads keys", reads < 256)
+    }
+
+    @Test
+    public fun prependDetectionUsesTheShiftedAnchorNeighborhoodInLargePatternProviders() {
+        val previous =
+            PatternItemProvider.collect {
+                items(count = 4_096, key = { it.toLong() }) { _ -> }
+            }
+        val before = PrependAnchorCore.capture(previous)
+        var reads = 0
+        val current =
+            PatternItemProvider.collect {
+                items(count = 4_116, key = { index ->
+                    reads++
+                    index.toLong() - 20L
+                }) { _ -> }
+            }
+        val anchor = ParchmentAnchor(2_000L, 2_000, 0)
+        val packed = PrependAnchorCore.detectPrependPacked(current, before, anchor)
+        assertEquals(20, PrependAnchorCore.unpackDelta(packed))
+        assertTrue("Expected bounded key probes, read $reads keys", reads < 256)
     }
 
     @Test
@@ -384,30 +526,13 @@ public class NativeTopologyYPagingAndApiCleanupsTest {
 
     @Test
     public fun pureKotlinPublicApiTypesAndLocalizedAccessibilityStringsWorkCleanly() {
-        // Pure-Kotlin ParchmentParallaxOptions & ParchmentParallaxSceneMap
-        val byPos = ParchmentParallaxSceneMap.byPosition(intArrayOf(0, 1, 1))
-        assertEquals(byPos, ParchmentParallaxSceneMap.byPosition(intArrayOf(0, 1, 1)))
-        val byKeys = ParchmentParallaxSceneMap.byKeys(longArrayOf(1L, 2L), longArrayOf(10L, 20L))
-        assertEquals(byKeys, ParchmentParallaxSceneMap.byKeys(longArrayOf(1L, 2L), longArrayOf(10L, 20L)))
-        val opts =
-            ParchmentParallaxOptions(
-                presentation = ParchmentParallaxOptions.Presentation.ONE_SCENE,
-                alignment = ParchmentParallaxOptions.Alignment.CENTER,
-                edges = ParchmentParallaxOptions.Edges.ENDS_TOGETHER,
-                curve = ParchmentParallaxOptions.Curve.SMOOTHSTEP,
-                sceneMap = byKeys,
-                handoff = 0.25,
-            )
+        val byPos = ParallaxSceneMap.byPosition(intArrayOf(0, 1, 1))
+        assertEquals(byPos, ParallaxSceneMap.byPosition(intArrayOf(0, 1, 1)))
+        val byKeys = ParallaxSceneMap(longArrayOf(1L, 2L), longArrayOf(10L, 20L))
+        val reordered = ParallaxSceneMap(longArrayOf(2L, 1L), longArrayOf(20L, 10L))
         assertEquals(
-            opts,
-            ParchmentParallaxOptions(
-                ParchmentParallaxOptions.Presentation.ONE_SCENE,
-                ParchmentParallaxOptions.Alignment.CENTER,
-                ParchmentParallaxOptions.Edges.ENDS_TOGETHER,
-                ParchmentParallaxOptions.Curve.SMOOTHSTEP,
-                byKeys,
-                0.25,
-            ),
+            ParallaxOptions.Builder().sceneMap(byKeys).build(),
+            ParallaxOptions.Builder().sceneMap(reordered).build(),
         )
 
         // Pure-Kotlin ParchmentSection & ParchmentCarouselPreset

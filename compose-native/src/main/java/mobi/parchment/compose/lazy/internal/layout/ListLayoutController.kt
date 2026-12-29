@@ -377,7 +377,8 @@ private class ListExtentCache {
         val insertIndex = PrependAnchorCore.unpackInsertIndex(packed)
         val prependedCount = PrependAnchorCore.unpackDelta(packed)
         val oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, boundary)
-        if (trySpliceInsert(existing, provider, insertIndex, prependedCount)) {
+        val replaceLeading = PrependAnchorCore.replacesLeadingSeparator(packed)
+        if (trySpliceInsert(existing, provider, insertIndex, prependedCount, replaceLeading)) {
             boundary = PrependAnchorCore.capture(provider)
         } else {
             val isVertical = config.orientation == Orientation.Vertical
@@ -432,28 +433,15 @@ private class ListExtentCache {
         provider: ListItemProvider,
         insertIndex: Int,
         delta: Int,
+        replaceLeading: Boolean,
     ): Boolean {
         val trimmedTail = existing.itemCount + delta - provider.itemCount
-        return when {
-            trimmedTail == 0 && existing.canSpliceInsertAt(insertIndex, delta) -> {
-                existing.spliceInsertAt(insertIndex, delta)
-                true
-            }
-            trimmedTail > 0 && existing.canSpliceInsertAt(insertIndex, delta, trimmedTail) -> {
-                existing.spliceInsertAt(insertIndex, delta, trimmedTail)
-                true
-            }
-            trimmedTail < 0 && existing.canSpliceInsertAt(insertIndex, delta) -> {
-                existing.spliceInsertAt(insertIndex, delta)
-                val appendDelta = -trimmedTail
-                if (existing.canInsertItemsBeforeTail(0, appendDelta)) {
-                    existing.insertItemsBeforeTail(0, appendDelta)
-                    true
-                } else {
-                    false
-                }
-            }
-            else -> false
-        }
+        val trim = trimmedTail.coerceAtLeast(0)
+        if (!existing.canSpliceInsertAt(insertIndex, delta, trim)) return false
+        existing.spliceInsertAt(insertIndex, delta, trim, replaceLeading)
+        val append = (-trimmedTail).coerceAtLeast(0)
+        val canAppend = existing.canInsertItemsBeforeTail(0, append)
+        if (canAppend && append > 0) existing.insertItemsBeforeTail(0, append)
+        return canAppend
     }
 }

@@ -57,6 +57,7 @@ import mobi.parchment.compose.lazy.internal.motion.PreparedParallaxLayer
 import mobi.parchment.compose.lazy.internal.motion.findVisibleParallaxSceneRange
 import mobi.parchment.compose.lazy.internal.motion.publishParallaxForegroundState
 import mobi.parchment.compose.lazy.internal.motion.restoreParallaxScrollOffset
+import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -423,9 +424,9 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         assertNotSame(fg1, multiCache.foregroundCache.resolve(viewportHeight = 800, gapPx = 0, entries = fgEntries))
 
         val bgLayer = PreparedParallaxLayer(layerId = 0, depthFactor = 0.5f, entries = bgEntries, gapPx = 0) {}
-        val s1 = multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParchmentParallaxOptions.Default)
-        assertSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParchmentParallaxOptions.Default))
-        val smooth = ParchmentParallaxOptions(curve = ParchmentParallaxOptions.Curve.SMOOTHSTEP)
+        val s1 = multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParallaxOptions.DEFAULT)
+        assertSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParallaxOptions.DEFAULT))
+        val smooth = ParallaxOptions.Builder().curve(ParallaxOptions.Curve.SMOOTHSTEP).build()
         assertNotSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, smooth))
 
         val state = ParchmentState()

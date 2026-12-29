@@ -9,6 +9,7 @@ import mobi.parchment.compose.lazy.ParchmentAnchor
 import mobi.parchment.compose.lazy.ParchmentPrependAnchorPolicy
 import mobi.parchment.compose.lazy.ParchmentPrependEvent
 import mobi.parchment.compose.lazy.ParchmentSnapshot
+import mobi.parchment.compose.lazy.findStableIdNear
 
 private const val MIN_COUNT_FOR_SECOND = 2
 private const val MIN_COUNT_FOR_THIRD = 3
@@ -98,6 +99,7 @@ internal object PrependAnchorCore {
     private const val MIN_COUNT_FOR_THIRD = 3
     private const val INT_BITS = 32
     private const val LOW_INT_MASK = 0xFFFF_FFFFL
+    private const val MERGED_SEPARATOR = 2L shl INT_BITS
     private var cachedMainHandler: Handler? = null
 
     fun capture(snapshot: ParchmentSnapshot): SnapshotBoundaryMeta =
@@ -156,7 +158,7 @@ internal object PrependAnchorCore {
             oldCount > 0 &&
                 newCount > oldCount &&
                 provider.idAt(0) == prev.firstId &&
-                (oldCount < MIN_COUNT_FOR_SECOND || provider.idAt(1) == prev.secondId)
+                (oldCount < MIN_COUNT_FOR_THIRD || provider.idAt(1) == prev.secondId)
         return when {
             !grewWithSameLead -> -1
             PrependBoundaryVerifier.matchesPureTailAppend(provider, prev, anchor) -> 0
@@ -166,9 +168,9 @@ internal object PrependAnchorCore {
     }
 
     /**
-     * Returns packed `(insertIndex << 32) | delta` when a prepend is verified, or `-1L` otherwise.
-     * Note: when a merged leading separator at index `0` is detected, `insertIndex` is `0` and
-     * bit 31 of the upper word is set so callers know to use `prev.secondId` as oldFirstId.
+     * Returns a packed prepend or `-1L` for other changes. The low word holds the net increase
+     * before the first retained row. The high word distinguishes insertion at zero, insertion
+     * after a header, and replacement of a leading separator.
      */
     fun detectPrependPacked(
         provider: ParchmentSnapshot,
@@ -196,7 +198,7 @@ internal object PrependAnchorCore {
             firstMovedTo < 0 && oldCount >= MIN_COUNT_FOR_SECOND -> {
                 val delta = provider.positionForStableId(prev.secondId) - 1
                 if (delta > 0 && PrependBoundaryVerifier.verifyMergedSeparator(provider, prev, anchor, delta)) {
-                    (2L shl INT_BITS) or (delta.toLong() and LOW_INT_MASK)
+                    MERGED_SEPARATOR or (delta.toLong() and LOW_INT_MASK)
                 } else {
                     -1L
                 }
@@ -207,6 +209,8 @@ internal object PrependAnchorCore {
 
     fun unpackInsertIndex(packed: Long): Int = ((packed ushr INT_BITS).toInt()) and 1
 
+    fun replacesLeadingSeparator(packed: Long): Boolean = (packed and MERGED_SEPARATOR) != 0L
+
     fun unpackDelta(packed: Long): Int = (packed and LOW_INT_MASK).toInt()
 
     fun unpackAnchorFirstId(
@@ -215,15 +219,6 @@ internal object PrependAnchorCore {
     ): Long {
         val upper = (packed ushr INT_BITS).toInt()
         return if (upper != 0) prev.secondId else prev.firstId
-    }
-
-    fun detectPrependDelta(
-        provider: ParchmentSnapshot,
-        prev: SnapshotBoundaryMeta,
-        anchor: ParchmentAnchor?,
-    ): Int {
-        val packed = detectPrependPacked(provider, prev, anchor)
-        return if (packed >= 0L) unpackDelta(packed) else 0
     }
 
     fun resolvePrependAnchor(
@@ -337,8 +332,17 @@ private object PrependBoundaryVerifier {
         previousAnchor: ParchmentAnchor?,
         resolveResult: ExtentResolveResult,
     ): ResolvedPrependTarget? {
-        val anchorMoved = previousAnchor?.let { provider.positionForStableId(it.itemId) } ?: -1
-        val firstMoved = if (resolveResult.hasOldFirstId) provider.positionForStableId(resolveResult.oldFirstId) else -1
+        val anchorMoved =
+            previousAnchor?.let {
+                val shifted = if (it.position < resolveResult.insertIndex) 0 else resolveResult.prependedCount
+                provider.findStableIdNear(it.itemId, it.position + shifted)
+            } ?: -1
+        val firstMoved =
+            if (anchorMoved < 0 && resolveResult.hasOldFirstId) {
+                provider.findStableIdNear(resolveResult.oldFirstId, resolveResult.prependedCount)
+            } else {
+                -1
+            }
         return when {
             previousAnchor != null && anchorMoved >= 0 ->
                 ResolvedPrependTarget(
@@ -428,9 +432,7 @@ private object PrependBoundaryVerifier {
             anchor == null -> true
             anchor.position < insertIndex ->
                 anchor.position < provider.itemCount && provider.idAt(anchor.position) == anchor.itemId
-            else -> {
-                val movedPos = provider.positionForStableId(anchor.itemId)
-                if (movedPos >= 0) movedPos == anchor.position + delta else anchor.position >= retainedOld
-            }
+            anchor.position < retainedOld -> provider.idAt(anchor.position + delta) == anchor.itemId
+            else -> provider.positionForStableId(anchor.itemId) < 0
         }
 }

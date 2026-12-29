@@ -55,6 +55,7 @@ import mobi.parchment.compose.lazy.internal.motion.measureParallaxStage
 import mobi.parchment.compose.lazy.internal.motion.resolveTabletopStageSplit
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.ItemAspectRatios
+import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
 import org.junit.Assert.assertEquals
@@ -526,7 +527,7 @@ public class NativeAccordionChromeHingeTest {
             bgEntries = bgEntries,
             fgGapPx = 0,
             bgGapPx = 0,
-            options = ParchmentParallaxOptions.Default,
+            options = ParallaxOptions.DEFAULT,
             isInspection = true,
         ).withHingeBounds(hinge)
 

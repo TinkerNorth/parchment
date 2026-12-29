@@ -301,7 +301,7 @@ private class GridSurfaceCache {
         val insertIndex = PrependAnchorCore.unpackInsertIndex(packed)
         val prependedCount = PrependAnchorCore.unpackDelta(packed)
         val oldFirstId = PrependAnchorCore.unpackAnchorFirstId(packed, boundary)
-        if (insertIndex == 0 && trySpliceBands(config, provider, prependedCount)) {
+        if (insertIndex == 0 && trySpliceBands(config, provider, packed)) {
             boundary = PrependAnchorCore.capture(provider)
         } else {
             rebuild(config, provider, breadth)
@@ -318,8 +318,9 @@ private class GridSurfaceCache {
     private fun trySpliceBands(
         config: GridLayoutConfig,
         provider: PatternItemProvider,
-        prependDelta: Int,
+        packed: Long,
     ): Boolean {
+        val prependDelta = PrependAnchorCore.unpackDelta(packed)
         val currentSpans = spans
         val currentBands = bands
         val ready = currentSpans != null && currentBands != null && config.spanSizeLookup == null
@@ -329,17 +330,12 @@ private class GridSurfaceCache {
         val nextBandCount = currentSpans.bandCount(provider.itemCount)
         val activeBands = checkNotNull(currentBands)
         val trimmedBands = activeBands.itemCount + bandDelta - nextBandCount
-        return when {
-            trimmedBands == 0 && activeBands.canSpliceInsertAt(0, bandDelta) -> {
-                activeBands.spliceInsertAt(0, bandDelta)
-                true
-            }
-            trimmedBands > 0 && activeBands.canSpliceInsertAt(0, bandDelta, trimmedBands) -> {
-                activeBands.spliceInsertAt(0, bandDelta, trimmedBands)
-                true
-            }
-            else -> false
+        val canSplice = activeBands.canSpliceInsertAt(0, bandDelta, trimmedBands)
+        if (canSplice) {
+            val replaceLeading = PrependAnchorCore.replacesLeadingSeparator(packed)
+            activeBands.spliceInsertAt(0, bandDelta, trimmedBands, replaceLeading)
         }
+        return canSplice
     }
 
     private fun tryAppend(

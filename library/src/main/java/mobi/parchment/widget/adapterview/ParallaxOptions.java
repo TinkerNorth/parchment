@@ -3,7 +3,10 @@
 
 package mobi.parchment.widget.adapterview;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.RestrictTo;
 import java.util.Objects;
+import mobi.parchment.engine.ParallaxProjectionEngine;
 
 /** Immutable placement policies shared by both adapter viewports of a ParallaxView. */
 public final class ParallaxOptions {
@@ -117,6 +120,101 @@ public final class ParallaxOptions {
         mCurve = builder.mCurve;
         mHandoff = builder.mHandoff;
         mSceneMap = builder.mSceneMap;
+    }
+
+    /**
+     * Copies every placement policy and the immutable scene mapping into a reusable projection
+     * configuration shared by the Views and Compose implementations.
+     *
+     * @param target caller-owned engine configuration to overwrite
+     * @return the supplied configuration
+     */
+    @RestrictTo(RestrictTo.Scope.LIBRARY_GROUP)
+    @NonNull
+    public ParallaxProjectionEngine.Config applyTo(
+            @NonNull final ParallaxProjectionEngine.Config target) {
+        return target.set(
+                toEnginePresentation(mPresentation),
+                toEngineAlignment(mAlignment),
+                toEngineEdges(mEdges),
+                toEngineUnderfill(mUnderfill),
+                toEngineFallback(mFallback),
+                toEngineSeam(mSeam),
+                toEngineInterior(mInterior),
+                toEngineCurve(mCurve),
+                mHandoff,
+                mSceneMap == null ? null : mSceneMap.mMapping,
+                mSceneMap);
+    }
+
+    private static int toEnginePresentation(final Presentation value) {
+        return value == Presentation.ONE_SCENE
+                ? ParallaxProjectionEngine.PRESENTATION_ONE_SCENE
+                : ParallaxProjectionEngine.PRESENTATION_STRIP;
+    }
+
+    private static int toEngineAlignment(final Alignment value) {
+        switch (value) {
+            case START:
+                return ParallaxProjectionEngine.ALIGNMENT_START;
+            case CENTER:
+                return ParallaxProjectionEngine.ALIGNMENT_CENTER;
+            case END:
+                return ParallaxProjectionEngine.ALIGNMENT_END;
+            default:
+                return ParallaxProjectionEngine.ALIGNMENT_SNAP;
+        }
+    }
+
+    private static int toEngineEdges(final Edges value) {
+        switch (value) {
+            case GUTTERS:
+                return ParallaxProjectionEngine.EDGES_GUTTERS;
+            case ENDS_TOGETHER:
+                return ParallaxProjectionEngine.EDGES_ENDS_TOGETHER;
+            default:
+                return ParallaxProjectionEngine.EDGES_CONTENT;
+        }
+    }
+
+    private static int toEngineUnderfill(final Gravity value) {
+        switch (value) {
+            case START:
+                return ParallaxProjectionEngine.GRAVITY_START;
+            case END:
+                return ParallaxProjectionEngine.GRAVITY_END;
+            default:
+                return ParallaxProjectionEngine.GRAVITY_CENTER;
+        }
+    }
+
+    private static int toEngineFallback(final Fallback value) {
+        return value == Fallback.MEASURE
+                ? ParallaxProjectionEngine.FALLBACK_MEASURE
+                : ParallaxProjectionEngine.FALLBACK_LOCAL;
+    }
+
+    private static int toEngineSeam(final Seam value) {
+        switch (value) {
+            case CUT:
+                return ParallaxProjectionEngine.SEAM_CUT;
+            case HOLD:
+                return ParallaxProjectionEngine.SEAM_HOLD;
+            default:
+                return ParallaxProjectionEngine.SEAM_WRAP;
+        }
+    }
+
+    private static int toEngineInterior(final Interior value) {
+        return value == Interior.LANDMARK
+                ? ParallaxProjectionEngine.INTERIOR_LANDMARK
+                : ParallaxProjectionEngine.INTERIOR_PAN;
+    }
+
+    private static int toEngineCurve(final Curve value) {
+        return value == Curve.SMOOTHSTEP
+                ? ParallaxProjectionEngine.CURVE_SMOOTHSTEP
+                : ParallaxProjectionEngine.CURVE_LINEAR;
     }
 
     /** Constructs independent, immutable configurations. */

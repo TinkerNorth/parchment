@@ -30,6 +30,7 @@ import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
 import mobi.parchment.compose.lazy.internal.motion.ParallaxSurface
 import mobi.parchment.compose.lazy.internal.motion.PreparedParallaxLayer
 import mobi.parchment.compose.lazy.internal.motion.resolveLayerProjectionOffset
+import mobi.parchment.widget.adapterview.ParallaxOptions
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -229,7 +230,7 @@ public class Stage10RecipesOracleTest {
                 fgStrip,
                 400,
                 PreparedParallaxLayer(0, 0.0f, skyEntries, 0) {},
-                ParchmentParallaxOptions.Default,
+                ParallaxOptions.DEFAULT,
             )
         val ridgeSurface =
             cache.resolveLayerSurface(
@@ -237,7 +238,7 @@ public class Stage10RecipesOracleTest {
                 fgStrip,
                 400,
                 PreparedParallaxLayer(1, 0.35f, ridgeEntries, 0) {},
-                ParchmentParallaxOptions.Default,
+                ParallaxOptions.DEFAULT,
             )
         val shoreSurface =
             cache.resolveLayerSurface(
@@ -245,7 +246,7 @@ public class Stage10RecipesOracleTest {
                 fgStrip,
                 400,
                 PreparedParallaxLayer(2, 0.70f, shoreEntries, 0) {},
-                ParchmentParallaxOptions.Default,
+                ParallaxOptions.DEFAULT,
             )
         assertEquals(3, cache.cachedLayerCount)
 

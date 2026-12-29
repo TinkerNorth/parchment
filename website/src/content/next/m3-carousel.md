@@ -8,15 +8,15 @@ If you have not staged the preview artifacts yet, follow [Try the source build](
 
 ## Compare all five Material 3 presets
 
-Both [MaskedCarouselView](/next/api/MaskedCarouselView/) (Android Views) and `LazyParchmentCarousel` (Jetpack Compose Native) share the same `MaskedCarouselView.Preset` enum and geometry engine:
+The two renderers share a geometry engine. Use `MaskedCarouselView.Preset` with [MaskedCarouselView](/next/api/MaskedCarouselView/) and `ParchmentCarouselPreset` with `LazyParchmentCarousel`. If your pinned preview predates `ParchmentCarouselPreset`, use `MaskedCarouselView.Preset` for both. The five values have the same names.
 
-| Preset (`MaskedCarouselView.Preset`) | XML value (`parchment_carouselPreset`) | Layout arrangement                                                                              |
-| ------------------------------------ | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `HERO`                               | `hero`                                 | One dominant focal card alongside cropped preview cards (default)                               |
-| `MULTI_BROWSE`                       | `multiBrowse`                          | Multiple large cards sized near `parchment_preferredCardWidth` (`180dp` default) with previews  |
-| `CENTERED_HERO`                      | `centeredHero`                         | One centered focal hero card framed symmetrically by leading and trailing previews              |
-| `UNCONTAINED`                        | `uncontained`                          | Uniform preferred-extent cards flowing smoothly off the viewport edge without keyline shrinking |
-| `FULL_SCREEN`                        | `fullScreen`                           | Single 100% viewport main-axis card with optional inter-card spacing                            |
+| Preset          | XML value (`parchment_carouselPreset`) | Layout arrangement                                                                              |
+| --------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `HERO`          | `hero`                                 | One dominant focal card alongside cropped preview cards (default)                               |
+| `MULTI_BROWSE`  | `multiBrowse`                          | Multiple large cards sized near `parchment_preferredCardWidth` (`180dp` default) with previews  |
+| `CENTERED_HERO` | `centeredHero`                         | One centered focal hero card framed symmetrically by leading and trailing previews              |
+| `UNCONTAINED`   | `uncontained`                          | Uniform preferred-extent cards flowing smoothly off the viewport edge without keyline shrinking |
+| `FULL_SCREEN`   | `fullScreen`                           | Single 100% viewport main-axis card with optional inter-card spacing                            |
 
 ## Android Views setup
 
@@ -106,7 +106,7 @@ val autoPlay = rememberParchmentAutoPlayController(
 Column(modifier = Modifier.fillMaxWidth()) {
     LazyParchmentCarousel(
         state = state,
-        preset = MaskedCarouselView.Preset.CENTERED_HERO,
+        preset = ParchmentCarouselPreset.CENTERED_HERO,
         preferredCardWidth = 180.dp,
         spacing = 8.dp,
         cornerRadius = 16.dp,

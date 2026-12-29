@@ -68,6 +68,7 @@ import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
 import mobi.parchment.compose.lazy.internal.focus.StickyInsetBringIntoViewSpec
 import mobi.parchment.compose.lazy.internal.layout.PatternLayoutController
 import mobi.parchment.widget.adapterview.ItemAspectRatios
+import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -689,7 +690,7 @@ private fun verifyParallaxPinningAndMultiStepBeyondBounds() {
             foregroundScenes = scenes,
             backgroundScenes = scenes,
             state = state,
-            options = ParchmentParallaxOptions.Default,
+            options = ParallaxOptions.DEFAULT,
             modifier = Modifier.fillMaxSize(),
             backgroundContent = { Box(Modifier.fillMaxSize()) },
             foregroundContent = { sceneId ->

@@ -372,6 +372,7 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
             "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentAutoPlayController.kt",
         );
         assert.match(carouselKt, /public fun LazyParchmentCarousel\(/);
+        assert.ok(kotlinCode.includes("ParchmentCarouselPreset.CENTERED_HERO"));
         assert.match(indicatorKt, /public fun ParchmentPageIndicator\(/);
         assert.match(autoPlayKt, /public fun rememberParchmentAutoPlayController\(/);
         assert.doesNotMatch(kotlinCode, /\b(itemCount|pageCount)\s*=/);
@@ -414,6 +415,7 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
         assert.ok(kotlinCode.includes("clipShape = cardShape"));
         assert.ok(kotlinCode.includes("cardShape = cardShape"));
         assert.ok(kotlinCode.includes("focusToFocus = true"));
+        assert.ok(kotlinCode.includes("ParchmentCarouselPreset.HERO"));
         assert.ok(kotlinCode.includes(".parchmentAutoPlayFocusPause(autoPlay)"));
 
         const html = readDist("next/guides/android-tv/index.html");
@@ -422,6 +424,7 @@ describe("Next-track 3D spatial, card deck, M3 carousel, and Compose Native tuto
 
     test("compose-native-start.md uses real Modifier.parchmentPinchToZoom, ParchmentGridCells.Fixed, and showcase command", () => {
         const markdown = readRepo("website/src/content/next/compose-native-start.md");
+        assert.ok(markdown.includes("ParchmentItemExtentProvider"));
         const blocks = fencedBlocks(markdown);
         const kotlinCode = blocks
             .filter((b) => b.language === "kotlin")

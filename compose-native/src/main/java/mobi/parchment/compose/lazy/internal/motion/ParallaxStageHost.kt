@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.lazy.ParchmentHingeBounds
 import mobi.parchment.compose.lazy.ParchmentParallaxLayerList
-import mobi.parchment.compose.lazy.ParchmentParallaxOptions
 import mobi.parchment.compose.lazy.ParchmentSceneList
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
@@ -35,13 +34,14 @@ import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
 import mobi.parchment.compose.lazy.internal.focus.BeyondBoundsNavigator
 import mobi.parchment.compose.lazy.internal.focus.FocusNav
 import mobi.parchment.compose.lazy.internal.focus.ParchmentBeyondBoundsElement
+import mobi.parchment.widget.adapterview.ParallaxOptions
 
 internal class StageLayoutParams(
     @JvmField val fgEntries: List<ParallaxSceneEntry>,
     @JvmField val bgEntries: List<ParallaxSceneEntry>,
     @JvmField val fgGapPx: Int,
     @JvmField val bgGapPx: Int,
-    @JvmField val options: ParchmentParallaxOptions,
+    @JvmField val options: ParallaxOptions,
     @JvmField val isInspection: Boolean,
 ) {
     @JvmField var hingeBounds: ParchmentHingeBounds = ParchmentHingeBounds.None
@@ -70,7 +70,7 @@ internal class MultiLayerStageParams(
     @JvmField val fgEntries: List<ParallaxSceneEntry>,
     @JvmField val fgGapPx: Int,
     @JvmField val layers: List<PreparedParallaxLayer>,
-    @JvmField val options: ParchmentParallaxOptions,
+    @JvmField val options: ParallaxOptions,
     @JvmField val isInspection: Boolean,
     @JvmField val reducedMotion: Boolean,
 )

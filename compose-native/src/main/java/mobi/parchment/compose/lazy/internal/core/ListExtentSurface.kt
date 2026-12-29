@@ -92,20 +92,24 @@ internal class ListExtentSurface(
         insertIndex: Int,
         delta: Int,
         trimmedTailCount: Int = 0,
+        replaceLeading: Boolean = false,
     ) {
         require(canSpliceInsertAt(insertIndex, delta, trimmedTailCount)) {
             "Cannot splice insert $delta items at $insertIndex and trim $trimmedTailCount items."
         }
-        if (delta == 0 && trimmedTailCount == 0) return
+        if (delta == 0 && trimmedTailCount == 0 && !replaceLeading) return
+        require(!replaceLeading || (insertIndex == 0 && count > 0))
         val newCount = count + delta - trimmedTailCount
         if (prefixMode) {
             val sparse = requireNotNull(deltas)
+            if (replaceLeading) sparse.clearRange(0, 1)
             if (delta > 0) sparse.shiftPositionsFrom(insertIndex, delta)
             if (trimmedTailCount > 0) sparse.clearRange(newCount, Int.MAX_VALUE)
         } else {
             val target = requireNotNull(engine)
+            val step = defaultExtentPx.toLong() + spacingPx.toLong()
+            if (replaceLeading) check(target.setStep(0, step))
             if (delta > 0) {
-                val step = defaultExtentPx.toLong() + spacingPx.toLong()
                 val inserted =
                     if (insertIndex == 0) {
                         target.prependRun(delta, step)

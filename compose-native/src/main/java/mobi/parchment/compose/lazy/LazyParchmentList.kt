@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
@@ -324,16 +323,12 @@ private fun Modifier.parchmentListDecorations(
     }
 
 internal class ListItemProvider(
-    private val delegate: PatternItemProvider,
+    delegate: PatternItemProvider,
     val stickyEntries: List<StickyHeaderEntry>,
     val footerIndices: IntArray,
     val sectionDecorations: List<SectionDecorationRange>,
     val parentHeaderSlots: IntArray = buildParentHeaderSlots(stickyEntries),
-) : LazyLayoutItemProvider by delegate,
-    ParchmentSnapshot by delegate {
-    override val itemCount: Int
-        get() = delegate.itemCount
-
+) : SnapshotItemProvider by delegate {
     companion object {
         fun collect(
             tracker: StickyPinTracker,

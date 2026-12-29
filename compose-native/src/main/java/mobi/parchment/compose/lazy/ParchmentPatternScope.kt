@@ -173,12 +173,18 @@ internal class PatternContentCollector : ParchmentPatternScope {
     }
 }
 
+internal interface SnapshotItemProvider :
+    LazyLayoutItemProvider,
+    ParchmentSnapshot {
+    val snapshot: ParchmentSnapshot
+}
+
 @Immutable
 internal class PatternItemProvider(
     private val segments: List<PatternSegment>,
-    val snapshot: ParchmentSnapshot,
+    override val snapshot: ParchmentSnapshot,
     private val pinnedItems: LazyLayoutPinnedItemList? = null,
-) : LazyLayoutItemProvider,
+) : SnapshotItemProvider,
     ParchmentSnapshot by snapshot {
     override val itemCount: Int
         get() = snapshot.itemCount

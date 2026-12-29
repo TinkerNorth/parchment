@@ -174,7 +174,7 @@ Column(modifier = Modifier.fillMaxSize()) {
     }
     LazyParchmentCarousel(
         state = carouselState,
-        preset = MaskedCarouselView.Preset.HERO,
+        preset = ParchmentCarouselPreset.HERO,
         preferredCardWidth = 420.dp,
         spacing = 12.dp,
         cornerRadius = 14.dp,
