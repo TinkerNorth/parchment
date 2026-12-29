@@ -58,11 +58,13 @@ internal class SelectionAndGesturesFuzzTest {
     fun sharedGridNavigationRespectsAxisLanesReverseAndRtl() {
         for (vertical in listOf(true, false)) {
             val tiles =
-                List(8) {
-                    val main = it / 3 * 100
-                    val cross = it % 3 * 100
+                List(8) { index ->
+                    val row = index / 3
+                    val column = index % 3
+                    val main = row * 100
+                    val cross = column * 100
                     val offset = if (vertical) IntOffset(cross, main) else IntOffset(main, cross)
-                    ParchmentItemInfo(it, it.toLong(), offset, IntSize(100, 100))
+                    ParchmentItemInfo(index, index.toLong(), offset, IntSize(100, 100))
                 }
             val orientation = if (vertical) Orientation.Vertical else Orientation.Horizontal
             val info = ParchmentLayoutInfo(tiles, 0, 300, 8, IntSize(300, 300), orientation)

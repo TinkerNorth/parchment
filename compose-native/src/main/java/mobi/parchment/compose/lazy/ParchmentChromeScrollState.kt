@@ -133,7 +133,8 @@ public class ParchmentChromeScrollState(
             visible = true
             travel = 0.0
         } else if (delta != 0.0) {
-            travel = if ((travel > 0.0) == (delta > 0.0)) travel + delta else delta
+            val sameDirection = (travel > 0.0) == (delta > 0.0)
+            travel = if (sameDirection) travel + delta else delta
             if (travel > 0.0 && travel >= hideThresholdPx) visible = false
             if (travel < 0.0 && -travel >= showThresholdPx) visible = true
         }

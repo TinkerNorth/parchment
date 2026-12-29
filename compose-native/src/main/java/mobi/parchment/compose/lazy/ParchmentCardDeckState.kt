@@ -237,7 +237,7 @@ public class ParchmentCardSwipeDirections(
      */
     public operator fun contains(direction: ParchmentCardSwipeDirection): Boolean {
         val flag = 1 shl direction.ordinal
-        return bits and flag != 0
+        return (bits and flag) != 0
     }
 
     internal fun isEmpty(): Boolean = bits == 0
