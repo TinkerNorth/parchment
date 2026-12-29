@@ -28,7 +28,7 @@ LazyParchmentList(
 }
 ```
 
-Use `state.scrollToItem(index)` or `state.animateScrollToItem(index)` for imperative jumps, or pass an `ItemExtentProvider` to `extentProvider` for O(log K) jumps across 1,000,000+ rows without composing intermediate items.
+Use `state.scrollToItem(index)` or `state.animateScrollToItem(index)` to jump to a row. For large collections, pass a `ParchmentItemExtentProvider` to `extentProvider`. Return the total row height before `count` from `getItemExtentPrefix(count, vertical)`, excluding spacing. See the [million-row example](/next/demos/#lab-million-rows). Older preview checkouts use `ItemExtentProvider` with an extra nullable viewport argument.
 
 ## 2. Build a pinch-to-zoom `LazyParchmentGrid`
 

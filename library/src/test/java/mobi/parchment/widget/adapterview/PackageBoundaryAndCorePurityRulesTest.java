@@ -3,6 +3,8 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -46,13 +48,12 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     private static final Pattern COMPOSE_CONTROLLER_DOWNCAST =
             Pattern.compile("\\b(?:as\\??|is)\\s+\\w*Controller\\b");
 
-    /** Shrinking ledger: 7 legacy `:library` packages currently in 1 SCC (burn to 0 in Wave B5). */
+    /** Shrinking ledger: 6 legacy `:library` packages currently in 1 SCC (burn to 0 in Wave B5). */
     private static final Set<String> LEGACY_LIBRARY_CYCLE_PACKAGES =
             Collections.unmodifiableSet(
                     new HashSet<String>(
                             Arrays.asList(
                                     "mobi.parchment.widget.adapterview",
-                                    "mobi.parchment.widget.adapterview.gridpatternview",
                                     "mobi.parchment.widget.adapterview.gridview",
                                     "mobi.parchment.widget.adapterview.listview",
                                     "mobi.parchment.widget.adapterview.masonrygridview",
@@ -60,7 +61,7 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                                     "mobi.parchment.widget.adapterview.snapposition")));
 
     /**
-     * Shrinking ledger: 26 legacy parent-to-child subpackage imports across 15 `:library` files
+     * Shrinking ledger: 23 legacy parent-to-child subpackage imports across 13 `:library` files
      * (burn to 0 across Waves B2–B5; `snapposition`/`pageinterval` frozen 3.1.0 seam isolated).
      */
     private static final Map<String, Integer> LEGACY_LIBRARY_PARENT_TO_CHILD_EDGES =
@@ -265,7 +266,7 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                     if (!imported.startsWith(COMPOSE_INTERNAL_PREFIX)) {
                         continue;
                     }
-                    final String targetPkg = extractTargetPackage(imported);
+                    final String targetPkg = kotlinImportPackage(imported);
                     if (!targetPkg.startsWith(COMPOSE_INTERNAL_PREFIX)) {
                         continue;
                     }
@@ -297,6 +298,27 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                 dagViolations.isEmpty());
     }
 
+    @Test
+    public void kotlinMembersRespectTheDeclaringPackageAndForbiddenEdgesRemainVisible() {
+        final String focus = COMPOSE_INTERNAL_PREFIX + "focus";
+        assertEquals(focus, kotlinImportPackage(focus + ".parchmentItemFocusAndSemantics"));
+        assertEquals(focus, kotlinImportPackage(focus + ".FocusNav.move"));
+        assertEquals(focus, kotlinImportPackage(focus + "."));
+        final String nested = kotlinImportPackage(focus + ".other.member");
+        assertEquals(focus + ".other", nested);
+        assertFalse(
+                isAllowedComposeInternalEdge(
+                        "layout", nested.substring(COMPOSE_INTERNAL_PREFIX.length())));
+        assertFalse(isAllowedComposeInternalEdge("core", "focus"));
+        assertFalse(isAllowedComposeInternalEdge("motion", "layout"));
+    }
+
+    private static String kotlinImportPackage(final String imported) {
+        // A Kotlin import can name a lowercase top-level function or property. The pattern
+        // also leaves a trailing period for a wildcard, so drop the final identifier first.
+        return extractTargetPackage(imported.substring(0, imported.lastIndexOf('.')));
+    }
+
     private static boolean isAllowedComposeInternalEdge(
             final String fromLayer, final String toLayer) {
         if (fromLayer.equals(toLayer)) {
@@ -324,7 +346,6 @@ public final class PackageBoundaryAndCorePurityRulesTest {
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java",
                 2);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/CellDivider.java", 2);
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/GridPinchZoomController.java",
                 2);
@@ -338,7 +359,6 @@ public final class PackageBoundaryAndCorePurityRulesTest {
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/MasonryLayoutManager.java",
                 1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/PatternDividers.java", 1);
         map.put("library/src/main/java/mobi/parchment/widget/adapterview/RowMeasurement.java", 1);
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/ScrollDirectionManager.java",

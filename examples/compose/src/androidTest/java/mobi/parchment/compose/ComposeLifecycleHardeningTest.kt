@@ -27,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.IncrementalAdapter
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
@@ -192,22 +191,22 @@ class ComposeLifecycleHardeningTest {
             screen.setContentView(host, ViewGroup.LayoutParams(240, 320))
             awaitCondition { controller.isAttached && controller.resolvedLaneCount == 2 }
 
-            controller.setMinLaneSize(60)
+            controller.minLaneSizePx = 60
             awaitCondition { controller.resolvedLaneCount == 4 }
 
             adapter.value = secondRows
             gridId.longValue = 2L
             awaitFrame()
             awaitCondition {
-                val grid = screen.findViewById<GridView<*>>(R.id.parchment_compose_grid)
+                val grid = screen.findFirstHostView<GridView<*>>()
                 grid != null && grid.adapter === secondRows && !grid.isLayoutRequested
             }
             assertEquals("minLaneSize must survive adapter and gridId updates", 4, controller.resolvedLaneCount)
 
-            controller.clearMinLaneSize()
+            controller.minLaneSizePx = null
             awaitCondition { controller.resolvedLaneCount == 2 }
 
-            controller.setMinLaneSize(60)
+            controller.minLaneSizePx = 60
             awaitCondition { controller.resolvedLaneCount == 4 }
             columns.intValue = 3
             awaitCondition { controller.resolvedLaneCount == 3 }
@@ -226,7 +225,7 @@ class ComposeLifecycleHardeningTest {
             mountReusableGrid(screen, rows, reuseKey, activeController)
 
             awaitCondition { configured.isAttached && configured.resolvedLaneCount == 4 }
-            val pooledGrid = screen.findViewById<GridView<*>>(R.id.parchment_compose_grid)
+            val pooledGrid = requireNotNull(screen.findFirstHostView<GridView<*>>())
             awaitCondition { pooledGrid.isNotEmpty() && !pooledGrid.isLayoutRequested }
             assertEquals(customSpec, pooledGrid.workingRangeSpec)
             assertEquals(120, pooledGrid.getChildAt(0).width)
@@ -234,7 +233,7 @@ class ComposeLifecycleHardeningTest {
             activeController.value = fresh
             reuseKey.intValue = 1
             awaitGridLanes(fresh, pooledGrid, expectedLanes = 2)
-            assertSame(pooledGrid, screen.findViewById(R.id.parchment_compose_grid))
+            assertSame(pooledGrid, screen.findFirstHostView<GridView<*>>())
             assertEquals(WorkingRangeSpec.DEFAULT, pooledGrid.workingRangeSpec)
             assertEquals(120, pooledGrid.getChildAt(0).width)
             assertEquals(120, pooledGrid.getChildAt(1).left)
@@ -250,10 +249,10 @@ class ComposeLifecycleHardeningTest {
 
     private fun configuredGridController(spec: WorkingRangeSpec): ParchmentGridController =
         ParchmentGridController(ShelfStateStore()).apply {
-            setMinLaneSize(60)
-            setSpanSizeLookup(TwoSpanLookup())
-            setSnapAlignment(SnapAlignment(0.5, 0.5))
-            prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
+            minLaneSizePx = 60
+            spanSizeLookup = TwoSpanLookup()
+            snapAlignment = SnapAlignment(0.5, 0.5)
+            prefetchConfig = ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
         }
 
     private fun mountReusableGrid(
@@ -296,9 +295,10 @@ class ComposeLifecycleHardeningTest {
             val rows = AppendableRows(initialCount = 10)
             val customSpec = WorkingRangeSpec.Builder().preloadLeadingScreens(1.5f).build()
             val configured = ParchmentListController(ShelfStateStore())
-            configured.setFollowTailThreshold(48)
-            configured.setSnapAlignment(SnapAlignment(0.5, 0.5))
-            configured.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = customSpec)
+            configured.followTailThresholdPx = 48
+            configured.snapAlignment = SnapAlignment(0.5, 0.5)
+            configured.prefetchConfig =
+                ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = customSpec)
             val fresh = ParchmentListController(ShelfStateStore())
 
             val reuseKey = mutableIntStateOf(0)
@@ -326,7 +326,7 @@ class ComposeLifecycleHardeningTest {
             activeController.value = fresh
             reuseKey.intValue = 1
             awaitCondition { fresh.isAttached && pooledList.isNotEmpty() && !pooledList.isLayoutRequested }
-            assertSame(pooledList, screen.findViewById(R.id.parchment_compose_list))
+            assertSame(pooledList, screen.findFirstHostView<ListView<*>>())
             assertEquals(WorkingRangeSpec.DEFAULT, pooledList.workingRangeSpec)
             assertTrue(fresh.scrollByPixels(10_000) >= 0)
             awaitCondition { fresh.lastVisiblePosition == 11 }
@@ -351,10 +351,10 @@ class ComposeLifecycleHardeningTest {
         controller: ParchmentListController,
     ): ListView<*> {
         awaitCondition {
-            val list = screen.findViewById<ListView<*>>(R.id.parchment_compose_list)
+            val list = screen.findFirstHostView<ListView<*>>()
             controller.isAttached && list != null && list.isNotEmpty() && !list.isLayoutRequested
         }
-        return screen.findViewById(R.id.parchment_compose_list)
+        return requireNotNull(screen.findFirstHostView<ListView<*>>())
     }
 
     private fun onMainScreen(block: suspend (ShelfConsumerActivity) -> Unit) {

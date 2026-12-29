@@ -7,29 +7,35 @@ import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollableDefaults
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.core.ScrollSurfaceOptions
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ParchmentLazyHost
+import mobi.parchment.compose.lazy.internal.layout.SectionDecorationRange
+import mobi.parchment.compose.lazy.internal.layout.StickyHeaderEntry
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.layout.buildParentHeaderSlots
+import mobi.parchment.compose.lazy.internal.layout.drawSectionDecorations
 
 private const val HASH_MULTIPLIER = 31
 
@@ -112,7 +118,7 @@ public interface ParchmentListScope : ParchmentPatternScope {
 }
 
 /**
- * Native Compose vertical list backed by Parchment's [ItemExtentProvider] / `ExtentSumTree`,
+ * Native Compose vertical list backed by Parchment's [ParchmentItemExtentProvider] / `ExtentSumEngine`,
  * 64-bit scroll engine, 2-level progress-aware sticky headers, section footers and silent
  * decorations, zero-jump top prepend anchoring, tail-follow, opt-in circular wrapping, and item
  * animations.
@@ -122,7 +128,7 @@ public interface ParchmentListScope : ParchmentPatternScope {
  * @param contentPadding outer padding applied around list content
  * @param reverseLayout whether items are laid out and scrolled in reverse direction
  * @param spacing nonnegative gap in `Dp` between adjacent rows
- * @param extentProvider optional [ItemExtentProvider] supplying O(1) prefix or per-row estimates
+ * @param extentProvider optional [ParchmentItemExtentProvider] supplying O(1) prefix or per-row estimates
  * @param followTailThreshold distance from tail within which tail appends stay pinned to bottom
  * @param circular whether the list wraps infinitely at both boundaries
  * @param flingBehavior fling physics applied after touch drags
@@ -141,7 +147,7 @@ public fun LazyParchmentList(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     reverseLayout: Boolean = false,
     spacing: Dp = 0.dp,
-    extentProvider: ItemExtentProvider? = null,
+    extentProvider: ParchmentItemExtentProvider? = null,
     followTailThreshold: Dp = 0.dp,
     circular: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
@@ -172,65 +178,25 @@ public fun LazyParchmentList(
 }
 
 /**
- * Binary-compatibility overload forwarding precompiled callers to [LazyParchmentList] with
- * [ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START].
+ * Native Compose horizontal shelf supporting LTR/RTL layout direction,
+ * [ParchmentItemExtentProvider] jump/heal extents, zero-jump leading prepend anchoring, 64-bit
+ * scrolling, opt-in circular wrapping, and item animations.
  *
- * @param modifier layout modifier applied to the list surface
- * @param state hoistable, saveable [ParchmentState] owning scroll position
- * @param contentPadding outer padding applied around list content
+ * @param modifier layout modifier applied to the shelf surface
+ * @param state hoistable, saveable [ParchmentState] owning scroll position and reading anchor
+ * @param contentPadding outer padding applied around shelf content
  * @param reverseLayout whether items are laid out and scrolled in reverse direction
- * @param spacing nonnegative gap in `Dp` between adjacent rows
- * @param extentProvider optional [ItemExtentProvider] supplying O(1) prefix or per-row estimates
- * @param followTailThreshold distance from tail within which tail appends stay pinned to bottom
- * @param circular whether the list wraps infinitely at both boundaries
+ * @param spacing nonnegative gap in `Dp` between adjacent items
+ * @param extentProvider optional [ParchmentItemExtentProvider] supplying O(1) prefix or per-item estimates
+ * @param circular whether the shelf wraps infinitely at both boundaries
  * @param flingBehavior fling physics applied after touch drags
- * @param userScrollEnabled whether user touch/wheel gestures can scroll this list
- * @param overscrollEffect edge overscroll effect
+ * @param userScrollEnabled whether user touch/wheel gestures can scroll this shelf
+ * @param overscrollEffect edge overscroll effect (suppressed when [circular] is `true`)
  * @param clipToPadding whether visible items are clipped inside [contentPadding]
+ * @param prependAnchorPolicy policy governing scroll anchoring across leading prepends
+ * @param onPrepend optional callback invoked with [ParchmentPrependEvent] when a leading prepend holds
+ *   the viewport anchored to an existing item
  * @param content item builder DSL declaring keyed items, sticky headers, footers, and decorations
- */
-@Deprecated(
-    message = "Binary compatibility overload for callers compiled before prependAnchorPolicy was added.",
-    level = DeprecationLevel.HIDDEN,
-)
-@Composable
-public fun LazyParchmentList(
-    modifier: Modifier = Modifier,
-    state: ParchmentState = rememberParchmentState(),
-    contentPadding: PaddingValues = PaddingValues(0.dp),
-    reverseLayout: Boolean = false,
-    spacing: Dp = 0.dp,
-    extentProvider: ItemExtentProvider? = null,
-    followTailThreshold: Dp = 0.dp,
-    circular: Boolean = false,
-    flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
-    userScrollEnabled: Boolean = true,
-    overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
-    clipToPadding: Boolean = false,
-    content: ParchmentListScope.() -> Unit,
-) {
-    LazyParchmentList(
-        modifier = modifier,
-        state = state,
-        contentPadding = contentPadding,
-        reverseLayout = reverseLayout,
-        spacing = spacing,
-        extentProvider = extentProvider,
-        followTailThreshold = followTailThreshold,
-        circular = circular,
-        flingBehavior = flingBehavior,
-        userScrollEnabled = userScrollEnabled,
-        overscrollEffect = overscrollEffect,
-        clipToPadding = clipToPadding,
-        prependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
-        onPrepend = null,
-        content = content,
-    )
-}
-
-/**
- * Native Compose horizontal shelf supporting LTR/RTL layout direction, [ItemExtentProvider]
- * jump/heal extents, 64-bit scrolling, opt-in circular wrapping, and item animations.
  */
 @Composable
 public fun LazyParchmentShelf(
@@ -239,12 +205,14 @@ public fun LazyParchmentShelf(
     contentPadding: PaddingValues = PaddingValues(0.dp),
     reverseLayout: Boolean = false,
     spacing: Dp = 0.dp,
-    extentProvider: ItemExtentProvider? = null,
+    extentProvider: ParchmentItemExtentProvider? = null,
     circular: Boolean = false,
     flingBehavior: FlingBehavior = ScrollableDefaults.flingBehavior(),
     userScrollEnabled: Boolean = true,
     overscrollEffect: OverscrollEffect? = rememberOverscrollEffect(),
     clipToPadding: Boolean = false,
+    prependAnchorPolicy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
+    onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
     content: ParchmentListScope.() -> Unit,
 ) {
     ParchmentListLayout(
@@ -261,12 +229,13 @@ public fun LazyParchmentShelf(
         userScrollEnabled = userScrollEnabled,
         overscrollEffect = if (circular) null else overscrollEffect,
         clipToPadding = clipToPadding,
-        prependOptions = DEFAULT_PREPEND_ANCHOR_OPTIONS,
+        prependOptions = PrependAnchorOptions(prependAnchorPolicy, onPrepend),
         content = content,
     )
 }
 
 @Composable
+@NonRestartableComposable
 private fun ParchmentListLayout(
     orientation: Orientation,
     modifier: Modifier,
@@ -274,7 +243,7 @@ private fun ParchmentListLayout(
     contentPadding: PaddingValues,
     reverseLayout: Boolean,
     spacing: Dp,
-    extentProvider: ItemExtentProvider?,
+    extentProvider: ParchmentItemExtentProvider?,
     followTailThreshold: Dp,
     circular: Boolean,
     flingBehavior: FlingBehavior,
@@ -293,21 +262,17 @@ private fun ParchmentListLayout(
     val isInspection = LocalInspectionMode.current
     val coroutineScope = rememberCoroutineScope()
     val graphicsContext = LocalGraphicsContext.current
-    val motionScale = coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-    val animationsDisabled = isInspection || motionScale == 0f
     val latestContent = rememberUpdatedState(content)
     val stickyTracker = remember(state) { StickyPinTracker() }
-    val providerState =
-        remember(latestContent, stickyTracker, state) {
-            derivedStateOf { ListItemProvider.collect(stickyTracker, state.pinnedItems, latestContent.value) }
-        }
     val controller =
-        remember(state, providerState, stickyTracker) {
-            ListLayoutController(state, providerState, stickyTracker, coroutineScope, graphicsContext)
+        remember(state, stickyTracker, graphicsContext) {
+            val provider =
+                derivedStateOf { ListItemProvider.collect(stickyTracker, state.pinnedItems, latestContent.value) }
+            ListLayoutController(state, provider, stickyTracker, coroutineScope, graphicsContext)
         }
     val flags = ListLayoutFlags(reverseLayout, circular, prependOptions)
     val config = ListLayoutConfig(orientation, spacingPx, extentProvider, followTailPx, contentPadding, flags)
-    controller.sync(config, clipToPadding, isInspection, animationsDisabled)
+    controller.sync(config, clipToPadding, isInspection, isInspection || controller.reducedMotion)
 
     val stickyInsetProvider =
         remember(stickyTracker, circular) {
@@ -352,16 +317,12 @@ private fun Modifier.parchmentListDecorations(
     }
 
 internal class ListItemProvider(
-    private val delegate: PatternItemProvider,
+    delegate: PatternItemProvider,
     val stickyEntries: List<StickyHeaderEntry>,
     val footerIndices: IntArray,
     val sectionDecorations: List<SectionDecorationRange>,
     val parentHeaderSlots: IntArray = buildParentHeaderSlots(stickyEntries),
-) : LazyLayoutItemProvider by delegate,
-    ParchmentSnapshot by delegate {
-    override val itemCount: Int
-        get() = delegate.itemCount
-
+) : SnapshotItemProvider by delegate {
     companion object {
         fun collect(
             tracker: StickyPinTracker,
@@ -464,13 +425,7 @@ internal class ListCollectorScope(
         val resolvedKey = key ?: position.toLong()
         stickyList.add(StickyHeaderEntry(position, level = level))
         inner.item(key = key, contentType = contentType) {
-            val itemScope = this
-            Box(
-                modifier = Modifier.semantics { heading() },
-                propagateMinConstraints = true,
-            ) {
-                itemScope.content(tracker.stateFor(position, resolvedKey, level = level))
-            }
+            content(tracker.stateFor(position, resolvedKey, level = level))
         }
     }
 }

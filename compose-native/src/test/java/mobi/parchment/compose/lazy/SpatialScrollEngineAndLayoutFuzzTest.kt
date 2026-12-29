@@ -3,13 +3,11 @@
 
 package mobi.parchment.compose.lazy
 
-import android.view.ViewGroup
 import androidx.compose.ui.layout.Remeasurement
-import mobi.parchment.widget.adapterview.CarouselSurface
-import mobi.parchment.widget.adapterview.CarouselSurfaceSpec
-import mobi.parchment.widget.adapterview.MaskedCarouselView
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
-import mobi.parchment.widget.adapterview.listview.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.ListExtentSurface
+import mobi.parchment.compose.lazy.internal.core.SpatialScrollEngine
+import mobi.parchment.compose.lazy.internal.layout.nearestCarouselFocalDelta
+import mobi.parchment.engine.CarouselEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -18,11 +16,6 @@ import org.junit.Test
 /**
  * Pure-JVM deterministic fuzzer for `:parchment-compose-native` core 64-bit scroll, extent-tree,
  * and carousel focal geometry invariants (10,000+ steps, zero Robolectric).
- *
- * TODO(Wave C2): Once the 3-way `PendingRestoreState` machine and `ParchmentState.Saver`
- * hardening land in Wave C2, expand this suite to assert that restored scroll offset/anchor
- * survives transient `0px`-viewport and initial `itemCount == 0` frames and that `Saver.restore()`
- * clamps negative `KEY_INDEX` and clears stale `anchor` when `pendingTarget` is set.
  */
 internal class SpatialScrollEngineAndLayoutFuzzTest {
     private class CountingRemeasurement : Remeasurement {
@@ -39,7 +32,6 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
     ) {
         var fakeNanos: Long = 1_000_000_000L
         var attached: Boolean = true
-        var boundsEnforced: Boolean = true
     }
 
     private class ExtentFuzzState(
@@ -92,18 +84,16 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
     @Test
     fun listExtentSurfacePrefixModeAndMillionItemsPreserve64BitInvariants() {
         val provider =
-            object : ItemExtentProvider {
+            object : ParchmentItemExtentProvider {
                 override fun getItemExtent(
                     position: Int,
-                    viewport: ViewGroup?,
                     vertical: Boolean,
                 ): Int = 3_000
 
                 override fun getItemExtentPrefix(
-                    exclusiveEnd: Int,
-                    viewport: ViewGroup?,
+                    count: Int,
                     vertical: Boolean,
-                ): Long = exclusiveEnd.toLong() * 3_000L
+                ): Long = count.toLong() * 3_000L
             }
 
         val surface = ListExtentSurface(1_000_000, 12, provider, true, 3_000)
@@ -114,14 +104,14 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
         assertTrue(surface.observeMeasured(750_000, 3_420))
         assertEquals(3_420, surface.extentOf(750_000))
         assertEquals(expectedTotal + 420L, surface.totalContentExtent())
-        surface.splicePrependAndTrim(16, 8)
+        surface.spliceInsertAt(0, 16, 8)
         assertEquals(1_000_008, surface.itemCount)
         assertEquals(3_420, surface.extentOf(750_016))
     }
 
     @Test
     fun carouselSurfaceFocalDeltaInvariantsAcrossAllPresets() {
-        val presets = MaskedCarouselView.Preset.entries
+        val presets = ParchmentCarouselPreset.entries
         DeterministicComposeFuzzHarness.runCorpus(
             testName = "CarouselSurfaceFuzz",
             totalSteps = 4_000,
@@ -131,21 +121,18 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
                 val circular = session.nextBoolean()
                 val count = session.nextInt(0, 24)
                 val surface =
-                    CarouselSurface(
-                        spec =
-                            CarouselSurfaceSpec(
-                                viewportExtentPx = 240 + session.nextInt(1_200),
-                                spacingPx = session.nextInt(0, 32),
-                                preferredCardExtentPx = 120 + session.nextInt(480),
-                                previewPx = session.nextInt(0, 160),
-                                preset = preset,
-                                circular = circular,
-                            ),
-                        itemCount = count,
+                    CarouselEngine.create(
+                        240 + session.nextInt(1_200),
+                        session.nextInt(0, 32),
+                        120 + session.nextInt(480),
+                        session.nextInt(0, 160),
+                        preset.enginePreset,
+                        count,
+                        circular,
                     )
                 val currentScroll =
-                    if (surface.maxScroll > 0L) {
-                        session.nextInt(0, minOf(surface.maxScroll, 50_000L).toInt() + 1).toLong()
+                    if (surface.maxScroll() > 0L) {
+                        session.nextInt(0, minOf(surface.maxScroll(), 50_000L).toInt() + 1).toLong()
                     } else {
                         0L
                     }
@@ -158,11 +145,11 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
 
                 val delta = nearestCarouselFocalDelta(surface, currentScroll, projected, velocity)
                 assertTrue("Focal delta must be finite: $delta", delta.isFinite())
-                if (!surface.isCircular && surface.maxScroll > 0L) {
+                if (!surface.isCircular() && surface.maxScroll() > 0L) {
                     val target = currentScroll + delta
                     assertTrue(
-                        "Finite carousel target $target outside [0, ${surface.maxScroll}]",
-                        target >= -1.0 && target <= surface.maxScroll.toDouble() + 1.0,
+                        "Finite carousel target $target outside [0, ${surface.maxScroll()}]",
+                        target >= -1.0 && target <= surface.maxScroll().toDouble() + 1.0,
                     )
                 }
             }
@@ -183,15 +170,11 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
                 val target = session.nextInt(-100, 50_000).toLong()
                 session.recordOp(step, "setOffsetSilently($target)")
                 fuzz.engine.setOffsetSilently(target)
-                fuzz.boundsEnforced = true
             }
             op < 90 -> {
-                // TODO(Wave C2): Assert PendingRestoreState holds saved offset across
-                // transient empty/0px passes before updateBounds() commits.
                 val saved = if (session.nextBoolean()) session.nextInt(-100, 50_000).toLong() else 12_000_000_000L
                 session.recordOp(step, "restoreSavedOffset($saved)")
                 fuzz.engine.restoreSavedOffset(saved)
-                fuzz.boundsEnforced = false
             }
             op < 96 -> stepToggleHost(step, fuzz)
             else -> {
@@ -239,7 +222,6 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
             }
         session.recordOp(step, "updateBounds($nextMax)")
         fuzz.engine.updateBounds(nextMax)
-        fuzz.boundsEnforced = true
     }
 
     private fun stepJumpTo(
@@ -255,7 +237,6 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
             }
         session.recordOp(step, "jumpTo($target)")
         fuzz.engine.jumpTo(target)
-        fuzz.boundsEnforced = true
     }
 
     private fun stepToggleHost(
@@ -283,17 +264,15 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
         assertTrue("Offset must be nonnegative: ${engine.offset}", engine.offset >= 0L)
         assertTrue("Maximum must be nonnegative: ${engine.maximum}", engine.maximum >= 0L)
         assertTrue("Fraction must be finite: ${engine.fraction}", engine.fraction.isFinite())
-        if (fuzz.boundsEnforced) {
-            assertTrue("Offset ${engine.offset} out of 0..${engine.maximum}", engine.offset in 0L..engine.maximum)
-            assertEquals(
-                fuzz.attached && (engine.offset < engine.maximum || engine.fraction < 0.0),
-                engine.canScrollForward(),
-            )
-            assertEquals(
-                fuzz.attached && (engine.offset > 0L || engine.fraction > 0.0),
-                engine.canScrollBackward(),
-            )
-        }
+        assertTrue("Offset ${engine.offset} out of 0..${engine.maximum}", engine.offset in 0L..engine.maximum)
+        assertEquals(
+            fuzz.attached && (engine.offset < engine.maximum || engine.fraction < 0.0),
+            engine.canScrollForward(),
+        )
+        assertEquals(
+            fuzz.attached && (engine.offset > 0L || engine.fraction > 0.0),
+            engine.canScrollBackward(),
+        )
         if (!fuzz.attached) {
             assertFalse(engine.canScrollForward())
             assertFalse(engine.canScrollBackward())
@@ -311,8 +290,8 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
             oracle.isEmpty() || (op < 30 && oracle.size < 1_500) -> {
                 val delta = session.nextInt(1, minOf(40, 1_500 - oracle.size) + 1)
                 session.recordOp(step, "appendItems($delta)")
-                assertTrue(fuzz.surface.canAppend(delta))
-                fuzz.surface.appendItems(delta)
+                assertTrue(fuzz.surface.canInsertItemsBeforeTail(0, delta))
+                fuzz.surface.insertItemsBeforeTail(0, delta)
                 repeat(delta) { oracle.add(fuzz.defaultExtent) }
             }
             op < 52 && oracle.size < 1_500 -> stepPrependAndTrim(session, step, fuzz)
@@ -347,8 +326,8 @@ internal class SpatialScrollEngineAndLayoutFuzzTest {
                 0
             }
         session.recordOp(step, "splicePrependAndTrim($prepend, $trim)")
-        assertTrue(fuzz.surface.canSplicePrepend(prepend, trim))
-        fuzz.surface.splicePrependAndTrim(prepend, trim)
+        assertTrue(fuzz.surface.canSpliceInsertAt(0, prepend, trim))
+        fuzz.surface.spliceInsertAt(0, prepend, trim)
         val next = ArrayList<Int>(oracle.size + prepend - trim)
         repeat(prepend) { next.add(fuzz.defaultExtent) }
         next.addAll(oracle)

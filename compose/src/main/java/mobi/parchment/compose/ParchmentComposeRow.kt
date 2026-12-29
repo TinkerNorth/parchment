@@ -3,9 +3,11 @@
 
 package mobi.parchment.compose
 
-import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Rect
+import android.os.Parcelable
 import android.util.AttributeSet
+import android.util.SparseArray
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -18,15 +20,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ComposeViewContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.isVisible
 import androidx.customview.poolingcontainer.callPoolingContainerOnRelease
 import androidx.customview.poolingcontainer.isPoolingContainer
 import mobi.parchment.widget.adapterview.RowLifecycle
 
 /**
- * Pooled Compose adapter row implementing [RowLifecycle] and AndroidX pooling-container disposal.
+ * ID-free pooled Compose adapter row implementing [RowLifecycle] and AndroidX pooling-container
+ * disposal.
  *
  * Rebinding with [bindContent] updates a single [ComposeView] composition and isolates remembered
- * state per `itemKey` via [key] without repeated `ComposeView.setContent` calls.
+ * state per `itemKey` via [key] without repeated `ComposeView.setContent` calls or static view ID
+ * collisions across nested hosts.
  *
  * @param context view context
  * @param attrs optional XML attribute set
@@ -48,11 +53,11 @@ public class ParchmentComposeRow
 
         init {
             isPoolingContainer = true
+            isSaveEnabled = false
             descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             super.setOnHierarchyChangeListener(hierarchyObserver)
-            @SuppressLint("ResourceType")
-            composeView.id = ComposeContentIdObserver.ROW_VIEW_ID
-            composeView.setOnHierarchyChangeListener(ComposeContentIdObserver)
+            composeView.id = NO_ID
+            composeView.isSaveEnabled = false
             composeView.setViewCompositionStrategy(
                 ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool,
             )
@@ -65,6 +70,27 @@ public class ParchmentComposeRow
 
         override fun setOnHierarchyChangeListener(listener: OnHierarchyChangeListener?) {
             hierarchyObserver.delegate = listener
+        }
+
+        override fun dispatchSaveInstanceState(container: SparseArray<Parcelable>) {
+            // Pooled adapter rows opt out of View hierarchy state saving to prevent SparseArray ID
+            // collisions; persist row state through ShelfStateStore or rememberSaveable keys.
+        }
+
+        override fun dispatchRestoreInstanceState(container: SparseArray<Parcelable>) {
+            // Matched opt-out for pooled rows.
+        }
+
+        override fun onRequestFocusInDescendants(
+            direction: Int,
+            previouslyFocusedRect: Rect?,
+        ): Boolean {
+            if (composeView.parent === this && composeView.isVisible) {
+                if (composeView.requestFocus(direction, previouslyFocusedRect)) {
+                    return true
+                }
+            }
+            return super.onRequestFocusInDescendants(direction, previouslyFocusedRect)
         }
 
         /**
@@ -162,26 +188,6 @@ public class ParchmentComposeRow
                 owner.handleChildRemoved(child)
                 delegate?.onChildViewRemoved(parent, child)
             }
-        }
-
-        private object ComposeContentIdObserver : OnHierarchyChangeListener {
-            const val ROW_VIEW_ID = 0x00504352
-            private const val CONTENT_VIEW_ID = 0x00504353
-
-            override fun onChildViewAdded(
-                parent: View,
-                child: View,
-            ) {
-                if (child.id == NO_ID) {
-                    @SuppressLint("ResourceType")
-                    child.id = CONTENT_VIEW_ID
-                }
-            }
-
-            override fun onChildViewRemoved(
-                parent: View,
-                child: View,
-            ) = Unit
         }
     }
 

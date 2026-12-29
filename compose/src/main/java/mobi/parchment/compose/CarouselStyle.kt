@@ -3,11 +3,11 @@
 
 package mobi.parchment.compose
 
-import android.widget.Adapter
 import androidx.compose.runtime.Immutable
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 
 internal const val DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR: Float = 0.5f
+private const val CAROUSEL_STYLE_HASH_MULTIPLIER = 31
 
 /**
  * Immutable pixel-based visual styling for [ParchmentCarousel].
@@ -23,7 +23,8 @@ internal const val DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR: Float = 0.5f
  * @property focalSnap whether drag releases and flings snap to reachable focal offsets
  */
 @Immutable
-public data class CarouselStyle(
+@Suppress("LongParameterList")
+public class CarouselStyle(
     public val preset: MaskedCarouselView.Preset,
     public val preferredCardWidthPx: Int,
     public val cornerRadiusPx: Float = 0f,
@@ -43,38 +44,7 @@ public data class CarouselStyle(
     }
 
     /**
-     * Binary-compatibility constructor forwarding precompiled 4-parameter callers to the full
-     * [CarouselStyle] constructor.
-     *
-     * @param preset carousel sizing preset
-     * @param preferredCardWidthPx positive preferred card width in pixels
-     * @param cornerRadiusPx finite nonnegative corner mask radius in pixels
-     * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
-     */
-    @Deprecated(
-        message = "Binary compatibility constructor for callers compiled before carousel extensions were added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    public constructor(
-        preset: MaskedCarouselView.Preset,
-        preferredCardWidthPx: Int,
-        cornerRadiusPx: Float = 0f,
-        hardwareShaderMasking: Boolean = true,
-    ) : this(
-        preset = preset,
-        preferredCardWidthPx = preferredCardWidthPx,
-        cornerRadiusPx = cornerRadiusPx,
-        hardwareShaderMasking = hardwareShaderMasking,
-        isVertical = false,
-        isCircular = false,
-        itemMaskParallaxFactor = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
-        tapToFocus = false,
-        focalSnap = false,
-    )
-
-    /**
-     * Binary-compatibility constructor forwarding precompiled 8-parameter callers to the full
-     * [CarouselStyle] constructor.
+     * Returns a copy of this [CarouselStyle] overriding any provided properties.
      *
      * @param preset carousel sizing preset
      * @param preferredCardWidthPx positive preferred card width in pixels
@@ -84,82 +54,9 @@ public data class CarouselStyle(
      * @param isCircular whether the carousel wraps infinitely at both ends
      * @param itemMaskParallaxFactor normalized content alignment factor in `[0f, 1f]` inside clipped windows
      * @param tapToFocus whether tapping a cropped non-focal preview card smoothly scrolls it into focus
+     * @param focalSnap whether drag releases and flings snap to reachable focal offsets
+     * @return copied immutable [CarouselStyle]
      */
-    @Deprecated(
-        message = "Binary compatibility constructor for callers compiled before focalSnap was added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    @Suppress("LongParameterList")
-    public constructor(
-        preset: MaskedCarouselView.Preset,
-        preferredCardWidthPx: Int,
-        cornerRadiusPx: Float = 0f,
-        hardwareShaderMasking: Boolean = true,
-        isVertical: Boolean = false,
-        isCircular: Boolean = false,
-        itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
-        tapToFocus: Boolean = false,
-    ) : this(
-        preset = preset,
-        preferredCardWidthPx = preferredCardWidthPx,
-        cornerRadiusPx = cornerRadiusPx,
-        hardwareShaderMasking = hardwareShaderMasking,
-        isVertical = isVertical,
-        isCircular = isCircular,
-        itemMaskParallaxFactor = itemMaskParallaxFactor,
-        tapToFocus = tapToFocus,
-        focalSnap = false,
-    )
-
-    /**
-     * Binary-compatibility `copy` bridge preserving the pre-extension 4-parameter signature.
-     *
-     * @param preset carousel sizing preset
-     * @param preferredCardWidthPx positive preferred card width in pixels
-     * @param cornerRadiusPx finite nonnegative corner mask radius in pixels
-     * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
-     * @return copied [CarouselStyle] preserving extended layout options
-     */
-    @Deprecated(
-        message = "Binary compatibility copy bridge for callers compiled before carousel extensions were added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    public fun copy(
-        preset: MaskedCarouselView.Preset = this.preset,
-        preferredCardWidthPx: Int = this.preferredCardWidthPx,
-        cornerRadiusPx: Float = this.cornerRadiusPx,
-        hardwareShaderMasking: Boolean = this.hardwareShaderMasking,
-    ): CarouselStyle =
-        copy(
-            preset = preset,
-            preferredCardWidthPx = preferredCardWidthPx,
-            cornerRadiusPx = cornerRadiusPx,
-            hardwareShaderMasking = hardwareShaderMasking,
-            isVertical = isVertical,
-            isCircular = isCircular,
-            itemMaskParallaxFactor = itemMaskParallaxFactor,
-            tapToFocus = tapToFocus,
-            focalSnap = focalSnap,
-        )
-
-    /**
-     * Binary-compatibility `copy` bridge preserving the pre-`focalSnap` 8-parameter signature.
-     *
-     * @param preset carousel sizing preset
-     * @param preferredCardWidthPx positive preferred card width in pixels
-     * @param cornerRadiusPx finite nonnegative corner mask radius in pixels
-     * @param hardwareShaderMasking whether hardware shader masking is preferred when supported
-     * @param isVertical whether the carousel scrolls vertically instead of horizontally
-     * @param isCircular whether the carousel wraps infinitely at both ends
-     * @param itemMaskParallaxFactor normalized content alignment factor in `[0f, 1f]` inside clipped windows
-     * @param tapToFocus whether tapping a cropped non-focal preview card smoothly scrolls it into focus
-     * @return copied [CarouselStyle] preserving [focalSnap]
-     */
-    @Deprecated(
-        message = "Binary compatibility copy bridge for callers compiled before focalSnap was added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    @Suppress("LongParameterList")
     public fun copy(
         preset: MaskedCarouselView.Preset = this.preset,
         preferredCardWidthPx: Int = this.preferredCardWidthPx,
@@ -169,8 +66,9 @@ public data class CarouselStyle(
         isCircular: Boolean = this.isCircular,
         itemMaskParallaxFactor: Float = this.itemMaskParallaxFactor,
         tapToFocus: Boolean = this.tapToFocus,
+        focalSnap: Boolean = this.focalSnap,
     ): CarouselStyle =
-        copy(
+        CarouselStyle(
             preset = preset,
             preferredCardWidthPx = preferredCardWidthPx,
             cornerRadiusPx = cornerRadiusPx,
@@ -182,15 +80,36 @@ public data class CarouselStyle(
             focalSnap = focalSnap,
         )
 
-    internal fun apply(carousel: MaskedCarouselView<Adapter>) {
-        carousel.preset = preset
-        carousel.preferredCardWidth = preferredCardWidthPx
-        carousel.cardCornerRadius = cornerRadiusPx
-        carousel.isHardwareShaderMaskingEnabled = hardwareShaderMasking
-        carousel.isVertical = isVertical
-        carousel.isCircularScroll = isCircular
-        carousel.itemMaskParallaxFactor = itemMaskParallaxFactor
-        carousel.isTapToFocusEnabled = tapToFocus
-        carousel.isFocalSnapEnabled = focalSnap
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CarouselStyle) return false
+        return preset == other.preset &&
+            preferredCardWidthPx == other.preferredCardWidthPx &&
+            cornerRadiusPx == other.cornerRadiusPx &&
+            hardwareShaderMasking == other.hardwareShaderMasking &&
+            isVertical == other.isVertical &&
+            isCircular == other.isCircular &&
+            itemMaskParallaxFactor == other.itemMaskParallaxFactor &&
+            tapToFocus == other.tapToFocus &&
+            focalSnap == other.focalSnap
     }
+
+    override fun hashCode(): Int {
+        var result = preset.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + preferredCardWidthPx
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + cornerRadiusPx.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + hardwareShaderMasking.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + isVertical.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + isCircular.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + itemMaskParallaxFactor.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + tapToFocus.hashCode()
+        result = CAROUSEL_STYLE_HASH_MULTIPLIER * result + focalSnap.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "CarouselStyle(preset=$preset, preferredCardWidthPx=$preferredCardWidthPx, " +
+            "cornerRadiusPx=$cornerRadiusPx, hardwareShaderMasking=$hardwareShaderMasking, " +
+            "isVertical=$isVertical, isCircular=$isCircular, " +
+            "itemMaskParallaxFactor=$itemMaskParallaxFactor, tapToFocus=$tapToFocus, focalSnap=$focalSnap)"
 }

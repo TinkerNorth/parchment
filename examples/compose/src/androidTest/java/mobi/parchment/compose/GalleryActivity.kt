@@ -51,6 +51,9 @@ import mobi.parchment.widget.adapterview.gridpatternview.centerFittedPattern
 private const val GALLERY_LINK = "parchment://gallery/"
 private const val SCENE = "scene"
 private const val REDUCED_MOTION = "reduced_motion"
+private const val STATE_LAYOUT = "gallery_layout"
+private const val STATE_COMPOSE = "gallery_compose"
+private const val STATE_SAMPLE = "gallery_sample"
 private const val STATE_REDUCED_MOTION = "gallery_reduced_motion"
 
 private val SCENES =
@@ -109,7 +112,15 @@ class GalleryActivity :
         reducedMotion.value =
             savedInstanceState?.getBoolean(STATE_REDUCED_MOTION)
                 ?: intent.getBooleanExtra(REDUCED_MOTION, false)
-        if (savedInstanceState == null) openScene()
+        if (savedInstanceState != null) {
+            val savedLayoutOrdinal = savedInstanceState.getInt(STATE_LAYOUT, GalleryLayout.PATTERN.ordinal)
+            selected.value = GalleryLayout.entries.getOrElse(savedLayoutOrdinal) { GalleryLayout.PATTERN }
+            compose.value = savedInstanceState.getBoolean(STATE_COMPOSE, false)
+            sample.value = savedInstanceState.getBoolean(STATE_SAMPLE, false)
+            updateHint()
+        } else {
+            openScene()
+        }
         findViewById<ComposeView>(R.id.gallery_content).setContent {
             val currentLayout = selected.value
             val currentCompose = compose.value
@@ -123,6 +134,9 @@ class GalleryActivity :
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putInt(STATE_LAYOUT, selected.value.ordinal)
+        outState.putBoolean(STATE_COMPOSE, compose.value)
+        outState.putBoolean(STATE_SAMPLE, sample.value)
         outState.putBoolean(STATE_REDUCED_MOTION, reducedMotion.value)
     }
 

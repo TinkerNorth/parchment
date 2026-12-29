@@ -7,6 +7,8 @@
 
 Lmobi/parchment/compose/CollectionHost;
 HSPLmobi/parchment/compose/CollectionHost;->**(**)**
+Lmobi/parchment/compose/HostMountController;
+HSPLmobi/parchment/compose/HostMountController;->**(**)**
 Lmobi/parchment/compose/ParchmentListKt;
 HSPLmobi/parchment/compose/ParchmentListKt;->**(**)**
 Lmobi/parchment/compose/ParchmentShelfKt;
@@ -30,8 +32,12 @@ HSPLmobi/parchment/compose/ParchmentComposeRow;->onRowReleased()V
 HSPLmobi/parchment/compose/ParchmentComposeRow;->**(**)**
 Lmobi/parchment/compose/HostControllerBridge;
 HSPLmobi/parchment/compose/HostControllerBridge;->**(**)**
+Lmobi/parchment/compose/HostFocusCoordinator;
+HSPLmobi/parchment/compose/HostFocusCoordinator;->**(**)**
 Lmobi/parchment/compose/ParchmentHostController;
 HSPLmobi/parchment/compose/ParchmentHostController;->**(**)**
+Lmobi/parchment/compose/ParchmentPlaybackFocusHandle;
+HSPLmobi/parchment/compose/ParchmentPlaybackFocusHandle;->**(**)**
 Lmobi/parchment/compose/ParchmentItemCallbacks;
 HSPLmobi/parchment/compose/ParchmentItemCallbacks;->**(**)**
 Lmobi/parchment/compose/ParchmentListController;
@@ -57,13 +63,12 @@ Lmobi/parchment/compose/ComposeNestedFling;
 HSPLmobi/parchment/compose/ComposeNestedFling;->**(**)**
 Lmobi/parchment/compose/ParchmentDensityKt;
 HSPLmobi/parchment/compose/ParchmentDensityKt;->**(**)**
-Lmobi/parchment/compose/ParchmentPrefetchConfig;
-HSPLmobi/parchment/compose/ParchmentPrefetchConfig;->**(**)**
+Lmobi/parchment/compose/ParchmentHostPrefetchConfig;
+HSPLmobi/parchment/compose/ParchmentHostPrefetchConfig;->**(**)**
 Lmobi/parchment/compose/ShelfStateKt;
 HSPLmobi/parchment/compose/ShelfStateKt;->**(**)**
 Lmobi/parchment/compose/ShelfSaver;
 Lmobi/parchment/compose/CarouselStyle;
-HSPLmobi/parchment/compose/CarouselStyle;->apply$parchment_compose(Lmobi/parchment/widget/adapterview/MaskedCarouselView;)V
 Lmobi/parchment/compose/ParchmentCarouselController;
 HSPLmobi/parchment/compose/ParchmentCarouselController;->**(**)**
 Lmobi/parchment/compose/ParallaxLayers;

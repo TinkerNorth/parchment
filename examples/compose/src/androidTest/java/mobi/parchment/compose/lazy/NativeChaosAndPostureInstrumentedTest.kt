@@ -46,7 +46,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -186,7 +186,7 @@ class NativeChaosAndPostureInstrumentedTest {
             Column(Modifier.fillMaxSize()) {
                 LazyParchmentCarousel(
                     modifier = Modifier.fillMaxWidth().height(carouselHeight),
-                    preset = MaskedCarouselView.Preset.CENTERED_HERO,
+                    preset = ParchmentCarouselPreset.CENTERED_HERO,
                     preferredCardWidth = preferredWidth,
                     state = carouselState,
                     focalSnap = true,

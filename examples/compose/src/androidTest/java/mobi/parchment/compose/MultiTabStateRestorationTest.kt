@@ -181,6 +181,7 @@ class MultiTabStateRestorationTest {
                 }
                 val recreated = content.allViews.filterIsInstance<MasonryGridView<*>>().single()
                 assertEquals(48, recreated.adapter.count)
+                assertEquals(120L, recreated.scrollOffsetPixels)
             }
         }
     }

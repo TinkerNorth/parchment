@@ -60,11 +60,11 @@ import mobi.parchment.compose.lazy.LazyParchmentPager
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentCardDeckState
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentMotionPresets
 import mobi.parchment.compose.lazy.ParchmentSpatialMotionPolicy
 import mobi.parchment.compose.lazy.ParchmentState
 import mobi.parchment.compose.lazy.parchmentSpatialMotion
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -442,7 +442,7 @@ class ComposeSpatial3DAndCircularHardeningInstrumentedTest {
             val topHalfHeight = with(density) { 100.toDp() }
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.CENTERED_HERO,
+                preset = ParchmentCarouselPreset.CENTERED_HERO,
                 preferredCardWidth = preferredWidth,
                 state = carouselState,
                 focalSnap = true,

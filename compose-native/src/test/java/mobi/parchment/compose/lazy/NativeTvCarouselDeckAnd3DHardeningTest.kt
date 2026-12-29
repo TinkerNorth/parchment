@@ -57,9 +57,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
-import mobi.parchment.widget.adapterview.HapticDetentType
-import mobi.parchment.widget.adapterview.MaskedCarouselView
-import mobi.parchment.widget.adapterview.SectionScrubber
+import mobi.parchment.compose.lazy.internal.motion.CardSurfaceDrawNode
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -81,16 +79,16 @@ import kotlin.math.abs
 public class NativeTvCarouselDeckAnd3DHardeningTest {
     @Test
     public fun carouselFocusToFocalAlignsPeekingCardsAcrossAllFivePresetsAndCircular() {
-        for (preset in MaskedCarouselView.Preset.entries) {
+        for (preset in ParchmentCarouselPreset.entries) {
             verifyCarouselFocusToFocal(preset = preset, circular = false, focusToFocus = true)
         }
         verifyCarouselFocusToFocal(
-            preset = MaskedCarouselView.Preset.HERO,
+            preset = ParchmentCarouselPreset.HERO,
             circular = true,
             focusToFocus = true,
         )
         verifyCarouselFocusToFocal(
-            preset = MaskedCarouselView.Preset.HERO,
+            preset = ParchmentCarouselPreset.HERO,
             circular = false,
             focusToFocus = false,
         )
@@ -99,6 +97,42 @@ public class NativeTvCarouselDeckAnd3DHardeningTest {
     @Test
     public fun carouselHeroDpadRightExpandsCard1UnderTvPivotBringIntoViewSpec() {
         verifyCarouselHeroDpadUnderTvPivotSpec()
+    }
+
+    @Test
+    public fun carouselRetainsScrollingAndFocusAlignmentAfterOptionsAndMaskChange() {
+        val state = ParchmentState()
+        val cards = List(6) { FocusRequester() }
+        var align by mutableStateOf(false)
+        var radius by mutableStateOf(0.dp)
+        withTv6Host(480, 220, content = {
+            LazyParchmentCarousel(
+                modifier = Modifier.fillMaxSize(),
+                state = state,
+                preferredCardWidth = 220.dp,
+                options = ParchmentCarouselOptions(focusToFocus = align),
+                cornerRadius = radius,
+                overscrollEffect = null,
+            ) {
+                items(cards.size) { index ->
+                    Box(Modifier.fillMaxSize().focusRequester(cards[index]).focusable())
+                }
+            }
+        }) { host ->
+            val full = checkNotNull(state.layoutInfo.findVisibleItem(0)).size.width
+            assertTrue(checkNotNull(state.layoutInfo.findVisibleItem(1)).size.width < full)
+            align = true
+            host.stepFrames(2)
+            assertTrue(state.canScrollForward)
+            radius = 12.dp
+            host.stepFrames(2)
+            assertTrue(state.canScrollForward)
+            assertTrue(cards[1].requestFocus())
+            host.stepFrames(35)
+            assertEquals(full, checkNotNull(state.layoutInfo.findVisibleItem(1)).size.width)
+            assertTrue(state.canScrollBackward)
+        }
+        assertNull(state.scrollEngine.host)
     }
 
     @Test
@@ -173,7 +207,7 @@ public class NativeTvCarouselDeckAnd3DHardeningTest {
 }
 
 private fun verifyCarouselFocusToFocal(
-    preset: MaskedCarouselView.Preset,
+    preset: ParchmentCarouselPreset,
     circular: Boolean,
     focusToFocus: Boolean,
 ) {
@@ -213,7 +247,7 @@ private fun verifyCarouselFocusToFocal(
         if (focusToFocus) {
             assertTrue(
                 "Preset $preset (circular=$circular) must scroll peeking card $targetIdx toward focal slot",
-                state.scrollOffsetPixels != beforeOffset || preset == MaskedCarouselView.Preset.FULL_SCREEN,
+                state.scrollOffsetPixels != beforeOffset || preset == ParchmentCarouselPreset.FULL_SCREEN,
             )
         } else {
             assertEquals(beforeOffset, state.scrollOffsetPixels)
@@ -229,7 +263,7 @@ private fun verifyCarouselHeroDpadUnderTvPivotSpec() {
         CompositionLocalProvider(LocalBringIntoViewSpec provides ParchmentPivotBringIntoViewSpec(0.25f)) {
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.HERO,
+                preset = ParchmentCarouselPreset.HERO,
                 preferredCardWidth = 220.dp,
                 state = state,
                 spacing = 8.dp,
@@ -299,7 +333,7 @@ private fun verifyAutoPlayCarouselHostFocusAndDpadReset() {
             Box(Modifier.size(40.dp).focusRequester(outsideReq).focusable())
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxWidth().weight(1f),
-                preset = MaskedCarouselView.Preset.HERO,
+                preset = ParchmentCarouselPreset.HERO,
                 preferredCardWidth = 220.dp,
                 state = carouselState,
                 overscrollEffect = null,
@@ -785,11 +819,11 @@ private fun verifyHapticSoundFallbackAndSilentTvShortCircuit() {
     val fallbackController = ParchmentHapticDetentController(fallbackConfig)
     assertFalse(fallbackController.resolveHasVibrator(activity))
     assertTrue(fallbackController.hasActiveOutput(activity))
-    assertTrue(fallbackController.trigger(view, HapticDetentType.SNAP_TICK, velocityPxPerSec = 0f))
+    assertTrue(fallbackController.trigger(view, ParchmentHapticDetentType.SNAP_TICK, velocityPxPerSec = 0f))
     assertEquals(listOf(SoundEffectConstants.NAVIGATION_DOWN), playedSounds)
-    assertTrue(fallbackController.trigger(view, HapticDetentType.REJECT, velocityPxPerSec = 0f))
+    assertTrue(fallbackController.trigger(view, ParchmentHapticDetentType.REJECT, velocityPxPerSec = 0f))
     assertEquals(SoundEffectConstants.NAVIGATION_UP, playedSounds.last())
-    assertTrue(fallbackController.trigger(view, HapticDetentType.CONFIRM, velocityPxPerSec = 0f))
+    assertTrue(fallbackController.trigger(view, ParchmentHapticDetentType.CONFIRM, velocityPxPerSec = 0f))
     assertEquals(SoundEffectConstants.CLICK, playedSounds.last())
 
     // Silent TV (no vibrator + soundFallbackEnabled = false) short-circuits observer cleanly.
@@ -958,9 +992,9 @@ private fun Tv6ScrubberAlignHarness(
 ) {
     val sections =
         ParchmentSectionList.of(
-            SectionScrubber.Section(1L, "A", 0),
-            SectionScrubber.Section(2L, "B", 4),
-            SectionScrubber.Section(3L, "C", 8),
+            ParchmentSection(1L, "A", 0),
+            ParchmentSection(2L, "B", 4),
+            ParchmentSection(3L, "C", 8),
         )
     val density = LocalDensity.current
     val rowH = with(density) { 100.toDp() }
@@ -1032,10 +1066,7 @@ private fun verifyMorphContainerFocusRestoreAcrossModes() {
             state.layoutInfo.visibleItemsInfo.isNotEmpty(),
         )
         assertEquals(Orientation.Horizontal, state.layoutInfo.orientation)
-        // TODO(Wave C2): tighten to anchor on lastFocusedKey (3L) and `assertEquals(3L, liveFocusedKey.get())`
-        // once ParchmentMorphContainer anchors to lastFocusedKey when focused, snapshots
-        // containerHasFocus read-only before detach, and restores focus post-placement.
-        assertNoFocusHijack("GRID -> CAROUSEL", liveFocusedKey.get(), expectedKey = 3L)
+        assertEquals("GRID -> CAROUSEL must restore focus to the same key", 3L, liveFocusedKey.get())
 
         focusedKeys.clear()
         mode = ParchmentMorphMode.LIST
@@ -1046,23 +1077,7 @@ private fun verifyMorphContainerFocusRestoreAcrossModes() {
                 state.layoutInfo.visibleItemsInfo.any { it.key == 3L },
         )
         assertEquals(Orientation.Vertical, state.layoutInfo.orientation)
-        // TODO(Wave C2): tighten to `assertEquals(3L, liveFocusedKey.get())` once
-        // ParchmentMorphContainer restores focus post-placement across CAROUSEL -> LIST.
-        assertNoFocusHijack("CAROUSEL -> LIST", liveFocusedKey.get(), expectedKey = 3L)
-    }
-}
-
-private fun assertNoFocusHijack(
-    transition: String,
-    liveKey: Long,
-    expectedKey: Long,
-) {
-    if (liveKey != NO_FOCUSED_KEY) {
-        assertEquals(
-            "Focus after $transition must restore to $expectedKey or drop cleanly (never hijack another item)",
-            expectedKey,
-            liveKey,
-        )
+        assertEquals("CAROUSEL -> LIST must restore focus to the same key", 3L, liveFocusedKey.get())
     }
 }
 

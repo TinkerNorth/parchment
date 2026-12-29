@@ -21,7 +21,12 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import mobi.parchment.widget.adapterview.HapticDetentType
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
+import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -113,7 +118,7 @@ public class NativeHapticsLassoDragKeyboardTest {
     }
 
     @Test
-    public fun hapticDetentConfigValidatesAndConvertsToLibraryConfig() {
+    public fun hapticDetentConfigValidatesAndSupportsValueEquality() {
         val custom =
             ParchmentHapticDetentConfig(
                 enabled = true,
@@ -123,13 +128,12 @@ public class NativeHapticsLassoDragKeyboardTest {
                 scrubTickEnabled = false,
                 gestureDetentsEnabled = true,
             )
-        val lib = custom.toLibraryConfig()
-        assertTrue(lib.isEnabled)
-        assertEquals(30L, lib.minIntervalMs)
-        assertEquals(2_000f, lib.maxVelocityPxPerSec, 0.001f)
-        assertTrue(lib.isSnapTickEnabled)
-        assertFalse(lib.isScrubTickEnabled)
-        assertTrue(lib.isGestureDetentsEnabled)
+        assertTrue(custom.enabled)
+        assertEquals(30L, custom.minIntervalMillis)
+        assertEquals(2_000f, custom.maxVelocityPxPerSec, 0.001f)
+        assertTrue(custom.snapTickEnabled)
+        assertFalse(custom.scrubTickEnabled)
+        assertTrue(custom.gestureDetentsEnabled)
         assertEquals(custom, ParchmentHapticDetentConfig(true, 30L, 2_000f, true, false, true))
 
         try {
@@ -157,24 +161,24 @@ public class NativeHapticsLassoDragKeyboardTest {
         val view = RecordingHapticView(RuntimeEnvironment.getApplication())
         val controller = ParchmentHapticDetentController(config)
 
-        assertTrue(controller.trigger(view, HapticDetentType.SNAP_TICK, velocityPxPerSec = 1_500f))
-        assertFalse(controller.trigger(view, HapticDetentType.SNAP_TICK, velocityPxPerSec = 1_500f))
+        assertTrue(controller.trigger(view, ParchmentHapticDetentType.SNAP_TICK, velocityPxPerSec = 1_500f))
+        assertFalse(controller.trigger(view, ParchmentHapticDetentType.SNAP_TICK, velocityPxPerSec = 1_500f))
 
         ShadowSystemClock.advanceBy(35L, TimeUnit.MILLISECONDS)
-        assertTrue(controller.trigger(view, HapticDetentType.SNAP_TICK, velocityPxPerSec = 1_800f))
+        assertTrue(controller.trigger(view, ParchmentHapticDetentType.SNAP_TICK, velocityPxPerSec = 1_800f))
 
         ShadowSystemClock.advanceBy(40L, TimeUnit.MILLISECONDS)
-        assertFalse(controller.trigger(view, HapticDetentType.SNAP_TICK, velocityPxPerSec = 2_500f))
-        assertFalse(controller.trigger(view, HapticDetentType.SCRUB_TICK, velocityPxPerSec = 100f))
+        assertFalse(controller.trigger(view, ParchmentHapticDetentType.SNAP_TICK, velocityPxPerSec = 2_500f))
+        assertFalse(controller.trigger(view, ParchmentHapticDetentType.SCRUB_TICK, velocityPxPerSec = 100f))
 
-        assertTrue(controller.trigger(view, HapticDetentType.DRAG_START, velocityPxPerSec = 9_000f))
-        assertFalse(controller.trigger(view, HapticDetentType.CONFIRM))
+        assertTrue(controller.trigger(view, ParchmentHapticDetentType.DRAG_START, velocityPxPerSec = 9_000f))
+        assertFalse(controller.trigger(view, ParchmentHapticDetentType.CONFIRM))
         controller.reset()
-        assertTrue(controller.trigger(view, HapticDetentType.CONFIRM))
+        assertTrue(controller.trigger(view, ParchmentHapticDetentType.CONFIRM))
         assertEquals(4, view.feedbackConstants.size)
 
         val disabled = ParchmentHapticDetentController(ParchmentHapticDetentConfig.Disabled)
-        assertFalse(disabled.trigger(view, HapticDetentType.DRAG_START))
+        assertFalse(disabled.trigger(view, ParchmentHapticDetentType.DRAG_START))
 
         assertEquals(1_000f, computeBoundaryVelocityPxPerSec(deltaOffsetPx = 16L, deltaNanos = 16_000_000L), 1f)
         val info = createOffscreenSnapInfo(startIndex = 0, totalItems = 3, scrollOffset = 0L)
@@ -423,51 +427,49 @@ public class NativeHapticsLassoDragKeyboardTest {
     @Test
     public fun keyboardNavigationHandlesVerticalHorizontalReversedRtlAndEmptyBounds() {
         val vertical = createNavigableSurface(Orientation.Vertical, reverseLayout = false, itemCount = 25)
-        assertFalse(handleParchmentNavigationKey(vertical, Key.PageDown, KeyEventType.KeyUp))
-        assertFalse(handleParchmentNavigationKey(vertical, Key.Spacebar, KeyEventType.KeyDown))
+        assertFalse(KeyboardNav.handleNavigationKey(vertical, Key.PageDown, KeyEventType.KeyUp))
+        assertFalse(KeyboardNav.handleNavigationKey(vertical, Key.Spacebar, KeyEventType.KeyDown))
 
-        assertTrue(handleParchmentNavigationKey(vertical, Key.PageDown, KeyEventType.KeyDown))
+        assertTrue(KeyboardNav.handleNavigationKey(vertical, Key.PageDown, KeyEventType.KeyDown))
         assertEquals(400L, vertical.scrollOffset)
-        assertTrue(handleParchmentNavigationKey(vertical, Key.PageUp, KeyEventType.KeyDown))
+        assertTrue(KeyboardNav.handleNavigationKey(vertical, Key.PageUp, KeyEventType.KeyDown))
         assertEquals(0L, vertical.scrollOffset)
-        assertTrue(handleParchmentNavigationKey(vertical, Key.MoveEnd, KeyEventType.KeyDown))
+        assertTrue(KeyboardNav.handleNavigationKey(vertical, Key.MoveEnd, KeyEventType.KeyDown))
         assertEquals(24, vertical.lastJumpedIndex)
-        assertTrue(handleParchmentNavigationKey(vertical, Key.MoveHome, KeyEventType.KeyDown))
+        assertTrue(KeyboardNav.handleNavigationKey(vertical, Key.MoveHome, KeyEventType.KeyDown))
         assertEquals(0, vertical.lastJumpedIndex)
 
         val reversed = createNavigableSurface(Orientation.Vertical, reverseLayout = true, itemCount = 20)
         reversed.scrollHostState.scrollEngine.jumpTo(500L)
-        assertTrue(handleParchmentNavigationKey(reversed, Key.PageDown, KeyEventType.KeyDown))
+        assertTrue(KeyboardNav.handleNavigationKey(reversed, Key.PageDown, KeyEventType.KeyDown))
         assertEquals(100L, reversed.scrollOffset)
-        assertTrue(handleParchmentNavigationKey(reversed, Key.PageUp, KeyEventType.KeyDown))
+        assertTrue(KeyboardNav.handleNavigationKey(reversed, Key.PageUp, KeyEventType.KeyDown))
         assertEquals(500L, reversed.scrollOffset)
 
         val horizontal = createNavigableSurface(Orientation.Horizontal, reverseLayout = false, itemCount = 20)
         horizontal.scrollHostState.scrollEngine.jumpTo(500L)
-        val ltr = LayoutDirection.Ltr
-        val rtl = LayoutDirection.Rtl
-        assertTrue(handleParchmentNavigationKey(horizontal, Key.PageDown, KeyEventType.KeyDown, ltr))
+        assertTrue(KeyboardNav.handleNavigationKey(horizontal, Key.PageDown, KeyEventType.KeyDown))
         assertEquals(900L, horizontal.scrollOffset)
-        assertTrue(handleParchmentNavigationKey(horizontal, Key.PageDown, KeyEventType.KeyDown, rtl))
+        assertTrue(KeyboardNav.handleNavigationKey(horizontal, Key.PageDown, KeyEventType.KeyDown))
         assertEquals(1_300L, horizontal.scrollOffset)
-        assertTrue(handleParchmentNavigationKey(horizontal, Key.PageUp, KeyEventType.KeyDown, rtl))
+        assertTrue(KeyboardNav.handleNavigationKey(horizontal, Key.PageUp, KeyEventType.KeyDown))
         assertEquals(900L, horizontal.scrollOffset)
 
         val horizontalReversed = createNavigableSurface(Orientation.Horizontal, reverseLayout = true, itemCount = 20)
         horizontalReversed.scrollHostState.scrollEngine.jumpTo(900L)
-        assertTrue(handleParchmentNavigationKey(horizontalReversed, Key.PageDown, KeyEventType.KeyDown, rtl))
+        assertTrue(KeyboardNav.handleNavigationKey(horizontalReversed, Key.PageDown, KeyEventType.KeyDown))
         assertEquals(500L, horizontalReversed.scrollOffset)
-        assertTrue(handleParchmentNavigationKey(horizontalReversed, Key.PageUp, KeyEventType.KeyDown, rtl))
+        assertTrue(KeyboardNav.handleNavigationKey(horizontalReversed, Key.PageUp, KeyEventType.KeyDown))
         assertEquals(900L, horizontalReversed.scrollOffset)
 
         val empty = createNavigableSurface(Orientation.Vertical, reverseLayout = false, itemCount = 0)
-        assertFalse(handleParchmentNavigationKey(empty, Key.PageDown, KeyEventType.KeyDown))
-        assertFalse(handleParchmentNavigationKey(empty, Key.PageUp, KeyEventType.KeyDown))
-        assertFalse(handleParchmentNavigationKey(empty, Key.MoveHome, KeyEventType.KeyDown))
-        assertFalse(handleParchmentNavigationKey(empty, Key.MoveEnd, KeyEventType.KeyDown))
+        assertFalse(KeyboardNav.handleNavigationKey(empty, Key.PageDown, KeyEventType.KeyDown))
+        assertFalse(KeyboardNav.handleNavigationKey(empty, Key.PageUp, KeyEventType.KeyDown))
+        assertFalse(KeyboardNav.handleNavigationKey(empty, Key.MoveHome, KeyEventType.KeyDown))
+        assertFalse(KeyboardNav.handleNavigationKey(empty, Key.MoveEnd, KeyEventType.KeyDown))
 
         val nonScrollable = createNavigableSurface(Orientation.Vertical, false, itemCount = 2, maxScroll = 0L)
-        assertFalse(handleParchmentNavigationKey(nonScrollable, Key.PageDown, KeyEventType.KeyDown))
+        assertFalse(KeyboardNav.handleNavigationKey(nonScrollable, Key.PageDown, KeyEventType.KeyDown))
     }
 
     private fun createOffscreenSnapInfo(
@@ -647,7 +649,12 @@ public class NativeHapticsLassoDragKeyboardTest {
         ): Long {
             val wrapped = Math.floorMod(index, totalItems)
             val targetInPeriod = wrapped.toLong() * itemExtentPx.toLong() + edgeFromPadding.toLong()
-            return nearestCircularOffset(currentScrollOffset, period, targetInPeriod, maxScrollOffset)
+            return CircularVirtualSpace.nearestCircularOffset(
+                currentScrollOffset,
+                period,
+                targetInPeriod,
+                maxScrollOffset,
+            )
         }
     }
 

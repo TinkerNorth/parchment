@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import mobi.parchment.compose.ParchmentShelf
 import mobi.parchment.compose.lazy.LazyParchmentList
 import mobi.parchment.compose.lazy.LazyParchmentShelf
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 import mobi.parchment.compose.lazy.ParchmentItemGestureCallbacks
 import mobi.parchment.compose.lazy.ParchmentItemGestureConfig
 import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
@@ -57,7 +58,6 @@ import mobi.parchment.compose.lazy.rememberParchmentItemGestureState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.rememberShelfStateStore
 import mobi.parchment.widget.adapterview.ShelfStateStore
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import kotlin.math.abs
 
 private const val FOURTH_SHELF_ID: Long = 104L
@@ -543,7 +543,7 @@ private object SocialFeedParts {
         section: SocialShelfSection,
         shelfState: ParchmentState,
         cardHeightDp: Dp,
-        extentProvider: ItemExtentProvider,
+        extentProvider: ParchmentItemExtentProvider,
         onReactCard: () -> Unit,
     ) {
         val tokens = LocalCoastalTokens.current

@@ -22,7 +22,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
@@ -55,9 +54,9 @@ class HostControllerTest {
         assertEquals(0, controller.scrollByPixels(40))
         controller.stopScroll()
         controller.selectPosition(3)
-        controller.setFollowTailThreshold(48)
-        controller.clearFollowTailThreshold()
-        controller.setSnapAlignment(SnapAlignment(0.0, 0.0))
+        controller.followTailThresholdPx = 48
+        controller.followTailThresholdPx = null
+        controller.snapAlignment = SnapAlignment(0.0, 0.0)
 
         runBlocking {
             assertNull(controller.smoothScrollToPosition(5))
@@ -66,7 +65,7 @@ class HostControllerTest {
 
         var invalidDistance: IllegalArgumentException? = null
         try {
-            controller.setFollowTailThreshold(-1)
+            controller.followTailThresholdPx = -1
         } catch (expected: IllegalArgumentException) {
             invalidDistance = expected
         }
@@ -194,9 +193,9 @@ class HostControllerTest {
         assertTrue(controller.isAttached)
 
         activity.scenario.onActivity {
-            controller.setSnapAlignment(SnapAlignment(0.0, 0.0))
-            controller.setFollowTailThreshold(48)
-            controller.clearFollowTailThreshold()
+            controller.snapAlignment = SnapAlignment(0.0, 0.0)
+            controller.followTailThresholdPx = 48
+            controller.followTailThresholdPx = null
             val consumed = controller.scrollByPixels(40)
             assertEquals(40, consumed)
             controller.scrollToPosition(12)
@@ -347,7 +346,7 @@ class HostControllerTest {
             val current = queue.removeFirst()
             for (index in 0 until current.childCount) {
                 val child = current.getChildAt(index)
-                if (child is ListView<*> && child.id == R.id.parchment_compose_list) {
+                if (child is ListView<*>) {
                     found.add(child)
                 } else if (child is ViewGroup) {
                     queue.addLast(child)

@@ -54,7 +54,7 @@ public final class CodeShapeAndSuppressionRulesTest {
                             "sample/src/main/java",
                             "examples/compose/showcase/src/main/java"));
 
-    /** Shrinking ledger: 18 legacy `:library` files over 1,000 LOC (burn to 0 in Wave B). */
+    /** Shrinking ledger: 17 legacy `:library` files over 1,000 LOC (burn to 0 in Wave B). */
     private static final Map<String, Integer> LEGACY_OVERSIZED_LIBRARY_FILES =
             buildLegacyOversizedFilesLedger();
 
@@ -66,7 +66,7 @@ public final class CodeShapeAndSuppressionRulesTest {
     private static final Map<String, Integer> LEGACY_LIBRARY_METHOD_REFS =
             buildLegacyLibraryMethodRefLedger();
 
-    /** Shrinking ledger: 3 anonymous classes in 3 `:library` files (burn to 0 in Wave B1/B2). */
+    /** Shrinking ledger: 2 anonymous classes in 2 `:library` files (burn to 0 in Wave B1/B2). */
     private static final Map<String, Integer> LEGACY_LIBRARY_ANONYMOUS_CLASSES =
             buildLegacyLibraryAnonymousClassLedger();
 
@@ -291,9 +291,6 @@ public final class CodeShapeAndSuppressionRulesTest {
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java",
                 2239);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/listview/ExtentSumTree.java",
-                1724);
         return Collections.unmodifiableMap(map);
     }
 
@@ -323,9 +320,6 @@ public final class CodeShapeAndSuppressionRulesTest {
                 "library/src/main/java/mobi/parchment/widget/adapterview/LayoutManagerState.java",
                 1);
         map.put("library/src/main/java/mobi/parchment/widget/adapterview/ThermalGovernor.java", 1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/listview/ItemExtentIndex.java",
-                1);
         return Collections.unmodifiableMap(map);
     }
 

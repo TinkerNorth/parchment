@@ -25,15 +25,44 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ParchmentSemantics
+import mobi.parchment.compose.lazy.internal.core.ResolvedContentPadding
+import mobi.parchment.compose.lazy.internal.core.SemanticsCore
+import mobi.parchment.compose.lazy.internal.layout.CarouselEngineCache
+import mobi.parchment.compose.lazy.internal.layout.CarouselFocalSnapFlingBehavior
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
+import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
+import mobi.parchment.compose.lazy.internal.layout.MeasuredPage
+import mobi.parchment.compose.lazy.internal.layout.PagerLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.PagerMeasureFrame
+import mobi.parchment.compose.lazy.internal.layout.PagerRestoreRequest
+import mobi.parchment.compose.lazy.internal.layout.PagerViewportSpec
+import mobi.parchment.compose.lazy.internal.layout.PagerWindowCore
+import mobi.parchment.compose.lazy.internal.layout.SnapDeltaOptions
+import mobi.parchment.compose.lazy.internal.layout.circularCenterSlot
+import mobi.parchment.compose.lazy.internal.layout.circularTotalSlots
+import mobi.parchment.compose.lazy.internal.layout.computeSnapDelta
+import mobi.parchment.compose.lazy.internal.layout.resolveOffscreenFocusX
+import mobi.parchment.compose.lazy.internal.layout.resolvePagerFocusMainStart
+import mobi.parchment.compose.lazy.internal.layout.resolvePagerHorizontalX
+import mobi.parchment.compose.lazy.internal.layout.resolvePagerPageOffset
+import mobi.parchment.compose.lazy.internal.layout.restoreCarouselScrollOffset
+import mobi.parchment.compose.lazy.internal.layout.restorePagerScrollOffset
+import mobi.parchment.compose.lazy.internal.motion.MultiLayerParallaxCache
+import mobi.parchment.compose.lazy.internal.motion.ParallaxPlaneStrip
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
+import mobi.parchment.compose.lazy.internal.motion.PreparedParallaxLayer
+import mobi.parchment.compose.lazy.internal.motion.StageViewport
+import mobi.parchment.compose.lazy.internal.motion.findVisibleParallaxSceneRange
+import mobi.parchment.compose.lazy.internal.motion.publishParallaxForegroundState
+import mobi.parchment.compose.lazy.internal.motion.restoreParallaxScrollOffset
 import mobi.parchment.widget.adapterview.ParallaxOptions
-import mobi.parchment.widget.adapterview.ParallaxPlaneStrip
-import mobi.parchment.widget.adapterview.ParallaxSceneEntry
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -206,23 +235,17 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
 
     @Test
     public fun pagerScrollOffsetUsesPositiveSignAndSupportsCircularShortestPath() {
-        val finiteBounds = PagerScrollBounds(5, stridePx = 300, circular = false, 0L, maxScrollOffset = 1_200L)
-        assertEquals(700L, resolvePagerScrollOffsetForItem(index = 2, edgeFromPadding = 100, finiteBounds))
-        assertNull(resolvePagerScrollOffsetForItem(index = -1, edgeFromPadding = 0, finiteBounds))
-        assertNull(resolvePagerScrollOffsetForItem(index = 5, edgeFromPadding = 0, finiteBounds))
-
         val center = circularCenterSlot(5)
-        val circularBounds =
-            PagerScrollBounds(
-                itemCount = 5,
-                stridePx = 300,
-                circular = true,
-                currentScrollOffset = center * 300L,
-                maxScrollOffset = (circularTotalSlots(5) - 1L) * 300L,
-            )
+        val period = 5L * 300L
+        val maxScroll = (circularTotalSlots(5) - 1L) * 300L
         assertEquals(
             (center + 2L) * 300L + 100L,
-            resolvePagerScrollOffsetForItem(index = 2, edgeFromPadding = 100, circularBounds),
+            CircularVirtualSpace.nearestCircularOffset(
+                currentOffset = center * 300L,
+                periodLength = period,
+                targetInPeriod = 2L * 300L + 100L,
+                maxScroll = maxScroll,
+            ),
         )
     }
 
@@ -234,13 +257,15 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         val viewport = PagerViewportSpec(400, 200, mainExtent = 400, pageMain = 300, pageCross = 200, stride = 300)
         val padding = ResolvedContentPadding(beforePx = 50, afterPx = 50, crossStartPx = 0, crossEndPx = 0)
         val frame = PagerMeasureFrame(provider, viewport, padding, currentOffset = 0L, effectiveCircular = false)
+        val focusExtra =
+            MeasuredPage(2, 12L, 400, 0, StubPlaceable(300, 200)).also { it.isFocusExtra = true }
         val pages =
             listOf(
                 MeasuredPage(0, 10L, mainStart = 60, crossStart = 0, placeable = StubPlaceable(300, 200)),
                 MeasuredPage(1, 11L, mainStart = 360, crossStart = 0, placeable = StubPlaceable(300, 200)),
-                MeasuredPage(2, 12L, 400, 0, StubPlaceable(300, 200), FOCUS_EXTRA_MEASURED_PAGE_FLAGS),
+                focusExtra,
             )
-        publishPagerInfo(state, config, frame, pages, isRtl = true)
+        PagerWindowCore.publishInfo(state, config, frame, pages, isRtl = true)
 
         val visible = state.layoutInfo.visibleItemsInfo
         assertEquals(2, visible.size)
@@ -271,13 +296,13 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
 
         val hSize = IntSize(300, 200)
         val hViewport = IntSize(400, 200)
-        val ltr = PagerAxisFlags(vertical = false, isRtl = false)
-        val rtl = PagerAxisFlags(vertical = false, isRtl = true)
+        val ltr = 0
+        val rtl = PagerWindowCore.AXIS_RTL
         assertEquals(IntOffset(-300, 0), resolvePagerPageOffset(leadingMain, 0, hSize, hViewport, ltr))
         assertEquals(IntOffset(400, 0), resolvePagerPageOffset(leadingMain, 0, hSize, hViewport, rtl))
         assertEquals(IntOffset(-300, 0), resolvePagerPageOffset(trailingMain, 0, hSize, hViewport, rtl))
 
-        val vReversed = PagerAxisFlags(vertical = true, isRtl = false, reverseLayout = true)
+        val vReversed = PagerWindowCore.AXIS_VERTICAL or PagerWindowCore.AXIS_REVERSE
         assertEquals(
             IntOffset(0, 200),
             resolvePagerPageOffset(leadingMain, 0, IntSize(400, 300), IntSize(400, 200), vReversed),
@@ -286,19 +311,19 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
 
     @Test
     public fun carouselCacheReusesSurfaceRestoresAnchorAndMirrorsFocus() {
-        val cache = CarouselSurfaceCache()
-        val configA = CarouselLayoutConfig(MaskedCarouselView.Preset.HERO, 180, 48, 8, isInspection = false)
+        val cache = CarouselEngineCache()
+        val configA = CarouselLayoutConfig(ParchmentCarouselPreset.HERO, 180, 48, 8, isInspection = false)
         val first = cache.resolve(widthPx = 400, config = configA, itemCount = 8)
         assertSame(first, cache.resolve(widthPx = 400, config = configA, itemCount = 8))
 
         val resized = cache.resolve(widthPx = 600, config = configA, itemCount = 8)
         assertNotSame(first, resized)
-        val multiConfig = CarouselLayoutConfig(MaskedCarouselView.Preset.MULTI_BROWSE, 180, 48, 8, false)
+        val multiConfig = CarouselLayoutConfig(ParchmentCarouselPreset.MULTI_BROWSE, 180, 48, 8, false)
         assertNotSame(resized, cache.resolve(widthPx = 600, config = multiConfig, itemCount = 8))
 
         val state = ParchmentState()
         val snapshot = buildIntervalSnapshot(8) { idx -> (idx + 100).toLong() }
-        state.scrollEngine.updateBounds(resized.maxScroll)
+        state.scrollEngine.updateBounds(resized.maxScroll())
         state.applyMeasureResult(
             info = ParchmentLayoutInfo.Empty,
             firstIndex = 3,
@@ -399,11 +424,11 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         assertSame(fg1, multiCache.foregroundCache.resolve(viewportHeight = 400, gapPx = 0, entries = fgEntries))
         assertNotSame(fg1, multiCache.foregroundCache.resolve(viewportHeight = 800, gapPx = 0, entries = fgEntries))
 
-        val bgConfig = ParallaxPlaneConfig(viewportHeight = 400, gapPx = 0, entries = bgEntries)
-        val s1 = multiCache.resolveLayerSurface(0, fg1, bgConfig, ParallaxOptions.DEFAULT)
-        assertSame(s1, multiCache.resolveLayerSurface(0, fg1, bgConfig, ParallaxOptions.DEFAULT))
+        val bgLayer = PreparedParallaxLayer(layerId = 0, depthFactor = 0.5f, entries = bgEntries, gapPx = 0) {}
+        val s1 = multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParallaxOptions.DEFAULT)
+        assertSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, ParallaxOptions.DEFAULT))
         val smooth = ParallaxOptions.Builder().curve(ParallaxOptions.Curve.SMOOTHSTEP).build()
-        assertNotSame(s1, multiCache.resolveLayerSurface(0, fg1, bgConfig, smooth))
+        assertNotSame(s1, multiCache.resolveLayerSurface(0, fg1, 400, bgLayer, smooth))
 
         val state = ParchmentState()
         state.scrollEngine.updateBounds(fg1.maximumScroll)
@@ -413,7 +438,7 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
             fgStrip = fg1,
             fgInfos = listOf(ParchmentItemInfo(1, 200L, IntOffset(0, -80), IntSize(300, 500))),
             offset = 580L,
-            viewportSize = IntSize(300, 400),
+            viewport = StageViewport(IntSize(300, 400), IntSize(300, 400), ParchmentAxisConfig.Default, 0),
         )
         assertEquals(80, state.firstVisibleItemScrollOffset)
         assertEquals(ParchmentAnchor(200L, 1, -80), state.anchor)
@@ -432,35 +457,45 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
 
     @Test
     public fun semanticsHandlesHorizontalRtlScrollDirectionAndAxisRange() {
-        assertFalse(isEffectiveReverseScrolling(Orientation.Vertical, reverseLayout = false, LayoutDirection.Ltr))
-        assertFalse(isEffectiveReverseScrolling(Orientation.Vertical, reverseLayout = false, LayoutDirection.Rtl))
-        assertTrue(isEffectiveReverseScrolling(Orientation.Vertical, reverseLayout = true, LayoutDirection.Ltr))
-        assertTrue(isEffectiveReverseScrolling(Orientation.Vertical, reverseLayout = true, LayoutDirection.Rtl))
-        assertFalse(isEffectiveReverseScrolling(Orientation.Horizontal, reverseLayout = false, LayoutDirection.Ltr))
-        assertTrue(isEffectiveReverseScrolling(Orientation.Horizontal, reverseLayout = false, LayoutDirection.Rtl))
-        assertTrue(isEffectiveReverseScrolling(Orientation.Horizontal, reverseLayout = true, LayoutDirection.Ltr))
-        assertFalse(isEffectiveReverseScrolling(Orientation.Horizontal, reverseLayout = true, LayoutDirection.Rtl))
+        val v = Orientation.Vertical
+        val h = Orientation.Horizontal
+        assertFalse(CircularVirtualSpace.isEffectiveReverseScrolling(v, reverseLayout = false, LayoutDirection.Ltr))
+        assertFalse(CircularVirtualSpace.isEffectiveReverseScrolling(v, reverseLayout = false, LayoutDirection.Rtl))
+        assertTrue(CircularVirtualSpace.isEffectiveReverseScrolling(v, reverseLayout = true, LayoutDirection.Ltr))
+        assertTrue(CircularVirtualSpace.isEffectiveReverseScrolling(v, reverseLayout = true, LayoutDirection.Rtl))
+        assertFalse(CircularVirtualSpace.isEffectiveReverseScrolling(h, reverseLayout = false, LayoutDirection.Ltr))
+        assertTrue(CircularVirtualSpace.isEffectiveReverseScrolling(h, reverseLayout = false, LayoutDirection.Rtl))
+        assertTrue(CircularVirtualSpace.isEffectiveReverseScrolling(h, reverseLayout = true, LayoutDirection.Ltr))
+        assertFalse(CircularVirtualSpace.isEffectiveReverseScrolling(h, reverseLayout = true, LayoutDirection.Rtl))
 
         val state = ParchmentState()
         state.scrollEngine.onRemeasurementAvailable(noopRemeasurement())
         state.scrollEngine.updateBounds(1_000L)
         val surface = FakeSemanticsSurface(state, Orientation.Horizontal, false, isCircular = false, 0L)
 
-        assertTrue(scrollSurfaceByDelta(surface, x = -120f, y = 0f, layoutDirection = LayoutDirection.Rtl))
+        assertTrue(
+            SemanticsCore.scrollSurfaceByDelta(surface, x = -120f, y = 0f, layoutDirection = LayoutDirection.Rtl),
+        )
         assertEquals(120L, state.scrollOffsetPixels)
         runBlocking {
-            val consumedRtl = scrollSurfaceByOffset(surface, Offset(-80f, 0f), layoutDirection = LayoutDirection.Rtl)
+            val rtlOffset = Offset(-80f, 0f)
+            val consumedRtl =
+                SemanticsCore.scrollSurfaceByOffset(surface, rtlOffset, layoutDirection = LayoutDirection.Rtl)
             assertEquals(-80f, consumedRtl.x, 1e-4f)
             assertEquals(200L, state.scrollOffsetPixels)
-            val consumedLtr = scrollSurfaceByOffset(surface, Offset(50f, 0f), layoutDirection = LayoutDirection.Ltr)
+            val ltrOffset = Offset(50f, 0f)
+            val consumedLtr =
+                SemanticsCore.scrollSurfaceByOffset(surface, ltrOffset, layoutDirection = LayoutDirection.Ltr)
             assertEquals(50f, consumedLtr.x, 1e-4f)
             assertEquals(250L, state.scrollOffsetPixels)
         }
-        val ltrRange = createScrollAxisRange(surface, layoutDirection = LayoutDirection.Ltr, isCircular = false)
+        val ltrRange =
+            SemanticsCore.createScrollAxisRange(surface, layoutDirection = LayoutDirection.Ltr, isCircular = false)
         assertFalse(ltrRange.reverseScrolling)
         assertEquals(250f, ltrRange.value(), 1e-4f)
         assertEquals(1_000f, ltrRange.maxValue(), 1e-4f)
-        val rtlRange = createScrollAxisRange(surface, layoutDirection = LayoutDirection.Rtl, isCircular = false)
+        val rtlRange =
+            SemanticsCore.createScrollAxisRange(surface, layoutDirection = LayoutDirection.Rtl, isCircular = false)
         assertTrue(rtlRange.reverseScrolling)
     }
 
@@ -469,17 +504,17 @@ public class NativeCarouselPagerSnapParallaxHardeningTest {
         val period = 1_500L
         val circularState = ParchmentState()
         circularState.scrollEngine.onRemeasurementAvailable(noopRemeasurement())
-        circularState.scrollEngine.updateBounds(circularVirtualMaxScroll(period))
-        circularState.scrollEngine.jumpTo(circularCenterOffset(period) + 375L)
+        circularState.scrollEngine.updateBounds(CircularVirtualSpace.circularVirtualMaxScroll(period))
+        circularState.scrollEngine.jumpTo(CircularVirtualSpace.circularCenterOffset(period) + 375L)
 
         val explicitSurface = FakeSemanticsSurface(circularState, Orientation.Horizontal, false, true, period)
-        val circularRange = createScrollAxisRange(explicitSurface, layoutDirection = LayoutDirection.Rtl)
+        val circularRange = SemanticsCore.createScrollAxisRange(explicitSurface, layoutDirection = LayoutDirection.Rtl)
         assertTrue(circularRange.reverseScrolling)
         assertEquals(375f, circularRange.value(), 1e-4f)
         assertEquals(1_500f, circularRange.maxValue(), 1e-4f)
 
         val inferredSurface = FakeSemanticsSurface(circularState, Orientation.Vertical, false, true, 0L)
-        val inferredRange = createScrollAxisRange(inferredSurface, isCircular = true)
+        val inferredRange = SemanticsCore.createScrollAxisRange(inferredSurface, isCircular = true)
         assertEquals(375f, inferredRange.value(), 1e-4f)
         assertEquals(1_500f, inferredRange.maxValue(), 1e-4f)
     }

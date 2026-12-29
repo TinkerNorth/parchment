@@ -59,8 +59,21 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import mobi.parchment.compose.lazy.internal.core.PrependAnchorOptions
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -190,8 +203,8 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
 
     @Test
     public fun autoPlayFiniteMultiBrowseAndUncontainedNeverStallAcrossWrapPingPongAndStop() {
-        verifyFiniteCarouselAutoPlay(MaskedCarouselView.Preset.MULTI_BROWSE, viewportWidth = 600, itemCount = 6)
-        verifyFiniteCarouselAutoPlay(MaskedCarouselView.Preset.UNCONTAINED, viewportWidth = 400, itemCount = 5)
+        verifyFiniteCarouselAutoPlay(ParchmentCarouselPreset.MULTI_BROWSE, viewportWidth = 600, itemCount = 6)
+        verifyFiniteCarouselAutoPlay(ParchmentCarouselPreset.UNCONTAINED, viewportWidth = 400, itemCount = 5)
     }
 
     @Test
@@ -454,7 +467,7 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         spatialState.attach(spatialController, spatialController)
         try {
             val ratios = ItemAspectRatios { 1f }
-            val spatialConfig = SpatialGridConfig(SpatialGridMode.MASONRY, ratios, fixedLanes = 2, 0, 0, 0)
+            val spatialConfig = SpatialGridConfig(true, ratios, fixedLanes = 2, 0, 0, 0)
             val spatialFlags =
                 SpatialGridFlags(
                     contentPadding = PaddingValues(),
@@ -486,7 +499,7 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
     }
 
     private fun verifyFiniteCarouselAutoPlay(
-        preset: MaskedCarouselView.Preset,
+        preset: ParchmentCarouselPreset,
         viewportWidth: Int,
         itemCount: Int,
     ) {
@@ -505,10 +518,11 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         controller.sync(
             CarouselLayoutConfig(
                 preset = preset,
-                metrics = CarouselMetricSpec(preferredWidthPx = 180, previewPx = 48, spacingPx = 8),
+                preferredWidthPx = 180,
+                previewPx = 48,
+                spacingPx = 8,
                 isInspection = false,
-                options = options,
-            ),
+            ).withOptions(options),
         )
         val measureScope = createCarouselMeasureProxy(viewportWidth, 200)
         val remeasurement =
@@ -521,10 +535,10 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         state.attach(controller, controller)
         try {
             remeasurement.forceRemeasure()
-            val surface = requireNotNull(controller.currentSurface)
+            val engine = requireNotNull(controller.currentEngine)
             val reachable = resolveAutoPlayReachableCount(state, itemCount)
             assertTrue("Expected finite $preset reachable count < itemCount", reachable in 2 until itemCount)
-            assertFiniteCarouselLoopModes(state, remeasurement, surface.maxScroll, preset, itemCount)
+            assertFiniteCarouselLoopModes(state, remeasurement, engine.maxScroll(), preset, itemCount)
         } finally {
             controller.dispose()
             state.detach(controller)
@@ -536,7 +550,7 @@ public class ControllersLifecycleAndAutoPlayHardeningTest {
         state: ParchmentState,
         remeasurement: Remeasurement,
         maxScroll: Long,
-        preset: MaskedCarouselView.Preset,
+        preset: ParchmentCarouselPreset,
         itemCount: Int,
     ) {
         val reachable = resolveAutoPlayReachableCount(state, itemCount)

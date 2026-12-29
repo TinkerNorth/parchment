@@ -29,6 +29,7 @@ import mobi.parchment.compose.lazy.ParchmentBackReturnState
 import mobi.parchment.compose.lazy.ParchmentCardDeckState
 import mobi.parchment.compose.lazy.ParchmentCardTransformPolicy
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
+import mobi.parchment.compose.lazy.ParchmentCarouselPreset
 import mobi.parchment.compose.lazy.ParchmentChromeScrollState
 import mobi.parchment.compose.lazy.ParchmentCrossCollectionDragState
 import mobi.parchment.compose.lazy.ParchmentDepthBackdrop
@@ -96,7 +97,6 @@ import mobi.parchment.compose.lazy.rememberParchmentSelectionState
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.lazy.rememberParchmentViewabilityTracker
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.WorkloadHintSink
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
@@ -203,7 +203,7 @@ fun CarouselAndPagerReader(
 ) {
     LazyParchmentCarousel(
         modifier = modifier,
-        preset = Preset.MULTI_BROWSE,
+        preset = ParchmentCarouselPreset.MULTI_BROWSE,
         preferredCardWidth = PROBE_CARD_WIDTH_DP.dp,
         state = rememberParchmentState(),
     ) {
@@ -305,7 +305,7 @@ fun MotionCarouselAndDeckReader(
     val arcPolicy: ParchmentCardTransformPolicy = ParchmentMotionPresets.arcPath(PROBE_ARC_RADIUS_PX)
     LazyParchmentCarousel(
         modifier = modifier,
-        preset = Preset.CENTERED_HERO,
+        preset = ParchmentCarouselPreset.CENTERED_HERO,
         preferredCardWidth = PROBE_CARD_WIDTH_DP.dp,
         state = carouselState,
         flingBehavior = snapFling,

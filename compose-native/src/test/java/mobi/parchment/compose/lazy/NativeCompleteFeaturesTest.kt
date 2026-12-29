@@ -13,7 +13,14 @@ import androidx.compose.ui.unit.IntSize
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import mobi.parchment.widget.adapterview.CarouselSurface
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.ParchmentPrefetcher
+import mobi.parchment.compose.lazy.internal.core.PrefetchWindow
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.layout.nearestCarouselFocalDelta
+import mobi.parchment.compose.lazy.internal.layout.queryPatternVisibleTiles
+import mobi.parchment.engine.CarouselEngine
+import mobi.parchment.engine.PatternViewportEngine
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -53,8 +60,8 @@ public class NativeCompleteFeaturesTest {
         assertEquals(duplicate, pattern)
         assertEquals(duplicate.hashCode(), pattern.hashCode())
 
-        val surface = pattern.groupSpec.measureSurface(itemCount = 6, breadth = 200, spacing = 0, ratio = 1f)
-        val visible = surface.visible(offset = 0L, extent = 600)
+        val surface = PatternViewportEngine.forChapters(pattern.template, null, 6, 200, 0, 1f)
+        val visible = queryPatternVisibleTiles(surface, offset = 0L, extent = 600)
         assertEquals(6, visible.size)
         assertEquals(200, visible[0].width)
         assertEquals(200, visible[0].height)
@@ -208,11 +215,11 @@ public class NativeCompleteFeaturesTest {
     @Test
     public fun circularMathMagneticPolicyCarouselFocalSnapAndFrameRateContractsHold() {
         val period = 1000L
-        val maxScroll = circularVirtualMaxScroll(period)
-        val center = circularCenterOffset(period)
-        assertEquals(950L, wrapCircularPosition(center - 50L, period))
-        val forwardJump = nearestCircularOffset(center + 950L, period, 50L, maxScroll)
-        val backwardJump = nearestCircularOffset(center + 50L, period, 950L, maxScroll)
+        val maxScroll = CircularVirtualSpace.circularVirtualMaxScroll(period)
+        val center = CircularVirtualSpace.circularCenterOffset(period)
+        assertEquals(950L, CircularVirtualSpace.wrapCircularPosition(center - 50L, period))
+        val forwardJump = CircularVirtualSpace.nearestCircularOffset(center + 950L, period, 50L, maxScroll)
+        val backwardJump = CircularVirtualSpace.nearestCircularOffset(center + 50L, period, 950L, maxScroll)
         assertEquals(center + 1050L, forwardJump)
         assertEquals(center - 50L, backwardJump)
 
@@ -224,15 +231,15 @@ public class NativeCompleteFeaturesTest {
         assertEquals(100.0, policy.evaluateTarget(100.0, 120.0, 1800f), 1e-6)
         assertEquals(10.0, policy.evaluateTarget(10.0, -15.0, 500f), 1e-6)
 
-        val hero = CarouselSurface(400, 8, 180, 48, multiBrowse = false, itemCount = 6)
-        val step = hero.step.toLong()
+        val hero = CarouselEngine.create(400, 8, 180, 48, ParchmentCarouselPreset.HERO.enginePreset, 6, false)
+        val step = hero.step().toLong()
         assertEquals(step.toDouble(), nearestCarouselFocalDelta(hero, 0L, step * 0.7, 500f), 1e-6)
         assertEquals(0.0, nearestCarouselFocalDelta(hero, 0L, step * 0.3, 500f), 1e-6)
-        val multi = CarouselSurface(400, 8, 140, 48, multiBrowse = true, itemCount = 8)
-        assertTrue(multi.largeCount > 1)
-        val nearEnd = multi.maxScroll - multi.step / 4L
+        val multi = CarouselEngine.create(400, 8, 140, 48, ParchmentCarouselPreset.MULTI_BROWSE.enginePreset, 8, false)
+        assertTrue(multi.largeCount() > 1)
+        val nearEnd = multi.maxScroll() - multi.step() / 4L
         val terminalDelta = nearestCarouselFocalDelta(multi, nearEnd, 0.0, 0f)
-        assertEquals((multi.maxScroll - nearEnd).toDouble(), terminalDelta, 1e-6)
+        assertEquals((multi.maxScroll() - nearEnd).toDouble(), terminalDelta, 1e-6)
 
         val state = ParchmentState()
         assertEquals(FrameRateCategory.Default, resolveParchmentFrameRateCategory(state, enabled = true))

@@ -73,7 +73,7 @@ SETTINGS = {
 }
 ALLOWED_PACKAGE_PREFIXES = {
     "compose": ("mobi/parchment/compose/",),
-    "compose-native": ("mobi/parchment/compose/lazy/", "mobi/parchment/widget/adapterview/"),
+    "compose-native": ("mobi/parchment/compose/lazy/",),
     "coroutines": ("mobi/parchment/coroutines/",),
 }
 FORBIDDEN_CLASS_PREFIXES = {
@@ -132,14 +132,14 @@ REQUIRED_PUBLIC_CLASSES = {
 _FORBIDDEN_TEST_SEGMENTS = frozenset({"test", "androidTest", "testing"})
 _FORBIDDEN_CLASS_SIMPLE_RE = re.compile(r"^(?:R|BuildConfig|.*(?:Test|Probe))$")
 HOST_LAYOUTS = {
-    "ParchmentShelf": "compose_shelf",
-    "ParchmentList": "parchment_compose_list",
-    "ParchmentGrid": "parchment_compose_grid",
-    "ParchmentPatternGrid": "parchment_compose_pattern_grid",
+    "ParchmentShelf": None,
+    "ParchmentList": None,
+    "ParchmentGrid": None,
+    "ParchmentPatternGrid": None,
     "ParchmentMasonryGrid": None,
     "ParchmentJustifiedGrid": None,
     "ParchmentCarousel": None,
-    "ParchmentParallax": "parchment_compose_pair",
+    "ParchmentParallax": None,
 }
 
 
@@ -289,7 +289,30 @@ def verify_lint_jar(data, module):
     verify_lint_jar_bytes(data, f"{module} lint.jar")
 
 
-def verify_resources(archive, module, layouts):
+def _parse_values_xml(data: bytes, label: str) -> dict[tuple[str, str], object]:
+    root = ET.fromstring(data)
+    if root.tag != "resources":
+        raise ValueError(f"Unexpected root tag in {label}: {root.tag!r}")
+    entries: dict[tuple[str, str], object] = {}
+    for child in root:
+        kind = child.tag
+        name = child.get("name", "")
+        if kind not in ("string", "plurals") or not name:
+            raise ValueError(f"Unexpected resource element <{kind} name={name!r}> in {label}")
+        if not name.startswith("parchment_"):
+            raise ValueError(f"Unprefixed resource {kind}/{name} in {label} (must start with 'parchment_')")
+        key = (kind, name)
+        if key in entries:
+            raise ValueError(f"Duplicate resource {kind}/{name} in {label}")
+        if kind == "string":
+            entries[key] = child.text or ""
+        else:
+            items = tuple(sorted((item.get("quantity", ""), item.text or "") for item in child))
+            entries[key] = items
+    return entries
+
+
+def verify_resources(archive, module, layouts, values_source: Path | None = None):
     symbols = set()
     for name in layouts:
         source = ROOT / module / "src/main" / name
@@ -301,6 +324,13 @@ def verify_resources(archive, module, layouts):
             identifier = element.get(ANDROID + "id", "")
             if identifier.startswith("@+id/"):
                 symbols.add(f"int id {identifier.removeprefix('@+id/')} 0x0")
+    if values_source is not None:
+        expected_values = _parse_values_xml(values_source.read_bytes(), str(values_source))
+        actual_values = _parse_values_xml(archive.read("res/values/values.xml"), f"{module} res/values/values.xml")
+        if actual_values != expected_values:
+            raise ValueError(f"Staged {module} res/values/values.xml differs from checkout")
+        for kind, name in expected_values:
+            symbols.add(f"int {kind} {name} 0x0")
     if sorted(archive.read("R.txt").decode().splitlines()) != sorted(symbols):
         raise ValueError(f"Unexpected {module} resource symbols")
 
@@ -309,8 +339,12 @@ def verify_payload(library, module):
     if module not in SETTINGS:
         raise ValueError(f"Unknown companion: {module}")
     layouts = {f"res/layout/{name}.xml" for name in HOST_LAYOUTS.values() if name and module == "compose"}
+    strings_xml = ROOT / module / "src/main/res/values/strings.xml"
+    values_source = strings_xml if strings_xml.is_file() else None
     with _open_verified_zip(library) as archive:
         required_entries = {"AndroidManifest.xml", "classes.jar", "R.txt", AAR_METADATA, *layouts}
+        if values_source is not None:
+            required_entries.add("res/values/values.xml")
         if (ROOT / module / "consumer-rules.pro").is_file():
             required_entries.add("proguard.txt")
         optional_present = verify_entries(
@@ -331,7 +365,7 @@ def verify_payload(library, module):
         )
         if sorted(archive.read(AAR_METADATA).decode().splitlines()) != sorted(expected):
             raise ValueError(f"Unexpected {module} AAR metadata")
-        verify_resources(archive, module, layouts)
+        verify_resources(archive, module, layouts, values_source=values_source)
         classes_bytes = archive.read("classes.jar")
         known_classes = verify_classes(classes_bytes, module)
         if "proguard.txt" in required_entries or "proguard.txt" in optional_present:

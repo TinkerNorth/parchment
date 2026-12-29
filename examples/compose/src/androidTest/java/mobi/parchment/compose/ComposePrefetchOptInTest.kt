@@ -38,15 +38,15 @@ class ComposePrefetchOptInTest {
 
     @Test
     fun prefetchConfigValidationAndValueEquality() {
-        assertEquals(0, ParchmentPrefetchConfig.Disabled.itemPrefetchCount)
-        assertEquals(WorkingRangeSpec.DEFAULT, ParchmentPrefetchConfig.Disabled.workingRangeSpec)
+        assertEquals(0, ParchmentHostPrefetchConfig.Disabled.itemPrefetchCount)
+        assertEquals(WorkingRangeSpec.DEFAULT, ParchmentHostPrefetchConfig.Disabled.workingRangeSpec)
         val spec = WorkingRangeSpec.Builder().preloadLeadingScreens(1.5f).build()
-        val first = ParchmentPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
-        val second = ParchmentPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
+        val first = ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
+        val second = ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = spec)
         assertEquals(first, second)
         assertEquals(first.hashCode(), second.hashCode())
-        assertThrows(IllegalArgumentException::class.java) { ParchmentPrefetchConfig(itemPrefetchCount = -1) }
-        assertThrows(IllegalArgumentException::class.java) { ParchmentPrefetchConfig(itemPrefetchCount = 3) }
+        assertThrows(IllegalArgumentException::class.java) { ParchmentHostPrefetchConfig(itemPrefetchCount = -1) }
+        assertThrows(IllegalArgumentException::class.java) { ParchmentHostPrefetchConfig(itemPrefetchCount = 3) }
     }
 
     @Test
@@ -76,7 +76,8 @@ class ComposePrefetchOptInTest {
                     .displayLeadingScreens(0.5f)
                     .trailingScreens(0.25f)
                     .build()
-            controller.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = customSpec)
+            controller.prefetchConfig =
+                ParchmentHostPrefetchConfig(itemPrefetchCount = 1, workingRangeSpec = customSpec)
             assertEquals(customSpec, list.workingRangeSpec)
 
             val createdBeforeScroll = adapter.createdPositions.toSet()
@@ -93,7 +94,8 @@ class ComposePrefetchOptInTest {
             assertEquals(WorkingRangeSpec.DEFAULT, list.workingRangeSpec)
 
             // Re-enable and dispose host: detach/release resets WorkingRangeSpec & clears adapter cleanly.
-            controller.prefetchConfig = ParchmentPrefetchConfig(itemPrefetchCount = 2, workingRangeSpec = customSpec)
+            controller.prefetchConfig =
+                ParchmentHostPrefetchConfig(itemPrefetchCount = 2, workingRangeSpec = customSpec)
             assertEquals(customSpec, list.workingRangeSpec)
             mounted.value = false
             awaitCondition { !controller.isAttached }

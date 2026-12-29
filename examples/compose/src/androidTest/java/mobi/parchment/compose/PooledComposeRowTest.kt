@@ -16,10 +16,11 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ComposeViewContext
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
 import mobi.parchment.recyclerview.PooledRowLayout
 import mobi.parchment.widget.adapterview.AdapterViewManager
+import mobi.parchment.widget.adapterview.Orientation
 import mobi.parchment.widget.adapterview.PrefetchShelf
+import mobi.parchment.widget.adapterview.SnapPosition
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -133,7 +134,7 @@ class PooledComposeRowTest {
 
     private fun scrollShelf(screen: ShelfConsumerActivity) {
         val parent = screen.findViewById<ViewGroup>(android.R.id.content)
-        shelf = View.inflate(screen, R.layout.compose_shelf, null).findViewById(R.id.compose_shelf)
+        shelf = ListView(screen, Orientation.horizontal, SnapPosition.onScreen)
         val ids = longArrayOf(FIRST_ID, 113L, 122L, 144L, 156L, LAST_ID)
         cards = Cards(ComposeViewContext(parent), ids)
         shelf.setItemViewCacheSize(0)

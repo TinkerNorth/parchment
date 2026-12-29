@@ -42,8 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.SectionScrubber
-import mobi.parchment.widget.adapterview.SectionScrubber.Section
+import mobi.parchment.compose.lazy.internal.core.Disposal
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -60,13 +59,13 @@ private const val DEFAULT_THUMB_COLOR = 0xFF1A73E8L
 private const val DEFAULT_TICK_COLOR = 0x66000000L
 
 /**
- * Immutable validated list of [SectionScrubber.Section] descriptors for [ParchmentSectionScrubber].
+ * Immutable validated list of [ParchmentSection] descriptors for [ParchmentSectionScrubber].
  */
 @Immutable
 public class ParchmentSectionList(
-    sections: List<SectionScrubber.Section>,
+    sections: List<ParchmentSection>,
 ) {
-    private val copied: List<SectionScrubber.Section> = sections.toList()
+    private val copied: List<ParchmentSection> = sections.toList()
     private val populatedStarts: IntArray
     private val populatedIndices: IntArray
 
@@ -100,15 +99,15 @@ public class ParchmentSectionList(
     }
 
     /** Immutable ordered list of section descriptors. */
-    public val sections: List<SectionScrubber.Section>
+    public val sections: List<ParchmentSection>
         get() = copied
 
     /** Number of sections in this list. */
     public val size: Int
         get() = copied.size
 
-    /** Returns the [SectionScrubber.Section] at [index]. */
-    public operator fun get(index: Int): SectionScrubber.Section = copied[index]
+    /** Returns the [ParchmentSection] at [index]. */
+    public operator fun get(index: Int): ParchmentSection = copied[index]
 
     /** Resolves the active section index for [firstVisiblePosition], or `-1` when empty or negative. */
     public fun indexForPosition(firstVisiblePosition: Int): Int {
@@ -147,13 +146,13 @@ public class ParchmentSectionList(
 
     public companion object {
         /** Creates a validated [ParchmentSectionList] from ordered [sections]. */
-        public fun of(vararg sections: Section): ParchmentSectionList = ParchmentSectionList(sections.asList())
+        public fun of(vararg sections: ParchmentSection): ParchmentSectionList = ParchmentSectionList(sections.asList())
     }
 }
 
 private fun sameSections(
-    first: List<SectionScrubber.Section>,
-    second: List<SectionScrubber.Section>,
+    first: List<ParchmentSection>,
+    second: List<ParchmentSection>,
 ): Boolean =
     first.size == second.size &&
         first.indices.all { index ->
@@ -208,7 +207,7 @@ private class ScrubberGestureCallbacks(
 
 /**
  * Pure Compose vertical section scrubber rail bound two-way to [ParchmentState] without scroll
- * feedback loops, reusing Parchment's [SectionScrubber.Section] descriptors.
+ * feedback loops using [ParchmentSection] descriptors.
  */
 @Composable
 public fun ParchmentSectionScrubber(
@@ -217,7 +216,7 @@ public fun ParchmentSectionScrubber(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     colors: ParchmentScrubberColors = ParchmentScrubberColors.Default,
-    onSectionSelected: ((SectionScrubber.Section) -> Unit)? = null,
+    onSectionSelected: ((ParchmentSection) -> Unit)? = null,
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragIndex by remember { mutableIntStateOf(0) }
@@ -349,7 +348,7 @@ private fun rememberScrubberCallbacks(
     sections: ParchmentSectionList,
     state: ParchmentState,
     interactive: Boolean,
-    onSectionSelected: ((SectionScrubber.Section) -> Unit)?,
+    onSectionSelected: ((ParchmentSection) -> Unit)?,
     onDraggingChanged: (Boolean) -> Unit,
     onDragIndexChanged: (Int) -> Unit,
 ): State<ScrubberGestureCallbacks> {
@@ -360,7 +359,7 @@ private fun rememberScrubberCallbacks(
     val maxIndex = (sections.size - 1).coerceAtLeast(0)
 
     DisposableEffect(jumpJobHolder) {
-        onDispose {
+        Disposal {
             jumpJobHolder.job?.cancel()
             jumpJobHolder.job = null
         }

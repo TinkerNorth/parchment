@@ -19,11 +19,10 @@ to try every layout, 3D preset, interaction, and foldable posture on a device or
 ## Architecture and runtime boundary
 
 `:parchment-compose-native` is a pure Jetpack Compose `LazyLayout` engine
-targeting Android API 24+. It shares Parchment's pure-Java `:library` geometry,
-scroll physics, and layout solvers (`ExtentSumTree`, `GridLaneSizing`,
-`GridSpanIndex`, `MasonryIndex`, `JustifiedIndex`, `MaskedCarouselLayout`,
-`ParallaxProjection`, and `ScrollPhysics`) with zero `AndroidView` wrapper
-overhead.
+targeting Android API 24+. It uses the pure JVM geometry and scroll engines in
+`:library` through `mobi.parchment.engine`. These engines are private to the
+library group. Applications use the Compose types in `mobi.parchment.compose.lazy`
+without wrapping an Android View.
 
 - **Clean dependency graph:** Depends on `:library` (`mobi.parchment:parchment`)
   and Jetpack Compose (`runtime`, `ui`, `foundation`, `runtime-saveable`,
@@ -54,12 +53,12 @@ insertion, move, and removal animations (`fadeInSpec`, `placementSpec`,
 | Composable | Axis / Scope | Highlights |
 | --- | --- | --- |
 | `LazyParchmentList` | Vertical (`ParchmentListScope`) | 2-level progress-aware `stickyHeader` / `nestedStickyHeader` (`StickyHeaderState`), `sectionFooter`, draw-phase `sectionDecoration` (`ParchmentSectionDecoration`), `extentProvider`, `followTailThreshold`, `circular`, `prependAnchorPolicy` / `onPrepend` |
-| `LazyParchmentShelf` | Horizontal (`ParchmentListScope`) | LTR/RTL layout direction, `ItemExtentProvider`, 64-bit scrolling, `circular` |
+| `LazyParchmentShelf` | Horizontal (`ParchmentListScope`) | LTR/RTL layout direction, `ParchmentItemExtentProvider`, 64-bit scrolling, `circular` |
 | `LazyParchmentGrid` | Vertical (`ParchmentPatternScope`) | `ParchmentGridCells.Fixed(count)` or `ParchmentGridCells.Adaptive(minSize)`, variable `spanSizeLookup` (`GridSpanSizeLookup`), `verticalSpacing`, `horizontalSpacing`, `prependAnchorPolicy` / `onPrepend`, foldable book-posture hinge split |
 | `LazyParchmentMasonryGrid` | Vertical (`ParchmentPatternScope`) | Staggered masonry backed by `MasonryIndex` and `ItemAspectRatios`, fixed or adaptive `ParchmentGridCells`, anchor preservation across width breakpoints, `prependAnchorPolicy` / `onPrepend` |
 | `LazyParchmentJustifiedGrid` | Vertical (`ParchmentPatternScope`) | Balanced Knuth-Plass photo rows backed by `JustifiedIndex`, `targetRowHeight: Dp`, `aspectRatios: ItemAspectRatios`, `spacing: Dp = 0.dp` |
 | `LazyParchmentPattern` / `LazyHorizontalParchmentPattern` | Vertical / Horizontal (`ParchmentPatternScope`) | Repeating multi-group mosaics via `ParchmentPattern` (`ParchmentPattern.vertical`, `ParchmentPattern.horizontal`, `ParchmentPattern.groups`, or `parchmentPattern { group(...) }` with `GridPatternItemDefinition`), `spacing`, `ratio = 1f`, `circular` |
-| `LazyParchmentCarousel` | Horizontal or Vertical (`ParchmentPatternScope`) | All five Material 3 `MaskedCarouselView.Preset` modes, `preferredCardWidth = 180.dp`, `cornerRadius`, `focalSnap`, `ParchmentCarouselOptions` |
+| `LazyParchmentCarousel` | Horizontal or Vertical (`ParchmentPatternScope`) | All five Material 3 `ParchmentCarouselPreset` modes, `preferredCardWidth = 180.dp`, `cornerRadius`, `focalSnap`, `ParchmentCarouselOptions` |
 | `LazyParchmentPager` | Horizontal or Vertical (`ParchmentPatternScope`) | Full-viewport paging with `circular`, `pageSpacing`, and critically-damped `rememberParchmentSnapFlingBehavior(..., maxCellsPerFling = 1)` |
 | `LazyParchmentCardDeck` | Stacked 3D deck (`ParchmentCardDeckScope`) | Lazily composes only the top `visibleDepth + 1` cards with 2D drag peels, spring settle/snap-back, multi-step undo, and peeking card tap-to-focus |
 | `ParchmentParallaxStage` + `ParchmentDepthBackdrop` | Vertical / Multi-layer | Two-plane (`ParchmentSceneList`) and multi-layer (`ParchmentParallaxLayerList` of `ParchmentParallaxLayer`) parallax stages with passive backgrounds and tabletop hinge splitting, plus zero-recomposition placement-phase `ParchmentDepthBackdrop` (`ParchmentDepthLayerList` of `ParchmentDepthLayer(speed, phaseWrapPx = 0f)`) |
@@ -112,21 +111,24 @@ across two active layouts throws `IllegalStateException`), and persists both its
   lookups without copying key arrays. `ParchmentAnchor(itemId, position, edgeFromPadding)`
   resolves reading positions across dataset edits via `positionIn(snapshot)` and
   saves cleanly via `ParchmentAnchor.Saver`.
+- **Restoring a position.** A saved anchor survives initial empty pages, another
+  save while loading, and a viewport temporarily consumed by padding. When data
+  arrives, Parchment looks up the saved key before falling back to its index.
+  A new scroll request takes precedence, including a jump to the first item.
+  Clearing a populated collection resets its position.
 - **Deterministic programmatic reveals:** Use `scrollToItem(index, scrollOffset = 0)`,
   `animateScrollToItem(index, scrollOffset = 0)`, or
   `revealItem(key: Long, animate: Boolean = true): ParchmentScrollOutcome` which
   returns `COMPLETED`, `INTERRUPTED`, `REPLACED`, or `TARGET_REMOVED`.
-- **1,000,000-row `O(log K)` jumps with `ItemExtentProvider` / `FixedItemExtentProvider`:**
-  Pass an `ItemExtentProvider` to `LazyParchmentList` or `LazyParchmentShelf`
-  via `extentProvider`. When `getItemExtentPrefix(exclusiveEnd, viewport, vertical)`
-  supplies exact cumulative sums (for instance `exclusiveEnd.toLong() * rowHeightPx`
-  for uniform rows—the native Compose equivalent of core's
-  `FixedItemExtentProvider` adapter contract—or a section prefix table),
-  Parchment switches to prefix mode backed by a sparse residual-delta B+ SumTree
-  (`ExtentSumTree.SparseDeltaTree`), otherwise using a run-length compressed
-  `ExtentSumTree`. Cold jumps, top prepends, trims, and measured-extent healing
-  across 1,000,000+ rows complete in `O(log K)` time (where `K` is the count of
-  sparse measured deltas or compressed runs) without composing intermediate rows.
+- **Jumping through a million rows.** Pass a `ParchmentItemExtentProvider` to
+  `LazyParchmentList` or `LazyParchmentShelf` via `extentProvider`. Provide the
+  main-axis size in pixels in `getItemExtent(position, vertical)`. For fast
+  jumps, return an exact sum for the first `count` items from
+  `getItemExtentPrefix(count, vertical)`, excluding spacing. For uniform
+  rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
+  With exact prefixes, the engine stores only measured differences. Without
+  them it indexes runs of equal extents. Both paths avoid composing the
+  intermediate rows.
 - **Critically-damped snap fling and tap-to-focus:** Configure snapping on any
   list, shelf, grid, pattern, or pager with
   `rememberParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.5, 0.5), maxCellsPerFling = 0, magneticPolicy = null)`
@@ -203,7 +205,7 @@ wallet decks that lazily compose only the top `visibleDepth + 1` cards:
 ## Material 3 carousels, indicators, and auto-play
 
 `LazyParchmentCarousel` implements all five Material 3
-`MaskedCarouselView.Preset` arrangements (`HERO` default, `MULTI_BROWSE`,
+`ParchmentCarouselPreset` arrangements (`HERO` default, `MULTI_BROWSE`,
 `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN`) with
 `preferredCardWidth: Dp = 180.dp`, `spacing: Dp = 0.dp`,
 `cornerRadius: Dp = 0.dp`, and `focalSnap: Boolean = false` (snapping flings
@@ -243,9 +245,11 @@ onto reachable focal offsets via `ScrollPhysics`).
 
 `ParchmentMorphContainer(mode: ParchmentMorphMode, state: ParchmentState, ...)`
 wraps live switches between `ParchmentMorphMode.LIST`, `GRID`, `MASONRY`,
-`JUSTIFIED`, and `CAROUSEL` in a shared `LookaheadScope`. On every mode switch,
-it preserves `state`'s exact leading item anchor key, signed edge, and sub-pixel
-scroll fraction. Inside `ParchmentMorphScope`, inspect `currentMode`,
+`JUSTIFIED`, and `CAROUSEL` in a shared `LookaheadScope`. When an item has
+focus, the new layout anchors to its stable key and requests focus after
+placement. The request expires after two frames if the item is unavailable.
+Without a focused item, the new layout preserves the leading anchor, signed
+edge and subpixel scroll fraction. Inside `ParchmentMorphScope`, inspect `currentMode`,
 `isTransitioning`, and `isReducedMotion`, and apply
 `Modifier.animateMorphBounds()` on shared item shells (automatically snapping
 immediately when reduced motion or `@Preview` inspection mode is active).
@@ -273,7 +277,7 @@ inside the placement/graphics-layer phase.
   and `"Expanded"` / `"Collapsed"` TalkBack state descriptions.
 - **Section scrubber rail:** Bind
   `ParchmentSectionScrubber(sections: ParchmentSectionList, state: ParchmentState, enabled = true, colors = ParchmentScrubberColors.Default, onSectionSelected = null)`
-  two-way to `state` using core `SectionScrubber.Section` descriptors without
+  two-way to `state` using `ParchmentSection` descriptors without
   scroll feedback loops, exposing `ProgressBarRangeInfo` accessibility semantics.
 - **Pinch-to-zoom column morphing:** Hoist `ParchmentPinchZoomState` via
   `rememberParchmentPinchZoomState(columnTiers = intArrayOf(1, 2, 3, 4, 5), initialColumns = 3)`
@@ -328,10 +332,13 @@ inside the placement/graphics-layer phase.
 - **Foldable hinge bounds:** Provide host-local hinge geometry through
   `LocalParchmentHingeBounds` using dependency-free `ParchmentHingeBounds`
   (`ParchmentHingeBounds.None`, `computeBookPaneSplit`, `preferredSnapAlignment`,
-  `toFoldHingeBounds`, `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits
+  `ParchmentHingePaneSplit`). `LazyParchmentGrid` splits
   columns cleanly around vertical book-posture hinges and
   `ParchmentParallaxStage` splits background and foreground panes across
-  horizontal tabletop hinges.
+  horizontal tabletop hinges. Both overloads of `ParchmentParallaxStage`
+  accept `contentPadding` for the interactive foreground. The background
+  fills its pane. In tabletop mode, reported item coordinates include the
+  lower pane’s origin. Saved anchors are relative to the padded foreground.
 - **Velocity-aware haptic detents:** Configure `ParchmentHapticDetentConfig`
   (`Default`, `Disabled`, `minIntervalMillis = 28L`,
   `maxVelocityPxPerSec = 4500f`, `snapTickEnabled`, `scrubTickEnabled`,
@@ -352,7 +359,8 @@ inside the placement/graphics-layer phase.
 - **Adaptive Refresh Rate (ARR) and workload hints:** Attach
   `Modifier.parchmentFrameRate(state, enabled = true)` (`resolveParchmentFrameRateCategory`)
   to vote `FrameRateCategory.High` while scrolling and `FrameRateCategory.Default`
-  at rest without caller recomposition, and attach
+  at rest without caller recomposition. Fixed-rate televisions keep the
+  default vote. Detaching the modifier releases its vote. Attach
   `Modifier.parchmentWorkloadHints(state, sink, flingVelocityThresholdPxPerSec = 1_500f)`
   to bridge post-idle touch-downs, fast flings, and programmatic jumps to core's
   zero-native `WorkloadHintSink` SPI (such as [`:parchment-adpf`](../adpf/README.md)).
@@ -376,14 +384,15 @@ remotes, gamepads, TV TalkBack, and Mali-G31 / 4K TV GPU budgets with zero
 - **`ParchmentPivotBringIntoViewSpec` and sticky-header clearance:** Provide
   `ParchmentPivotBringIntoViewSpec(pivotFraction = 0.3f, itemFraction = 0f, leadingInsetPx = { 0f })`
   through `LocalBringIntoViewSpec` for Leanback-style pivot scrolling.
-  `LazyParchmentList` automatically subtracts active parent and nested sticky
-  header height so `DPAD_UP` never traps focused rows behind pinned headers,
-  and collapsing an `expandableSection` transfers focus cleanly to its header
-  when a child inside the collapsing section holds focus.
-- **`Modifier.parchmentTvFocusGroup`:** Combines `focusRestorer(fallback).focusGroup()`
-  for nested horizontal rails inside vertical browse feeds so moving vertically
-  between rows restores each shelf's last focused card. `LazyParchmentShelf`
-  applies `Modifier.parchmentTvFocusGroup()` automatically.
+  Native layouts reserve both edges of `contentPadding` even when `clipToPadding`
+  is false. The pivot follows the leading edge in RTL and reversed layouts.
+  Overlapping chrome, padding and sticky headers count only once. Collapsing
+  an `expandableSection` moves focus from a focused child to its header.
+- **`Modifier.parchmentTvFocusGroup`** remembers the last focused item by
+  stable key and keeps it available for synchronous focus restoration. Native
+  layouts reuse the scrollable's existing group. `LazyParchmentShelf` enables
+  this automatically. Supply a fallback requester to choose a destination
+  when the remembered item disappears.
 - **Carousel focus-to-focal and TV auto-play:** `ParchmentCarouselOptions(focusToFocus = true)`
   (enabled by default) expands cropped peeking cards into their full focal slot
   on D-pad focus across all five M3 presets and circular mode. Pair

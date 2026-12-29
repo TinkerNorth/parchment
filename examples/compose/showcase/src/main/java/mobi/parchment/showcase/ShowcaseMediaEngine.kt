@@ -4,10 +4,9 @@
 package mobi.parchment.showcase
 
 import android.os.Bundle
-import android.view.ViewGroup
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 
 private const val KEY_SOURCE_GEN: String = "gen"
 private const val KEY_REQUEST_COUNT: String = "req"
@@ -20,18 +19,16 @@ private const val KEY_APPLIED_MS: String = "applied_ms"
 @Immutable
 internal class MillionRowExtentProvider(
     private val rowHeightPx: Int,
-) : ItemExtentProvider {
+) : ParchmentItemExtentProvider {
     override fun getItemExtent(
         position: Int,
-        viewport: ViewGroup?,
         vertical: Boolean,
     ): Int = rowHeightPx
 
     override fun getItemExtentPrefix(
-        exclusiveEnd: Int,
-        viewport: ViewGroup?,
+        count: Int,
         vertical: Boolean,
-    ): Long = exclusiveEnd.toLong() * rowHeightPx.toLong()
+    ): Long = count.toLong() * rowHeightPx.toLong()
 }
 
 @Stable

@@ -6,8 +6,8 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import mobi.parchment.engine.PatternViewportEngine
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
-import mobi.parchment.widget.adapterview.gridpatternview.PatternGroupSpec
 
 private const val HASH_MULTIPLIER = 31
 
@@ -53,10 +53,10 @@ public class ParchmentPattern private constructor(
         orientation: Orientation = Orientation.Vertical,
     ) : this(orientation, listOf(ParchmentPatternGroup(items)))
 
-    internal val groupSpec: PatternGroupSpec =
-        PatternGroupSpec(
+    internal val template: PatternViewportEngine.Template =
+        buildPatternTemplate(
             vertical = orientation == Orientation.Vertical,
-            groupTiles = copiedGroups.map { it.items },
+            groups = copiedGroups,
         )
 
     /** Immutable ordered list of repeating tile groups. */
@@ -69,7 +69,7 @@ public class ParchmentPattern private constructor(
 
     /** Total tile capacity across one cycle of all declared groups. */
     public val capacity: Int
-        get() = groupSpec.capacity
+        get() = template.capacity()
 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -142,6 +142,23 @@ public fun parchmentPattern(
     val builder = ParchmentPatternBuilder(orientation)
     builder.block()
     return builder.build()
+}
+
+private fun buildPatternTemplate(
+    vertical: Boolean,
+    groups: List<ParchmentPatternGroup>,
+): PatternViewportEngine.Template {
+    val groupSpecs =
+        List(groups.size) { groupIndex ->
+            val items = groups[groupIndex].items
+            val tiles =
+                List(items.size) { tileIndex ->
+                    val tile = items[tileIndex]
+                    PatternViewportEngine.TileSpec(tile.top, tile.left, tile.height, tile.width)
+                }
+            PatternViewportEngine.GroupSpec.of(vertical, tiles)
+        }
+    return PatternViewportEngine.Template.of(vertical, groupSpecs)
 }
 
 private fun samePatternTiles(

@@ -27,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
@@ -59,7 +58,7 @@ class NestedShelfTest {
             assertEquals(0, column.firstVisibleItemScrollOffset)
             direction.value = LayoutDirection.Rtl
             while (shelf.layoutDirection != View.LAYOUT_DIRECTION_RTL) awaitFrame()
-            assertSame(shelf, host.findViewById(R.id.compose_shelf))
+            assertSame(shelf, host.findFirstHostView<ListView<*>>())
             assertEquals(reading, horizontal())
             swipe(-TRAVEL, 0)
             assertTrue(horizontal() > reading)

@@ -3,18 +3,14 @@
 
 package mobi.parchment.compose.lazy
 
-import androidx.collection.MutableLongObjectMap
-import androidx.collection.MutableLongSet
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -36,7 +32,6 @@ private const val HASH_MULTIPLIER = 31
 internal const val DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR: Float = 0.5f
 internal const val DEFAULT_MASK_FADE_START_FRACTION: Float = 0.4f
 private const val HALF_DIVISOR = 2
-private const val INFO_STORE_PRUNE_THRESHOLD = 64
 
 private val DefaultCarouselItemInfoState: State<ParchmentCarouselItemInfo> =
     mutableStateOf(ParchmentCarouselItemInfo.Default)
@@ -141,31 +136,6 @@ public class ParchmentCarouselOptions(
     public val tapToFocus: Boolean = false,
     public val focusToFocus: Boolean = true,
 ) {
-    /**
-     * Binary-compatibility constructor for callers compiled before [focusToFocus] was added.
-     *
-     * @param orientation primary scroll axis
-     * @param circular whether the carousel wraps infinitely around both ends
-     * @param itemMaskParallaxFactor content alignment factor inside clipped card windows
-     * @param tapToFocus whether tapping a cropped non-focal preview card animates it to focal
-     */
-    @Deprecated(
-        message = "Binary compatibility constructor for callers compiled before focusToFocus was added.",
-        level = DeprecationLevel.HIDDEN,
-    )
-    public constructor(
-        orientation: Orientation = Orientation.Horizontal,
-        circular: Boolean = false,
-        itemMaskParallaxFactor: Float = DEFAULT_CAROUSEL_MASK_PARALLAX_FACTOR,
-        tapToFocus: Boolean = false,
-    ) : this(
-        orientation = orientation,
-        circular = circular,
-        itemMaskParallaxFactor = itemMaskParallaxFactor,
-        tapToFocus = tapToFocus,
-        focusToFocus = true,
-    )
-
     init {
         require(itemMaskParallaxFactor.isFinite() && itemMaskParallaxFactor in 0f..1f) {
             "itemMaskParallaxFactor must be finite and in [0f, 1f]."
@@ -351,48 +321,6 @@ internal class ParchmentCarouselItemScopeImpl(
             "startMaskFraction must be finite and in [0f, 1f]."
         }
         return this.then(MaskClipFadeElement(carouselItemInfo, minAlpha, startMaskFraction))
-    }
-}
-
-internal class CarouselItemInfoStore {
-    private val states = MutableLongObjectMap<MutableState<ParchmentCarouselItemInfo>>()
-
-    @JvmField var focusController: CarouselLayoutController? = null
-
-    fun stateFor(key: Long): State<ParchmentCarouselItemInfo> {
-        val existing = states[key]
-        if (existing != null) return existing
-        val created = mutableStateOf(ParchmentCarouselItemInfo.Default)
-        states[key] = created
-        return created
-    }
-
-    fun update(
-        key: Long,
-        exposedExtentPx: Int,
-        fullExtentPx: Int,
-    ) {
-        Snapshot.withoutReadObservation {
-            val existing = states[key]
-            if (existing == null) {
-                states[key] = mutableStateOf(ParchmentCarouselItemInfo.fromExtents(exposedExtentPx, fullExtentPx))
-            } else {
-                val current = existing.value
-                if (current.exposedExtentPx != exposedExtentPx || current.fullExtentPx != fullExtentPx) {
-                    existing.value = ParchmentCarouselItemInfo.fromExtents(exposedExtentPx, fullExtentPx)
-                }
-            }
-        }
-    }
-
-    fun pruneOutside(activeKeys: MutableLongSet) {
-        if (states.size <= INFO_STORE_PRUNE_THRESHOLD) return
-        states.removeIf { key, _ -> key !in activeKeys }
-    }
-
-    fun clear() {
-        states.clear()
-        focusController = null
     }
 }
 

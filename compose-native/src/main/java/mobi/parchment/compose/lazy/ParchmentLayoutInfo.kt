@@ -46,6 +46,7 @@ internal class ParchmentAxisConfig(
     val reverseLayout: Boolean = false,
     val beforeContentPadding: Int = 0,
     val afterContentPadding: Int = 0,
+    val viewportOriginPx: Int = 0,
 ) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -53,7 +54,8 @@ internal class ParchmentAxisConfig(
         return orientation == other.orientation &&
             reverseLayout == other.reverseLayout &&
             beforeContentPadding == other.beforeContentPadding &&
-            afterContentPadding == other.afterContentPadding
+            afterContentPadding == other.afterContentPadding &&
+            viewportOriginPx == other.viewportOriginPx
     }
 
     override fun hashCode(): Int {
@@ -61,6 +63,7 @@ internal class ParchmentAxisConfig(
         result = HASH_MULTIPLIER * result + reverseLayout.hashCode()
         result = HASH_MULTIPLIER * result + beforeContentPadding
         result = HASH_MULTIPLIER * result + afterContentPadding
+        result = HASH_MULTIPLIER * result + viewportOriginPx
         return result
     }
 
@@ -113,6 +116,9 @@ public class ParchmentLayoutInfo internal constructor(
     /** Trailing main-axis content padding in pixels. */
     public val afterContentPadding: Int
         get() = axisConfig.afterContentPadding
+
+    internal val viewportOriginPx: Int
+        get() = axisConfig.viewportOriginPx
 
     internal fun findVisibleItem(index: Int): ParchmentItemInfo? {
         val items = visibleItemsInfo

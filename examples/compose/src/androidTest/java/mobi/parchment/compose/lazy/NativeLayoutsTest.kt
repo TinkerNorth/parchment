@@ -33,9 +33,7 @@ import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,18 +52,16 @@ class NativeLayoutsTest {
             var count by mutableIntStateOf(20)
             val latestPinProgress = FloatArray(1) { -1f }
             val provider =
-                object : ItemExtentProvider {
+                object : ParchmentItemExtentProvider {
                     override fun getItemExtent(
                         position: Int,
-                        viewport: ViewGroup?,
                         vertical: Boolean,
                     ): Int = 60
 
                     override fun getItemExtentPrefix(
-                        exclusiveEnd: Int,
-                        viewport: ViewGroup?,
+                        count: Int,
                         vertical: Boolean,
-                    ): Long = exclusiveEnd.toLong() * 60L
+                    ): Long = count.toLong() * 60L
                 }
             val view =
                 mountCompose(screen, 240, 300) {
@@ -219,7 +215,7 @@ class NativeLayoutsTest {
             val carouselState = ParchmentState()
             mountUnboundedPreview(screen) {
                 LazyParchmentCarousel(
-                    preset = MaskedCarouselView.Preset.MULTI_BROWSE,
+                    preset = ParchmentCarouselPreset.MULTI_BROWSE,
                     preferredCardWidth = 140.dp,
                     cornerRadius = 12.dp,
                     spacing = 8.dp,

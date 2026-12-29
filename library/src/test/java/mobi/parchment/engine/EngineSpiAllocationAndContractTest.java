@@ -452,6 +452,29 @@ public final class EngineSpiAllocationAndContractTest {
     }
 
     @Test
+    public void sceneMappingsCompareBySnapshotIncludingUnorderedKeyPairs() {
+        final int[] positions = {1, -1, 0};
+        final ParallaxProjectionEngine.SceneMapping positional =
+                ParallaxProjectionEngine.mapByPosition(positions);
+        positions[0] = 2;
+        final ParallaxProjectionEngine.SceneMapping samePositions =
+                ParallaxProjectionEngine.mapByPosition(new int[] {1, -1, 0});
+        assertEquals(positional, samePositions);
+        assertEquals(positional.hashCode(), samePositions.hashCode());
+
+        final long[] keys = {1L, 2L};
+        final long[] values = {30L, 10L};
+        final ParallaxProjectionEngine.SceneMapping keyed =
+                ParallaxProjectionEngine.mapByKeys(keys, values);
+        keys[0] = 4L;
+        values[1] = 20L;
+        final ParallaxProjectionEngine.SceneMapping reordered =
+                ParallaxProjectionEngine.mapByKeys(new long[] {2L, 1L}, new long[] {10L, 30L});
+        assertEquals(keyed, reordered);
+        assertEquals(keyed.hashCode(), reordered.hashCode());
+    }
+
+    @Test
     public void parallaxProjectionEngineContractAndZeroAllocQueries() {
         final ParallaxProjectionEngine.StripPlane fg =
                 new ParallaxProjectionEngine.StripPlane(

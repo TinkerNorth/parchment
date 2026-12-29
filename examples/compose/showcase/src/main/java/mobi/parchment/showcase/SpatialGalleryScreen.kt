@@ -6,7 +6,6 @@ package mobi.parchment.showcase
 import android.os.Bundle
 import android.view.SoundEffectConstants
 import android.view.View
-import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,6 +72,7 @@ import mobi.parchment.compose.lazy.LazyParchmentPager
 import mobi.parchment.compose.lazy.LazyParchmentShelf
 import mobi.parchment.compose.lazy.ParchmentCardDeckState
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
 import mobi.parchment.compose.lazy.ParchmentMotionPresets
 import mobi.parchment.compose.lazy.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentSpatialMotionPolicy
@@ -84,7 +84,6 @@ import mobi.parchment.compose.lazy.parchmentSpatialMotion
 import mobi.parchment.compose.lazy.parchmentTapToFocus
 import mobi.parchment.compose.lazy.rememberParchmentCardDeckState
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 
 private const val SPATIAL_SHELF_CARD_W_DP: Int = 212
 private const val SPATIAL_CARD_H_DP: Int = 264
@@ -234,18 +233,16 @@ private class SpatialDeckHandles(
 @Stable
 private class FixedSpatialExtentProvider(
     private val extentPx: Int,
-) : ItemExtentProvider {
+) : ParchmentItemExtentProvider {
     override fun getItemExtent(
         position: Int,
-        viewport: ViewGroup?,
         vertical: Boolean,
     ): Int = extentPx
 
     override fun getItemExtentPrefix(
-        exclusiveEnd: Int,
-        viewport: ViewGroup?,
+        count: Int,
         vertical: Boolean,
-    ): Long = if (extentPx > 0) exclusiveEnd.toLong() * extentPx.toLong() else -1L
+    ): Long = if (extentPx > 0) count.toLong() * extentPx.toLong() else -1L
 }
 
 @Composable

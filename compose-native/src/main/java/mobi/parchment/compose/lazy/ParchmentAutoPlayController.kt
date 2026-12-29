@@ -45,6 +45,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import mobi.parchment.compose.lazy.internal.core.CarouselPageSource
+import mobi.parchment.compose.lazy.internal.core.Disposal
+import mobi.parchment.compose.lazy.internal.core.ViewportItemMetrics
+import mobi.parchment.compose.lazy.internal.focus.KeyboardNav
 
 private const val DEFAULT_AUTO_PLAY_INTERVAL_MS = 4_000L
 private const val DEFAULT_AUTO_PLAY_RESUME_DELAY_MS = 1_500L
@@ -277,10 +281,10 @@ public class ParchmentAutoPlayController(
     internal suspend fun runAutoPlayLoop() {
         advanceJob?.join()
         while (!isPaused) {
-            val count = state.currentItemCount()
+            val count = state.currentItemCount
             if (count <= 1) {
                 progressState.floatValue = 0f
-                snapshotFlow { state.currentItemCount() }.first { it > 1 }
+                snapshotFlow { state.currentItemCount }.first { it > 1 }
             }
             val completed =
                 tickAutoPlayInterval(
@@ -324,7 +328,7 @@ private fun resolveNextAutoPlayStep(
     loopMode: ParchmentAutoPlayLoopMode,
     direction: Int,
 ): AutoPlayStepResult? {
-    val rawCount = state.currentItemCount()
+    val rawCount = state.currentItemCount
     val reachableCount = resolveAutoPlayReachableCount(state, rawCount)
     if (reachableCount <= 1) return null
     val current = resolveActiveAutoPlayIndex(state).coerceIn(0, reachableCount - 1)
@@ -406,7 +410,7 @@ private fun AutoPlayEffects(
     }
     DisposableEffect(controller, coroutineScope) {
         controller.bindScope(coroutineScope)
-        onDispose { controller.bindScope(null) }
+        Disposal { controller.bindScope(null) }
     }
     if (!isInspection) {
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -432,7 +436,7 @@ private fun AutoPlayEffects(
                 AccessibilityManager.AccessibilityStateChangeListener { _ -> syncA11y() }
             am?.addTouchExplorationStateChangeListener(touchListener)
             am?.addAccessibilityStateChangeListener(stateListener)
-            onDispose {
+            Disposal {
                 lifecycle.removeObserver(observer)
                 am?.removeTouchExplorationStateChangeListener(touchListener)
                 am?.removeAccessibilityStateChangeListener(stateListener)
@@ -557,7 +561,7 @@ private class AutoPlayFocusPauseNode(
     }
 
     override fun onPreKeyEvent(event: KeyEvent): Boolean {
-        if (event.type == KeyEventType.KeyDown && isAutoPlayInteractionKey(event.key)) {
+        if (event.type == KeyEventType.KeyDown && KeyboardNav.isAutoPlayInteractionKey(event.key)) {
             controller.notifyKeyInteraction()
         }
         return false
@@ -581,10 +585,10 @@ internal fun computeNextAutoPlayStep(
 ): AutoPlayStepResult {
     if (itemCount <= 1) return AutoPlayStepResult(nextIndex = 0, nextDirection = 1, reachedStop = true)
     val bounded = currentIndex.coerceIn(0, itemCount - 1)
-    return when (loopMode) {
-        ParchmentAutoPlayLoopMode.WRAP ->
+    return when {
+        loopMode == ParchmentAutoPlayLoopMode.WRAP ->
             AutoPlayStepResult(nextIndex = (bounded + 1) % itemCount, nextDirection = 1, reachedStop = false)
-        ParchmentAutoPlayLoopMode.PING_PONG -> {
+        loopMode == ParchmentAutoPlayLoopMode.PING_PONG -> {
             val dir = if (direction < 0) -1 else 1
             val candidate = bounded + dir
             when {
@@ -593,12 +597,8 @@ internal fun computeNextAutoPlayStep(
                 else -> AutoPlayStepResult(candidate, nextDirection = dir, reachedStop = false)
             }
         }
-        ParchmentAutoPlayLoopMode.STOP ->
-            if (bounded >= itemCount - 1) {
-                AutoPlayStepResult(bounded, nextDirection = 1, reachedStop = true)
-            } else {
-                AutoPlayStepResult(bounded + 1, nextDirection = 1, reachedStop = false)
-            }
+        bounded >= itemCount - 1 -> AutoPlayStepResult(bounded, nextDirection = 1, reachedStop = true)
+        else -> AutoPlayStepResult(bounded + 1, nextDirection = 1, reachedStop = false)
     }
 }
 
@@ -607,13 +607,13 @@ internal fun resolveAutoPlayReachableCount(
     itemCount: Int,
 ): Int {
     if (itemCount <= 1) return itemCount
-    val surface = (state.targetResolver as? CarouselLayoutController)?.currentSurface
-    return if (surface != null && surface.step > 0 && !surface.isCircular) {
-        val max = surface.maxScroll
+    val carousel = state.targetResolver as? CarouselPageSource
+    return if (carousel != null && carousel.carouselStep > 0 && !carousel.carouselIsCircular) {
+        val max = carousel.carouselMaxScroll
         if (max <= 0L) {
             1
         } else {
-            minOf(itemCount.toLong(), (max - 1L) / surface.step.toLong() + 2L).toInt()
+            minOf(itemCount.toLong(), (max - 1L) / carousel.carouselStep.toLong() + 2L).toInt()
         }
     } else {
         itemCount
@@ -622,27 +622,10 @@ internal fun resolveAutoPlayReachableCount(
 
 internal fun resolveActiveAutoPlayIndex(state: ParchmentState): Int {
     val info = state.layoutInfo
-    val visible = info.visibleItemsInfo
-    if (visible.isEmpty()) return state.firstVisibleItemIndex.coerceAtLeast(0)
     val vertical = info.orientation == Orientation.Vertical
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    var bestIndex = visible[0].index
-    var bestOverlap = -1
-    for (item in visible) {
-        val start = if (vertical) item.offset.y else item.offset.x
-        val extent = if (vertical) item.size.height else item.size.width
-        val overlap =
-            if (viewportMain > 0) {
-                (minOf(start + extent, viewportMain) - maxOf(start, 0)).coerceAtLeast(0)
-            } else {
-                extent
-            }
-        if (overlap > bestOverlap) {
-            bestOverlap = overlap
-            bestIndex = item.index
-        }
-    }
-    return bestIndex
+    return ViewportItemMetrics.findMostVisibleItem(info.visibleItemsInfo, vertical, viewportMain)?.index
+        ?: state.firstVisibleItemIndex.coerceAtLeast(0)
 }
 
 private suspend fun tickAutoPlayInterval(

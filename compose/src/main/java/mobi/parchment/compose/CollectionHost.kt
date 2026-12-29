@@ -18,11 +18,12 @@ import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
 @Immutable
-internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
+internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : ParchmentHostController>(
     private val create: (Context) -> V,
     private val configure: ((V, C) -> Unit)? = null,
+    private val configureControlled: ((T, V, C) -> Unit)? = null,
     private val release: (V) -> Unit = ::releaseCollection,
-    private val nestedScrollAxis: Int = View.SCROLL_AXIS_VERTICAL,
+    private val resolveAxis: (V) -> Int = { View.SCROLL_AXIS_VERTICAL },
 ) {
     @Composable
     fun Content(
@@ -59,7 +60,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
     fun Content(
         id: Long,
         adapter: Adapter,
-        controller: ParchmentHostController,
+        controller: T,
         config: C,
         modifier: Modifier,
         callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None,
@@ -69,47 +70,52 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
             ParchmentPreviewPlaceholder(modifier)
             return
         }
-        val hostRef = remember { AttachedHostRef<V, C>() }
-        DisposableEffect(controller) {
-            onDispose {
-                val bound = hostRef.view
-                if (bound != null) {
-                    if (hostRef.controller === controller) {
-                        bound.setNestedFlingConnection(null)
-                        hostRef.clearController(controller)
-                    }
-                    controller.bridge.detach(bound)
-                }
+        // Share one mount coordinator across NONE <-> DRAG/DRAG_AND_FLING branch transitions so a
+        // newly entered branch detaches the outgoing host before attaching the same controller.
+        val mount =
+            remember {
+                HostMountController<MountedCollection<V>, C, T>(
+                    detachFromHost = { boundController, mounted ->
+                        mounted.nestedHost?.releaseConnections()
+                        boundController.bridge.detach(mounted.view)
+                    },
+                    releaseHostView = { mounted ->
+                        mounted.nestedHost?.releaseConnections()
+                        release(mounted.view)
+                    },
+                )
             }
+        DisposableEffect(controller) {
+            onDispose { mount.onControllerDisposed(controller) }
         }
         if (nestedScroll != ParchmentNestedScroll.NONE) {
-            NestedContent(hostRef, id, adapter, controller, config, modifier, callbacks, nestedScroll)
+            NestedContent(mount, id, adapter, controller, config, modifier, callbacks, nestedScroll)
         } else {
-            DirectContent(hostRef, id, adapter, controller, config, modifier, callbacks)
+            DirectContent(mount, id, adapter, controller, config, modifier, callbacks)
         }
     }
 
     @Composable
     private fun DirectContent(
-        hostRef: AttachedHostRef<V, C>,
+        mount: HostMountController<MountedCollection<V>, C, T>,
         id: Long,
         adapter: Adapter,
-        controller: ParchmentHostController,
+        controller: T,
         config: C,
         modifier: Modifier,
         callbacks: ParchmentItemCallbacks,
     ) {
         val state = controller.state
+        val directRef = remember { MountedSlot<V>() }
         val update =
             remember(id, adapter, state, config, controller, callbacks) {
                 { view: V ->
-                    if (hostRef.needsBind(view, controller, id, adapter, config)) {
-                        hostRef.bind(view, controller)
-                        hostRef.callbacks = callbacks
-                        applyControlledBind(view, hostRef, id, adapter, config)
-                        hostRef.markBound(id, adapter, state, config)
+                    val token = directRef.forDirect(view)
+                    if (mount.needsBind(token, controller, id, adapter, config)) {
+                        mount.prepareBind(token, controller)
+                        controller.bindHost(view, id, adapter, config, callbacks)
+                        mount.markBound(id, adapter, state, config)
                     } else {
-                        hostRef.callbacks = callbacks
                         controller.bridge.updateCallbacks(callbacks)
                     }
                 }
@@ -117,9 +123,8 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
         val cleanup =
             remember(controller) {
                 { view: V ->
-                    controller.bridge.detach(view)
-                    hostRef.clear(view)
-                    release(view)
+                    mount.onHostReleased(directRef.forDirect(view), controller)
+                    directRef.clearIfMatches(view)
                 }
             }
         AndroidView(
@@ -133,47 +138,43 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
 
     @Composable
     private fun NestedContent(
-        hostRef: AttachedHostRef<V, C>,
+        mount: HostMountController<MountedCollection<V>, C, T>,
         id: Long,
         adapter: Adapter,
-        controller: ParchmentHostController,
+        controller: T,
         config: C,
         modifier: Modifier,
         callbacks: ParchmentItemCallbacks,
         nestedScroll: ParchmentNestedScroll,
     ) {
         val state = controller.state
+        val nestedRef = remember { MountedSlot<V>() }
         val factory =
-            remember(create, nestedScrollAxis) {
-                { context: Context -> ParchmentNestedScrollHost(context, create(context), nestedScrollAxis) }
+            remember(create, resolveAxis) {
+                { context: Context -> ParchmentNestedScrollHost(context, create(context), resolveAxis) }
             }
         val update =
             remember(id, adapter, state, config, controller, callbacks, nestedScroll) {
                 { host: ParchmentNestedScrollHost<V> ->
                     val view = host.childView
-                    if (hostRef.needsBind(view, controller, id, adapter, config)) {
-                        hostRef.bind(view, controller)
-                        hostRef.callbacks = callbacks
+                    val token = nestedRef.forNested(host)
+                    if (mount.needsBind(token, controller, id, adapter, config)) {
+                        mount.prepareBind(token, controller)
                         if (view.adapter !== adapter) host.cancelActiveNestedTouch()
-                        applyControlledBind(view, hostRef, id, adapter, config)
-                        hostRef.markBound(id, adapter, state, config)
-                        syncNestedFling(host, nestedScroll)
+                        controller.bindHost(view, id, adapter, config, callbacks)
+                        mount.markBound(id, adapter, state, config)
+                        host.syncConfiguration(nestedScroll)
                     } else {
-                        hostRef.callbacks = callbacks
                         controller.bridge.updateCallbacks(callbacks)
-                        syncNestedFling(host, nestedScroll)
+                        host.syncConfiguration(nestedScroll)
                     }
                 }
             }
         val cleanup =
             remember(controller) {
                 { host: ParchmentNestedScrollHost<V> ->
-                    val view = host.childView
-                    host.cancelActiveNestedTouch()
-                    view.setNestedFlingConnection(null)
-                    controller.bridge.detach(view)
-                    hostRef.clear(view)
-                    release(view)
+                    mount.onHostReleased(nestedRef.forNested(host), controller)
+                    nestedRef.clearIfMatches(host.childView)
                 }
             }
         AndroidView(
@@ -185,30 +186,35 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
         )
     }
 
-    private fun applyControlledBind(
+    private fun T.bindHost(
         view: V,
-        hostRef: AttachedHostRef<V, C>,
         id: Long,
         adapter: Adapter,
         config: C,
+        callbacks: ParchmentItemCallbacks,
     ) {
-        val controller = requireNotNull(hostRef.controller)
-        val callbacks = hostRef.callbacks
-        if (!callbacks.multiSelectEnabled &&
-            view.isMultiSelectEnabled &&
-            !adapter.hasStableIds()
-        ) {
-            view.isMultiSelectEnabled = false
-            controller.bridge.syncCheckedState(view)
+        // Binding validates the incoming adapter against the view's current selection mode.
+        disableStaleMultiSelectIfNeeded(view, adapter, callbacks, this)
+        if (configureControlled != null) {
+            configureControlled.invoke(this, view, config)
+        } else {
+            configure?.invoke(view, config)
         }
-        configure?.invoke(view, config)
-        controller.state.bind(id, view, adapter)
+        state.bind(id, view, adapter)
+        attachOrSyncController(view, this, callbacks)
+    }
+
+    private fun attachOrSyncController(
+        view: V,
+        controller: T,
+        callbacks: ParchmentItemCallbacks,
+    ) {
         if (controller.attachedView !== view) {
             controller.bridge.attach(view, callbacks)
         } else {
-            controller.applySettings(view)
+            controller.applyAllSettings(view)
             controller.bridge.updateCallbacks(callbacks)
-            controller.bridge.syncFocusState(view)
+            controller.bridge.focus.syncFocusState(view)
         }
         controller.syncViewState(view)
         if (view.isLayoutRequested) {
@@ -220,86 +226,40 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
     }
 }
 
-private class AttachedHostRef<V : AbstractAdapterView<Adapter, *>, C> {
-    var view: V? = null
-    var controller: ParchmentHostController? = null
-    var callbacks: ParchmentItemCallbacks = ParchmentItemCallbacks.None
-    private var hasBound: Boolean = false
-    private var boundId: Long = 0L
-    private var boundAdapter: Adapter? = null
-    private var boundState: ShelfStateStore? = null
-    private var boundConfig: C? = null
+private class MountedCollection<V : AbstractAdapterView<Adapter, *>>(
+    val view: V,
+    val nestedHost: ParchmentNestedScrollHost<V>?,
+)
 
-    fun needsBind(
-        nextView: V,
-        nextController: ParchmentHostController,
-        id: Long,
-        adapter: Adapter,
-        config: C,
-    ): Boolean =
-        !hasBound ||
-            view !== nextView ||
-            controller !== nextController ||
-            boundId != id ||
-            boundAdapter !== adapter ||
-            boundState !== nextController.state ||
-            boundConfig != config
+private class MountedSlot<V : AbstractAdapterView<Adapter, *>> {
+    private var current: MountedCollection<V>? = null
 
-    fun bind(
-        nextView: V,
-        nextController: ParchmentHostController,
-    ) {
-        val previousController = controller
-        val previousView = view
-        if (previousController != null && previousView != null) {
-            if (previousView !== nextView) {
-                previousView.setNestedFlingConnection(null)
-            }
-            if (previousController !== nextController || previousView !== nextView) {
-                previousController.bridge.detach(previousView)
-            }
+    fun forDirect(view: V): MountedCollection<V> {
+        val existing = current
+        if (existing != null && existing.view === view && existing.nestedHost == null) {
+            return existing
         }
-        view = nextView
-        controller = nextController
+        return MountedCollection(view, null).also { current = it }
     }
 
-    fun markBound(
-        id: Long,
-        adapter: Adapter,
-        state: ShelfStateStore,
-        config: C,
-    ) {
-        hasBound = true
-        boundId = id
-        boundAdapter = adapter
-        boundState = state
-        boundConfig = config
-    }
-
-    fun clear(target: V) {
-        if (view === target) {
-            view = null
-            controller = null
-            clearBound()
+    fun forNested(host: ParchmentNestedScrollHost<V>): MountedCollection<V> {
+        val existing = current
+        if (existing != null && existing.nestedHost === host) {
+            return existing
         }
+        return MountedCollection(host.childView, host).also { current = it }
     }
 
-    fun clearController(target: ParchmentHostController) {
-        if (controller === target) {
-            controller = null
-            clearBound()
+    fun clearIfMatches(view: V) {
+        if (current?.view === view) {
+            current = null
         }
-    }
-
-    private fun clearBound() {
-        hasBound = false
-        boundAdapter = null
-        boundState = null
-        boundConfig = null
     }
 }
 
 internal fun releaseCollection(view: AbstractAdapterView<Adapter, *>) {
+    view.setNestedTouchConnection(null)
+    view.setNestedFlingConnection(null)
     view.onItemClickListener = null
     view.setOnItemLongClickListener(null)
     view.setOnCheckedItemsChangedListener(null)

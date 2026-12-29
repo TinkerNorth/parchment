@@ -66,7 +66,10 @@ import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.compose.lazy.internal.core.LayoutPlacementCore
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
+import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -272,7 +275,7 @@ public class CardDeckAndCarouselHardeningTest {
             val topHalfHeight = with(density) { 100.toDp() }
             LazyParchmentCarousel(
                 modifier = Modifier.fillMaxSize(),
-                preset = MaskedCarouselView.Preset.CENTERED_HERO,
+                preset = ParchmentCarouselPreset.CENTERED_HERO,
                 preferredCardWidth = preferredWidth,
                 state = carouselState,
                 overscrollEffect = null,
@@ -377,7 +380,7 @@ public class CardDeckAndCarouselHardeningTest {
             Layout(content = { carouselProvider.Item(index = 1, key = 11L) }) { measurables, constraints ->
                 val primary = measurables[0].measure(constraints)
                 capturedParentData = primary.parentData
-                capturedResolvedZ = resolvePlacedZIndex(primary)
+                capturedResolvedZ = LayoutPlacementCore.resolvePlacedZIndex(primary)
                 capturedAnimSpec = carouselProvider.animationSpecAt(1)
                 layout(primary.width, primary.height) { primary.place(0, 0) }
             }
@@ -504,11 +507,12 @@ public class CardDeckAndCarouselHardeningTest {
         val controller = CarouselLayoutController(state, provider, scope, graphicsContext = null)
         val config =
             CarouselLayoutConfig(
-                preset = MaskedCarouselView.Preset.HERO,
-                metrics = CarouselMetricSpec(preferredWidthPx = 180, previewPx = 48, spacingPx = 8),
+                preset = ParchmentCarouselPreset.HERO,
+                preferredWidthPx = 180,
+                previewPx = 48,
+                spacingPx = 8,
                 isInspection = false,
-                options = options,
-            )
+            ).withOptions(options)
         controller.sync(config)
         return controller
     }

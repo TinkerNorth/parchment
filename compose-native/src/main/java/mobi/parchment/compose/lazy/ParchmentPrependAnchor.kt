@@ -3,28 +3,9 @@
 
 package mobi.parchment.compose.lazy
 
-import android.os.Handler
-import android.os.Looper
 import androidx.compose.runtime.Immutable
 
 private const val HASH_MULTIPLIER = 31
-private var cachedPrependMainHandler: Handler? = null
-
-internal fun dispatchPrependEvent(
-    callback: ((ParchmentPrependEvent) -> Unit)?,
-    event: ParchmentPrependEvent,
-) {
-    if (callback == null) return
-    val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
-    if (mainLooper != null) {
-        val handler =
-            cachedPrependMainHandler?.takeIf { it.looper === mainLooper }
-                ?: Handler(mainLooper).also { cachedPrependMainHandler = it }
-        handler.post { callback(event) }
-    } else {
-        callback(event)
-    }
-}
 
 /**
  * Policy governing how scroll position responds when items are prepended to the leading edge of a
@@ -55,7 +36,8 @@ public enum class ParchmentPrependAnchorPolicy {
  * the viewport anchored to an existing item.
  *
  * @property prependedCount positive number of items inserted before the previous leading item
- * @property firstNewItemIndex nonnegative index of the first newly prepended item (`0`)
+ * @property firstNewItemIndex nonnegative index of the first newly prepended item (`0`, or `1`
+ *   when inserted after a pinned leading header)
  * @property anchorKey stable 64-bit key of the existing item kept anchored in the viewport
  */
 @Immutable
@@ -87,181 +69,4 @@ public class ParchmentPrependEvent(
     override fun toString(): String =
         "ParchmentPrependEvent(prependedCount=$prependedCount, " +
             "firstNewItemIndex=$firstNewItemIndex, anchorKey=$anchorKey)"
-}
-
-internal class PrependAnchorOptions(
-    val policy: ParchmentPrependAnchorPolicy = ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START,
-    val onPrepend: ((ParchmentPrependEvent) -> Unit)? = null,
-)
-
-internal val DEFAULT_PREPEND_ANCHOR_OPTIONS: PrependAnchorOptions = PrependAnchorOptions()
-
-internal enum class ExtentReuseMode {
-    UNCHANGED,
-    APPENDED,
-    PREPENDED,
-    REBUILT,
-}
-
-internal class ExtentResolveResult(
-    val mode: ExtentReuseMode,
-    val prependedCount: Int = 0,
-    val oldFirstId: Long = 0L,
-    val hasOldFirstId: Boolean = false,
-) {
-    val isReusable: Boolean
-        get() = mode == ExtentReuseMode.UNCHANGED || mode == ExtentReuseMode.APPENDED
-}
-
-internal class SnapshotBoundaryMeta(
-    val count: Int,
-    val firstId: Long,
-    val secondId: Long,
-    val lastId: Long,
-)
-
-internal val EMPTY_SNAPSHOT_BOUNDARY: SnapshotBoundaryMeta = SnapshotBoundaryMeta(0, 0L, 0L, 0L)
-
-internal fun captureSnapshotBoundary(snapshot: ParchmentSnapshot): SnapshotBoundaryMeta {
-    val count = snapshot.itemCount
-    return if (count <= 0) {
-        EMPTY_SNAPSHOT_BOUNDARY
-    } else {
-        SnapshotBoundaryMeta(
-            count = count,
-            firstId = snapshot.idAt(0),
-            secondId = if (count >= 2) snapshot.idAt(1) else snapshot.idAt(0),
-            lastId = snapshot.idAt(count - 1),
-        )
-    }
-}
-
-internal class ResolvedPrependTarget(
-    val pinToStart: Boolean,
-    val anchorPosition: Int,
-    val anchorEdgeFromPadding: Int,
-    val event: ParchmentPrependEvent?,
-)
-
-internal fun isAnchorStable(
-    provider: ParchmentSnapshot,
-    anchor: ParchmentAnchor?,
-    oldCount: Int,
-): Boolean {
-    if (anchor == null) return true
-    val pos = anchor.position
-    return pos in 0 until oldCount && pos < provider.itemCount && provider.idAt(pos) == anchor.itemId
-}
-
-internal fun isSnapshotUnchanged(
-    provider: ParchmentSnapshot,
-    prev: SnapshotBoundaryMeta,
-    anchor: ParchmentAnchor?,
-): Boolean {
-    val count = provider.itemCount
-    val countMatch = prev.count > 0 && count == prev.count
-    val endsMatch = countMatch && provider.idAt(0) == prev.firstId && provider.idAt(count - 1) == prev.lastId
-    val secondMatch = count < 2 || provider.idAt(1) == prev.secondId
-    return endsMatch && secondMatch && isAnchorStable(provider, anchor, prev.count)
-}
-
-internal fun detectPrependDelta(
-    provider: ParchmentSnapshot,
-    prev: SnapshotBoundaryMeta,
-    anchor: ParchmentAnchor?,
-): Int {
-    val newCount = provider.itemCount
-    val firstMovedTo = if (prev.count > 0 && newCount > 0) provider.positionForStableId(prev.firstId) else -1
-    val retainedOld = if (firstMovedTo > 0) minOf(prev.count, newCount - firstMovedTo) else 0
-    if (retainedOld <= 0) return 0
-    val secondConsistent = isSecondItemConsistent(provider, prev, firstMovedTo, retainedOld)
-    val tailConsistent = newCount != prev.count + firstMovedTo || provider.idAt(newCount - 1) == prev.lastId
-    val anchorConsistent = isPrependAnchorConsistent(provider, anchor, firstMovedTo, retainedOld)
-    return if (secondConsistent && tailConsistent && anchorConsistent) firstMovedTo else 0
-}
-
-internal fun resolvePrependAnchor(
-    provider: ParchmentSnapshot,
-    previousOffset: Long,
-    previousAnchor: ParchmentAnchor?,
-    resolveResult: ExtentResolveResult,
-    policy: ParchmentPrependAnchorPolicy,
-): ResolvedPrependTarget? {
-    if (resolveResult.mode != ExtentReuseMode.PREPENDED || resolveResult.prependedCount <= 0) return null
-    return when (policy) {
-        ParchmentPrependAnchorPolicy.NONE -> null
-        ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START -> {
-            val anchorAtTop =
-                previousAnchor == null ||
-                    (previousAnchor.position == 0 && previousAnchor.edgeFromPadding >= 0)
-            if (previousOffset == 0L && anchorAtTop) {
-                ResolvedPrependTarget(
-                    pinToStart = true,
-                    anchorPosition = 0,
-                    anchorEdgeFromPadding = 0,
-                    event = null,
-                )
-            } else {
-                buildAnchoredPrependTarget(provider, previousAnchor, resolveResult)
-            }
-        }
-        ParchmentPrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR ->
-            buildAnchoredPrependTarget(provider, previousAnchor, resolveResult)
-    }
-}
-
-private fun isSecondItemConsistent(
-    provider: ParchmentSnapshot,
-    prev: SnapshotBoundaryMeta,
-    firstMovedTo: Int,
-    retainedOld: Int,
-): Boolean {
-    if (prev.count < 2) return true
-    val secondMovedTo = provider.positionForStableId(prev.secondId)
-    return if (retainedOld >= 2) {
-        secondMovedTo == firstMovedTo + 1
-    } else {
-        secondMovedTo < 0
-    }
-}
-
-private fun isPrependAnchorConsistent(
-    provider: ParchmentSnapshot,
-    anchor: ParchmentAnchor?,
-    firstMovedTo: Int,
-    retainedOld: Int,
-): Boolean {
-    if (anchor == null) return true
-    val movedPos = provider.positionForStableId(anchor.itemId)
-    return if (movedPos >= 0) {
-        movedPos == anchor.position + firstMovedTo
-    } else {
-        anchor.position >= retainedOld
-    }
-}
-
-private fun buildAnchoredPrependTarget(
-    provider: ParchmentSnapshot,
-    previousAnchor: ParchmentAnchor?,
-    resolveResult: ExtentResolveResult,
-): ResolvedPrependTarget? {
-    val anchorMoved = previousAnchor?.let { provider.positionForStableId(it.itemId) } ?: -1
-    val firstMoved = if (resolveResult.hasOldFirstId) provider.positionForStableId(resolveResult.oldFirstId) else -1
-    return when {
-        previousAnchor != null && anchorMoved >= 0 ->
-            ResolvedPrependTarget(
-                pinToStart = false,
-                anchorPosition = anchorMoved,
-                anchorEdgeFromPadding = previousAnchor.edgeFromPadding,
-                event = ParchmentPrependEvent(resolveResult.prependedCount, 0, previousAnchor.itemId),
-            )
-        firstMoved >= 0 ->
-            ResolvedPrependTarget(
-                pinToStart = false,
-                anchorPosition = firstMoved,
-                anchorEdgeFromPadding = 0,
-                event = ParchmentPrependEvent(resolveResult.prependedCount, 0, resolveResult.oldFirstId),
-            )
-        else -> null
-    }
 }

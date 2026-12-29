@@ -8,6 +8,8 @@ import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import mobi.parchment.compose.lazy.internal.core.CircularVirtualSpace
+import mobi.parchment.compose.lazy.internal.core.animateToTarget
 
 /**
  * Deterministic outcome returned by [ParchmentState.revealItem].
@@ -62,7 +64,7 @@ private suspend fun ParchmentState.executeRevealScroll(
             if (resolver != null && target != null) {
                 pendingTarget = null
                 if (animate) {
-                    animateToTarget(target, resolver.viewportExtent) {
+                    animateToTarget(this@executeRevealScroll, target, resolver.viewportExtent) {
                         val latestResolver = targetResolver
                         val latestIndex = latestResolver?.indexForKey(key) ?: -1
                         val refreshed =
@@ -128,10 +130,15 @@ internal fun ParchmentState.isItemVisibleInViewport(key: Long): Boolean {
     val info = layoutInfo
     val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
     val vertical = info.orientation == Orientation.Vertical
-    val start = if (vertical) item.offset.y else item.offset.x
+    val start = (if (vertical) item.offset.y else item.offset.x).toLong() - info.viewportOriginPx
     val extent = if (vertical) item.size.height else item.size.width
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, scrollEngine.layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(
+            info.orientation,
+            info.reverseLayout,
+            scrollEngine.layoutDirection,
+        )
     val contentStart = if (mirrored) info.afterContentPadding else info.beforeContentPadding
     val contentEnd = viewportMain - if (mirrored) info.beforeContentPadding else info.afterContentPadding
     return start + extent.coerceAtLeast(1) > contentStart && start < contentEnd
@@ -141,10 +148,15 @@ internal fun ParchmentState.isItemCompletelyVisible(key: Long): Boolean {
     val info = layoutInfo
     val item = info.visibleItemsInfo.firstOrNull { it.key == key } ?: return false
     val vertical = info.orientation == Orientation.Vertical
-    val start = if (vertical) item.offset.y else item.offset.x
+    val start = (if (vertical) item.offset.y else item.offset.x).toLong() - info.viewportOriginPx
     val extent = if (vertical) item.size.height else item.size.width
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
-    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, scrollEngine.layoutDirection)
+    val mirrored =
+        CircularVirtualSpace.isEffectiveReverseScrolling(
+            info.orientation,
+            info.reverseLayout,
+            scrollEngine.layoutDirection,
+        )
     val contentStart = if (mirrored) info.afterContentPadding else info.beforeContentPadding
     val contentEnd = viewportMain - if (mirrored) info.beforeContentPadding else info.afterContentPadding
     return start >= contentStart && start + extent <= contentEnd

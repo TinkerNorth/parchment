@@ -20,11 +20,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import mobi.parchment.widget.adapterview.CarouselSurface
-import mobi.parchment.widget.adapterview.CarouselSurfaceSpec
-import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
-import mobi.parchment.widget.adapterview.unpackSlotEnd
-import mobi.parchment.widget.adapterview.unpackSlotStart
+import mobi.parchment.compose.lazy.internal.core.ScrollTargetResolver
+import mobi.parchment.compose.lazy.internal.layout.CarouselEngineCache
+import mobi.parchment.compose.lazy.internal.layout.CarouselItemInfoStore
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.nearestCarouselFocalDelta
+import mobi.parchment.compose.lazy.internal.layout.resolveTapToFocusIndex
+import mobi.parchment.engine.CarouselEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -37,47 +39,42 @@ import org.junit.Test
 public class NativeM3CarouselAutoPlayIndicatorTest {
     @Test
     public fun carouselSurfaceHeroAndMultiBrowseMatchLegacyAndWrapCircularly() {
-        val legacyHero = CarouselSurface(400, 8, 180, 48, multiBrowse = false, itemCount = 6)
-        val specHero = CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.HERO, circular = false), 6)
-        assertEquals(legacyHero.fullWidth, specHero.fullWidth)
-        assertEquals(legacyHero.largeCount, specHero.largeCount)
-        assertEquals(legacyHero.step, specHero.step)
-        assertEquals(legacyHero.maxScroll, specHero.maxScroll)
-        assertEquals(legacyHero.start(0, 0L), specHero.start(0, 0L))
-        assertEquals(legacyHero.end(0, 0L), specHero.end(0, 0L))
-        assertFalse(specHero.isCircular)
+        val specHero = CarouselEngine.create(400, 8, 180, 48, ParchmentCarouselPreset.HERO.enginePreset, 6, false)
+        assertEquals(1, specHero.largeCount())
+        assertTrue(specHero.fullWidth() > 0)
+        assertTrue(specHero.maxScroll() > 0L)
+        assertFalse(specHero.isCircular())
 
-        val legacyMulti = CarouselSurface(600, 8, 180, 48, multiBrowse = true, itemCount = 8)
-        val specMulti = CarouselSurface(CarouselSurfaceSpec(600, 8, 180, 48, Preset.MULTI_BROWSE, false), 8)
-        assertEquals(legacyMulti.fullWidth, specMulti.fullWidth)
-        assertEquals(legacyMulti.largeCount, specMulti.largeCount)
-        assertEquals(legacyMulti.maxScroll, specMulti.maxScroll)
-        assertTrue(specMulti.largeCount >= 2)
+        val specMulti =
+            CarouselEngine.create(600, 8, 180, 48, ParchmentCarouselPreset.MULTI_BROWSE.enginePreset, 8, false)
+        assertTrue(specMulti.largeCount() >= 2)
 
-        val circularHero = CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.HERO, circular = true), 5)
-        assertTrue(circularHero.isCircular)
-        assertEquals(5L * circularHero.step.toLong(), circularHero.periodLength)
-        val lastItemFocal = circularHero.centerScrollOffset + 4L * circularHero.step.toLong()
+        val circularHero = CarouselEngine.create(400, 8, 180, 48, ParchmentCarouselPreset.HERO.enginePreset, 5, true)
+        assertTrue(circularHero.isCircular())
+        assertEquals(5L * circularHero.step().toLong(), circularHero.periodLength())
+        val lastItemFocal = circularHero.centerScrollOffset() + 4L * circularHero.step().toLong()
         val firstSlot = circularHero.firstSlot(lastItemFocal)
         assertEquals(4, Math.floorMod(firstSlot, 5L).toInt())
         assertEquals(0, Math.floorMod(firstSlot + 1L, 5L).toInt())
         val packed0 = circularHero.slotBounds(firstSlot, lastItemFocal)
         val packed1 = circularHero.slotBounds(firstSlot + 1L, lastItemFocal)
-        assertEquals(circularHero.fullWidth, unpackSlotEnd(packed0) - unpackSlotStart(packed0))
-        assertTrue(unpackSlotEnd(packed1) - unpackSlotStart(packed1) > 0)
+        val width0 = CarouselEngine.unpackSlotEnd(packed0) - CarouselEngine.unpackSlotStart(packed0)
+        assertEquals(circularHero.fullWidth(), width0)
+        assertTrue(CarouselEngine.unpackSlotEnd(packed1) - CarouselEngine.unpackSlotStart(packed1) > 0)
 
-        assertEquals(lastItemFocal + circularHero.step.toLong(), circularHero.nearestFocalScroll(0, lastItemFocal))
-        val center = circularHero.centerScrollOffset
-        assertEquals(center - circularHero.step.toLong(), circularHero.nearestFocalScroll(4, center))
+        assertEquals(lastItemFocal + circularHero.step().toLong(), circularHero.nearestFocalScroll(0, lastItemFocal))
+        val center = circularHero.centerScrollOffset()
+        assertEquals(center - circularHero.step().toLong(), circularHero.nearestFocalScroll(4, center))
     }
 
     @Test
     public fun carouselSurfaceCenteredHeroProducesSymmetricLeadingAndTrailingPreviews() {
-        val centered = CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.CENTERED_HERO, false), itemCount = 5)
-        assertEquals(1, centered.largeCount)
-        assertEquals(288, centered.fullWidth)
-        assertEquals(296, centered.step)
-        assertEquals(4L * 296L, centered.maxScroll)
+        val centered =
+            CarouselEngine.create(400, 8, 180, 48, ParchmentCarouselPreset.CENTERED_HERO.enginePreset, 5, false)
+        assertEquals(1, centered.largeCount())
+        assertEquals(288, centered.fullWidth())
+        assertEquals(296, centered.step())
+        assertEquals(4L * 296L, centered.maxScroll())
 
         // Frame 0: hero anchored at leading edge + two trailing previews, zero dead space.
         assertEquals(0, centered.start(0, 0L))
@@ -103,7 +100,7 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
         }
 
         // Mid-scroll subpixel gap remains constant and terminal frame aligns hero to trailing edge.
-        val midScroll = centered.focalScroll(1) + centered.step / 2L
+        val midScroll = centered.focalScroll(1) + centered.step() / 2L
         assertEquals(8, centered.start(2, midScroll) - centered.end(1, midScroll))
         val endScroll = centered.focalScroll(4)
         assertEquals(48, centered.end(2, endScroll) - centered.start(2, endScroll))
@@ -114,83 +111,83 @@ public class NativeM3CarouselAutoPlayIndicatorTest {
 
     @Test
     public fun carouselSurfaceCenteredHeroHandlesCircularAndSmallCounts() {
-        val circularCentered =
-            CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.CENTERED_HERO, circular = true), itemCount = 3)
-        assertTrue(circularCentered.isCircular)
-        val centerScroll = circularCentered.centerScrollOffset
-        val centerSlot = centerScroll / circularCentered.step.toLong()
+        val centeredPreset = ParchmentCarouselPreset.CENTERED_HERO.enginePreset
+        val circularCentered = CarouselEngine.create(400, 8, 180, 48, centeredPreset, 3, true)
+        assertTrue(circularCentered.isCircular())
+        val centerScroll = circularCentered.centerScrollOffset()
+        val centerSlot = centerScroll / circularCentered.step().toLong()
         val prevBounds = circularCentered.slotBounds(centerSlot - 1L, centerScroll)
         val heroBounds = circularCentered.slotBounds(centerSlot, centerScroll)
         val nextBounds = circularCentered.slotBounds(centerSlot + 1L, centerScroll)
         assertEquals(2, Math.floorMod(centerSlot - 1L, 3L).toInt())
         assertEquals(0, Math.floorMod(centerSlot, 3L).toInt())
         assertEquals(1, Math.floorMod(centerSlot + 1L, 3L).toInt())
-        assertEquals(48, unpackSlotEnd(prevBounds) - unpackSlotStart(prevBounds))
-        assertEquals(288, unpackSlotEnd(heroBounds) - unpackSlotStart(heroBounds))
-        assertEquals(48, unpackSlotEnd(nextBounds) - unpackSlotStart(nextBounds))
+        assertEquals(48, CarouselEngine.unpackSlotEnd(prevBounds) - CarouselEngine.unpackSlotStart(prevBounds))
+        assertEquals(288, CarouselEngine.unpackSlotEnd(heroBounds) - CarouselEngine.unpackSlotStart(heroBounds))
+        assertEquals(48, CarouselEngine.unpackSlotEnd(nextBounds) - CarouselEngine.unpackSlotStart(nextBounds))
 
-        val empty = CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.CENTERED_HERO), itemCount = 0)
-        assertEquals(0, empty.fullWidth)
-        assertEquals(0L, empty.maxScroll)
-        val single = CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.CENTERED_HERO), itemCount = 1)
-        assertEquals(400, single.fullWidth)
-        assertEquals(0L, single.maxScroll)
-        val pair = CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.CENTERED_HERO), itemCount = 2)
-        assertTrue(pair.fullWidth > 300)
-        assertEquals(pair.step.toLong(), pair.maxScroll)
+        val empty = CarouselEngine.create(400, 8, 180, 48, centeredPreset, 0, false)
+        assertEquals(0, empty.fullWidth())
+        assertEquals(0L, empty.maxScroll())
+        val single = CarouselEngine.create(400, 8, 180, 48, centeredPreset, 1, false)
+        assertEquals(400, single.fullWidth())
+        assertEquals(0L, single.maxScroll())
+        val pair = CarouselEngine.create(400, 8, 180, 48, centeredPreset, 2, false)
+        assertTrue(pair.fullWidth() > 300)
+        assertEquals(pair.step().toLong(), pair.maxScroll())
     }
 
     @Test
     public fun carouselSurfaceUncontainedAndFullScreenSupportVerticalAndCircularModes() {
-        val uncontained =
-            CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.UNCONTAINED, circular = false), itemCount = 5)
-        assertEquals(180, uncontained.fullWidth)
-        assertEquals(188, uncontained.step)
-        assertEquals(2, uncontained.largeCount)
-        assertEquals(5L * 180L + 4L * 8L - 400L, uncontained.maxScroll)
+        val uncontainedPreset = ParchmentCarouselPreset.UNCONTAINED.enginePreset
+        val fullScreenPreset = ParchmentCarouselPreset.FULL_SCREEN.enginePreset
+        val uncontained = CarouselEngine.create(400, 8, 180, 48, uncontainedPreset, 5, false)
+        assertEquals(180, uncontained.fullWidth())
+        assertEquals(188, uncontained.step())
+        assertEquals(2, uncontained.largeCount())
+        assertEquals(5L * 180L + 4L * 8L - 400L, uncontained.maxScroll())
         assertEquals(0, uncontained.first(0L))
         assertEquals(3, uncontained.endExclusive(0L))
         assertEquals(180, uncontained.end(0, 0L) - uncontained.start(0, 0L))
         assertEquals(376, uncontained.start(2, 0L))
         assertEquals(556, uncontained.end(2, 0L))
-        assertEquals(20.0, nearestCarouselFocalDelta(uncontained, uncontained.maxScroll - 20L, 0.0, 0f), 1e-6)
+        assertEquals(20.0, nearestCarouselFocalDelta(uncontained, uncontained.maxScroll() - 20L, 0.0, 0f), 1e-6)
 
-        val circularUncontained =
-            CarouselSurface(CarouselSurfaceSpec(400, 8, 180, 48, Preset.UNCONTAINED, circular = true), itemCount = 6)
-        assertTrue(circularUncontained.isCircular)
-        assertEquals(6L * 188L, circularUncontained.periodLength)
+        val circularUncontained = CarouselEngine.create(400, 8, 180, 48, uncontainedPreset, 6, true)
+        assertTrue(circularUncontained.isCircular())
+        assertEquals(6L * 188L, circularUncontained.periodLength())
 
-        val verticalReels =
-            CarouselSurface(CarouselSurfaceSpec(800, 0, 180, 48, Preset.FULL_SCREEN, circular = false), itemCount = 4)
-        assertEquals(800, verticalReels.fullWidth)
-        assertEquals(1, verticalReels.largeCount)
-        assertEquals(2_400L, verticalReels.maxScroll)
+        val verticalReels = CarouselEngine.create(800, 0, 180, 48, fullScreenPreset, 4, false)
+        assertEquals(800, verticalReels.fullWidth())
+        assertEquals(1, verticalReels.largeCount())
+        assertEquals(2_400L, verticalReels.maxScroll())
         assertEquals(-400, verticalReels.start(0, 400L))
         assertEquals(400, verticalReels.end(0, 400L))
         assertEquals(400, verticalReels.start(1, 400L))
         assertEquals(1_200, verticalReels.end(1, 400L))
 
-        val circularStories =
-            CarouselSurface(CarouselSurfaceSpec(800, 16, 180, 48, Preset.FULL_SCREEN, circular = true), itemCount = 2)
-        assertTrue(circularStories.isCircular)
-        val snapDelta = nearestCarouselFocalDelta(circularStories, circularStories.centerScrollOffset, 500.0, 400f)
+        val circularStories = CarouselEngine.create(800, 16, 180, 48, fullScreenPreset, 2, true)
+        assertTrue(circularStories.isCircular())
+        val snapDelta = nearestCarouselFocalDelta(circularStories, circularStories.centerScrollOffset(), 500.0, 400f)
         assertEquals(816.0, snapDelta, 1e-6)
 
-        val cache = CarouselSurfaceCache()
+        val cache = CarouselEngineCache()
         val finiteCfg =
             CarouselLayoutConfig(
-                preset = Preset.FULL_SCREEN,
-                metrics = CarouselMetricSpec(180, 48, 0),
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                preferredWidthPx = 180,
+                previewPx = 48,
+                spacingPx = 0,
                 isInspection = false,
-                options = ParchmentCarouselOptions(orientation = Orientation.Vertical, circular = false),
-            )
+            ).withOptions(ParchmentCarouselOptions(orientation = Orientation.Vertical, circular = false))
         val circularCfg =
             CarouselLayoutConfig(
-                preset = Preset.FULL_SCREEN,
-                metrics = CarouselMetricSpec(180, 48, 0),
+                preset = ParchmentCarouselPreset.FULL_SCREEN,
+                preferredWidthPx = 180,
+                previewPx = 48,
+                spacingPx = 0,
                 isInspection = false,
-                options = ParchmentCarouselOptions(orientation = Orientation.Vertical, circular = true),
-            )
+            ).withOptions(ParchmentCarouselOptions(orientation = Orientation.Vertical, circular = true))
         val s1 = cache.resolve(800, finiteCfg, 4)
         assertSame(s1, cache.resolve(800, finiteCfg, 4))
         assertNotSame(s1, cache.resolve(800, circularCfg, 4))

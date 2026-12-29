@@ -15,8 +15,8 @@ import kotlinx.coroutines.flow.flowOn
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 
 /**
- * Emits the latest distinct list of checked stable item IDs for each collector, starting with the
- * current snapshot on the main looper.
+ * Emits the latest distinct list of checked stable item IDs in selection order (oldest checked
+ * first) for each collector, starting with the current snapshot on the main looper.
  *
  * Each collection registers an independent additive listener via
  * [AbstractAdapterView.addOnCheckedItemsChangedListener] and removes it via
@@ -24,7 +24,7 @@ import mobi.parchment.widget.adapterview.AbstractAdapterView
  * listener installed through [AbstractAdapterView.setOnCheckedItemsChangedListener] and all other
  * active collectors undisturbed.
  *
- * @return cold conflated flow of distinct checked stable item ID lists
+ * @return cold conflated flow of distinct checked stable item ID lists in selection order
  */
 public fun AbstractAdapterView<*, *>.checkedItemIds(): Flow<List<Long>> =
     callbackFlow {

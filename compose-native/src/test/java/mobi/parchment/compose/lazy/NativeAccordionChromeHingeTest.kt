@@ -4,7 +4,6 @@
 package mobi.parchment.compose.lazy
 
 import android.graphics.Rect
-import android.view.ViewGroup
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
@@ -33,14 +32,33 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.CarouselLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutController
+import mobi.parchment.compose.lazy.internal.layout.GridLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutConfig
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutController
+import mobi.parchment.compose.lazy.internal.layout.ListLayoutFlags
+import mobi.parchment.compose.lazy.internal.layout.MaskedCarouselItemProvider
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridConfig
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridController
+import mobi.parchment.compose.lazy.internal.layout.SpatialGridFlags
+import mobi.parchment.compose.lazy.internal.layout.StickyPinTracker
+import mobi.parchment.compose.lazy.internal.motion.ParallaxSceneEntry
+import mobi.parchment.compose.lazy.internal.motion.ParallaxStageResolver
+import mobi.parchment.compose.lazy.internal.motion.StageForeground
+import mobi.parchment.compose.lazy.internal.motion.StageLayoutParams
+import mobi.parchment.compose.lazy.internal.motion.StageRenderers
+import mobi.parchment.compose.lazy.internal.motion.StageSlotKey
+import mobi.parchment.compose.lazy.internal.motion.TwoPlaneParallaxCache
+import mobi.parchment.compose.lazy.internal.motion.measureParallaxStage
+import mobi.parchment.compose.lazy.internal.motion.resolveTabletopStageSplit
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.ItemAspectRatios
-import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ParallaxOptions
-import mobi.parchment.widget.adapterview.ParallaxSceneEntry
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
-import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -248,7 +266,6 @@ public class NativeAccordionChromeHingeTest {
         assertTrue(none.isEmpty)
         assertEquals(0, none.widthPx)
         assertEquals(0, none.heightPx)
-        assertEquals(FoldHingeBounds.NONE, none.toFoldHingeBounds())
         assertEquals(SnapAlignment.CENTER, none.preferredSnapAlignment(1000, 1200))
 
         val noneSplit = none.computeBookPaneSplit(hostWidthPx = 1000, totalLanes = 4, spacingPx = 12)
@@ -261,7 +278,6 @@ public class NativeAccordionChromeHingeTest {
         assertFalse(symmetric.isEmpty)
         assertEquals(40, symmetric.widthPx)
         assertEquals(1200, symmetric.heightPx)
-        assertEquals(FoldHingeBounds(Rect(480, 0, 520, 1200), true, true), symmetric.toFoldHingeBounds())
         val bookSplit = symmetric.computeBookPaneSplit(hostWidthPx = 1000, totalLanes = 4, spacingPx = 10)
         assertTrue(bookSplit.isSplit)
         assertEquals(2, bookSplit.leftLaneCount)
@@ -272,7 +288,6 @@ public class NativeAccordionChromeHingeTest {
 
         val crease = ParchmentHingeBounds(500, 0, 500, 1200, isVerticalHinge = true, isSeparating = true)
         assertFalse(crease.isEmpty)
-        assertFalse(crease.toFoldHingeBounds().isEmpty)
         assertEquals(
             ParchmentHingePaneSplit(1, 1, 500, 500, 500, isSplit = true),
             crease.computeBookPaneSplit(1000, 2, 8),
@@ -297,7 +312,7 @@ public class NativeAccordionChromeHingeTest {
         val tabletopSnap = tabletop.preferredSnapAlignment(1200, 1000)
         assertNotEquals(SnapAlignment.CENTER, tabletopSnap)
         assertEquals(
-            FoldHingeBounds.snapAlignmentForHinge(tabletop.toFoldHingeBounds(), 1200, 1000),
+            FoldHingeBounds.snapAlignmentForHinge(FoldHingeBounds(Rect(0, 480, 1200, 520), false, true), 1200, 1000),
             tabletopSnap,
         )
     }
@@ -320,8 +335,9 @@ public class NativeAccordionChromeHingeTest {
         assertNull(resolveTabletopStageSplit(ParchmentHingeBounds.None, stageHeightPx = 1000))
 
         val state = ParchmentState()
-        val host = TwoPlaneStageHost(state, ParallaxStageResolver(state), TwoPlaneParallaxCache())
-        state.attach(host.resolver, host.resolver)
+        val resolver = ParallaxStageResolver(state)
+        val cache = TwoPlaneParallaxCache()
+        state.attach(resolver, resolver)
         val fgEntries = listOf(ParallaxSceneEntry(1L, 300), ParallaxSceneEntry(2L, 300), ParallaxSceneEntry(3L, 300))
         val bgEntries = listOf(ParallaxSceneEntry(10L, 600), ParallaxSceneEntry(20L, 600), ParallaxSceneEntry(30L, 600))
         val renderers = StageRenderers(reducedMotion = false, backgroundContent = {}, foregroundContent = {})
@@ -329,10 +345,11 @@ public class NativeAccordionChromeHingeTest {
         val subcomposeScope = createFakeSubcomposeScope(placedPositions)
 
         val tabletopParams = buildStageParams(fgEntries, bgEntries, tabletop)
-        with(subcomposeScope) { measureParallaxStage(Constraints.fixed(1000, 1000), tabletopParams, host, renderers) }
-            .placeChildren()
-        val bgClip0 = host.cache.paneClips[StageSlotKey(decorative = true, sceneId = 10L)]
-        val bgClip1 = host.cache.paneClips[StageSlotKey(decorative = true, sceneId = 20L)]
+        with(subcomposeScope) {
+            measureParallaxStage(Constraints.fixed(1000, 1000), tabletopParams, resolver, cache, renderers)
+        }.placeChildren()
+        val bgClip0 = cache.paneClips[StageSlotKey(decorative = true, sceneId = 10L)]
+        val bgClip1 = cache.paneClips[StageSlotKey(decorative = true, sceneId = 20L)]
         assertNotNull(bgClip0)
         assertNotNull(bgClip1)
         // Background hero layers stay strictly clipped inside the upper pane [0..480] above hinge.topPx.
@@ -340,24 +357,28 @@ public class NativeAccordionChromeHingeTest {
         assertTrue(bgClip1!!.bottomPx < 480f)
         val tabletopFirst = state.layoutInfo.visibleItemsInfo.first()
         assertEquals(520, tabletopFirst.offset.y)
+        assertTrue(state.isItemCompletelyVisible(1L))
+        assertTrue(state.isItemVisibleInViewport(2L))
         assertEquals(480, state.layoutInfo.viewportSize.height)
 
         state.scrollEngine.setOffsetSilently(100L)
-        with(subcomposeScope) { measureParallaxStage(Constraints.fixed(1000, 1000), tabletopParams, host, renderers) }
-            .placeChildren()
-        val fgClip = host.cache.paneClips[StageSlotKey(decorative = false, sceneId = 1L)]
+        with(subcomposeScope) {
+            measureParallaxStage(Constraints.fixed(1000, 1000), tabletopParams, resolver, cache, renderers)
+        }.placeChildren()
+        val fgClip = cache.paneClips[StageSlotKey(decorative = false, sceneId = 1L)]
         assertNotNull(fgClip)
         assertEquals(100f, fgClip!!.topPx, 0.0001f)
         assertEquals(300f, fgClip.bottomPx, 0.0001f)
 
         state.scrollEngine.setOffsetSilently(0L)
         val flatParams = buildStageParams(fgEntries, bgEntries, ParchmentHingeBounds.None)
-        with(subcomposeScope) { measureParallaxStage(Constraints.fixed(1000, 1000), flatParams, host, renderers) }
-            .placeChildren()
+        with(subcomposeScope) {
+            measureParallaxStage(Constraints.fixed(1000, 1000), flatParams, resolver, cache, renderers)
+        }.placeChildren()
         val flatFirst = state.layoutInfo.visibleItemsInfo.first()
         assertEquals(0, flatFirst.offset.y)
         assertEquals(1000, state.layoutInfo.viewportSize.height)
-        state.detach(host.resolver)
+        state.detach(resolver)
     }
 
     @Test
@@ -505,13 +526,12 @@ public class NativeAccordionChromeHingeTest {
         hinge: ParchmentHingeBounds,
     ): StageLayoutParams =
         StageLayoutParams(
-            fgEntries = fgEntries,
+            foreground = StageForeground(fgEntries, 0, PaddingValues(0.dp)),
             bgEntries = bgEntries,
-            fgGapPx = 0,
             bgGapPx = 0,
             options = ParallaxOptions.DEFAULT,
-            environment = StageEnvironment(isInspection = true, hingeBounds = hinge),
-        )
+            isInspection = true,
+        ).withHingeBounds(hinge)
 
     private fun measureInitialListState(ctx: MorphTestContext) {
         val tracker = StickyPinTracker()
@@ -519,10 +539,9 @@ public class NativeAccordionChromeHingeTest {
         val controller = ListLayoutController(ctx.state, provider, tracker, ctx.scope, graphicsContext = null)
         ctx.state.attach(controller, controller)
         val extentProvider =
-            object : ItemExtentProvider {
+            object : ParchmentItemExtentProvider {
                 override fun getItemExtent(
                     position: Int,
-                    viewport: ViewGroup?,
                     vertical: Boolean,
                 ): Int = 100
             }
@@ -575,9 +594,9 @@ public class NativeAccordionChromeHingeTest {
         ctx.state.attach(controller, controller)
         val config =
             if (targetMode == ParchmentMorphMode.MASONRY) {
-                SpatialGridConfig(SpatialGridMode.MASONRY, ItemAspectRatios { 1f }, 2, 0, 0, 0)
+                SpatialGridConfig(true, ItemAspectRatios { 1f }, 2, 0, 0, 0)
             } else {
-                SpatialGridConfig(SpatialGridMode.JUSTIFIED, ItemAspectRatios { 1f }, 0, 120, 0, 0)
+                SpatialGridConfig(false, ItemAspectRatios { 1f }, 0, 120, 0, 0)
             }
         controller.sync(
             config,
@@ -604,7 +623,7 @@ public class NativeAccordionChromeHingeTest {
         ctx.state.attach(controller, controller)
         controller.sync(
             CarouselLayoutConfig(
-                preset = MaskedCarouselView.Preset.HERO,
+                preset = ParchmentCarouselPreset.HERO,
                 preferredWidthPx = 220,
                 previewPx = 40,
                 spacingPx = 8,
@@ -719,7 +738,7 @@ private class FakeUnitMeasureScope(
         }
 }
 
-private fun createFakeLazyMeasureScope(
+internal fun createFakeLazyMeasureScope(
     direction: LayoutDirection,
     heightForIndex: (Int) -> Int,
 ): LazyLayoutMeasureScope {
@@ -738,8 +757,11 @@ private fun createFakeLazyMeasureScope(
     } as LazyLayoutMeasureScope
 }
 
-private fun createFakeSubcomposeScope(placedPositions: MutableList<Pair<Int, Int>>): SubcomposeMeasureScope {
-    val delegate = FakeUnitMeasureScope(LayoutDirection.Ltr)
+internal fun createFakeSubcomposeScope(
+    placedPositions: MutableList<Pair<Int, Int>>,
+    direction: LayoutDirection = LayoutDirection.Ltr,
+): SubcomposeMeasureScope {
+    val delegate = FakeUnitMeasureScope(direction)
     return Proxy.newProxyInstance(
         SubcomposeMeasureScope::class.java.classLoader,
         arrayOf(SubcomposeMeasureScope::class.java),

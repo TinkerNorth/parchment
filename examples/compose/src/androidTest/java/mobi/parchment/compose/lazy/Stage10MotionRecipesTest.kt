@@ -48,7 +48,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
-import mobi.parchment.widget.adapterview.SectionScrubber
+import mobi.parchment.compose.lazy.ParchmentSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -510,10 +510,10 @@ private fun TimecodedScrubberScene(
     val sections =
         remember {
             ParchmentSectionList.of(
-                SectionScrubber.Section(1L, "00:00", 0),
-                SectionScrubber.Section(2L, "00:15", 15),
-                SectionScrubber.Section(3L, "00:30", 30),
-                SectionScrubber.Section(4L, "00:45", 45),
+                ParchmentSection(1L, "00:00", 0),
+                ParchmentSection(2L, "00:15", 15),
+                ParchmentSection(3L, "00:30", 30),
+                ParchmentSection(4L, "00:45", 45),
             )
         }
     val focusState =

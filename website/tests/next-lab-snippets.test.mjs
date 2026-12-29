@@ -130,6 +130,11 @@ describe("NextMotionLabs.astro TwinCodeTabs snippets vs real :library & :compose
             "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentPageIndicator.kt",
         );
         const code = snippets.carouselComposeCode;
+        const carouselKt = readRepo(
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/LazyParchmentCarousel.kt",
+        );
+        assert.match(carouselKt, /preset:\s*ParchmentCarouselPreset\b/);
+        assert.match(code, /preset\s*=\s*ParchmentCarouselPreset\.HERO\b/);
 
         const autoPlaySig = autoPlayKt.match(
             /public fun rememberParchmentAutoPlayController\(([\s\S]*?)\):/,
@@ -245,18 +250,28 @@ describe("NextMotionLabs.astro TwinCodeTabs snippets vs real :library & :compose
         );
     });
 
-    test("millionComposeCode uses nullable ViewGroup? matching ListExtentSurface null viewport calls", () => {
+    test("millionComposeCode passes extentProvider to LazyParchmentList backed by ListExtentSurface", () => {
+        const providerKt = readRepo(
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt",
+        );
         const extentKt = readRepo(
-            "compose-native/src/main/java/mobi/parchment/widget/adapterview/listview/ListExtentSurface.kt",
+            "compose-native/src/main/java/mobi/parchment/compose/lazy/internal/core/ListExtentSurface.kt",
         );
-        assert.match(extentKt, /getItemExtentPrefix\([^,]+,\s*null,/);
+        const code = snippets.millionComposeCode;
+        assert.match(code, /object\s*:\s*ParchmentItemExtentProvider\b/);
+        for (const method of ["getItemExtent", "getItemExtentPrefix"]) {
+            const signature = new RegExp("fun " + method + "\\(([^)]*)\\)");
+            const parameters = (source) =>
+                source.match(signature)?.[1].replace(/\s/g, "").replace(/,$/, "");
+            const expected = parameters(providerKt);
+            assert.ok(expected, method);
+            assert.equal(parameters(code), expected, method);
+        }
+        assert.match(code, /count\.toLong\(\)\s*\*\s*rowHeightPx/);
+        assert.match(extentKt, /getItemExtentPrefix\(/);
         assert.match(
             snippets.millionComposeCode,
-            /override fun getItemExtent\([^)]*ViewGroup\?[^)]*\)/,
-        );
-        assert.match(
-            snippets.millionComposeCode,
-            /override fun getItemExtentPrefix\([^)]*ViewGroup\?[^)]*\)/,
+            /LazyParchmentList\([^)]*extentProvider\s*=\s*extentProvider/,
         );
     });
 

@@ -9,6 +9,11 @@ import androidx.compose.foundation.lazy.layout.LazyLayoutPinnedItemList
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.Layout
+import mobi.parchment.compose.lazy.internal.core.ParchmentItemMeasure
+import mobi.parchment.compose.lazy.internal.focus.parchmentItemFocusAndSemantics
 
 private const val NO_POSITION = -1
 
@@ -47,6 +52,20 @@ public interface ParchmentPatternScope {
     )
 }
 
+// The pattern and deck DSLs share these adapters. Keep a missing key provider null so that
+// each segment falls back to its absolute position, including after earlier segments.
+@PublishedApi
+internal fun <T> List<T>.itemKey(key: ((T) -> Long)?): ((Int) -> Long)? {
+    if (key == null) return null
+    return { index -> key(this[index]) }
+}
+
+@PublishedApi
+internal fun <T> List<T>.indexedItemKey(key: ((Int, T) -> Long)?): ((Int) -> Long)? {
+    if (key == null) return null
+    return { index -> key(index, this[index]) }
+}
+
 /** Convenience overload adding all elements of [items] with optional stable [key] and [contentType]. */
 public inline fun <T> ParchmentPatternScope.items(
     items: List<T>,
@@ -56,7 +75,7 @@ public inline fun <T> ParchmentPatternScope.items(
 ) {
     items(
         count = items.size,
-        key = if (key != null) { index -> key(items[index]) } else null,
+        key = items.itemKey(key),
         contentType = { index -> contentType(items[index]) },
     ) { index ->
         itemContent(items[index])
@@ -72,7 +91,7 @@ public inline fun <T> ParchmentPatternScope.itemsIndexed(
 ) {
     items(
         count = items.size,
-        key = if (key != null) { index -> key(index, items[index]) } else null,
+        key = items.indexedItemKey(key),
         contentType = { index -> contentType(index, items[index]) },
     ) { index ->
         itemContent(index, items[index])
@@ -172,12 +191,19 @@ internal class PatternContentCollector : ParchmentPatternScope {
     }
 }
 
+@JvmDefaultWithoutCompatibility
+internal interface SnapshotItemProvider :
+    LazyLayoutItemProvider,
+    ParchmentSnapshot {
+    val snapshot: ParchmentSnapshot
+}
+
 @Immutable
 internal class PatternItemProvider(
     private val segments: List<PatternSegment>,
-    val snapshot: ParchmentSnapshot,
+    override val snapshot: ParchmentSnapshot,
     private val pinnedItems: LazyLayoutPinnedItemList? = null,
-) : LazyLayoutItemProvider,
+) : SnapshotItemProvider,
     ParchmentSnapshot by snapshot {
     override val itemCount: Int
         get() = snapshot.itemCount
@@ -198,20 +224,14 @@ internal class PatternItemProvider(
     ) {
         val segment = findSegment(segments, index)
         val pinned = pinnedItems
-        val morphFocus = LocalMorphFocusRegistry.current
         if (pinned != null) {
             LazyLayoutPinnableItem(key, index, pinned) {
-                if (morphFocus != null) {
-                    MorphFocusItemSlot(morphFocus, key) {
-                        segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
-                    }
-                } else {
-                    segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
-                }
-            }
-        } else if (morphFocus != null) {
-            MorphFocusItemSlot(morphFocus, key) {
-                segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
+                val measure = remember { ParchmentItemMeasure() }
+                Layout(
+                    content = { segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex) },
+                    modifier = Modifier.parchmentItemFocusAndSemantics(key, index, measure),
+                    measurePolicy = measure,
+                )
             }
         } else {
             segment.itemContent(ParchmentItemScopeImpl, index - segment.startIndex)
