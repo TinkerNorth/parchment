@@ -89,7 +89,6 @@ public final class GridPinchZoomController implements AutoCloseable {
     private final ScaleGestureDetector mScaleDetector;
     private final ValueAnimator mSettleAnimator;
     private final SettleListener mSettleListener;
-    private final HostAttachListener mAttachListener;
     private final int mActionZoomInId = View.generateViewId();
     private final int mActionZoomOutId = View.generateViewId();
 
@@ -143,13 +142,12 @@ public final class GridPinchZoomController implements AutoCloseable {
         mSettleAnimator.addUpdateListener(mSettleListener);
         mSettleAnimator.addListener(mSettleListener);
 
-        mAttachListener = new HostAttachListener(this);
         final GridPinchZoomController previous = host.getPinchZoomController();
         if (previous != null) {
             previous.close();
         }
         host.setPinchZoomController(this);
-        host.addOnAttachStateChangeListener(mAttachListener);
+        host.addOnAttachStateChangeListener(mSettleListener);
     }
 
     /**
@@ -410,7 +408,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
         mClosed = true;
         cancelActiveInteraction();
-        mHost.removeOnAttachStateChangeListener(mAttachListener);
+        mHost.removeOnAttachStateChangeListener(mSettleListener);
         if (mHost.getPinchZoomController() == this) {
             mHost.setPinchZoomController(null);
         }
@@ -487,12 +485,31 @@ public final class GridPinchZoomController implements AutoCloseable {
         cancelSettleAnimator();
         mPinching = false;
         resetVisualScale();
-        captureCenterFocalItem();
+        captureDiscreteFocalItem();
         mCurrentTierIndex = targetTierIndex;
         mZoomProgress = targetTierIndex;
         applyTierAndReanchor(targetTierIndex);
         notifyProgress(mZoomProgress, 1f, false);
         return true;
+    }
+
+    private void captureDiscreteFocalItem() {
+        if (!mHost.isInTouchMode()) {
+            final LayoutManager<?> layout = mHost.sceneLayout();
+            final View focused = mHost.getFocusedChild();
+            if (focused != null && focused != layout.getPinnedHeading() && focused.isShown()) {
+                final int position = mHost.getPositionForView(focused);
+                if (position != AdapterView.INVALID_POSITION) {
+                    mFocalPosition = position;
+                    mFocalStableId = resolveFocalStableId(position);
+                    mFocalViewportOffset =
+                            layout.getScrollDirectionManager().getViewStart(focused)
+                                    - layout.getStartSizePadding();
+                    return;
+                }
+            }
+        }
+        captureCenterFocalItem();
     }
 
     boolean onScaleBeginInternal(@NonNull final ScaleGestureDetector detector) {
@@ -910,7 +927,7 @@ public final class GridPinchZoomController implements AutoCloseable {
     }
 
     private static final class SettleListener extends AnimatorListenerAdapter
-            implements ValueAnimator.AnimatorUpdateListener {
+            implements ValueAnimator.AnimatorUpdateListener, View.OnAttachStateChangeListener {
         private final GridPinchZoomController mOwner;
 
         SettleListener(@NonNull final GridPinchZoomController owner) {
@@ -928,14 +945,6 @@ public final class GridPinchZoomController implements AutoCloseable {
         @Override
         public void onAnimationEnd(final Animator animation) {
             mOwner.onSettleEnd();
-        }
-    }
-
-    private static final class HostAttachListener implements View.OnAttachStateChangeListener {
-        private final GridPinchZoomController mOwner;
-
-        HostAttachListener(@NonNull final GridPinchZoomController owner) {
-            mOwner = owner;
         }
 
         @Override

@@ -22,6 +22,8 @@ import java.util.Objects;
  */
 public final class CollapsingChromeTracker implements AutoCloseable {
 
+    private static final long DISCRETE_SNAP_SETTLE_DELAY_MS = 150L;
+
     /** Receives updates whenever hero collapse progress or chrome visibility changes. */
     public interface OnChromeStateChangedListener {
         /**
@@ -123,6 +125,9 @@ public final class CollapsingChromeTracker implements AutoCloseable {
      */
     public void setSnapHeaderToNearestEdge(final boolean enabled) {
         mSnapHeaderToNearestEdge = enabled;
+        if (!enabled) {
+            mHost.removeCallbacks(mObserver);
+        }
     }
 
     /**
@@ -158,6 +163,7 @@ public final class CollapsingChromeTracker implements AutoCloseable {
      */
     @MainThread
     public void reset() {
+        mHost.removeCallbacks(mObserver);
         final boolean changed = Float.compare(mCollapseProgress, 0f) != 0 || !mChromeVisible;
         mCollapseProgress = 0f;
         mChromeVisible = true;
@@ -182,6 +188,7 @@ public final class CollapsingChromeTracker implements AutoCloseable {
             return;
         }
         mClosed = true;
+        mHost.removeCallbacks(mObserver);
         mListener = null;
         mObservedAdapter = null;
         mHost.removeOnScrollListener(mObserver);
@@ -294,6 +301,13 @@ public final class CollapsingChromeTracker implements AutoCloseable {
                 mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
             }
         }
+        mHost.removeCallbacks(mObserver);
+        if (mSnapHeaderToNearestEdge
+                && view.currentScrollState() == ScrollState.idle
+                && mCollapseProgress > 0f
+                && mCollapseProgress < 1f) {
+            mHost.postDelayed(mObserver, DISCRETE_SNAP_SETTLE_DELAY_MS);
+        }
     }
 
     void handleScrollItemsChanged(
@@ -364,28 +378,41 @@ public final class CollapsingChromeTracker implements AutoCloseable {
         if (mClosed) {
             return;
         }
+        mHost.removeCallbacks(mObserver);
         final ScrollState previous = mLastScrollState;
         mLastScrollState = scrollState;
-        if (mSnapHeaderToNearestEdge
-                && scrollState == ScrollState.idle
-                && previous != ScrollState.idle
-                && mCollapseProgress > 0f
-                && mCollapseProgress < 1f) {
-            final float snapped = mCollapseProgress >= 0.5f ? 1f : 0f;
-            final float targetEffective = snapped * mCollapseRangePx;
-            mHeaderSnapBiasPx = (float) mTrackedOffset - targetEffective;
-            mCollapseProgress = snapped;
-            if (mListener != null) {
-                mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
-            }
+        if (scrollState == ScrollState.idle && previous != ScrollState.idle) {
+            snapHeaderIfNeeded();
         }
     }
 
-    private static final class ScrollObserver implements OnScrollListener {
+    void snapHeaderIfNeeded() {
+        if (mClosed
+                || !mSnapHeaderToNearestEdge
+                || mHost.currentScrollState() != ScrollState.idle
+                || mCollapseProgress <= 0f
+                || mCollapseProgress >= 1f) {
+            return;
+        }
+        final float snapped = mCollapseProgress >= 0.5f ? 1f : 0f;
+        final float targetEffective = snapped * mCollapseRangePx;
+        mHeaderSnapBiasPx = (float) mTrackedOffset - targetEffective;
+        mCollapseProgress = snapped;
+        if (mListener != null) {
+            mListener.onChromeStateChanged(mCollapseProgress, mChromeVisible);
+        }
+    }
+
+    private static final class ScrollObserver implements OnScrollListener, Runnable {
         private final CollapsingChromeTracker mTracker;
 
         ScrollObserver(@NonNull final CollapsingChromeTracker tracker) {
             mTracker = tracker;
+        }
+
+        @Override
+        public void run() {
+            mTracker.snapHeaderIfNeeded();
         }
 
         @Override

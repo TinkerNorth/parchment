@@ -3279,7 +3279,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         mViewGroup.requestLayout();
     }
 
-    final boolean logicalRtl() {
+    boolean logicalRtl() {
         return mUseLogicalDirection && mViewGroup.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     }
 
@@ -3825,6 +3825,10 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         releaseDrawnCells();
         mStartCellPosition = getCellPosition(position);
         mOffset = getStartSizePadding();
+    }
+
+    int focusScrollDistance(final int target, final View child, final int direction) {
+        return 0;
     }
 
     int adjacentFocusScrollDelta(final ViewGroup host, final int target) {
@@ -7650,7 +7654,7 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
         int cell = getCellPosition(position);
         long offset;
         if (edge == null) offset = revealCellStart(position);
-        else if (mScrollDirectionManager.reversed()) {
+        else if (mScrollDirectionManager.reversed() && !(this instanceof SpatialLayout)) {
             offset = (long) end - edge - itemEndInCell(position);
         } else offset = cellStartForEdge(position, edge);
         if (edge != null

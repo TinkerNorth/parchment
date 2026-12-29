@@ -184,6 +184,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private boolean mHasLastTouchCrossAxis;
     private FrameRateController mFrameRateController;
     private int mCachedRefreshDisplayId = -1;
+    private int mCachedRefreshModeId = -1;
     private long mCachedDisplayFrameIntervalNanos;
     private ThermalGovernor mThermalGovernor;
     private ThermalGovernor.Tier mLastAppliedThermalTier = ThermalGovernor.Tier.NOMINAL;
@@ -902,6 +903,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         super.requestChildFocus(child, focused);
         if (mFocusKeyline != null && focused != null && focused.isFocused())
             mFocusKeyline.request(this);
+        if (mItemMotionPolicy instanceof SpatialMotionPolicy
+                && !mInLayoutFrame
+                && mAdapterViewInitializer != null) {
+            applyItemMotionPolicyIfNeeded();
+            invalidate();
+        }
         final ShelfStateStore.Binding binding = mShelfBinding;
         if (binding == null || focused == null || !focused.isFocused()) return;
         final LayoutManager<Cell> layout = sceneLayout();
@@ -909,6 +916,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         binding.store().focused(this);
         if (binding.store().ownsFocus(this)) {
             layout.rememberShelfFocus(child, focused);
+        }
+    }
+
+    @Override
+    public void clearChildFocus(final View child) {
+        super.clearChildFocus(child);
+        if (mItemMotionPolicy instanceof SpatialMotionPolicy
+                && !mInLayoutFrame
+                && mAdapterViewInitializer != null) {
+            applyItemMotionPolicyIfNeeded();
+            invalidate();
         }
     }
 
@@ -1050,15 +1068,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     @Override
     public boolean restoreDefaultFocus() {
-        // A newly laid-out parent can recheck default focus after a keyed shelf has restored it.
-        if (isInLayout()
-                && !isInTouchMode()
-                && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS) {
+        // A newly laid-out parent can recheck default focus after a keyed shelf or card deck
+        // controller has already focused the intended child.
+        if (!isInTouchMode() && getDescendantFocusability() != FOCUS_BLOCK_DESCENDANTS) {
             final View current = findFocus();
             if (current != null
                     && current != this
                     && current.isShown()
-                    && inFocusedKeylineShelf(current)
+                    && !isMotionCulledChild(current)
+                    && (mCardDeckController != null
+                            || (isInLayout() && inFocusedKeylineShelf(current)))
                     && current.requestFocus()) return true;
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -2665,6 +2684,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     protected void onConfigurationChanged(final Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         mCachedRefreshDisplayId = -1;
+        mCachedRefreshModeId = -1;
         mCachedDisplayFrameIntervalNanos = 0L;
         mFrameRateController.onDisplayChanged();
     }
@@ -2790,6 +2810,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mWasMovingForWorkloadHint = false;
         clearPendingProgrammaticJumpVote();
         mCachedRefreshDisplayId = -1;
+        mCachedRefreshModeId = -1;
         mCachedDisplayFrameIntervalNanos = 0L;
         mFrameRateController.onDetached();
         if (mItemMotionPreference != null) {
@@ -3476,8 +3497,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final ItemTransitions itemTransitions = mItemTransitions;
         final CardDeckTouchController cardDeck = mCardDeckController;
         final MotionTransform3D scratch = mMotionScratch;
+        final View focusedChild = getFocusedChild();
 
         int pinnedIndex = -1;
+        int focusedIndex = -1;
+        float maxNonPinnedZ = Float.NEGATIVE_INFINITY;
         boolean hasOverlay = false;
         boolean hasCulling = false;
         boolean hasFirstNonPinnedZ = false;
@@ -3575,6 +3599,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mMotionSpecularBuffer[index] = specular;
             mMotionCulledBuffer[index] = culled;
 
+            if (!culled) {
+                if (zOrder > maxNonPinnedZ) {
+                    maxNonPinnedZ = zOrder;
+                }
+                if (child == focusedChild && !controlledByCardDeck) {
+                    focusedIndex = index;
+                }
+            }
             if (dimAlpha > 0f || specular > 0f) {
                 hasOverlay = true;
             }
@@ -3586,6 +3618,16 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 firstNonPinnedZ = zOrder;
             } else if (Float.compare(zOrder, firstNonPinnedZ) != 0) {
                 hasVaryingZ = true;
+            }
+        }
+
+        if (focusedIndex >= 0 && maxNonPinnedZ > Float.NEGATIVE_INFINITY) {
+            final float boostedZ = Math.max(mMotionZBuffer[focusedIndex], maxNonPinnedZ + 1f);
+            if (Float.compare(boostedZ, mMotionZBuffer[focusedIndex]) != 0) {
+                mMotionZBuffer[focusedIndex] = boostedZ;
+                if (count > 1) {
+                    hasVaryingZ = true;
+                }
             }
         }
 
@@ -4113,6 +4155,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
+     * Programmatically reorders the item at {@code fromPosition} to {@code toPosition} through the
+     * installed {@link OnItemGestureListener}, when both positions are enabled and dragging is
+     * permitted for {@code fromPosition}.
+     *
+     * @param fromPosition source adapter position
+     * @param toPosition destination adapter position
+     * @return {@code true} if the gesture listener accepted the move, {@code false} otherwise
+     */
+    public boolean moveItem(final int fromPosition, final int toPosition) {
+        return !mPassive
+                && mItemGestures != null
+                && mItemGestures.moveItem(fromPosition, toPosition);
+    }
+
+    /**
      * Animates visible row changes from granular adapter notifications. Disabled by default.
      *
      * @param enabled {@code true} to animate granular item updates
@@ -4449,6 +4506,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mLastLaidOutAdapterCount = getCount();
         }
         applyItemMotionPolicyIfNeeded();
+        if (mCardDeckController != null) {
+            mCardDeckController.onHostLayoutComplete();
+        }
         drainWorkingRangeSpecUpdatesAfterLayout();
         return applied;
     }
@@ -5189,11 +5249,15 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final Display display = getDisplay();
         if (display == null) {
             mCachedRefreshDisplayId = -1;
+            mCachedRefreshModeId = -1;
             mCachedDisplayFrameIntervalNanos = 0L;
             return 16_666_667L;
         }
         final int displayId = display.getDisplayId();
-        if (mCachedRefreshDisplayId == displayId && mCachedDisplayFrameIntervalNanos > 0L) {
+        final int modeId = FrameRateController.displayModeId(display);
+        if (mCachedRefreshDisplayId == displayId
+                && mCachedRefreshModeId == modeId
+                && mCachedDisplayFrameIntervalNanos > 0L) {
             return mCachedDisplayFrameIntervalNanos;
         }
         final float rate = display.getRefreshRate();
@@ -5202,6 +5266,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         ? (long) (1_000_000_000.0 / (double) rate)
                         : 16_666_667L;
         mCachedRefreshDisplayId = displayId;
+        mCachedRefreshModeId = modeId;
         mCachedDisplayFrameIntervalNanos = interval;
         return interval;
     }
@@ -5522,10 +5587,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 motionChildIndex >= 0 && motionChildIndex < mMotionChildCount
                         ? mMotionDimBuffer[motionChildIndex]
                         : 0f;
-        final float specularIntensity =
+        final float rawSpecular =
                 motionChildIndex >= 0 && motionChildIndex < mMotionChildCount
                         ? mMotionSpecularBuffer[motionChildIndex]
                         : 0f;
+        final float specularIntensity =
+                mThermalGovernor != null && mThermalGovernor.tier() == ThermalGovernor.Tier.SEVERE
+                        ? 0f
+                        : rawSpecular;
         final boolean hasMotionOverlay = dimAlpha > 0f || specularIntensity > 0f;
 
         final float renderOffset = mSubpixelOffset + mDragPredictionOffset;
@@ -5586,15 +5655,92 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final long drawingTime,
             final float dimAlpha,
             final float specularIntensity) {
-        if (child.getVisibility() != VISIBLE
-                || child.getAlpha() <= 0f
-                || !computeMotionLayerBounds(canvas, child, mMotionLayerBoundsScratch)) {
+        if (child.getVisibility() != VISIBLE || child.getAlpha() <= 0f) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        final int width = child.getWidth();
+        final int height = child.getHeight();
+        if (width <= 0 || height <= 0) {
+            return super.drawChild(canvas, child, drawingTime);
+        }
+        float drawLeft = 0f;
+        float drawTop = 0f;
+        float drawRight = width;
+        float drawBottom = height;
+        float cornerRadius = 0f;
+        boolean directSrcOverEligible = false;
+        if (child instanceof CarouselWindow) {
+            final float cwRadius = ((CarouselWindow) child).cornerRadiusForTest();
+            if (cwRadius > 0f) {
+                cornerRadius = CarouselWindow.effectiveRadius(width, height, cwRadius);
+            }
+            directSrcOverEligible = true;
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            final ViewOutlineProvider provider = child.getOutlineProvider();
+            if (provider != null) {
+                if (mMotionOutlineScratch == null) {
+                    mMotionOutlineScratch = new Outline();
+                }
+                mMotionOutlineScratch.setEmpty();
+                provider.getOutline(child, mMotionOutlineScratch);
+                final float outlineRadius = Api24Outline.getRadius(mMotionOutlineScratch);
+                final boolean hasRect =
+                        Api24Outline.getRect(mMotionOutlineScratch, mMotionOutlineRect);
+                if (hasRect && !mMotionOutlineRect.isEmpty()) {
+                    final boolean matchesFullBounds =
+                            mMotionOutlineRect.left == 0
+                                    && mMotionOutlineRect.top == 0
+                                    && mMotionOutlineRect.right == width
+                                    && mMotionOutlineRect.bottom == height;
+                    if (child.getClipToOutline()) {
+                        drawLeft = mMotionOutlineRect.left;
+                        drawTop = mMotionOutlineRect.top;
+                        drawRight = mMotionOutlineRect.right;
+                        drawBottom = mMotionOutlineRect.bottom;
+                        cornerRadius = Math.max(0f, outlineRadius);
+                        directSrcOverEligible = true;
+                    } else if (outlineRadius > 0f && matchesFullBounds) {
+                        drawLeft = mMotionOutlineRect.left;
+                        drawTop = mMotionOutlineRect.top;
+                        drawRight = mMotionOutlineRect.right;
+                        drawBottom = mMotionOutlineRect.bottom;
+                        cornerRadius = Math.max(0f, outlineRadius);
+                    }
+                }
+            }
+        }
+        if (directSrcOverEligible) {
+            final boolean more = super.drawChild(canvas, child, drawingTime);
+            drawMotionOverlay(
+                    canvas,
+                    child,
+                    dimAlpha,
+                    specularIntensity,
+                    drawLeft,
+                    drawTop,
+                    drawRight,
+                    drawBottom,
+                    cornerRadius,
+                    false);
+            return more;
+        }
+        if (!computeMotionLayerBounds(canvas, child, mMotionLayerBoundsScratch)) {
             return super.drawChild(canvas, child, drawingTime);
         }
         final int layerSave = canvas.saveLayer(mMotionLayerBoundsScratch, null);
         try {
             final boolean more = super.drawChild(canvas, child, drawingTime);
-            drawMotionOverlay(canvas, child, dimAlpha, specularIntensity);
+            drawMotionOverlay(
+                    canvas,
+                    child,
+                    dimAlpha,
+                    specularIntensity,
+                    drawLeft,
+                    drawTop,
+                    drawRight,
+                    drawBottom,
+                    cornerRadius,
+                    true);
             return more;
         } finally {
             canvas.restoreToCount(layerSave);
@@ -5645,7 +5791,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final Canvas canvas,
             final View child,
             final float dimAlpha,
-            final float specularIntensity) {
+            final float specularIntensity,
+            final float drawLeft,
+            final float drawTop,
+            final float drawRight,
+            final float drawBottom,
+            final float cornerRadius,
+            final boolean useSrcAtop) {
         if (dimAlpha <= 0f && specularIntensity <= 0f) {
             return;
         }
@@ -5653,55 +5805,14 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (paint == null || child.getVisibility() != VISIBLE) {
             return;
         }
-        final int width = child.getWidth();
-        final int height = child.getHeight();
-        if (width <= 0 || height <= 0) {
+        final float childAlpha = child.getAlpha();
+        if (childAlpha <= 0f) {
             return;
         }
-        if (child.getAlpha() <= 0f) {
-            return;
-        }
-        if (mMotionSrcAtopMode == null) {
+        if (useSrcAtop && mMotionSrcAtopMode == null) {
             mMotionSrcAtopMode = new PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP);
         }
-        float drawLeft = 0f;
-        float drawTop = 0f;
-        float drawRight = width;
-        float drawBottom = height;
-        float cornerRadius = 0f;
-        if (child instanceof CarouselWindow) {
-            final float cwRadius = ((CarouselWindow) child).cornerRadiusForTest();
-            if (cwRadius > 0f) {
-                cornerRadius = CarouselWindow.effectiveRadius(width, height, cwRadius);
-            }
-        }
-        if (cornerRadius <= 0f && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            final ViewOutlineProvider provider = child.getOutlineProvider();
-            if (provider != null) {
-                if (mMotionOutlineScratch == null) {
-                    mMotionOutlineScratch = new Outline();
-                }
-                mMotionOutlineScratch.setEmpty();
-                provider.getOutline(child, mMotionOutlineScratch);
-                final float outlineRadius = Api24Outline.getRadius(mMotionOutlineScratch);
-                final boolean hasRect =
-                        Api24Outline.getRect(mMotionOutlineScratch, mMotionOutlineRect);
-                if (hasRect && !mMotionOutlineRect.isEmpty()) {
-                    final boolean matchesFullBounds =
-                            mMotionOutlineRect.left == 0
-                                    && mMotionOutlineRect.top == 0
-                                    && mMotionOutlineRect.right == width
-                                    && mMotionOutlineRect.bottom == height;
-                    if (child.getClipToOutline() || (outlineRadius > 0f && matchesFullBounds)) {
-                        drawLeft = mMotionOutlineRect.left;
-                        drawTop = mMotionOutlineRect.top;
-                        drawRight = mMotionOutlineRect.right;
-                        drawBottom = mMotionOutlineRect.bottom;
-                        cornerRadius = Math.max(0f, outlineRadius);
-                    }
-                }
-            }
-        }
+        final float alphaScale = useSrcAtop ? 1f : childAlpha;
 
         final int save = canvas.save();
         try {
@@ -5713,9 +5824,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (resolveChildClipBounds(child, mMotionClipRectScratch)) {
                 canvas.clipRect(mMotionClipRectScratch);
             }
-            paint.setXfermode(mMotionSrcAtopMode);
+            paint.setXfermode(useSrcAtop ? mMotionSrcAtopMode : null);
             if (dimAlpha > 0f) {
-                final int alphaInt = Math.min(255, Math.round(255f * dimAlpha));
+                final int alphaInt = Math.min(255, Math.round(255f * dimAlpha * alphaScale));
                 if (alphaInt > 0) {
                     paint.setShader(null);
                     paint.setColor(alphaInt << 24);
@@ -5734,7 +5845,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 }
             }
             if (specularIntensity > 0f) {
-                final int alphaInt = Math.min(255, Math.round(255f * specularIntensity));
+                final int alphaInt =
+                        Math.min(255, Math.round(255f * specularIntensity * alphaScale));
                 if (alphaInt > 0) {
                     if (mMotionSpecularShader == null) {
                         mMotionSpecularShader =
@@ -6022,6 +6134,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (action == KeyEvent.ACTION_UP && keyCode == mLastNavRepeatKeyCode) {
             resetNavRepeatState();
         }
+        if (mItemGestures != null && mItemGestures.key(event, mNavigation)) return true;
+        if (mDragRangeSelectController != null
+                && mDragRangeSelectController.onHostKeyEvent(event, mNavigation)) return true;
+        if (mCardDeckController != null && mCardDeckController.onHostKeyEvent(event)) return true;
         if (mCheckedItems != null && mCheckedItems.key(event, mNavigation)) return true;
         if (keyCode == KeyEvent.KEYCODE_TAB
                 && action == KeyEvent.ACTION_DOWN
@@ -6079,7 +6195,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!mPassive && isConfirmKey(keyCode) && mConfirmKeyCode == keyCode) {
             final View row = resolveLiveConfirmRow();
             clearConfirmPressedState();
-            if (row != null && onLongClick(row)) {
+            if (row != null
+                    && ((mItemGestures != null && mItemGestures.pickUpFromKeyboard(row))
+                            || onLongClick(row))) {
                 mConfirmLongPressed = true;
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                 return true;
@@ -6459,7 +6577,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             }
             if (child == null) return;
         }
-        final int revealDelta = computeFocusRevealDelta(layout, child);
+        int revealDelta = layout.focusScrollDistance(target, child, direction);
+        if (revealDelta == 0) {
+            revealDelta = computeFocusRevealDelta(layout, child);
+        }
         if (revealDelta != 0) {
             appliedTotal += scrollForInput(revealDelta, false, repeating);
             scrolled = true;
@@ -6518,6 +6639,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (headingEnd > start && headingEnd < end) {
                 start = headingEnd;
             }
+        }
+        if (mItemMotionPolicy instanceof SpatialMotionPolicy && !isInTouchMode()) {
+            final int viewportCenter = start + (end - start) / 2;
+            final int childCenter = (axis.getViewStart(child) + axis.getViewEnd(child)) / 2;
+            return layout.axisDelta(viewportCenter - childCenter);
         }
         final int before = start - axis.getViewStart(child);
         final int after = end - axis.getViewEnd(child);

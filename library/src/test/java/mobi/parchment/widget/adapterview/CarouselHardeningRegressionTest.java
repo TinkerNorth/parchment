@@ -477,7 +477,9 @@ public final class CarouselHardeningRegressionTest {
         assertTrue(controller.isRunning());
 
         // 4. Hidden dwell clamping: elapsed >= interval while hidden resets dwell instead of
-        // jumping immediately on first visible frame.
+        // jumping immediately on first visible frame. Disable focus pause because Robolectric
+        // leaves the window out of touch mode, so GONE -> VISIBLE auto-focuses the sole carousel.
+        controller.setPauseOnFocus(false);
         carousel.setVisibility(View.GONE);
         clock.advanceBy(10_000L);
         controller.onTick();
@@ -696,14 +698,15 @@ public final class CarouselHardeningRegressionTest {
             layoutExactly(carousel, 300, 100);
             carousel.setFocalSnapEnabled(true);
             carousel.setMaxFlingItems(1);
+            final LayoutManagerBridge bridge = new LayoutManagerBridge(layout);
             final int bigForwardDisp = rtl ? 5 * step : -5 * step;
             final float bigVelocity = rtl ? 5000f : -5000f;
 
-            final int focalAdj = layout.getFocalFlingSnapAdjustment(bigForwardDisp, bigVelocity);
+            final int focalAdj = bridge.getFocalFlingSnapAdjustment(bigForwardDisp, bigVelocity);
             assertEquals(rtl ? step : -step, bigForwardDisp + focalAdj);
 
             final int magneticAdj =
-                    layout.getMagneticSnapAdjustment(carousel, bigForwardDisp, bigVelocity);
+                    bridge.getMagneticSnapAdjustment(carousel, bigForwardDisp, bigVelocity);
             assertEquals(rtl ? step : -step, bigForwardDisp + magneticAdj);
 
             // Finite mode maxFlingItems(2) also clamps large fling to 2 stops.
@@ -711,10 +714,10 @@ public final class CarouselHardeningRegressionTest {
             layoutExactly(carousel, 300, 100);
             carousel.setMaxFlingItems(2);
             final int finiteFocalAdj =
-                    layout.getFocalFlingSnapAdjustment(bigForwardDisp, bigVelocity);
+                    bridge.getFocalFlingSnapAdjustment(bigForwardDisp, bigVelocity);
             assertEquals(rtl ? 2 * step : -2 * step, bigForwardDisp + finiteFocalAdj);
             final int finiteMagneticAdj =
-                    layout.getMagneticSnapAdjustment(carousel, bigForwardDisp, bigVelocity);
+                    bridge.getMagneticSnapAdjustment(carousel, bigForwardDisp, bigVelocity);
             assertEquals(rtl ? 2 * step : -2 * step, bigForwardDisp + finiteMagneticAdj);
         }
 

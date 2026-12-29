@@ -67,7 +67,6 @@ public class CarouselIndicatorView extends View {
     private final Paint mInactivePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mScratchPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mDrawRect = new RectF();
-    private final StringBuilder mA11yBuilder = new StringBuilder(24);
     private final int[] mPageStateScratch = new int[2];
     private final float[] mOffsetScratch = new float[1];
     private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
@@ -605,6 +604,67 @@ public class CarouselIndicatorView extends View {
             return;
         }
         if (host.getChildCount() > 0) {
+            final ScrollDirectionManager direction =
+                    layout != null ? layout.getScrollDirectionManager() : null;
+            final boolean vertical = direction != null && direction.isVerticalScroll();
+            final int spacing = layout != null ? Math.max(0, layout.getCellSpacing()) : 0;
+            final boolean centeredHost =
+                    layout != null
+                            && direction != null
+                            && (layout.getEffectiveSnapPosition() == SnapPosition.center
+                                    || SnapAlignment.CENTER.equals(layout.sceneSnapAlignment())
+                                    || host.getItemMotionPolicy() instanceof SpatialMotionPolicy);
+            if (centeredHost) {
+                final int paddingStart = layout.getStartSizePadding();
+                final int viewportExtent = layout.getSizeInsidePadding(host);
+                final float viewportCenter = paddingStart + viewportExtent * 0.5f;
+                final View pinnedHeading = layout.getPinnedHeading();
+                View floorChild = null;
+                int floorPos = LayoutManager.INVALID_POSITION;
+                float floorDist = Float.POSITIVE_INFINITY;
+                View leadingChild = null;
+                int leadingPos = LayoutManager.INVALID_POSITION;
+                float leadingCenter = Float.POSITIVE_INFINITY;
+                final int childCount = host.getChildCount();
+                for (int i = 0; i < childCount; i++) {
+                    final View child = host.getChildAt(i);
+                    if (child == null || child == pinnedHeading) {
+                        continue;
+                    }
+                    final int pos = host.getPositionForView(child);
+                    if (pos < 0) {
+                        continue;
+                    }
+                    final float childCenter =
+                            (direction.getViewStart(child) + direction.getViewEnd(child)) * 0.5f;
+                    final float signedDist = viewportCenter - childCenter;
+                    if (signedDist >= -0.5f) {
+                        final float clampedDist = Math.max(0f, signedDist);
+                        if (clampedDist < floorDist) {
+                            floorDist = clampedDist;
+                            floorChild = child;
+                            floorPos = pos;
+                        }
+                    }
+                    if (childCenter < leadingCenter) {
+                        leadingCenter = childCenter;
+                        leadingChild = child;
+                        leadingPos = pos;
+                    }
+                }
+                if (floorChild != null) {
+                    final int itemExtent =
+                            vertical ? floorChild.getHeight() : floorChild.getWidth();
+                    final int step = itemExtent + spacing;
+                    final float frac = step > 0 ? clamp01(floorDist / (float) step) : 0f;
+                    setPageState(count, floorPos, frac);
+                    return;
+                }
+                if (leadingChild != null) {
+                    setPageState(count, leadingPos, 0f);
+                    return;
+                }
+            }
             final int visibleFirstPos = host.getFirstVisiblePosition();
             final View boundFirst =
                     layout != null && visibleFirstPos >= 0
@@ -615,11 +675,7 @@ public class CarouselIndicatorView extends View {
                     visibleFirstPos >= 0
                             ? visibleFirstPos
                             : Math.max(0, host.getPositionForView(first));
-            final ScrollDirectionManager direction =
-                    layout != null ? layout.getScrollDirectionManager() : null;
-            final boolean vertical = direction != null && direction.isVerticalScroll();
             final int itemExtent = vertical ? first.getHeight() : first.getWidth();
-            final int spacing = layout != null ? Math.max(0, layout.getCellSpacing()) : 0;
             final int step = itemExtent + spacing;
             final int paddingStart =
                     layout != null
@@ -647,9 +703,12 @@ public class CarouselIndicatorView extends View {
             setContentDescription(null);
             return;
         }
-        mA11yBuilder.setLength(0);
-        mA11yBuilder.append("Page ").append(mCurrentPage + 1).append(" of ").append(mPageCount);
-        setContentDescription(mA11yBuilder.toString());
+        setContentDescription(
+                getResources()
+                        .getString(
+                                R.string.parchment_page_indicator_description,
+                                mCurrentPage + 1,
+                                mPageCount));
     }
 
     @Override
