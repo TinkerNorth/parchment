@@ -113,7 +113,7 @@ private const val KEY_PHOTO_SELECTED_ID: String = "photo_selected_id"
 private const val KEY_PHOTO_DETAIL_OPEN: String = "photo_detail_open"
 private const val KEY_PHOTO_PREPEND_COUNT: String = "photo_prepend_count"
 private const val KEY_PHOTO_IDS: String = "photo_ids"
-private const val PHOTO_FOCUS_RETRY_FRAMES: Int = 8
+private const val PHOTO_FOCUS_RETRY_FRAMES: Int = 24
 private const val NO_PHOTO_SELECTED_ID: Long = Long.MIN_VALUE
 
 private val photoColumnTiers: IntArray =

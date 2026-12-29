@@ -387,6 +387,7 @@ class ShowcaseTvNavigationTest {
         engine: String? = null,
         spatialMode: String? = null,
     ): ActivityScenario<ShowcaseActivity> {
+        exitTouchMode()
         val intent =
             Intent(ApplicationProvider.getApplicationContext(), ShowcaseActivity::class.java).apply {
                 putExtra(ShowcaseActivity.EXTRA_TV_MODE, true)
@@ -394,10 +395,18 @@ class ShowcaseTvNavigationTest {
                 if (engine != null) putExtra(ShowcaseActivity.EXTRA_ENGINE, engine)
                 if (spatialMode != null) putExtra(ShowcaseActivity.EXTRA_SPATIAL_MODE, spatialMode)
             }
-        return ActivityScenario.launch(intent)
+        val scenario = ActivityScenario.launch<ShowcaseActivity>(intent)
+        exitTouchMode()
+        return scenario
+    }
+
+    private fun exitTouchMode() {
+        instrumentation.setInTouchMode(false)
+        instrumentation.waitForIdleSync()
     }
 
     private fun focusTag(tag: String) {
+        exitTouchMode()
         val node = ui.awaitNode(tag)
         val focused = node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         if (!focused) {
@@ -407,6 +416,7 @@ class ShowcaseTvNavigationTest {
     }
 
     private fun awaitFocusedTag(expectedTag: String) {
+        exitTouchMode()
         val deadline = SystemClock.uptimeMillis() + FOCUS_POLL_TIMEOUT_MS
         var lastFocused = "<none>"
         while (SystemClock.uptimeMillis() < deadline) {
