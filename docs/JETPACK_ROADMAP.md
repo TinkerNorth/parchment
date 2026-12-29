@@ -78,6 +78,39 @@ checks the first pixel of spare width in both reading directions. In
 the TV window the 1,680 px album now has 96 px on each side in both
 Views and Compose.
 
+**Android TV & Google TV 10-foot hardening across all modules.** On `main`,
+Android TV and Google TV D-pad, gamepad, TV TalkBack, and 4K/Mali-G31 GPU
+hardening is landed across `:library` (default `FOCUS_AFTER_DESCENDANTS`,
+confirm/long-press/channel/shoulder keys, `GenericScrollInput` joystick/hat/trigger
+hysteresis, `SoundEffectConstants`, smooth adjacent D-pad focus scroll,
+carousel D-pad focal opening, `CarouselAutoPlayController.setPauseOnFocus`,
+`CardDeckTouchController.setKeyboardControlEnabled`, `PlaybackFocusConfig.Builder.preferFocusedItem`,
+`saveLayer`-free clipped overlays, and HDMI `Display.Mode` / thermal listener
+hardening), `:recyclerview` (`PatternLayoutManager` smooth pivot focus,
+pinned-header clearance, and configuration-change focus restore), `:adpf`
+(split CPU/GPU Power HAL circuit breaker), `:layout-compiler` (TV XML attribute
+codegen), `:lint` (`ParchmentTvBlocksDescendants` Leanback-gated detector),
+`:coroutines` (`activePlaybackFocus` and bounded `workingRangeEvents`),
+`:parchment-compose` (`FOCUS_AFTER_DESCENDANTS` across all eight hosts,
+`setFocusAlignment` / `focusPosition` / `focusedPosition` / `observePlaybackFocus`,
+`ParchmentItemCallbacks.onItemFocused`, `ParchmentShelfController.setUseLogicalDirection`,
+and deterministic `ParchmentComposeRow` View IDs), `:parchment-compose-native`
+(`LazyLayoutPinnableItem` pinning across all seven hosts, `ParchmentPivotBringIntoViewSpec`,
+`Modifier.parchmentTvFocusGroup`, `ParchmentCarouselOptions.focusToFocus`,
+TV-playable `LazyParchmentCardDeck`, `Modifier.parchmentPlaybackFocusTarget`,
+`SpatialMotionFrameCache` + `clipShape` `saveLayer`-free fast path, and
+`ParchmentHapticDetentConfig.soundFallbackEnabled`), and `:sample`
+(Play-Store-ready Leanback manifest, `TvBrowseHome`, remote/gamepad controls
+across all 18 activities, and 48 kHz PCM WAV earcons). Automated Robolectric
+and emulator TV test suites (`TvFocusInputAndScrollHardeningTest`,
+`Tv3DDeckCarouselPlaybackAndPerfTest`, `PatternLayoutManagerTvFocusTest`,
+`ComposeBridgeTvFocusTest`, `NativeTvFocusHardeningTest`,
+`NativeTvFocusAndNavigationTest`, `NativeTvCarouselDeckAnd3DHardeningTest`,
+`NativeTvCarouselDeckAnd3DTest`, and `TvExperienceTest`) verify behavior in CI,
+while physical TV remote, gamepad, and TV TalkBack checks remain tracked
+separately under [A5-HUMAN](testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md). See
+[Android TV, Google TV and 10-foot UI](USAGE.md#android-tv-google-tv-and-10-foot-ui).
+
 [Try the keyboard exercise](https://parchment.tinkernorth.com/next/guides/compose/#try-the-carousel-with-a-keyboard)
 and compare the last print with the Android capture. Spoken navigation
 still needs a screen reader check.
@@ -461,8 +494,9 @@ CI and are never inferred from emulator or synthetic checks:
    Multi-device confirmation across low- and mid-tier handsets and 90 Hz panels
    remains open.
 2. **Manual human accessibility reviews (`N1S-HUMAN`, `A5-HUMAN`):** Spoken
-   TalkBack traversal, Switch Access scanning, 200% font/display scale, and
-   reduced-motion walkthroughs on physical devices follow the
+   TalkBack traversal, Switch Access scanning, 200% font/display scale,
+   reduced-motion walkthroughs, and physical Android TV / Google TV remote,
+   gamepad, and TV TalkBack checks on real hardware follow the
    [manual accessibility verification protocol](testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md).
 3. **Maintainer-only release signing and Stable promotion (`F05`):** PGP signing,
    Maven Central upload, release tagging, and promoting Stable documentation beyond

@@ -80,6 +80,8 @@ export const guideDescriptions = {
         "Add bounded image-inside-frame crop parallax and multi-layer repeating depth backdrops with automatic reduced-motion fallback.",
     "foldable-hinges-and-multi-pane-grids":
         "Partition vertical grids around foldable display hinges and compute hinge-aware snap alignments for book and tabletop postures.",
+    "android-tv-google-tv-and-10-foot-ui":
+        "Build 10-foot Android TV and Google TV browse shelves, 3D spatial galleries, card decks, carousels, and gamepad controls.",
     "collapsible-accordion-sections":
         "Expand and collapse keyed sections with incremental range updates, header-preserving collapse modes, and saved-state persistence.",
     "collapsing-headers-and-chrome":
@@ -130,6 +132,7 @@ export const guideGroups = [
             "interactive-card-decks",
             "crop-parallax-and-depth-backdrops",
             "foldable-hinges-and-multi-pane-grids",
+            "android-tv-google-tv-and-10-foot-ui",
             "paired-parallax",
             "androidx-foreground",
         ],

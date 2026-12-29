@@ -35,7 +35,9 @@ Run each applicable checklist against the surfaces affected by the release:
   grid, repeating pattern/mosaic, masonry, justified rows, and carousel).
 - **Cross-cutting interaction patterns:** pinned section headers, circular
   carousels, horizontal shelves nested inside vertical feeds, multi-select
-  collections, section scrubbers, and decorative parallax planes.
+  collections, section scrubbers, decorative parallax planes, and 10-foot
+  Android TV / Google TV remote, gamepad, and TV TalkBack flows (including
+  `:sample` `TvBrowseHome`, 3D spatial galleries, card decks, and media feeds).
 
 ## Pre-Flight Device Preparation
 
@@ -186,6 +188,77 @@ Verify across all active surfaces in both portrait and landscape orientations:
 
 ---
 
+## 4. Android TV / Google TV Remote, Gamepad & TV TalkBack Verification
+
+Run this checklist on a physical Android TV or Google TV device connected to a
+16:9 HDMI television (never infer completion from API 35/36 TV emulators alone).
+Test with both a standard IR/Bluetooth **TV remote** and a **Bluetooth/USB
+gamepad**, first with TV TalkBack off and then with TV TalkBack enabled
+(**Settings -> System -> Accessibility -> TalkBack**).
+
+### 4.1 TV Remote D-Pad, Confirm, Channel & Back Ergonomics
+
+- [ ] **Initial focus & browse rails:** Launching from the Google TV / Leanback
+      launcher lands visible focus on the first actionable card or control
+      without an invisible container trap (`FOCUS_AFTER_DESCENDANTS`). Moving
+      Down/Up across nested horizontal browse rails restores each rail's last
+      focused card cleanly without jumping back to index 0.
+- [ ] **Confirm & long-press activation:** Pressing `DPAD_CENTER` / `OK`
+      activates the focused card or control with a single click sound; holding
+      `DPAD_CENTER` invokes long-press actions (such as reorder pickup or
+      context actions) without firing a spurious release click.
+- [ ] **Channel & media keys:** `CHANNEL_UP`/`CHANNEL_DOWN` page smoothly or
+      cycle presets where supported; on **Shoreline cinema**, remote
+      `MEDIA_PLAY_PAUSE`, fast-forward, and rewind keys operate predictably.
+- [ ] **No `BACK` trap anywhere:** Pressing `BACK` always navigates up or exits
+      cleanly — never swallowed by a circular carousel, an empty-undo card deck
+      (`!canUndo`), a nested shelf, or an inactive multi-select mode.
+- [ ] **5% overscan & 10-foot legibility:** On a real television display, all
+      titles, rail edges, controller hint bars, and scaled focus rings stay
+      fully inside the 5% overscan safe area (`48dp` horizontal / `27dp`
+      vertical) and remain clearly legible from 10 feet.
+
+### 4.2 Gamepad Buttons, Hat Switch, Analog Stick & Triggers
+
+- [ ] **Face & shoulder buttons:** `BUTTON_A` activates focused items,
+      `BUTTON_B` cancels active multi-select or undoes card-deck dismissal only
+      when active (falling through to Back navigation when inactive),
+      `BUTTON_X`/`BUTTON_Y` trigger screen actions (deck dismiss, range select,
+      field notes, move mode), and `L1`/`R1` jump pages or cycle modes.
+- [ ] **Hat switch deduplication:** Pressing the gamepad D-pad (`AXIS_HAT_X`/
+      `AXIS_HAT_Y`) moves exactly one item per press with zero double-stepping
+      on controllers that emit both hat motion and `KEYCODE_DPAD_*` events.
+- [ ] **Analog stick deadzone & repeat cadence:** Deflecting the left stick
+      (`AXIS_X`/`AXIS_Y`) advances predictably with smooth hold-repeat cadence
+      and stops immediately upon releasing to neutral (zero phantom drift from
+      analog stick resting jitter) or switching windows.
+- [ ] **Trigger paging:** Pulling `L2`/`R2` (`AXIS_LTRIGGER`/`AXIS_RTRIGGER`)
+      pages cleanly without rapid accidental double-fires.
+
+### 4.3 TV TalkBack (Non-Touch Spoken Navigation) & Audio Hygiene
+
+- [ ] **Spoken announcements without touch exploration:** With TV TalkBack
+      enabled, moving D-pad focus across browse rails, 3D spatial presets,
+      grids, and masked carousels speaks each item's label, selection/checked
+      state, and collection position clearly without raw view IDs or duplicate
+      announcements.
+- [ ] **Carousel auto-play & focal expansion:** Focusing any peeking preview
+      card expands it cleanly to full width before or as TalkBack speaks it,
+      and `CarouselAutoPlayController` / `ParchmentAutoPlayController` stays
+      paused whenever TalkBack (`FEEDBACK_SPOKEN`) or host focus is active.
+- [ ] **Card deck buried-slot exclusion & pinned-header clearance:** Moving
+      focus on a card deck never lands on buried reserve cards (`depth > 0`)
+      and moves smoothly onto the newly promoted top card after dismiss or undo.
+      Moving `DPAD_UP` beneath a pinned section header reveals the focused row
+      completely below the heading.
+- [ ] **Non-intrusive sound effects & earcons:** Directional
+      `SoundEffectConstants` and `:sample`'s 48 kHz `TvAudioFeedback` earcons
+      remain silent at boundary no-ops, honor system **System sounds** and the
+      in-app Sound toggle (`KEYCODE_M`), never duplicate click audio, and never
+      steal audio focus from background media or TV TalkBack speech.
+
+---
+
 ## Run-Log Template
 
 Copy the table below into a release verification comment or private test log.
@@ -208,4 +281,7 @@ IDs, account emails, or other PII. Valid `Result` values are `PASS`, `FAIL`,
 | YYYY-MM-DD | `<40-char SHA>` | Pixel 8 (API 35) | Accessibility Suite X.Y.Z | Pinned headers / Multi-select / Nested shelves (TalkBack) | NOT RUN | | @handle |
 | YYYY-MM-DD | `<40-char SHA>` | Pixel 8 (API 35) | Accessibility Suite X.Y.Z | Switch Access (2-switch linear & row-column, scrubber, actions) | NOT RUN | | @handle |
 | YYYY-MM-DD | `<40-char SHA>` | Pixel 8 (API 35) | Accessibility Suite X.Y.Z | Remove animations + 200% font + largest display size | NOT RUN | | @handle |
+| YYYY-MM-DD | `<40-char SHA>` | Google TV / Android TV (API 34+) | Android TV Accessibility Suite X.Y.Z | Android TV: Remote D-pad, confirm, channel, BACK & 5% overscan | NOT RUN | | @handle |
+| YYYY-MM-DD | `<40-char SHA>` | Google TV / Android TV (API 34+) | Android TV Accessibility Suite X.Y.Z | Android TV: Bluetooth/USB Gamepad (buttons, hat, left stick, triggers) | NOT RUN | | @handle |
+| YYYY-MM-DD | `<40-char SHA>` | Google TV / Android TV (API 34+) | Android TV Accessibility Suite X.Y.Z | Android TV: TV TalkBack (rails, carousels, auto-play pause, card deck, earcons) | NOT RUN | | @handle |
 ```

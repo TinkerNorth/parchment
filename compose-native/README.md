@@ -38,8 +38,8 @@ overhead.
   prefetch, snap fling, item animation, and 3D spatial motion paths.
 - **Embedded Android Lint checks:** Publishes `lint.jar` in the AAR via
   `lintPublish` with detectors including `ParchmentUnrememberedState`,
-  `ParchmentDuplicateHostController`, `ParchmentMissingStableKey`, and
-  `ParchmentUnclosedAdpfSink`.
+  `ParchmentDuplicateHostController`, `ParchmentMissingStableKey`,
+  `ParchmentUnclosedAdpfSink`, and `ParchmentTvBlocksDescendants`.
 - **Preview and reduced-motion safety:** Every host tolerates `@Preview`
   (`LocalInspectionMode`) and cuts motion/spatial animations cleanly to neutral
   identity when `MotionDurationScale == 0f`.
@@ -139,18 +139,21 @@ across two active layouts throws `IllegalStateException`), and persists both its
 
 ### Spatial motion policies and presets
 
-`Modifier.parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen = false)`
+`Modifier.parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen = false, clipShape = null)`
 evaluates an allocation-free `ParchmentSpatialMotionPolicy` from each card's
 `ParchmentMotionPose` into a reusable `ParchmentMotionTransformScope` during
 placement and drawing without recomposing item content.
 
-- Propagates live sibling `zIndex` to the parent lazy layout for accurate draw
-  and hit-test ordering.
+- Evaluates each card once per scroll frame through `SpatialMotionFrameCache`
+  on `SpatialScrollEngine`, propagates live sibling `zIndex` (with a `+50f`
+  focus Z-order boost on visible focused cards), and sets `canFocus = false`
+  when `visible = false` (back-face culling).
 - Scales `cameraDistance` automatically for screen density and card dimensions,
-  and skips drawing when `visible = false` (back-face culling).
+  and skips drawing when `visible = false`.
 - Renders depth dimming (`dimAlpha`) and multi-band focal specular sheen
-  (`specularIntensity`) inside an offscreen `saveLayer` pass using
-  `BlendMode.SrcAtop`, keeping shading cleanly clipped to rounded card shapes.
+  (`specularIntensity`) via a `saveLayer`-free clipped `BlendMode.SrcOver` fast
+  path whenever a non-null `clipShape` is supplied, retaining an offscreen
+  `saveLayer` + `BlendMode.SrcAtop` pass only when unclipped.
 - Cuts to neutral identity automatically under reduced motion
   (`MotionDurationScale == 0f`).
 
@@ -209,8 +212,10 @@ onto reachable focal offsets via `ScrollPhysics`).
 - **`ParchmentCarouselOptions`:** Configures `orientation: Orientation = Orientation.Horizontal`
   (`Horizontal` or `Vertical`), `circular: Boolean = false`,
   `itemMaskParallaxFactor: Float = 0.5f` (`0f` leading-pinned, `0.5f` centered
-  crop, `1f` viewport-fixed reveal), and `tapToFocus: Boolean = false` (tapping
-  a cropped preview card smoothly animates it to focus).
+  crop, `1f` viewport-fixed reveal), `tapToFocus: Boolean = false` (tapping a
+  cropped preview card smoothly animates it to focus), and
+  `focusToFocus: Boolean = true` (moving D-pad or keyboard focus onto a cropped
+  preview card smoothly expands it into its focal slot).
 - **Live mask metrics and `Modifier.maskClipFade`:** Read
   `LocalParchmentCarouselItemInfo` (via `rememberCarouselItemInfo()` or
   `rememberParchmentCarouselItemScope()`) to observe `ParchmentCarouselItemInfo`
@@ -351,6 +356,78 @@ inside the placement/graphics-layer phase.
   `Modifier.parchmentWorkloadHints(state, sink, flingVelocityThresholdPxPerSec = 1_500f)`
   to bridge post-idle touch-downs, fast flings, and programmatic jumps to core's
   zero-native `WorkloadHintSink` SPI (such as [`:parchment-adpf`](../adpf/README.md)).
+
+## Android TV, Google TV, and 10-foot UI
+
+`:parchment-compose-native` is hardened for Android TV and Google TV D-pad
+remotes, gamepads, TV TalkBack, and Mali-G31 / 4K TV GPU budgets with zero
+`androidx.leanback` or `androidx.tv` runtime dependencies.
+
+- **`LazyLayoutPinnableItem` focus pinning across all 7 hosts:** `ParchmentState`
+  pins focused items via `LazyLayoutPinnableItem` across `LazyParchmentList` /
+  `LazyParchmentShelf`, `LazyParchmentGrid`, `LazyParchmentMasonryGrid` /
+  `LazyParchmentJustifiedGrid`, `LazyParchmentPattern`, `LazyParchmentCarousel`,
+  `LazyParchmentPager`, and `ParchmentParallaxStage`. Off-screen focused items
+  stay composed at their logical or circular offsets so Compose drives smooth
+  `BringIntoView` scrolling without synchronous jump teleports, circular hosts
+  wrap D-pad navigation cleanly across seams, Masonry/Justified probe a full
+  band per step to stay column-locked, and main-axis-only clipping preserves
+  cross-axis `1.08×` focus scale and glow halos.
+- **`ParchmentPivotBringIntoViewSpec` and sticky-header clearance:** Provide
+  `ParchmentPivotBringIntoViewSpec(pivotFraction = 0.3f, itemFraction = 0f, leadingInsetPx = { 0f })`
+  through `LocalBringIntoViewSpec` for Leanback-style pivot scrolling.
+  `LazyParchmentList` automatically subtracts active parent and nested sticky
+  header height so `DPAD_UP` never traps focused rows behind pinned headers,
+  and collapsing an `expandableSection` transfers focus cleanly to its header
+  when a child inside the collapsing section holds focus.
+- **`Modifier.parchmentTvFocusGroup`:** Combines `focusRestorer(fallback).focusGroup()`
+  for nested horizontal rails inside vertical browse feeds so moving vertically
+  between rows restores each shelf's last focused card. `LazyParchmentShelf`
+  applies `Modifier.parchmentTvFocusGroup()` automatically.
+- **Carousel focus-to-focal and TV auto-play:** `ParchmentCarouselOptions(focusToFocus = true)`
+  (enabled by default) expands cropped peeking cards into their full focal slot
+  on D-pad focus across all five M3 presets and circular mode. Pair
+  `rememberParchmentAutoPlayController` with
+  `Modifier.parchmentAutoPlayFocusPause(controller)` (plus automatic host
+  descendant focus pause, D-pad timer resets, and spoken-service Android TV
+  TalkBack detection via `FEEDBACK_SPOKEN`) so auto-play never advances slides
+  out from under a TV viewer.
+- **TV-playable `LazyParchmentCardDeck`:** Blocks D-pad and direct focus on all
+  buried deck slots (`depth > 0`), handles D-pad arrows along
+  `allowedDirections` for spring-flight dismiss with `SoundEffectConstants`,
+  maps `ButtonB` / `Delete` / `Backspace` / `ButtonL1` to `state.undo()` only
+  when `canUndo` (never swallowing `Back` or `ButtonB` when `!canUndo`),
+  preserves Compose focus on the promoted top card across dismiss and undo, and
+  accepts `cardShape: Shape? = null` to enable the `saveLayer`-free clipped
+  `BlendMode.SrcOver` dim fast path.
+- **TV focus-driven playback and focus alignment:** `ParchmentPlaybackFocusConfig`
+  defaults `preferFocusedItem = true`; attach
+  `Modifier.parchmentPlaybackFocusTarget(focusState, index, key)` (or call
+  `focusState.reportFocusedItem(index, key)` / `clearFocusedItem(key)`) so
+  focused playable cards win selection while respecting `dwellMillis` and
+  predicting `upcomingPlaybackKey` along D-pad travel direction. Attach
+  `Modifier.parchmentFocusToAlign(state, itemIndex, alignment = SnapAlignment.CENTER, enabled = true)`
+  (sibling to `parchmentTapToFocus`) to smoothly align focused cards onto a
+  chosen `SnapAlignment`.
+- **1× 3D spatial evaluation and `saveLayer`-free GPU path:**
+  `Modifier.parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen = false, clipShape = null)`
+  evaluates each card once per scroll frame through `SpatialMotionFrameCache`,
+  applies a `+50f` focus Z-order boost, disables `canFocus` on back-face culled
+  cards, enables `saveLayer`-free clipped `BlendMode.SrcOver` dim/specular
+  shading whenever `clipShape != null`, and pairs with zero-allocation
+  `ParchmentSlotDecoration` draw passes.
+- **Haptics sound fallback and remote/gamepad keys:** Enable
+  `ParchmentHapticDetentConfig(soundFallbackEnabled = true)` to fall back to
+  `View.playSoundEffect(SoundEffectConstants.*)` when a TV lacks a vibrator or
+  `performHapticFeedback()` returns `false` (leaving `soundFallbackEnabled = false`
+  short-circuits observation completely on silent TVs). Collections also handle
+  `ChannelUp`/`ChannelDown` and `ButtonL1`/`ButtonR1` alongside
+  `PageUp`/`PageDown`/`Home`/`End` with repeat throttling and
+  `SoundEffectConstants`, while `ParchmentItemGestures`,
+  `ParchmentDragRangeSelect` (`Shift+DPAD`, `Space`/`ButtonX`),
+  `ParchmentSectionScrubber` (`.focusable()` + `DPAD_UP`/`DOWN`/`PageUp`/`PageDown`/`Home`/`End`),
+  and `ParchmentMorphContainer` (anchored focus restore on mode switches) all
+  operate cleanly with a TV remote or gamepad.
 
 ## Verification and Compose stability metrics
 
