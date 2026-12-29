@@ -3,16 +3,22 @@
 
 package mobi.parchment.compose
 
+import android.widget.AdapterView
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Stable
 import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.ActivePlaybackFocusController
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.HapticDetentConfig
 import mobi.parchment.widget.adapterview.ItemMotionPolicy
+import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener
+import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate
+import mobi.parchment.widget.adapterview.PlaybackFocusConfig
 import mobi.parchment.widget.adapterview.PrependAnchorPolicy
 import mobi.parchment.widget.adapterview.ScrollCompletion.Outcome
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
+import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.ViewportState
 
 /**
@@ -34,6 +40,7 @@ public open class ParchmentHostController(
     private var hapticDetentConfig: HapticDetentConfig? = null
     private var prependAnchorPolicy: PrependAnchorPolicy = PrependAnchorPolicy.DEFAULT
     private var foldHingeBounds: FoldHingeBounds? = null
+    private var focusAlignment: SnapAlignment? = null
 
     internal val attachedView: AbstractAdapterView<*, *>?
         get() = bridge.attachedView
@@ -70,6 +77,13 @@ public open class ParchmentHostController(
     public val scrollState: ScrollState
         get() = bridge.scrollState
 
+    /**
+     * Snapshot-backed adapter position of the currently focused item inside the attached host, or
+     * [AdapterView.INVALID_POSITION] (`-1`) when no item has focus or the host is detached.
+     */
+    public val focusedPosition: Int
+        get() = bridge.focusedPosition
+
     /** Snapshot-backed list of currently checked stable item IDs. */
     public val checkedItemIds: List<Long>
         get() = bridge.checkedItemIds
@@ -97,6 +111,7 @@ public open class ParchmentHostController(
      */
     @MainThread
     public fun scrollToPosition(position: Int) {
+        bridge.clearPendingFocus()
         attachedView?.scrollToPosition(position)
     }
 
@@ -112,6 +127,7 @@ public open class ParchmentHostController(
         position: Int,
         edgeFromPaddingPx: Int,
     ) {
+        bridge.clearPendingFocus()
         attachedView?.scrollToPositionWithOffset(position, edgeFromPaddingPx)
     }
 
@@ -122,7 +138,10 @@ public open class ParchmentHostController(
      * @return consumed pixel distance, or `0` while detached
      */
     @MainThread
-    public fun scrollByPixels(distancePx: Int): Int = attachedView?.scrollByPixels(distancePx) ?: 0
+    public fun scrollByPixels(distancePx: Int): Int {
+        bridge.clearPendingFocus()
+        return attachedView?.scrollByPixels(distancePx) ?: 0
+    }
 
     /** Stops any active fling or smooth scroll animation on the attached host. */
     @MainThread
@@ -243,6 +262,53 @@ public open class ParchmentHostController(
     }
 
     /**
+     * Aligns the keyboard-focused descendant on the padded scroll axis and retains [alignment]
+     * across reattachments. Pass `null` to clear focus keyline alignment.
+     *
+     * @param alignment reading-line alignment for focused descendants, or `null` to disable
+     */
+    @MainThread
+    public fun setFocusAlignment(alignment: SnapAlignment?) {
+        focusAlignment = alignment
+        attachedView?.setFocusAlignment(alignment)
+    }
+
+    /**
+     * Scrolls to reveal adapter [position] when needed and requests focus on that item view.
+     *
+     * If [position] is already drawn, focus is requested immediately; if offscreen, a one-shot
+     * focus request is applied after the reveal layout pass completes. Returns `false` when
+     * detached, not attached to a window, out of bounds, or unable to focus a drawn item.
+     *
+     * @param position target adapter position
+     * @return `true` if focus was granted immediately or scheduled for an offscreen reveal pass
+     */
+    @MainThread
+    public fun focusPosition(position: Int): Boolean = bridge.focusPosition(position)
+
+    /**
+     * Observes deterministic single-winner autoplay playback focus across eligible items of the
+     * attached host, returning `null` while detached.
+     *
+     * The caller owns the returned [ActivePlaybackFocusController] and should call
+     * [ActivePlaybackFocusController.close] when observation is no longer needed.
+     *
+     * @param config playback focus configuration controlling visibility, dwell, hysteresis, and
+     * velocity gating
+     * @param eligibility optional predicate filtering eligible items, or `null` to treat all items
+     * as eligible
+     * @param listener callback notified when the active playback item, pre-buffer candidate, or
+     * velocity suppression state changes
+     * @return closeable [ActivePlaybackFocusController], or `null` while detached
+     */
+    @MainThread
+    public fun observePlaybackFocus(
+        config: PlaybackFocusConfig = PlaybackFocusConfig.defaults(),
+        eligibility: PlaybackEligibilityPredicate? = null,
+        listener: OnActivePlaybackItemListener,
+    ): ActivePlaybackFocusController? = attachedView?.observePlaybackFocus(config, eligibility, listener)
+
+    /**
      * Starts an animated scroll to [position] on the main looper and awaits its terminal [Outcome].
      * Returns `null` when detached or when the collection rejects the request.
      *
@@ -262,7 +328,10 @@ public open class ParchmentHostController(
         view.setHapticDetentConfig(hapticDetentConfig)
         view.setPrependAnchorPolicy(prependAnchorPolicy)
         view.setFoldHingeBounds(foldHingeBounds)
+        view.setFocusAlignment(focusAlignment)
     }
+
+    internal open fun resetViewSettings(view: AbstractAdapterView<*, *>) {}
 
     internal open fun syncViewState(view: AbstractAdapterView<*, *>) {}
 
@@ -276,5 +345,6 @@ internal fun ParchmentHostController.applySettings(view: AbstractAdapterView<*, 
         is ParchmentShelfController -> applyShelfSettings(view)
         is ParchmentGridController -> applyGridSettings(view)
         is ParchmentPatternGridController -> applyPatternSettings(view)
+        is ParchmentParallaxController -> applyParallaxSettings(view)
     }
 }
