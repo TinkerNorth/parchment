@@ -10,7 +10,6 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
-import androidx.annotation.NonNull;
 import java.util.Arrays;
 
 /**
@@ -18,7 +17,7 @@ import java.util.Arrays;
  *
  * <p>Stable keys are the selection; ordinal hints keep range and edit lookups local.
  */
-public final class CheckedItems {
+final class CheckedItems extends CollectionHostExtension {
     private static final String STABLE_IDS_REQUIRED =
             "Multi-selection requires stable adapter IDs.";
     private static final String UNIQUE_IDS_REQUIRED =
@@ -38,8 +37,100 @@ public final class CheckedItems {
     private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
 
     CheckedItems(final AbstractAdapterView<?, ?> host, final AdapterViewManager bindings) {
+        super(CAP_KEY | CAP_CLICK | CAP_ITEM_A11Y | CAP_CHILD_EVENTS, PRIORITY_CHOICE);
         mHost = host;
         mBindings = bindings;
+    }
+
+    void attachExtension() {
+        mHost.extensions().register(this);
+    }
+
+    void detachExtension() {
+        mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
+        unregisterFromHost();
+    }
+
+    @Override
+    boolean onHostKeyEvent(final KeyEvent event, final CollectionNavigation navigation) {
+        final int key = event.getKeyCode();
+        if (event.getAction() == KeyEvent.ACTION_UP && mHandledKey == key) {
+            mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (event.getAction() != KeyEvent.ACTION_DOWN || !mHost.isEnabled()) return false;
+        final View focus = mHost.findFocus();
+        if (focus != null && focus.onCheckIsTextEditor()) return false;
+        final int focusPos = mHost.getPositionForView(focus);
+        final int before = focusPos >= 0 ? focusPos : mHost.getSelectedItemPosition();
+        final boolean arrow = CollectionNavigation.isDirectionalKey(key);
+        if (event.hasModifiers(KeyEvent.META_CTRL_ON)
+                && key == KeyEvent.KEYCODE_SPACE
+                && mHost.isItemEnabled(null, before)) {
+            if (event.getRepeatCount() == 0) set(before, !checked(before));
+        } else if ((event.hasModifiers(KeyEvent.META_SHIFT_ON)
+                        || event.hasModifiers(KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON))
+                && navigation.move(key, event.getRepeatCount() > 0)) {
+            final int afterPos = mHost.getPositionForView(mHost.findFocus());
+            final int after = afterPos >= 0 ? afterPos : mHost.getSelectedItemPosition();
+            if (after != before && mHost.isItemEnabled(null, after)) {
+                range(before < 0 ? after : before, after, event.isCtrlPressed());
+            }
+        } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && arrow) {
+            endRange();
+            if (!navigation.move(key, event.getRepeatCount() > 0)) return false;
+        } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && key == KeyEvent.KEYCODE_A) {
+            if (event.getRepeatCount() == 0) selectAll();
+        } else if (event.hasNoModifiers()
+                && (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
+                && !mChecked.isEmpty()) {
+            clear();
+        } else {
+            if (event.hasNoModifiers() && arrow) endRange();
+            return false;
+        }
+        mHandledKey = key;
+        return true;
+    }
+
+    @Override
+    void onItemClick(final View row, final int position, final int modifiers) {
+        if ((modifiers & KeyEvent.META_SHIFT_ON) != 0
+                && mHasAnchor
+                && mHost.isItemEnabled(null, position)) {
+            range(mAnchorPosition, position, (modifiers & KeyEvent.META_CTRL_ON) != 0);
+        } else {
+            set(position, !checked(position));
+        }
+    }
+
+    @Override
+    void onChildAttached(final View child) {
+        bind(child);
+    }
+
+    @Override
+    void onPopulateItemAccessibility(
+            final View row, final int position, final AccessibilityNodeInfo info) {
+        final boolean checked = checked(position);
+        info.setCheckable(true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            info.setChecked(
+                    checked
+                            ? AccessibilityNodeInfo.CHECKED_STATE_TRUE
+                            : AccessibilityNodeInfo.CHECKED_STATE_FALSE);
+        } else {
+            setLegacyChecked(info, checked);
+        }
+        info.setSelected(checked);
+        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT);
+        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION);
+        if (mHost.isItemEnabled(null, position)) {
+            info.addAction(
+                    checked
+                            ? AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION
+                            : AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT);
+        }
     }
 
     static void requireKeys(final Adapter adapter) {
@@ -61,64 +152,12 @@ public final class CheckedItems {
         return mRestoreRequired;
     }
 
-    /**
-     * Returns whether the item at {@code position} is currently checked.
-     *
-     * @param position adapter item position
-     * @return {@code true} if the item is checked
-     */
-    public boolean isChecked(final int position) {
-        return checked(position);
-    }
-
-    /**
-     * Updates the checked state of an enabled item at {@code position}.
-     *
-     * @param position adapter item position
-     * @param checked {@code true} to check the item, {@code false} to uncheck it
-     */
-    public void setChecked(final int position, final boolean checked) {
-        set(position, checked);
-    }
-
-    /**
-     * Returns the number of currently checked items.
-     *
-     * @return checked item count
-     */
-    public int getCheckedCount() {
-        return mChecked.size();
-    }
-
-    /**
-     * Returns a snapshot of the checked stable item IDs in selection order.
-     *
-     * @return array of checked stable item IDs
-     */
-    @NonNull
-    public long[] getCheckedIds() {
-        return ids();
-    }
-
-    /** Clears all checked items and any active range anchor. */
-    public void clearChoices() {
-        clear();
-    }
-
-    static final class LassoSnapshot {
-        final LongIntTable mTable;
-
-        LassoSnapshot(final LongIntTable table) {
-            mTable = table;
-        }
-    }
-
-    LassoSnapshot captureLassoSnapshot() {
-        return new LassoSnapshot(mChecked.copy());
+    LongIntTable captureLassoSnapshot() {
+        return mChecked.copy();
     }
 
     int applyLassoRange(
-            final LassoSnapshot snapshot,
+            final LongIntTable snapshot,
             final int anchorPosition,
             final int currentPosition,
             final boolean targetChecked) {
@@ -161,7 +200,7 @@ public final class CheckedItems {
         return mChecked.size();
     }
 
-    void restoreLassoSnapshot(final LassoSnapshot snapshot) {
+    void restoreLassoSnapshot(final LongIntTable snapshot) {
         final Adapter adapter = mHost.getAdapter();
         endRange();
         if (adapter == null) {
@@ -185,9 +224,8 @@ public final class CheckedItems {
         }
     }
 
-    private void populateLiveFromSnapshot(final LassoSnapshot snapshot, final Adapter adapter) {
+    private void populateLiveFromSnapshot(final LongIntTable source, final Adapter adapter) {
         mChecked.clear();
-        final LongIntTable source = snapshot.mTable;
         if (source.isEmpty()) {
             return;
         }
@@ -272,12 +310,7 @@ public final class CheckedItems {
         final int restoredCount = restored.size();
         final boolean waitingForFirstSnapshot = restoredCount > 0 && mHost.getCount() == 0;
         if (restoredCount > 0 && !waitingForFirstSnapshot) {
-            final Reconciliation reconciliation = new Reconciliation(restoredCount);
-            collectPositions(restored, null, reconciliation);
-            if (reconciliation.hasMissing()) {
-                resolveMissing(restored, reconciliation);
-            }
-            reconciliation.applyTo(restored);
+            reconcile(restored, null, true);
         }
         mHost.installCheckedItems(this);
         endRange();
@@ -294,19 +327,10 @@ public final class CheckedItems {
         final boolean resolveById = mAwaitingRestore || update == null;
         final int previousCount = mChecked.size();
         if (previousCount > 0) {
-            final int expectedCapacity = mAwaitingRestore ? previousCount : DEFAULT_HASH_CAPACITY;
-            final Reconciliation reconciliation = new Reconciliation(expectedCapacity);
-            collectPositions(mChecked, update, reconciliation);
-            if (resolveById && reconciliation.hasMissing()) {
-                resolveMissing(mChecked, reconciliation);
-            }
-            mAwaitingRestore = false;
-            endRange();
-            reconciliation.applyTo(mChecked);
-        } else {
-            mAwaitingRestore = false;
-            endRange();
+            reconcile(mChecked, update, resolveById);
         }
+        mAwaitingRestore = false;
+        endRange();
         finishReconciliation(previousCount);
     }
 
@@ -321,10 +345,15 @@ public final class CheckedItems {
         }
     }
 
-    private void collectPositions(
-            final LongIntTable checked,
-            final AdapterUpdate update,
-            final Reconciliation reconciliation) {
+    private void reconcile(
+            final LongIntTable checked, final AdapterUpdate update, final boolean resolveById) {
+        final int initialCap = Math.max(DEFAULT_HASH_CAPACITY, checked.size());
+        int[] updatedSlots = null;
+        int[] updatedPositions = null;
+        int updatedCount = 0;
+        int[] missingSlots = null;
+        int missingCount = 0;
+
         for (int slot = checked.head(); slot != NONE; slot = checked.next(slot)) {
             final long key = checked.keyAt(slot);
             final int oldPosition = checked.valueAt(slot);
@@ -332,47 +361,100 @@ public final class CheckedItems {
                     update != null && oldPosition >= 0
                             ? update.mapPosition(oldPosition)
                             : oldPosition;
-            final boolean matchesCandidate =
-                    candidate >= 0
-                            && mBindings.hasStableIdAt(candidate)
-                            && mBindings.stableIdValueAt(candidate) == key;
-            if (matchesCandidate) {
+            if (candidate >= 0
+                    && mBindings.hasStableIdAt(candidate)
+                    && mBindings.stableIdValueAt(candidate) == key) {
                 if (candidate != oldPosition) {
-                    reconciliation.recordUpdated(slot, candidate);
+                    if (updatedSlots == null) {
+                        updatedSlots = new int[initialCap];
+                        updatedPositions = new int[initialCap];
+                    } else if (updatedCount == updatedSlots.length) {
+                        updatedSlots = Arrays.copyOf(updatedSlots, updatedSlots.length * 2);
+                        updatedPositions =
+                                Arrays.copyOf(updatedPositions, updatedPositions.length * 2);
+                    }
+                    updatedSlots[updatedCount] = slot;
+                    updatedPositions[updatedCount++] = candidate;
                 }
             } else {
-                reconciliation.recordMissing(slot);
+                if (missingSlots == null) {
+                    missingSlots = new int[initialCap];
+                } else if (missingCount == missingSlots.length) {
+                    missingSlots = Arrays.copyOf(missingSlots, missingSlots.length * 2);
+                }
+                missingSlots[missingCount++] = slot;
             }
         }
-    }
 
-    private void resolveMissing(final LongIntTable checked, final Reconciliation reconciliation) {
-        final Adapter adapter = mHost.getAdapter();
-        if (adapter == null || !adapter.hasStableIds()) return;
-        if (adapter instanceof StableIdLookup) {
-            reconciliation.resolveIndexed(checked, mBindings);
-        } else {
-            resolveByScan(adapter, checked, reconciliation);
+        if (resolveById && missingCount > 0) {
+            final Adapter adapter = mHost.getAdapter();
+            if (adapter != null && adapter.hasStableIds()) {
+                if (adapter instanceof StableIdLookup) {
+                    int write = 0;
+                    for (int i = 0; i < missingCount; i++) {
+                        final int slot = missingSlots[i];
+                        final int position =
+                                mBindings.findStableIdPrimitive(
+                                        checked.keyAt(slot), LayoutManager.INVALID_POSITION);
+                        if (position >= 0) {
+                            if (updatedSlots == null) {
+                                updatedSlots = new int[initialCap];
+                                updatedPositions = new int[initialCap];
+                            } else if (updatedCount == updatedSlots.length) {
+                                updatedSlots = Arrays.copyOf(updatedSlots, updatedSlots.length * 2);
+                                updatedPositions =
+                                        Arrays.copyOf(
+                                                updatedPositions, updatedPositions.length * 2);
+                            }
+                            updatedSlots[updatedCount] = slot;
+                            updatedPositions[updatedCount++] = position;
+                        } else {
+                            missingSlots[write++] = slot;
+                        }
+                    }
+                    missingCount = write;
+                } else {
+                    final int count = adapter.getCount();
+                    final int slotLimit = checked.slotLimit();
+                    final boolean[] seen = new boolean[slotLimit];
+                    final int[] foundPositions = new int[slotLimit];
+                    for (int pos = 0; pos < count; pos++) {
+                        final int slot = checked.findSlot(adapter.getItemId(pos));
+                        if (slot == NONE) continue;
+                        if (seen[slot]) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
+                        seen[slot] = true;
+                        foundPositions[slot] = pos;
+                    }
+                    int write = 0;
+                    for (int i = 0; i < missingCount; i++) {
+                        final int slot = missingSlots[i];
+                        if (seen[slot]) {
+                            if (updatedSlots == null) {
+                                updatedSlots = new int[initialCap];
+                                updatedPositions = new int[initialCap];
+                            } else if (updatedCount == updatedSlots.length) {
+                                updatedSlots = Arrays.copyOf(updatedSlots, updatedSlots.length * 2);
+                                updatedPositions =
+                                        Arrays.copyOf(
+                                                updatedPositions, updatedPositions.length * 2);
+                            }
+                            updatedSlots[updatedCount] = slot;
+                            updatedPositions[updatedCount++] = foundPositions[slot];
+                        } else {
+                            missingSlots[write++] = slot;
+                        }
+                    }
+                    missingCount = write;
+                }
+            }
         }
-    }
 
-    private void resolveByScan(
-            final Adapter adapter,
-            final LongIntTable checked,
-            final Reconciliation reconciliation) {
-        final int count = adapter.getCount();
-        final int slotLimit = checked.slotLimit();
-        final boolean[] seen = new boolean[slotLimit];
-        final int[] foundPositions = new int[slotLimit];
-        for (int pos = 0; pos < count; pos++) {
-            final long key = adapter.getItemId(pos);
-            final int slot = checked.findSlot(key);
-            if (slot == NONE) continue;
-            if (seen[slot]) throw new IllegalArgumentException(UNIQUE_IDS_REQUIRED);
-            seen[slot] = true;
-            foundPositions[slot] = pos;
+        for (int i = 0; i < updatedCount; i++) {
+            checked.setValueAt(updatedSlots[i], updatedPositions[i]);
         }
-        reconciliation.resolveFromScan(seen, foundPositions);
+        for (int i = 0; i < missingCount; i++) {
+            checked.removeSlot(missingSlots[i]);
+        }
     }
 
     boolean bind(final View row) {
@@ -390,12 +472,8 @@ public final class CheckedItems {
         return false;
     }
 
-    private boolean enabled(final int position) {
-        return mHost.isItemEnabled(null, position);
-    }
-
     void set(final int position, final boolean checked) {
-        if (!enabled(position) || checked(position) == checked) return;
+        if (!mHost.isItemEnabled(null, position) || checked(position) == checked) return;
         endRange();
         final long id = mHost.getItemIdAtPosition(position);
         if (checked) mChecked.put(id, position);
@@ -409,6 +487,7 @@ public final class CheckedItems {
     void clear() {
         mRestoreRequired = false;
         mAwaitingRestore = false;
+        mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
         endRange();
         if (mChecked.isEmpty()) return;
         mChecked = new LongIntTable();
@@ -419,50 +498,6 @@ public final class CheckedItems {
         mRangeBase = null;
         mHasAnchor = false;
         mAnchor = 0L;
-    }
-
-    boolean key(final KeyEvent event, final CollectionNavigation navigation) {
-        final int key = event.getKeyCode();
-        if (event.getAction() == KeyEvent.ACTION_UP && mHandledKey == key) {
-            mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
-            return true;
-        }
-        if (event.getAction() != KeyEvent.ACTION_DOWN || !mHost.isEnabled()) return false;
-        final View focus = mHost.findFocus();
-        if (focus != null && focus.onCheckIsTextEditor()) return false;
-        final int before = cursor();
-        if (event.hasModifiers(KeyEvent.META_CTRL_ON)
-                && key == KeyEvent.KEYCODE_SPACE
-                && enabled(before)) {
-            if (event.getRepeatCount() == 0) set(before, !checked(before));
-        } else if ((event.hasModifiers(KeyEvent.META_SHIFT_ON)
-                        || event.hasModifiers(KeyEvent.META_CTRL_ON | KeyEvent.META_SHIFT_ON))
-                && navigation.move(key, event.getRepeatCount() > 0)) {
-            final int after = cursor();
-            if (after != before && enabled(after))
-                range(before < 0 ? after : before, after, event.isCtrlPressed());
-        } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && isArrow(key)) {
-            endRange();
-            if (!navigation.move(key, event.getRepeatCount() > 0)) return false;
-        } else if (event.hasModifiers(KeyEvent.META_CTRL_ON) && key == KeyEvent.KEYCODE_A) {
-            if (event.getRepeatCount() == 0) selectAll();
-        } else if (event.hasNoModifiers()
-                && (key == KeyEvent.KEYCODE_ESCAPE || key == KeyEvent.KEYCODE_BUTTON_B)
-                && !mChecked.isEmpty()) {
-            clear();
-        } else {
-            if (event.hasNoModifiers() && isArrow(key)) endRange();
-            return false;
-        }
-        mHandledKey = key;
-        return true;
-    }
-
-    private static boolean isArrow(final int key) {
-        return key == KeyEvent.KEYCODE_DPAD_LEFT
-                || key == KeyEvent.KEYCODE_DPAD_RIGHT
-                || key == KeyEvent.KEYCODE_DPAD_UP
-                || key == KeyEvent.KEYCODE_DPAD_DOWN;
     }
 
     private void selectAll() {
@@ -487,19 +522,6 @@ public final class CheckedItems {
             mChecked = new LongIntTable();
         }
         if (previous != mChecked.size()) changed();
-    }
-
-    private int cursor() {
-        final int position = mHost.getPositionForView(mHost.findFocus());
-        return position >= 0 ? position : mHost.getSelectedItemPosition();
-    }
-
-    void click(final int position, final int modifiers) {
-        if ((modifiers & KeyEvent.META_SHIFT_ON) != 0 && mHasAnchor && enabled(position)) {
-            range(mAnchorPosition, position, (modifiers & KeyEvent.META_CTRL_ON) != 0);
-        } else {
-            set(position, !checked(position));
-        }
     }
 
     private void range(final int start, final int end, final boolean additive) {
@@ -530,33 +552,9 @@ public final class CheckedItems {
         if (action != AccessibilityNodeInfo.ACTION_SELECT
                 && action != AccessibilityNodeInfo.ACTION_CLEAR_SELECTION) return false;
         final boolean select = action == AccessibilityNodeInfo.ACTION_SELECT;
-        if (!enabled(position) || select == checked(position)) return false;
+        if (!mHost.isItemEnabled(null, position) || select == checked(position)) return false;
         set(position, select);
         return true;
-    }
-
-    void describe(final int position, final AccessibilityNodeInfo info) {
-        final boolean checked = checked(position);
-        info.setCheckable(true);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            final int state =
-                    checked
-                            ? AccessibilityNodeInfo.CHECKED_STATE_TRUE
-                            : AccessibilityNodeInfo.CHECKED_STATE_FALSE;
-            info.setChecked(state);
-        } else {
-            setLegacyChecked(info, checked);
-        }
-        info.setSelected(checked);
-        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT);
-        info.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION);
-        if (enabled(position)) {
-            final AccessibilityNodeInfo.AccessibilityAction action =
-                    checked
-                            ? AccessibilityNodeInfo.AccessibilityAction.ACTION_CLEAR_SELECTION
-                            : AccessibilityNodeInfo.AccessibilityAction.ACTION_SELECT;
-            info.addAction(action);
-        }
     }
 
     @SuppressWarnings("deprecation") // setChecked(boolean) supports Android 21 through 35.
@@ -564,15 +562,11 @@ public final class CheckedItems {
         info.setChecked(checked);
     }
 
-    private void notifyMembershipChanged() {
-        mHost.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
-        mHost.checkedItemsChanged();
-    }
-
     private void changed() {
         mRestoreRequired = false;
         redraw();
-        notifyMembershipChanged();
+        mHost.sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
+        mHost.checkedItemsChanged();
     }
 
     private boolean redraw() {
@@ -589,7 +583,7 @@ public final class CheckedItems {
      * Zero-boxing insertion-ordered primitive {@code long -> int} hash table preserving exact
      * insertion order with O(1) lookup, update, and removal.
      */
-    private static final class LongIntTable {
+    static final class LongIntTable {
         private long[] mKeys;
         private int[] mValues;
         private int[] mOrderPrev;
@@ -824,84 +818,6 @@ public final class CheckedItems {
             if (needed >= (1L << 30)) return 1 << 30;
             final int cap = Integer.highestOneBit((int) (needed - 1L)) << 1;
             return Math.max(DEFAULT_HASH_CAPACITY, cap);
-        }
-    }
-
-    private static final class Reconciliation {
-        private final int mInitialCapacity;
-        private int[] mUpdatedSlots;
-        private int[] mUpdatedPositions;
-        private int mUpdatedCount;
-        private int[] mMissingSlots;
-        private int mMissingCount;
-
-        private Reconciliation(final int initialCapacity) {
-            mInitialCapacity = Math.max(DEFAULT_HASH_CAPACITY, initialCapacity);
-        }
-
-        private void recordUpdated(final int slot, final int position) {
-            if (mUpdatedSlots == null) {
-                mUpdatedSlots = new int[mInitialCapacity];
-                mUpdatedPositions = new int[mInitialCapacity];
-            } else if (mUpdatedCount == mUpdatedSlots.length) {
-                final int next = mUpdatedSlots.length * 2;
-                mUpdatedSlots = Arrays.copyOf(mUpdatedSlots, next);
-                mUpdatedPositions = Arrays.copyOf(mUpdatedPositions, next);
-            }
-            mUpdatedSlots[mUpdatedCount] = slot;
-            mUpdatedPositions[mUpdatedCount] = position;
-            mUpdatedCount++;
-        }
-
-        private void recordMissing(final int slot) {
-            if (mMissingSlots == null) {
-                mMissingSlots = new int[mInitialCapacity];
-            } else if (mMissingCount == mMissingSlots.length) {
-                mMissingSlots = Arrays.copyOf(mMissingSlots, mMissingSlots.length * 2);
-            }
-            mMissingSlots[mMissingCount++] = slot;
-        }
-
-        private boolean hasMissing() {
-            return mMissingCount > 0;
-        }
-
-        private void resolveIndexed(final LongIntTable checked, final AdapterViewManager bindings) {
-            int write = 0;
-            for (int i = 0; i < mMissingCount; i++) {
-                final int slot = mMissingSlots[i];
-                final int position =
-                        bindings.findStableIdPrimitive(
-                                checked.keyAt(slot), LayoutManager.INVALID_POSITION);
-                if (position >= 0) {
-                    recordUpdated(slot, position);
-                } else {
-                    mMissingSlots[write++] = slot;
-                }
-            }
-            mMissingCount = write;
-        }
-
-        private void resolveFromScan(final boolean[] seen, final int[] foundPositions) {
-            int write = 0;
-            for (int i = 0; i < mMissingCount; i++) {
-                final int slot = mMissingSlots[i];
-                if (seen[slot]) {
-                    recordUpdated(slot, foundPositions[slot]);
-                } else {
-                    mMissingSlots[write++] = slot;
-                }
-            }
-            mMissingCount = write;
-        }
-
-        private void applyTo(final LongIntTable checked) {
-            for (int i = 0; i < mUpdatedCount; i++) {
-                checked.setValueAt(mUpdatedSlots[i], mUpdatedPositions[i]);
-            }
-            for (int i = 0; i < mMissingCount; i++) {
-                checked.removeSlot(mMissingSlots[i]);
-            }
         }
     }
 }

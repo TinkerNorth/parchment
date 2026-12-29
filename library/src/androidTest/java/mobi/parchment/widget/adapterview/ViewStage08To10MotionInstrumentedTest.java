@@ -625,7 +625,6 @@ public final class ViewStage08To10MotionInstrumentedTest {
                     final DragRangeSelectController lasso =
                             DragRangeSelectController.attach(
                                     listView,
-                                    listView.getCheckedItems(),
                                     (anchor, current, selectedCount) ->
                                             lastCount.set(selectedCount));
                     try {

@@ -137,7 +137,7 @@ final class CollectionViewportTelemetry {
         }
         mThermalGovernor = governor;
         if (mHost.isAttachedToWindow()) {
-            mThermalGovernor.attach();
+            attachThermalGovernor();
         }
         mHost.prefetchCoordinator().applyEffectivePrefetchCount(mThermalGovernor.tier(), false);
     }
@@ -236,8 +236,16 @@ final class CollectionViewportTelemetry {
         return mHapticDetentController;
     }
 
+    private void attachThermalGovernor() {
+        final LayoutManager<?> layout = mHost.sceneLayout();
+        mThermalGovernor.attach(
+                layout instanceof ThermalGovernor.TierListener
+                        ? (ThermalGovernor.TierListener) layout
+                        : null);
+    }
+
     void onAttachedToWindow() {
-        mThermalGovernor.attach();
+        attachThermalGovernor();
         if (mFlingLayerCachingEnabled) {
             ensureFlingLayerCacheAttached();
         }

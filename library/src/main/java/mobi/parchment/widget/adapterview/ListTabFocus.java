@@ -24,8 +24,11 @@ final class ListTabFocus {
         if (start == stops.size()) return;
         for (int index = stops.size() - 1; index >= start; index--) {
             final View stop = stops.get(index);
-            if (stop != mShelf && !stop.isFocused() && !mClip.intersectsHost(mShelf, stop)) {
-                stops.remove(index);
+            if (stop != mShelf && !stop.isFocused()) {
+                if (AbstractAdapterView.isVisuallyHiddenChild(mShelf, stop)
+                        || !mClip.intersectsHost(mShelf, stop)) {
+                    stops.remove(index);
+                }
             }
         }
         if (start == stops.size() && acceptsHost(mode)) stops.add(mShelf);
@@ -72,7 +75,9 @@ final class ListTabFocus {
     }
 
     private boolean tryFocus(final View stop, final int direction, final Rect previous) {
-        return mClip.intersectsHost(mShelf, stop) && stop.requestFocus(direction, previous);
+        return !AbstractAdapterView.isVisuallyHiddenChild(mShelf, stop)
+                && mClip.intersectsHost(mShelf, stop)
+                && stop.requestFocus(direction, previous);
     }
 
     int revealDistance(final View target, final boolean vertical) {

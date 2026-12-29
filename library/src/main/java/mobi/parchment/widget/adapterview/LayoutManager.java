@@ -2078,6 +2078,16 @@ public abstract class LayoutManager<Cell> extends AdapterViewDataSetObserver {
     }
 
     /**
+     * Supplies lane control for a pinch session. The controller requests it only during attachment.
+     *
+     * @return an adapter for this layout, or {@code null} for a layout with no adjustable lanes
+     */
+    @Nullable
+    protected LaneCountAdjustable createLaneCountAdjuster() {
+        return null;
+    }
+
+    /**
      * Returns the pending fixed lane count if changed before the next measure pass, or the resolved
      * lane count otherwise.
      *

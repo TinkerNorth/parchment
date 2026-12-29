@@ -673,6 +673,7 @@ final class InputModalityArbiter {
             case HostLifecycleHub.EVENT_DETACHED:
             case HostLifecycleHub.EVENT_WINDOW_FOCUS_LOST:
             case HostLifecycleHub.EVENT_INTERACTION_CANCELLED:
+            case HostLifecycleHub.EVENT_GRID_REFLOW:
             case HostLifecycleHub.EVENT_ADAPTER_REPLACED:
             case HostLifecycleHub.EVENT_DATASET_CHANGED:
                 if (mStickDirection != KEY_UNKNOWN || mStickRepeatScheduled) {

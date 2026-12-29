@@ -41,6 +41,7 @@ final class CollectionConfigAndStateCoordinator {
 
     void onConfigurationChanged(@Nullable final Configuration newConfig) {
         mHost.mFramePipeline.mTelemetry.onDisplayConfigurationChanged();
+        mHost.onHostConfigurationChanged();
         if (newConfig == null) {
             return;
         }
@@ -73,7 +74,7 @@ final class CollectionConfigAndStateCoordinator {
     Parcelable onSaveInstanceState(final Parcelable superState) {
         final LayoutManager<?> layoutManager = mHost.mAdapterViewInitializer.getLayoutManager();
         final Parcelable layout = layoutManager.onSaveInstanceState(superState);
-        final CheckedItems checked = mHost.getCheckedItems();
+        final CheckedItems checked = mHost.checkedItems();
         if (checked == null) return layout;
         final CheckedIds snapshot = checked.snapshot();
         return new CheckedItemsState(layout, snapshot);

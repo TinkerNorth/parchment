@@ -458,7 +458,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         assertThat(controller.isRunning()).isFalse();
 
         clock.advanceBy(8_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertThat(controller.getCurrentPosition()).isZero();
 
         // Leaving carousel resumes auto-play cleanly.
@@ -471,7 +471,7 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         assertThat(card0.requestFocus()).isTrue();
         assertThat(controller.isRunning()).isTrue();
         clock.advanceBy(2_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertThat(controller.getProgress()).isCloseTo(0.5f, within(0.02f));
 
         assertThat(dispatchKeyTap(carousel, KeyEvent.KEYCODE_DPAD_RIGHT)).isTrue();
@@ -480,11 +480,11 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         assertThat(controller.isRunning()).isFalse(); // Waiting during mResumeDelayMillis!
 
         clock.advanceBy(1_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertThat(controller.isRunning()).isFalse();
 
         clock.advanceBy(500L);
-        controller.onResumeDelayElapsed();
+        controller.onScheduledRun();
         assertThat(controller.isRunning()).isTrue();
 
         // 3. Touchscreen-less Android TV TalkBack (isTouchExplorationEnabled == false,
@@ -886,11 +886,8 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         layoutView(grid, 300, 300);
         makeWindowVisible(grid);
 
-        final CheckedItems checked = grid.getCheckedItems();
-        assertThat(checked).isNotNull();
-        checked.setChecked(0, true);
-        final DragRangeSelectController lasso =
-                DragRangeSelectController.attach(grid, checked, null);
+        grid.setItemChecked(0, true);
+        final DragRangeSelectController lasso = DragRangeSelectController.attach(grid, null);
         try {
             final View cell1 = grid.sceneLayout().getViewForPosition(1);
             assertThat(cell1).isNotNull();
@@ -899,25 +896,25 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
             // Simulate keyboard long-press confirm on cell 1 -> starts lasso!
             assertThat(lasso.onItemLongClick(1)).isTrue();
             assertThat(lasso.isActive()).isTrue();
-            assertThat(checked.isChecked(1)).isTrue();
+            assertThat(grid.isItemChecked(1)).isTrue();
 
             // DPAD_RIGHT extends selection to 2, DPAD_DOWN extends to 5!
             assertThat(dispatchKeyTap(grid, KeyEvent.KEYCODE_DPAD_RIGHT)).isTrue();
             assertThat(lasso.getCurrentPosition()).isEqualTo(2);
-            assertThat(checked.isChecked(2)).isTrue();
+            assertThat(grid.isItemChecked(2)).isTrue();
 
             assertThat(dispatchKeyTap(grid, KeyEvent.KEYCODE_DPAD_DOWN)).isTrue();
             assertThat(lasso.getCurrentPosition()).isEqualTo(5);
-            assertThat(checked.isChecked(3)).isTrue();
-            assertThat(checked.isChecked(4)).isTrue();
-            assertThat(checked.isChecked(5)).isTrue();
+            assertThat(grid.isItemChecked(3)).isTrue();
+            assertThat(grid.isItemChecked(4)).isTrue();
+            assertThat(grid.isItemChecked(5)).isTrue();
 
             // KEYCODE_BACK cancels and restores pre-lasso snapshot (only item 0 checked)!
             assertThat(dispatchKeyTap(grid, KeyEvent.KEYCODE_BACK)).isTrue();
             assertThat(lasso.isActive()).isFalse();
-            assertThat(checked.isChecked(0)).isTrue();
-            assertThat(checked.isChecked(1)).isFalse();
-            assertThat(checked.isChecked(5)).isFalse();
+            assertThat(grid.isItemChecked(0)).isTrue();
+            assertThat(grid.isItemChecked(1)).isFalse();
+            assertThat(grid.isItemChecked(5)).isFalse();
 
             // Start again, extend with DPAD_RIGHT, confirm with DPAD_CENTER -> commits!
             assertThat(grid.sceneLayout().getViewForPosition(1).requestFocus()).isTrue();
@@ -925,8 +922,8 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
             assertThat(dispatchKeyTap(grid, KeyEvent.KEYCODE_DPAD_RIGHT)).isTrue();
             assertThat(dispatchKeyTap(grid, KeyEvent.KEYCODE_DPAD_CENTER)).isTrue();
             assertThat(lasso.isActive()).isFalse();
-            assertThat(checked.isChecked(1)).isTrue();
-            assertThat(checked.isChecked(2)).isTrue();
+            assertThat(grid.isItemChecked(1)).isTrue();
+            assertThat(grid.isItemChecked(2)).isTrue();
         } finally {
             lasso.close();
         }

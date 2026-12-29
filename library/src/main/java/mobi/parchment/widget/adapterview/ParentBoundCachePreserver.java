@@ -377,7 +377,7 @@ final class ParentBoundCachePreserver {
         final AdapterViewInitializer<?> initializer = mHost.mAdapterViewInitializer;
         if (mHost.mPassive
                 || mHost.getAdapter() == null
-                || mHost.getCheckedItems() != null
+                || mHost.checkedItems() != null
                 || initializer == null
                 || mHost.isLayoutRequested()
                 || hasChildLayoutRequested()) {
@@ -512,7 +512,7 @@ final class ParentBoundCachePreserver {
                 || !matchesCachedBoundEnvironment()
                 || adapter == null
                 || adapter != mCachedBoundAdapter
-                || mHost.getCheckedItems() != null
+                || mHost.checkedItems() != null
                 || mHost.shelfBinding() != mCachedBoundShelfBinding) {
             return false;
         }

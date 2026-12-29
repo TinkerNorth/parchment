@@ -25,6 +25,9 @@ final class HostLifecycleHub<Child> {
     static final int EVENT_ADAPTER_REPLACED = 7;
     static final int EVENT_DATASET_CHANGED = 8;
     static final int EVENT_LAYOUT_COMPLETE = 9;
+    static final int EVENT_MOTION_POLICY_CHANGED = 10;
+    // A column change retires interactions with the old cells, but can be part of a live pinch.
+    static final int EVENT_GRID_REFLOW = 11;
 
     static final int REMOVAL_SCROLL_OFF = 0;
     static final int REMOVAL_UPDATE_REBUILD = 1;

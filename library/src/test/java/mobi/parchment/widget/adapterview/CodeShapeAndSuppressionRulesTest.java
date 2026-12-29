@@ -54,21 +54,9 @@ public final class CodeShapeAndSuppressionRulesTest {
                             "sample/src/main/java",
                             "examples/compose/showcase/src/main/java"));
 
-    /** Shrinking ledger: 17 legacy `:library` files over 1,000 LOC (burn to 0 in Wave B). */
+    /** Only the two remaining legacy host files can exceed the production line limit. */
     private static final Map<String, Integer> LEGACY_OVERSIZED_LIBRARY_FILES =
             buildLegacyOversizedFilesLedger();
-
-    /** Shrinking ledger: 7 lambdas (`->`) in 2 `:library` files (burn to 0 in Wave B1/B4). */
-    private static final Map<String, Integer> LEGACY_LIBRARY_LAMBDAS =
-            buildLegacyLibraryLambdaLedger();
-
-    /** Shrinking ledger: 5 method refs (`::`) in 4 `:library` files (burn to 0 in Wave B1/B4). */
-    private static final Map<String, Integer> LEGACY_LIBRARY_METHOD_REFS =
-            buildLegacyLibraryMethodRefLedger();
-
-    /** Shrinking ledger: 2 anonymous classes in 2 `:library` files (burn to 0 in Wave B1/B2). */
-    private static final Map<String, Integer> LEGACY_LIBRARY_ANONYMOUS_CLASSES =
-            buildLegacyLibraryAnonymousClassLedger();
 
     /** Shrinking ledger: 23 `@Suppress` / `@SuppressWarnings` across 18 main files. */
     private static final Map<String, Integer> LEGACY_SUPPRESSIONS = buildLegacySuppressionLedger();
@@ -144,15 +132,15 @@ public final class CodeShapeAndSuppressionRulesTest {
         PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
                 "New Java lambdas (->) forbidden in library/src/main/java",
                 actualLambdas,
-                LEGACY_LIBRARY_LAMBDAS);
+                Collections.emptyMap());
         PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
                 "New Java method references (::) forbidden in library/src/main/java",
                 actualMethodRefs,
-                LEGACY_LIBRARY_METHOD_REFS);
+                Collections.emptyMap());
         PackageBoundaryAndCorePurityRulesTest.assertWithinLedger(
                 "New anonymous inner classes forbidden in library/src/main/java",
                 actualAnonymous,
-                LEGACY_LIBRARY_ANONYMOUS_CLASSES);
+                Collections.emptyMap());
     }
 
     @Test
@@ -246,80 +234,8 @@ public final class CodeShapeAndSuppressionRulesTest {
         final Map<String, Integer> map = new TreeMap<String, Integer>();
         map.put(
                 "library/src/main/java/mobi/parchment/widget/adapterview/AbstractAdapterView.java",
-                8513);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/AdapterAnimator.java",
-                1068);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/AdapterViewManager.java",
-                4063);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CardDeckTouchController.java",
-                2341);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CardTransformPresets.java",
-                1377);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CarouselAutoPlayController.java",
-                1273);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CarouselIndicatorView.java",
-                1120);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/GridPinchZoomController.java",
-                1097);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/HardwareParallaxPlane.java",
-                2127);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 8845);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/MaskedCarouselLayout.java",
-                1288);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/ParallaxProjection.java",
-                1082);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ParallaxStage.java", 1487);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/ScrollTrajectoryPredictor.java",
-                1090);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/SectionAdapter.java",
-                1360);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/WorkingRangeTracker.java",
-                1357);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/gridpatternview/GridPatternLayoutManager.java",
-                2239);
-        return Collections.unmodifiableMap(map);
-    }
-
-    private static Map<String, Integer> buildLegacyLibraryLambdaLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/HardwareParallaxPlane.java",
-                6);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ThermalGovernor.java", 1);
-        return Collections.unmodifiableMap(map);
-    }
-
-    private static Map<String, Integer> buildLegacyLibraryMethodRefLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/HardwareParallaxPlane.java",
-                2);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ParallaxStage.java", 1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ScrollAnimator.java", 1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ThermalGovernor.java", 1);
-        return Collections.unmodifiableMap(map);
-    }
-
-    private static Map<String, Integer> buildLegacyLibraryAnonymousClassLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/LayoutManagerState.java",
-                1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ThermalGovernor.java", 1);
+                3096);
+        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 3465);
         return Collections.unmodifiableMap(map);
     }
 

@@ -34,12 +34,16 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- In the Views preview, call `DragRangeSelectController.attach(host, listener)`. The host owns checked items and enables multi-selection automatically for adapters with stable IDs. Use `getCheckedItemIds()` to read the selection.
+- Card deck and carousel auto-play controllers now implement `AutoCloseable`. Call `cancelActiveInteraction()` on a deck to cancel a pending dismissal without losing undo history.
+- Rounded carousel masks now default to outline clipping on TVs, low-memory devices and thermally throttled hosts. An explicit shader preference still takes precedence.
 - The Compose Native source preview now uses `ParchmentCarouselPreset`, `ParchmentSection`, and `ParchmentHapticDetentType`. Pass local pixel coordinates to `ParchmentHingeBounds`. Implement `ParchmentItemExtentProvider` without a viewport argument for lists and shelves. Existing Views adapters keep their 3.1.0 contracts.
 - Upgraded `:sample` (pure Java Views/XML) and `examples/compose/showcase` (Jetpack Compose) into visually and functionally aligned Nord Coastal editorial twin showcases sharing design tokens, coastal artwork prints, and typography, covering all Parchment layouts, 3D spatial presets and interactive card decks, Material 3 carousels, 1,000,000-row jumps, accordions, paired parallax, pinch-to-zoom, drag lasso selection, playback focus, and foldable hinge splits alongside compiled layout factories, ADPF hints, R8 minification, bundled ART baseline/startup profiles, and verified zero-unstable Compose stability.
 - Retired the standalone `:starter` sample app in favor of the [Compose Showcase app](examples/compose/README.md#run-the-showcase) and an isolated non-launcher `checks/compose/apk` DEX-purity check in `scripts/verify_compose_consumer.py`.
 
 ### Fixed
 
+- Pinches continue across column changes. Cancelling a deck drag or closing auto-play from a listener releases its pending work. A late scroll completion cannot reset auto-play on a new host. Cancelling range selection restores the original checked items, even when the selection mode changes during a callback. Nested scrolling parents can now claim the initial swipe before a deck or row gesture takes control.
 - In a [grid split by a foldable hinge](docs/USAGE.md#foldable-hinges-and-multi-pane-grids), a tile restricted to one pane now moves to the next row when it runs out of space. With very large lane counts, integer overflow could place it in a negative lane or in the wrong pane.
 - A list now keeps the [replacement scroll](docs/USAGE.md#completion-for-an-animated-request) when an adapter or workload callback interrupts the start of an animated scroll.
 - A [selection made during prefetch cleanup](docs/USAGE.md#scrolling-programmatically) now survives the earlier command. A direct layout selection can also replace a pending scroll on a snapping list.

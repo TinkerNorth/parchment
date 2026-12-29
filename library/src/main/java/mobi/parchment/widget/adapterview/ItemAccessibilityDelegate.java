@@ -7,7 +7,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
@@ -62,9 +61,11 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
     public void onInitializeAccessibilityNodeInfo(
             final View host, final AccessibilityNodeInfo info) {
         mOriginal.onInitializeAccessibilityNodeInfo(host, info);
-        final ViewParent parent = host.getParent();
-        if (parent instanceof AbstractAdapterView)
-            ((AbstractAdapterView<?, ?>) parent).describeItem(host, info);
+        final AbstractAdapterView<?, ?> adapterView =
+                AbstractAdapterView.asAdapterViewFromParent(host.getParent());
+        if (adapterView != null) {
+            adapterView.describeItem(host, info);
+        }
     }
 
     @Override
@@ -97,15 +98,16 @@ final class ItemAccessibilityDelegate extends View.AccessibilityDelegate {
     @Override
     public boolean performAccessibilityAction(
             final View host, final int action, final Bundle args) {
-        final ViewParent parent = host.getParent();
-        if (parent instanceof AbstractAdapterView
+        final AbstractAdapterView<?, ?> adapterView =
+                AbstractAdapterView.asAdapterViewFromParent(host.getParent());
+        if (adapterView != null
                 && (action == AccessibilityNodeInfo.ACTION_SELECT
                         || action == AccessibilityNodeInfo.ACTION_CLEAR_SELECTION)
-                && ((AbstractAdapterView<?, ?>) parent).isMultiSelectEnabled())
-            return ((AbstractAdapterView<?, ?>) parent).performChoiceAction(host, action);
+                && adapterView.isMultiSelectEnabled()) {
+            return adapterView.performChoiceAction(host, action);
+        }
         if (mOriginal.performAccessibilityAction(host, action, args)) return true;
-        return parent instanceof AbstractAdapterView
-                && ((AbstractAdapterView<?, ?>) parent).performItemAction(host, action);
+        return adapterView != null && adapterView.performItemAction(host, action);
     }
 
     @Override

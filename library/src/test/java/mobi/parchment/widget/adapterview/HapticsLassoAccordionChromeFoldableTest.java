@@ -538,6 +538,128 @@ public final class HapticsLassoAccordionChromeFoldableTest {
     }
 
     @Test
+    public void lassoCannotRestoreOverDisabledClearedOrReplacedChoices() {
+        final ListView<FixedRowsAdapter> list = createVerticalList(10, 100, 300, 400);
+        try (final DragRangeSelectController lasso = DragRangeSelectController.attach(list, null)) {
+            list.setItemChecked(0, true);
+            lasso.startSelection(1);
+            list.setMultiSelectEnabled(false);
+            assertThat(lasso.isActive()).isFalse();
+            list.setMultiSelectEnabled(true);
+            list.setItemChecked(2, true);
+            lasso.cancelSelection();
+            assertThat(list.getCheckedItemIds()).containsExactly(1002L);
+
+            lasso.startSelection(1);
+            list.clearChoices();
+            lasso.cancelSelection();
+            assertThat(list.getCheckedItemIds()).isEmpty();
+
+            lasso.startSelection(1);
+            list.restoreCheckedItemIds(new long[] {1003L, 1000L});
+            assertThat(lasso.isActive()).isFalse();
+        }
+        assertThat(list.getCheckedItemIds()).containsExactly(1003L, 1000L);
+    }
+
+    @Test
+    public void lassoSkipsSupersededCallbacksAndHaptics() {
+        final RecordingListView list = new RecordingListView(mActivity);
+        list.setAdapter(new FixedRowsAdapter(10, 100, true));
+        mRoot.addView(list, new FrameLayout.LayoutParams(300, 400));
+        relayout(list, 300, 400);
+        list.setHapticDetentConfig(new HapticDetentConfig.Builder().setMinIntervalMs(0L).build());
+        final List<Integer> events = new ArrayList<>();
+        try (final DragRangeSelectController lasso =
+                DragRangeSelectController.attach(
+                        list, (anchor, current, selectedCount) -> events.add(current))) {
+            list.setOnCheckedItemsChangedListener(host -> lasso.cancelSelection());
+            lasso.startSelection(1);
+            assertThat(events).isEmpty();
+            assertThat(list.mHapticConstants).isEmpty();
+            assertThat(list.getCheckedItemIds()).isEmpty();
+
+            list.setOnCheckedItemsChangedListener(null);
+            lasso.startSelection(0);
+            list.setOnCheckedItemsChangedListener(host -> lasso.updateSelection(3));
+            lasso.updateSelection(2);
+            assertThat(events).containsExactly(0, 3);
+            assertThat(list.mHapticConstants).hasSize(2);
+            list.setOnCheckedItemsChangedListener(null);
+            lasso.endSelection();
+        }
+    }
+
+    @Test
+    public void lassoReplacementDuringRollbackLeavesOnlyTheLatestControllerRegistered() {
+        final AbstractAdapterView<?, ?> list = createVerticalList(10, 100, 300, 400);
+        final DragRangeSelectController original = DragRangeSelectController.attach(list, null);
+        original.startSelection(1);
+        final DragRangeSelectController[] replacement = new DragRangeSelectController[1];
+        list.setOnCheckedItemsChangedListener(host -> {
+            host.setOnCheckedItemsChangedListener(null);
+            original.startSelection(2);
+            replacement[0] = DragRangeSelectController.attach(host, null);
+        });
+        final DragRangeSelectController superseded = DragRangeSelectController.attach(list, null);
+        assertThat(original.isActive()).isFalse();
+        assertThat(list.getDragRangeSelectController()).isSameAs(replacement[0]);
+        superseded.startSelection(3);
+        assertThat(superseded.isActive()).isFalse();
+        replacement[0].close();
+        assertThat(list.extensions().hasCapability(CollectionHostExtension.CAP_LONG_CLICK))
+                .isFalse();
+    }
+
+    @Test
+    public void lassoLongPressReleasesTheCollectionTouchEvenWithoutMoving() {
+        final AbstractAdapterView<?, ?> list = createVerticalList(10, 100, 300, 400);
+        try (final DragRangeSelectController lasso = DragRangeSelectController.attach(list, null)) {
+            final long now = SystemClock.uptimeMillis();
+            dispatchTouch(list, now, MotionEvent.ACTION_DOWN, 150f, 50f);
+            assertThat(list.mTouchCoordinator.isPointerDown()).isTrue();
+            assertThat(list.onLongClick(list.getChildAt(0))).isTrue();
+            dispatchTouch(list, now + 600, MotionEvent.ACTION_UP, 150f, 50f);
+            assertThat(lasso.isActive()).isFalse();
+            assertThat(list.mTouchCoordinator.isPointerDown()).isFalse();
+            assertThat(list.getCheckedItemIds()).containsExactly(1000L);
+        }
+    }
+
+    @Test
+    public void lassoReentrantFocusLossDuringRollbackDoesNotLatchEscape() {
+        final AbstractAdapterView<?, ?> list = createVerticalList(10, 100, 300, 400);
+        try (final DragRangeSelectController lasso = DragRangeSelectController.attach(list, null)) {
+            lasso.startSelection(1);
+            list.setOnCheckedItemsChangedListener(host -> host.onWindowFocusChanged(false));
+            final int escape = KeyEvent.KEYCODE_ESCAPE;
+            assertThat(lasso.onHostKeyEvent(downKey(escape), list.mNavigation)).isTrue();
+            final KeyEvent up = new KeyEvent(KeyEvent.ACTION_UP, escape);
+            assertThat(lasso.onHostKeyEvent(up, list.mNavigation)).isFalse();
+        }
+    }
+
+    @Test
+    public void lassoWindowFocusLossRollsBackAndReleasesPendingKeyUp() {
+        final AbstractAdapterView<?, ?> list = createVerticalList(10, 100, 300, 400);
+        try (final DragRangeSelectController lasso = DragRangeSelectController.attach(list, null)) {
+            lasso.startSelection(1);
+            list.onWindowFocusChanged(false);
+            assertThat(lasso.isActive()).isFalse();
+            assertThat(list.getCheckedItemIds()).isEmpty();
+
+            list.onWindowFocusChanged(true);
+            lasso.startSelection(1);
+            assertThat(lasso.onHostKeyEvent(downKey(KeyEvent.KEYCODE_ENTER), list.mNavigation))
+                    .isTrue();
+            list.onWindowFocusChanged(false);
+            final KeyEvent up = new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER);
+            assertThat(lasso.onHostKeyEvent(up, list.mNavigation)).isFalse();
+            assertThat(list.getCheckedItemIds()).containsExactly(1001L);
+        }
+    }
+
+    @Test
     public void dragRangeSelectControllerPreservesSnapshotAndHandlesSelectDeselectAnd2DGrid() {
         final GridView<FixedRowsAdapter> grid = new GridView<>(mActivity);
         grid.setFixedLaneCount(3);
@@ -549,17 +671,14 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         mRoot.addView(grid, new FrameLayout.LayoutParams(300, 300));
         relayout(grid, 300, 300);
 
-        final CheckedItems checked = grid.getCheckedItems();
-        assertThat(checked).isNotNull();
         // Pre-lasso checked items: 0 and 7.
-        checked.setChecked(0, true);
-        checked.setChecked(7, true);
+        grid.setItemChecked(0, true);
+        grid.setItemChecked(7, true);
 
         final List<String> callbacks = new ArrayList<>();
         final DragRangeSelectController lasso =
                 DragRangeSelectController.attach(
                         grid,
-                        checked,
                         (anchor, current, selectedCount) ->
                                 callbacks.add(anchor + ":" + current + ":" + selectedCount));
 
@@ -568,35 +687,35 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         assertThat(lasso.isActive()).isTrue();
         assertThat(lasso.getAnchorPosition()).isEqualTo(2);
         assertThat(lasso.getCurrentPosition()).isEqualTo(2);
-        assertThat(checked.isChecked(2)).isTrue();
-        assertThat(checked.getCheckedCount()).isEqualTo(3); // 0, 2, 7
+        assertThat(grid.isItemChecked(2)).isTrue();
+        assertThat(grid.getCheckedItemIds().length).isEqualTo(3); // 0, 2, 7
 
         lasso.updateSelection(6);
         assertThat(lasso.getCurrentPosition()).isEqualTo(6);
-        assertThat(checked.isChecked(0)).isTrue();
-        assertThat(checked.isChecked(2)).isTrue();
-        assertThat(checked.isChecked(3)).isTrue();
-        assertThat(checked.isChecked(4)).isFalse(); // disabled
-        assertThat(checked.isChecked(5)).isTrue();
-        assertThat(checked.isChecked(6)).isTrue();
-        assertThat(checked.isChecked(7)).isTrue();
+        assertThat(grid.isItemChecked(0)).isTrue();
+        assertThat(grid.isItemChecked(2)).isTrue();
+        assertThat(grid.isItemChecked(3)).isTrue();
+        assertThat(grid.isItemChecked(4)).isFalse(); // disabled
+        assertThat(grid.isItemChecked(5)).isTrue();
+        assertThat(grid.isItemChecked(6)).isTrue();
+        assertThat(grid.isItemChecked(7)).isTrue();
 
         // Shrink back to 3: 5 and 6 restored to pre-lasso unchecked; 0 and 7 stay checked!
         lasso.updateSelection(3);
-        assertThat(checked.isChecked(0)).isTrue();
-        assertThat(checked.isChecked(2)).isTrue();
-        assertThat(checked.isChecked(3)).isTrue();
-        assertThat(checked.isChecked(5)).isFalse();
-        assertThat(checked.isChecked(6)).isFalse();
-        assertThat(checked.isChecked(7)).isTrue();
+        assertThat(grid.isItemChecked(0)).isTrue();
+        assertThat(grid.isItemChecked(2)).isTrue();
+        assertThat(grid.isItemChecked(3)).isTrue();
+        assertThat(grid.isItemChecked(5)).isFalse();
+        assertThat(grid.isItemChecked(6)).isFalse();
+        assertThat(grid.isItemChecked(7)).isTrue();
 
         // Sweep backwards past anchor to 1: selects [1..2] and restores 3 to unchecked!
         lasso.updateSelection(1);
-        assertThat(checked.isChecked(1)).isTrue();
-        assertThat(checked.isChecked(2)).isTrue();
-        assertThat(checked.isChecked(3)).isFalse();
-        assertThat(checked.isChecked(0)).isTrue();
-        assertThat(checked.isChecked(7)).isTrue();
+        assertThat(grid.isItemChecked(1)).isTrue();
+        assertThat(grid.isItemChecked(2)).isTrue();
+        assertThat(grid.isItemChecked(3)).isFalse();
+        assertThat(grid.isItemChecked(0)).isTrue();
+        assertThat(grid.isItemChecked(7)).isTrue();
         lasso.endSelection();
         assertThat(lasso.isActive()).isFalse();
         assertThat(lasso.getAnchorPosition()).isEqualTo(AdapterView.INVALID_POSITION);
@@ -604,24 +723,24 @@ public final class HapticsLassoAccordionChromeFoldableTest {
         // 2. Deselect-lasso starting on checked item 2 -> 0: unchecks [0..2], then shrink to 1
         // restores 0!
         lasso.startSelection(2);
-        assertThat(checked.isChecked(2)).isFalse();
+        assertThat(grid.isItemChecked(2)).isFalse();
         lasso.updateSelection(0);
-        assertThat(checked.isChecked(0)).isFalse();
-        assertThat(checked.isChecked(1)).isFalse();
-        assertThat(checked.isChecked(2)).isFalse();
-        assertThat(checked.isChecked(7)).isTrue();
+        assertThat(grid.isItemChecked(0)).isFalse();
+        assertThat(grid.isItemChecked(1)).isFalse();
+        assertThat(grid.isItemChecked(2)).isFalse();
+        assertThat(grid.isItemChecked(7)).isTrue();
 
         lasso.updateSelection(1);
-        assertThat(checked.isChecked(0)).isTrue(); // Restored to pre-lasso checked!
-        assertThat(checked.isChecked(1)).isFalse();
-        assertThat(checked.isChecked(2)).isFalse();
+        assertThat(grid.isItemChecked(0)).isTrue(); // Restored to pre-lasso checked!
+        assertThat(grid.isItemChecked(1)).isFalse();
+        assertThat(grid.isItemChecked(2)).isFalse();
         lasso.endSelection();
 
         // 3. Long-press touch interception across 2D grid cells (cell 0 at (50,50) -> cell 5 at
         // (250,150)).
         final View cell0 = grid.sceneLayout().getViewForPosition(0);
         assertThat(cell0).isNotNull();
-        checked.clearChoices();
+        grid.clearChoices();
         final long t = SystemClock.uptimeMillis();
         dispatchTouch(grid, t, MotionEvent.ACTION_DOWN, 50f, 50f);
         assertThat(grid.onLongClick(cell0)).isTrue();
@@ -630,12 +749,12 @@ public final class HapticsLassoAccordionChromeFoldableTest {
 
         dispatchTouch(grid, t + 16, MotionEvent.ACTION_MOVE, 250f, 150f);
         assertThat(lasso.getCurrentPosition()).isEqualTo(5);
-        assertThat(checked.isChecked(0)).isTrue();
-        assertThat(checked.isChecked(1)).isTrue();
-        assertThat(checked.isChecked(2)).isTrue();
-        assertThat(checked.isChecked(3)).isTrue();
-        assertThat(checked.isChecked(4)).isFalse(); // disabled
-        assertThat(checked.isChecked(5)).isTrue();
+        assertThat(grid.isItemChecked(0)).isTrue();
+        assertThat(grid.isItemChecked(1)).isTrue();
+        assertThat(grid.isItemChecked(2)).isTrue();
+        assertThat(grid.isItemChecked(3)).isTrue();
+        assertThat(grid.isItemChecked(4)).isFalse(); // disabled
+        assertThat(grid.isItemChecked(5)).isTrue();
 
         // Moving pointer into bottom edge hot zone triggers VSync proximity edge auto-scroll
         // and extends selection across newly scrolled-in cells.
@@ -1075,7 +1194,7 @@ public final class HapticsLassoAccordionChromeFoldableTest {
             move.recycle();
         }
         // Cancel scheduled Choreographer callback so we step purely with deterministic frame times.
-        list.removeCallbacks(gestures);
+        list.removeCallbacks(gestures.mAutoScroller);
         final long startOffset = list.getScrollOffsetPixels();
         final long frameNanos = 1_000_000_000L / hz;
         long nowNanos = 1_000_000_000L;

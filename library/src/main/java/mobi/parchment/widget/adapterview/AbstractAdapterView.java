@@ -74,6 +74,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private final HostCallbacks mHostCallbacks = new HostCallbacks(this);
     private final CollectionHostPort mHostPort = new CollectionHostPort(this);
+    private final CollectionHostExtension.Registry mExtensions =
+            new CollectionHostExtension.Registry();
+    private final ChildTransformArbiter mTransformArbiter = new ChildTransformArbiter();
+    private SystemEnvironmentHub mSystemEnvironmentHub;
     private final VsyncFrameScheduler mVsyncScheduler = new VsyncFrameScheduler(mHostCallbacks);
     private final ScrollListenerDispatcher mScrollListenerDispatcher =
             new ScrollListenerDispatcher();
@@ -343,12 +347,73 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return changed;
     }
 
-    final void notifyItemGesturesRemoved(final View view) {
-        if (mItemGestures != null) mItemGestures.removed(view);
+    final CollectionHostExtension.Registry extensions() {
+        return mExtensions;
     }
 
-    final void notifyCardDeckChildRemoved(final View view) {
-        if (mCardDeckController != null) mCardDeckController.onHostChildRemoved(view);
+    final ChildTransformArbiter transformArbiter() {
+        return mTransformArbiter;
+    }
+
+    final SystemEnvironmentHub systemEnvironmentHub() {
+        if (mSystemEnvironmentHub == null) {
+            mSystemEnvironmentHub = SystemEnvironmentHub.create(this);
+            if (isAttachedToWindow()) {
+                mSystemEnvironmentHub.attach();
+            }
+        }
+        return mSystemEnvironmentHub;
+    }
+
+    final boolean isChildVisuallyHidden(@Nullable final View child) {
+        if (child == null) {
+            return false;
+        }
+        if (mMotionHost.mHitTestRouter.isMotionCulledChild(child)) {
+            return true;
+        }
+        return mCardDeckController != null
+                && mCardDeckController.mEngine.isParkedDismissedChild(child);
+    }
+
+    static boolean isVisuallyHiddenChild(
+            @Nullable final ViewGroup host, @Nullable final View target) {
+        final AbstractAdapterView<?, ?> adapterView = asAdapterViewFromView(host);
+        if (adapterView == null || target == null || target == adapterView) {
+            return false;
+        }
+        View current = target;
+        while (current != null) {
+            final ViewParent parent = current.getParent();
+            if (parent == adapterView) {
+                return adapterView.isChildVisuallyHidden(current);
+            }
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    static boolean isParentAxisReversed(@NonNull final View itemView, final boolean vertical) {
+        final AbstractAdapterView<?, ?> host = asAdapterViewFromParent(itemView.getParent());
+        if (host != null) {
+            final LayoutManager<?> layout = host.sceneLayout();
+            return layout != null && layout.getScrollDirectionManager().reversed();
+        }
+        return !vertical && itemView.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
+    }
+
+    final boolean hasActiveGestureDropTarget() {
+        return mItemGestures != null && mItemGestures.hasActiveDropTarget();
+    }
+
+    final void onHostConfigurationChanged() {
+        if (mSystemEnvironmentHub != null) {
+            mSystemEnvironmentHub.onConfigurationChanged();
+        }
+    }
+
+    final void notifyItemGesturesRemoved(final View view) {
+        if (mItemGestures != null) mItemGestures.removed(view);
     }
 
     final void notifySceneHostForegroundCommitted() {
@@ -484,7 +549,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final void restoreShelfState(final StableLayoutManagerState state, final boolean restoreFocus) {
-        cancelForGridReflow();
+        if (mItemTransitions != null) mItemTransitions.cancel();
+        mTouchCoordinator.cancelTouchMotion();
         sceneLayout().restoreShelfState(state, restoreFocus);
     }
 
@@ -653,12 +719,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final float subpixelResidual) {
         final LayoutManager<Cell> layout = sceneLayout();
         mFramePipeline.setSubpixelOffset(
-                mMotionHost.getItemMotionPolicy() == null
+                mMotionHost.mSpatialHost.mItemMotionPolicy == null
                                 && layout.supportsSubpixelCanvasTranslation()
                         ? subpixelResidual
                         : 0f);
         layout.placeScene(this, occurrence, start, single, wrap, readingLine);
-        mMotionHost.applyItemMotionPolicyIfNeeded();
+        mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
         if (mFramePipeline.consumeRenderOffsetChanged()) {
             invalidatePassivePositionOnly();
         }
@@ -1279,6 +1345,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     /** Stops the current drag, fling, seek or pending reveal at the committed viewport. */
     public void stopScroll() {
         mFramePipeline.mScrollDriver.stopScroll();
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_STOP_SCROLL);
     }
 
     /**
@@ -1335,7 +1402,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
-     * Enables or disables checked rows backed by unique stable IDs.
+     * Enables or disables checked rows backed by unique stable IDs. Disabling multi-selection ends
+     * any active lasso and clears checked rows.
      *
      * @param enabled {@code true} to enable stable-ID multi-selection, {@code false} to disable it
      * @throws IllegalArgumentException if {@code enabled} is {@code true} and the current adapter
@@ -1345,11 +1413,13 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (enabled == (mCheckedItems != null)) return;
         if (enabled) {
             CheckedItems.requireKeys(mAdapter);
-            mCheckedItems = new CheckedItems(this, mAdapterViewInitializer.getAdapterViewManager());
-            mCheckedItems.updated(null);
+            final CheckedItems checked =
+                    new CheckedItems(this, mAdapterViewInitializer.getAdapterViewManager());
+            installCheckedItems(checked);
+            checked.updated(null);
         } else {
             final CheckedItems previous = mCheckedItems;
-            mCheckedItems = null;
+            installCheckedItems(null);
             previous.clear();
         }
     }
@@ -1375,8 +1445,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
-     * Restores application-owned checked IDs in selection order, enables multi-selection, and
-     * clears any pending {@link #isCheckedItemRestoreRequired()} request.
+     * Restores application-owned checked IDs in selection order, enables multi-selection, ends any
+     * active lasso, and clears any pending {@link #isCheckedItemRestoreRequired()} request.
      *
      * @param ids stable model IDs from the same dataset, in selection order
      * @throws IllegalArgumentException if {@code ids} is {@code null}, the current adapter does not
@@ -1394,8 +1464,21 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return new CheckedItems(this, mAdapterViewInitializer.getAdapterViewManager());
     }
 
-    final void installCheckedItems(final CheckedItems checkedItems) {
+    final void installCheckedItems(@Nullable final CheckedItems checkedItems) {
+        // A restore can reuse the same store. Its new contents supersede any lasso snapshot.
+        if (mDragRangeSelectController != null) mDragRangeSelectController.endSelection();
+        if (mCheckedItems != null && mCheckedItems != checkedItems) {
+            mCheckedItems.detachExtension();
+        }
         mCheckedItems = checkedItems;
+        if (checkedItems != null) {
+            checkedItems.attachExtension();
+        }
+    }
+
+    @Nullable
+    final CheckedItems checkedItems() {
+        return mCheckedItems;
     }
 
     /**
@@ -1419,10 +1502,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     /**
-     * Clears the current checked IDs, any active keyboard range, any pending restoration, and any
-     * pending {@link #isCheckedItemRestoreRequired()} request.
+     * Clears the current checked IDs, any active keyboard range or lasso, pending restoration, and
+     * any pending {@link #isCheckedItemRestoreRequired()} request.
      */
     public void clearChoices() {
+        if (mDragRangeSelectController != null) mDragRangeSelectController.endSelection();
         if (mCheckedItems != null) mCheckedItems.clear();
     }
 
@@ -1493,17 +1577,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return mCheckedItems != null;
     }
 
-    /**
-     * Returns the active {@link CheckedItems} store when multi-selection mode is enabled, or {@code
-     * null} when multi-selection is disabled.
-     *
-     * @return active {@link CheckedItems} instance, or {@code null}
-     */
-    @Nullable
-    public final CheckedItems getCheckedItems() {
-        return mCheckedItems;
-    }
-
     @Override
     public void setSelection(final int position) {
         mFramePipeline.mScrollDriver.setSelection(position);
@@ -1518,8 +1591,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        if (mSystemEnvironmentHub != null) {
+            mSystemEnvironmentHub.attach();
+        }
         mFramePipeline.mTelemetry.onAttachedToWindow();
-        mMotionHost.onAttachedToWindow();
+        mMotionHost.mSpatialHost.onAttachedToWindow();
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_ATTACHED);
         final AdapterViewManager adapterViewManager =
                 mAdapterViewInitializer.getAdapterViewManager();
         final LayoutManager<Cell> layoutManager = mAdapterViewInitializer.getLayoutManager();
@@ -1534,7 +1611,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         }
         mFocusCoordinator.refreshAdapterFocus();
         updateTheEmptyViewVisibility();
-        mMotionHost.applyAfterAttachIfNeeded();
+        mMotionHost.mSpatialHost.applyAfterAttachIfNeeded();
         if (mFramePipeline.isAnimationFrameRequested() && !mPassive) {
             mBoundCachePreserver.markAttachAnimationIfClean(
                     adapterViewManager, layoutManager, mDeferredLayoutDepth);
@@ -1550,6 +1627,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mGenericScroll.reset();
             mInputRouter.resetConfirmKeyState();
             mInputRouter.resetNavRepeatState();
+            mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_WINDOW_FOCUS_LOST);
         }
     }
 
@@ -1564,7 +1642,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         mNestedDrag.stopFling();
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_DETACHED);
         cancelItemInteractions();
+        mTransformArbiter.clearAllLeases();
+        if (mSystemEnvironmentHub != null) {
+            mSystemEnvironmentHub.detach();
+        }
         super.onDetachedFromWindow();
         mPrefetchCoordinator.cancelPrefetch();
         mTrajectoryPredictor.reset();
@@ -1818,7 +1901,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     @MainThread
     public void setItemMotionPolicy(@Nullable final ItemMotionPolicy policy) {
-        mMotionHost.setItemMotionPolicy(policy);
+        mMotionHost.mSpatialHost.setItemMotionPolicy(policy);
     }
 
     /**
@@ -1828,17 +1911,17 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      */
     @Nullable
     public ItemMotionPolicy getItemMotionPolicy() {
-        return mMotionHost.getItemMotionPolicy();
+        return mMotionHost.mSpatialHost.mItemMotionPolicy;
     }
 
     /** Re-evaluates the active {@link ItemMotionPolicy} across all attached child views. */
     @MainThread
     public void refreshItemMotion() {
-        mMotionHost.refreshItemMotion();
+        mMotionHost.mSpatialHost.refreshItemMotion();
     }
 
     final void onItemTransitionsEnded() {
-        mMotionHost.onItemTransitionsEnded();
+        mMotionHost.mSpatialHost.onItemTransitionsEnded();
     }
 
     /**
@@ -2004,6 +2087,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         mPrefetchCoordinator.clearTracker();
         cancelItemInteractions();
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_ADAPTER_REPLACED);
         mFramePipeline.onAdapterSwapped();
         mAdapterViewInitializer.getChildTouchListener().cancelItemSeek();
         mAdapter = adapter;
@@ -2033,6 +2117,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         layoutForChange.clearPassivePrefetchScenes();
         mAdapterViewInitializer.getAdapterViewManager().cancelAllPreparedJobs();
         cancelItemInteractions();
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_DATASET_CHANGED);
         mFocusCoordinator.refreshAdapterFocus();
         updateTheEmptyViewVisibility();
         requestLayout();
@@ -2042,7 +2127,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     final void onAdapterItemsUpdated(final AdapterUpdate update) {
         mBoundCachePreserver.clearPreAttachFlags();
         mFramePipeline.mTelemetry.discardFlingLayers(true);
-        if (mItemGestures != null) mItemGestures.cancel();
+        mExtensions.dispatchItemsUpdated(update);
         mPrefetchCoordinator.cancelPrefetch();
         if (!update.changesStructure()) return;
         mTrajectoryPredictor.reset();
@@ -2159,7 +2244,9 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
      * @param listener item gesture handler, or {@code null} to disable
      */
     public void setOnItemGestureListener(final OnItemGestureListener listener) {
-        if (mItemGestures != null) mItemGestures.cancel();
+        if (mItemGestures != null) {
+            mItemGestures.detach();
+        }
         final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
         mItemGestures = listener == null ? null : new ItemGestures(this, listener, layout);
         sendAccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
@@ -2203,7 +2290,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void cancelForGridReflow() {
         if (mItemTransitions != null) mItemTransitions.cancel();
-        mTouchCoordinator.cancelTouchMotion();
+        mTouchCoordinator.cancelTouchMotion(HostLifecycleHub.EVENT_GRID_REFLOW);
     }
 
     final void setCardDeckTouchController(@Nullable final CardDeckTouchController controller) {
@@ -2234,10 +2321,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             mInputRouter.resetConfirmKeyState();
             mInputRouter.resetNavRepeatState();
         }
-        if (mPinchZoomController != null) mPinchZoomController.cancelActiveInteraction();
-        if (mCardDeckController != null) mCardDeckController.onHostInteractionCancelled();
-        if (mDragRangeSelectController != null) mDragRangeSelectController.cancelActiveSelection();
-        if (mItemGestures != null) mItemGestures.cancel();
+        mExtensions.dispatchHostEvent(HostLifecycleHub.EVENT_INTERACTION_CANCELLED);
         if (mItemTransitions != null) mItemTransitions.cancel();
     }
 
@@ -2410,8 +2494,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void describeItem(final View item, final AccessibilityNodeInfo info) {
         mAccessibility.describeItem(item, info);
-        if (mCheckedItems != null) mCheckedItems.describe(getPositionForView(item), info);
-        if (mItemGestures != null) mItemGestures.describe(getPositionForView(item), info);
+        mExtensions.dispatchPopulateItemAccessibility(item, getPositionForView(item), info);
     }
 
     final boolean performChoiceAction(final View item, final int action) {
@@ -2419,7 +2502,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final boolean performItemAction(final View item, final int action) {
-        return mItemGestures != null && mItemGestures.perform(getPositionForView(item), action);
+        return mExtensions.dispatchPerformItemAccessibilityAction(
+                item, getPositionForView(item), action);
     }
 
     final void focusItem(final int target, final int direction) {
@@ -2450,7 +2534,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     public void onInitializeAccessibilityNodeInfo(final AccessibilityNodeInfo info) {
         super.onInitializeAccessibilityNodeInfo(info);
         if (mAccessibility != null) mAccessibility.describe(info);
-        if (mCardDeckController != null) mCardDeckController.populateAccessibilityNodeInfo(info);
+        mExtensions.dispatchPopulateHostAccessibility(info);
     }
 
     @Override

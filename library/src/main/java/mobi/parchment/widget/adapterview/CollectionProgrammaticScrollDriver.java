@@ -116,7 +116,7 @@ final class CollectionProgrammaticScrollDriver {
         mTelemetry.scheduleScrollAccessibilityEvent(applied != 0 ? applied : frame);
         mScrollListenerDispatcher.dispatch(mHost, applied, ScrollState.idle, ScrollState.idle);
         mScrollListenerDispatcher.dispatchItems(mHost);
-        mHost.mMotionHost.applyItemMotionPolicyIfNeeded();
+        mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
         mPipeline.invalidateAfterLayoutFrame(false, moved);
         return applied;
     }

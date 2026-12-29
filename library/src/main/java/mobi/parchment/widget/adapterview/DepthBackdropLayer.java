@@ -86,9 +86,7 @@ public final class DepthBackdropLayer {
      * @return wrapped phase offset in pixels
      */
     public float computePhasePx(final long scrollOffsetPx, final boolean reducedMotion) {
-        if (reducedMotion
-                || mSpeed == 0f
-                || scrollOffsetPx == AbstractAdapterView.UNKNOWN_SCROLL_OFFSET) {
+        if (reducedMotion || mSpeed == 0f || scrollOffsetPx == Long.MIN_VALUE) {
             return 0f;
         }
         final double raw = (double) scrollOffsetPx * (double) mSpeed;

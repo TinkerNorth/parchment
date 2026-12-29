@@ -3,6 +3,7 @@
 
 package mobi.parchment.widget.adapterview;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.io.File;
@@ -42,7 +43,9 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     private static final Pattern IMPORT_PATTERN =
             Pattern.compile("^\\s*import\\s+(?:static\\s+)?([\\w.]+)", Pattern.MULTILINE);
     private static final Pattern ABSTRACT_ADAPTER_VIEW_DOWNCAST =
-            Pattern.compile("\\(\\s*AbstractAdapterView\\b");
+            Pattern.compile(
+                    "\\(\\s*(?:mobi\\.parchment\\.widget\\.adapterview\\.)?AbstractAdapterView"
+                            + "\\s*(?:<[^(){};]+>)?\\s*\\)");
     private static final Pattern COMPOSE_CONTROLLER_DOWNCAST =
             Pattern.compile("\\b(?:as\\??|is)\\s+\\w*Controller\\b");
 
@@ -65,12 +68,11 @@ public final class PackageBoundaryAndCorePurityRulesTest {
     private static final Map<String, Integer> LEGACY_LIBRARY_PARENT_TO_CHILD_EDGES =
             buildLegacyParentChildLedger();
 
-    /**
-     * Shrinking ledger: 49 legacy `AbstractAdapterView` downcasts outside `AbstractAdapterView`
-     * across 14 `:library` files (burn to 0 across Waves B2–B4).
-     */
+    /** Only the paired plane host still casts its validated children (Wave B4). */
     private static final Map<String, Integer> LEGACY_LIBRARY_DOWNCASTS =
-            buildLegacyLibraryDowncastLedger();
+            Collections.singletonMap(
+                    "library/src/main/java/mobi/parchment/widget/adapterview/ParallaxStage.java",
+                    8);
 
     /**
      * Shrinking ledger: 8 legacy `:compose-native` split-package files in `widget.adapterview*`
@@ -158,6 +160,21 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                 "New or increased parent->child subpackage imports in :library",
                 actualParentToChild,
                 LEGACY_LIBRARY_PARENT_TO_CHILD_EDGES);
+    }
+
+    @Test
+    public void hostCastRuleDistinguishesTypeCastsFromParametersAndStaticMembers() {
+        final String references =
+                "void bind(AbstractAdapterView<?, ?> host) {}"
+                        + "if (AbstractAdapterView.isVisuallyHiddenChild(view, child)) return;"
+                        + "setPosition(AbstractAdapterView.INVALID_POSITION);";
+        final String casts =
+                "Object first = (AbstractAdapterView) view;Object second = ( AbstractAdapterView<?,"
+                        + " ?> ) view;Object last ="
+                        + " (mobi.parchment.widget.adapterview.AbstractAdapterView<Adapter,"
+                        + " List<View>>) view;";
+        assertEquals(0, countMatches(ABSTRACT_ADAPTER_VIEW_DOWNCAST, references));
+        assertEquals(3, countMatches(ABSTRACT_ADAPTER_VIEW_DOWNCAST, casts));
     }
 
     @Test
@@ -346,41 +363,6 @@ public final class PackageBoundaryAndCorePurityRulesTest {
                 "library/src/main/java/mobi/parchment/widget/adapterview/SpatialLayoutManager.java",
                 1);
         map.put("library/src/main/java/mobi/parchment/widget/adapterview/TailFollow.java", 2);
-        return Collections.unmodifiableMap(map);
-    }
-
-    private static Map<String, Integer> buildLegacyLibraryDowncastLedger() {
-        final Map<String, Integer> map = new TreeMap<String, Integer>();
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/AdapterAnimator.java", 1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/AsyncPoolWarmer.java", 1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CardDeckTouchController.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CardTransformPresets.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/ChildTouchGestureListener.java",
-                2);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/CollectionEdgeEffectFactory.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/FocusKeylineController.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/HardwareParallaxPlane.java",
-                1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/ItemAccessibilityDelegate.java",
-                4);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/LayoutManager.java", 25);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/ParallaxStage.java", 8);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/PassiveWindow.java", 1);
-        map.put(
-                "library/src/main/java/mobi/parchment/widget/adapterview/ScrollDirectionManager.java",
-                1);
-        map.put("library/src/main/java/mobi/parchment/widget/adapterview/TailFollow.java", 1);
         return Collections.unmodifiableMap(map);
     }
 

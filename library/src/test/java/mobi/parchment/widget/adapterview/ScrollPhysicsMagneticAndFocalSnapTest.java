@@ -18,6 +18,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.FrameLayout;
 import androidx.test.core.app.ApplicationProvider;
+import mobi.parchment.engine.CarouselEngine;
 import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.assertj.core.api.ThrowableAssert;
@@ -330,7 +331,7 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
         multi.setFocalSnapEnabled(true);
         layoutView(multi, VIEWPORT_WIDTH, VIEWPORT_HEIGHT);
         final int multiStep = carouselStep(multi);
-        final CarouselGeometry multiGeometry = carouselGeometry(multi);
+        final CarouselEngine multiGeometry = carouselGeometry(multi);
         assertThat(multiGeometry.largeCount()).isGreaterThan(1);
         final long maxScroll = multiGeometry.maxScroll();
         assertThat(maxScroll).isPositive();
@@ -388,15 +389,16 @@ public final class ScrollPhysicsMagneticAndFocalSnapTest {
         view.layout(0, 0, width, height);
     }
 
-    private static CarouselGeometry carouselGeometry(final ProbeCarouselView carousel) {
+    private static CarouselEngine carouselGeometry(final ProbeCarouselView carousel) {
         final MaskedCarouselLayout layout = (MaskedCarouselLayout) carousel.sceneLayout();
-        return new CarouselGeometry(
+        return CarouselGeometry.create(
                 VIEWPORT_WIDTH,
                 layout.getCellSpacing(),
                 carousel.getPreferredCardWidth(),
                 Math.max(1, Math.round(48 * carousel.getResources().getDisplayMetrics().density)),
-                carousel.getPreset() == MaskedCarouselView.Preset.MULTI_BROWSE,
-                carousel.getCount());
+                carousel.getPreset(),
+                carousel.getCount(),
+                false);
     }
 
     private static int carouselStep(final ProbeCarouselView carousel) {

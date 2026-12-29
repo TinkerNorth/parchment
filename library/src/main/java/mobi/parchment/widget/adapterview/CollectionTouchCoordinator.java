@@ -192,15 +192,9 @@ final class CollectionTouchCoordinator {
             if (action != MotionEvent.ACTION_DOWN) return true;
             mDiscardTouchUntilDown = false;
         }
-        final GridPinchZoomController pinch = mHost.getPinchZoomController();
-        if (pinch != null && pinch.onHostTouchEvent(event)) return true;
-        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
-        if (cardDeck != null && cardDeck.onHostTouchEvent(event)) return true;
-        final DragRangeSelectController dragSelect = mHost.getDragRangeSelectController();
-        if (dragSelect != null && dragSelect.onHostTouchEvent(event)) return true;
-        final ItemGestures gestures = mHost.mItemGestures;
-        if (gestures != null && gestures.touch(event)) return true;
-        if (mHost.getCheckedItems() == null || action != MotionEvent.ACTION_UP) {
+        if (mHost.extensions().dispatchTouchEvent(event)) return true;
+        if (!mHost.extensions().hasCapability(CollectionHostExtension.CAP_CLICK)
+                || action != MotionEvent.ACTION_UP) {
             return dispatchCollectionTouch(event);
         }
         mClickModifiers = KeyEvent.normalizeMetaState(event.getMetaState());
@@ -367,6 +361,10 @@ final class CollectionTouchCoordinator {
     }
 
     void cancelTouchMotion() {
+        cancelTouchMotion(HostLifecycleHub.EVENT_INTERACTION_CANCELLED);
+    }
+
+    void cancelTouchMotion(final int reason) {
         final ChildTouchGestureListener listener =
                 mHost.mAdapterViewInitializer.getChildTouchListener();
         final CollectionFramePipeline pipeline = mHost.framePipeline();
@@ -391,10 +389,7 @@ final class CollectionTouchCoordinator {
         mHost.sceneLayout().setDragAdmissionMargins(0, 0);
         pipeline.clearDragPredictionAndInvalidateIfNeeded();
         pipeline.mTelemetry.discardFlingLayers(false);
-        final ItemGestures gestures = mHost.mItemGestures;
-        if (gestures != null) gestures.cancel();
-        final DragRangeSelectController dragSelect = mHost.getDragRangeSelectController();
-        if (dragSelect != null) dragSelect.cancelActiveSelection();
+        mHost.extensions().dispatchHostEvent(reason);
         mHost.nestedDrag().stopFling();
         listener.clearPendingScrollDisplacement();
         listener.discreteScroll(0);
@@ -501,7 +496,7 @@ final class CollectionTouchCoordinator {
             final long physicsTimeNanos,
             final long frameTimeNanos) {
         if (!mTouchPredictionEnabled
-                || mHost.mMotionHost.getItemMotionPolicy() != null
+                || mHost.mMotionHost.mSpatialHost.mItemMotionPolicy != null
                 || mHost.mPassive
                 || mHost.hasSceneHost()
                 || !mPointerDown
@@ -514,7 +509,7 @@ final class CollectionTouchCoordinator {
                 || mDisallowInterceptThisGesture
                 || mMultiPointerThisGesture
                 || thermalTier == ThermalGovernor.Tier.SEVERE
-                || (mHost.mItemGestures != null && mHost.mItemGestures.hasActiveDropTarget())
+                || mHost.hasActiveGestureDropTarget()
                 || mHost.getVisibility() != View.VISIBLE
                 || !mHost.isShown()) {
             return 0f;
@@ -564,7 +559,7 @@ final class CollectionTouchCoordinator {
                 || boundaryClampedFrame
                 || layoutManager == null
                 || !mTouchPredictionEnabled
-                || mHost.mMotionHost.getItemMotionPolicy() != null
+                || mHost.mMotionHost.mSpatialHost.mItemMotionPolicy != null
                 || mHost.mPassive
                 || mHost.hasSceneHost()
                 || !mPointerDown
@@ -766,21 +761,26 @@ final class CollectionTouchCoordinator {
         if (mMultiPointerThisGesture || mHost.hasNestedScrollingParent()) {
             return;
         }
-        final LayoutManager<?> layout = mHost.sceneLayout();
-        if (layout == null || layout.isVerticalScroll()) {
-            return;
-        }
-        if (!mHost.canScrollHorizontally(-1) && !mHost.canScrollHorizontally(1)) {
-            return;
-        }
         final ViewParent parent = mHost.getParent();
         if (parent == null || !hasHorizontallyScrollableAncestor(parent)) {
+            return;
+        }
+        // Ask only after startNestedScroll. DOWN may have just established a nested parent.
+        if (!canHandleHorizontalDrag(-1) && !canHandleHorizontalDrag(1)) {
             return;
         }
         mPreSlopOriginX = downEvent.getX();
         mPreSlopOriginY = downEvent.getY();
         mPreSlopDisallowParent = true;
         parent.requestDisallowInterceptTouchEvent(true);
+    }
+
+    private boolean canHandleHorizontalDrag(final int scrollDirection) {
+        final LayoutManager<?> layout = mHost.sceneLayout();
+        if (layout == null) return false;
+        if (!layout.isVerticalScroll() && mHost.canScrollHorizontally(scrollDirection)) return true;
+        final int swipeDirection = scrollDirection > 0 ? View.FOCUS_LEFT : View.FOCUS_RIGHT;
+        return mHost.extensions().canSwipeHorizontally(swipeDirection);
     }
 
     private void evaluateSubSlopPreDisallow(final MotionEvent moveEvent) {
@@ -796,7 +796,7 @@ final class CollectionTouchCoordinator {
         }
         final boolean crossAxis = absY > absX;
         final int scrollDir = dx < 0f ? 1 : (dx > 0f ? -1 : 0);
-        final boolean atBoundary = scrollDir != 0 && !mHost.canScrollHorizontally(scrollDir);
+        final boolean atBoundary = scrollDir != 0 && !canHandleHorizontalDrag(scrollDir);
         if (crossAxis || atBoundary) {
             releasePreSlopDisallow();
         } else if (absX > mTouchSlop) {

@@ -4,6 +4,7 @@
 package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
+import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Paint;
 import android.os.Build;
@@ -168,6 +169,14 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
         super.onAttachedToWindow();
         if (mCarouselLayout != null) {
             mCarouselLayout.syncScrollDirection();
+            mCarouselLayout.syncWindowMasks();
+        }
+    }
+
+    @Override
+    protected void onConfigurationChanged(final Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (mCarouselLayout != null) {
             mCarouselLayout.syncWindowMasks();
         }
     }
@@ -465,8 +474,11 @@ public class MaskedCarouselView<A extends Adapter> extends AbstractAdapterView<A
     }
 
     /**
-     * Returns whether API 33+ hardware AGSL rounded-rectangle shader masking is enabled when
-     * supported. The default is {@code true}.
+     * Returns whether API 33+ hardware AGSL rounded-rectangle shader masking is currently enabled
+     * for this carousel. In default {@code AUTO} mode this resolves to {@code true} on nominal
+     * handheld devices and {@code false} on televisions, low-RAM devices, or under moderate/severe
+     * thermal throttling; an explicit call to {@link #setHardwareShaderMaskingEnabled(boolean)}
+     * overrides {@code AUTO}.
      *
      * @return {@code true} when hardware shader masking is enabled
      */

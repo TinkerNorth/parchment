@@ -498,9 +498,7 @@ public final class PrintSelectionActivity extends Activity
         mLassoEnabled = enabled;
         if (enabled) {
             if (mDragRangeSelect == null && mPrints != null) {
-                mDragRangeSelect =
-                        DragRangeSelectController.attach(
-                                mPrints, mPrints.getCheckedItems(), mRangeSelectListener);
+                mDragRangeSelect = DragRangeSelectController.attach(mPrints, mRangeSelectListener);
             }
         } else if (mDragRangeSelect != null) {
             mDragRangeSelect.close();

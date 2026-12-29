@@ -165,6 +165,137 @@ public final class PinchPrependPlaybackFocusTest {
     }
 
     @Test
+    public void gridReflowDuringPinchAllowsFurtherTierChangesBeforePointerUp() {
+        checkContinuousReflow(mountGridView(4, 300, 400, 60, 100));
+    }
+
+    @Test
+    public void masonryReflowDuringPinchAllowsFurtherTierChangesBeforePointerUp() {
+        checkContinuousReflow(mountMasonryView(4, 300, 400, 60));
+    }
+
+    private static void checkContinuousReflow(final AbstractAdapterView<?, ?> host) {
+        final TierInterrupt listener = new TierInterrupt(host, TierInterrupt.LAYOUT);
+        try (final GridPinchZoomController pinch =
+                GridPinchZoomController.attach(host, new int[] {1, 2, 3, 4}, listener)) {
+            pinch.setOnPinchProgressListener(listener);
+            dispatchPinchGesture(host, 150f, 200f, 120f, 360f);
+            assertThat(listener.mTierChanges).isGreaterThanOrEqualTo(2);
+            assertThat(listener.mRestartedAfterCancellation).isFalse();
+            assertThat(pinch.isPinching()).isFalse();
+            assertThat(pinch.getCurrentColumnCount()).isLessThanOrEqualTo(2);
+        }
+    }
+
+    @Test
+    public void stoppingScrollFromTierCallbackDoesNotPublishAnotherActivePinch() {
+        final GridView<StableBoxAdapter> grid = mountGridView(4, 300, 400, 60, 100);
+        checkCancelledPinch(grid, TierInterrupt.STOP);
+    }
+
+    @Test
+    public void losingWindowFocusInTierCallbackCancelsPinch() {
+        checkCancelledPinch(mountGridView(4, 300, 400, 60, 100), TierInterrupt.LOSE_FOCUS);
+    }
+
+    private static void checkCancelledPinch(
+            final AbstractAdapterView<?, ?> grid, final int action) {
+        final TierInterrupt listener = new TierInterrupt(grid, action);
+        try (final GridPinchZoomController pinch =
+                GridPinchZoomController.attach(grid, new int[] {1, 2, 3, 4}, listener)) {
+            pinch.setOnPinchProgressListener(listener);
+            dispatchPinchGesture(grid, 150f, 200f, 120f, 360f);
+            assertThat(listener.mTierChanges).isEqualTo(1);
+            assertThat(listener.mRestartedAfterCancellation).isFalse();
+            assertThat(pinch.isPinching()).isFalse();
+            assertThat(grid.getScaleX()).isEqualTo(1f);
+            assertThat(grid.getScaleY()).isEqualTo(1f);
+        }
+    }
+
+    private static final class TierInterrupt
+            implements GridPinchZoomController.OnColumnTierChangedListener,
+                    GridPinchZoomController.OnPinchProgressListener {
+        private final AbstractAdapterView<?, ?> mHost;
+        static final int LAYOUT = 0;
+        static final int STOP = 1;
+        static final int LOSE_FOCUS = 2;
+        private final int mAction;
+        int mTierChanges;
+        boolean mRestartedAfterCancellation;
+
+        TierInterrupt(final AbstractAdapterView<?, ?> host, final int action) {
+            mHost = host;
+            mAction = action;
+        }
+
+        @Override
+        public void onColumnTierChanged(
+                final int columns, final int tier, final long id, final int position) {
+            mTierChanges++;
+            if (mAction == STOP) mHost.stopScroll();
+            else if (mAction == LOSE_FOCUS) mHost.onWindowFocusChanged(false);
+            else layoutView(mHost, 300, 400);
+        }
+
+        @Override
+        public void onPinchProgress(
+                final float progress, final float scale, final boolean pinching) {
+            if (pinching && !mHost.getPinchZoomController().isPinching())
+                mRestartedAfterCancellation = true;
+        }
+    }
+
+    @Test
+    public void restoreStateReleasesParentInterceptionOnlyForOwnedPinches() {
+        final InterceptParent parent = new InterceptParent(mActivity);
+        mActivity.setContentView(parent);
+        mRoot = parent;
+        final GridView<StableBoxAdapter> grid = mountGridView(4, 300, 400, 60, 100);
+        try (final GridPinchZoomController pinch =
+                GridPinchZoomController.attach(grid, new int[] {1, 2, 3, 4}, null)) {
+            final long downTime = SystemClock.uptimeMillis();
+            ParchmentViewTestFixtures.dispatchTouch(
+                    grid, downTime, downTime, MotionEvent.ACTION_DOWN, 30f, 200f);
+            final MotionEvent second =
+                    obtainTwoPointerEvent(
+                            downTime,
+                            downTime + 10L,
+                            MotionEvent.ACTION_POINTER_DOWN
+                                    | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                            30f,
+                            200f,
+                            270f,
+                            200f);
+            try {
+                grid.dispatchTouchEvent(second);
+            } finally {
+                second.recycle();
+            }
+            assertThat(parent.mDisallowed).isTrue();
+            pinch.restoreState(pinch.saveState());
+            assertThat(parent.mDisallowed).isFalse();
+            parent.requestDisallowInterceptTouchEvent(true);
+            pinch.cancelActiveInteraction();
+            assertThat(parent.mDisallowed).isTrue();
+        }
+    }
+
+    private static final class InterceptParent extends FrameLayout {
+        boolean mDisallowed;
+
+        InterceptParent(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void requestDisallowInterceptTouchEvent(final boolean disallowIntercept) {
+            mDisallowed = disallowIntercept;
+            super.requestDisallowInterceptTouchEvent(disallowIntercept);
+        }
+    }
+
+    @Test
     public void gridPinchZoomControllerPinchMorphsGridViewAndLocksFocalItem() {
         final GridView<StableBoxAdapter> grid = mountGridView(3, 300, 400, 60, 100);
         grid.scrollByPixels(400);

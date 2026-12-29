@@ -8,31 +8,33 @@ import android.view.ViewGroup;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
 import androidx.annotation.Nullable;
-import mobi.parchment.widget.adapterview.listview.ListLayoutManager;
+import java.util.ArrayList;
+import java.util.List;
+import mobi.parchment.engine.CarouselEngine;
 
-final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLayout {
+final class MaskedCarouselLayout extends LayoutManager<View>
+        implements SpatialLayout, Runnable, ThermalGovernor.TierListener {
+    static final int AGSL_AUTO = 0;
+    static final int AGSL_EXPLICIT_ENABLED = 1;
+    static final int AGSL_EXPLICIT_DISABLED = 2;
+
     private final MaskedCarouselView<?> mHost;
     private final int mPeek;
+    private final int[] mVisibleRangeScratch = new int[2];
     MaskedCarouselView.Preset mPreset;
     int mPreferred;
-    private CarouselGeometry mGeometry;
-    private CarouselGeometry mPlacedGeometry;
-    private int mWidth, mHeight, mCount = -1;
-    private int mOldStep;
+    private CarouselEngine mGeometry;
+    private CarouselEngine mPlacedGeometry;
+    private int mWidth, mHeight, mCount = -1, mOldStep;
     private long mScroll;
     private boolean mReflow = true;
     private float mCornerRadiusPx;
-    private boolean mHardwareShaderMaskingEnabled = true;
+    private int mHardwareShaderMode = AGSL_AUTO;
     private boolean mAgslUnavailable;
-    private boolean mSyncingWindowMasks;
-    private boolean mNeedsWindowMaskResync;
-    private boolean mFocalSnapEnabled;
-    private boolean mVertical;
-    private boolean mCircularScroll;
+    private boolean mSyncingWindowMasks, mNeedsWindowMaskResync;
+    private boolean mFocalSnapEnabled, mVertical, mCircularScroll, mTapToFocusEnabled;
     private float mItemMaskParallaxFactor = 0.5f;
-    private boolean mTapToFocusEnabled;
     private MaskedCarouselView.OnCarouselItemMaskListener mItemMaskListener;
-    private final Runnable mAgslUnavailableCallback = new AgslUnavailableCallback(this);
 
     MaskedCarouselLayout(
             final MaskedCarouselView<?> host,
@@ -57,10 +59,11 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                         false,
                         false,
                         false));
-        if (spacing < 0 || preferred <= 0)
+        if (spacing < 0 || preferred <= 0) {
             throw new IllegalArgumentException(
                     "Carousel needs positive card width and nonnegative spacing");
-        mCornerRadiusPx = validateCornerRadius(cornerRadiusPx);
+        }
+        mCornerRadiusPx = CarouselLayoutMath.validateCornerRadius(cornerRadiusPx);
         mHost = host;
         mPreset = preset;
         mPreferred = preferred;
@@ -68,20 +71,9 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         syncScrollDirection();
     }
 
-    static float validateCornerRadius(final float radiusPx) {
-        if (!Float.isFinite(radiusPx) || radiusPx < 0f) {
-            throw new IllegalArgumentException(
-                    "Card corner radius must be finite and nonnegative: " + radiusPx);
-        }
-        return radiusPx == 0f ? 0f : radiusPx;
-    }
-
-    static float validateMaskParallaxFactor(final float factor) {
-        if (!Float.isFinite(factor) || factor < 0f || factor > 1f) {
-            throw new IllegalArgumentException(
-                    "Item mask parallax factor must be finite and in [0, 1]: " + factor);
-        }
-        return factor == 0f ? 0f : factor;
+    @Override
+    public void run() {
+        markAgslUnavailable();
     }
 
     float getCardCornerRadius() {
@@ -89,26 +81,35 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     void setCardCornerRadius(final float radiusPx) {
-        final float normalized = validateCornerRadius(radiusPx);
-        if (Float.compare(mCornerRadiusPx, normalized) == 0) {
-            return;
-        }
+        final float normalized = CarouselLayoutMath.validateCornerRadius(radiusPx);
+        if (Float.compare(mCornerRadiusPx, normalized) == 0) return;
         mCornerRadiusPx = normalized;
         syncWindowMasks();
         mHost.invalidate();
     }
 
+    @Override
+    public void onThermalTierChanged() {
+        if (mHardwareShaderMode == AGSL_AUTO) syncWindowMasks();
+    }
+
     boolean isHardwareShaderMaskingEnabled() {
-        return mHardwareShaderMaskingEnabled;
+        if (mHardwareShaderMode == AGSL_EXPLICIT_ENABLED) return true;
+        if (mHardwareShaderMode == AGSL_EXPLICIT_DISABLED) return false;
+        return mHost.currentThermalTier() == ThermalGovernor.Tier.NOMINAL
+                && !mHost.systemEnvironmentHub().prefersOutlineMasks();
     }
 
     void setHardwareShaderMaskingEnabled(final boolean enabled) {
-        if (mHardwareShaderMaskingEnabled == enabled) {
-            return;
-        }
-        mHardwareShaderMaskingEnabled = enabled;
+        final int nextMode = enabled ? AGSL_EXPLICIT_ENABLED : AGSL_EXPLICIT_DISABLED;
+        if (mHardwareShaderMode == nextMode) return;
+        mHardwareShaderMode = nextMode;
         syncWindowMasks();
         mHost.invalidate();
+    }
+
+    int hardwareShaderModeForTest() {
+        return mHardwareShaderMode;
     }
 
     boolean isAgslUnavailable() {
@@ -139,12 +140,12 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     void syncScrollDirection() {
-        getScrollDirectionManager().setOrder(false, isHorizontalRtl());
+        getScrollDirectionManager().setOrder(false, logicalRtl());
     }
 
     @Override
     boolean logicalRtl() {
-        return isHorizontalRtl();
+        return !mVertical && mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
     }
 
     boolean isCircularScrollEnabled() {
@@ -153,7 +154,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     boolean isCircular() {
-        return geometry().isCircularActive();
+        return geometry().isCircular();
     }
 
     void setCircularScroll(final boolean circular) {
@@ -169,12 +170,10 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     void setItemMaskParallaxFactor(final float factor) {
-        final float normalized = validateMaskParallaxFactor(factor);
-        if (Float.compare(mItemMaskParallaxFactor, normalized) == 0) {
-            return;
-        }
+        final float normalized = CarouselLayoutMath.validateMaskParallaxFactor(factor);
+        if (Float.compare(mItemMaskParallaxFactor, normalized) == 0) return;
         mItemMaskParallaxFactor = normalized;
-        final boolean isRtl = isHorizontalRtl();
+        final boolean isRtl = logicalRtl();
         for (int i = 0; i < mHost.getChildCount(); i++) {
             final View child = mHost.getChildAt(i);
             if (child instanceof CarouselWindow) {
@@ -189,16 +188,14 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     void setTapToFocusEnabled(final boolean enabled) {
-        if (mTapToFocusEnabled == enabled) {
-            return;
-        }
+        if (mTapToFocusEnabled == enabled) return;
         mTapToFocusEnabled = enabled;
         for (int i = 0; i < mHost.getChildCount(); i++) {
             final View child = mHost.getChildAt(i);
             if (child instanceof CarouselWindow) {
                 final CarouselWindow window = (CarouselWindow) child;
-                final int pos = getPosition(window);
-                window.setInterceptTapForFocus(enabled && isNonFocalPreview(window, pos));
+                window.setInterceptTapForFocus(
+                        enabled && isNonFocalPreview(window, getPosition(window)));
             }
         }
     }
@@ -208,40 +205,32 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return mItemMaskListener;
     }
 
-    void setOnCarouselItemMaskListener(
-            @Nullable final MaskedCarouselView.OnCarouselItemMaskListener listener) {
-        if (mItemMaskListener == listener) {
-            return;
-        }
-        mItemMaskListener = listener;
-        if (listener != null && mGeometry != null && mHost.getChildCount() > 0) {
-            dispatchCurrentWindowMasks();
-        }
+    private int mainExtent() {
+        return mVertical ? mHeight : mWidth;
     }
 
-    private void dispatchCurrentWindowMasks() {
-        final CarouselGeometry g = geometry();
+    private int exposedInViewport(final CarouselEngine g, final View view) {
+        final int pad = mVertical ? mHost.getPaddingTop() : mHost.getPaddingLeft();
+        return g.exposedInViewport(
+                (mVertical ? view.getTop() : view.getLeft()) - pad,
+                (mVertical ? view.getBottom() : view.getRight()) - pad);
+    }
+
+    void setOnCarouselItemMaskListener(
+            @Nullable final MaskedCarouselView.OnCarouselItemMaskListener listener) {
+        if (mItemMaskListener == listener) return;
+        mItemMaskListener = listener;
+        if (listener == null || mGeometry == null || mHost.getChildCount() <= 0) return;
+        final CarouselEngine g = geometry();
         final int fullExtent = g.fullWidth();
-        if (fullExtent <= 0) {
-            return;
-        }
+        if (fullExtent <= 0) return;
         for (int i = 0; i < mHost.getChildCount(); i++) {
             final View child = mHost.getChildAt(i);
             if (child instanceof CarouselWindow) {
                 final CarouselWindow window = (CarouselWindow) child;
                 final int pos = getPosition(window);
-                if (pos == INVALID_POSITION) {
-                    continue;
-                }
-                final int start =
-                        mVertical
-                                ? window.getTop() - mHost.getPaddingTop()
-                                : window.getLeft() - mHost.getPaddingLeft();
-                final int end =
-                        mVertical
-                                ? window.getBottom() - mHost.getPaddingTop()
-                                : window.getRight() - mHost.getPaddingLeft();
-                final int exposedPx = g.exposedInViewport(start, end);
+                if (pos == INVALID_POSITION) continue;
+                final int exposedPx = exposedInViewport(g, window);
                 window.dispatchMaskChangedIfNeeded(
                         mHost,
                         pos,
@@ -263,27 +252,21 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         try {
             do {
                 mNeedsWindowMaskResync = false;
-                final boolean hostHwEligible = isHostHardwareEligible();
-                final boolean shaderAllowed = mHardwareShaderMaskingEnabled && !mAgslUnavailable;
+                final boolean hostHwEligible =
+                        !mHost.hasSoftwareLayerInHierarchy() && mHost.isHardwareAccelerated();
+                final boolean shaderAllowed = isHardwareShaderMaskingEnabled() && !mAgslUnavailable;
                 for (int i = 0; i < mHost.getChildCount(); i++) {
                     final View child = mHost.getChildAt(i);
                     if (child instanceof CarouselWindow) {
                         ((CarouselWindow) child)
                                 .configureMask(
-                                        mCornerRadiusPx,
-                                        shaderAllowed,
-                                        hostHwEligible,
-                                        mAgslUnavailableCallback);
+                                        mCornerRadiusPx, shaderAllowed, hostHwEligible, this);
                     }
                 }
             } while (mNeedsWindowMaskResync);
         } finally {
             mSyncingWindowMasks = false;
         }
-    }
-
-    private boolean isHostHardwareEligible() {
-        return !mHost.hasSoftwareLayerInHierarchy() && mHost.isHardwareAccelerated();
     }
 
     void setPreset(final MaskedCarouselView.Preset preset) {
@@ -304,8 +287,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     long focalOffsetForPosition(final int position) {
-        final CarouselGeometry g = geometry();
-        return g.focalScroll(position);
+        return geometry().focalScroll(position);
     }
 
     int getCurrentFocalPosition() {
@@ -313,111 +295,42 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     }
 
     int getReachableStopCount() {
-        final int count = getAdapterCount();
-        if (count <= 0) {
-            return 0;
-        }
-        if (mainExtent() <= 0) {
-            return count;
-        }
-        final CarouselGeometry g = geometry();
-        if (g.isCircularActive()) {
-            return count;
-        }
-        if (g.maxScroll() <= 0L) {
-            return 1;
-        }
-        return Math.min(count, g.maxFocalIndex() + 1);
+        return CarouselLayoutMath.reachableStopCount(geometry(), getAdapterCount(), mainExtent());
     }
 
     boolean isNonFocalPreview(final View row, final int position) {
-        final CarouselGeometry g = geometry();
+        final CarouselEngine g = geometry();
         final int full = g.fullWidth();
-        if (full <= 0 || position == INVALID_POSITION) {
+        if (full <= 0 || position == INVALID_POSITION || !(row instanceof CarouselWindow)) {
             return false;
         }
-        if (row instanceof CarouselWindow) {
-            final CarouselWindow window = (CarouselWindow) row;
-            if (window.isCropped()) {
-                return true;
-            }
-            if (g.isUncontainedFlow()) {
-                final int start =
-                        mVertical
-                                ? window.getTop() - mHost.getPaddingTop()
-                                : window.getLeft() - mHost.getPaddingLeft();
-                final int end =
-                        mVertical
-                                ? window.getBottom() - mHost.getPaddingTop()
-                                : window.getRight() - mHost.getPaddingLeft();
-                return g.exposedInViewport(start, end) < full;
-            }
-        }
-        return false;
+        final CarouselWindow window = (CarouselWindow) row;
+        return window.isCropped() || (g.isUncontainedFlow() && exposedInViewport(g, window) < full);
     }
 
     boolean readIndicatorPageState(final int[] outCountAndPage, final float[] outOffsetFraction) {
-        final int count = getAdapterCount();
-        outCountAndPage[0] = count;
-        if (count <= 0) {
-            outCountAndPage[1] = 0;
-            outOffsetFraction[0] = 0f;
-            return true;
-        }
-        final CarouselGeometry g = geometry();
-        final int st = g.step();
-        if (count == 1 || st <= 0) {
-            outCountAndPage[1] = 0;
-            outOffsetFraction[0] = 0f;
-            return true;
-        }
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            final long mod = CarouselGeometry.floorModLong(mScroll, cycle);
-            final int page = (int) Math.min(count - 1L, mod / st);
-            final float frac = (float) (mod - (long) page * st) / (float) st;
-            outCountAndPage[1] = page;
-            outOffsetFraction[0] = Math.max(0f, Math.min(1f, frac));
-            return true;
-        }
-        final long max = g.maxScroll();
-        if (max <= 0L) {
-            outCountAndPage[1] = 0;
-            outOffsetFraction[0] = 0f;
-            return true;
-        }
-        final long bounded = g.clamp(mScroll);
-        final int maxIdx = g.maxFocalIndex();
-        if (bounded >= max) {
-            outCountAndPage[1] = maxIdx;
-            outOffsetFraction[0] = 0f;
-            return true;
-        }
-        final int page = (int) Math.min(maxIdx, bounded / st);
-        final long lowerScroll = g.focalScroll(page);
-        final long upperScroll = g.focalScroll(Math.min(maxIdx, page + 1));
-        final long span = upperScroll - lowerScroll;
-        final float frac =
-                span <= 0L
-                        ? 0f
-                        : Math.max(
-                                0f, Math.min(1f, (float) (bounded - lowerScroll) / (float) span));
-        outCountAndPage[1] = page;
-        outOffsetFraction[0] = frac;
-        return true;
+        return CarouselLayoutMath.readIndicatorPageState(
+                geometry(), getAdapterCount(), mScroll, outCountAndPage, outOffsetFraction);
+    }
+
+    @Override
+    protected boolean usesStandardCellLayout() {
+        return false;
+    }
+
+    @Override
+    protected boolean supportsTabFocusNavigation() {
+        return false;
     }
 
     @Override
     protected int upcomingPosition(final int displacement, final int end, final int previous) {
         final int step = displacement < 0 ? 1 : -1;
-        final int raw;
-        if (previous != INVALID_POSITION) {
-            raw = previous + step;
-        } else {
-            final View edge = mCells.get(step > 0 ? mCells.size() - 1 : 0);
-            raw = getPosition(edge) + step;
-        }
-        if (geometry().isCircularActive()) {
+        final int raw =
+                previous != INVALID_POSITION
+                        ? previous + step
+                        : getPosition(mCells.get(step > 0 ? mCells.size() - 1 : 0)) + step;
+        if (geometry().isCircular()) {
             final int count = getAdapterCount();
             return count > 0 ? CarouselGeometry.floorModInt(raw, count) : INVALID_POSITION;
         }
@@ -427,8 +340,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     @Override
     protected int mediaDimension(final int position, final boolean width) {
         return width
-                ? getChildWidthMeasureSpecSize(position)
-                : getChildHeightMeasureSpecSize(position);
+                ? (mVertical ? mWidth : geometry().fullWidth())
+                : (mVertical ? geometry().fullWidth() : mHeight);
     }
 
     @Override
@@ -448,8 +361,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                                 - mHost.getPaddingBottom());
         if (mReflow || width != mWidth || height != mHeight) {
             beginGridReflow();
-            final CarouselGeometry previous = mPlacedGeometry != null ? mPlacedGeometry : mGeometry;
-            mOldStep = previous == null ? 0 : previous.step();
+            final CarouselEngine prev = mPlacedGeometry != null ? mPlacedGeometry : mGeometry;
+            mOldStep = prev == null ? 0 : prev.step();
             mReflow = false;
             mWidth = width;
             mHeight = height;
@@ -459,21 +372,13 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         super.measure(parent, widthSpec, heightSpec);
     }
 
-    private int mainExtent() {
-        return mVertical ? mHeight : mWidth;
-    }
-
-    private int crossExtent() {
-        return mVertical ? mWidth : mHeight;
-    }
-
-    private CarouselGeometry geometry() {
+    private CarouselEngine geometry() {
         final int count = getAdapterCount();
         if (mGeometry == null || mCount != count) {
             mCount = count;
             mGeometry =
-                    new CarouselGeometry(
-                            mainExtent(),
+                    CarouselGeometry.create(
+                            mVertical ? mHeight : mWidth,
                             getCellSpacing(),
                             mPreferred,
                             mPeek,
@@ -484,10 +389,6 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return mGeometry;
     }
 
-    private boolean isHorizontalRtl() {
-        return !mVertical && mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-    }
-
     @Override
     protected int estimateAverageItemExtent() {
         final int step = geometry().step();
@@ -496,12 +397,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     protected int leadingEdgeRemainingPx(final int adapterScrollDirection) {
-        final int step = geometry().step();
-        if (step <= 0) {
-            return 0;
-        }
-        final long rem = floorMod(mScroll, step);
-        return adapterScrollDirection >= 0 ? (int) (rem == 0L ? 0L : step - rem) : (int) rem;
+        return CarouselLayoutMath.leadingEdgeRemainingPx(
+                geometry(), mScroll, adapterScrollDirection);
     }
 
     @Override
@@ -510,63 +407,14 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             final long endDeltaPx,
             final int viewportSize,
             final int[] outFirstLast) {
-        final int count = getAdapterCount();
-        final int main = mainExtent();
-        if (count <= 0 || main <= 0 || endDeltaPx < startDeltaPx) {
-            outFirstLast[0] = INVALID_POSITION;
-            outFirstLast[1] = INVALID_POSITION;
-            return false;
-        }
-        final CarouselGeometry g = geometry();
-        final int step = g.step();
-        if (step <= 0) {
-            outFirstLast[0] = INVALID_POSITION;
-            outFirstLast[1] = INVALID_POSITION;
-            return false;
-        }
-        final long totalExtent = (long) count * step;
-        if (g.isCircularActive()) {
-            final long baseScroll = floorMod(mScroll, totalExtent);
-            final long qStart =
-                    startDeltaPx > Long.MAX_VALUE - baseScroll
-                            ? Long.MAX_VALUE
-                            : baseScroll + startDeltaPx;
-            final long qEnd =
-                    endDeltaPx > Long.MAX_VALUE - baseScroll
-                            ? Long.MAX_VALUE
-                            : baseScroll + endDeltaPx;
-            final long effectiveEnd = Math.max(qStart, qEnd - 1L);
-            final long rawFirst = floorDiv(qStart, step);
-            final long rawLast = floorDiv(effectiveEnd, step);
-            return resolveCellIntervalToPositions(rawFirst, rawLast, count, count, outFirstLast);
-        }
-        final long baseScroll = mScroll;
-        final long rawSpan = endDeltaPx - startDeltaPx;
-        final long span = rawSpan < 0L ? totalExtent : Math.max(1L, rawSpan);
-        long qStart =
-                startDeltaPx > Long.MAX_VALUE - baseScroll
-                        ? Long.MAX_VALUE
-                        : baseScroll + startDeltaPx;
-        long qEnd =
-                endDeltaPx > Long.MAX_VALUE - baseScroll ? Long.MAX_VALUE : baseScroll + endDeltaPx;
-        if (qEnd <= 0L) {
-            qStart = 0L;
-            qEnd = span;
-        } else if (qStart < 0L) {
-            qStart = 0L;
-        }
-        if (qStart >= totalExtent) {
-            qEnd = totalExtent;
-            qStart = span >= totalExtent ? 0L : totalExtent - span;
-        }
-        final long effectiveEnd = Math.max(qStart, qEnd - 1L);
-        final long rawFirst = floorDiv(qStart, step);
-        final long rawLast = floorDiv(effectiveEnd, step);
-        final int first = (int) Math.max(0L, Math.min((long) count - 1L, rawFirst));
-        final int last = (int) Math.max(first, Math.min((long) count - 1L, rawLast));
-        outFirstLast[0] = first;
-        outFirstLast[1] = last;
-        return true;
+        return CarouselLayoutMath.resolvePixelRange(
+                geometry(),
+                getAdapterCount(),
+                mVertical ? mHeight : mWidth,
+                mScroll,
+                startDeltaPx,
+                endDeltaPx,
+                outFirstLast);
     }
 
     @Override
@@ -589,8 +437,7 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
         return false;
     }
 
-    @Override
-    protected void invalidatePixelIndex() {
+    private void saveOldStepIfNeeded() {
         if (!mCells.isEmpty()
                 && mPlacedGeometry != null
                 && mOldStep == 0
@@ -598,20 +445,18 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                 && mCount != getAdapterCount()) {
             mOldStep = mPlacedGeometry.step();
         }
+    }
+
+    @Override
+    protected void invalidatePixelIndex() {
+        saveOldStepIfNeeded();
         super.invalidatePixelIndex();
     }
 
     @Override
     protected boolean invalidateItemGeometry(
             final int first, final int end, final boolean structural) {
-        if (structural
-                && !mCells.isEmpty()
-                && mPlacedGeometry != null
-                && mOldStep == 0
-                && mPlacedGeometry.step() > 0
-                && mCount != getAdapterCount()) {
-            mOldStep = mPlacedGeometry.step();
-        }
+        if (structural) saveOldStepIfNeeded();
         return structural;
     }
 
@@ -652,89 +497,62 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     int drawnRevealDisplacement(final View drawn, final int start, final int end) {
-        final CarouselGeometry g = mGeometry;
-        if (g == null) {
-            return 0;
-        }
-        final int drawnExtent = mVertical ? drawn.getHeight() : drawn.getWidth();
-        if (g.isUncontainedFlow()) {
-            final int paddingStart = mVertical ? mHost.getPaddingTop() : mHost.getPaddingLeft();
-            final int itemStart = (mVertical ? drawn.getTop() : drawn.getLeft()) - paddingStart;
-            final int itemEnd = (mVertical ? drawn.getBottom() : drawn.getRight()) - paddingStart;
-            if (g.exposedInViewport(itemStart, itemEnd) >= g.fullWidth()) {
-                return 0;
-            }
-            return getScrollToPositionDistance(mHost, getPosition(drawn));
-        }
-        if (drawnExtent >= g.fullWidth()) return 0;
+        final CarouselEngine g = mGeometry;
+        if (g == null) return 0;
         final int position = getPosition(drawn);
-        if (g.isCircularActive()) {
-            return getScrollToPositionDistance(mHost, position);
+        if (g.isUncontainedFlow()) {
+            return isNonFocalPreview(drawn, position)
+                    ? getScrollToPositionDistance(mHost, position)
+                    : 0;
         }
-        final long first = g.focalScroll(position - g.largeCount() + 1);
-        final long last = g.focalScroll(position);
-        final long delta = Math.max(first, Math.min(mScroll, last)) - mScroll;
-        return bounded(-delta);
+        if ((mVertical ? drawn.getHeight() : drawn.getWidth()) >= g.fullWidth()) return 0;
+        return g.isCircular()
+                ? getScrollToPositionDistance(mHost, position)
+                : CarouselLayoutMath.drawnRevealDisplacement(g, mScroll, position);
     }
 
     @Override
     protected long cellStartForEdge(final int position, final int edge) {
-        final CarouselGeometry layout = geometry();
-        final long scroll = layout.scrollForEdge(position, edge, isHorizontalRtl());
+        final CarouselEngine layout = geometry();
+        final long scroll = layout.scrollForEdge(position, edge, logicalRtl());
         return getStartSizePadding() + (long) position * layout.step() - scroll;
     }
 
     @Override
     int preferredAnchorCellIndex() {
-        final CarouselGeometry g = !mCells.isEmpty() ? mPlacedGeometry : null;
-        if (g != null && g.isCircularActive()) {
-            final int step = g.step();
-            if (step > 0) {
-                final long focalSlot = CarouselGeometry.floorDivLong(mScroll + step / 2L, step);
-                for (int i = 0; i < mCells.size(); i++) {
-                    final View cell = mCells.get(i);
-                    if (cell instanceof CarouselWindow
-                            && ((CarouselWindow) cell).mVirtualSlot == focalSlot) {
-                        return i;
-                    }
-                }
+        final CarouselEngine g = !mCells.isEmpty() ? mPlacedGeometry : null;
+        if (g == null || !g.isCircular()) return INVALID_POSITION;
+        final int step = g.step();
+        final long focalSlot =
+                step > 0
+                        ? CarouselGeometry.floorDivLong(mScroll + step / 2L, step)
+                        : Long.MIN_VALUE;
+        final int focalPos = g.focalPosition(mScroll);
+        int fallback = INVALID_POSITION;
+        for (int i = 0; i < mCells.size(); i++) {
+            final View cell = mCells.get(i);
+            if (step > 0
+                    && cell instanceof CarouselWindow
+                    && ((CarouselWindow) cell).mVirtualSlot == focalSlot) {
+                return i;
             }
-            final int focalPos = g.focalPosition(mScroll);
-            for (int i = 0; i < mCells.size(); i++) {
-                final View cell = mCells.get(i);
-                if (getPosition(cell) == focalPos) {
-                    return i;
-                }
-            }
+            if (fallback == INVALID_POSITION && getPosition(cell) == focalPos) fallback = i;
         }
-        return INVALID_POSITION;
+        return fallback;
     }
 
     @Override
     protected int getPlacedSceneStart(final View row) {
-        final CarouselGeometry g;
-        if (!mCells.isEmpty() && mPlacedGeometry != null) {
-            g = mPlacedGeometry;
-        } else if (mGeometry != null) {
-            g = mGeometry;
-        } else {
-            g = geometry();
-        }
-        final int step = g.step();
-        if (g.isCircularActive() && step > 0) {
-            if (row instanceof CarouselWindow) {
-                final long slot = ((CarouselWindow) row).mVirtualSlot;
-                if (slot != Long.MIN_VALUE) {
-                    return bounded(getStartSizePadding() + slot * step - mScroll);
-                }
-            }
-            final long baseScroll =
-                    g.cycleLength() > 0L
-                            ? CarouselGeometry.floorModLong(mScroll, g.cycleLength())
-                            : mScroll;
-            return bounded(getStartSizePadding() + (long) getPosition(row) * step - baseScroll);
-        }
-        return bounded(getStartSizePadding() + (long) getPosition(row) * step - mScroll);
+        final CarouselEngine g =
+                !mCells.isEmpty() && mPlacedGeometry != null
+                        ? mPlacedGeometry
+                        : (mGeometry != null ? mGeometry : geometry());
+        final long slot =
+                row instanceof CarouselWindow
+                        ? ((CarouselWindow) row).mVirtualSlot
+                        : Long.MIN_VALUE;
+        return CarouselLayoutMath.computePlacedSceneStart(
+                g, getStartSizePadding(), mScroll, getPosition(row), slot);
     }
 
     @Override
@@ -757,64 +575,60 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
             final int anchor, final int anchorOffset, final int displacement, final int size) {
         syncScrollDirection();
         final int generation = bindingGeneration();
-        final CarouselGeometry g = geometry();
-        final boolean isRtl = isHorizontalRtl();
+        final CarouselEngine g = geometry();
+        final boolean isRtl = logicalRtl();
         final boolean viewRtl = mHost.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-        final int main = mainExtent();
-        final int cross = crossExtent();
-        final long relative = anchorOffset - (long) getStartSizePadding();
-        final long offset =
-                mOldStep > 0 ? Math.round(relative * (double) g.step() / mOldStep) : relative;
-        long before = mCells.isEmpty() ? g.clamp((long) anchor * g.step() - offset) : mScroll;
-        if (mOldStep > 0
-                && !g.isCircularActive()
-                && (g.end(anchor, before) <= g.start(anchor, before))) {
-            before = g.focalScroll(anchor);
-        }
+        final int main = mVertical ? mHeight : mWidth;
+        final int cross = mVertical ? mWidth : mHeight;
+        final long before =
+                CarouselLayoutMath.computePlaceWindowBeforeScroll(
+                        g,
+                        mOldStep,
+                        mCells.isEmpty(),
+                        anchor,
+                        anchorOffset,
+                        getStartSizePadding(),
+                        mScroll);
         mOldStep = 0;
         mScroll = g.clamp(before - (long) displacement);
-        final int applied = bounded(before - mScroll);
-        checkGeneration(generation);
-        final long firstSlot = g.firstVirtual(mScroll);
-        final long endSlot = g.endVirtualExclusive(mScroll);
-        int firstVisible = INVALID_POSITION;
-        int lastVisible = INVALID_POSITION;
+        final int applied = CarouselLayoutMath.bounded(before - mScroll);
+        if (generation != bindingGeneration()) throw new AdapterViewManager.StaleSceneBinding();
+        final long firstSlot = g.firstSlot(mScroll);
+        final long endSlot = g.endExclusiveSlot(mScroll);
         if (cross > 0) {
-            for (long slot = firstSlot; slot < endSlot; slot++) {
-                if (g.endForSlot(slot, mScroll) > g.startForSlot(slot, mScroll)
-                        && g.isPrimarySlotForPosition(slot, mScroll, firstSlot, endSlot)) {
-                    final int p = g.adapterPosition(slot);
-                    if (firstVisible == INVALID_POSITION) {
-                        firstVisible = p;
-                    }
-                    lastVisible = p;
-                }
-            }
-        }
-        syncBoundCacheViewportRange(firstVisible, lastVisible, applied, main);
-        final int direction = boundCacheScrollDirection(applied);
-        if (direction >= 0) {
-            int i = 0;
-            while (i < mCells.size()) {
-                final View row = mCells.get(i);
-                if (isRowOutOfWindow(row, g, firstSlot, endSlot, cross)) {
-                    detachViewportView(mCells.remove(i));
-                    checkGeneration(generation);
-                } else {
-                    i++;
-                }
-            }
+            CarouselLayoutMath.findVisibleRange(
+                    g, mScroll, firstSlot, endSlot, mVisibleRangeScratch);
         } else {
-            for (int i = mCells.size() - 1; i >= 0; i--) {
-                final View row = mCells.get(i);
-                if (isRowOutOfWindow(row, g, firstSlot, endSlot, cross)) {
-                    detachViewportView(mCells.remove(i));
-                    checkGeneration(generation);
+            mVisibleRangeScratch[0] = INVALID_POSITION;
+            mVisibleRangeScratch[1] = INVALID_POSITION;
+        }
+        syncBoundCacheViewportRange(
+                mVisibleRangeScratch[0], mVisibleRangeScratch[1], applied, main);
+        final boolean forwardEvict = boundCacheScrollDirection(applied) >= 0;
+        for (int i = forwardEvict ? 0 : mCells.size() - 1;
+                forwardEvict ? i < mCells.size() : i >= 0; ) {
+            final View row = mCells.get(i);
+            final long rowSlot =
+                    row instanceof CarouselWindow
+                            ? ((CarouselWindow) row).mVirtualSlot
+                            : Long.MIN_VALUE;
+            if (cross <= 0
+                    || CarouselLayoutMath.isSlotOutOfWindow(
+                            g, mScroll, firstSlot, endSlot, rowSlot, getPosition(row))) {
+                detachViewportView(mCells.remove(i));
+                if (generation != bindingGeneration()) {
+                    throw new AdapterViewManager.StaleSceneBinding();
                 }
+                if (!forwardEvict) i--;
+            } else {
+                i += forwardEvict ? 1 : -1;
             }
         }
-        final boolean hostHwEligible = isHostHardwareEligible();
-        final boolean circular = g.isCircularActive();
+
+        final boolean hostHwEligible =
+                !mHost.hasSoftwareLayerInHierarchy() && mHost.isHardwareAccelerated();
+        final boolean shaderAllowed = isHardwareShaderMaskingEnabled() && !mAgslUnavailable;
+        final boolean circular = g.isCircular();
         final int fullExtent = g.fullWidth();
         int child = 0;
         for (long slot = firstSlot; slot < endSlot && cross > 0; slot++) {
@@ -824,113 +638,74 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
                 continue;
             }
             final int p = g.adapterPosition(slot);
+            final View existing = child < mCells.size() ? mCells.get(child) : null;
             final View row;
-            if (child < mCells.size() && matchesCellSlot(mCells.get(child), slot, p, circular)) {
-                row = mCells.get(child);
+            if (existing != null
+                    && getPosition(existing) == p
+                    && (!circular
+                            || (existing instanceof CarouselWindow
+                                    && ((CarouselWindow) existing).mVirtualSlot == slot))) {
+                row = existing;
             } else {
                 final int width = getChildWidthMeasureSpec(p);
                 final int height = getChildHeightMeasureSpec(p);
                 row = mAdapterViewManager.getView(mHost, p, width, height, viewRtl);
-                checkGeneration(generation);
-                if (row instanceof CarouselWindow) {
-                    ((CarouselWindow) row).mVirtualSlot = slot;
+                if (generation != bindingGeneration()) {
+                    throw new AdapterViewManager.StaleSceneBinding();
                 }
+                if (row instanceof CarouselWindow) ((CarouselWindow) row).mVirtualSlot = slot;
                 mCells.add(child, row);
                 attachViewportView(row, p, child);
-                checkGeneration(generation);
+                if (generation != bindingGeneration()) {
+                    throw new AdapterViewManager.StaleSceneBinding();
+                }
                 mAdapterViewManager.measureAfterAttachment(row, width, height);
-                checkGeneration(generation);
+                if (generation != bindingGeneration()) {
+                    throw new AdapterViewManager.StaleSceneBinding();
+                }
             }
             final int exposedPx = g.exposedInViewport(start, last);
-            final float maskFraction = g.maskFraction(exposedPx);
-            final float focalFraction = g.focalFraction(exposedPx);
-            final boolean interceptTap = mTapToFocusEnabled && exposedPx < fullExtent;
             if (row instanceof CarouselWindow) {
                 final CarouselWindow window = (CarouselWindow) row;
                 window.mVirtualSlot = slot;
                 window.configureCarouselState(
-                        mVertical, isRtl, mItemMaskParallaxFactor, interceptTap);
-                window.updateMaskConfig(
-                        mCornerRadiusPx,
-                        mHardwareShaderMaskingEnabled && !mAgslUnavailable,
-                        hostHwEligible,
-                        mAgslUnavailableCallback);
+                        mVertical,
+                        isRtl,
+                        mItemMaskParallaxFactor,
+                        mTapToFocusEnabled && exposedPx < fullExtent);
+                window.updateMaskConfig(mCornerRadiusPx, shaderAllowed, hostHwEligible, this);
             }
-            if (mVertical) {
-                final int left = mHost.getPaddingLeft();
-                final int top = mHost.getPaddingTop() + start;
-                row.layout(left, top, left + mWidth, top + (last - start));
-            } else {
-                final int left = mHost.getPaddingLeft() + (isRtl ? mWidth - last : start);
-                final int top = mHost.getPaddingTop();
-                row.layout(left, top, left + (last - start), top + mHeight);
-            }
+            final int left =
+                    mHost.getPaddingLeft() + (mVertical ? 0 : (isRtl ? mWidth - last : start));
+            final int top = mHost.getPaddingTop() + (mVertical ? start : 0);
+            row.layout(
+                    left,
+                    top,
+                    left + (mVertical ? mWidth : (last - start)),
+                    top + (mVertical ? (last - start) : mHeight));
             if (row instanceof CarouselWindow) {
                 final CarouselWindow window = (CarouselWindow) row;
                 window.syncMaskToBounds();
                 window.dispatchMaskChangedIfNeeded(
                         mHost,
                         p,
-                        maskFraction,
-                        focalFraction,
+                        g.maskFraction(exposedPx),
+                        g.focalFraction(exposedPx),
                         exposedPx,
                         fullExtent,
                         mItemMaskListener);
             }
             row.setSelected(isViewSelected(p));
-            checkGeneration(generation);
+            if (generation != bindingGeneration()) throw new AdapterViewManager.StaleSceneBinding();
             child++;
         }
         mPlacedGeometry = g;
         return applied;
     }
 
-    private boolean isRowOutOfWindow(
-            final View row,
-            final CarouselGeometry g,
-            final long firstSlot,
-            final long endSlot,
-            final int cross) {
-        if (cross <= 0) {
-            return true;
-        }
-        if (g.isCircularActive()) {
-            if (!(row instanceof CarouselWindow)) {
-                return true;
-            }
-            final long slot = ((CarouselWindow) row).mVirtualSlot;
-            return slot < firstSlot
-                    || slot >= endSlot
-                    || getPosition(row) != g.adapterPosition(slot)
-                    || g.endForSlot(slot, mScroll) <= g.startForSlot(slot, mScroll)
-                    || !g.isPrimarySlotForPosition(slot, mScroll, firstSlot, endSlot);
-        }
-        final int p = getPosition(row);
-        return p < firstSlot || p >= endSlot || g.end(p, mScroll) <= g.start(p, mScroll);
-    }
-
-    private boolean matchesCellSlot(
-            final View row, final long slot, final int position, final boolean circular) {
-        if (getPosition(row) != position) {
-            return false;
-        }
-        if (!circular) {
-            return true;
-        }
-        return row instanceof CarouselWindow && ((CarouselWindow) row).mVirtualSlot == slot;
-    }
-
-    private void checkGeneration(final int generation) {
-        if (generation != bindingGeneration()) throw new AdapterViewManager.StaleSceneBinding();
-    }
-
-    private static int bounded(final long value) {
-        return (int) Math.max(-Integer.MAX_VALUE, Math.min(Integer.MAX_VALUE, value));
-    }
-
     @Override
     long exactScrollOffset() {
-        return isHorizontalRtl() ? -mScroll : mScroll;
+        return logicalRtl() ? -mScroll : mScroll;
     }
 
     @Override
@@ -940,10 +715,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     boolean canScrollForInput(final int direction) {
-        final CarouselGeometry g = geometry();
-        if (g.isCircularActive()) {
-            return direction != 0;
-        }
+        final CarouselEngine g = geometry();
+        if (g.isCircular()) return direction != 0;
         return direction > 0 ? mScroll < g.maxScroll() : direction < 0 && mScroll > 0;
     }
 
@@ -962,242 +735,96 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     int getFocalSnapDistance() {
-        if (!hasFocalSnap()) {
-            return 0;
-        }
-        return nearestFocalAdjustment(0, 0f);
+        return hasFocalSnap()
+                ? CarouselLayoutMath.nearestFocalAdjustment(
+                        geometry(), getAdapterCount(), mScroll, 0, 0f, mHost.getMaxFlingItems())
+                : 0;
     }
 
     @Override
     int getFocalFlingSnapAdjustment(final int displacement, final float velocityPxPerSec) {
-        if (!hasFocalSnap()) {
-            return 0;
-        }
-        return nearestFocalAdjustment(displacement, velocityPxPerSec);
+        return hasFocalSnap()
+                ? CarouselLayoutMath.nearestFocalAdjustment(
+                        geometry(),
+                        getAdapterCount(),
+                        mScroll,
+                        displacement,
+                        velocityPxPerSec,
+                        mHost.getMaxFlingItems())
+                : 0;
     }
 
     @Override
     int projectedFocalScrollItem(final int displacement) {
-        final CarouselGeometry g = geometry();
-        final int step = g.step();
+        final CarouselEngine g = geometry();
         final int count = getAdapterCount();
-        if (step <= 0 || count <= 0) {
-            return INVALID_POSITION;
-        }
-        final long projectedScroll = g.clamp(mScroll - (long) displacement);
-        final long targetScroll = nearestReachableFocalScroll(g, projectedScroll, 0f);
-        return g.focalPosition(targetScroll);
-    }
-
-    private double computeScrollBarRange(final CarouselGeometry g, final int main) {
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            return cycle <= 0L ? 0.0 : (double) cycle + (double) main;
-        }
-        return (double) g.maxScroll() + (double) main;
+        if (g.step() <= 0 || count <= 0) return INVALID_POSITION;
+        return g.focalPosition(
+                CarouselLayoutMath.nearestReachableFocalScroll(
+                        g, g.clamp(mScroll - (long) displacement), 0f));
     }
 
     @Override
     public float getScrollBarRange() {
         final int main = mainExtent();
-        if (getAdapterCount() <= 0 || main <= 0) {
-            return 0f;
-        }
-        return (float)
-                Math.min((double) Integer.MAX_VALUE, computeScrollBarRange(geometry(), main));
+        return getAdapterCount() <= 0 || main <= 0
+                ? 0f
+                : (float)
+                        Math.min(
+                                (double) Integer.MAX_VALUE,
+                                CarouselLayoutMath.computeScrollBarRange(geometry(), main));
     }
 
     @Override
     public float getScrollBarOffset() {
         final int main = mainExtent();
-        if (getAdapterCount() <= 0 || main <= 0) {
-            return 0f;
-        }
-        final CarouselGeometry g = geometry();
-        final double range = computeScrollBarRange(g, main);
-        if (range <= 0.0) {
-            return 0f;
-        }
-        final boolean isRtl = isHorizontalRtl();
-        final long logical;
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            final long mod = CarouselGeometry.floorModLong(mScroll, cycle);
-            logical = isRtl ? cycle - mod : mod;
-        } else {
-            final long maxScroll = g.maxScroll();
-            final long clamped = g.clamp(mScroll);
-            logical = isRtl ? maxScroll - clamped : clamped;
-        }
-        final double scale = range > Integer.MAX_VALUE ? (double) Integer.MAX_VALUE / range : 1.0;
-        return (float) ((double) logical * scale);
+        return getAdapterCount() <= 0 || main <= 0
+                ? 0f
+                : CarouselLayoutMath.computeScrollBarOffset(
+                        geometry(), main, mScroll, logicalRtl());
     }
 
     @Override
     public float getScrollBarExtent() {
         final int main = mainExtent();
-        if (getAdapterCount() <= 0 || main <= 0) {
-            return 0f;
-        }
-        final double range = computeScrollBarRange(geometry(), main);
-        if (range <= 0.0) {
-            return 0f;
-        }
-        final double scale = range > Integer.MAX_VALUE ? (double) Integer.MAX_VALUE / range : 1.0;
-        return (float) ((double) main * scale);
+        return getAdapterCount() <= 0 || main <= 0
+                ? 0f
+                : CarouselLayoutMath.computeScrollBarExtent(geometry(), main);
     }
 
     @Override
     int getMagneticSnapAdjustment(
             final ViewGroup viewGroup, final int displacement, final float velocityPxPerSec) {
-        final int count = getAdapterCount();
-        if (mainExtent() <= 0 || count <= 0) {
-            return 0;
-        }
-        final CarouselGeometry g = geometry();
-        final int step = g.step();
-        final long maxScroll = g.maxScroll();
-        if (step <= 0 || maxScroll <= 0L) {
-            return 0;
-        }
-        final long projectedScroll = g.clamp(mScroll - (long) displacement);
-        final long lowerScroll;
-        final long upperScroll;
-        if (g.isCircularActive()) {
-            final long lowerSlot = CarouselGeometry.floorDivLong(projectedScroll, step);
-            lowerScroll = lowerSlot * step;
-            upperScroll = (lowerSlot + 1L) * step;
-        } else {
-            final int maxFocalIndex = g.maxFocalIndex();
-            final int lowerIndex = (int) Math.min(maxFocalIndex, projectedScroll / step);
-            final int upperIndex = Math.min(maxFocalIndex, lowerIndex + 1);
-            lowerScroll = g.focalScroll(lowerIndex);
-            upperScroll = g.focalScroll(upperIndex);
-        }
-        final int lowerTarget = bounded(mScroll - lowerScroll);
-        final int upperTarget = bounded(mScroll - upperScroll);
-        final MagneticSnapPolicy policy = mHost.getMagneticSnapPolicy();
-        final int chosen =
-                policy != null
-                        ? policy.selectCandidateTarget(
-                                displacement, lowerTarget, upperTarget, velocityPxPerSec)
-                        : MagneticSnapPolicy.preferCandidate(
-                                displacement, lowerTarget, upperTarget, velocityPxPerSec);
-        final long rawTargetScroll =
-                chosen == lowerTarget
-                        ? lowerScroll
-                        : (chosen == upperTarget ? upperScroll : g.clamp(mScroll - (long) chosen));
-        final long clampedScroll = clampTargetScrollToMaxFlingItems(g, rawTargetScroll);
-        final long clampedTarget = mScroll - clampedScroll;
-        return bounded(clampedTarget - (long) displacement);
-    }
-
-    private int nearestFocalAdjustment(final int displacement, final float velocityPxPerSec) {
-        final CarouselGeometry g = geometry();
-        final int step = g.step();
-        final int count = getAdapterCount();
-        if (step <= 0 || g.maxScroll() <= 0L || count <= 0) {
-            return 0;
-        }
-        final long projectedScroll = g.clamp(mScroll - (long) displacement);
-        final float logicalScrollVelocity = -velocityPxPerSec;
-        final long targetScroll =
-                clampTargetScrollToMaxFlingItems(
-                        g, nearestReachableFocalScroll(g, projectedScroll, logicalScrollVelocity));
-        final long targetDisplacement = mScroll - targetScroll;
-        return bounded(targetDisplacement - displacement);
-    }
-
-    private long clampTargetScrollToMaxFlingItems(
-            final CarouselGeometry g, final long targetScroll) {
-        final int maxFlingItems = mHost.getMaxFlingItems();
-        final int step = g.step();
-        if (maxFlingItems <= 0 || step <= 0 || g.maxScroll() <= 0L) {
-            return targetScroll;
-        }
-        if (g.isCircularActive()) {
-            final long anchorSlot = CarouselGeometry.floorDivLong(mScroll + step / 2L, step);
-            final long targetSlot = CarouselGeometry.floorDivLong(targetScroll + step / 2L, step);
-            final long minSlot = anchorSlot - maxFlingItems;
-            final long maxSlot = anchorSlot + maxFlingItems;
-            final long clampedSlot = Math.max(minSlot, Math.min(maxSlot, targetSlot));
-            return clampedSlot * step;
-        }
-        final int anchorIndex = g.focalPosition(mScroll);
-        final int targetIndex = g.focalPosition(targetScroll);
-        final int minIndex = Math.max(0, anchorIndex - maxFlingItems);
-        final int maxIndex = Math.min(g.maxFocalIndex(), anchorIndex + maxFlingItems);
-        final int clampedIndex = Math.max(minIndex, Math.min(maxIndex, targetIndex));
-        return g.focalScroll(clampedIndex);
-    }
-
-    private static long nearestReachableFocalScroll(
-            final CarouselGeometry geometry,
-            final long projectedScroll,
-            final float logicalScrollVelocity) {
-        final int step = geometry.step();
-        final long maxScroll = geometry.maxScroll();
-        if (step <= 0 || maxScroll <= 0L) {
-            return 0L;
-        }
-        final long reference =
-                geometry.isCircularActive() ? projectedScroll : geometry.clamp(projectedScroll);
-        final long lowerScroll;
-        final long upperScroll;
-        if (geometry.isCircularActive()) {
-            final long lowerSlot = CarouselGeometry.floorDivLong(reference, step);
-            lowerScroll = lowerSlot * step;
-            upperScroll = (lowerSlot + 1L) * step;
-        } else {
-            final int maxFocalIndex = geometry.maxFocalIndex();
-            final int lowerIndex = (int) Math.min(maxFocalIndex, reference / step);
-            final int upperIndex = Math.min(maxFocalIndex, lowerIndex + 1);
-            lowerScroll = geometry.focalScroll(lowerIndex);
-            upperScroll = geometry.focalScroll(upperIndex);
-        }
-        final long distLower = reference - lowerScroll;
-        final long distUpper = upperScroll - reference;
-        if (distLower < distUpper) {
-            return lowerScroll;
-        }
-        if (distUpper < distLower) {
-            return upperScroll;
-        }
-        return logicalScrollVelocity > 0f ? upperScroll : lowerScroll;
+        return CarouselLayoutMath.computeMagneticSnapAdjustment(
+                geometry(),
+                getAdapterCount(),
+                mainExtent(),
+                mScroll,
+                displacement,
+                velocityPxPerSec,
+                mHost.getMaxFlingItems(),
+                mHost.getMagneticSnapPolicy());
     }
 
     @Override
     int focusScrollDistance(final int target, final View child, final int direction) {
-        final CarouselGeometry g = geometry();
+        final CarouselEngine g = geometry();
         final int count = getAdapterCount();
-        final int step = g.step();
-        if (count <= 0 || step <= 0 || g.maxScroll() <= 0L) {
-            return 0;
+        if (count <= 0 || g.step() <= 0 || g.maxScroll() <= 0L) return 0;
+        if (g.isCircular()) {
+            final boolean forwardDir =
+                    mVertical
+                            ? direction == View.FOCUS_DOWN
+                            : (direction == View.FOCUS_RIGHT) != logicalRtl();
+            return getScrollDirectionManager()
+                    .delta(
+                            CarouselLayoutMath.computeCircularFocusDelta(
+                                    g, count, mScroll, target, forwardDir));
         }
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            final long targetMod = (long) CarouselGeometry.floorModInt(target, count) * step;
-            final long currentMod = CarouselGeometry.floorModLong(mScroll, cycle);
-            final long forward = CarouselGeometry.floorModLong(targetMod - currentMod, cycle);
-            final long backward = forward - cycle;
-            final long delta;
-            if (forward < -backward) {
-                delta = forward;
-            } else if (-backward < forward) {
-                delta = backward;
-            } else {
-                final boolean forwardDir =
-                        mVertical
-                                ? direction == View.FOCUS_DOWN
-                                : (direction == View.FOCUS_RIGHT) != isHorizontalRtl();
-                delta = forwardDir ? forward : backward;
-            }
-            return getScrollDirectionManager().delta(bounded(-delta));
-        }
-        if (!isNonFocalPreview(child, target)) {
-            return 0;
-        }
-        return getScrollDirectionManager().delta(bounded(mScroll - g.focalScroll(target)));
+        return isNonFocalPreview(child, target)
+                ? getScrollDirectionManager()
+                        .delta(CarouselLayoutMath.bounded(mScroll - g.focalScroll(target)))
+                : 0;
     }
 
     @Override
@@ -1207,24 +834,8 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
 
     @Override
     public int getScrollToPositionDistance(final ViewGroup parent, final int position) {
-        final CarouselGeometry g = geometry();
-        final int count = getAdapterCount();
-        final int step = g.step();
-        if (count <= 0 || step <= 0) {
-            return 0;
-        }
-        final long delta;
-        if (g.isCircularActive()) {
-            final long cycle = g.cycleLength();
-            final long targetMod = (long) CarouselGeometry.floorModInt(position, count) * step;
-            final long currentMod = CarouselGeometry.floorModLong(mScroll, cycle);
-            final long forward = CarouselGeometry.floorModLong(targetMod - currentMod, cycle);
-            final long backward = forward - cycle;
-            delta = forward <= -backward ? forward : backward;
-        } else {
-            delta = g.focalScroll(position) - mScroll;
-        }
-        return bounded(-delta);
+        return CarouselLayoutMath.computeScrollToPositionDistance(
+                geometry(), getAdapterCount(), mScroll, position);
     }
 
     @Override
@@ -1241,48 +852,140 @@ final class MaskedCarouselLayout extends ListLayoutManager implements SpatialLay
     public int neighbor(final int source, final int direction) {
         final int step;
         if (mVertical) {
-            if (direction != View.FOCUS_UP && direction != View.FOCUS_DOWN) {
-                return INVALID_POSITION;
-            }
+            if (direction != View.FOCUS_UP && direction != View.FOCUS_DOWN) return INVALID_POSITION;
             step = direction == View.FOCUS_DOWN ? 1 : -1;
         } else {
             if (direction != View.FOCUS_LEFT && direction != View.FOCUS_RIGHT) {
                 return INVALID_POSITION;
             }
-            step = (direction == View.FOCUS_RIGHT) != isHorizontalRtl() ? 1 : -1;
+            step = (direction == View.FOCUS_RIGHT) != logicalRtl() ? 1 : -1;
         }
         final int count = getAdapterCount();
-        if (count <= 0) {
-            return INVALID_POSITION;
-        }
+        if (count <= 0) return INVALID_POSITION;
         final Adapter adapter = mHost.getAdapter();
-        if (geometry().isCircularActive()) {
-            for (int offset = 1; offset < count; offset++) {
-                final int p = CarouselGeometry.floorModInt(source + step * offset, count);
-                if (!(adapter instanceof ListAdapter) || ((ListAdapter) adapter).isEnabled(p)) {
-                    return p;
-                }
-            }
-            return INVALID_POSITION;
-        }
-        for (int p = source + step; p >= 0 && p < count; p += step) {
-            if (!(adapter instanceof ListAdapter) || ((ListAdapter) adapter).isEnabled(p)) {
-                return p;
-            }
+        final boolean circular = geometry().isCircular();
+        final int maxSteps = circular ? count - 1 : count;
+        for (int offset = 1; offset <= maxSteps; offset++) {
+            final int raw = source + step * offset;
+            if (!circular && (raw < 0 || raw >= count)) break;
+            final int p = circular ? CarouselGeometry.floorModInt(raw, count) : raw;
+            if (!(adapter instanceof ListAdapter) || ((ListAdapter) adapter).isEnabled(p)) return p;
         }
         return INVALID_POSITION;
     }
 
-    private static final class AgslUnavailableCallback implements Runnable {
-        private final MaskedCarouselLayout mLayout;
+    @Override
+    public void measure(final View view, final ViewGroup viewGroup) {
+        mAdapterViewManager.measureView(
+                view, getChildWidthMeasureSpec(0), getChildHeightMeasureSpec(0));
+    }
 
-        AgslUnavailableCallback(final MaskedCarouselLayout layout) {
-            mLayout = layout;
-        }
+    @Override
+    protected View getCell(final int adapterPosition) {
+        return mAdapterViewManager.getView(
+                mViewGroup,
+                adapterPosition,
+                getChildWidthMeasureSpec(adapterPosition),
+                getChildHeightMeasureSpec(adapterPosition));
+    }
 
-        @Override
-        public void run() {
-            mLayout.markAgslUnavailable();
-        }
+    @Override
+    public void layoutCell(
+            final View view,
+            final int cellStart,
+            final int cellEnd,
+            final int firstAdapterPositionInCell,
+            final int breadth,
+            final int cellSpacing) {
+        final int viewBreadth = getViewBreadth(view);
+        final int start = (breadth - viewBreadth) / 2;
+        getScrollDirectionManager().layout(view, cellStart, cellEnd, start, start + viewBreadth);
+    }
+
+    @Override
+    protected int getCellCount() {
+        return getAdapterCount();
+    }
+
+    @Override
+    protected int getCellPosition(final int adapterPosition) {
+        return adapterPosition;
+    }
+
+    @Override
+    protected int getFirstAdapterPositionInCell(final int cellPosition) {
+        return cellPosition;
+    }
+
+    @Override
+    protected int getLastAdapterPositionInCell(final int cellPosition) {
+        return cellPosition;
+    }
+
+    @Override
+    protected int getDrawPosition(final List<View> views, final int drawCellPosition) {
+        return drawCellPosition;
+    }
+
+    @Override
+    public View getView(final View view) {
+        return view;
+    }
+
+    @Override
+    public View getFirstView(final View view) {
+        return view;
+    }
+
+    @Override
+    public View getLastView(final View view) {
+        return view;
+    }
+
+    @Override
+    public View getFirstAdapterPositionView(final View view) {
+        return view;
+    }
+
+    @Override
+    public View getLastAdapterPositionView(final View view) {
+        return view;
+    }
+
+    @Override
+    public int getCellViewCount(final View view) {
+        return 1;
+    }
+
+    @Override
+    public View getCellView(final View view, final int viewIndex) {
+        return view;
+    }
+
+    @Override
+    public List<View> getViews(final View view) {
+        final List<View> views = new ArrayList<>(1);
+        views.add(view);
+        return views;
+    }
+
+    @Override
+    public int getCellStart(final View view) {
+        return getViewStart(view);
+    }
+
+    @Override
+    public int getCellEnd(final View view) {
+        return getViewEnd(view);
+    }
+
+    @Override
+    public int getCellSize(final View view) {
+        return getViewSize(view);
+    }
+
+    @Override
+    public int getCellBreadth(final View view) {
+        return getViewBreadth(view);
     }
 }

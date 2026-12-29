@@ -1246,27 +1246,22 @@ from wherever a cell rests. It composes with `parchment_isCircularScroll`.
 
 ## Touch
 
-`AbstractAdapterView.dispatchTouchEvent` gates passive or disabled hosts and
-`mDiscardTouchUntilDown`, then routes touch input through a strict controller
-priority chain before ordinary scrolling:
+`AbstractAdapterView.dispatchTouchEvent` checks host enablement, passive mode and
+`mDiscardTouchUntilDown`. It dispatches active `CollectionHostExtension` callbacks in
+priority order. Removing a registration takes effect immediately, even during a callback.
+New registrations join the next dispatch.
 
-1. `GridPinchZoomController` (`onHostTouchEvent`) — intercepts multi-pointer
-   pinch gestures on `GridView` and `MasonryGridView`, cancels collection touch,
-   scales around the pinch focus, and morphs column tiers while re-anchoring the
-   focal item.
-2. `CardDeckTouchController` (`onHostTouchEvent`) — intercepts front-card 2D
-   drag-to-peel with rotational torque, live underlying-card scaling, velocity-
-   and distance-gated off-screen dismissal with a bounded `O(1)` undo ring,
-   critically damped spring snap-back on cancel, and tap-background-card-to-focus.
-3. `DragRangeSelectController` (`onHostTouchEvent`) — owns active long-press 2D
-   lasso range selection over `CheckedItems` with VSync proximity-ramped edge
-   auto-scrolling.
-4. `ItemGestures` (`touch`) — handles drag-to-reorder and cross-axis swipe
-   gestures.
-5. Collection touch (`dispatchCollectionTouch`) — feeds
-   `AdapterViewGestureDetector` and `ChildTouchGestureListener`, handles nested
-   drag and opt-in touch prediction, hides motion-culled children around
-   down/hover dispatch, and forwards keyboard meta modifiers for `CheckedItems`.
+1. `GridPinchZoomController` scales regular and masonry grids around the focal item.
+   Reflow cancels motion on old cells while preserving the pinch that changed the column count.
+2. `CardDeckTouchController` handles card drag, rotation, underlying scale, focus taps,
+   spring cancellation, velocity and distance thresholds, and bounded undo.
+3. `DragRangeSelectController` tracks the lasso and scrolls near the edges on each frame.
+4. `ItemGestures` handles drag-to-reorder and cross-axis swipes.
+5. `dispatchCollectionTouch` handles nested drag, prediction, hit testing and selection modifiers.
+
+The touch coordinator starts nested scrolling before requesting early control of horizontal
+swipes. It releases parent interception on completion or cancellation. `ChildTransformArbiter`
+tracks individual view properties so cancelling a transition preserves an active drag.
 
 `AdapterViewGestureDetector` wraps `GestureDetector` and forwards the
 `ACTION_UP`/`ACTION_CANCEL` the platform detector swallows.

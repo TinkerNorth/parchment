@@ -110,6 +110,93 @@ public final class NestedViewPager2AndAppBarLayoutInteropTest {
     }
 
     @Test
+    public void acceptedNestedScrollPreventsEarlySwipeClaimOnFirstDown() {
+        final RecordingPagerParent pager = new RecordingPagerParent(mActivity, true, true);
+        final ListView<AxisAdapter> list = mountSwipeList(pager);
+        list.setOnItemGestureListener(new LeftOnlySwipe());
+        dispatch(list, MotionEvent.ACTION_DOWN, 0L, 200f, 50f);
+        assertThat(list.hasNestedScrollingParent()).isTrue();
+        assertThat(pager.mDisallowHistory).isEmpty();
+        dispatch(list, MotionEvent.ACTION_CANCEL, 16L, 200f, 50f);
+    }
+
+    @Test
+    public void acceptedNestedScrollPreventsEarlyCardClaimOnFirstDown() {
+        final RecordingPagerParent pager = new RecordingPagerParent(mActivity, true, true);
+        final ListView<AxisAdapter> list = mountSwipeList(pager);
+        final CardDeckTouchController deck = new CardDeckTouchController();
+        deck.attach(list);
+        final View front = deck.findCardInZOrder(null);
+        assertThat(front).isNotNull();
+        final float y = front.getTop() + 10f;
+        dispatch(list, MotionEvent.ACTION_DOWN, 0L, 200f, y);
+        assertThat(list.hasNestedScrollingParent()).isTrue();
+        assertThat(pager.mDisallowHistory).isEmpty();
+        dispatch(list, MotionEvent.ACTION_CANCEL, 16L, 200f, y);
+        list.setNestedScrollingEnabled(false);
+        dispatch(list, MotionEvent.ACTION_DOWN, 32L, 200f, y);
+        assertThat(pager.mDisallowHistory).containsExactly(true);
+        dispatch(list, MotionEvent.ACTION_CANCEL, 48L, 200f, y);
+        assertThat(pager.mDisallowHistory).containsExactly(true, false);
+        deck.close();
+    }
+
+    @Test
+    public void verticalListUnderPagerHoldsOnlySupportedSwipeDirectionUntilClaim() {
+        final RecordingPagerParent pager = new RecordingPagerParent(mActivity, true, false);
+        final ListView<AxisAdapter> list = mountSwipeList(pager);
+        list.setOnItemGestureListener(new LeftOnlySwipe());
+        final float subSlop = mTouchSlop * 0.75f;
+        dispatch(list, MotionEvent.ACTION_DOWN, 0L, 200f, 50f);
+        dispatch(list, MotionEvent.ACTION_MOVE, 16L, 200f - subSlop, 50f);
+        assertThat(pager.mDisallowHistory).containsExactly(true);
+        dispatch(list, MotionEvent.ACTION_CANCEL, 32L, 200f, 50f);
+        assertThat(pager.mDisallowHistory).containsExactly(true, false);
+
+        pager.mDisallowHistory.clear();
+        dispatch(list, MotionEvent.ACTION_DOWN, 64L, 200f, 50f);
+        dispatch(list, MotionEvent.ACTION_MOVE, 80L, 200f + subSlop, 50f);
+        assertThat(pager.mDisallowHistory).containsExactly(true, false);
+        dispatch(list, MotionEvent.ACTION_CANCEL, 96L, 200f, 50f);
+    }
+
+    private ListView<AxisAdapter> mountSwipeList(final RecordingPagerParent parent) {
+        final ListView<AxisAdapter> list = new ListView<>(mActivity);
+        list.setNestedScrollingEnabled(true);
+        list.setSnapAlignment(SnapAlignment.START);
+        list.setAdapter(new AxisAdapter(mActivity, 5, ITEM_EXTENT, true));
+        parent.addView(list, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        mRoot.addView(parent, new FrameLayout.LayoutParams(WIDTH, HEIGHT));
+        layoutExact(parent, WIDTH, HEIGHT);
+        final View first = ((AbstractAdapterView<?, ?>) list).sceneLayout().getViewForPosition(0);
+        assertThat(first).isNotNull();
+        assertThat(new ItemGestureBounds(list).contains(first, first, 200f, 50f)).isTrue();
+        return list;
+    }
+
+    private static final class LeftOnlySwipe implements OnItemGestureListener {
+        @Override
+        public boolean canDrag(final int position) {
+            return false;
+        }
+
+        @Override
+        public boolean canSwipe(final int position, final int direction) {
+            return direction == View.FOCUS_LEFT;
+        }
+
+        @Override
+        public boolean onMove(final int from, final int to) {
+            return false;
+        }
+
+        @Override
+        public boolean onSwipe(final int position, final int direction) {
+            return true;
+        }
+    }
+
+    @Test
     public void layerCNeverClaimsActionDownInsideVerticalOrNonHorizontalParents() {
         // Regression guard for NestedVerticalListTest / DrawerLayout / SwipeRefreshLayout:
         // vertical ListView with nestedScrollingEnabled=false inside vertical-only parent must NOT
@@ -441,6 +528,12 @@ public final class NestedViewPager2AndAppBarLayoutInteropTest {
             super(context);
             mCanScrollH = canScrollH;
             mCanScrollV = canScrollV;
+        }
+
+        @Override
+        public boolean onStartNestedScroll(
+                final View child, final View target, final int nestedScrollAxes) {
+            return mCanScrollV && (nestedScrollAxes & View.SCROLL_AXIS_VERTICAL) != 0;
         }
 
         @Override
