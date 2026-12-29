@@ -241,7 +241,30 @@ public final class DemoActivity extends Activity {
         tvOptionsButton.setOnClickListener(new ShowTvOptionsClick(this));
         if (tvMode) {
             tvOptionsButton.setVisibility(View.VISIBLE);
-            TvMode.applyHorizontalOverscanPadding(description);
+            final int overscanH = TvMode.overscanHorizontalPx(this);
+            TvMode.applyTopAndHorizontalOverscanPadding(description);
+            final View editChapter = findViewById(R.id.demo_edit_chapter);
+            if (editChapter.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+                final ViewGroup.MarginLayoutParams lp =
+                        (ViewGroup.MarginLayoutParams) editChapter.getLayoutParams();
+                lp.setMarginStart(Math.max(lp.getMarginStart(), overscanH));
+                lp.setMarginEnd(Math.max(lp.getMarginEnd(), overscanH));
+                editChapter.setLayoutParams(lp);
+            }
+            if (mCarouselControlsView != null) {
+                TvMode.applyHorizontalOverscanPadding(mCarouselControlsView);
+            }
+            TvMode.applyHorizontalOverscanPadding(view);
+            final View carouselIndicator = findViewById(R.id.carousel_indicator);
+            if (carouselIndicator != null
+                    && carouselIndicator.getLayoutParams()
+                            instanceof ViewGroup.MarginLayoutParams) {
+                final ViewGroup.MarginLayoutParams lp =
+                        (ViewGroup.MarginLayoutParams) carouselIndicator.getLayoutParams();
+                lp.setMarginStart(Math.max(lp.getMarginStart(), overscanH));
+                lp.setMarginEnd(Math.max(lp.getMarginEnd(), overscanH));
+                carouselIndicator.setLayoutParams(lp);
+            }
             TvMode.applyHorizontalOverscanPadding(findViewById(R.id.demo_bottom_bar));
             TvFocusHelper.disableClippingForFocus(view);
             mAudio.manageSystemSoundSuppression(view);
@@ -267,6 +290,9 @@ public final class DemoActivity extends Activity {
         mScrollToPositionView.setText(offeredPosition);
         if (wasShown(savedInstanceState, STATE_IS_SCROLL_TO_SHOWN)) {
             mScrollToDialog.show();
+        }
+        if (tvMode && !mXmlDialog.isShowing() && !mScrollToDialog.isShowing()) {
+            TvFocusHelper.requestInitialContentFocus(view);
         }
         if (CaptureHooks.shouldHideChrome(this) && mCarouselControlsView != null) {
             mCarouselControlsView.setVisibility(View.GONE);
@@ -522,6 +548,14 @@ public final class DemoActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && mCoastalShelves != null) {
             if (!repeating) {
                 if (mCoastalShelves.openFocusedFieldNote(mCollectionView) && mAudio != null) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && mCoastalCarousel != null) {
+            if (!repeating) {
+                if (mCoastalCarousel.showFocusedNote() && mAudio != null) {
                     mAudio.playSelectChime();
                 }
             }

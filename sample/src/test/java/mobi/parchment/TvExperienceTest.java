@@ -139,6 +139,29 @@ public final class TvExperienceTest {
             assertThat(tvHome).isNotNull();
             assertThat(tvHome.railsForTest()).hasSize(TvBrowseHome.RAIL_COUNT);
 
+            // S1 & S4: Clipping container separates shelves from Hero Banner and opaque Hint Bar;
+            // no duplicate top-right sound button; all Rail 0 cards use distinct coastal plates.
+            final View shelvesContainer = activity.findViewById(R.id.tv_browse_shelves_container);
+            final View heroBanner = activity.findViewById(R.id.tv_hero_banner);
+            assertThat(shelvesContainer).isNotNull();
+            assertThat(((android.view.ViewGroup) shelvesContainer).getClipChildren()).isTrue();
+            assertThat(((android.view.ViewGroup) shelvesContainer).getClipToPadding()).isTrue();
+            assertThat(shelvesContainer.getTop()).isGreaterThanOrEqualTo(heroBanner.getBottom());
+            assertThat(activity.getResources().getColor(R.color.tv_hint_bar_surface, null) >>> 24)
+                    .isEqualTo(0xFF);
+            assertThat(
+                            ((android.view.ViewGroup) activity.findViewById(R.id.tv_home_header))
+                                    .getChildCount())
+                    .isEqualTo(3);
+            final List<TvBrowseHome.BrowseItem> rail0Items = tvHome.railsForTest().get(0).mItems;
+            for (int index = 1; index < rail0Items.size(); index++) {
+                assertThat(rail0Items.get(index).mArtworkRes)
+                        .as(
+                                "Adjacent Rail 0 cards %d and %d must use distinct plates",
+                                index - 1, index)
+                        .isNotEqualTo(rail0Items.get(index - 1).mArtworkRes);
+            }
+
             final ListView<?> outer = tvHome.outerShelvesForTest();
             assertThat(outer.getCount()).isEqualTo(TvBrowseHome.RAIL_COUNT);
             assertThat(outer.getClipChildren()).isFalse();
@@ -151,6 +174,28 @@ public final class TvExperienceTest {
             assertThat(firstRail.getClipChildren()).isFalse();
             assertThat(firstRail.getClipToPadding()).isFalse();
             assertThat(firstRail.getChildCount()).isGreaterThanOrEqualTo(2);
+
+            // S2: Cold launch lands initial focus on Rail 0 Card 0 (not top Search button).
+            assertThat(firstRail.hasFocus()).isTrue();
+            assertThat(firstRail.getPositionForView(firstRail.findFocus())).isZero();
+
+            // S3: Per-rail focus memory restores Rail 0's remembered card across vertical D-pad.
+            dispatchKey(firstRail, KeyEvent.KEYCODE_DPAD_RIGHT);
+            dispatchKey(firstRail, KeyEvent.KEYCODE_DPAD_RIGHT);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(firstRail.getPositionForView(firstRail.findFocus())).isEqualTo(2);
+            dispatchKey(outer, KeyEvent.KEYCODE_DPAD_DOWN);
+            shadowOf(Looper.getMainLooper()).idle();
+            final View secondRailRow = outer.getChildAt(1);
+            final ListView<?> secondRail = secondRailRow.findViewById(R.id.tv_rail_list);
+            assertThat(secondRail.hasFocus()).isTrue();
+            dispatchKey(outer, KeyEvent.KEYCODE_DPAD_UP);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(firstRail.hasFocus()).isTrue();
+            assertThat(firstRail.getPositionForView(firstRail.findFocus())).isEqualTo(2);
+            dispatchKey(firstRail, KeyEvent.KEYCODE_DPAD_LEFT);
+            dispatchKey(firstRail, KeyEvent.KEYCODE_DPAD_LEFT);
+            shadowOf(Looper.getMainLooper()).idle();
 
             final TextView heroTitle = activity.findViewById(R.id.tv_hero_title);
             final String initialHero = heroTitle.getText().toString();
@@ -213,6 +258,17 @@ public final class TvExperienceTest {
             final SpatialGalleryActivity activity = controller.get();
             assertThat(activity.currentMode()).isEqualTo(SpatialGalleryActivity.Mode.COVER_FLOW_3D);
 
+            // S5a & S5c: Cold launch focuses Card 0 inside spatial_stage and applies 48dp/27dp
+            // overscan.
+            final View statusView = activity.findViewById(R.id.spatial_status);
+            assertThat(statusView.getPaddingLeft())
+                    .isGreaterThanOrEqualTo(TvMode.overscanHorizontalPx(activity));
+            assertThat(statusView.getPaddingTop())
+                    .isGreaterThanOrEqualTo(TvMode.overscanVerticalPx(activity));
+            assertThat(activity.activeHost().hasFocus()).isTrue();
+            assertThat(activity.activeHost().getPositionForView(activity.activeHost().findFocus()))
+                    .isZero();
+
             // Compact TV chrome leaves >= 62% of the 540dp viewport for the 3D stage.
             final View stage = activity.findViewById(R.id.spatial_stage);
             final int rootHeight = activity.<View>findViewById(R.id.spatial_root).getHeight();
@@ -238,6 +294,21 @@ public final class TvExperienceTest {
             final float density = activity.getResources().getDisplayMetrics().density;
             final int deckWidthDp = Math.round(activity.activeCardWidthPxForTest() / density);
             assertThat(deckWidthDp).isBetween(240, 420);
+
+            // S5c: Buried Card Deck cards (depth > 0) hide subtitle text while top card shows it.
+            final SpatialHostViews.BaseSpatialHostView deckHost = activity.activeHost();
+            assertThat(deckHost).isNotNull();
+            assertThat(deckHost.hasFocus()).isTrue();
+            for (int index = 0; index < deckHost.getChildCount(); index++) {
+                final View card = deckHost.getChildAt(index);
+                final int pos = deckHost.getPositionForView(card);
+                final View subtitle = card.findViewById(R.id.spatial_card_subtitle);
+                if (pos == 0) {
+                    assertThat(subtitle.getAlpha()).isEqualTo(1f);
+                } else if (pos > 0) {
+                    assertThat(subtitle.getAlpha()).isZero();
+                }
+            }
 
             // Verify DPAD_LEFT, DPAD_RIGHT, DPAD_UP, BUTTON_X, BUTTON_A, BUTTON_Y, BUTTON_B undo.
             final int initialCount = activity.deckRemainingCount();
@@ -265,10 +336,16 @@ public final class TvExperienceTest {
             advanceDeck(activity.deckController());
             assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 6);
 
-            // BUTTON_B undoes the last dismiss when undo stack is non-empty.
+            // S5b: BUTTON_B undoes the last dismiss and keeps focus firmly on restored top deck
+            // card
+            // (never jumping up to Cover Flow 3D in spatial_mode_strip!).
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_B);
             shadowOf(Looper.getMainLooper()).idle();
             assertThat(activity.deckRemainingCount()).isEqualTo(initialCount - 5);
+            assertThat(activity.activeHost().hasFocus()).isTrue();
+            assertThat(activity.activeHost().getPositionForView(activity.activeHost().findFocus()))
+                    .isZero();
+            assertThat(activity.<View>findViewById(R.id.spatial_mode_strip).hasFocus()).isFalse();
         } finally {
             controller.pause().stop().destroy();
         }
@@ -293,20 +370,42 @@ public final class TvExperienceTest {
             assertThat(activity.<View>findViewById(R.id.cinema_clear_playlist).getVisibility())
                     .isEqualTo(View.VISIBLE);
 
-            // Media / gamepad keys drive play/pause, seek, flush, next page, and offline toggle.
+            // S6a & S6b: Cold launch focuses Clip 0 in playlist; left-pane buttons & Offline cache
+            // fit completely inside the left pane without right-edge clipping.
+            final ListView<?> playlist = activity.findViewById(R.id.parchment_view);
+            assertThat(playlist.hasFocus()).isTrue();
+            assertThat(playlist.getPositionForView(playlist.findFocus())).isZero();
+            final View leftPane = (View) header.getParent();
+            final View replaceBtn = activity.findViewById(R.id.cinema_replace_src);
+            final CheckBox offlineCheck = activity.findViewById(R.id.cinema_offline);
+            final int[] leftPaneLoc = new int[2];
+            final int[] replaceLoc = new int[2];
+            final int[] offlineLoc = new int[2];
+            leftPane.getLocationInWindow(leftPaneLoc);
+            replaceBtn.getLocationInWindow(replaceLoc);
+            offlineCheck.getLocationInWindow(offlineLoc);
+            assertThat(replaceLoc[0] + replaceBtn.getWidth())
+                    .isLessThanOrEqualTo(leftPaneLoc[0] + leftPane.getWidth());
+            assertThat(offlineLoc[0] + offlineCheck.getWidth())
+                    .isLessThanOrEqualTo(leftPaneLoc[0] + leftPane.getWidth());
+
+            // Media / gamepad keys drive play/pause, seek, flush, next page, and offline toggle
+            // even while paused and while focus is on a playlist clip row (S6c).
             assertThat(activity.isManuallyPausedForTest()).isFalse();
             dispatchKey(activity, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             assertThat(activity.isManuallyPausedForTest()).isTrue();
 
-            dispatchKey(activity, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD);
+            dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_R1);
             assertThat(activity.seekCoalescerForTest().getPendingPositionMs()).isEqualTo(30_000L);
             dispatchKey(activity, KeyEvent.KEYCODE_MEDIA_REWIND);
             assertThat(activity.seekCoalescerForTest().getAppliedPositionMs()).isEqualTo(30_000L);
 
             final int countBefore = activity.adapterForTest().getCount();
             dispatchKey(activity, KeyEvent.KEYCODE_BUTTON_X);
+            shadowOf(Looper.getMainLooper()).idle();
             assertThat(activity.adapterForTest().getCount())
                     .isEqualTo(countBefore + CinemaClip.NEXT_PAGE_SIZE);
+            assertThat(playlist.hasFocus()).isTrue();
 
             final CheckBox offline = activity.findViewById(R.id.cinema_offline);
             assertThat(offline.isChecked()).isFalse();
@@ -329,6 +428,11 @@ public final class TvExperienceTest {
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100));
             final EditorialIssueActivity activity = controller.get();
             final ListView<?> list = activity.findViewById(R.id.parchment_view);
+            final View status = activity.findViewById(R.id.editorial_status);
+            assertThat(status.getPaddingLeft())
+                    .isGreaterThanOrEqualTo(TvMode.overscanHorizontalPx(activity));
+            assertThat(status.getPaddingTop())
+                    .isGreaterThanOrEqualTo(TvMode.overscanVerticalPx(activity));
             final int rootHeight = activity.<View>findViewById(R.id.editorial_root).getHeight();
             assertThat((float) list.getHeight() / rootHeight).isGreaterThanOrEqualTo(0.60f);
 
@@ -400,6 +504,14 @@ public final class TvExperienceTest {
             final GridView<?> grid = activity.findViewById(R.id.parchment_view);
             assertThat(activity.<View>findViewById(R.id.print_selection_tv_options).getVisibility())
                     .isEqualTo(View.VISIBLE);
+            // S9: 48dp/27dp overscan on header and cold-launch initial focus on Grid tile 00.
+            final View selectionHeader = activity.findViewById(R.id.print_selection_header);
+            assertThat(selectionHeader.getPaddingLeft())
+                    .isGreaterThanOrEqualTo(TvMode.overscanHorizontalPx(activity));
+            assertThat(selectionHeader.getPaddingTop())
+                    .isGreaterThanOrEqualTo(TvMode.overscanVerticalPx(activity));
+            assertThat(grid.hasFocus()).isTrue();
+            assertThat(grid.getPositionForView(grid.findFocus())).isZero();
 
             // Confirm key toggles check on focused tile via library #549.
             grid.getChildAt(0).requestFocus();
@@ -454,15 +566,42 @@ public final class TvExperienceTest {
     public void demoCarouselShelvesAndParallaxExposeTvOptionsAndShoulderControls() {
         final Application app = RuntimeEnvironment.getApplication();
 
-        // 1. CoastalCarousel: L1/R1 cycles presets, KEYCODE_MENU opens TV options dialog.
+        // 1. CoastalCarousel: initial focus on Card 0, overscan 48dp/27dp, DPAD_RIGHT expands
+        //    Hero card 1 to full width, L1/R1 cycles presets, KEYCODE_MENU opens TV options.
         final ActivityController<DemoActivity> carouselController =
                 Robolectric.buildActivity(
                                 DemoActivity.class,
                                 DemoActivity.intentFor(app, Preset.coastalCarousel))
                         .setup();
         try {
+            shadowOf(Looper.getMainLooper()).idle();
             final DemoActivity demo = carouselController.get();
             final MaskedCarouselView<?> gallery = demo.findViewById(R.id.parchment_view);
+            final View desc = demo.findViewById(R.id.demo_description);
+            assertThat(desc.getPaddingLeft())
+                    .isGreaterThanOrEqualTo(TvMode.overscanHorizontalPx(demo));
+            assertThat(desc.getPaddingTop())
+                    .isGreaterThanOrEqualTo(TvMode.overscanVerticalPx(demo));
+            assertThat(gallery.hasFocus()).isTrue();
+            assertThat(gallery.getPositionForView(gallery.findFocus())).isZero();
+
+            final int heroWidth = gallery.getChildAt(0).getWidth();
+            assertThat(gallery.getChildAt(1).getWidth()).isLessThan(heroWidth);
+            dispatchKey(demo, KeyEvent.KEYCODE_DPAD_RIGHT);
+            shadowOf(Looper.getMainLooper()).idle();
+            assertThat(gallery.getPositionForView(gallery.findFocus())).isEqualTo(1);
+            assertThat(gallery.getCurrentFocalPosition()).isEqualTo(1);
+            View card1 = null;
+            for (int index = 0; index < gallery.getChildCount(); index++) {
+                final View child = gallery.getChildAt(index);
+                if (gallery.getPositionForView(child) == 1) {
+                    card1 = child;
+                    break;
+                }
+            }
+            assertThat(card1).isNotNull();
+            assertThat(card1.getWidth()).isEqualTo(heroWidth);
+
             final MaskedCarouselView.Preset startPreset = gallery.getPreset();
             dispatchKey(demo, KeyEvent.KEYCODE_BUTTON_R1);
             assertThat(gallery.getPreset()).isNotEqualTo(startPreset);

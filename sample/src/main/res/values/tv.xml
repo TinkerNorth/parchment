@@ -12,7 +12,7 @@
     <dimen name="tv_browse_card_height">112dp</dimen>
     <dimen name="tv_hero_height">204dp</dimen>
 
-    <color name="tv_hint_bar_surface">#CC1E242E</color>
+    <color name="tv_hint_bar_surface">#FF2E3440</color>
     <color name="tv_pill_surface">#403B4252</color>
 
     <string name="tv_sound_on">Sound: On</string>

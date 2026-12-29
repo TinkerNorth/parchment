@@ -83,6 +83,7 @@
     </FrameLayout>
 
     <HorizontalScrollView
+        android:id="@+id/editorial_controls_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clipToPadding="false"
@@ -101,11 +102,11 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:minHeight="42dp"
+                android:minHeight="36dp"
                 android:paddingStart="@dimen/suite_space_md"
-                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingTop="2dp"
                 android:paddingEnd="@dimen/suite_space_md"
-                android:paddingBottom="@dimen/suite_space_xs"
+                android:paddingBottom="2dp"
                 android:text="@string/editorial_add_preface"
                 android:textSize="14sp" />
 
@@ -117,11 +118,11 @@
                 android:layout_marginStart="@dimen/suite_space_xs"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:minHeight="42dp"
+                android:minHeight="36dp"
                 android:paddingStart="@dimen/suite_space_md"
-                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingTop="2dp"
                 android:paddingEnd="@dimen/suite_space_md"
-                android:paddingBottom="@dimen/suite_space_xs"
+                android:paddingBottom="2dp"
                 android:text="@string/editorial_collapse_all"
                 android:textSize="14sp" />
 
@@ -133,11 +134,11 @@
                 android:layout_marginStart="@dimen/suite_space_xs"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:minHeight="42dp"
+                android:minHeight="36dp"
                 android:paddingStart="@dimen/suite_space_md"
-                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingTop="2dp"
                 android:paddingEnd="@dimen/suite_space_md"
-                android:paddingBottom="@dimen/suite_space_xs"
+                android:paddingBottom="2dp"
                 android:text="@string/editorial_jump_feature"
                 android:textSize="14sp" />
 
@@ -149,11 +150,11 @@
                 android:layout_marginStart="@dimen/suite_space_xs"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:minHeight="42dp"
+                android:minHeight="36dp"
                 android:paddingStart="@dimen/suite_space_md"
-                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingTop="2dp"
                 android:paddingEnd="@dimen/suite_space_md"
-                android:paddingBottom="@dimen/suite_space_xs"
+                android:paddingBottom="2dp"
                 android:text="@string/editorial_million_mode"
                 android:textSize="14sp" />
 
@@ -165,11 +166,11 @@
                 android:layout_marginStart="@dimen/suite_space_xs"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:minHeight="42dp"
+                android:minHeight="36dp"
                 android:paddingStart="@dimen/suite_space_md"
-                android:paddingTop="@dimen/suite_space_xs"
+                android:paddingTop="2dp"
                 android:paddingEnd="@dimen/suite_space_md"
-                android:paddingBottom="@dimen/suite_space_xs"
+                android:paddingBottom="2dp"
                 android:text="@string/editorial_jump_750k"
                 android:textSize="14sp" />
         </LinearLayout>
@@ -178,11 +179,12 @@
     <mobi.parchment.widget.adapterview.SectionScrubber
         android:id="@+id/editorial_scrubber"
         android:layout_width="match_parent"
-        android:layout_height="36dp"
+        android:layout_height="32dp"
         android:contentDescription="@string/editorial_scrubber_label"
-        android:minHeight="36dp" />
+        android:minHeight="32dp" />
 
     <FrameLayout
+        android:id="@+id/editorial_list_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">

@@ -909,6 +909,28 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             applyItemMotionPolicyIfNeeded();
             invalidate();
         }
+        if (!mInLayoutFrame
+                && !isInTouchMode()
+                && focused != null
+                && focused.isFocused()
+                && mAdapterViewInitializer != null) {
+            final LayoutManager<Cell> carouselLayout = sceneLayout();
+            if (carouselLayout instanceof MaskedCarouselLayout) {
+                final MaskedCarouselLayout carousel = (MaskedCarouselLayout) carouselLayout;
+                final int pos = carousel.getPosition(child);
+                if (pos != LayoutManager.INVALID_POSITION
+                        && carousel.isNonFocalPreview(child, pos)) {
+                    carouselLayout.selectPosition(pos);
+                    if (!smoothScrollToPosition(pos, null)) {
+                        final int delta =
+                                carousel.focusScrollDistance(pos, child, View.FOCUS_FORWARD);
+                        if (delta != 0) {
+                            scrollForInput(delta, false, false);
+                        }
+                    }
+                }
+            }
+        }
         final ShelfStateStore.Binding binding = mShelfBinding;
         if (binding == null || focused == null || !focused.isFocused()) return;
         final LayoutManager<Cell> layout = sceneLayout();
@@ -6603,10 +6625,24 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 }
             }
             mFocusRectScratch.offset(-targetChild.getLeft(), -targetChild.getTop());
-            final boolean isBoundNestedShelf =
-                    targetChild instanceof AbstractAdapterView
-                            && ((AbstractAdapterView<?, ?>) targetChild).mShelfBinding != null;
-            if (!isBoundNestedShelf && targetChild instanceof ViewGroup) {
+            AbstractAdapterView<?, ?> nestedShelf = null;
+            if (targetChild instanceof AbstractAdapterView
+                    && ((AbstractAdapterView<?, ?>) targetChild).mShelfBinding != null) {
+                nestedShelf = (AbstractAdapterView<?, ?>) targetChild;
+            } else if (targetChild instanceof ViewGroup) {
+                final ViewGroup group = (ViewGroup) targetChild;
+                for (int i = 0, count = group.getChildCount(); i < count; i++) {
+                    final View childView = group.getChildAt(i);
+                    if (childView instanceof AbstractAdapterView
+                            && ((AbstractAdapterView<?, ?>) childView).mShelfBinding != null) {
+                        nestedShelf = (AbstractAdapterView<?, ?>) childView;
+                        break;
+                    }
+                }
+            }
+            if (nestedShelf != null) {
+                focused = nestedShelf.requestFocus(direction, mFocusRectScratch);
+            } else if (targetChild instanceof ViewGroup) {
                 final View spatial =
                         FocusFinder.getInstance()
                                 .findNextFocusFromRect(

@@ -33,7 +33,9 @@ import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.time.Duration;
@@ -248,6 +250,131 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
         carousel.setVertical(false);
         layoutView(carousel, 400, 180);
         assertThat(layout.getScrollDirectionManager().reversed()).isTrue();
+    }
+
+    @Test
+    public void maskedCarousel_heroWithFocusableInfoButtonExpandsCard1OnDpadRightAndDirectFocus() {
+        mRoot.removeAllViews();
+        final CoastalStyleCarouselAdapter adapter = new CoastalStyleCarouselAdapter(mActivity, 6);
+        final MaskedCarouselView<CoastalStyleCarouselAdapter> carousel =
+                mountCarousel(adapter, MaskedCarouselView.Preset.HERO, 900, 320, 220, false, false);
+        final MaskedCarouselLayout layout = (MaskedCarouselLayout) carousel.sceneLayout();
+        final int fullWidth = layout.getChildWidthMeasureSpecSize(0);
+        final long focal1 = carousel.focalOffsetForPosition(1);
+        assertThat(focal1).isPositive();
+
+        final CarouselWindow window0 = (CarouselWindow) layout.getViewForPosition(0);
+        final CarouselWindow window1 = (CarouselWindow) layout.getViewForPosition(1);
+        assertThat(window0).isNotNull();
+        assertThat(window1).isNotNull();
+        assertThat(window0.isCropped()).isFalse();
+        assertThat(window1.isCropped()).isTrue();
+
+        // 1. Focus Hero card 0 (which contains a focusable (i) ImageButton just like
+        //    CoastalCarousel) and press DPAD_RIGHT -> card 1 scrolls to focalScroll(1) and expands!
+        assertThat(window0.requestFocus()).isTrue();
+        assertThat(carousel.getPositionForView(carousel.findFocus())).isZero();
+        assertThat(dispatchKeyTap(carousel, KeyEvent.KEYCODE_DPAD_RIGHT)).isTrue();
+        assertThat(carousel.getPositionForView(carousel.findFocus())).isEqualTo(1);
+        assertThat(carousel.exactScrollOffset()).isEqualTo(focal1);
+        final CarouselWindow expanded1 = (CarouselWindow) layout.getViewForPosition(1);
+        assertThat(expanded1).isNotNull();
+        assertThat(expanded1.isCropped()).isFalse();
+        assertThat(expanded1.getWidth()).isEqualTo(fullWidth);
+
+        // 2. Step back to card 0, then move focus directly onto cropped card 1's (i) button
+        //    (simulating FocusFinder bypassing CollectionNavigation) -> requestChildFocus must
+        //    smoothly scroll card 1 to focalScroll(1) and expand it to full Hero width!
+        assertThat(dispatchKeyTap(carousel, KeyEvent.KEYCODE_DPAD_LEFT)).isTrue();
+        assertThat(carousel.exactScrollOffset()).isZero();
+        final CarouselWindow preview1 = (CarouselWindow) layout.getViewForPosition(1);
+        assertThat(preview1).isNotNull();
+        assertThat(preview1.isCropped()).isTrue();
+        final View infoBtn1 = preview1.findViewById(CoastalStyleCarouselAdapter.INFO_BUTTON_ID);
+        assertThat(infoBtn1).isNotNull();
+        assertThat(infoBtn1.requestFocus()).isTrue();
+        for (int frame = 0; frame < 60 && carousel.exactScrollOffset() != focal1; frame++) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16));
+        }
+        assertThat(carousel.exactScrollOffset()).isEqualTo(focal1);
+        final CarouselWindow directExpanded1 = (CarouselWindow) layout.getViewForPosition(1);
+        assertThat(directExpanded1).isNotNull();
+        assertThat(directExpanded1.isCropped()).isFalse();
+        assertThat(directExpanded1.getWidth()).isEqualTo(fullWidth);
+        assertThat(carousel.getCurrentFocalPosition()).isEqualTo(1);
+    }
+
+    @Test
+    public void nestedShelfWrappedInRowLayout_restoresRememberedCardAcrossVerticalDpad() {
+        mRoot.removeAllViews();
+        final ShelfStateStore store = new ShelfStateStore();
+        final ListView<BaseAdapter> outer = new ListView<>(mActivity);
+        final List<ListView<?>> rails = new ArrayList<>();
+        outer.setAdapter(
+                new BaseAdapter() {
+                    @Override
+                    public int getCount() {
+                        return 2;
+                    }
+
+                    @Override
+                    public Object getItem(final int position) {
+                        return position;
+                    }
+
+                    @Override
+                    public long getItemId(final int position) {
+                        return 100L + position;
+                    }
+
+                    @Override
+                    public boolean hasStableIds() {
+                        return true;
+                    }
+
+                    @Override
+                    public View getView(
+                            final int position, final View convertView, final ViewGroup parent) {
+                        final LinearLayout row = new LinearLayout(mActivity);
+                        row.setOrientation(LinearLayout.VERTICAL);
+                        row.setLayoutParams(new ViewGroup.LayoutParams(600, 140));
+                        final TextView title = new TextView(mActivity);
+                        title.setText("Rail " + position);
+                        row.addView(title, new LinearLayout.LayoutParams(600, 30));
+                        final HorizontalListView shelf = new HorizontalListView(mActivity);
+                        row.addView(shelf, new LinearLayout.LayoutParams(600, 110));
+                        store.bind(
+                                100L + position,
+                                shelf,
+                                new FixedBoxAdapter(mActivity, 8, 120, 100, true));
+                        while (rails.size() <= position) {
+                            rails.add(null);
+                        }
+                        rails.set(position, shelf);
+                        return row;
+                    }
+                });
+        mRoot.addView(outer, new LinearLayout.LayoutParams(600, 320));
+        layoutView(outer, 600, 320);
+        makeWindowVisible(outer);
+
+        final ListView<?> rail0 = rails.get(0);
+        final ListView<?> rail1 = rails.get(1);
+        assertThat(rail0).isNotNull();
+        assertThat(rail1).isNotNull();
+
+        // Focus card 3 on Rail 0, then move DPAD_DOWN to Rail 1 (focuses card 0).
+        assertThat(rail0.sceneLayout().getViewForPosition(3).requestFocus()).isTrue();
+        assertThat(rail0.getPositionForView(rail0.findFocus())).isEqualTo(3);
+
+        assertThat(dispatchKeyTap(outer, KeyEvent.KEYCODE_DPAD_DOWN)).isTrue();
+        assertThat(rail1.hasFocus()).isTrue();
+        assertThat(rail1.getPositionForView(rail1.findFocus())).isZero();
+
+        // Move DPAD_UP back to Rail 0: ShelfStateStore MUST restore card 3 (not card 0 at x=0)!
+        assertThat(dispatchKeyTap(outer, KeyEvent.KEYCODE_DPAD_UP)).isTrue();
+        assertThat(rail0.hasFocus()).isTrue();
+        assertThat(rail0.getPositionForView(rail0.findFocus())).isEqualTo(3);
     }
 
     @Test
@@ -993,16 +1120,15 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
     // Helpers
     // -------------------------------------------------------------------------
 
-    private MaskedCarouselView<FocusableCardAdapter> mountCarousel(
-            final FocusableCardAdapter adapter,
+    private <A extends BaseAdapter> MaskedCarouselView<A> mountCarousel(
+            final A adapter,
             final MaskedCarouselView.Preset preset,
             final int width,
             final int height,
             final int preferredCardWidth,
             final boolean circular,
             final boolean rtl) {
-        final MaskedCarouselView<FocusableCardAdapter> carousel =
-                new MaskedCarouselView<>(mActivity);
+        final MaskedCarouselView<A> carousel = new MaskedCarouselView<>(mActivity);
         carousel.setPreset(preset);
         carousel.setPreferredCardWidth(preferredCardWidth);
         carousel.setCircularScroll(circular);
@@ -1097,6 +1223,55 @@ public final class Tv3DDeckCarouselPlaybackAndPerfTest {
 
     private static long invokeDisplayFrameIntervalNanos(final AbstractAdapterView<?, ?> view) {
         return ReflectionHelpers.callInstanceMethod(view, "displayFrameIntervalNanos");
+    }
+
+    private static final class CoastalStyleCarouselAdapter extends BaseAdapter {
+        static final int INFO_BUTTON_ID = 0x7f0b9901;
+        private final Context mContext;
+        private final int mCount;
+
+        CoastalStyleCarouselAdapter(final Context context, final int count) {
+            mContext = context;
+            mCount = count;
+        }
+
+        @Override
+        public int getCount() {
+            return mCount;
+        }
+
+        @Override
+        public Object getItem(final int position) {
+            return position;
+        }
+
+        @Override
+        public long getItemId(final int position) {
+            return position;
+        }
+
+        @Override
+        public View getView(final int position, final View convertView, final ViewGroup parent) {
+            final FrameLayout card =
+                    convertView instanceof FrameLayout
+                            ? (FrameLayout) convertView
+                            : new FrameLayout(mContext);
+            card.setFocusable(true);
+            card.setFocusableInTouchMode(true);
+            if (card.getChildCount() == 0) {
+                final ImageButton info = new ImageButton(mContext);
+                info.setId(INFO_BUTTON_ID);
+                info.setFocusable(true);
+                info.setFocusableInTouchMode(true);
+                final FrameLayout.LayoutParams lp =
+                        new FrameLayout.LayoutParams(
+                                48,
+                                48,
+                                android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL);
+                card.addView(info, lp);
+            }
+            return card;
+        }
     }
 
     private static final class FocusableCardAdapter extends BaseAdapter {

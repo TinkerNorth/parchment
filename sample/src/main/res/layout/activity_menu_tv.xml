@@ -4,8 +4,6 @@
     android:id="@+id/tv_home_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:clipChildren="false"
-    android:clipToPadding="false"
     android:orientation="vertical">
 
     <!-- Top Instant Preview Hero Banner (~38% of 540dp TV viewport) -->
@@ -13,7 +11,8 @@
         android:id="@+id/tv_hero_banner"
         android:layout_width="match_parent"
         android:layout_height="@dimen/tv_hero_height"
-        android:background="@color/suite_surface">
+        android:background="@color/suite_surface"
+        android:elevation="2dp">
 
         <mobi.parchment.CoastImage
             android:id="@+id/tv_hero_backdrop"
@@ -59,7 +58,6 @@
                 style="@style/SuiteSecondaryButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginEnd="@dimen/suite_space_sm"
                 android:drawableStart="@drawable/gallery_search"
                 android:drawablePadding="@dimen/suite_space_xs"
                 android:minHeight="40dp"
@@ -68,20 +66,6 @@
                 android:paddingEnd="@dimen/suite_space_md"
                 android:paddingBottom="@dimen/suite_space_xs"
                 android:text="@string/tv_search_button"
-                android:textSize="14sp" />
-
-            <Button
-                android:id="@+id/tv_home_sound"
-                style="@style/SuiteSecondaryButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:contentDescription="@string/tv_sound_toggle_action"
-                android:minHeight="40dp"
-                android:paddingStart="@dimen/suite_space_md"
-                android:paddingTop="@dimen/suite_space_xs"
-                android:paddingEnd="@dimen/suite_space_md"
-                android:paddingBottom="@dimen/suite_space_xs"
-                android:text="@string/tv_sound_on"
                 android:textSize="14sp" />
         </LinearLayout>
 
@@ -135,20 +119,29 @@
         </LinearLayout>
     </FrameLayout>
 
-    <!-- 100% Parchment-dogfooded Outer Vertical Shelves Host -->
-    <mobi.parchment.widget.adapterview.listview.ListView
-        android:id="@+id/tv_browse_shelves"
+    <!-- 100% Parchment-dogfooded Outer Vertical Shelves Host inside a clipping container so
+         scrolled rails never overlap the Hero Banner above or bleed behind the Hint Bar below. -->
+    <FrameLayout
+        android:id="@+id/tv_browse_shelves_container"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:clipChildren="false"
-        android:clipToPadding="false"
-        android:paddingTop="@dimen/suite_space_sm"
-        android:paddingBottom="@dimen/suite_space_sm"
-        p:parchment_cellSpacing="@dimen/suite_space_md"
-        p:parchment_orientation="vertical"
-        p:parchment_snapPosition="onScreen"
-        p:parchment_snapToPosition="false" />
+        android:clipChildren="true"
+        android:clipToPadding="true">
+
+        <mobi.parchment.widget.adapterview.listview.ListView
+            android:id="@+id/tv_browse_shelves"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipChildren="false"
+            android:clipToPadding="false"
+            android:paddingTop="10dp"
+            android:paddingBottom="12dp"
+            p:parchment_cellSpacing="@dimen/suite_space_md"
+            p:parchment_orientation="vertical"
+            p:parchment_snapPosition="onScreen"
+            p:parchment_snapToPosition="false" />
+    </FrameLayout>
 
     <mobi.parchment.TvControllerHintBar
         android:id="@+id/tv_hint_bar"
