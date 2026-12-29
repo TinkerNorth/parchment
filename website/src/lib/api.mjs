@@ -67,6 +67,8 @@ const examples = {
         "ParallaxOptions.Curve",
     ],
     "update-data": [
+        "AsyncListAdapter.SubmitOutcome",
+        "AsyncListAdapter.OnListSubmittedListener",
         "SectionAdapter",
         "SectionAdapter.StableIdMode",
         "SectionAdapter.ViewTypeMode",
@@ -170,6 +172,8 @@ export function guideForType(name, next) {
             ? "using-an-androidx-parent-with-a-parchment-child"
             : "share-a-fling-with-a-scrolling-parent",
         AsyncListAdapter: next ? "asynchronous-snapshots" : "submit-snapshots-from-a-repository",
+        "AsyncListAdapter.SubmitOutcome": "asynchronous-snapshots",
+        "AsyncListAdapter.OnListSubmittedListener": "asynchronous-snapshots",
         GridPatternView: "give-the-first-place-a-larger-tile",
         GridPatternItemDefinition: "give-the-first-place-a-larger-tile",
         GridPatternGroupDefinition: "give-the-first-place-a-larger-tile",

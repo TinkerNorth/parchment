@@ -5,7 +5,7 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { demos } from "../src/lib/motion.mjs";
+import { demos, demosForTrack } from "../src/lib/motion.mjs";
 import { guideForType } from "../src/lib/api.mjs";
 import { memberAnchor } from "../src/lib/members.mjs";
 import MarkdownIt from "markdown-it";
@@ -232,9 +232,7 @@ test("all demos, API declarations, XML attributes, shared attributes and inherit
         const typeMap = new Map(api[version].map((entry) => [entry.name, entry]));
         assert.deepEqual(
             links.filter((entry) => entry.kind === "Demo").map((entry) => entry.path),
-            demos
-                .filter((demo) => prefix || !demo.preview)
-                .map((demo) => prefix + "#demo-" + demo.id),
+            demosForTrack(Boolean(prefix)).map((demo) => prefix + "#demo-" + demo.id),
         );
         for (const [name, targets] of Object.entries(aliases[version])) {
             const path = prefix + "api/" + name + "/";
@@ -685,13 +683,20 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
 
         const expectedFull = new URL("motion/" + id + ".mp4", site).pathname;
         const expectedCompact = new URL(compactRel, site).pathname;
-        for (const home of ["", "next/"]) {
+        for (const home of preview ? ["next/"] : ["", "next/"]) {
             const panel = pages.get(home).elementsById.get("story-" + id);
             assert.ok(panel, `Missing panel story-${id} on /${home}`);
             assert.equal(
                 panel.attrs["data-compact"],
                 expectedCompact,
                 `story-${id} data-compact on /${home}`,
+            );
+        }
+        if (preview) {
+            assert.equal(
+                pages.get("").elementsById.get("story-" + id),
+                undefined,
+                `Preview-only story-${id} must not leak onto stable /`,
             );
         }
 
@@ -701,14 +706,21 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
             const page = pages.get(route);
             assert.ok(page, `Missing sample page /${route}`);
             const videos = page.elements.filter((el) => el.name === "video");
-            assert.equal(videos.length, 1, `Expected 1 <video> on /${route}`);
-            const video = videos[0];
+            const expectedVideoCount = demos.filter(
+                (entry) => (Boolean(prefix) || !entry.preview) && entry.sample === sample,
+            ).length;
+            assert.equal(
+                videos.length,
+                expectedVideoCount,
+                `Expected ${expectedVideoCount} <video> on /${route}`,
+            );
+            const video = videos.find((el) => el.attrs["data-film"] === expectedFull);
+            assert.ok(video, `Missing <video data-film="${expectedFull}"> on /${route}`);
             assert.equal(
                 video.attrs.src,
                 undefined,
                 `Sample <video> must not carry a direct src attribute on /${route}`,
             );
-            assert.equal(video.attrs["data-film"], expectedFull, `Sample data-film on /${route}`);
             assert.equal(
                 video.attrs["data-compact"],
                 expectedCompact,
@@ -725,22 +737,28 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
             const playButtons = page.elements.filter(
                 (el) => el.name === "button" && /\bsample-play\b/.test(el.attrs.class || ""),
             );
-            assert.equal(playButtons.length, 1, `Expected 1 .sample-play button on /${route}`);
-            assert.equal(playButtons[0].attrs.type, "button", `.sample-play type on /${route}`);
-            assert.notEqual(
-                playButtons[0].attrs.hidden,
-                undefined,
-                `.sample-play must be hidden without scripts on /${route}`,
+            assert.equal(
+                playButtons.length,
+                expectedVideoCount,
+                `Expected ${expectedVideoCount} .sample-play button(s) on /${route}`,
             );
-            assert.match(
-                playButtons[0].attrs["aria-label"] || "",
-                /^Play demo:/,
-                `.sample-play aria-label on /${route}`,
-            );
+            for (const button of playButtons) {
+                assert.equal(button.attrs.type, "button", `.sample-play type on /${route}`);
+                assert.notEqual(
+                    button.attrs.hidden,
+                    undefined,
+                    `.sample-play must be hidden without scripts on /${route}`,
+                );
+                assert.match(
+                    button.attrs["aria-label"] || "",
+                    /^Play demo:/,
+                    `.sample-play aria-label on /${route}`,
+                );
+            }
             assert.ok(page.html.includes("gifs/" + id + ".gif"), sample);
         }
     }
-    assert.equal(samplePagesChecked, 20, "Expected 10 stable + 10 Next motion sample pages");
+    assert.equal(samplePagesChecked, 24, "Expected 10 stable + 14 Next motion sample demo entries");
 
     const motionManifestPath = new URL("../.astro/motion.json", import.meta.url);
     assert.ok(existsSync(motionManifestPath), "Missing .astro/motion.json manifest");
@@ -799,7 +817,7 @@ test("every demo labels scripted vs gesture capture and motion cache pins the en
             entry.key.includes(cache.encoder.digest),
             `Cache key for ${id}.gif must include encoder digest`,
         );
-        for (const route of ["", "next/"]) {
+        for (const route of preview ? ["next/"] : ["", "next/"]) {
             const page = pages.get(route);
             const panelHtml = page.html.match(
                 new RegExp(
@@ -812,7 +830,7 @@ test("every demo labels scripted vs gesture capture and motion cache pins the en
                 `Missing data-capture-kind on /${route} story-${id}`,
             );
             assert.ok(
-                panelHtml.includes(`Capture: ${captureLabel}`),
+                unescapeAll(panelHtml).includes(`Capture: ${captureLabel}`),
                 `Missing captureLabel on /${route} story-${id}`,
             );
         }
@@ -823,7 +841,7 @@ test("every demo labels scripted vs gesture capture and motion cache pins the en
                 `Missing data-capture-kind on /${prefix}samples/${sample}/`,
             );
             assert.ok(
-                samplePage.html.includes(`Capture: ${captureLabel}`),
+                unescapeAll(samplePage.html).includes(`Capture: ${captureLabel}`),
                 `Missing captureLabel on /${prefix}samples/${sample}/`,
             );
             assert.match(
@@ -837,6 +855,7 @@ test("every demo labels scripted vs gesture capture and motion cache pins the en
 
 test("every showcase demo exposes a positive manifest duration and defers video loading via media source", () => {
     for (const route of ["", "next/"]) {
+        const trackDemos = demosForTrack(Boolean(route));
         const page = pages.get(route);
         assert.ok(page, `Missing showcase page /${route}`);
         const film = page.elementsById.get("film");
@@ -846,7 +865,7 @@ test("every showcase demo exposes a positive manifest duration and defers video 
             undefined,
             `#film must not carry a raw src attribute on /${route}`,
         );
-        const expectedSrc = new URL("motion/" + demos[0].id + ".mp4", site).pathname;
+        const expectedSrc = new URL("motion/" + trackDemos[0].id + ".mp4", site).pathname;
         const noScriptSource = page.sources.find(
             (source) =>
                 source.media === "not (scripting: enabled)" &&
@@ -854,7 +873,7 @@ test("every showcase demo exposes a positive manifest duration and defers video 
                 source.src === expectedSrc,
         );
         assert.ok(noScriptSource, `Missing no-script <source> fallback on /${route}`);
-        for (const { id } of demos) {
+        for (const { id } of trackDemos) {
             const panel = page.elementsById.get("story-" + id);
             assert.ok(panel, `Missing panel story-${id} on /${route}`);
             const duration = Number(panel.attrs["data-duration"]);
@@ -868,9 +887,10 @@ test("every showcase demo exposes a positive manifest duration and defers video 
 
 test("showcase static HTML preserves downloadable thumbnails and hides copy controls without scripting", () => {
     for (const route of ["", "next/"]) {
+        const trackDemos = demosForTrack(Boolean(route));
         const page = pages.get(route);
         assert.ok(page, `Missing showcase page /${route}`);
-        for (const { id } of demos) {
+        for (const { id } of trackDemos) {
             const thumb = page.elementsById.get("demo-" + id);
             assert.ok(
                 thumb && thumb.name === "a",
@@ -890,7 +910,7 @@ test("showcase static HTML preserves downloadable thumbnails and hides copy cont
         const copyButtons = page.elements.filter(
             (el) => el.name === "button" && /\bcopy-link\b/.test(el.attrs.class || ""),
         );
-        assert.equal(copyButtons.length, demos.length, `Copy link button count on /${route}`);
+        assert.equal(copyButtons.length, trackDemos.length, `Copy link button count on /${route}`);
         for (const button of copyButtons) {
             assert.equal(button.attrs.type, "button", `Copy link type on /${route}`);
             assert.notEqual(
@@ -902,7 +922,11 @@ test("showcase static HTML preserves downloadable thumbnails and hides copy cont
         const manualInputs = page.elements.filter(
             (el) => el.name === "input" && /\bmanual-link\b/.test(el.attrs.class || ""),
         );
-        assert.equal(manualInputs.length, demos.length, `Manual link input count on /${route}`);
+        assert.equal(
+            manualInputs.length,
+            trackDemos.length,
+            `Manual link input count on /${route}`,
+        );
         for (const input of manualInputs) {
             assert.equal(input.attrs.type, "text", `Manual link type on /${route}`);
             assert.equal(
@@ -1022,6 +1046,53 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             apis: ["GridPatternView", "SectionAdapter", "SectionLayout", "SectionLayoutLookup"],
             terms: ["withPinnedHeader", "Next chapter", "Previous chapter", "inserted"],
         },
+        {
+            sample: "spatial-3d-gallery",
+            name: "CoverFlow",
+            layout: "coverflow",
+            previewOnly: true,
+            guide: "spatial-3d-motion-and-card-transforms",
+            nextGuide: "spatial-3d-motion-and-card-transforms",
+            rows: ["card"],
+            apis: ["ListView", "CardTransformPresets", "SpatialMotionPolicy"],
+            terms: ["coverFlow3D()", "clipChildren", "SRC_ATOP"],
+        },
+        {
+            sample: "spatial-3d-gallery",
+            name: "Deck",
+            layout: "deck",
+            sectionId: "build-deck",
+            previewOnly: true,
+            guide: "spatial-3d-motion-and-card-transforms",
+            nextGuide: "spatial-3d-motion-and-card-transforms",
+            rows: ["card"],
+            apis: ["ListView", "CardTransformPresets", "CardDeckTouchController"],
+            terms: ["cardDeckStack()", "undoLastDismiss()", "touch slop"],
+        },
+        {
+            sample: "spatial-3d-gallery",
+            name: "Cube",
+            layout: "cube",
+            sectionId: "build-cube",
+            previewOnly: true,
+            guide: "spatial-3d-motion-and-card-transforms",
+            nextGuide: "spatial-3d-motion-and-card-transforms",
+            rows: ["card"],
+            apis: ["ListView", "CardTransformPresets", "SpatialMotionPolicy"],
+            terms: ["cardCube()", "90 degrees", "camera distance"],
+        },
+        {
+            sample: "coastal-carousel",
+            name: "CarouselM3",
+            layout: "carousel_m3",
+            sectionId: "build-carousel-m3",
+            previewOnly: true,
+            guide: "masked-photo-carousels",
+            nextGuide: "masked-photo-carousels",
+            rows: ["card"],
+            apis: ["MaskedCarouselView", "MaskedCarouselView.Preset", "CarouselIndicatorView"],
+            terms: ["CENTERED_HERO", "EXPANDING_PILL", "AGSL"],
+        },
     ];
     const previewHtml = pages.get("next/guides/start/").html;
     const stagedVersion = previewHtml.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
@@ -1033,8 +1104,14 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
     for (const item of cases) {
         for (const prefix of ["", "next/"]) {
             const route = prefix + "samples/" + item.sample + "/";
+            const sectionId = item.sectionId || "build";
             if (!prefix && item.previewOnly) {
-                assert.ok(!pages.has(route), route);
+                if (pages.has(route)) {
+                    assert.ok(
+                        !pages.get(route).ids.has(sectionId),
+                        `Preview-only #${sectionId} leaked to stable /${route}`,
+                    );
+                }
                 continue;
             }
             const { html, links } = pages.get(route);
@@ -1046,8 +1123,10 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             assert.ok(links.has("#build"), `${route} must link to #build`);
             assert.doesNotMatch(html, /<\/a>in\b/, `${route} must preserve space after link`);
 
-            const recipeMatch = html.match(/<section[^>]*id="build"[^>]*>([\s\S]*?)<\/section>/);
-            assert.ok(recipeMatch, `${route} must render #build recipe section`);
+            const recipeMatch = html.match(
+                new RegExp(`<section[^>]*id="${sectionId}"[^>]*>([\\s\\S]*?)<\\/section>`),
+            );
+            assert.ok(recipeMatch, `${route} must render #${sectionId} recipe section`);
             const visibleOutsideDetails = recipeMatch[1].replace(
                 /<details[\s\S]*?<\/details>/g,
                 "",
@@ -1088,8 +1167,9 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             const snippets = [
                 ...html.matchAll(/<pre[^>]*><code[^>]*>([\s\S]+?)<\/code><\/pre>/g),
             ].map((match) => unescapeAll(match[1]));
+            const layoutKey = item.layout || item.name.toLowerCase();
             const expectedFiles = [
-                "motion_" + item.name.toLowerCase() + ".xml",
+                "motion_" + layoutKey + ".xml",
                 ...item.rows.map((row) => "motion_" + row + ".xml"),
                 item.name + "Activity.kt",
                 item.name + "JavaActivity.java",
@@ -1480,6 +1560,7 @@ test("every page has unique titles, clean non-code descriptions, and verified so
         ["paging", { id: "paging", title: "One swipe, one print" }],
         ["pinned-gallery-titles", { id: "pinned", title: "Keep the chapter in sight" }],
         ["contact-sheets", { id: "scenes", title: "Cut from scene to scene" }],
+        ["spatial-3d-gallery", { id: "coverflow", title: "Tilt prints in 3D depth" }],
     ]);
 
     const metaOf = (page, attr, key) =>
@@ -1566,7 +1647,7 @@ test("every page has unique titles, clean non-code descriptions, and verified so
         }
     }
 
-    assert.equal(demoCardCount, 20, "Expected 10 stable + 10 Next static demo sample OG cards");
+    assert.equal(demoCardCount, 21, "Expected 10 stable + 11 Next static demo sample OG cards");
 });
 
 for (const route of ["demos/", "next/demos/"]) {

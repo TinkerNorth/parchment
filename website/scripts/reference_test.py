@@ -910,6 +910,16 @@ class PublishedDataTest(unittest.TestCase):
 
     def test_attributes_and_shared_attributes_match_the_channel(self):
         all_xml_names = {"parchment_" + key for key in XML_CONTRACTS}
+        next_only_xml_names = {
+            "parchment_indicatorStyle",
+            "parchment_indicatorActiveColor",
+            "parchment_indicatorInactiveColor",
+            "parchment_indicatorDotSize",
+            "parchment_indicatorDotSpacing",
+            "parchment_indicatorPillWidthMultiplier",
+            "parchment_indicatorMaxVisibleDots",
+            "parchment_indicatorCircular",
+        }
         for channel, cards in self.api.items():
             types = {entry["name"]: entry for entry in cards}
             attributes = {}
@@ -926,8 +936,23 @@ class PublishedDataTest(unittest.TestCase):
                     self.assertEqual(attributes[name]["owner"], owner)
                     self.assertNotEqual(owner, card_entry["name"])
                     self.assertNotIn(name, card_entry.get("attributes", {}))
-            self.assertEqual(len(attributes), 24, channel)
-            self.assertEqual(set(attributes), all_xml_names, channel)
+            if channel == "stable":
+                self.assertEqual(len(attributes), 24, channel)
+                self.assertEqual(set(attributes), all_xml_names - next_only_xml_names, channel)
+            else:
+                self.assertEqual(len(attributes), 32, channel)
+                self.assertEqual(set(attributes), all_xml_names, channel)
+                indicator_attrs = types["CarouselIndicatorView"]["attributes"]
+                self.assertEqual(set(indicator_attrs), next_only_xml_names)
+                self.assertEqual(
+                    indicator_attrs["parchment_indicatorStyle"]["values"],
+                    {
+                        "worm": "0",
+                        "expandingPill": "1",
+                        "scrollingDots": "2",
+                        "segmentedBar": "3",
+                    },
+                )
             corner = types["MaskedCarouselView"]["attributes"]["parchment_cardCornerRadius"]
             self.assertEqual(corner["owner"], "MaskedCarouselView")
             self.assertEqual(corner["format"], "dimension")
@@ -1109,8 +1134,8 @@ class PublishedDataTest(unittest.TestCase):
         self.assertRegex(STABLE, r"^\d+\.\d+\.\d+$")
         self.assertEqual(len(self.api["stable"]), 84)
         self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 457)
-        self.assertEqual(len(self.api["next"]), 130)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 862)
+        self.assertEqual(len(self.api["next"]), 132)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 874)
         expected_next_only_types = {
             "ItemMotionPolicy",
             "ItemMotionPose",
@@ -1142,6 +1167,8 @@ class PublishedDataTest(unittest.TestCase):
             "DragRangeSelectController",
             "DragRangeSelectController.OnRangeSelectListener",
             "CheckedItems",
+            "AsyncListAdapter.SubmitOutcome",
+            "AsyncListAdapter.OnListSubmittedListener",
             "SectionAdapter.CollapseMode",
             "CollapsingChromeTracker",
             "CollapsingChromeTracker.OnChromeStateChangedListener",
@@ -1159,7 +1186,7 @@ class PublishedDataTest(unittest.TestCase):
             "PlaybackEligibilityPredicate",
             "ActivePlaybackFocusController",
         }
-        self.assertEqual(len(expected_next_only_types), 46)
+        self.assertEqual(len(expected_next_only_types), 48)
         self.assertEqual(set(candidate) - set(stable), expected_next_only_types)
         self.assertEqual(set(stable) - set(candidate), set())
 
@@ -1177,6 +1204,18 @@ class PublishedDataTest(unittest.TestCase):
             ("AbstractAdapterView", "public int getMaxSnapDurationMillis()"),
             ("AbstractAdapterView", "public float getFlingFriction()"),
             ("AbstractAdapterView", "public final CheckedItems getCheckedItems()"),
+            (
+                "AbstractAdapterView",
+                "public void addOnCheckedItemsChangedListener(AbstractAdapterView.OnCheckedItemsChangedListener)",
+            ),
+            (
+                "AbstractAdapterView",
+                "public void removeOnCheckedItemsChangedListener(AbstractAdapterView.OnCheckedItemsChangedListener)",
+            ),
+            (
+                "AsyncListAdapter",
+                "public final void submitList(List<? extends T>, AsyncListAdapter.OnListSubmittedListener)",
+            ),
             ("AbstractAdapterView", "public final void setFoldHingeBounds(FoldHingeBounds)"),
             ("AbstractAdapterView", "public final FoldHingeBounds getFoldHingeBounds()"),
             ("AbstractAdapterView", "public final void setHapticDetentConfig(HapticDetentConfig)"),
@@ -1243,6 +1282,23 @@ class PublishedDataTest(unittest.TestCase):
             self.assertIn(member, candidate[owner]["members"], ("next", owner, member))
             self.assertTrue(candidate[owner]["methodDescriptions"][member].strip(), ("next", owner, member))
 
+        self.assertEqual(
+            candidate["AsyncListAdapter.SubmitOutcome"]["members"],
+            [
+                "public static final AsyncListAdapter.SubmitOutcome COMMITTED",
+                "public static final AsyncListAdapter.SubmitOutcome SUPERSEDED",
+                "public static final AsyncListAdapter.SubmitOutcome REJECTED",
+            ],
+        )
+        self.assertEqual(
+            candidate["AsyncListAdapter.OnListSubmittedListener"]["members"],
+            ["public abstract void onListSubmitted(AsyncListAdapter.SubmitOutcome)"],
+        )
+        self.assertIn("public Bundle saveState()", candidate["CardDeckTouchController"]["members"])
+        self.assertIn("public void restoreState(Bundle)", candidate["CardDeckTouchController"]["members"])
+        self.assertIn("public Bundle saveState()", candidate["GridPinchZoomController"]["members"])
+        self.assertIn("public void restoreState(Bundle)", candidate["GridPinchZoomController"]["members"])
+        self.assertIn("public void cancelSelection()", candidate["DragRangeSelectController"]["members"])
         self.assertEqual(
             candidate["ScrollAnimator"]["members"],
             [

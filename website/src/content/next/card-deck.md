@@ -4,6 +4,8 @@ Create an interactive 2D swipe-to-dismiss card deck with live **LIKE** / **NOPE*
 
 If you have not staged the preview artifacts yet, follow [Try the source build](/next/guides/start/#test-a-feature-from-your-own-app) first.
 
+![Android 15 screenshot of the Android Views Swipeable Card Deck showing stacked coastal folio cards and action controls.](/screens/card-deck.png)
+
 ## Android Views setup
 
 ### 1. Declare the deck host and swipe badges
@@ -155,6 +157,8 @@ DeckActionBar(
 ```
 
 To drive live **LIKE**, **NOPE**, and **SUPER** overlay indicators in Compose without recomposing card content, read `deckState.swipeProgressX`, `deckState.swipeProgressY`, and `deckState.activeSwipeDirection` inside a `Modifier.graphicsLayer { ... }` block on the overlay badges.
+
+![Android 15 screenshot of the Jetpack Compose Showcase Card Deck stage with swipeable cards and undo controls.](/screens/compose-showcase-deck.png)
 
 ## Explore further
 

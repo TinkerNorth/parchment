@@ -2,14 +2,16 @@
 import { readFileSync, statSync } from "node:fs";
 import assetsManifest from "../../.astro/assets.json";
 import compactManifest from "../../.astro/compact.json";
-import { demos, motionGuide } from "../lib/motion.mjs";
+import { demosForTrack, motionGuide } from "../lib/motion.mjs";
 import { availabilityLabel, to } from "../lib/paths.mjs";
 import Icon from "./Icon.astro";
 import "../styles/showcase.css";
 
 const { next } = Astro.props;
 const labPrefix = next ? "next/" : "";
-const first = demos[0];
+const trackDemos = demosForTrack(next);
+const first = trackDemos[0];
+const initialPreview = next ? assetsManifest.previews.next : assetsManifest.previews.stable;
 const media = JSON.parse(readFileSync(".astro/motion.json", "utf8"));
 const movie = (id) => to("motion/" + id + ".mp4");
 const compactMovie = (id) => to("compact/" + compactManifest[id].file);
@@ -25,7 +27,7 @@ const number = (n) => String(n).padStart(2, "0");
             </h2>
             <div class="show-nav" hidden>
                 <span aria-hidden="true">
-                    <span id="position">01</span> / {number(demos.length)}
+                    <span id="position">01</span> / {number(trackDemos.length)}
                 </span>
                 <button type="button" aria-label="Previous demo" data-step="-1">
                     <Icon name="left" />
@@ -36,7 +38,7 @@ const number = (n) => String(n).padStart(2, "0");
             </div>
         </div>
         <div class="reel" aria-label="Scrolling demos" role="group">
-            {demos.map(({ id, label }) => (
+            {trackDemos.map(({ id, label }) => (
                 <a
                     href={to("gifs/" + id + ".gif")}
                     id={"demo-" + id}
@@ -72,7 +74,7 @@ const number = (n) => String(n).padStart(2, "0");
                     loop
                     preload="none"
                     controls
-                    poster={to("assets/" + assetsManifest.preview.file)}
+                    poster={to("assets/" + initialPreview.file)}
                     aria-label={first.title}
                     aria-describedby={"story-" + first.id}
                 >
@@ -103,7 +105,7 @@ const number = (n) => String(n).padStart(2, "0");
                 </div>
             </div>
             <div class="stories">
-                {demos.map((demo, i) => {
+                {trackDemos.map((demo, i) => {
                     const prefix = demo.preview || next ? "next/" : "";
                     const version = availabilityLabel(demo.preview);
                     const gif = "gifs/" + demo.id + ".gif";
@@ -115,6 +117,7 @@ const number = (n) => String(n).padStart(2, "0");
                             data-compact={compactMovie(demo.id)}
                             data-poster={poster(demo.id)}
                             data-duration={media[demo.id + ".gif"].duration}
+                            data-preview={demo.preview ? "true" : undefined}
                             aria-hidden={i !== 0 ? "true" : "false"}
                         >
                             <div class="eyebrow">

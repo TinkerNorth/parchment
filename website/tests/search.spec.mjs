@@ -59,7 +59,7 @@ test("GIF search prefers the active track on both tracks and supports keyboard e
     const stableInput = page.locator("#search");
     await stableInput.fill("GIF");
     await expect(page.locator("#search-status")).toHaveText(
-        "10 stable results · 10 preview results",
+        "10 stable results · 14 preview results",
     );
     await expect(page.locator("#hits h2")).toHaveText([/Stable/, trackLabel(true)]);
 
@@ -68,12 +68,12 @@ test("GIF search prefers the active track on both tracks and supports keyboard e
     const input = page.locator("#search");
     await input.fill("GIF");
     await expect(page.locator("#search-status")).toHaveText(
-        "10 preview results · 10 stable results",
+        "14 preview results · 10 stable results",
     );
     const preview = page.getByRole("region", { name: trackLabel(true) });
-    const more = preview.getByRole("button", { name: /Show 4 more/ });
+    const more = preview.getByRole("button", { name: /Show 8 more/ });
     await more.press("Enter");
-    await expect(preview.getByRole("link")).toHaveCount(10);
+    await expect(preview.getByRole("link")).toHaveCount(14);
     await expect(preview.getByRole("link").nth(6)).toBeFocused();
 
     await input.fill("layers");

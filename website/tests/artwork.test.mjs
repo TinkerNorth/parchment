@@ -80,20 +80,46 @@ test("every responsive crop is a deduplicated, fingerprinted WebP with exact int
     assert.deepEqual(widthsOf("light", "portrait"), [192, 288, 384, 480]);
 });
 
-test("preview poster is a fingerprinted, smaller WebP matching its manifest dimensions", async () => {
-    const { preview } = assetsManifest;
-    assert.equal(preview.id, "depth");
-    assert.match(preview.file, /^depth-preview-[0-9a-f]{12}\.webp$/);
-    const bytes = readFileSync("dist/assets/" + preview.file);
-    const digest = hash("sha256", bytes);
-    assert.equal(digest, preview.digest);
-    assert.equal(preview.file, `depth-preview-${digest.slice(0, 12)}.webp`);
-    const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
-    assert.equal(info.width, preview.width);
-    assert.equal(info.height, preview.height);
-    assert.equal(info.width, 390);
-    assert.equal(info.height, 260);
-    assert.ok(bytes.length < readFileSync("dist/motion/depth.webp").length);
+test("preview posters and responsive screen thumbnails are fingerprinted, smaller WebPs matching manifest dimensions", async () => {
+    const { preview, previews, screens } = assetsManifest;
+    assert.deepEqual(preview, previews.stable);
+    for (const [track, expectedId] of [
+        ["stable", "depth"],
+        ["next", "coverflow"],
+    ]) {
+        const entry = previews[track];
+        assert.equal(entry.id, expectedId, track);
+        assert.match(entry.file, new RegExp(`^${expectedId}-preview-[0-9a-f]{12}\\.webp$`), track);
+        const bytes = readFileSync("dist/assets/" + entry.file);
+        const digest = hash("sha256", bytes);
+        assert.equal(digest, entry.digest, track);
+        assert.equal(entry.file, `${expectedId}-preview-${digest.slice(0, 12)}.webp`, track);
+        const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+        assert.equal(info.width, entry.width, track);
+        assert.equal(info.height, entry.height, track);
+        assert.equal(info.width, 390, track);
+        assert.equal(info.height, 260, track);
+        assert.ok(bytes.length < readFileSync(`dist/motion/${expectedId}.webp`).length, track);
+    }
+    for (const name of [
+        "spatial-3d",
+        "compose-showcase-3d",
+        "compose-showcase-carousel",
+        "compose-showcase-deck",
+    ]) {
+        const entry = screens[name];
+        assert.ok(entry, `Missing screens manifest entry for ${name}`);
+        assert.match(entry.file, new RegExp(`^screen-${name}-[0-9a-f]{12}\\.webp$`), name);
+        const bytes = readFileSync("dist/assets/" + entry.file);
+        const digest = hash("sha256", bytes);
+        assert.equal(digest, entry.digest, name);
+        const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
+        assert.equal(info.width, entry.width, name);
+        assert.equal(info.height, entry.height, name);
+        assert.equal(info.width, 360, name);
+        assert.equal(info.height, 800, name);
+        assert.ok(bytes.length < readFileSync(`dist/screens/${name}.png`).length, name);
+    }
 });
 
 // The sfnt table directory starts after a 12-byte header. Each 16-byte record
@@ -139,7 +165,8 @@ test("compressed WOFF2 fonts are fingerprinted and preserve Android TTF cmap, na
 test("dist/assets contains only expected fingerprinted assets and licenses with zero dead files", () => {
     const expected = new Set(["Inter-OFL.txt", "RobotoMono-OFL.txt", "Parchment-LICENSE.txt"]);
     for (const entry of Object.values(assetsManifest.fonts)) expected.add(entry.file);
-    expected.add(assetsManifest.preview.file);
+    for (const entry of Object.values(assetsManifest.previews)) expected.add(entry.file);
+    for (const entry of Object.values(assetsManifest.screens)) expected.add(entry.file);
     for (const [name, layouts] of Object.entries(catalog)) {
         for (const [shape, variants] of Object.entries(layouts)) {
             for (const [width, , version] of variants) {

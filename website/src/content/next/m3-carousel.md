@@ -4,6 +4,8 @@ Build Material 3 masked carousels across all five presets — **Hero**, **Multi-
 
 If you have not staged the preview artifacts yet, follow [Try the source build](/next/guides/start/#test-a-feature-from-your-own-app) first.
 
+![Android 15 screenshot of the Jetpack Compose Showcase Material 3 Carousel stage with centered hero card and expanding pill page indicator.](/screens/compose-showcase-carousel.png)
+
 ## Compare all five Material 3 presets
 
 Both [MaskedCarouselView](/next/api/MaskedCarouselView/) (Android Views) and `LazyParchmentCarousel` (Jetpack Compose Native) share the same `MaskedCarouselView.Preset` enum and geometry engine:

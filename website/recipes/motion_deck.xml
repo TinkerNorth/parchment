@@ -1,0 +1,15 @@
+<FrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:p="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="320dp"
+    android:clipChildren="false">
+
+    <mobi.parchment.widget.adapterview.listview.ListView
+        android:id="@+id/prints"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        p:parchment_orientation="vertical" />
+</FrameLayout>

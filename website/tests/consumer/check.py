@@ -169,6 +169,23 @@ def manifest_xml(launcher, activities):
 </manifest>"""
 
 
+PREVIEW_MEDIA = (
+    "CoverFlow",
+    "Deck",
+    "Cube",
+    "CarouselM3",
+)
+
+PREVIEW_LAYOUTS = frozenset(
+    {
+        "motion_coverflow.xml",
+        "motion_deck.xml",
+        "motion_cube.xml",
+        "motion_carousel_m3.xml",
+    }
+)
+
+
 def app_activities(preview):
     activities = [
         "MainActivity",
@@ -195,6 +212,8 @@ def app_activities(preview):
     for item in media:
         activities.extend([item + "Activity", item + "JavaActivity"])
     if preview:
+        for item in PREVIEW_MEDIA:
+            activities.extend([item + "Activity", item + "JavaActivity"])
         activities.extend(
             [
                 "NextGridActivity",
@@ -405,7 +424,13 @@ def motion_examples(root, preview=False, blocks=None):
     for item in media:
         shutil.copy(kotlin / f"{item}Activity.kt", package)
         shutil.copy(source / f"{item}JavaActivity.java", package)
+    if preview:
+        for item in PREVIEW_MEDIA:
+            shutil.copy(kotlin / f"{item}Activity.kt", package)
+            shutil.copy(source / f"{item}JavaActivity.java", package)
     for layout in source.glob("*.xml"):
+        if not preview and layout.name in PREVIEW_LAYOUTS:
+            continue
         shutil.copy(layout, app / "main/res/layout" / layout.name)
     copy_test(root, "app", "MotionTest.kt")
     copy_test(root, "app", "PreviewMotionTest.kt")
@@ -649,8 +674,13 @@ def verify_release_outputs(root, preview):
     if preview:
         app_kept.extend(
             [
+                "com.example.coast.CoverFlowActivity",
+                "com.example.coast.DeckActivity",
+                "com.example.coast.CubeActivity",
+                "com.example.coast.CarouselM3Activity",
                 "com.example.coast.NextGridActivity",
                 "com.example.coast.NextPatternActivity",
+                "mobi.parchment.widget.adapterview.CarouselIndicatorView",
             ]
         )
     app_mapping = (root / "app/build/outputs/mapping/release/mapping.txt").read_text(encoding="utf-8")

@@ -1,7 +1,7 @@
 import { pages, titleFor } from "../lib/content.mjs";
 import { LAB_SECTIONS } from "../lib/lab.mjs";
 import { memberAnchor, memberSignature } from "../lib/members.mjs";
-import { demos } from "../lib/motion.mjs";
+import { demosForTrack } from "../lib/motion.mjs";
 
 const composeAliases = [
     "androidview",
@@ -223,35 +223,37 @@ const demoAliases = {
     paging: ["pager", "pagination", "page snapping"],
     pinned: ["sticky", "sticky headers", "pinned", "pinned headers"],
     scenes: ["scene handoff", "scene transitions"],
+    coverflow: ["coverflow demo", "3d coverflow gif", "coverflow gif"],
+    deck: ["card deck gif", "card deck demo", "swipe deck gif"],
+    cube: ["3d cube", "cube 3d", "3d cube gif", "cube demo"],
+    "carousel-m3": ["centered hero carousel", "m3 carousel gif", "expanding pill indicator"],
 };
 
 function entries(page) {
     const { kind, title, path, prefix, group, terms, description, members, next } = page;
     const version = kind === "donate" ? "shared" : next ? "next" : "stable";
     if (!kind) {
-        return demos
-            .filter((demo) => next || !demo.preview)
-            .map((demo) => ({
-                version,
-                path: prefix + "#demo-" + demo.id,
-                kind: "Demo",
-                title: demo.label,
-                group: demo.id === "stretch" ? "Native Android 12+ overscroll" : demo.title,
-                aliases: [
-                    ...(demoAliases[demo.id] || []),
-                    "gif",
-                    "gifs",
-                    "demo",
-                    "demos",
-                    "animation",
-                    "animations",
-                ],
-                terms:
-                    "Android scrolling download animated GIF video motion " +
-                    demo.title +
-                    " " +
-                    demo.description,
-            }));
+        return demosForTrack(next).map((demo) => ({
+            version,
+            path: prefix + "#demo-" + demo.id,
+            kind: "Demo",
+            title: demo.label,
+            group: demo.id === "stretch" ? "Native Android 12+ overscroll" : demo.title,
+            aliases: [
+                ...(demoAliases[demo.id] || []),
+                "gif",
+                "gifs",
+                "demo",
+                "demos",
+                "animation",
+                "animations",
+            ],
+            terms:
+                "Android scrolling download animated GIF video motion " +
+                demo.title +
+                " " +
+                demo.description,
+        }));
     }
     const entry = {
         version,
