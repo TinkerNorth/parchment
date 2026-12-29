@@ -15,8 +15,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
-import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import mobi.parchment.widget.adapterview.ParallaxOptions
@@ -25,8 +23,11 @@ import mobi.parchment.widget.adapterview.ParallaxView
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
+import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView
+import mobi.parchment.widget.adapterview.listview.ListView
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -220,22 +221,21 @@ class ComposeUpdateStabilityTest {
         private fun locateTarget(screen: ShelfConsumerActivity): View {
             val content = screen.findViewById<ViewGroup>(android.R.id.content)
             return when (kind) {
-                HostKind.SHELF -> screen.findViewById(R.id.compose_shelf)
-                HostKind.LIST -> screen.findViewById(R.id.parchment_compose_list)
-                HostKind.GRID -> screen.findViewById(R.id.parchment_compose_grid)
-                HostKind.PATTERN -> screen.findViewById(R.id.parchment_compose_pattern_grid)
+                HostKind.SHELF, HostKind.LIST -> requireNotNull(findByType(content, ListView::class.java))
+                HostKind.GRID -> requireNotNull(findByType(content, GridView::class.java))
+                HostKind.PATTERN -> requireNotNull(findByType(content, GridPatternView::class.java))
                 HostKind.MASONRY -> requireNotNull(findByType(content, MasonryGridView::class.java))
                 HostKind.JUSTIFIED -> requireNotNull(findByType(content, JustifiedGridView::class.java))
                 HostKind.CAROUSEL -> requireNotNull(findByType(content, MaskedCarouselView::class.java))
-                HostKind.PARALLAX -> screen.findViewById<ParallaxView>(R.id.parchment_compose_pair)
+                HostKind.PARALLAX -> requireNotNull(findByType(content, ParallaxView::class.java))
             }
         }
 
         private fun hasBoundChildren(view: View): Boolean =
             when (view) {
                 is ParallaxView -> {
-                    val front = view.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_foreground)
-                    val back = view.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_background)
+                    val front = view.foregroundPlane()
+                    val back = view.backgroundPlane()
                     front.isNotEmpty() && back.isNotEmpty()
                 }
                 is ViewGroup -> view.isNotEmpty()

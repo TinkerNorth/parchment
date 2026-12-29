@@ -25,6 +25,7 @@ import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefiniti
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridview.GridView
 import mobi.parchment.widget.adapterview.listview.ListView
+import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -176,6 +177,70 @@ internal class ScrollAwaitExtensionsTest {
         assertNull(detached.awaitWithTimeout())
     }
 
+    @Test
+    fun awaitSmoothScrollToPositionWithAlignmentSupportsListGridPatternAndNullFallback() {
+        val list = ListView<Adapter>(controller.get())
+        list.adapter = StableRows(80)
+        root.addView(list, 320, 320)
+        layoutView(list)
+
+        val listAligned = scope.async { list.awaitSmoothScrollToPosition(35, SnapAlignment.START) }
+        finishAnimations()
+        assertEquals(Outcome.COMPLETED, listAligned.awaitWithTimeout())
+
+        val listNullAlign = scope.async { list.awaitSmoothScrollToPosition(10, null) }
+        finishAnimations()
+        assertEquals(Outcome.COMPLETED, listNullAlign.awaitWithTimeout())
+
+        val unstableList = ListView<Adapter>(controller.get())
+        unstableList.adapter = UnstableRows(40)
+        root.addView(unstableList, 320, 320)
+        layoutView(unstableList)
+
+        val unstableAligned = scope.async { unstableList.awaitSmoothScrollToPosition(15, SnapAlignment.CENTER) }
+        assertTrue(unstableAligned.isCompleted)
+        assertNull(unstableAligned.awaitWithTimeout())
+
+        val unstableUnaligned = scope.async { unstableList.awaitSmoothScrollToPosition(15, null) }
+        finishAnimations()
+        assertEquals(Outcome.COMPLETED, unstableUnaligned.awaitWithTimeout())
+
+        val grid = GridView<Adapter>(controller.get())
+        grid.setFixedLaneCount(2)
+        grid.adapter = StableRows(80)
+        root.addView(grid, 320, 320)
+        layoutView(grid)
+        val gridAligned = scope.async { grid.awaitSmoothScrollToPosition(30, SnapAlignment.START) }
+        finishAnimations()
+        assertEquals(Outcome.COMPLETED, gridAligned.awaitWithTimeout())
+
+        val pattern = GridPatternView<Adapter>(controller.get())
+        pattern.add(
+            listOf(
+                GridPatternItemDefinition(0, 0, 1, 1),
+                GridPatternItemDefinition(0, 1, 1, 1),
+            ),
+        )
+        pattern.adapter = StableRows(80)
+        root.addView(pattern, 320, 320)
+        layoutView(pattern)
+        val patternAligned = scope.async { pattern.awaitSmoothScrollToPosition(24, SnapAlignment.START) }
+        finishAnimations()
+        assertEquals(Outcome.COMPLETED, patternAligned.awaitWithTimeout())
+
+        val masonry = MasonryGridView<Adapter>(controller.get())
+        masonry.setFixedLaneCount(2)
+        masonry.adapter = StableRows(40)
+        root.addView(masonry, 320, 320)
+        layoutView(masonry)
+        val masonryAligned = scope.async { masonry.awaitSmoothScrollToPosition(10, SnapAlignment.START) }
+        assertTrue(masonryAligned.isCompleted)
+        assertNull(masonryAligned.awaitWithTimeout())
+        val masonryNullAlign = scope.async { masonry.awaitSmoothScrollToPosition(10, null) }
+        finishAnimations()
+        assertEquals(Outcome.COMPLETED, masonryNullAlign.awaitWithTimeout())
+    }
+
     private fun layoutView(view: View) {
         val exact = View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY)
         view.measure(exact, exact)
@@ -203,6 +268,24 @@ private class StableRows(
     override fun getItem(position: Int): Long = 1_000L + position
 
     override fun getItemId(position: Int): Long = 1_000L + position
+
+    override fun getView(
+        position: Int,
+        convertView: View?,
+        parent: ViewGroup,
+    ): View = convertView ?: View(parent.context).apply { layoutParams = ViewGroup.LayoutParams(100, 100) }
+}
+
+private class UnstableRows(
+    private val count: Int,
+) : IncrementalAdapter() {
+    override fun getCount(): Int = count
+
+    override fun hasStableIds(): Boolean = false
+
+    override fun getItem(position: Int): Int = position
+
+    override fun getItemId(position: Int): Long = position.toLong()
 
     override fun getView(
         position: Int,

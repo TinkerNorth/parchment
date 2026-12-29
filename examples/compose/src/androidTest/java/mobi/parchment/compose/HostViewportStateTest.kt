@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ShelfStateStore
@@ -224,7 +223,7 @@ class HostViewportStateTest {
             val watcher =
                 object : ViewTreeObserver.OnPreDrawListener {
                     override fun onPreDraw(): Boolean {
-                        val candidate = screen.findViewById<ListView<*>>(R.id.parchment_compose_list)
+                        val candidate = screen.findFirstHostView<ListView<*>>()
                         if (candidate != null && candidate.isNotEmpty() && !candidate.isLayoutRequested) {
                             root.viewTreeObserver.removeOnPreDrawListener(this)
                             target = candidate

@@ -548,13 +548,7 @@ class ComposeArchiveTest(ArchiveFixture):
             "mobi/parchment/compose/ParallaxLayers.class",
             "META-INF/test.kotlin_module",
         ]
-        self.layouts = {
-            "res/layout/compose_shelf.xml",
-            "res/layout/parchment_compose_list.xml",
-            "res/layout/parchment_compose_grid.xml",
-            "res/layout/parchment_compose_pattern_grid.xml",
-            "res/layout/parchment_compose_pair.xml",
-        }
+        self.layouts = set()
 
     def test_missing_bytecode_or_kotlin_metadata_fails(self):
         self.write_sources(self.checkout_sources().items())
@@ -593,12 +587,10 @@ class ComposeArchiveTest(ArchiveFixture):
             verify_reader(self.library, "metadata")
         javap.assert_not_called()
 
-    def test_missing_layout_fails_even_with_valid_bytecode(self):
+    def test_programmatic_hosts_require_zero_xml_layouts(self):
         self.write_sources(self.checkout_sources().items())
-        for missing in self.layouts:
-            self.write_aar(self.filenames, omit_layout=missing)
-            with self.subTest(missing=missing), self.assertRaisesRegex(ValueError, "layout"):
-                verify_library(self.library)
+        self.write_aar(self.filenames)
+        verify_library(self.library)
 
     def checkout_sources(self):
         self.enterContext(patch("verify_compose_consumer.ROOT", self.root))

@@ -27,7 +27,6 @@ import androidx.core.view.ViewConfigurationCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ActivityScenario.ActivityAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
@@ -268,7 +267,7 @@ class StatefulShelfTest {
     }
 
     private class Removal(
-        private val shelf: ListView<Adapter>,
+        private val shelf: ListView<*>,
         private val remove: (ShelfConsumerActivity) -> Unit = ShelfConsumerActivity::hideShelf,
     ) : ActivityAction<ShelfConsumerActivity>,
         View.OnAttachStateChangeListener {
@@ -288,7 +287,7 @@ class StatefulShelfTest {
         }
 
         fun verifyReset(activity: ShelfConsumerActivity) {
-            assertNull(activity.findViewById<View>(R.id.compose_shelf))
+            assertNull(activity.findFirstHostView<ListView<*>>())
             assertNull(shelf.adapter)
         }
 
@@ -305,7 +304,7 @@ class StatefulShelfTest {
     }
 
     private class LifecycleHide(
-        private val shelf: ListView<Adapter>,
+        private val shelf: ListView<*>,
     ) : ActivityAction<StatefulShelfLifecycleActivity>,
         View.OnAttachStateChangeListener {
         val detached = CountDownLatch(1)
@@ -413,7 +412,7 @@ class StatefulShelfTest {
     }
 
     private data class Reading(
-        val host: ListView<Adapter>,
+        val host: ListView<*>,
         val leadingId: Long,
         val left: Int,
     )
@@ -424,7 +423,7 @@ class StatefulShelfTest {
     )
 
     private class LifecycleReading(
-        val host: ListView<Adapter>,
+        val host: ListView<*>,
         val count: Int,
         val leading: Card,
         val left: Int,
@@ -464,7 +463,7 @@ class StatefulShelfTest {
         }
 
         override fun onPreDraw(): Boolean {
-            val shelf = root.findViewById<ListView<Adapter>>(R.id.compose_shelf) ?: return true
+            val shelf = root.findFirstHostView<ListView<*>>() ?: return true
             val shelfId = shelf.adapter?.getItemId(0)
             val selectedId = shelf.selectedItemId
             observed = "shelf=$shelfId selected=$selectedId " +
@@ -475,7 +474,7 @@ class StatefulShelfTest {
             return true
         }
 
-        private fun recordFirstVisibleCard(shelf: ListView<Adapter>) {
+        private fun recordFirstVisibleCard(shelf: ListView<*>) {
             for (index in 0 until shelf.childCount) {
                 val card = shelf.getChildAt(index)
                 if (card.right > 0 && card.left < shelf.width) {
@@ -508,7 +507,7 @@ class StatefulShelfTest {
         }
 
         override fun onPreDraw(): Boolean {
-            val shelf = root.findViewById<ListView<Adapter>>(R.id.compose_shelf)
+            val shelf = root.findFirstHostView<ListView<*>>()
             if (shelf != null && shelf.isShown && !shelf.isLayoutRequested) {
                 val count = shelf.count
                 val selectedId = shelf.selectedItemId
@@ -524,7 +523,7 @@ class StatefulShelfTest {
             return true
         }
 
-        private fun recordFirstVisibleCard(shelf: ListView<Adapter>) {
+        private fun recordFirstVisibleCard(shelf: ListView<*>) {
             for (index in 0 until shelf.childCount) {
                 val card = shelf.getChildAt(index)
                 if (card.right > 0 && card.left < shelf.width) {
@@ -614,7 +613,7 @@ class StatefulShelfLifecycleActivity : ComponentActivity() {
 
     fun isRemoved(): Boolean = isHidden() && removedState?.value == true && adapter == null
 
-    fun shelf(): ListView<Adapter>? = findViewById(R.id.compose_shelf)
+    fun shelf(): ListView<*>? = findFirstHostView<ListView<*>>()
 }
 
 private class PrependableShelfAdapter(

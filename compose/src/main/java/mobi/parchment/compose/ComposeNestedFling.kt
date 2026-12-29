@@ -4,10 +4,8 @@
 package mobi.parchment.compose
 
 import android.view.View
-import android.widget.Adapter
 import androidx.core.view.NestedScrollingChildHelper
 import androidx.core.view.ViewCompat
-import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.NestedFlingConnection
 
 internal class ComposeNestedFling(
@@ -55,17 +53,5 @@ internal class ComposeNestedFling(
 
     override fun stop() {
         child.stopNestedScroll(ViewCompat.TYPE_NON_TOUCH)
-    }
-}
-
-internal fun <V : AbstractAdapterView<Adapter, *>> syncNestedFling(
-    host: ParchmentNestedScrollHost<V>,
-    mode: ParchmentNestedScroll,
-) {
-    if (mode == ParchmentNestedScroll.DRAG_AND_FLING) {
-        val connection = host.flingConnection ?: ComposeNestedFling(host.childView).also { host.flingConnection = it }
-        host.childView.setNestedFlingConnection(connection)
-    } else {
-        host.childView.setNestedFlingConnection(null)
     }
 }

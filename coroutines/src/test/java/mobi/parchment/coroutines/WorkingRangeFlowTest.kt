@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -31,6 +32,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -233,6 +235,84 @@ internal class WorkingRangeFlowTest {
         job.cancel()
         drain()
         assertTrue(host.subscriptions.single().isClosed)
+    }
+
+    @Test
+    fun workingRangeEventsBoundedRejectsInvalidCapacityAndSuspendOverflowFailFast() {
+        assertThrows(IllegalArgumentException::class.java) {
+            host.workingRangeEvents(capacity = 0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            host.workingRangeEvents(capacity = -4)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            host.workingRangeEvents(capacity = Channel.UNLIMITED)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            host.workingRangeEvents(capacity = Channel.CONFLATED)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            host.workingRangeEvents(capacity = 4, onBufferOverflow = BufferOverflow.SUSPEND)
+        }
+
+        // Default overflow policy for bounded workingRangeEvents(capacity) is DROP_OLDEST.
+        val gate = CompletableDeferred<Unit>()
+        val seen = mutableListOf<WorkingRangeEvent>()
+        val job =
+            scope.launch {
+                host.workingRangeEvents(capacity = 2).collect { event ->
+                    seen += event
+                    gate.await()
+                }
+            }
+        drain()
+        assertEquals(1, seen.size)
+        repeat(5) {
+            assertTrue(host.scrollByPixels(120) > 0)
+            layoutHost()
+        }
+        assertTrue(gate.complete(Unit))
+        drain()
+        assertEquals(3, seen.size)
+        job.cancel()
+        drain()
+    }
+
+    @Test
+    fun workingRangeEventModelsProvideExplicitValueSemanticsWithoutDataClassCopy() {
+        val snapshotA = WorkingRangeEvent.SnapshotChanged(WorkingRangeSnapshot.EMPTY)
+        val snapshotB = WorkingRangeEvent.SnapshotChanged(WorkingRangeSnapshot.EMPTY)
+        assertEquals(snapshotA, snapshotB)
+        assertEquals(snapshotA.hashCode(), snapshotB.hashCode())
+        assertTrue(snapshotA.toString().startsWith("SnapshotChanged("))
+
+        val enteredA = WorkingRangeEvent.ItemEntered(3, WorkingRangeTier.PRELOAD)
+        val enteredB = WorkingRangeEvent.ItemEntered(3, WorkingRangeTier.PRELOAD)
+        val enteredOther = WorkingRangeEvent.ItemEntered(4, WorkingRangeTier.DISPLAY)
+        assertEquals(enteredA, enteredB)
+        assertEquals(enteredA.hashCode(), enteredB.hashCode())
+        assertNotEquals(enteredA, enteredOther)
+        assertEquals("ItemEntered(position=3, tier=PRELOAD)", enteredA.toString())
+
+        val exitedA = WorkingRangeEvent.ItemExited(3, WorkingRangeTier.PRELOAD)
+        val exitedB = WorkingRangeEvent.ItemExited(3, WorkingRangeTier.PRELOAD)
+        assertEquals(exitedA, exitedB)
+        assertEquals(exitedA.hashCode(), exitedB.hashCode())
+        assertNotEquals(enteredA, exitedA)
+        assertEquals("ItemExited(position=3, tier=PRELOAD)", exitedA.toString())
+
+        val modelClasses =
+            listOf(
+                WorkingRangeEvent.SnapshotChanged::class.java,
+                WorkingRangeEvent.ItemEntered::class.java,
+                WorkingRangeEvent.ItemExited::class.java,
+            )
+        for (modelClass in modelClasses) {
+            assertFalse(
+                "${modelClass.simpleName} must not expose Kotlin data-class copy()",
+                modelClass.declaredMethods.any { it.name == "copy" },
+            )
+        }
     }
 
     @Test

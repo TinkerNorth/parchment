@@ -18,7 +18,6 @@ import androidx.core.view.isNotEmpty
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.MaskedCarouselView.Preset
 import mobi.parchment.widget.adapterview.ParallaxOptions
@@ -28,8 +27,11 @@ import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView
 import mobi.parchment.widget.adapterview.gridpatternview.SectionLayout
 import mobi.parchment.widget.adapterview.gridview.GridSpanSizeLookup
+import mobi.parchment.widget.adapterview.gridview.GridView
+import mobi.parchment.widget.adapterview.listview.ListView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -78,10 +80,10 @@ class AllHostControllersTest {
         assertFalse(carousel.isHardwareShaderMaskingActive)
         assertFalse(parallax.isHardwareBackgroundPlaneActive)
 
-        grid.setMinLaneSize(80)
-        grid.setSpanSizeLookup(null)
-        grid.setSnapAlignment(SnapAlignment(0.0, 0.0))
-        pattern.setSnapAlignment(SnapAlignment(0.0, 0.0))
+        grid.minLaneSizePx = 80
+        grid.spanSizeLookup = null
+        grid.snapAlignment = SnapAlignment(0.0, 0.0)
+        pattern.snapAlignment = SnapAlignment(0.0, 0.0)
 
         runBlocking {
             assertNull(grid.smoothScrollToItemId(1_000L, SnapAlignment(0.0, 0.0)))
@@ -91,7 +93,7 @@ class AllHostControllersTest {
 
         var invalidMinLane: IllegalArgumentException? = null
         try {
-            grid.setMinLaneSize(0)
+            grid.minLaneSizePx = 0
         } catch (expected: IllegalArgumentException) {
             invalidMinLane = expected
         }
@@ -113,7 +115,7 @@ class AllHostControllersTest {
             )
         }
         val active = requireNotNull(controller)
-        val view = awaitViewById<AbstractAdapterView<*, *>>(R.id.compose_shelf)
+        val view = awaitViewOfType<ListView<*>>()
         assertTrue(active.isAttached)
 
         activity.scenario.onActivity {
@@ -133,13 +135,13 @@ class AllHostControllersTest {
             ParchmentGrid(2L, rows, 2, remembered)
         }
         val active = requireNotNull(controller)
-        val view = awaitViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_grid)
+        val view = awaitViewOfType<GridView<*>>()
         assertEquals(2, active.resolvedLaneCount)
 
         activity.scenario.onActivity {
-            active.setSpanSizeLookup(FixedSpanLookup(2))
-            active.setMinLaneSize(60)
-            active.setSnapAlignment(SnapAlignment(0.0, 0.0))
+            active.spanSizeLookup = FixedSpanLookup(2)
+            active.minLaneSizePx = 60
+            active.snapAlignment = SnapAlignment(0.0, 0.0)
         }
         assertTrue(awaitPredicate(view) { active.resolvedLaneCount == 4 })
         val outcome = runBlocking { active.smoothScrollToItemId(rows.getItemId(10), SnapAlignment(0.0, 0.0)) }
@@ -155,10 +157,10 @@ class AllHostControllersTest {
             ParchmentPatternGrid(3L, rows, mosaic, remembered)
         }
         val active = requireNotNull(controller)
-        val view = awaitViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_pattern_grid)
+        val view = awaitViewOfType<GridPatternView<*>>()
         assertTrue(active.isAttached)
 
-        activity.scenario.onActivity { active.setSnapAlignment(SnapAlignment(0.0, 0.0)) }
+        activity.scenario.onActivity { active.snapAlignment = SnapAlignment(0.0, 0.0) }
         val outcome = runBlocking { active.smoothScrollToItemId(rows.getItemId(8), SnapAlignment(0.0, 0.0)) }
         assertEquals(Outcome.COMPLETED, outcome)
         assertTrue(awaitPredicate(view) { active.firstVisiblePosition <= 8 && active.lastVisiblePosition >= 8 })
@@ -232,9 +234,9 @@ class AllHostControllersTest {
         }
         assertTrue(mounted.value.committed.await(8, TimeUnit.SECONDS))
 
-        val stage = awaitViewById<ParallaxView>(R.id.parchment_compose_pair)
-        val front = stage.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_foreground)
-        val back = stage.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_background)
+        val stage = awaitViewOfType<ParallaxView>()
+        val front = stage.foregroundPlane()
+        val back = stage.backgroundPlane()
         assertTrue(awaitPredicate(front) { front.isNotEmpty() && back.isNotEmpty() })
 
         activity.scenario.onActivity {
@@ -300,7 +302,7 @@ class AllHostControllersTest {
         assertTrue("Host committed", committed.await(8, TimeUnit.SECONDS))
     }
 
-    private fun <T : View> awaitViewById(viewId: Int): T {
+    private inline fun <reified T : View> awaitViewOfType(): T {
         val ready = CountDownLatch(1)
         var found: T? = null
         activity.scenario.onActivity { screen ->
@@ -308,7 +310,7 @@ class AllHostControllersTest {
             val watcher =
                 object : ViewTreeObserver.OnPreDrawListener {
                     override fun onPreDraw(): Boolean {
-                        val candidate = screen.findViewById<T>(viewId)
+                        val candidate = screen.findFirstHostView<T>()
                         if (candidate != null && isReady(candidate)) {
                             root.viewTreeObserver.removeOnPreDrawListener(this)
                             found = candidate
@@ -322,7 +324,7 @@ class AllHostControllersTest {
             root.viewTreeObserver.addOnPreDrawListener(watcher)
             root.invalidate()
         }
-        assertTrue("View $viewId ready", ready.await(8, TimeUnit.SECONDS))
+        assertTrue("View ${T::class.java.simpleName} ready", ready.await(8, TimeUnit.SECONDS))
         return requireNotNull(found)
     }
 
@@ -383,8 +385,8 @@ class AllHostControllersTest {
     private fun isReady(view: View): Boolean =
         when (view) {
             is ParallaxView -> {
-                val front = view.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_foreground)
-                val back = view.findViewById<AbstractAdapterView<*, *>>(R.id.parchment_compose_background)
+                val front = view.foregroundPlane()
+                val back = view.backgroundPlane()
                 !view.isLayoutRequested && front.isNotEmpty() && back.isNotEmpty()
             }
             is ViewGroup -> !view.isLayoutRequested && view.isNotEmpty()

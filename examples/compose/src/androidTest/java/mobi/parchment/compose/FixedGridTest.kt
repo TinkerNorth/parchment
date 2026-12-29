@@ -12,7 +12,6 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.test.core.app.ActivityScenario.ActivityAction
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import mobi.parchment.compose.library.R
 import mobi.parchment.widget.adapterview.gridview.GridView
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -92,7 +91,7 @@ class FixedGridTest {
         var observers = 0
 
         override fun perform(activity: ShelfConsumerActivity) {
-            grid = activity.findViewById(R.id.parchment_compose_grid)
+            grid = requireNotNull(activity.findFirstHostView<GridView<*>>())
             grid.viewTreeObserver.addOnPreDrawListener(this)
             grid.invalidate()
         }
@@ -105,7 +104,7 @@ class FixedGridTest {
         }
 
         fun verify(activity: ShelfConsumerActivity) {
-            assertSame(grid, activity.findViewById<View>(R.id.parchment_compose_grid))
+            assertSame(grid, activity.findFirstHostView<GridView<*>>())
             assertSame(rows, grid.adapter)
             assertEquals(columns, grid.resolvedLaneCount)
             val collection = requireNotNull(grid.createAccessibilityNodeInfo().collectionInfo)

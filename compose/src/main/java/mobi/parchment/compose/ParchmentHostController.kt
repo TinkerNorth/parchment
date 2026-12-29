@@ -7,7 +7,6 @@ import android.widget.AdapterView
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Stable
 import mobi.parchment.widget.adapterview.AbstractAdapterView
-import mobi.parchment.widget.adapterview.ActivePlaybackFocusController
 import mobi.parchment.widget.adapterview.FoldHingeBounds
 import mobi.parchment.widget.adapterview.HapticDetentConfig
 import mobi.parchment.widget.adapterview.ItemMotionPolicy
@@ -31,16 +30,18 @@ import mobi.parchment.widget.adapterview.ViewportState
  */
 @Stable
 @Suppress("TooManyFunctions")
-public open class ParchmentHostController(
+public sealed class ParchmentHostController(
     public val state: ShelfStateStore,
 ) {
-    internal val bridge: HostControllerBridge = HostControllerBridge(this)
+    private val lifecycleAdapter = ControllerLifecycleAdapter(this)
 
-    private var itemMotionPolicy: ItemMotionPolicy? = null
-    private var hapticDetentConfig: HapticDetentConfig? = null
-    private var prependAnchorPolicy: PrependAnchorPolicy = PrependAnchorPolicy.DEFAULT
-    private var foldHingeBounds: FoldHingeBounds? = null
-    private var focusAlignment: SnapAlignment? = null
+    internal val bridge: HostControllerBridge = HostControllerBridge(lifecycleAdapter)
+
+    private var itemMotionPolicyValue: ItemMotionPolicy? = null
+    private var hapticDetentConfigValue: HapticDetentConfig? = null
+    private var prependAnchorPolicyValue: PrependAnchorPolicy = PrependAnchorPolicy.DEFAULT
+    private var foldHingeBoundsValue: FoldHingeBounds? = null
+    private var focusAlignmentValue: SnapAlignment? = null
 
     internal val attachedView: AbstractAdapterView<*, *>?
         get() = bridge.attachedView
@@ -82,7 +83,7 @@ public open class ParchmentHostController(
      * [AdapterView.INVALID_POSITION] (`-1`) when no item has focus or the host is detached.
      */
     public val focusedPosition: Int
-        get() = bridge.focusedPosition
+        get() = bridge.focus.focusedPosition
 
     /** Snapshot-backed list of currently checked stable item IDs. */
     public val checkedItemIds: List<Long>
@@ -94,14 +95,77 @@ public open class ParchmentHostController(
 
     /**
      * Snapshot-backed opt-in prefetch and working-range configuration for the attached host.
-     * Defaults to `null` (disabled). Resetting to `null` or [ParchmentPrefetchConfig.Disabled]
+     * Defaults to `null` (disabled). Resetting to `null` or [ParchmentHostPrefetchConfig.Disabled]
      * cancels active speculative preparations immediately.
      */
     @set:MainThread
-    public var prefetchConfig: ParchmentPrefetchConfig?
+    public var prefetchConfig: ParchmentHostPrefetchConfig?
         get() = bridge.prefetchConfig
         set(value) {
             bridge.updatePrefetchConfig(value)
+        }
+
+    /**
+     * Opt-in per-item visual transform policy applied to the attached host and retained across
+     * reattachments, or `null` when disabled.
+     */
+    @set:MainThread
+    public var itemMotionPolicy: ItemMotionPolicy?
+        get() = itemMotionPolicyValue
+        set(value) {
+            itemMotionPolicyValue = value
+            attachedView?.setItemMotionPolicy(value)
+        }
+
+    /**
+     * Velocity-aware haptic detent configuration applied to the attached host and retained across
+     * reattachments, or `null` when disabled.
+     */
+    @set:MainThread
+    public var hapticDetentConfig: HapticDetentConfig?
+        get() = hapticDetentConfigValue
+        set(value) {
+            hapticDetentConfigValue = value
+            attachedView?.setHapticDetentConfig(value)
+        }
+
+    /**
+     * Prepend anchoring policy applied to the attached host and retained across reattachments.
+     */
+    @set:MainThread
+    public var prependAnchorPolicy: PrependAnchorPolicy
+        get() = prependAnchorPolicyValue
+        set(value) {
+            prependAnchorPolicyValue = value
+            attachedView?.setPrependAnchorPolicy(value)
+        }
+
+    /**
+     * Foldable hinge bounds in host-view pixel coordinates applied to the attached host and
+     * retained across reattachments, or `null` when flat or cleared.
+     */
+    @set:MainThread
+    public var foldHingeBounds: FoldHingeBounds?
+        get() = foldHingeBoundsValue
+        set(value) {
+            foldHingeBoundsValue = value
+            val view = attachedView ?: return
+            view.setFoldHingeBounds(value)
+            if (view.isLayoutRequested) {
+                bridge.schedulePostLayoutSync(view)
+            }
+        }
+
+    /**
+     * Reading-line alignment for keyboard-focused descendants on the padded scroll axis, retained
+     * across reattachments, or `null` when focus keyline alignment is disabled.
+     */
+    @set:MainThread
+    public var focusAlignment: SnapAlignment?
+        get() = focusAlignmentValue
+        set(value) {
+            focusAlignmentValue = value
+            attachedView?.setFocusAlignment(value)
         }
 
     /**
@@ -111,7 +175,7 @@ public open class ParchmentHostController(
      */
     @MainThread
     public fun scrollToPosition(position: Int) {
-        bridge.clearPendingFocus()
+        bridge.focus.clearPendingFocus()
         attachedView?.scrollToPosition(position)
     }
 
@@ -127,7 +191,7 @@ public open class ParchmentHostController(
         position: Int,
         edgeFromPaddingPx: Int,
     ) {
-        bridge.clearPendingFocus()
+        bridge.focus.clearPendingFocus()
         attachedView?.scrollToPositionWithOffset(position, edgeFromPaddingPx)
     }
 
@@ -139,7 +203,7 @@ public open class ParchmentHostController(
      */
     @MainThread
     public fun scrollByPixels(distancePx: Int): Int {
-        bridge.clearPendingFocus()
+        bridge.focus.clearPendingFocus()
         return attachedView?.scrollByPixels(distancePx) ?: 0
     }
 
@@ -203,80 +267,16 @@ public open class ParchmentHostController(
         bridge.syncCheckedState(view)
     }
 
-    /**
-     * Installs or clears an opt-in per-item visual transform [policy] on the attached host and
-     * retains it across reattachments.
-     *
-     * @param policy per-item motion policy, or `null` to disable
-     */
-    @MainThread
-    public fun setItemMotionPolicy(policy: ItemMotionPolicy?) {
-        itemMotionPolicy = policy
-        attachedView?.setItemMotionPolicy(policy)
-    }
-
-    /** Re-evaluates the active [ItemMotionPolicy] across attached child views; no-ops while detached. */
+    /** Re-evaluates the active [itemMotionPolicy] across attached child views; no-ops while detached. */
     @MainThread
     public fun refreshItemMotion() {
         attachedView?.refreshItemMotion()
     }
 
     /**
-     * Configures or clears velocity-aware haptic detents on the attached host and retains [config]
-     * across reattachments.
-     *
-     * @param config haptic detent configuration, or `null` to disable
-     */
-    @MainThread
-    public fun setHapticDetentConfig(config: HapticDetentConfig?) {
-        hapticDetentConfig = config
-        attachedView?.setHapticDetentConfig(config)
-    }
-
-    /**
-     * Configures how the viewport anchor reacts when items are prepended at the start of the
-     * collection, retaining [policy] across reattachments.
-     *
-     * @param policy prepend anchoring policy
-     */
-    @MainThread
-    public fun setPrependAnchorPolicy(policy: PrependAnchorPolicy) {
-        prependAnchorPolicy = policy
-        attachedView?.setPrependAnchorPolicy(policy)
-    }
-
-    /**
-     * Supplies or clears foldable hinge geometry in host-view pixel coordinates and retains
-     * [bounds] across reattachments.
-     *
-     * @param bounds foldable hinge bounds in host coordinates, or `null` to clear
-     */
-    @MainThread
-    public fun setFoldHingeBounds(bounds: FoldHingeBounds?) {
-        foldHingeBounds = bounds
-        val view = attachedView ?: return
-        view.setFoldHingeBounds(bounds)
-        if (view.isLayoutRequested) {
-            bridge.schedulePostLayoutSync(view)
-        }
-    }
-
-    /**
-     * Aligns the keyboard-focused descendant on the padded scroll axis and retains [alignment]
-     * across reattachments. Pass `null` to clear focus keyline alignment.
-     *
-     * @param alignment reading-line alignment for focused descendants, or `null` to disable
-     */
-    @MainThread
-    public fun setFocusAlignment(alignment: SnapAlignment?) {
-        focusAlignment = alignment
-        attachedView?.setFocusAlignment(alignment)
-    }
-
-    /**
      * Scrolls to reveal adapter [position] when needed and requests focus on that item view.
      *
-     * If [position] is already drawn, focus is requested immediately; if offscreen, a one-shot
+     * If [position] is already drawn, focus is requested immediately; if offscreen, a generation-scoped
      * focus request is applied after the reveal layout pass completes. Returns `false` when
      * detached, not attached to a window, out of bounds, or unable to focus a drawn item.
      *
@@ -284,14 +284,22 @@ public open class ParchmentHostController(
      * @return `true` if focus was granted immediately or scheduled for an offscreen reveal pass
      */
     @MainThread
-    public fun focusPosition(position: Int): Boolean = bridge.focusPosition(position)
+    public fun focusPosition(position: Int): Boolean {
+        val view = attachedView
+        return bridge.focus.focusPosition(view, position) {
+            if (view != null) {
+                bridge.schedulePostLayoutSync(view)
+            }
+        }
+    }
 
     /**
-     * Observes deterministic single-winner autoplay playback focus across eligible items of the
-     * attached host, returning `null` while detached.
+     * Registers deterministic single-winner autoplay playback focus observation owned by this
+     * controller.
      *
-     * The caller owns the returned [ActivePlaybackFocusController] and should call
-     * [ActivePlaybackFocusController.close] when observation is no longer needed.
+     * May be called before or after attachment; the returned [ParchmentPlaybackFocusHandle]
+     * automatically binds to the active host view and rebinds across detach/reattach transitions
+     * until [ParchmentPlaybackFocusHandle.close] is called.
      *
      * @param config playback focus configuration controlling visibility, dwell, hysteresis, and
      * velocity gating
@@ -299,14 +307,14 @@ public open class ParchmentHostController(
      * as eligible
      * @param listener callback notified when the active playback item, pre-buffer candidate, or
      * velocity suppression state changes
-     * @return closeable [ActivePlaybackFocusController], or `null` while detached
+     * @return closeable [ParchmentPlaybackFocusHandle] tracking playback focus across host lifecycles
      */
     @MainThread
     public fun observePlaybackFocus(
         config: PlaybackFocusConfig = PlaybackFocusConfig.defaults(),
         eligibility: PlaybackEligibilityPredicate? = null,
         listener: OnActivePlaybackItemListener,
-    ): ActivePlaybackFocusController? = attachedView?.observePlaybackFocus(config, eligibility, listener)
+    ): ParchmentPlaybackFocusHandle = bridge.observePlaybackFocus(config, eligibility, listener)
 
     /**
      * Starts an animated scroll to [position] on the main looper and awaits its terminal [Outcome].
@@ -323,13 +331,16 @@ public open class ParchmentHostController(
             attachedView?.smoothScrollToPosition(position, receipt) == true
         }
 
-    internal fun applyHostSettings(view: AbstractAdapterView<*, *>) {
-        view.setItemMotionPolicy(itemMotionPolicy)
-        view.setHapticDetentConfig(hapticDetentConfig)
-        view.setPrependAnchorPolicy(prependAnchorPolicy)
-        view.setFoldHingeBounds(foldHingeBounds)
-        view.setFocusAlignment(focusAlignment)
+    internal fun applyAllSettings(view: AbstractAdapterView<*, *>) {
+        view.setItemMotionPolicy(itemMotionPolicyValue)
+        view.setHapticDetentConfig(hapticDetentConfigValue)
+        view.setPrependAnchorPolicy(prependAnchorPolicyValue)
+        view.setFoldHingeBounds(foldHingeBoundsValue)
+        view.setFocusAlignment(focusAlignmentValue)
+        applyViewSettings(view)
     }
+
+    internal open fun applyViewSettings(view: AbstractAdapterView<*, *>) {}
 
     internal open fun resetViewSettings(view: AbstractAdapterView<*, *>) {}
 
@@ -338,13 +349,22 @@ public open class ParchmentHostController(
     internal open fun clearViewState() {}
 }
 
-internal fun ParchmentHostController.applySettings(view: AbstractAdapterView<*, *>) {
-    applyHostSettings(view)
-    when (this) {
-        is ParchmentListController -> applyListSettings(view)
-        is ParchmentShelfController -> applyShelfSettings(view)
-        is ParchmentGridController -> applyGridSettings(view)
-        is ParchmentPatternGridController -> applyPatternSettings(view)
-        is ParchmentParallaxController -> applyParallaxSettings(view)
+private class ControllerLifecycleAdapter(
+    private val controller: ParchmentHostController,
+) : HostLifecycleCallbacks {
+    override fun applySettings(view: AbstractAdapterView<*, *>) {
+        controller.applyAllSettings(view)
+    }
+
+    override fun resetSettings(view: AbstractAdapterView<*, *>) {
+        controller.resetViewSettings(view)
+    }
+
+    override fun syncState(view: AbstractAdapterView<*, *>) {
+        controller.syncViewState(view)
+    }
+
+    override fun clearState() {
+        controller.clearViewState()
     }
 }
