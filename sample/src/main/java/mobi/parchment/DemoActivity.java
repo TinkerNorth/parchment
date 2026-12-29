@@ -14,6 +14,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
@@ -27,6 +28,9 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
+import com.bumptech.glide.Glide;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import mobi.parchment.adpf.AdpfWorkloadHintSink;
 import mobi.parchment.playground.OrientationOption;
@@ -98,9 +102,13 @@ public final class DemoActivity extends Activity {
     @Nullable private CaptureHooks.Session mCaptureHarness;
     @Nullable private View mCarouselControlsView;
     private Dialog mCarouselPresetDialog;
+    private Dialog mTvOptionsDialog;
     private Dialog mXmlDialog;
     private Dialog mScrollToDialog;
     private EditText mScrollToPositionView;
+    @Nullable private TvAudioFeedback mAudio;
+    @Nullable private TvControllerHintBar mHintBar;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     public static Intent intentFor(final Context context, final PlaygroundOptions options) {
         final Intent intent = new Intent(context, DemoActivity.class);
@@ -124,10 +132,16 @@ public final class DemoActivity extends Activity {
                 preset == null ? PlaygroundOptions.fromBundle(optionsBundle) : preset.getOptions();
         final ViewKind viewKind = options.getViewKind();
         setTitle(preset == null ? R.string.demo_custom : preset.getTitleResourceId());
+        final boolean tvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
+            if (tvMode) {
+                actionBar.hide();
+            } else {
+                actionBar.setDisplayHomeAsUpEnabled(true);
+            }
         }
+        mAudio = new TvAudioFeedback(this);
         final TextView description = findViewById(R.id.demo_description);
         if (preset == null) {
             final int direction =
@@ -222,6 +236,25 @@ public final class DemoActivity extends Activity {
         findViewById(R.id.demo_show_xml).setOnClickListener(new ShowDialog(mXmlDialog));
         if (wasShown(savedInstanceState, STATE_IS_XML_SHOWN)) {
             mXmlDialog.show();
+        }
+        final View tvOptionsButton = findViewById(R.id.demo_tv_options);
+        tvOptionsButton.setOnClickListener(new ShowTvOptionsClick(this));
+        if (tvMode) {
+            tvOptionsButton.setVisibility(View.VISIBLE);
+            TvMode.applyHorizontalOverscanPadding(description);
+            TvMode.applyHorizontalOverscanPadding(findViewById(R.id.demo_bottom_bar));
+            TvFocusHelper.disableClippingForFocus(view);
+            mAudio.manageSystemSoundSuppression(view);
+            if (!CaptureHooks.shouldHideChrome(this)) {
+                final LinearLayout root = findViewById(R.id.demo_root);
+                mHintBar =
+                        TvControllerHintBar.attachIfTv(
+                                root,
+                                mCoastalShelves != null
+                                        ? R.string.tv_hint_shelves
+                                        : R.string.tv_hint_demo,
+                                mAudio);
+            }
         }
 
         final ViewGroup contentRoot = findViewById(android.R.id.content);
@@ -365,10 +398,223 @@ public final class DemoActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (mAudio != null) {
+            mAudio.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mAudio != null) {
+            mAudio.onResume();
+        }
+        if (mHintBar != null) {
+            mHintBar.refreshSoundChip();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mAudio != null) {
+            mAudio.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN && mCoastalShelves != null) {
+            mCoastalShelves.trimMemory();
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
+        if (mCoastalShelves != null) {
+            mCoastalShelves.trimMemory();
+        }
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            if (handleDemoKeyDown(keyCode, event)) {
+                mHandledKeyCode = keyCode;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleDemoKeyDown(final int keyCode, final KeyEvent event) {
+        final boolean repeating = event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!repeating && mAudio != null) {
+                final boolean on = mAudio.toggleUserEnabled();
+                if (mHintBar != null) {
+                    mHintBar.refreshSoundChip();
+                }
+                if (on) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!repeating) {
+                showTvOptionsDialog();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+            if (mCoastalCarousel != null) {
+                if (!repeating) {
+                    mCoastalCarousel.stepPreset(-1);
+                    if (mAudio != null) {
+                        mAudio.playFocusTick();
+                    }
+                }
+                return true;
+            }
+            if (mPinchZoom != null) {
+                if (!repeating) {
+                    mPinchZoom.zoomOut();
+                    if (mAudio != null) {
+                        mAudio.playFocusTick();
+                    }
+                }
+                return true;
+            }
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
+            if (mCoastalCarousel != null) {
+                if (!repeating) {
+                    mCoastalCarousel.stepPreset(1);
+                    if (mAudio != null) {
+                        mAudio.playFocusTick();
+                    }
+                }
+                return true;
+            }
+            if (mPinchZoom != null) {
+                if (!repeating) {
+                    mPinchZoom.zoomIn();
+                    if (mAudio != null) {
+                        mAudio.playFocusTick();
+                    }
+                }
+                return true;
+            }
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y && mCoastalShelves != null) {
+            if (!repeating) {
+                if (mCoastalShelves.openFocusedFieldNote(mCollectionView) && mAudio != null) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    void showTvOptionsDialog() {
+        if (mTvOptionsDialog != null) {
+            mTvOptionsDialog.dismiss();
+        }
+        final List<CharSequence> labels = new ArrayList<>();
+        final List<Runnable> actions = new ArrayList<>();
+        if (mCoastalCarousel != null) {
+            final String on = getString(R.string.tv_state_on);
+            final String off = getString(R.string.tv_state_off);
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_preset,
+                            getString(carouselPresetLabel(mCoastalCarousel.preset()))));
+            actions.add(this::showCarouselPresetDialog);
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_vertical,
+                            mCoastalCarousel.isVertical() ? on : off));
+            actions.add(() -> mCoastalCarousel.setVertical(!mCoastalCarousel.isVertical()));
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_circular,
+                            mCoastalCarousel.isCircularScroll() ? on : off));
+            actions.add(
+                    () -> mCoastalCarousel.setCircularScroll(!mCoastalCarousel.isCircularScroll()));
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_autoplay,
+                            mCoastalCarousel.isAutoPlayEnabled() ? on : off));
+            actions.add(() ->
+                    mCoastalCarousel.setAutoPlayEnabled(!mCoastalCarousel.isAutoPlayEnabled()));
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_indicator,
+                            getString(
+                                    CoastalCarousel.indicatorStyleLabelRes(
+                                            mCoastalCarousel.indicatorStyle()))));
+            actions.add(() -> mCoastalCarousel.cycleIndicatorStyle());
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_tap_focus,
+                            mCoastalCarousel.isTapToFocusEnabled() ? on : off));
+            actions.add(() ->
+                    mCoastalCarousel.setTapToFocusEnabled(!mCoastalCarousel.isTapToFocusEnabled()));
+            labels.add(
+                    getString(
+                            R.string.tv_carousel_option_parallax,
+                            mCoastalCarousel.isParallaxEnabled() ? on : off));
+            actions.add(() ->
+                    mCoastalCarousel.setParallaxEnabled(!mCoastalCarousel.isParallaxEnabled()));
+        }
+        if (mChapterPrints != null) {
+            labels.add(getString(R.string.demo_winter_opening));
+            actions.add(() -> mChapterPrints.returnToWinterOpening());
+        }
+        labels.add(
+                getString(
+                        mCoastalShelves == null
+                                ? R.string.demo_scroll_to
+                                : R.string.coastal_go_to));
+        actions.add(() -> mScrollToDialog.show());
+
+        final CharSequence[] items = labels.toArray(new CharSequence[0]);
+        mTvOptionsDialog =
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.tv_options_title)
+                        .setItems(items, new RunOptionAction(actions))
+                        .setNegativeButton(R.string.demo_close, null)
+                        .create();
+        mTvOptionsDialog.show();
+    }
+
+    @Override
     protected void onDestroy() {
         if (mCaptureHarness != null) {
             mCaptureHarness.close();
             mCaptureHarness = null;
+        }
+        if (mAudio != null) {
+            mAudio.release();
+            mAudio = null;
+        }
+        if (mTvOptionsDialog != null) {
+            mTvOptionsDialog.dismiss();
+            mTvOptionsDialog = null;
         }
         if (mCarouselPresetDialog != null) {
             mCarouselPresetDialog.dismiss();
@@ -795,6 +1041,35 @@ public final class DemoActivity extends Activity {
             return false;
         }
         return savedInstanceState.getBoolean(key);
+    }
+
+    private static final class ShowTvOptionsClick implements View.OnClickListener {
+        private final DemoActivity mActivity;
+
+        private ShowTvOptionsClick(final DemoActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void onClick(final View view) {
+            mActivity.showTvOptionsDialog();
+        }
+    }
+
+    private static final class RunOptionAction implements DialogInterface.OnClickListener {
+        private final List<Runnable> mActions;
+
+        private RunOptionAction(final List<Runnable> actions) {
+            mActions = actions;
+        }
+
+        @Override
+        public void onClick(final DialogInterface dialog, final int which) {
+            if (which >= 0 && which < mActions.size()) {
+                mActions.get(which).run();
+            }
+            dialog.dismiss();
+        }
     }
 
     private static final class CarouselPresetChoice implements DialogInterface.OnClickListener {

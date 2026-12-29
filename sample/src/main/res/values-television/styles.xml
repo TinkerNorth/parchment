@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 10-foot TV typography floor: >= 14sp captions/chips, >= 16sp body, >= 24sp titles. -->
+<resources>
+    <style name="SuiteTitle" parent="SuiteMonoFace">
+        <item name="android:textSize">28sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+    </style>
+
+    <style name="SuiteHeading" parent="SuiteMonoFace">
+        <item name="android:textSize">20sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+    </style>
+
+    <style name="SuiteBody" parent="SuiteBodyFace">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/suite_text</item>
+    </style>
+
+    <style name="SuiteCaption" parent="SuiteBodyFace">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/suite_muted</item>
+    </style>
+
+    <style name="MenuEyebrow" parent="SuiteMonoFace">
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textAllCaps">true</item>
+        <item name="android:textColor">@color/suite_accent</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+
+    <style name="CoastPlateIndex" parent="SuiteMonoFace">
+        <item name="android:textSize">14sp</item>
+        <item name="android:textColor">@color/suite_accent</item>
+    </style>
+
+    <style name="SpatialChip" parent="SuiteSecondaryButton">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">@dimen/suite_space_md</item>
+        <item name="android:paddingEnd">@dimen/suite_space_md</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:maxLines">1</item>
+    </style>
+</resources>

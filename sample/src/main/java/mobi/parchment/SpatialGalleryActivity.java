@@ -8,14 +8,18 @@ import android.app.Activity;
 import android.content.Intent;
 import android.os.Bundle;
 import android.util.DisplayMetrics;
+import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.bumptech.glide.Glide;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -36,6 +40,7 @@ import mobi.parchment.widget.adapterview.CardTransformPresets;
 import mobi.parchment.widget.adapterview.HapticDetentConfig;
 import mobi.parchment.widget.adapterview.MagneticSnapPolicy;
 import mobi.parchment.widget.adapterview.SharedRowPool;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
 
 public final class SpatialGalleryActivity extends Activity {
@@ -57,7 +62,14 @@ public final class SpatialGalleryActivity extends Activity {
     private static final int DECK_CARD_HEIGHT_DP = 264;
     private static final int DECK_MIN_CARD_HEIGHT_DP = 160;
     private static final int DECK_CLEARANCE_DP = 64;
+    private static final int DECK_MAX_WIDE_CARD_WIDTH_DP = 420;
+    private static final int DECK_MIN_WIDE_CARD_WIDTH_DP = 240;
+    private static final float DECK_WIDE_ASPECT_RATIO = 1.45f;
+    private static final int PAGER_MAX_WIDE_CARD_WIDTH_DP = 460;
+    private static final int PAGER_MIN_WIDE_CARD_WIDTH_DP = 260;
+    private static final float PAGER_WIDE_ASPECT_RATIO = 1.55f;
     private static final int PAGER_MIN_HORIZONTAL_PAD_DP = 24;
+    private static final int DECK_DEFAULT_HORIZONTAL_PAD_DP = 24;
     private static final int MAGNETIC_CAPTURE_RADIUS_DP = 64;
     private static final int MAGNETIC_ESCAPE_VELOCITY_DP_PER_SEC = 2400;
     private static final float SWIPE_BADGE_GAIN = 1.6f;
@@ -95,6 +107,7 @@ public final class SpatialGalleryActivity extends Activity {
     private StageLayoutListener mStageLayoutListener;
 
     private TextView mStatusView;
+    private View mModeStrip;
     private View mDeckControlsBar;
     private Button mUndoButton;
     private FrameLayout mStage;
@@ -105,6 +118,10 @@ public final class SpatialGalleryActivity extends Activity {
     private View mDeckEmptyOverlay;
     private TextView mDeckEmptyMessage;
     private final Button[] mModeChips = new Button[Mode.values().length];
+    @Nullable private TvAudioFeedback mAudio;
+    @Nullable private TvControllerHintBar mHintBar;
+    private boolean mTvMode;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     private int mAccentColor;
     private int mOnAccentColor;
@@ -121,10 +138,16 @@ public final class SpatialGalleryActivity extends Activity {
         getTheme().applyStyle(R.style.Playground_AlignedLoop, true);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_spatial_gallery);
+        mTvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
+            if (mTvMode) {
+                actionBar.hide();
+            } else {
+                actionBar.setDisplayHomeAsUpEnabled(true);
+            }
         }
+        mAudio = new TvAudioFeedback(this);
 
         mAccentColor = SpatialCardAdapter.resolveColor(getResources(), R.color.suite_accent);
         mOnAccentColor = SpatialCardAdapter.resolveColor(getResources(), R.color.suite_on_accent);
@@ -152,9 +175,13 @@ public final class SpatialGalleryActivity extends Activity {
         mStageLayoutListener = new StageLayoutListener(this);
 
         mStatusView = findViewById(R.id.spatial_status);
+        mModeStrip = findViewById(R.id.spatial_mode_strip);
         mDeckControlsBar = findViewById(R.id.spatial_deck_controls);
         mUndoButton = findViewById(R.id.spatial_deck_undo);
         mStage = findViewById(R.id.spatial_stage);
+        if (mTvMode) {
+            applyTvChromeCompactLayout();
+        }
         mSwipeOverlay = findViewById(R.id.spatial_swipe_overlay);
         mBadgeLike = findViewById(R.id.spatial_badge_like);
         mBadgeNope = findViewById(R.id.spatial_badge_nope);
@@ -186,6 +213,17 @@ public final class SpatialGalleryActivity extends Activity {
         findViewById(R.id.spatial_deck_reset).setOnClickListener(deckCommands);
         findViewById(R.id.spatial_deck_empty_reset).setOnClickListener(deckCommands);
         mStage.addOnLayoutChangeListener(mStageLayoutListener);
+
+        if (mTvMode && !CaptureHooks.shouldHideChrome(this)) {
+            final LinearLayout root = findViewById(R.id.spatial_root);
+            mHintBar =
+                    TvControllerHintBar.attachIfTv(
+                            root,
+                            mMode == Mode.CARD_DECK
+                                    ? R.string.tv_hint_spatial_deck
+                                    : R.string.tv_hint_spatial_3d,
+                            mAudio);
+        }
 
         applyMode(mMode, true);
         mCaptureHarness =
@@ -220,10 +258,65 @@ public final class SpatialGalleryActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (mAudio != null) {
+            mAudio.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mAudio != null) {
+            mAudio.onResume();
+        }
+        if (mHintBar != null) {
+            mHintBar.refreshSoundChip();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mAudio != null) {
+            mAudio.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            if (mCardPool != null) {
+                mCardPool.clear();
+            }
+            if (mPoolWarmer != null) {
+                mPoolWarmer.close();
+                mPoolWarmer = null;
+            }
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
+        if (mCardPool != null) {
+            mCardPool.clear();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (mCaptureHarness != null) {
             mCaptureHarness.close();
             mCaptureHarness = null;
+        }
+        if (mAudio != null) {
+            mAudio.release();
+            mAudio = null;
         }
         if (mStage != null && mStageLayoutListener != null) {
             mStage.removeOnLayoutChangeListener(mStageLayoutListener);
@@ -257,6 +350,232 @@ public final class SpatialGalleryActivity extends Activity {
     @Override
     public boolean onOptionsItemSelected(final MenuItem item) {
         return UpIsBack.handles(this, item) || super.onOptionsItemSelected(item);
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            if (handleSpatialKeyDown(keyCode, event)) {
+                mHandledKeyCode = keyCode;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleSpatialKeyDown(final int keyCode, final KeyEvent event) {
+        if (keyCode == KeyEvent.KEYCODE_M) {
+            if (event.getRepeatCount() == 0 && mAudio != null) {
+                final boolean on = mAudio.toggleUserEnabled();
+                if (mHintBar != null) {
+                    mHintBar.refreshSoundChip();
+                }
+                if (on) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L1 || keyCode == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+            if (event.getRepeatCount() == 0) {
+                cycleMode(-1);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_R1 || keyCode == KeyEvent.KEYCODE_CHANNEL_UP) {
+            if (event.getRepeatCount() == 0) {
+                cycleMode(1);
+            }
+            return true;
+        }
+        if (mMode == Mode.CARD_DECK) {
+            return handleDeckKeyDown(keyCode, event);
+        }
+        if (TvMode.isConfirmKey(keyCode) && event.getRepeatCount() == 0 && !isFocusInChrome()) {
+            final View focused = getCurrentFocus();
+            if (focused != null && focused.getId() == R.id.spatial_card_pin) {
+                return false;
+            }
+            final long cardId = resolveFocused3DCardId();
+            if (cardId != AdapterView.INVALID_ROW_ID) {
+                onTogglePin(cardId);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean handleDeckKeyDown(final int keyCode, final KeyEvent event) {
+        final boolean repeating = event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_START) {
+            if (!repeating) {
+                resetDeck();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_L2) {
+            if (!repeating && canUndoDeck()) {
+                performUndo();
+            }
+            return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_BUTTON_B || keyCode == KeyEvent.KEYCODE_DEL)
+                && canUndoDeck()) {
+            if (!repeating) {
+                performUndo();
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+            if (!repeating && !mDeckOrder.isEmpty()) {
+                mDeckController.dismiss(CardDeckTouchController.SwipeDirection.LEFT);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+            if (!repeating && !mDeckOrder.isEmpty()) {
+                mDeckController.dismiss(CardDeckTouchController.SwipeDirection.UP);
+            }
+            return true;
+        }
+        if (isFocusInChrome()) {
+            return false;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            if (!repeating && !mDeckOrder.isEmpty()) {
+                mDeckController.dismiss(CardDeckTouchController.SwipeDirection.RIGHT);
+            }
+            return true;
+        }
+        if ((keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+                        || keyCode == KeyEvent.KEYCODE_ENTER
+                        || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER)
+                && !mDeckOrder.isEmpty()) {
+            final View focused = getCurrentFocus();
+            if (focused != null && focused.getId() == R.id.spatial_card_pin) {
+                return false;
+            }
+            if (!repeating) {
+                onTogglePin(mDeckOrder.get(0).longValue());
+            }
+            return true;
+        }
+        if (!mDeckOrder.isEmpty()) {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (!repeating) {
+                    mDeckController.dismiss(CardDeckTouchController.SwipeDirection.LEFT);
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                if (!repeating) {
+                    mDeckController.dismiss(CardDeckTouchController.SwipeDirection.RIGHT);
+                }
+                return true;
+            }
+            if (keyCode == KeyEvent.KEYCODE_DPAD_UP) {
+                if (!repeating) {
+                    mDeckController.dismiss(CardDeckTouchController.SwipeDirection.UP);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private void cycleMode(final int delta) {
+        final Mode[] modes = Mode.values();
+        final int nextIndex = (mMode.ordinal() + delta + modes.length) % modes.length;
+        selectMode(modes[nextIndex]);
+        if (mAudio != null) {
+            mAudio.playFocusTick();
+        }
+    }
+
+    private boolean canUndoDeck() {
+        return mDeckController.canUndo() || !mUndoStack.isEmpty();
+    }
+
+    private boolean isFocusInChrome() {
+        final View focused = getCurrentFocus();
+        if (focused == null) {
+            return false;
+        }
+        return isDescendantOf(focused, mModeStrip)
+                || isDescendantOf(focused, mDeckControlsBar)
+                || isDescendantOf(focused, mDeckEmptyOverlay)
+                || (mHintBar != null && isDescendantOf(focused, mHintBar));
+    }
+
+    private static boolean isDescendantOf(final View view, @Nullable final View ancestor) {
+        if (ancestor == null) {
+            return false;
+        }
+        View current = view;
+        while (current != null) {
+            if (current == ancestor) {
+                return true;
+            }
+            final android.view.ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    private long resolveFocused3DCardId() {
+        if (mActiveHost == null || mActiveAdapter == null || mActiveAdapter.getCount() == 0) {
+            return AdapterView.INVALID_ROW_ID;
+        }
+        final View focused = mActiveHost.findFocus();
+        if (focused != null && focused != mActiveHost) {
+            final int pos = mActiveHost.getPositionForView(focused);
+            if (pos >= 0 && pos < mActiveAdapter.getCount()) {
+                return mActiveAdapter.getItemId(pos);
+            }
+        }
+        final int selected = mActiveHost.getSelectedItemPosition();
+        if (selected >= 0 && selected < mActiveAdapter.getCount()) {
+            return mActiveAdapter.getItemId(selected);
+        }
+        final int first = mActiveHost.getFirstVisiblePosition();
+        if (first >= 0 && first < mActiveAdapter.getCount()) {
+            return mActiveAdapter.getItemId(first);
+        }
+        return mActiveAdapter.getItemId(0);
+    }
+
+    private void applyTvChromeCompactLayout() {
+        final int overscanH = TvMode.overscanHorizontalPx(this);
+        final int topPad = TvMode.dpPx(this, 10);
+        final int smallPad = TvMode.dpPx(this, 2);
+        mStatusView.setPadding(overscanH, topPad, overscanH, smallPad);
+        mModeStrip.setPadding(overscanH, smallPad, overscanH, smallPad);
+        mDeckControlsBar.setPadding(overscanH, smallPad, overscanH, smallPad);
+        final int chipMinHeight = TvMode.dpPx(this, 40);
+        final int chipPadV = TvMode.dpPx(this, 4);
+        for (final Mode mode : Mode.values()) {
+            final Button chip = findViewById(mode.mChipId);
+            if (chip != null) {
+                chip.setMinHeight(chipMinHeight);
+                chip.setMinimumHeight(chipMinHeight);
+                chip.setPadding(chip.getPaddingLeft(), chipPadV, chip.getPaddingRight(), chipPadV);
+            }
+        }
+    }
+
+    @Nullable
+    TvAudioFeedback audioForTest() {
+        return mAudio;
+    }
+
+    int activeCardWidthPxForTest() {
+        return mActiveAdapter == null ? 0 : mActiveAdapter.cardWidthPx();
     }
 
     Mode currentMode() {
@@ -382,11 +701,17 @@ public final class SpatialGalleryActivity extends Activity {
 
         final SpatialHostViews.BaseSpatialHostView host = createHostForMode(mode);
         configureHostPerformance(host, mode);
-        final int cardWidth = computeCardWidthPx(mode, stageWidth);
+        final int cardWidth = computeCardWidthPx(mode, stageWidth, stageHeight);
         final int cardHeight = computeCardHeightPx(mode, stageHeight);
         if (host instanceof SpatialHostViews.PagerHostView) {
             final int horizontalPad = Math.max(0, (stageWidth - cardWidth) / 2);
             ((SpatialHostViews.PagerHostView) host).applyHorizontalPadding(horizontalPad);
+        } else if (host instanceof SpatialHostViews.DeckHostView) {
+            final int horizontalPad =
+                    cardWidth > 0
+                            ? Math.max(0, (stageWidth - cardWidth) / 2)
+                            : dpPx(DECK_DEFAULT_HORIZONTAL_PAD_DP);
+            ((SpatialHostViews.DeckHostView) host).applyHorizontalPadding(horizontalPad);
         }
 
         final List<SpatialCardAdapter.SpatialCard> items =
@@ -399,9 +724,19 @@ public final class SpatialGalleryActivity extends Activity {
                         mPinnedIds,
                         cardWidth,
                         cardHeight,
+                        mTvMode,
                         mPinCallback);
         host.setAdapter(adapter);
         host.setItemMotionPolicy(policyForMode(mode));
+        if (mode != Mode.CARD_DECK) {
+            host.setFocusAlignment(SnapAlignment.CENTER);
+            if (mTvMode) {
+                host.setOnItemClickListener(new PinItemClickListener(this));
+            }
+        }
+        if (mAudio != null) {
+            mAudio.manageSystemSoundSuppression(host);
+        }
 
         final FrameLayout.LayoutParams hostParams =
                 new FrameLayout.LayoutParams(
@@ -414,6 +749,10 @@ public final class SpatialGalleryActivity extends Activity {
         final boolean hideChrome = CaptureHooks.shouldHideChrome(this);
         mDeckControlsBar.setVisibility(deckMode && !hideChrome ? View.VISIBLE : View.GONE);
         mSwipeOverlay.setVisibility(deckMode ? View.VISIBLE : View.GONE);
+        if (mHintBar != null) {
+            mHintBar.setHintText(
+                    deckMode ? R.string.tv_hint_spatial_deck : R.string.tv_hint_spatial_3d);
+        }
         if (deckMode) {
             mDeckController.attach(host);
             updateDeckChrome();
@@ -523,11 +862,17 @@ public final class SpatialGalleryActivity extends Activity {
         if (mActiveHost == null || mActiveAdapter == null) {
             return;
         }
-        final int cardWidth = computeCardWidthPx(mMode, width);
+        final int cardWidth = computeCardWidthPx(mMode, width, height);
         final int cardHeight = computeCardHeightPx(mMode, height);
         if (mActiveHost instanceof SpatialHostViews.PagerHostView) {
             final int horizontalPad = Math.max(0, (width - cardWidth) / 2);
             ((SpatialHostViews.PagerHostView) mActiveHost).applyHorizontalPadding(horizontalPad);
+        } else if (mActiveHost instanceof SpatialHostViews.DeckHostView) {
+            final int horizontalPad =
+                    cardWidth > 0
+                            ? Math.max(0, (width - cardWidth) / 2)
+                            : dpPx(DECK_DEFAULT_HORIZONTAL_PAD_DP);
+            ((SpatialHostViews.DeckHostView) mActiveHost).applyHorizontalPadding(horizontalPad);
         }
         mActiveAdapter.setCardDimensions(cardWidth, cardHeight);
         if (mMode == Mode.CARD_DECK) {
@@ -557,6 +902,9 @@ public final class SpatialGalleryActivity extends Activity {
                                     ? R.string.spatial_action_pinned
                                     : R.string.spatial_action_unpinned,
                             card.mTitle);
+        }
+        if (mAudio != null) {
+            mAudio.playSelectChime();
         }
         updateStatusText();
     }
@@ -635,8 +983,30 @@ public final class SpatialGalleryActivity extends Activity {
         if (card != null) {
             mLastActionText = getString(dismissActionLabel(direction), card.mTitle);
         }
+        playDeckDismissEarcon(direction);
         updateDeckChrome();
         updateStatusText();
+    }
+
+    private void playDeckDismissEarcon(
+            @NonNull final CardDeckTouchController.SwipeDirection direction) {
+        if (mAudio == null) {
+            return;
+        }
+        switch (direction) {
+            case LEFT:
+                mAudio.playDeckNope();
+                break;
+            case UP:
+                mAudio.playDeckSuper();
+                break;
+            case RIGHT:
+            case DOWN:
+            case NONE:
+            default:
+                mAudio.playDeckLike();
+                break;
+        }
     }
 
     void onDeckCardUndo(final long itemId) {
@@ -680,6 +1050,9 @@ public final class SpatialGalleryActivity extends Activity {
         final SpatialCardAdapter.SpatialCard card = mCardsById.get(key);
         if (card != null) {
             mLastActionText = getString(R.string.spatial_action_undo, card.mTitle);
+        }
+        if (mAudio != null) {
+            mAudio.playDeckUndo();
         }
         updateDeckChrome();
         updateStatusText();
@@ -777,13 +1150,37 @@ public final class SpatialGalleryActivity extends Activity {
         return Math.max(1, metrics.heightPixels / 2);
     }
 
-    private int computeCardWidthPx(final Mode mode, final int stageWidthPx) {
+    private int computeCardWidthPx(
+            final Mode mode, final int stageWidthPx, final int stageHeightPx) {
+        final boolean wide = mTvMode || stageWidthPx > stageHeightPx;
         if (mode == Mode.CARD_DECK) {
-            return 0;
+            if (!wide) {
+                return 0;
+            }
+            final int cardHeight = computeCardHeightPx(mode, stageHeightPx);
+            final int horizontalMargin =
+                    mTvMode ? TvMode.overscanHorizontalPx(this) : dpPx(PAGER_MIN_HORIZONTAL_PAD_DP);
+            final int available = Math.max(1, stageWidthPx - (2 * horizontalMargin));
+            final int proportional =
+                    Math.max(
+                            dpPx(DECK_MIN_WIDE_CARD_WIDTH_DP),
+                            Math.round(cardHeight * DECK_WIDE_ASPECT_RATIO));
+            final int capped = Math.min(dpPx(DECK_MAX_WIDE_CARD_WIDTH_DP), proportional);
+            return Math.max(1, Math.min(available, capped));
         }
         if (mode == Mode.CARD_CUBE || mode == Mode.BOOK_FLIP) {
             final int horizontalPad = Math.max(dpPx(PAGER_MIN_HORIZONTAL_PAD_DP), stageWidthPx / 6);
-            return Math.max(1, stageWidthPx - (2 * horizontalPad));
+            final int base = Math.max(1, stageWidthPx - (2 * horizontalPad));
+            if (!wide) {
+                return base;
+            }
+            final int cardHeight = computeCardHeightPx(mode, stageHeightPx);
+            final int proportional =
+                    Math.max(
+                            dpPx(PAGER_MIN_WIDE_CARD_WIDTH_DP),
+                            Math.round(cardHeight * PAGER_WIDE_ASPECT_RATIO));
+            final int capped = Math.min(dpPx(PAGER_MAX_WIDE_CARD_WIDTH_DP), proportional);
+            return Math.max(1, Math.min(base, capped));
         }
         final int desiredDp =
                 mode == Mode.ACCORDION_FOLD ? ACCORDION_CARD_WIDTH_DP : SHELF_CARD_WIDTH_DP;
@@ -950,6 +1347,20 @@ public final class SpatialGalleryActivity extends Activity {
         @Override
         public void onTogglePin(final long cardId) {
             mOwner.onTogglePin(cardId);
+        }
+    }
+
+    private static final class PinItemClickListener implements AdapterView.OnItemClickListener {
+        private final SpatialGalleryActivity mOwner;
+
+        PinItemClickListener(final SpatialGalleryActivity owner) {
+            mOwner = owner;
+        }
+
+        @Override
+        public void onItemClick(
+                final AdapterView<?> parent, final View view, final int position, final long id) {
+            mOwner.onTogglePin(id);
         }
     }
 

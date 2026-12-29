@@ -176,6 +176,16 @@ final class CoastalCarousel extends CoastAdapter
         return mLastAutoPlayPosition;
     }
 
+    void stepPreset(final int delta) {
+        final MaskedCarouselView.Preset[] presets = MaskedCarouselView.Preset.values();
+        final int nextIndex = (preset().ordinal() + delta + presets.length) % presets.length;
+        setPreset(presets[nextIndex]);
+    }
+
+    static int indicatorStyleLabelRes(final CarouselIndicatorView.Style style) {
+        return indicatorStyleLabel(style);
+    }
+
     void setPreset(final MaskedCarouselView.Preset preset) {
         mGallery.setPreset(preset);
         final Resources resources = mGallery.getResources();

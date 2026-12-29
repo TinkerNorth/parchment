@@ -38,6 +38,9 @@ public final class CatalogActivity extends Activity {
         final List<Catalog.Entry> entries = new Catalog(this).entries();
         if (topic == null) search(entries);
         else browse(topic, entries);
+        if (TvMode.isTelevision(this)) {
+            TvMode.applyOverscanPadding(findViewById(R.id.menu_items));
+        }
     }
 
     private static Topic parseTopic(final String raw) {
@@ -92,7 +95,23 @@ public final class CatalogActivity extends Activity {
         query.addTextChangedListener(
                 new Filter(
                         results, findViewById(R.id.catalog_empty), findViewById(R.id.menu_scroll)));
-        query.requestFocus();
+        if (TvMode.isTelevision(this)) {
+            TvMode.applyOverscanPadding(items);
+            if (!results.isEmpty()) {
+                final View firstRow = results.get(0).mRow;
+                firstRow.setFocusableInTouchMode(true);
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    firstRow.setFocusedByDefault(true);
+                }
+                firstRow.requestFocus();
+            } else {
+                items.setFocusable(true);
+                items.setFocusableInTouchMode(true);
+                items.requestFocus();
+            }
+        } else {
+            query.requestFocus();
+        }
     }
 
     private static final class Result {

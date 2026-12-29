@@ -42,6 +42,7 @@ public final class TideCard extends LinearLayout implements RowLifecycle {
 
     @Override
     public void onRowUnbound() {
+        TvFocusHelper.resetForRecycle(this);
         this.<ImageView>findViewById(R.id.recycling_chart).setImageDrawable(null);
         mTotals.unbound();
     }

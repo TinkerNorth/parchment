@@ -16,7 +16,7 @@
         android:drawableStart="@drawable/gallery_search"
         android:drawablePadding="@dimen/suite_space_md"
         android:hint="@string/gallery_search_hint"
-        android:imeOptions="actionDone"
+        android:imeOptions="actionDone|flagNoExtractUi"
         android:importantForAutofill="no"
         android:inputType="textFilter"
         android:maxLines="1"

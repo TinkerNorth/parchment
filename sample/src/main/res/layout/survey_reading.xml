@@ -5,6 +5,7 @@
     android:layout_height="wrap_content"
     android:background="@drawable/suite_card"
     android:checkMark="?android:attr/listChoiceIndicatorMultiple"
+    android:focusable="true"
     android:gravity="center_vertical"
     android:paddingStart="@dimen/suite_space_lg"
     android:paddingEnd="@dimen/suite_space_md"
