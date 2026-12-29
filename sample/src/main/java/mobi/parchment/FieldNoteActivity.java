@@ -3,6 +3,7 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
@@ -27,7 +28,10 @@ public final class FieldNoteActivity extends Activity {
             return;
         }
         setContentView(R.layout.activity_field_note);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setDisplayHomeAsUpEnabled(true);
+        }
         setTitle(getResources().getStringArray(R.array.atlas_places)[place]);
         final CoastImage print = findViewById(R.id.field_note_print);
         print.showCentered(AtlasAdapter.PRINTS[place]);
@@ -43,6 +47,7 @@ public final class FieldNoteActivity extends Activity {
                         marks[first + 1],
                         marks[first + 2],
                         marks[first + 3]));
+        TvMode.applyOverscanToActivityRoot(this);
     }
 
     @Override

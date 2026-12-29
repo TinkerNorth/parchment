@@ -3,6 +3,7 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.os.Bundle;
 import android.os.Handler;
@@ -50,7 +51,10 @@ public final class CollectionLoadStatesActivity extends Activity implements View
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_collection_load_states);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setDisplayHomeAsUpEnabled(true);
+        }
         mList = findViewById(R.id.parchment_view);
         mEmpty = findViewById(R.id.load_empty_status);
         mBanner = findViewById(R.id.load_banner);
@@ -68,6 +72,7 @@ public final class CollectionLoadStatesActivity extends Activity implements View
             showPrints(state.getBoolean(HAS_PRINTS));
         }
         render();
+        TvMode.applyOverscanToActivityRoot(this);
         if (mStatus == Status.LOADING) mMain.postDelayed(mComplete, SIMULATED_DELAY_MS);
     }
 

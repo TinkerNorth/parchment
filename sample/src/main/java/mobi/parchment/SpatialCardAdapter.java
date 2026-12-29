@@ -79,6 +79,7 @@ final class SpatialCardAdapter extends BaseAdapter
     private final Set<Long> mPinnedIds = new HashSet<>();
     private final int mAccentColor;
     private final int mOnAccentColor;
+    private final boolean mTvMode;
     private int mCardWidthPx;
     private int mCardHeightPx;
 
@@ -98,6 +99,28 @@ final class SpatialCardAdapter extends BaseAdapter
                 initialPinnedIds,
                 cardWidthPx,
                 cardHeightPx,
+                false,
+                pinToggleListener);
+    }
+
+    SpatialCardAdapter(
+            @NonNull final Resources resources,
+            @NonNull final SharedRowPool cardPool,
+            @NonNull final List<SpatialCard> initialCards,
+            @NonNull final Set<Long> initialPinnedIds,
+            final int cardWidthPx,
+            final int cardHeightPx,
+            final boolean tvMode,
+            @NonNull final OnPinToggleListener pinToggleListener) {
+        this(
+                resources,
+                cardPool,
+                SpatialGalleryCardFactory.INSTANCE,
+                initialCards,
+                initialPinnedIds,
+                cardWidthPx,
+                cardHeightPx,
+                tvMode,
                 pinToggleListener);
     }
 
@@ -109,12 +132,14 @@ final class SpatialCardAdapter extends BaseAdapter
             @NonNull final Set<Long> initialPinnedIds,
             final int cardWidthPx,
             final int cardHeightPx,
+            final boolean tvMode,
             @NonNull final OnPinToggleListener pinToggleListener) {
         mCardPool = cardPool;
         mViewFactory = viewFactory;
         mPinToggleListener = pinToggleListener;
         mAccentColor = resolveColor(resources, R.color.suite_accent);
         mOnAccentColor = resolveColor(resources, R.color.suite_on_accent);
+        mTvMode = tvMode;
         mCardWidthPx = cardWidthPx;
         mCardHeightPx = cardHeightPx;
         mCards.addAll(initialCards);
@@ -148,6 +173,14 @@ final class SpatialCardAdapter extends BaseAdapter
 
     TypedViewFactory viewFactory() {
         return mViewFactory;
+    }
+
+    int cardWidthPx() {
+        return mCardWidthPx;
+    }
+
+    int cardHeightPx() {
+        return mCardHeightPx;
     }
 
     void setCardDimensions(final int widthPx, final int heightPx) {
@@ -264,6 +297,10 @@ final class SpatialCardAdapter extends BaseAdapter
         holder.mTitleView.setText(item.mTitle);
         holder.mSubtitleView.setText(item.mSubtitle);
         card.setContentDescription(item.mDescription);
+        if (mTvMode) {
+            holder.mPinButton.setFocusable(false);
+            holder.mPinButton.setFocusableInTouchMode(false);
+        }
         bindPinButton(holder.mPinButton, item, mPinnedIds.contains(Long.valueOf(item.mId)));
         return card;
     }

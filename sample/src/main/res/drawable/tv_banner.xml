@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 160x90dp (= 320x180px at xhdpi) Google TV / Android TV Coastal banner with 10% safe inner margin. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="90dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Deep Coastal slate backdrop with layered atmospheric depth bands -->
+    <path
+        android:fillColor="#2E3440"
+        android:pathData="M0,0H320V180H0Z" />
+    <path
+        android:fillColor="#2A303C"
+        android:pathData="M0,45H320V180H0Z" />
+    <path
+        android:fillColor="#252B36"
+        android:pathData="M0,90H320V180H0Z" />
+    <path
+        android:fillColor="#212630"
+        android:pathData="M0,128 C64,116 130,142 198,126 C248,115 286,124 320,118 L320,180 L0,180 Z" />
+    <path
+        android:fillColor="#1C212A"
+        android:pathData="M0,148 C82,136 160,160 240,145 C276,138 300,144 320,140 L320,180 L0,180 Z" />
+
+    <!-- Subtle top hairline sheen -->
+    <path
+        android:fillColor="#2688C0D0"
+        android:pathData="M0,0 H320 V3 H0 Z" />
+
+    <!-- Safe zone: x in [32, 288], y in [18, 162] -->
+    <!-- Soft halo behind Parchment emblem -->
+    <path
+        android:fillColor="#1C88C0D0"
+        android:pathData="M74,44 A46,46 0 1,1 73.9,44 Z" />
+
+    <!-- Parchment layered coastal cog & scroll emblem (centered at x=74, y=90) -->
+    <group
+        android:scaleX="1.2"
+        android:scaleY="1.2"
+        android:translateX="9.2"
+        android:translateY="25.2">
+        <path
+            android:fillColor="@color/coastal_accent"
+            android:pathData="M47.652,29.406L48.9,24L59.1,24L60.348,29.406A25.4,25.4 0 0,1 66.902,32.121L71.607,29.181L78.819,36.393L75.879,41.098A25.4,25.4 0 0,1 78.594,47.652L84,48.9L84,59.1L78.594,60.348A25.4,25.4 0 0,1 75.879,66.902L78.819,71.607L71.607,78.819L66.902,75.879A25.4,25.4 0 0,1 60.348,78.594L59.1,84L48.9,84L47.652,78.594A25.4,25.4 0 0,1 41.098,75.879L36.393,78.819L29.181,71.607L32.121,66.902A25.4,25.4 0 0,1 29.406,60.348L24,59.1L24,48.9L29.406,47.652A25.4,25.4 0 0,1 32.121,41.098L29.181,36.393L36.393,29.181L41.098,32.121A25.4,25.4 0 0,1 47.652,29.406Z M50.395,32.196A22.1,22.1 0 0,0 41.132,36.033L36.87,33.37L33.37,36.87L36.033,41.132A22.1,22.1 0 0,0 32.196,50.395L27.3,51.525L27.3,56.475L32.196,57.605A22.1,22.1 0 0,0 36.033,66.868L33.37,71.13L36.87,74.63L41.132,71.967A22.1,22.1 0 0,0 50.395,75.804L51.525,80.7L56.475,80.7L57.605,75.804A22.1,22.1 0 0,0 66.868,71.967L71.13,74.63L74.63,71.13L71.967,66.868A22.1,22.1 0 0,0 75.804,57.605L80.7,56.475L80.7,51.525L75.804,50.395A22.1,22.1 0 0,0 71.967,41.132L74.63,36.87L71.13,33.37L66.868,36.033A22.1,22.1 0 0,0 57.605,32.196L56.475,27.3L51.525,27.3L50.395,32.196Z M54,34.7A19.3,19.3 0 0,1 54,73.3A19.3,19.3 0 0,1 54,34.7Z M54,37.2A16.8,16.8 0 0,0 54,70.8A16.8,16.8 0 0,0 54,37.2Z" />
+        <path
+            android:fillColor="@color/coastal_gold"
+            android:pathData="M50.3,42.5H60C62.6,42.5 64.4,44.6 64.4,47.2V49.5H60.1L59.1,60.2C58.8,63.5 57.1,65.4 54.2,65.4H47C43.9,65.4 41.8,63.2 41.8,60.3V57.9H45.6L46.7,46.7C47,44.2 48.1,42.5 50.3,42.5Z M59.9,45.2L59.7,47.5H62C62,46.2 61.3,45.2 59.9,45.2Z M44.4,60.2C44.4,61.9 45.3,63 47,63H54.2C52.9,62.5 52.2,61.5 52.1,60.2Z M50.1,49.3L49.9,51.3H56.4L56.6,49.3Z M49.6,53.4L49.4,55.4H54.4L54.6,53.4Z" />
+    </group>
+
+    <!-- High-contrast geometric wordmark: "PARCHMENT" inside safe zone x=126..286, y=62..86 -->
+    <group
+        android:scaleX="0.96"
+        android:scaleY="1.0"
+        android:translateX="126"
+        android:translateY="62">
+        <!-- P -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M0,0 H10 C13.5,0 15.5,2 15.5,5.5 V8.5 C15.5,12 13.5,14 10,14 H4 V24 H0 Z M4,3.6 V10.4 H9.5 C11,10.4 11.7,9.5 11.7,8 V6 C11.7,4.5 11,3.6 9.5,3.6 Z" />
+        <!-- A -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M24,0 H28 L34.5,24 H30.4 L29,18.4 H23 L21.6,24 H17.5 Z M23.8,14.8 H28.2 L26,5.6 Z" />
+        <!-- R -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M37.5,0 H47.5 C51,0 53,2 53,5.5 V7.8 C53,10.4 51.6,12.2 49.2,12.8 L53.6,24 H49.3 L45.4,13.6 H41.5 V24 H37.5 Z M41.5,3.6 V10 H47 C48.5,10 49.2,9.2 49.2,7.6 V6 C49.2,4.4 48.5,3.6 47,3.6 Z" />
+        <!-- C -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M64.5,0 H70.5 V3.8 H64.8 C62.2,3.8 60.8,5.2 60.8,8 V16 C60.8,18.8 62.2,20.2 64.8,20.2 H70.5 V24 H64.5 C59.5,24 56.8,21.2 56.8,16 V8 C56.8,2.8 59.5,0 64.5,0 Z" />
+        <!-- H -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M74,0 H78 V10 H85.5 V0 H89.5 V24 H85.5 V13.8 H78 V24 H74 Z" />
+        <!-- M -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M94,0 H98.2 L102.5,13.2 L106.8,0 H111 V24 H107.2 V8.2 L103.9,18.5 H101.1 L97.8,8.2 V24 H94 Z" />
+        <!-- E -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M115.5,0 H128 V3.8 H119.5 V10 H126.5 V13.6 H119.5 V20.2 H128 V24 H115.5 Z" />
+        <!-- N -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M131.5,0 H135.4 L142.2,15.6 V0 H146 V24 H142.2 L135.3,8.2 V24 H131.5 Z" />
+        <!-- T -->
+        <path
+            android:fillColor="#ECEFF4"
+            android:pathData="M150,0 H164 V3.8 H159 V24 H155 V3.8 H150 Z" />
+    </group>
+
+    <!-- Gold Coastal accent rule -->
+    <path
+        android:fillColor="@color/coastal_gold"
+        android:pathData="M126,95 H232 V98 H126 Z" />
+
+    <!-- Stylized 10-foot shelf badge bar -->
+    <path
+        android:fillColor="#3B4252"
+        android:pathData="M134,107 H224 C228.4,107 232,110.6 232,115 C232,119.4 228.4,123 224,123 H134 C129.6,123 126,119.4 126,115 C126,110.6 129.6,107 134,107 Z" />
+    <path
+        android:fillColor="@color/coastal_gold"
+        android:pathData="M136,112 H158 V118 H136 Z" />
+    <path
+        android:fillColor="@color/coastal_accent"
+        android:pathData="M164,112 H192 V118 H164 Z" />
+    <path
+        android:fillColor="#ECEFF4"
+        android:pathData="M198,112 H222 V118 H198 Z" />
+</vector>

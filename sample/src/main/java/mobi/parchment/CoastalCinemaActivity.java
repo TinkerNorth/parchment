@@ -7,13 +7,17 @@ import android.app.ActionBar;
 import android.app.Activity;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.widget.AdapterView;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.CompoundButton;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.annotation.Nullable;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestManager;
 import com.bumptech.glide.request.target.Target;
@@ -37,6 +41,7 @@ import mobi.parchment.widget.adapterview.OnUpcomingMediaListener;
 import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate;
 import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
 import mobi.parchment.widget.adapterview.ScrollState;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.TileExposure;
 import mobi.parchment.widget.adapterview.TileExposureSubscription;
 import mobi.parchment.widget.adapterview.listview.ListView;
@@ -67,6 +72,7 @@ public final class CoastalCinemaActivity extends Activity {
     private static final long SECONDS_PER_MINUTE = 60L;
     private static final float FALLBACK_ART_WIDTH_DP = 96f;
     private static final float FALLBACK_ART_HEIGHT_DP = 88f;
+    private static final long POSTER_DEBOUNCE_MS = 120L;
     private static final int MENU_CLEAR_PLAYLIST_ID = 1001;
 
     private final CinemaSeekCoalescer mSeekCoalescer = new CinemaSeekCoalescer();
@@ -76,6 +82,7 @@ public final class CoastalCinemaActivity extends Activity {
 
     private FeedState mFeedState = FeedState.READY;
     private boolean mOfflineCache;
+    private boolean mManuallyPaused;
     private int mLoadedPages = 1;
     private int mActivePosition = AdapterView.INVALID_POSITION;
     private int mNextCandidatePosition = AdapterView.INVALID_POSITION;
@@ -84,6 +91,12 @@ public final class CoastalCinemaActivity extends Activity {
     private int mPrefetchCount;
     private int mFallbackArtWidthPx;
     private int mFallbackArtHeightPx;
+    private boolean mPosterInitialized;
+    private int mPendingPosterArtRes;
+    private int mPendingPosterCrop = -1;
+    private int mDisplayedPosterArtRes;
+    private int mDisplayedPosterCrop = -1;
+    private int mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
 
     private ListView<CinemaAdapter> mList;
     private CinemaAdapter mAdapter;
@@ -97,6 +110,9 @@ public final class CoastalCinemaActivity extends Activity {
     private View mErrorPanel;
     private View mEmptyPanel;
     private RequestManager mImageRequests;
+    @Nullable private TvAudioFeedback mAudio;
+    @Nullable private TvControllerHintBar mHintBar;
+    private final Runnable mPosterArtRunnable = new PosterArtRunnable(this);
 
     private ActivePlaybackFocusController mPlaybackFocus;
     private TileExposureSubscription mTileExposure;
@@ -110,10 +126,16 @@ public final class CoastalCinemaActivity extends Activity {
         super.onCreate(savedState);
         setContentView(R.layout.activity_coastal_cinema);
         setTitle(R.string.coastal_cinema_title);
+        final boolean tvMode = TvMode.isTelevision(this);
         final ActionBar actionBar = getActionBar();
         if (actionBar != null) {
-            actionBar.setDisplayHomeAsUpEnabled(true);
+            if (tvMode) {
+                actionBar.hide();
+            } else {
+                actionBar.setDisplayHomeAsUpEnabled(true);
+            }
         }
+        mAudio = new TvAudioFeedback(this);
 
         final float density = Math.max(1f, getResources().getDisplayMetrics().density);
         mFallbackArtWidthPx = Math.round(FALLBACK_ART_WIDTH_DP * density);
@@ -141,6 +163,35 @@ public final class CoastalCinemaActivity extends Activity {
         findViewById(R.id.cinema_simulate_error).setOnClickListener(clicks);
         findViewById(R.id.cinema_retry).setOnClickListener(clicks);
         findViewById(R.id.cinema_restore).setOnClickListener(clicks);
+        final View clearButton = findViewById(R.id.cinema_clear_playlist);
+        if (clearButton != null) {
+            clearButton.setOnClickListener(clicks);
+            if (tvMode) {
+                clearButton.setVisibility(View.VISIBLE);
+            }
+        }
+        if (tvMode) {
+            final View root = findViewById(R.id.cinema_root);
+            TvFocusHelper.disableClippingForFocus(mList);
+            mList.setFocusAlignment(SnapAlignment.keyline(0.25, 0));
+            mAudio.manageSystemSoundSuppression(mList);
+            final TvControllerHintBar existingBar = findViewById(R.id.tv_hint_bar);
+            if (existingBar != null) {
+                existingBar.setVisibility(View.VISIBLE);
+                existingBar.setHintText(R.string.tv_hint_cinema);
+                existingBar.bindAudioFeedback(mAudio);
+                mHintBar = existingBar;
+                if (root instanceof android.view.ViewGroup
+                        && ((android.view.ViewGroup) root).getChildCount() > 1) {
+                    TvMode.applyOverscanPadding(((android.view.ViewGroup) root).getChildAt(1));
+                }
+            } else if (root instanceof LinearLayout) {
+                TvMode.applyHorizontalOverscanPadding(root);
+                mHintBar =
+                        TvControllerHintBar.attachIfTv(
+                                (LinearLayout) root, R.string.tv_hint_cinema, mAudio);
+            }
+        }
 
         mOfflineToggle.setChecked(mOfflineCache);
         mOfflineToggle.setOnCheckedChangeListener(new OfflineToggleListener(this));
@@ -222,7 +273,177 @@ public final class CoastalCinemaActivity extends Activity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (mAudio != null) {
+            mAudio.onStart();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mAudio != null) {
+            mAudio.onResume();
+        }
+        if (mHintBar != null) {
+            mHintBar.refreshSoundChip();
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        if (mAudio != null) {
+            mAudio.onStop();
+        }
+        super.onStop();
+    }
+
+    @Override
+    public void onTrimMemory(final int level) {
+        super.onTrimMemory(level);
+        Glide.get(this).trimMemory(level);
+        if (level >= TRIM_MEMORY_UI_HIDDEN) {
+            clearPrefetchTargets();
+            if (mPoolWarmer != null) {
+                mPoolWarmer.close();
+                mPoolWarmer = null;
+            }
+        }
+    }
+
+    @Override
+    public void onLowMemory() {
+        super.onLowMemory();
+        Glide.get(this).clearMemory();
+        clearPrefetchTargets();
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(final KeyEvent event) {
+        final int keyCode = event.getKeyCode();
+        final int action = event.getAction();
+        if (action == KeyEvent.ACTION_UP && mHandledKeyCode == keyCode) {
+            mHandledKeyCode = KeyEvent.KEYCODE_UNKNOWN;
+            return true;
+        }
+        if (action == KeyEvent.ACTION_DOWN && event.hasNoModifiers()) {
+            if (handleCinemaKeyDown(keyCode, event)) {
+                mHandledKeyCode = keyCode;
+                return true;
+            }
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    private boolean handleCinemaKeyDown(final int keyCode, final KeyEvent event) {
+        final boolean repeating = event.getRepeatCount() > 0;
+        if (keyCode == KeyEvent.KEYCODE_M) {
+            if (!repeating && mAudio != null) {
+                final boolean on = mAudio.toggleUserEnabled();
+                if (mHintBar != null) {
+                    mHintBar.refreshSoundChip();
+                }
+                if (on) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PLAY
+                || keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            if (!repeating) {
+                togglePlayPause(keyCode);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_A) {
+            final View focused = getCurrentFocus();
+            if (focused instanceof Button) {
+                return false;
+            }
+            if (!repeating) {
+                togglePlayPause(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                || keyCode == KeyEvent.KEYCODE_BUTTON_R1) {
+            if (!repeating) {
+                mSeekCoalescer.requestSeek(SEEK_LONG_MS);
+                renderPosterAndStatus();
+                if (mAudio != null) {
+                    mAudio.playFocusTick();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_REWIND || keyCode == KeyEvent.KEYCODE_BUTTON_L1) {
+            if (!repeating) {
+                if (!mSeekCoalescer.flushAtRest()) {
+                    mSeekCoalescer.replaceSource();
+                }
+                renderPosterAndStatus();
+                if (mAudio != null) {
+                    mAudio.playFocusTick();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_X) {
+            if (!repeating) {
+                appendNextPage();
+                if (mAudio != null) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        if (keyCode == KeyEvent.KEYCODE_BUTTON_Y) {
+            if (!repeating) {
+                mOfflineToggle.setChecked(!mOfflineCache);
+                if (mAudio != null) {
+                    mAudio.playSelectChime();
+                }
+            }
+            return true;
+        }
+        return false;
+    }
+
+    private void togglePlayPause(final int keyCode) {
+        if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY) {
+            mManuallyPaused = false;
+        } else if (keyCode == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+            mManuallyPaused = true;
+        } else {
+            mManuallyPaused = !mManuallyPaused;
+        }
+        renderPosterAndStatus();
+        if (mAudio != null) {
+            mAudio.playSelectChime();
+        }
+    }
+
+    private void clearPrefetchTargets() {
+        if (mImageRequests != null) {
+            for (final Target<Bitmap> target : mPrefetchTargets.values()) {
+                mImageRequests.clear(target);
+            }
+        }
+        mPrefetchTargets.clear();
+    }
+
+    @Override
     protected void onDestroy() {
+        if (mPosterArt != null) {
+            mPosterArt.removeCallbacks(mPosterArtRunnable);
+        }
+        if (mAudio != null) {
+            mAudio.release();
+            mAudio = null;
+        }
         if (mPlaybackFocus != null) {
             mPlaybackFocus.close();
             mPlaybackFocus = null;
@@ -251,12 +472,7 @@ public final class CoastalCinemaActivity extends Activity {
             mAdpfSink.close();
             mAdpfSink = null;
         }
-        if (mImageRequests != null) {
-            for (final Target<Bitmap> target : mPrefetchTargets.values()) {
-                mImageRequests.clear(target);
-            }
-        }
-        mPrefetchTargets.clear();
+        clearPrefetchTargets();
         super.onDestroy();
     }
 
@@ -313,6 +529,8 @@ public final class CoastalCinemaActivity extends Activity {
             retryStream();
         } else if (viewId == R.id.cinema_restore) {
             restorePlaylist();
+        } else if (viewId == R.id.cinema_clear_playlist) {
+            enterEmptyState();
         }
     }
 
@@ -465,9 +683,9 @@ public final class CoastalCinemaActivity extends Activity {
                 mFeedState == FeedState.READY ? mAdapter.getClipOrNull(mActivePosition) : null;
         final CinemaClip posterClip = active != null ? active : mAdapter.getClipOrNull(0);
         if (posterClip != null) {
-            mPosterArt.show(posterClip.getArtworkRes(), posterClip.getCrop());
+            schedulePosterArt(posterClip.getArtworkRes(), posterClip.getCrop());
         } else {
-            mPosterArt.showCentered(R.drawable.atlas_light);
+            schedulePosterArt(R.drawable.atlas_light, -1);
         }
 
         final String titleText;
@@ -479,10 +697,14 @@ public final class CoastalCinemaActivity extends Activity {
             durationMs = 0L;
         } else if (active != null) {
             titleText = active.getTitle();
-            badgeRes =
-                    mScrollingTooFast
-                            ? R.string.cinema_badge_fast_scroll
-                            : R.string.cinema_badge_playing;
+            if (mManuallyPaused) {
+                badgeRes = R.string.cinema_badge_paused;
+            } else {
+                badgeRes =
+                        mScrollingTooFast
+                                ? R.string.cinema_badge_fast_scroll
+                                : R.string.cinema_badge_playing;
+            }
             durationMs = active.getDurationMs();
         } else if (posterClip != null) {
             titleText = posterClip.getTitle();
@@ -576,6 +798,47 @@ public final class CoastalCinemaActivity extends Activity {
                             mSeekCoalescer.getDroppedCount(),
                             mSeekCoalescer.getSourceGeneration()));
         }
+    }
+
+    private void schedulePosterArt(final int artworkRes, final int crop) {
+        if (!mPosterInitialized) {
+            mPosterInitialized = true;
+            applyPosterArtNow(artworkRes, crop);
+            return;
+        }
+        if (mDisplayedPosterArtRes == artworkRes && mDisplayedPosterCrop == crop) {
+            mPosterArt.removeCallbacks(mPosterArtRunnable);
+            return;
+        }
+        mPendingPosterArtRes = artworkRes;
+        mPendingPosterCrop = crop;
+        mPosterArt.removeCallbacks(mPosterArtRunnable);
+        mPosterArt.postDelayed(mPosterArtRunnable, POSTER_DEBOUNCE_MS);
+    }
+
+    private void applyPendingPosterArt() {
+        if (isDestroyed() || mPosterArt == null || mPendingPosterArtRes == 0) {
+            return;
+        }
+        applyPosterArtNow(mPendingPosterArtRes, mPendingPosterCrop);
+    }
+
+    private void applyPosterArtNow(final int artworkRes, final int crop) {
+        mDisplayedPosterArtRes = artworkRes;
+        mDisplayedPosterCrop = crop;
+        if (crop >= 0) {
+            mPosterArt.show(artworkRes, crop);
+        } else {
+            mPosterArt.showCentered(artworkRes);
+        }
+    }
+
+    boolean isManuallyPausedForTest() {
+        return mManuallyPaused;
+    }
+
+    int prefetchTargetCountForTest() {
+        return mPrefetchTargets.size();
     }
 
     ActivePlaybackFocusController playbackFocusForTest() {
@@ -713,6 +976,19 @@ public final class CoastalCinemaActivity extends Activity {
         @Override
         public void onMediaCancelled(final MediaTarget target) {
             mActivity.onMediaCancelled(target);
+        }
+    }
+
+    private static final class PosterArtRunnable implements Runnable {
+        private final CoastalCinemaActivity mActivity;
+
+        private PosterArtRunnable(final CoastalCinemaActivity activity) {
+            mActivity = activity;
+        }
+
+        @Override
+        public void run() {
+            mActivity.applyPendingPosterArt();
         }
     }
 }

@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/print_selection_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
     <LinearLayout
+        android:id="@+id/print_selection_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/suite_space_lg"
@@ -22,6 +24,18 @@
             android:layout_weight="1"
             android:accessibilityLiveRegion="polite"
             android:textColor="@color/suite_gold" />
+
+        <Button
+            android:id="@+id/print_selection_tv_options"
+            style="@style/SuiteSecondaryButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/suite_space_sm"
+            android:paddingStart="@dimen/suite_space_md"
+            android:paddingEnd="@dimen/suite_space_md"
+            android:text="@string/tv_options_button"
+            android:textColor="@color/suite_gold"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/print_selection_clear"
@@ -45,6 +59,7 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/print_selection_hint_view"
         style="@style/SuiteCaption"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

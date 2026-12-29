@@ -3,6 +3,7 @@
 
 package mobi.parchment;
 
+import android.app.ActionBar;
 import android.app.Activity;
 import android.content.res.Resources;
 import android.os.Bundle;
@@ -42,7 +43,10 @@ public final class SurveyIndexActivity extends Activity
     protected void onCreate(final Bundle state) {
         super.onCreate(state);
         setContentView(R.layout.activity_survey_index);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
+        final ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setDisplayHomeAsUpEnabled(true);
+        }
         final boolean reversed = state != null && state.getBoolean("reversed");
         final Station arch = new Station(getResources(), FOG_ARCH, state);
         final Station wharf = new Station(getResources(), RED_WHARF, state);
@@ -56,6 +60,7 @@ public final class SurveyIndexActivity extends Activity
         findViewById(R.id.survey_start).setOnClickListener(this);
         findViewById(R.id.survey_jump).setOnClickListener(this);
         findViewById(R.id.survey_swap).setOnClickListener(this);
+        TvMode.applyOverscanToActivityRoot(this);
     }
 
     @Override

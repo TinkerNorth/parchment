@@ -192,6 +192,13 @@ final class SpatialHostViews {
             setPadding(horizontalPx, 0, horizontalPx, 0);
         }
 
+        void applyHorizontalPadding(final int horizontalPaddingPx) {
+            final int clamped = Math.max(0, horizontalPaddingPx);
+            if (getPaddingLeft() != clamped || getPaddingRight() != clamped) {
+                setPadding(clamped, 0, clamped, 0);
+            }
+        }
+
         @Override
         protected boolean isVerticalHost() {
             return true;

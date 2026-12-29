@@ -1,20 +1,40 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/archive_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true"
     android:orientation="vertical">
 
-    <TextView
-        style="@style/SuiteBody"
+    <LinearLayout
+        android:id="@+id/archive_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/suite_space_lg"
         android:layout_marginTop="@dimen/suite_space_md"
         android:layout_marginEnd="@dimen/suite_space_lg"
         android:layout_marginBottom="@dimen/suite_space_sm"
-        android:text="@string/archive_instructions" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/archive_instructions_view"
+            style="@style/SuiteBody"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/archive_instructions" />
+
+        <Button
+            android:id="@+id/archive_move_mode"
+            style="@style/SuiteSecondaryButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/suite_space_sm"
+            android:text="@string/archive_move_mode"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <mobi.parchment.widget.adapterview.listview.ListView
         android:id="@+id/parchment_view"
