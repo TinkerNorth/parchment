@@ -10,6 +10,7 @@ import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 
 public final class CarouselM3JavaActivity extends Activity {
+    private static final float MASK_PARALLAX_FACTOR = 0.5f;
     private static final String[] PLACES =
             new String[] {
                 "Cove",
@@ -35,7 +36,7 @@ public final class CarouselM3JavaActivity extends Activity {
         final MaskedCarouselView<ArrayAdapter<String>> prints = findViewById(R.id.prints);
         prints.setPreset(MaskedCarouselView.Preset.CENTERED_HERO);
         prints.setCircularScroll(true);
-        prints.setItemMaskParallaxFactor(0.5f);
+        prints.setItemMaskParallaxFactor(MASK_PARALLAX_FACTOR);
         prints.setTapToFocusEnabled(true);
         prints.setFocalSnapEnabled(true);
         final ArrayAdapter<String> adapter = new ArrayAdapter<>(this, R.layout.motion_card, PLACES);

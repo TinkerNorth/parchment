@@ -192,7 +192,7 @@ const studies = {
         highlights: [
             "MaskedCarouselView.Preset.CENTERED_HERO",
             "setCircularScroll(true)",
-            "setItemMaskParallaxFactor(0.5f)",
+            "setItemMaskParallaxFactor(MASK_PARALLAX_FACTOR)",
             "CarouselIndicatorView.Style.EXPANDING_PILL",
         ],
         intro: "Swipe through the circular Centered Hero strip. The active card stays framed by symmetric previews with inner mask parallax while the expanding pill indicator tracks scroll progress.",

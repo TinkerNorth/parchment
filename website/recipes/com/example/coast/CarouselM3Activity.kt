@@ -9,6 +9,8 @@ import android.widget.ArrayAdapter
 import mobi.parchment.widget.adapterview.CarouselIndicatorView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 
+private const val MASK_PARALLAX_FACTOR = 0.5f
+
 class CarouselM3Activity : Activity() {
     private var indicator: CarouselIndicatorView? = null
 
@@ -33,7 +35,7 @@ class CarouselM3Activity : Activity() {
             )
         prints.preset = MaskedCarouselView.Preset.CENTERED_HERO
         prints.isCircularScroll = true
-        prints.itemMaskParallaxFactor = 0.5f
+        prints.itemMaskParallaxFactor = MASK_PARALLAX_FACTOR
         prints.isTapToFocusEnabled = true
         prints.isFocalSnapEnabled = true
         prints.adapter = ArrayAdapter(this, R.layout.motion_card, places)
