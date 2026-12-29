@@ -4,11 +4,43 @@
 """Verify manifest and DEX purity for the internal non-launcher Compose probe APK."""
 
 import argparse
-import os
+import importlib.util
+import os  # noqa: F401 - kept for unittest monkeypatching compatibility
 from pathlib import Path
-import shutil
-import subprocess
+import shutil  # noqa: F401 - kept for unittest monkeypatching compatibility
+import subprocess  # noqa: F401 - kept for unittest monkeypatching compatibility
+import sys
 from xml.etree import ElementTree
+
+
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import (  # noqa: E402
+    read_apk_manifest_and_classes,
+    verify_apk_classes,
+)
+from parchment_verify.gradle_runner import find_apkanalyzer  # noqa: E402, F401
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 PACKAGE = "probe.shelf.apk"
@@ -37,22 +69,6 @@ FORBIDDEN_PREFIXES = (
     "mobi.parchment.compose.LazyMosaic",
     "mobi.parchment.widget.adapterview.gridpatternview.VerticalMosaic",
 )
-
-
-def find_apkanalyzer():
-    analyzer = shutil.which("apkanalyzer")
-    if analyzer:
-        return analyzer
-    for env_var in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
-        sdk = os.environ.get(env_var)
-        if not sdk:
-            continue
-        bin_dir = Path(sdk) / "cmdline-tools/latest/bin"
-        for name in ("apkanalyzer", "apkanalyzer.bat"):
-            candidate = bin_dir / name
-            if candidate.is_file():
-                return str(candidate)
-    raise ValueError("Add the Android SDK cmdline-tools bin directory to PATH or set ANDROID_HOME/ANDROID_SDK_ROOT")
 
 
 def verify_manifest(xml):
@@ -102,20 +118,13 @@ def verify_manifest(xml):
 
 
 def verify_classes(classes):
-    missing = REQUIRED_CLASSES - set(classes)
-    if missing:
-        raise ValueError(f"Missing Compose probe classes {sorted(missing)}")
-    for name in sorted(classes):
-        if name.startswith(FORBIDDEN_PREFIXES):
-            raise ValueError(f"Unexpected Compose probe class {name}")
+    verify_apk_classes(classes, REQUIRED_CLASSES, FORBIDDEN_PREFIXES, label="Compose probe")
 
 
 def verify_apk(apk):
     analyzer = find_apkanalyzer()
-    manifest = subprocess.check_output([analyzer, "manifest", "print", str(apk)], text=True)
+    manifest, classes = read_apk_manifest_and_classes(apk, analyzer=analyzer)
     verify_manifest(manifest)
-    packages = subprocess.check_output([analyzer, "dex", "packages", "--defined-only", str(apk)], text=True)
-    classes = {row.split()[-1] for row in packages.splitlines() if row.startswith("C ")}
     verify_classes(classes)
     print(f"Verified the Compose probe APK ({PACKAGE}) and {len(classes)} defined classes.")
 

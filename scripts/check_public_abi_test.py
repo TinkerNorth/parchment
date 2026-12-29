@@ -316,6 +316,70 @@ class PublicAbiSnapshotTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"-@kotlin\.Metadata"):
             check_archive_abi(without_meta, snap)
 
+    def test_kotlin_metadata_internal_classes_and_mangled_methods_are_excluded_from_abi(self):
+        from parchment_verify.classfile_test import (
+            _build_kotlin_classfile,
+            _flags_with_visibility,
+            _make_d1,
+            _proto_bytes,
+            _proto_varint,
+        )
+
+        # Internal class (ACC_PUBLIC in JVM bytecode, visibility=internal in Kotlin @Metadata).
+        int_proto = _proto_varint(1, _flags_with_visibility(0)) + _proto_varint(3, 0)
+        int_d1, int_d2 = _make_d1(int_proto, strings=["demo/InternalCache"])
+        internal_cls = _build_kotlin_classfile(
+            "demo/InternalCache",
+            kind=1,
+            d1=int_d1,
+            d2=int_d2,
+            methods=((0x0001, "flush", "()V"),),
+        )
+
+        # Public class with one public method and one internal ($parchment_mod) method.
+        strings = ["demo/PublicEntry", "show", "()V", "hidden", "()I", "parchment-mod"]
+        pub_fn = (
+            _proto_varint(9, _flags_with_visibility(3))
+            + _proto_varint(6, 1)
+            + _proto_bytes(100, _proto_varint(1, 1) + _proto_varint(2, 2))
+        )
+        int_fn = (
+            _proto_varint(9, _flags_with_visibility(0))
+            + _proto_varint(6, 3)
+            + _proto_bytes(100, _proto_varint(1, 3) + _proto_varint(2, 4))
+        )
+        pub_proto = (
+            _proto_varint(1, _flags_with_visibility(3))
+            + _proto_varint(3, 0)
+            + _proto_bytes(9, pub_fn)
+            + _proto_bytes(9, int_fn)
+            + _proto_varint(101, 5)
+        )
+        pub_d1, pub_d2 = _make_d1(pub_proto, strings=strings)
+        public_cls = _build_kotlin_classfile(
+            "demo/PublicEntry",
+            kind=1,
+            d1=pub_d1,
+            d2=pub_d2,
+            methods=(
+                (0x0001, "show", "()V"),
+                (0x0001, "hidden$parchment_mod", "()I"),
+            ),
+        )
+
+        jar = _write_jar(
+            self.root / "kt-vis.jar",
+            [
+                ("demo/InternalCache.class", internal_cls),
+                ("demo/PublicEntry.class", public_cls),
+            ],
+        )
+        text = format_abi_snapshot(extract_archive_abi(jar))
+        self.assertIn("public final class demo/PublicEntry", text)
+        self.assertIn("method public show ()V", text)
+        self.assertNotIn("InternalCache", text)
+        self.assertNotIn("hidden$parchment_mod", text)
+
     def test_cli_write_and_check_single_archive_and_repo_mode(self):
         script = str(Path(check_public_abi.__file__))
         snap = self.root / "cli.api"
@@ -712,6 +776,74 @@ class BinaryCompatibilityGateTest(unittest.TestCase):
         snapshot.write_text(check_public_abi.SNAPSHOT_HEADER, encoding="utf-8")
         targets = check_public_abi.discover_repo_targets(self.root, abi_dir=abi_dir, modules=("compose-native",))
         self.assertEqual(targets, (("compose-native", expected, snapshot),))
+
+    def test_cli_check_compat_repo_mode_validates_all_baselines_in_abi_dir(self) -> None:
+        script = str(Path(check_public_abi.__file__))
+        fake_repo = self.root / "compat-repo"
+        (fake_repo / "gradle.properties").parent.mkdir(parents=True)
+        (fake_repo / "gradle.properties").write_text("VERSION_NAME=3.1.0\n", encoding="utf-8")
+        abi_dir = fake_repo / "checks/abi/3.1.0"
+        abi_dir.mkdir(parents=True)
+        (abi_dir / "library.api").write_text(self.base_text, encoding="utf-8")
+
+        # Backwards-compatible addition passes --check --compat --repo --abi-dir.
+        added = {
+            "compat/BrandNewApi.java": "package compat;\npublic final class BrandNewApi { public int ok() { return 1; } }\n"
+        }
+        cand_aar = self._compile_aar("repo-compat-add", added)
+        built_aar = fake_repo / "library/build/outputs/aar/library-release.aar"
+        built_aar.parent.mkdir(parents=True)
+        shutil.copyfile(cand_aar, built_aar)
+
+        ok_res = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                script,
+                "--check",
+                "--compat",
+                "--repo",
+                str(fake_repo),
+                "--abi-dir",
+                str(abi_dir),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(0, ok_res.returncode, ok_res.stderr)
+        self.assertIn("Verified compatible ABI library", ok_res.stdout)
+
+        # Breaking change fails --check --compat --repo --abi-dir.
+        breaking_aar = self._compile_aar(
+            "repo-compat-break",
+            {
+                "compat/PublicWidget.java": COMPAT_SOURCES["compat/PublicWidget.java"].replace(
+                    "INVALID_POSITION = -1;", "INVALID_POSITION = -7;"
+                )
+            },
+        )
+        shutil.copyfile(breaking_aar, built_aar)
+        fail_res = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-B",
+                script,
+                "--check",
+                "--compat",
+                "--repo",
+                str(fake_repo),
+                "--abi-dir",
+                str(abi_dir),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertNotEqual(0, fail_res.returncode)
+        self.assertIn("constant-value-changed", fail_res.stderr)
 
 
 if __name__ == "__main__":

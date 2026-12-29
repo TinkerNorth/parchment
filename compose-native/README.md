@@ -444,8 +444,8 @@ Omit `--offline` when dependencies are not cached locally. The verifier
 stages `:library` and `:parchment-compose-native` in a temporary scratch Maven
 repository at version `0.0.0-compose-test`, verifies the release AAR byte for
 byte (manifest `minSdk = 24`, `minCompileSdk = 37` / `minCompileMinorSdk = 1`,
-zero resource symbols, class inventory against
-[compose-native-classes.txt](../checks/consumers/compose-native-classes.txt),
+zero resource symbols, archive package purity and Kotlin public API anchors via
+[check_companion_payloads.py](../scripts/check_companion_payloads.py),
 sources JAR, `proguard.txt`, `baseline-prof.txt`, and `lint.jar`), confirms that
 sibling `:parchment-compose` and `:parchment-coroutines` consumer inventories
 stay free of Compose Foundation, and compiles fresh isolated consumer builds

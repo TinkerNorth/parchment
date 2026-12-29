@@ -371,8 +371,11 @@ class ReleaseManifestTest(unittest.TestCase):
                 self.assertEqual(check_proc.returncode, 0, check_proc.stderr)
 
         # Verify decoy stdlib module in scripts dir cannot hijack -I execution.
+        import shutil as _shutil
+
         with tempfile.TemporaryDirectory() as tmp:
             decoy_dir = Path(tmp)
+            _shutil.copytree(SCRIPTS_DIR / "parchment_verify", decoy_dir / "parchment_verify")
             for name in ("release_manifest.py", "check_release_inventory.py", "pending_publications.py"):
                 (decoy_dir / name).write_bytes((SCRIPTS_DIR / name).read_bytes())
             (decoy_dir / "json.py").write_text("raise RuntimeError('decoy json imported')\n", encoding="utf-8")
@@ -395,10 +398,13 @@ class ReleaseManifestTest(unittest.TestCase):
         self.assertIsNotNone(release_manifest.PUBLISHED_ARTIFACTS)
 
     def test_stage_release_fails_closed_when_version_name_is_empty(self):
+        import shutil as _shutil
+
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             scripts_dir = work / "scripts"
             scripts_dir.mkdir()
+            _shutil.copytree(SCRIPTS_DIR / "parchment_verify", scripts_dir / "parchment_verify")
             for name in ("stage-release.sh", "gradle-with-maven-retry.sh", "release_manifest.py"):
                 target = scripts_dir / name
                 target.write_bytes((SCRIPTS_DIR / name).read_bytes())

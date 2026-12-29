@@ -17,6 +17,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
+from check_companion_payloads import REQUIRED_PUBLIC_CLASSES  # noqa: E402
 from check_companion_payloads_test import _class_bytes_with_methods  # noqa: E402
 from check_maven_archives_test import _class_bytes  # noqa: E402
 from verify_compose_native_consumer import (  # noqa: E402
@@ -60,8 +61,7 @@ def make_zip(entries: dict[str, bytes | str]) -> bytes:
 
 
 def synthetic_classes() -> dict[str, bytes]:
-    inventory = ROOT / "checks/consumers/compose-native-classes.txt"
-    names = [line for line in inventory.read_text(encoding="utf-8").splitlines() if line]
+    names = [f"{owner}.class" for owner in sorted(REQUIRED_PUBLIC_CLASSES["compose-native"])]
     entries = {name: _class_bytes_with_methods(name.removesuffix(".class"), 0x21) for name in names}
     entries[f"META-INF/{COMPANION}.kotlin_module"] = b"metadata"
     return entries
@@ -185,21 +185,20 @@ class ComposeNativePayloadAndGraphTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "manifest"):
             self.check_payload(entries | {"AndroidManifest.xml": MANIFEST.replace("lazy", "other")})
         jar = synthetic_classes()
-        extra_owner = "mobi/parchment/compose/lazy/UnexpectedProbe"
-        jar[extra_owner + ".class"] = _class_bytes(extra_owner, 0x21)
-        with self.assertRaises(ValueError):
-            self.check_payload(entries | {"classes.jar": make_zip(jar)})
+        for bad_owner in (
+            "mobi/parchment/compose/lazy/UnexpectedProbe",
+            "other/ForeignLeak",
+            "mobi/parchment/compose/GalleryKt",
+        ):
+            bad_jar = jar | {bad_owner + ".class": _class_bytes(bad_owner, 0x21)}
+            with self.subTest(bad_owner=bad_owner), self.assertRaises(ValueError):
+                self.check_payload(entries | {"classes.jar": make_zip(bad_jar)})
         empty_meta = synthetic_classes() | {f"META-INF/{COMPANION}.kotlin_module": b""}
         with self.assertRaisesRegex(ValueError, "Empty Kotlin metadata"):
             self.check_payload(entries | {"classes.jar": make_zip(empty_meta)})
 
     def test_optional_baseline_profile_proguard_and_lint_jar_are_validated(self) -> None:
-        inventory = ROOT / "checks/consumers/compose-native-classes.txt"
-        sample_class = next(
-            line.removesuffix(".class")
-            for line in inventory.read_text(encoding="utf-8").splitlines()
-            if line.endswith(".class")
-        )
+        sample_class = sorted(REQUIRED_PUBLIC_CLASSES["compose-native"])[0]
         lint_registry = "mobi.parchment.lint.ParchmentIssueRegistry"
         valid_lint = make_zip(
             {

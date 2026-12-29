@@ -375,3 +375,33 @@ class ComposeMetricsTest(unittest.TestCase):
                 proc.stdout.strip(),
                 "1 public classes (0 unstable), 3 public composables (100% skippable)",
             )
+
+    def test_strong_skipping_unqualified_runtime_param_fails_unless_allowlisted(self):
+        composables_text = (
+            'restartable skippable scheme("[androidx.compose.ui.UiComposable]") '
+            "fun mobi.parchment.compose.lazy.LazyParchmentCardDeck(\n"
+            "  stable count: Int\n"
+            "  allowedDirections: Set<ParchmentCardSwipeDirection>? = @dynamic <expression>\n"
+            "  unused debugLabel: String? = @static null\n"
+            ")\n"
+        )
+        composables = parse_composables_report(composables_text)
+        self.assertEqual(len(composables), 1)
+        self.assertEqual(composables[0].params[0].stability, "stable")
+        self.assertEqual(composables[0].params[1].stability, "runtime")
+        self.assertEqual(composables[0].params[1].name, "allowedDirections")
+        self.assertTrue(composables[0].params[2].unused)
+
+        report_dir = self._write_reports(composables_text=composables_text)
+        report = discover_reports(report_dir)
+        failed = check_metrics(report)
+        self.assertEqual(len(failed.violations), 1)
+        self.assertIn("LazyParchmentCardDeck", failed.violations[0])
+        self.assertIn("allowedDirections", failed.violations[0])
+
+        allowlist_path = Path(__file__).resolve().parents[1] / "checks/compose-metrics/allowlist.txt"
+        self.assertTrue(allowlist_path.is_file())
+        checked_in_allowlist = load_allowlist(allowlist_path)
+        self.assertIn("mobi.parchment.compose.lazy.LazyParchmentCardDeck", checked_in_allowlist)
+        passed = check_metrics(report, allowlist=checked_in_allowlist)
+        self.assertEqual(passed.violations, ())

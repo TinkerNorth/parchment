@@ -184,6 +184,30 @@ class ShowcaseChecks(unittest.TestCase):
             verify_apk(apk)
         self.assertEqual(check_output.call_count, 2)
 
+    def test_release_mode_rejects_debuggable_and_allows_r8_minified_classes(self):
+        release_manifest = MANIFEST.replace(' android:debuggable="true"', "")
+        verify_manifest(release_manifest, release=True)
+        verify_manifest(MANIFEST.replace('debuggable="true"', 'debuggable="false"'), release=True)
+        with self.assertRaisesRegex(ValueError, "debuggable"):
+            verify_manifest(MANIFEST, release=True)
+
+        # Minified release APK keeps ShowcaseActivity and ListView, even when Compose helpers are obfuscated.
+        release_classes = {ACTIVITY, LIST, "obf.a", "obf.b"}
+        verify_classes(release_classes, release=True)
+        for required_name in (ACTIVITY, LIST):
+            with self.subTest(missing=required_name), self.assertRaises(ValueError):
+                verify_classes(release_classes - {required_name}, release=True)
+        with self.assertRaisesRegex(ValueError, "Unexpected"):
+            verify_classes(release_classes | {"androidx.recyclerview.widget.RecyclerView"}, release=True)
+
+        dex_output = "\n".join(f"C d 1 1 100 {name}" for name in sorted(release_classes))
+        apk = Path("examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk")
+        with patch.object(check_showcase_apk, "find_apkanalyzer", return_value="/sdk/apkanalyzer"), patch.object(
+            check_showcase_apk.subprocess, "check_output", side_effect=[release_manifest, dex_output]
+        ) as check_output, patch("builtins.print"):
+            verify_apk(apk, release=True)
+        self.assertEqual(check_output.call_count, 2)
+
     def test_rejects_wrong_target_warm_start_or_launch_failure(self):
         for resolution, result in (
             ("No activity found", START),

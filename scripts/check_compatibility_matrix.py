@@ -7,12 +7,39 @@ from __future__ import annotations
 import argparse
 from collections.abc import Mapping, Sequence
 import dataclasses
+import importlib.util
 import json
 from pathlib import Path
 import re
 import sys
 import tomllib
 from types import MappingProxyType
+
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.source_lex import strip_kotlin_comments as _strip_kotlin_comments  # noqa: E402
 
 
 DEFAULT_MATRIX_RELPATH = Path("docs/COMPATIBILITY_MATRIX.md")
@@ -95,51 +122,6 @@ class ParsedMatrixDocument:
     toolchain: Mapping[str, str]
     artifacts: Mapping[str, MatrixArtifactRow]
     raw_text: str
-
-
-def _strip_kotlin_comments(source: str) -> str:
-    out: list[str] = []
-    i = 0
-    n = len(source)
-    block_depth = 0
-    in_string = False
-    while i < n:
-        ch = source[i]
-        nxt = source[i + 1] if i + 1 < n else ""
-        if block_depth:
-            if ch == "/" and nxt == "*":
-                block_depth += 1
-                i += 2
-            elif ch == "*" and nxt == "/":
-                block_depth -= 1
-                i += 2
-            else:
-                if ch == "\n":
-                    out.append("\n")
-                i += 1
-        elif in_string:
-            out.append(ch)
-            if ch == "\\" and i + 1 < n:
-                out.append(nxt)
-                i += 2
-            else:
-                if ch == '"':
-                    in_string = False
-                i += 1
-        elif ch == '"':
-            in_string = True
-            out.append(ch)
-            i += 1
-        elif ch == "/" and nxt == "/":
-            while i < n and source[i] != "\n":
-                i += 1
-        elif ch == "/" and nxt == "*":
-            block_depth = 1
-            i += 2
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
 
 
 def _clean_cell(cell: str) -> str:

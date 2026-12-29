@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -17,20 +18,52 @@ if _SCRIPTS_DIR not in sys.path:
 
 from verify_r8_consumers import (  # noqa: E402
     ARTIFACTS,
+    DEFAULT_MAX_SHRUNK_DEX_BYTES,
+    DEFAULT_MAX_SHRUNK_DEX_METHODS,
     REQUIRED_DEX_MARKERS,
     REQUIRED_MAPPING_KEEPS,
+    R8DexReport,
     verify_aar_proguard,
     verify_r8_outputs,
 )
+
+
+def _make_dex_with_markers(
+    markers: tuple[bytes, ...] = REQUIRED_DEX_MARKERS,
+    *,
+    method_ids_size: int = 12_000,
+    class_defs_size: int = 1_500,
+    extra_padding: int = 0,
+) -> bytes:
+    payload = b"\x00".join(markers) + (b"\x00" * extra_padding)
+    total_size = 0x70 + len(payload)
+    header = bytearray(0x70)
+    header[0:8] = b"dex\n037\x00"
+    struct.pack_into("<I", header, 32, total_size)
+    struct.pack_into("<I", header, 36, 0x70)
+    struct.pack_into("<I", header, 40, 0x12345678)
+    struct.pack_into("<I", header, 56, 1000)
+    struct.pack_into("<I", header, 64, 500)
+    struct.pack_into("<I", header, 72, 400)
+    struct.pack_into("<I", header, 80, 300)
+    struct.pack_into("<I", header, 88, method_ids_size)
+    struct.pack_into("<I", header, 96, class_defs_size)
+    return bytes(header) + payload
 
 
 class VerifyR8ConsumersTest(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def _write_valid_outputs(self) -> tuple[Path, Path]:
+    def _write_valid_outputs(
+        self,
+        *,
+        method_ids_size: int = 12_000,
+        extra_padding: int = 0,
+        markers: tuple[bytes, ...] = REQUIRED_DEX_MARKERS,
+    ) -> tuple[Path, Path]:
         mapping_dir = self.root / "mapping"
-        mapping_dir.mkdir()
+        mapping_dir.mkdir(exist_ok=True)
         mapping_lines = [
             "probe.r8.Helper -> obf.a:",
             *REQUIRED_MAPPING_KEEPS,
@@ -38,13 +71,40 @@ class VerifyR8ConsumersTest(unittest.TestCase):
         (mapping_dir / "mapping.txt").write_text("\n".join(mapping_lines) + "\n", encoding="utf-8")
         (mapping_dir / "missing_rules.txt").write_text("# No missing rules\n", encoding="utf-8")
         apk = self.root / "app-release.apk"
+        dex = _make_dex_with_markers(
+            markers,
+            method_ids_size=method_ids_size,
+            extra_padding=extra_padding,
+        )
         with zipfile.ZipFile(apk, "w") as archive:
-            archive.writestr("classes.dex", b"\x00".join(REQUIRED_DEX_MARKERS))
+            archive.writestr("classes.dex", dex)
         return mapping_dir, apk
 
-    def test_valid_r8_outputs_pass(self) -> None:
+    def test_valid_r8_outputs_pass_and_return_dex_report(self) -> None:
+        mapping_dir, apk = self._write_valid_outputs(method_ids_size=14_500)
+        report = verify_r8_outputs(mapping_dir, apk)
+        self.assertIsInstance(report, R8DexReport)
+        self.assertEqual(report.dex_files, ("classes.dex",))
+        self.assertEqual(report.total_dex_methods, 14_500)
+        self.assertEqual(report.total_dex_classes, 1_500)
+        self.assertLessEqual(report.total_dex_methods, DEFAULT_MAX_SHRUNK_DEX_METHODS)
+        self.assertLessEqual(report.total_dex_bytes, DEFAULT_MAX_SHRUNK_DEX_BYTES)
+
+    def test_rejects_post_r8_shrunk_dex_method_and_byte_budget_breaches(self) -> None:
+        mapping_dir, apk = self._write_valid_outputs(method_ids_size=DEFAULT_MAX_SHRUNK_DEX_METHODS + 1)
+        with self.assertRaisesRegex(ValueError, "shrunk DEX method count"):
+            verify_r8_outputs(mapping_dir, apk)
+
+        mapping_dir, apk = self._write_valid_outputs(method_ids_size=500, extra_padding=2048)
+        with self.assertRaisesRegex(ValueError, "shrunk DEX size"):
+            verify_r8_outputs(mapping_dir, apk, max_dex_bytes=512)
+
+    def test_rejects_corrupt_dex_header(self) -> None:
         mapping_dir, apk = self._write_valid_outputs()
-        verify_r8_outputs(mapping_dir, apk)
+        with zipfile.ZipFile(apk, "w") as archive:
+            archive.writestr("classes.dex", b"\x00".join(REQUIRED_DEX_MARKERS))
+        with self.assertRaisesRegex(ValueError, "DEX magic"):
+            verify_r8_outputs(mapping_dir, apk)
 
     def test_rejects_non_empty_missing_rules(self) -> None:
         mapping_dir, apk = self._write_valid_outputs()
@@ -66,9 +126,7 @@ class VerifyR8ConsumersTest(unittest.TestCase):
             verify_r8_outputs(mapping_dir, apk)
 
     def test_rejects_dex_missing_live_marker(self) -> None:
-        mapping_dir, apk = self._write_valid_outputs()
-        with zipfile.ZipFile(apk, "w") as archive:
-            archive.writestr("classes.dex", b"\x00".join(REQUIRED_DEX_MARKERS[:-1]))
+        mapping_dir, apk = self._write_valid_outputs(markers=REQUIRED_DEX_MARKERS[:-1])
         with self.assertRaisesRegex(ValueError, "stripped required live markers"):
             verify_r8_outputs(mapping_dir, apk)
 
