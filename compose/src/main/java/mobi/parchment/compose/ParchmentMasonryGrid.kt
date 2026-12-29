@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -108,7 +109,10 @@ public fun rememberParchmentMasonryGridController(state: ShelfStateStore): Parch
     return controller
 }
 
-private fun createMasonryGrid(context: Context): MasonryGridView<Adapter> = MasonryGridView(context)
+private fun createMasonryGrid(context: Context): MasonryGridView<Adapter> =
+    MasonryGridView<Adapter>(context).apply {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun applyMasonryColumns(
     grid: MasonryGridView<Adapter>,

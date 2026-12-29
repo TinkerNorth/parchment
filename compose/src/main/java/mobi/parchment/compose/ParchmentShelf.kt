@@ -112,6 +112,7 @@ public class ParchmentShelfController(
 ) : ParchmentHostController(state) {
     private var followTailThresholdPx: Int = NO_SHELF_FOLLOW_TAIL
     private var snapAlignment: SnapAlignment? = null
+    private var useLogicalDirection: Boolean = false
 
     private val attachedShelf: ListView<*>?
         get() = attachedView as? ListView<*>
@@ -147,6 +148,18 @@ public class ParchmentShelfController(
     }
 
     /**
+     * Configures whether horizontal item progression and reading lines follow the host's layout
+     * direction in RTL layouts, retaining [enabled] across reattachments.
+     *
+     * @param enabled `true` to mirror horizontal progression in RTL layouts
+     */
+    @MainThread
+    public fun setUseLogicalDirection(enabled: Boolean) {
+        useLogicalDirection = enabled
+        attachedShelf?.setUseLogicalDirection(enabled)
+    }
+
+    /**
      * Starts an animated scroll to stable [itemId] using [alignment] (or the configured snap rule
      * when `null`) on the main looper and awaits its terminal [Outcome]. Returns `null` when
      * detached or when the shelf rejects the request.
@@ -174,6 +187,14 @@ public class ParchmentShelfController(
             shelf.clearFollowTailThreshold()
         }
         shelf.setSnapAlignment(snapAlignment)
+        shelf.setUseLogicalDirection(useLogicalDirection)
+    }
+
+    override fun resetViewSettings(view: AbstractAdapterView<*, *>) {
+        val shelf = view as? ListView<*> ?: return
+        shelf.clearFollowTailThreshold()
+        shelf.setSnapAlignment(null)
+        shelf.setUseLogicalDirection(false)
     }
 }
 
@@ -206,5 +227,6 @@ private fun createShelf(context: Context): ListView<Adapter> =
 private fun releaseShelf(shelf: ListView<Adapter>) {
     shelf.clearFollowTailThreshold()
     shelf.setSnapAlignment(null)
+    shelf.setUseLogicalDirection(false)
     releaseCollection(shelf)
 }

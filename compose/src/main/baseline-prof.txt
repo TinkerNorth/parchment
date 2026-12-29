@@ -32,6 +32,8 @@ Lmobi/parchment/compose/HostControllerBridge;
 HSPLmobi/parchment/compose/HostControllerBridge;->**(**)**
 Lmobi/parchment/compose/ParchmentHostController;
 HSPLmobi/parchment/compose/ParchmentHostController;->**(**)**
+Lmobi/parchment/compose/ParchmentItemCallbacks;
+HSPLmobi/parchment/compose/ParchmentItemCallbacks;->**(**)**
 Lmobi/parchment/compose/ParchmentListController;
 HSPLmobi/parchment/compose/ParchmentListController;->**(**)**
 Lmobi/parchment/compose/ParchmentShelfController;
