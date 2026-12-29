@@ -24,6 +24,7 @@ import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.SnapAlignment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -336,19 +337,33 @@ public class CircularPagerAndPatternHardeningTest {
 
             pager.state.candidateOverscanPx = 0
             pager.measure(scope, Constraints.fixed(1038, 400))
-            var focusCalls = 0
+            val beforeWrapOffset = pager.state.scrollOffsetPixels
+            val composedDuringSearch = ArrayList<Int>()
+            val trackingScope =
+                createCircularAxisMeasureScope(LayoutDirection.Ltr, vertical = false) { idx ->
+                    composedDuringSearch.add(idx)
+                    1038
+                }
+            val remeasureHost =
+                object : Remeasurement {
+                    override fun forceRemeasure() {
+                        pager.measure(trackingScope, Constraints.fixed(1038, 400))
+                    }
+                }
+            pager.state.scrollEngine.onRemeasurementAvailable(remeasureHost)
             val wrapped =
                 pager.controller.searchBeyondBounds(
                     forward = false,
-                    focusedBounds = {
-                        focusCalls++
-                        if (focusCalls == 1) Rect(0f, 0f, 1038f, 400f) else Rect(-1038f, 0f, 0f, 400f)
-                    },
+                    focusedBounds = { Rect(0f, 0f, 1038f, 400f) },
                     block = { "wrapped-to-4" },
                 )
             assertEquals("wrapped-to-4", wrapped)
-            pager.measure(scope, Constraints.fixed(1038, 400))
-            assertEquals(4, pager.state.firstVisibleItemIndex)
+            assertTrue("Expected index 4 composed during backward circular search", 4 in composedDuringSearch)
+            assertEquals(
+                "searchBeyondBounds must not synchronously jumpTo; BringIntoView drives smooth scroll",
+                beforeWrapOffset,
+                pager.state.scrollOffsetPixels,
+            )
         } finally {
             pager.close()
         }

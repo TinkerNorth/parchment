@@ -68,7 +68,7 @@ internal fun Placeable.PlacementScope.placeAnimatedItems(
     }
 }
 
-private fun Placeable.PlacementScope.placeSingleAnimated(
+internal fun Placeable.PlacementScope.placeSingleAnimated(
     placeable: Placeable,
     animated: ItemAnimationPlacement,
     zIndex: Float,
@@ -84,7 +84,7 @@ private fun Placeable.PlacementScope.placeSingleAnimated(
     }
 }
 
-private fun Placeable.PlacementScope.placeExtraAnimated(
+internal fun Placeable.PlacementScope.placeExtraAnimated(
     placeable: Placeable,
     animated: ItemAnimationPlacement,
     zIndex: Float,

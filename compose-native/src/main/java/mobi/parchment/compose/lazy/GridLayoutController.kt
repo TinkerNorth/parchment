@@ -4,11 +4,10 @@
 package mobi.parchment.compose.lazy
 
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.lazy.layout.LazyLayoutMeasurePolicy
+import androidx.compose.foundation.lazy.layout.LazyLayoutItemProvider
 import androidx.compose.foundation.lazy.layout.LazyLayoutMeasureScope
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
@@ -22,17 +21,11 @@ import mobi.parchment.widget.adapterview.gridview.GridSpanSurface
 import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 
 internal class GridLayoutController(
-    private val state: ParchmentState,
+    state: ParchmentState,
     private val providerState: State<PatternItemProvider>,
     scope: CoroutineScope,
     graphicsContext: GraphicsContext?,
-) : LazyLayoutMeasurePolicy,
-    ScrollTargetResolver,
-    ParchmentSemantics,
-    BeyondBoundsNavigator {
-    val prefetcher: ParchmentPrefetcher = ParchmentPrefetcher()
-    val animator: ParchmentItemAnimator = ParchmentItemAnimator(scope, graphicsContext)
-
+) : BaseParchmentLayoutController(state, scope, graphicsContext) {
     private var config: GridLayoutConfig? = null
     private var flags: GridLayoutFlags = GridLayoutFlags()
     private var spanSurface: GridSpanSurface? by mutableStateOf(null)
@@ -41,11 +34,7 @@ internal class GridLayoutController(
     private var pendingSilentShift: Long = 0L
     private var pendingPrependAnchorBand: Int = -1
     private var lastMeasureCommandGeneration: Int = 0
-    private var lastScrollOffset: Long? = null
     private var extraFocusBand: Int = -1
-    private var measuredViewportExtent: Int by mutableIntStateOf(0)
-    internal var layoutConfigVersion: Int by mutableIntStateOf(0)
-        private set
 
     internal val currentBandExtents: ListExtentSurface?
         get() = bandExtents
@@ -53,8 +42,8 @@ internal class GridLayoutController(
     val currentProvider: PatternItemProvider
         get() = providerState.value
 
-    override val scrollHostState: ParchmentState
-        get() = state
+    override val activeItemProvider: LazyLayoutItemProvider
+        get() = currentProvider
 
     override val orientation: Orientation
         get() = Orientation.Vertical
@@ -67,18 +56,6 @@ internal class GridLayoutController(
 
     override val breadthUnits: Int
         get() = spanSurface?.laneCount ?: 1
-
-    override val viewportExtent: Int
-        get() = measuredViewportExtent
-
-    override val itemCount: Int
-        get() = currentProvider.itemCount
-
-    override val scrollOffset: Long
-        get() = state.scrollOffsetPixels
-
-    override val maxScrollOffset: Long
-        get() = state.scrollEngine.maximum
 
     fun sync(
         nextConfig: GridLayoutConfig,
@@ -96,11 +73,6 @@ internal class GridLayoutController(
         }
     }
 
-    fun dispose() {
-        prefetcher.cancelAll()
-        animator.releaseAll()
-    }
-
     override fun scrollOffsetForItem(
         index: Int,
         edgeFromPadding: Int,
@@ -114,22 +86,7 @@ internal class GridLayoutController(
         return (bands.startOf(band) + edgeFromPadding.toLong()).coerceIn(0L, state.scrollEngine.maximum)
     }
 
-    override fun indexForKey(key: Any): Int = currentProvider.getIndex(key)
-
-    override fun scrollToIndex(position: Int): Boolean {
-        val attached = state.scrollEngine.host != null && spanSurface != null
-        val inBounds = position in 0 until currentProvider.itemCount && measuredViewportExtent > 0
-        val target = if (attached && inBounds) scrollOffsetForItem(position, 0) else null
-        if (target == null) return false
-        state.scrollEngine.jumpTo(target)
-        return true
-    }
-
-    override fun <T> searchBeyondBounds(
-        forward: Boolean,
-        focusedBounds: () -> Rect?,
-        block: () -> T?,
-    ): T? = searchBeyondBounds(forward, focusedBounds, 1) { block() }
+    override fun canScrollToIndex(position: Int): Boolean = super.canScrollToIndex(position) && spanSurface != null
 
     override fun <T> searchBeyondBounds(
         forward: Boolean,
@@ -137,38 +94,30 @@ internal class GridLayoutController(
         maxSteps: Int,
         block: (hasMoreContent: Boolean) -> T?,
     ): T? {
-        val host = state.scrollEngine.host
         val spans = spanSurface
         val bands = bandExtents
         val visible = state.layoutInfo.visibleItemsInfo
-        val ready = host != null && spans != null && bands != null
-        if (!ready || visible.isEmpty()) return null
+        if (spans == null || bands == null || visible.isEmpty()) return null
         val baseBand = if (forward) spans.band(visible.last().index) else spans.band(visible.first().index)
-        val axis = ViewportAxis(Orientation.Vertical, flags.reverseLayout)
-        return try {
-            runBeyondBoundsSteps(
-                maxSteps = maxSteps,
-                hasTarget = { step ->
-                    val candidate = if (forward) baseBand + step else baseBand - step
-                    candidate in 0 until bands.itemCount
-                },
-                evaluate = { step, hasMore ->
-                    val targetBand = if (forward) baseBand + step else baseBand - step
-                    extraFocusBand = targetBand
-                    host.forceRemeasure()
-                    val previous = focusedBounds()
-                    val result = block(hasMore)
-                    val next = focusedBounds()?.takeUnless { it == previous }
-                    if (next != null && isBeyondViewport(next, axis, measuredViewportExtent, forward)) {
-                        state.scrollEngine.jumpTo(bands.startOf(targetBand))
+        return runBeyondBoundsFocusSearch(
+            host = state.scrollEngine.host,
+            maxSteps = maxSteps,
+            hasTarget = { step ->
+                val candidate = if (forward) baseBand + step else baseBand - step
+                candidate in 0 until bands.itemCount
+            },
+            onStep = { step ->
+                extraFocusBand =
+                    if (step == 0) {
+                        -1
+                    } else if (forward) {
+                        baseBand + step
+                    } else {
+                        baseBand - step
                     }
-                    result
-                },
-            )
-        } finally {
-            extraFocusBand = -1
-            host.forceRemeasure()
-        }
+            },
+            block = block,
+        )
     }
 
     override fun LazyLayoutMeasureScope.measure(constraints: Constraints): MeasureResult {
@@ -187,15 +136,8 @@ internal class GridLayoutController(
         measuredViewportExtent = if (breadth > 0) viewportSize.height else 0
 
         if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
-            lastScrollOffset = null
-            prefetcher.cancelAll()
-            val frame =
-                AnimationFrameContext(0L, IntOffset.Zero, flags.animationsDisabled) { k ->
-                    provider.positionForStableId(k) >= 0
-                }
-            animator.prepareFrame(emptyList(), frame)
-            state.scrollEngine.updateBounds(0L)
-            state.applyMeasureResult(emptyGridInfo(flags.reverseLayout, padding, viewportSize), 0, 0, null)
+            val emptyInfo = emptyGridInfo(flags.reverseLayout, padding, viewportSize)
+            resetEmptyMeasure(provider, flags.animationsDisabled, emptyInfo)
             return layout(viewportSize.width, viewportSize.height) {}
         }
 
@@ -260,18 +202,19 @@ internal class GridLayoutController(
                 else -> -1
             }
 
-        measureGridWindow(state, pass, flags.clipToPadding, extraFocusBand)
+        val visibleBands = measureGridWindow(state, pass, flags.clipToPadding, extraFocusBand)
+        val pinned = collectPinnedIndices(state, this@GridLayoutController)
+        if (pinned.isNotEmpty()) {
+            val measuredExtra = if (extraFocusBand !in visibleBands) extraFocusBand else -1
+            measurePinnedGridItems(state, pass, pinned, visibleBands, measuredExtra)
+        }
 
         val finalOffset = state.scrollEngine.offset
         val scrollDelta = (lastScrollOffset?.let { finalOffset - it } ?: 0L) - pass.silentOffsetShift
         lastScrollOffset = finalOffset
         val clampedDelta = scrollDelta.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
         val shift = IntOffset(0, if (flags.reverseLayout) clampedDelta else -clampedDelta)
-        val frame =
-            AnimationFrameContext(finalOffset, shift, flags.animationsDisabled) { k ->
-                pass.provider.positionForStableId(k) >= 0
-            }
-        animator.prepareFrame(entries = pass.inputs, frame = frame)
+        prepareAnimatorFrame(pass.provider, finalOffset, shift, flags.animationsDisabled, pass.inputs)
         recordGridState(state, pass)
         if (!flags.isInspection && pass.infos.isNotEmpty()) {
             val window =
