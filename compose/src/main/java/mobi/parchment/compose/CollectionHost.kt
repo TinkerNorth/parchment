@@ -208,6 +208,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C>(
         } else {
             controller.applySettings(view)
             controller.bridge.updateCallbacks(callbacks)
+            controller.bridge.syncFocusState(view)
         }
         controller.syncViewState(view)
         if (view.isLayoutRequested) {

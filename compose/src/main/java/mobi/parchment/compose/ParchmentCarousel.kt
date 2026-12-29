@@ -4,6 +4,7 @@
 package mobi.parchment.compose
 
 import android.content.Context
+import android.view.ViewGroup
 import android.widget.Adapter
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -134,7 +135,10 @@ public fun rememberParchmentCarouselController(state: ShelfStateStore): Parchmen
     return controller
 }
 
-private fun createCarousel(context: Context): MaskedCarouselView<Adapter> = MaskedCarouselView(context)
+private fun createCarousel(context: Context): MaskedCarouselView<Adapter> =
+    MaskedCarouselView<Adapter>(context).apply {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+    }
 
 private fun applyCarouselStyle(
     carousel: MaskedCarouselView<Adapter>,

@@ -3,9 +3,11 @@
 
 package mobi.parchment.compose
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.MainThread
 import androidx.compose.runtime.Composable
@@ -46,7 +48,11 @@ public class ParchmentComposeRow
 
         init {
             isPoolingContainer = true
+            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
             super.setOnHierarchyChangeListener(hierarchyObserver)
+            @SuppressLint("ResourceType")
+            composeView.id = ComposeContentIdObserver.ROW_VIEW_ID
+            composeView.setOnHierarchyChangeListener(ComposeContentIdObserver)
             composeView.setViewCompositionStrategy(
                 ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool,
             )
@@ -156,6 +162,26 @@ public class ParchmentComposeRow
                 owner.handleChildRemoved(child)
                 delegate?.onChildViewRemoved(parent, child)
             }
+        }
+
+        private object ComposeContentIdObserver : OnHierarchyChangeListener {
+            const val ROW_VIEW_ID = 0x00504352
+            private const val CONTENT_VIEW_ID = 0x00504353
+
+            override fun onChildViewAdded(
+                parent: View,
+                child: View,
+            ) {
+                if (child.id == NO_ID) {
+                    @SuppressLint("ResourceType")
+                    child.id = CONTENT_VIEW_ID
+                }
+            }
+
+            override fun onChildViewRemoved(
+                parent: View,
+                child: View,
+            ) = Unit
         }
     }
 

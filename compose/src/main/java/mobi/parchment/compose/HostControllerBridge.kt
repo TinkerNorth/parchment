@@ -6,6 +6,7 @@ package mobi.parchment.compose
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.AdapterView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -25,12 +26,15 @@ import mobi.parchment.widget.adapterview.ScrollState
 import mobi.parchment.widget.adapterview.ViewportState
 import mobi.parchment.widget.adapterview.WorkingRangeSpec
 
+private const val MAX_PENDING_FOCUS_ATTEMPTS = 4
+
 @Suppress("TooManyFunctions")
 internal class HostControllerBridge(
     private val owner: ParchmentHostController,
 ) : OnViewportChangedListener,
     View.OnLayoutChangeListener,
     View.OnAttachStateChangeListener,
+    ViewTreeObserver.OnGlobalFocusChangeListener,
     AdapterView.OnItemClickListener,
     AdapterView.OnItemLongClickListener,
     AbstractAdapterView.OnCheckedItemsChangedListener {
@@ -50,6 +54,9 @@ internal class HostControllerBridge(
 
     var scrollState: ScrollState by mutableStateOf(ViewportState.EMPTY.scrollState)
 
+    var focusedPosition: Int by mutableIntStateOf(AdapterView.INVALID_POSITION)
+        private set
+
     var checkedItemIds: List<Long> by mutableStateOf(emptyList())
         private set
 
@@ -61,6 +68,10 @@ internal class HostControllerBridge(
     private var appliedCallbackMultiSelect: Boolean = false
     private var activeScrollReceipt: ControllerScrollReceipt? = null
     private var pendingPreDrawSync: OneShotPreDrawListener? = null
+    private var focusObserverTree: ViewTreeObserver? = null
+    private var lastFocusedItemId: Long = AdapterView.INVALID_ROW_ID
+    private var pendingFocusPosition: Int = AdapterView.INVALID_POSITION
+    private var pendingFocusAttempts: Int = 0
 
     var prefetchConfig: ParchmentPrefetchConfig? by mutableStateOf(null)
         private set
@@ -85,8 +96,10 @@ internal class HostControllerBridge(
             view.addOnLayoutChangeListener(this)
             view.addOnAttachStateChangeListener(this)
             view.setOnCheckedItemsChangedListener(this)
+            installFocusObserver(view)
             updateCallbacks(initialCallbacks)
             syncCheckedState(view)
+            syncFocusedPosition(view, view.findFocus(), notifyCallback = false)
             applyPrefetch(view, prefetchConfig)
             owner.applySettings(view)
             owner.syncViewState(view)
@@ -104,6 +117,8 @@ internal class HostControllerBridge(
     fun detach(view: AbstractAdapterView<*, *>) {
         if (attachedView !== view) return
         clearPendingPreDrawSync()
+        clearPendingFocus()
+        removeFocusObserver(view)
         view.removeOnViewportChangedListener(this)
         view.removeOnLayoutChangeListener(this)
         view.removeOnAttachStateChangeListener(this)
@@ -117,6 +132,7 @@ internal class HostControllerBridge(
         view.isMultiSelectEnabled = false
         applyPrefetch(view, null)
         resetHostSettings(view)
+        owner.resetViewSettings(view)
         val pendingReceipt = activeScrollReceipt
         activeScrollReceipt = null
         if (pendingReceipt != null) {
@@ -127,6 +143,7 @@ internal class HostControllerBridge(
         appliedCallbackMultiSelect = false
         isAttached = false
         syncViewport(ViewportState.EMPTY)
+        clearFocusedState()
         checkedItemIds = emptyList()
         isCheckedItemRestoreRequired = false
         owner.clearViewState()
@@ -202,6 +219,42 @@ internal class HostControllerBridge(
         checkedItemIds = if (ids.isEmpty()) emptyList() else ids.toList()
     }
 
+    fun clearPendingFocus() {
+        pendingFocusPosition = AdapterView.INVALID_POSITION
+        pendingFocusAttempts = 0
+    }
+
+    fun syncFocusState(view: AbstractAdapterView<*, *>) {
+        if (attachedView !== view) return
+        syncFocusedPosition(view, view.findFocus(), notifyCallback = false)
+    }
+
+    fun focusPosition(position: Int): Boolean {
+        val view = attachedView
+        if (view == null || position !in 0 until view.count || !view.isAttachedToWindow) {
+            clearPendingFocus()
+            return false
+        }
+        view.scrollToPosition(position)
+        val child = findChildForPosition(view, position)
+        return if (child != null && !view.isLayoutRequested) {
+            clearPendingFocus()
+            val focused = requestChildItemFocus(view, child)
+            if (focused) {
+                syncFocusedPosition(view, view.findFocus(), notifyCallback = true)
+            }
+            focused
+        } else {
+            pendingFocusPosition = position
+            pendingFocusAttempts = MAX_PENDING_FOCUS_ATTEMPTS
+            if (view.isLayoutRequested) {
+                view.postOnAnimation(view::requestLayout)
+            }
+            schedulePostLayoutSync(view)
+            true
+        }
+    }
+
     fun schedulePostLayoutSync(view: AbstractAdapterView<*, *>) {
         if (attachedView !== view || pendingPreDrawSync != null) return
         pendingPreDrawSync =
@@ -209,6 +262,8 @@ internal class HostControllerBridge(
                 pendingPreDrawSync = null
                 val current = attachedView
                 if (current === view) {
+                    applyPendingFocus(current)
+                    syncFocusedPosition(current, current.findFocus(), notifyCallback = false)
                     owner.syncViewState(current)
                 }
             }
@@ -219,6 +274,100 @@ internal class HostControllerBridge(
         pendingPreDrawSync = null
     }
 
+    private fun installFocusObserver(view: AbstractAdapterView<*, *>) {
+        val tree = view.viewTreeObserver
+        if (focusObserverTree === tree && tree.isAlive) return
+        removeFocusObserver(view)
+        if (tree.isAlive) {
+            tree.addOnGlobalFocusChangeListener(this)
+            focusObserverTree = tree
+        }
+    }
+
+    private fun removeFocusObserver(view: AbstractAdapterView<*, *>) {
+        val saved = focusObserverTree
+        focusObserverTree = null
+        if (saved != null && saved.isAlive) {
+            saved.removeOnGlobalFocusChangeListener(this)
+        }
+        val current = view.viewTreeObserver
+        if (current !== saved && current.isAlive) {
+            current.removeOnGlobalFocusChangeListener(this)
+        }
+    }
+
+    private fun clearFocusedState() {
+        if (focusedPosition != AdapterView.INVALID_POSITION) {
+            focusedPosition = AdapterView.INVALID_POSITION
+        }
+        lastFocusedItemId = AdapterView.INVALID_ROW_ID
+    }
+
+    private fun syncFocusedPosition(
+        view: AbstractAdapterView<*, *>,
+        focusedView: View?,
+        notifyCallback: Boolean,
+    ) {
+        val adapter = view.adapter
+        val rawPosition =
+            if (focusedView == null || focusedView === view || adapter == null) {
+                AdapterView.INVALID_POSITION
+            } else {
+                view.getPositionForView(focusedView)
+            }
+        val nextPosition =
+            if (adapter != null && rawPosition in 0 until adapter.count) {
+                rawPosition
+            } else {
+                AdapterView.INVALID_POSITION
+            }
+        if (nextPosition == AdapterView.INVALID_POSITION) {
+            clearFocusedState()
+            return
+        }
+        val nextItemId = requireNotNull(adapter).getItemId(nextPosition)
+        val changed = focusedPosition != nextPosition || lastFocusedItemId != nextItemId
+        if (focusedPosition != nextPosition) {
+            focusedPosition = nextPosition
+        }
+        lastFocusedItemId = nextItemId
+        if (notifyCallback && changed) {
+            callbacks.onItemFocused?.invoke(nextPosition, nextItemId)
+        }
+    }
+
+    private fun applyPendingFocus(view: AbstractAdapterView<*, *>) {
+        val targetPosition = pendingFocusPosition
+        if (targetPosition == AdapterView.INVALID_POSITION) return
+        if (!view.isAttachedToWindow) {
+            clearPendingFocus()
+            return
+        }
+        val child = findChildForPosition(view, targetPosition)
+        if (child != null && !view.isLayoutRequested) {
+            clearPendingFocus()
+            if (requestChildItemFocus(view, child)) {
+                syncFocusedPosition(view, view.findFocus(), notifyCallback = true)
+            }
+        } else if (pendingFocusAttempts > 0) {
+            pendingFocusAttempts--
+            schedulePostLayoutSync(view)
+        } else {
+            clearPendingFocus()
+            if (child != null && requestChildItemFocus(view, child)) {
+                syncFocusedPosition(view, view.findFocus(), notifyCallback = true)
+            }
+        }
+    }
+
+    override fun onGlobalFocusChanged(
+        oldFocus: View?,
+        newFocus: View?,
+    ) {
+        val current = attachedView ?: return
+        syncFocusedPosition(current, newFocus, notifyCallback = true)
+    }
+
     override fun onViewportChanged(
         host: View,
         state: ViewportState,
@@ -226,6 +375,10 @@ internal class HostControllerBridge(
         val current = attachedView
         if (current === host) {
             syncViewport(state)
+            if (pendingFocusPosition != AdapterView.INVALID_POSITION) {
+                schedulePostLayoutSync(current)
+            }
+            syncFocusedPosition(current, current.findFocus(), notifyCallback = false)
             owner.syncViewState(current)
         }
     }
@@ -243,6 +396,10 @@ internal class HostControllerBridge(
     ) {
         val current = attachedView
         if (current === v) {
+            if (pendingFocusPosition != AdapterView.INVALID_POSITION) {
+                schedulePostLayoutSync(current)
+            }
+            syncFocusedPosition(current, current.findFocus(), notifyCallback = false)
             owner.syncViewState(current)
         }
     }
@@ -250,6 +407,8 @@ internal class HostControllerBridge(
     override fun onViewAttachedToWindow(v: View) {
         val current = attachedView
         if (current === v) {
+            installFocusObserver(current)
+            syncFocusedPosition(current, current.findFocus(), notifyCallback = false)
             owner.syncViewState(current)
             schedulePostLayoutSync(current)
         }
@@ -259,6 +418,9 @@ internal class HostControllerBridge(
         val current = attachedView
         if (current === v) {
             clearPendingPreDrawSync()
+            clearPendingFocus()
+            removeFocusObserver(current)
+            clearFocusedState()
             owner.syncViewState(current)
         }
     }
@@ -323,7 +485,26 @@ internal fun resetHostSettings(view: AbstractAdapterView<*, *>) {
     view.setHapticDetentConfig(null)
     view.setPrependAnchorPolicy(PrependAnchorPolicy.DEFAULT)
     view.setFoldHingeBounds(null)
+    view.setFocusAlignment(null)
 }
+
+private fun findChildForPosition(
+    view: AbstractAdapterView<*, *>,
+    position: Int,
+): View? {
+    for (index in 0 until view.childCount) {
+        val child = view.getChildAt(index)
+        if (view.getPositionForView(child) == position) {
+            return child
+        }
+    }
+    return null
+}
+
+private fun requestChildItemFocus(
+    view: AbstractAdapterView<*, *>,
+    child: View,
+): Boolean = child.requestFocus() || (view.isInTouchMode && child.hasFocusable() && child.requestFocusFromTouch())
 
 private fun applyPrefetch(
     view: AbstractAdapterView<*, *>,

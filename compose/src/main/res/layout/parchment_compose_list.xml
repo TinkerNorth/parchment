@@ -4,5 +4,6 @@
     android:id="@+id/parchment_compose_list"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:descendantFocusability="afterDescendants"
     app:parchment_orientation="vertical"
     app:parchment_snapPosition="onScreen" />

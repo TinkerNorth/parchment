@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Adapter
 import android.widget.FrameLayout
 import androidx.core.view.NestedScrollingChildHelper
@@ -50,6 +51,7 @@ internal class ParchmentNestedScrollHost<V : AbstractAdapterView<Adapter, *>>(
     internal var flingConnection: ComposeNestedFling? = null
 
     init {
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
         isNestedScrollingEnabled = true
         helper.isNestedScrollingEnabled = true
     }
