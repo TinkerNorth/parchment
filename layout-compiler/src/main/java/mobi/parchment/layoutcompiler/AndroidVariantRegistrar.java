@@ -17,8 +17,8 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.TaskProvider;
 
 /**
- * Isolated AGP variant wiring so {@link ParchmentLayoutCompilerPlugin} only loads AGP classes once
- * {@code com.android.application} or {@code com.android.library} is present.
+ * Isolated AGP variant wiring loaded only once {@code com.android.application} or {@code
+ * com.android.library} is present on a project.
  */
 final class AndroidVariantRegistrar {
     private AndroidVariantRegistrar() {}
@@ -69,7 +69,7 @@ final class AndroidVariantRegistrar {
                                 .getStatic()
                                 .zip(
                                         extension.getLayouts(),
-                                        ParchmentLayoutCompilerPlugin::resolveLayoutTrees)
+                                        LayoutResourceTrees::resolveLayoutTrees)
                         : null;
         final Provider<List<FileTree>> qualifiedLayoutTreesProvider =
                 resSources != null
@@ -77,7 +77,7 @@ final class AndroidVariantRegistrar {
                                 .getStatic()
                                 .zip(
                                         extension.getLayouts(),
-                                        ParchmentLayoutCompilerPlugin::resolveQualifiedLayoutTrees)
+                                        LayoutResourceTrees::resolveQualifiedLayoutTrees)
                         : null;
         final Provider<List<FileTree>> includedLayoutTreesProvider =
                 resSources != null
@@ -85,7 +85,7 @@ final class AndroidVariantRegistrar {
                                 .getStatic()
                                 .zip(
                                         extension.getLayouts(),
-                                        ParchmentLayoutCompilerPlugin::resolveAllBaseLayoutTrees)
+                                        LayoutResourceTrees::resolveAllBaseLayoutTrees)
                         : null;
         final Provider<List<FileTree>> includedQualifiedLayoutTreesProvider =
                 resSources != null
@@ -93,8 +93,7 @@ final class AndroidVariantRegistrar {
                                 .getStatic()
                                 .zip(
                                         extension.getLayouts(),
-                                        ParchmentLayoutCompilerPlugin
-                                                ::resolveAllQualifiedLayoutTrees)
+                                        LayoutResourceTrees::resolveAllQualifiedLayoutTrees)
                         : null;
 
         final TaskProvider<GenerateLayoutFactoriesTask> taskProvider =
@@ -115,7 +114,7 @@ final class AndroidVariantRegistrar {
                                                             .getPackageName()
                                                             .orElse(
                                                                     namespace.map(
-                                                                            ParchmentLayoutCompilerPlugin
+                                                                            LayoutResourceTrees
                                                                                     ::defaultOutputPackage)));
                                     task.getRPackage().set(namespace);
                                     task.getLayouts().set(extension.getLayouts());

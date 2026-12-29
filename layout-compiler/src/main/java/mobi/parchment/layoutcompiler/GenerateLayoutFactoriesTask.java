@@ -10,11 +10,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.gradle.api.DefaultTask;
 import org.gradle.api.GradleException;
@@ -135,209 +132,58 @@ public abstract class GenerateLayoutFactoriesTask extends DefaultTask {
                 Identifiers.requireValidPackageName(getOutputPackage().get(), "outputPackage");
         final String rPackage =
                 Identifiers.requireValidPackageName(getRPackage().get(), "rPackage");
-        final TreeMap<String, String> sortedLayouts = new TreeMap<>(getLayouts().get());
+        final Map<String, String> layouts = getLayouts().get();
         final boolean fallback =
                 Boolean.TRUE.equals(getFallbackToLayoutInflater().getOrElse(Boolean.FALSE));
-
-        final Map<String, String> seenClasses = new LinkedHashMap<>();
-        for (final Map.Entry<String, String> entry : sortedLayouts.entrySet()) {
-            final String layoutName = Identifiers.requireValidLayoutName(entry.getKey());
-            final String className = Identifiers.requireValidClassName(entry.getValue());
-            final String previous = seenClasses.putIfAbsent(className, layoutName);
-            if (previous != null) {
-                throw new GradleException(
-                        "Duplicate generated factory class name '"
-                                + className
-                                + "' configured for both layouts '"
-                                + previous
-                                + "' and '"
-                                + layoutName
-                                + "'.");
-            }
-        }
 
         final Path outRoot =
                 getOutputDirectory().get().getAsFile().toPath().toAbsolutePath().normalize();
         try {
             cleanOutputDirectory(outRoot);
-            if (sortedLayouts.isEmpty()) {
+            final LayoutResourceIndex index = buildResourceIndex();
+            final Map<String, String> generatedSources =
+                    LayoutBatchCompiler.compileBatch(
+                            index, layouts, outputPackage, rPackage, fallback);
+            if (generatedSources.isEmpty()) {
                 return;
             }
-
-            final Map<String, Path> availableLayouts = indexLayoutFiles();
-            final Map<String, QualifiedOverrides> qualifiedOverrides = indexQualifiedLayoutFiles();
             final Path packageDir = resolvePackageDirectory(outRoot, outputPackage);
             Files.createDirectories(packageDir);
-
-            for (final Map.Entry<String, String> entry : sortedLayouts.entrySet()) {
-                final String layoutName = entry.getKey();
-                final String className = entry.getValue();
-                final Path xmlPath = availableLayouts.get(layoutName);
-                if (xmlPath == null || !Files.isRegularFile(xmlPath)) {
-                    throw new GradleException(
-                            "Configured Parchment layout '"
-                                    + layoutName
-                                    + "' was not found (expected res/layout/"
-                                    + layoutName
-                                    + ".xml).");
-                }
-                final String source;
-                final QualifiedOverrides overrides = qualifiedOverrides.get(layoutName);
-                if (overrides != null && !overrides.descriptors.isEmpty()) {
-                    if (!fallback) {
-                        throw LayoutCompilationException.unsupported(
-                                layoutName + ".xml",
-                                -1,
-                                "Layout '"
-                                        + layoutName
-                                        + "' has configuration-qualified override(s) ("
-                                        + String.join(", ", overrides.descriptors)
-                                        + ") that cannot be compiled statically; remove the"
-                                        + " qualified override(s) or enable"
-                                        + " fallbackToLayoutInflater.");
-                    }
-                    // Validate base and qualified XML even when falling back so malformed XML and
-                    // XXE payloads always fail.
-                    LayoutXmlParser.parse(xmlPath);
-                    for (final Path overridePath : overrides.paths) {
-                        LayoutXmlParser.parse(overridePath);
-                    }
-                    source =
-                            LayoutJavaGenerator.generateInflaterFallback(
-                                    layoutName, outputPackage, className, rPackage);
-                } else {
-                    final LayoutJavaGenerator.IncludeResolver includeResolver =
-                            createIncludeResolver(
-                                    layoutName, availableLayouts, qualifiedOverrides, fallback);
-                    source =
-                            LayoutCompiler.compile(
-                                    xmlPath,
-                                    layoutName,
-                                    outputPackage,
-                                    className,
-                                    rPackage,
-                                    fallback,
-                                    includeResolver);
-                }
+            for (final Map.Entry<String, String> entry : generatedSources.entrySet()) {
+                final String className = entry.getKey();
                 final Path targetFile =
                         packageDir.resolve(className + ".java").toAbsolutePath().normalize();
                 if (!targetFile.startsWith(outRoot)) {
                     throw new GradleException(
                             "Generated file path escapes output directory: " + className + ".java");
                 }
-                Files.writeString(targetFile, source, StandardCharsets.UTF_8);
+                Files.writeString(targetFile, entry.getValue(), StandardCharsets.UTF_8);
             }
+        } catch (final LayoutBatchCompiler.BatchConfigurationException ex) {
+            throw new GradleException(ex.getMessage(), ex);
         } catch (final IOException ex) {
             throw new GradleException(
                     "Failed to generate Parchment layout factories: " + ex.getMessage(), ex);
         }
     }
 
-    private static LayoutJavaGenerator.IncludeResolver createIncludeResolver(
-            final String topLevelLayoutName,
-            final Map<String, Path> availableLayouts,
-            final Map<String, QualifiedOverrides> qualifiedOverrides,
-            final boolean fallback) {
-        return (includedName, referrerSource, referrerLine) -> {
-            if (!Identifiers.isValidLayoutName(includedName)) {
-                return null;
-            }
-            final Path includedPath = availableLayouts.get(includedName);
-            if (includedPath == null || !Files.isRegularFile(includedPath)) {
-                return null;
-            }
-            final QualifiedOverrides overrides = qualifiedOverrides.get(includedName);
-            if (overrides != null && !overrides.descriptors.isEmpty()) {
-                if (fallback) {
-                    // Validate base and qualified XML even when falling back so malformed XML and
-                    // XXE payloads always fail.
-                    LayoutXmlParser.parse(includedPath);
-                    for (final Path overridePath : overrides.paths) {
-                        LayoutXmlParser.parse(overridePath);
-                    }
-                }
-                throw LayoutCompilationException.unsupported(
-                        referrerSource,
-                        referrerLine,
-                        "Layout '"
-                                + topLevelLayoutName
-                                + "' includes layout '"
-                                + includedName
-                                + "' which has configuration-qualified override(s) ("
-                                + String.join(", ", overrides.descriptors)
-                                + ") that cannot be compiled statically; remove the qualified"
-                                + " override(s) or enable fallbackToLayoutInflater.");
-            }
-            final Path includedFileName = includedPath.getFileName();
-            final String includedSource =
-                    includedFileName != null ? includedFileName.toString() : includedName + ".xml";
-            return new LayoutJavaGenerator.ResolvedInclude(
-                    includedName, includedSource, LayoutXmlParser.parse(includedPath));
-        };
+    private LayoutResourceIndex buildResourceIndex() {
+        final List<Path> basePaths = new ArrayList<>();
+        collectPaths(basePaths, getLayoutFiles());
+        collectPaths(basePaths, getIncludedLayoutFiles());
+
+        final List<Path> qualifiedPaths = new ArrayList<>();
+        collectPaths(qualifiedPaths, getQualifiedLayoutFiles());
+        collectPaths(qualifiedPaths, getIncludedQualifiedLayoutFiles());
+
+        return LayoutResourceIndex.fromPaths(basePaths, qualifiedPaths);
     }
 
-    private Map<String, Path> indexLayoutFiles() {
-        final Map<String, Path> byName = new LinkedHashMap<>();
-        addLayoutFilesToIndex(byName, getLayoutFiles());
-        addLayoutFilesToIndex(byName, getIncludedLayoutFiles());
-        return byName;
-    }
-
-    private static void addLayoutFilesToIndex(
-            final Map<String, Path> byName, final ConfigurableFileCollection collection) {
+    private static void collectPaths(
+            final List<Path> target, final ConfigurableFileCollection collection) {
         for (final File file : collection.getFiles()) {
-            if (!file.isFile()) {
-                continue;
-            }
-            final String fileName = file.getName();
-            if (!fileName.endsWith(".xml") || fileName.length() <= 4) {
-                continue;
-            }
-            final String layoutName = fileName.substring(0, fileName.length() - 4);
-            if (!Identifiers.isValidLayoutName(layoutName)) {
-                continue;
-            }
-            byName.putIfAbsent(layoutName, file.toPath().toAbsolutePath().normalize());
+            target.add(file.toPath());
         }
-    }
-
-    private Map<String, QualifiedOverrides> indexQualifiedLayoutFiles() {
-        final Map<String, QualifiedOverrides> byName = new LinkedHashMap<>();
-        addQualifiedFilesToIndex(byName, getQualifiedLayoutFiles());
-        addQualifiedFilesToIndex(byName, getIncludedQualifiedLayoutFiles());
-        return byName;
-    }
-
-    private static void addQualifiedFilesToIndex(
-            final Map<String, QualifiedOverrides> byName,
-            final ConfigurableFileCollection collection) {
-        for (final File file : collection.getFiles()) {
-            if (!file.isFile()) {
-                continue;
-            }
-            final File parentDir = file.getParentFile();
-            if (parentDir == null || !parentDir.getName().startsWith("layout-")) {
-                continue;
-            }
-            final String fileName = file.getName();
-            if (!fileName.endsWith(".xml") || fileName.length() <= 4) {
-                continue;
-            }
-            final String layoutName = fileName.substring(0, fileName.length() - 4);
-            if (!Identifiers.isValidLayoutName(layoutName)) {
-                continue;
-            }
-            final String descriptor = parentDir.getName() + "/" + fileName;
-            final QualifiedOverrides overrides =
-                    byName.computeIfAbsent(layoutName, ignored -> new QualifiedOverrides());
-            overrides.descriptors.add(descriptor);
-            overrides.paths.add(file.toPath().toAbsolutePath().normalize());
-        }
-    }
-
-    private static final class QualifiedOverrides {
-        final TreeSet<String> descriptors = new TreeSet<>();
-        final TreeSet<Path> paths = new TreeSet<>();
     }
 
     private static Path resolvePackageDirectory(final Path outRoot, final String outputPackage) {
