@@ -80,6 +80,21 @@ against the version catalogs, module build scripts, and `website/versions.json` 
   `scripts/check_16kb_alignment.py` verify all four ABIs (`arm64-v8a`, `x86_64`,
   `armeabi-v7a`, `x86`), 16 KB power-of-two `PT_LOAD` alignment (`0x4000`) and mmap
   congruence on 64-bit ELF binaries, and zero stray `.so` libraries in pure-Java AARs.
+- **Android TV & Google TV compatibility:** All eight artifacts support Android TV and
+  Google TV form factors with zero `androidx.leanback` or `androidx.tv` runtime
+  dependencies — covering `:library` (API 21+ D-pad, confirm/shoulder/channel keys,
+  joystick/gamepad input, `SoundEffectConstants`, HDMI `Display.Mode` refresh-rate
+  invalidation, and `saveLayer`-free GPU shading), `:recyclerview` (API 21+ smooth TV
+  focus-keyline scrolling and pinned-header clearance), `:adpf` (API 21+ with split
+  CPU/GPU Power HAL circuit breakers on API 36+), `:layout-compiler` (TV XML attribute
+  codegen), `:lint` (Leanback manifest-gated `ParchmentTvBlocksDescendants` check),
+  `:coroutines` (API 21+ `activePlaybackFocus` and bounded `workingRangeEvents`), and
+  `:parchment-compose` / `:parchment-compose-native` (API 24+ `FOCUS_AFTER_DESCENDANTS`,
+  `LazyLayoutPinnableItem`, `ParchmentPivotBringIntoViewSpec`, and 10-foot 3D/deck/carousel
+  controls). Automated Robolectric TV (`w960dp-h540dp-land-television-xhdpi`) and emulator
+  instrumented suites verify focus, gamepad, carousel, and 3D behavior; physical TV remote,
+  gamepad, and TV TalkBack checks remain explicitly tracked under the manual
+  [A5-HUMAN accessibility protocol](testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md).
 
 ## Release promotion boundary
 
