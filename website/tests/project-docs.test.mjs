@@ -21,6 +21,7 @@ import {
     bridgeArtifact,
     coreArtifact,
     funding,
+    localVersion,
     nextRef,
     stable,
     trackName,
@@ -420,6 +421,7 @@ test("README.md and module READMEs align with website/versions.json without ungu
     const [group, coreName] = coreArtifact.split(":");
     const [, bridgeName] = bridgeArtifact.split(":");
     const guardedPatterns = [
+        new RegExp(`\\bsource preview ${escapeRegExp(localVersion)}\\b`, "g"),
         new RegExp(`\\bpublished ${escapeRegExp(stable)} release\\b`, "g"),
         new RegExp(`implementation\\("${escapeRegExp(`${coreArtifact}:${stable}`)}"\\)`, "g"),
         new RegExp(`implementation\\("${escapeRegExp(`${bridgeArtifact}:${stable}`)}"\\)`, "g"),

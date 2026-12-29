@@ -1,54 +1,39 @@
 # Parchment Native Compose
 
-Pure Jetpack Compose `LazyLayout` collections powered by Parchment's 64-bit scroll engine, spatial solvers, and 3D motion.
+Use `parchment-compose-native` for keyed composable items in a Foundation
+`LazyLayout`. To keep an existing Android adapter, choose the
+[Compose View hosts](../compose/README.md). To observe a View from Kotlin,
+see [coroutines](../coroutines/README.md).
 
-Package: `mobi.parchment.compose.lazy`.
+**3.2.0 source preview** · API 24+ · compile SDK 37.1 ·
+[`mobi.parchment.compose.lazy`](src/main/java/mobi/parchment/compose/lazy)
 
-This Android library (`:parchment-compose-native`) is an internal module in the
-[standalone Compose build](../examples/compose/settings.gradle.kts). Build it
-from the repository root with JDK 21 and Android SDK 37.1:
+[Stage the preview in your app](../docs/guides/jetpack.md) or
+[run the Showcase](../examples/compose/README.md#run-the-showcase).
+Parchment 3.1.0 on Maven Central has no Compose companion. To build this AAR
+with JDK 21, run the following from the repository root.
 
 ```sh
 ./gradlew -p examples/compose :parchment-compose-native:assembleRelease
 ```
 
-The build writes `compose-native/build/outputs/aar/parchment-compose-native-release.aar`.
-There is no published Maven coordinate yet. [Run the showcase](../examples/compose/README.md#run-the-showcase)
-to try every layout, 3D preset, interaction, and foldable posture on a device or emulator.
-
 ## Architecture and runtime boundary
 
-`:parchment-compose-native` is a pure Jetpack Compose `LazyLayout` engine
-targeting Android API 24+. It uses the pure JVM geometry and scroll engines in
-`:library` through `mobi.parchment.engine`. These engines are private to the
-library group. Applications use the Compose types in `mobi.parchment.compose.lazy`
-without wrapping an Android View.
-
-- **Clean dependency graph:** Depends on `:library` (`mobi.parchment:parchment`)
-  and Jetpack Compose (`runtime`, `ui`, `foundation`, `runtime-saveable`,
-  `animation`) with zero `androidx.recyclerview`, `androidx.paging`, or
-  `:parchment-compose` dependency.
-- **Separate from `:parchment-compose`:** View-backed Compose consumers using
-  [Parchment Compose](../compose/README.md) keep a zero-Foundation runtime
-  graph, while native Compose consumers opt into Compose Foundation `LazyLayout`
-  directly here.
-- **Bundled ART baseline profile:** Ships [baseline-prof.txt](src/main/baseline-prof.txt)
-  in the release AAR to pre-compile hot 64-bit scroll, layout controller,
-  prefetch, snap fling, item animation, and 3D spatial motion paths.
-- **Embedded Android Lint checks:** Publishes `lint.jar` in the AAR via
-  `lintPublish` with detectors including `ParchmentUnrememberedState`,
-  `ParchmentDuplicateHostController`, `ParchmentMissingStableKey`,
-  `ParchmentUnclosedAdpfSink`, and `ParchmentTvBlocksDescendants`.
-- **Preview and reduced-motion safety:** Every host tolerates `@Preview`
-  (`LocalInspectionMode`) and cuts motion/spatial animations cleanly to neutral
-  identity when `MotionDurationScale == 0f`.
+The [module](build.gradle.kts) exposes core, Compose runtime, UI and
+Foundation. It uses runtime-saveable and animation internally and adds no
+RecyclerView, Paging or Compose View host dependency. The shared
+`mobi.parchment.engine` APIs are private to the library group. The release
+AAR includes a [baseline profile](src/main/baseline-prof.txt),
+[accessibility strings](src/main/res/values/strings.xml), consumer R8 rules
+and [embedded Android Lint checks](../lint/README.md).
 
 ## Lazy layouts
 
-All ten native lazy composables accept keyed items or immutable
-`ParchmentSnapshot` ranges and share `ParchmentItemScope.animateItem(...)` for
-insertion, move, and removal animations (`fadeInSpec`, `placementSpec`,
-`fadeOutSpec`).
+Pass unique, stable `Long` keys for items that can move. Prefer the model's
+numeric ID. [`parchmentStableKey`](src/main/java/mobi/parchment/compose/lazy/ParchmentSnapshot.kt)
+can convert other stable values, including Paging placeholder keys. Check
+for collisions if you use hashes. The [Paging 3 example](../docs/guides/paging3.md#native-compose)
+keeps temporary keys separate from real IDs.
 
 | Composable | Axis / Scope | Highlights |
 | --- | --- | --- |
@@ -63,7 +48,7 @@ insertion, move, and removal animations (`fadeInSpec`, `placementSpec`,
 | `LazyParchmentCardDeck` | Stacked 3D deck (`ParchmentCardDeckScope`) | Lazily composes only the top `visibleDepth + 1` cards with 2D drag peels, spring settle/snap-back, multi-step undo, and peeking card tap-to-focus |
 | `ParchmentParallaxStage` + `ParchmentDepthBackdrop` | Vertical / Multi-layer | Two-plane (`ParchmentSceneList`) and multi-layer (`ParchmentParallaxLayerList` of `ParchmentParallaxLayer`) parallax stages with passive backgrounds and tabletop hinge splitting, plus zero-recomposition placement-phase `ParchmentDepthBackdrop` (`ParchmentDepthLayerList` of `ParchmentDepthLayer(speed, phaseWrapPx = 0f)`) |
 
-For per-item visual polish without item recomposition, attach
+For parallax or a custom overlay, attach
 `Modifier.parchmentImageParallax(state, itemIndex, speed = 0.8f, maxTravelPx = 48f)`
 or draw-phase `Modifier.parchmentSlotDecoration(state, itemIndex, itemKey, decoration)`.
 The decoration now receives a read-only `ParchmentSlotDecorationScope` in place
@@ -71,26 +56,37 @@ of the former mutable state. Read its index, key, progress, focus and visible
 fraction during `drawSlot`. The same scope is reused for subsequent draws, so
 copy individual values if they must outlive that call.
 
-```kotlin
-val state = rememberParchmentState()
-val mosaic = remember {
-    parchmentPattern {
-        group(
-            GridPatternItemDefinition(0, 0, 2, 2),
-            GridPatternItemDefinition(0, 2, 1, 1),
-            GridPatternItemDefinition(1, 2, 1, 1),
-        )
-    }
-}
+Use the `items` extension for a list of models and the `items(count, key)`
+member for an indexed source. `Modifier.animateItem()` is available inside
+`ParchmentItemScope`. The card deck uses its own swipe and settle animations.
 
-LazyParchmentPattern(
-    pattern = mosaic,
-    state = state,
-    spacing = 8.dp,
-    modifier = Modifier.fillMaxSize(),
-) {
-    items(prints, key = { it.id }) { print ->
-        PrintTile(print, modifier = Modifier.animateItem())
+```kotlin
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.LazyParchmentPattern
+import mobi.parchment.compose.lazy.items
+import mobi.parchment.compose.lazy.parchmentPattern
+import mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition
+
+@Composable
+internal fun PrintMosaic(ids: List<Long>) {
+    val mosaic = remember {
+        parchmentPattern {
+            group(
+                GridPatternItemDefinition(0, 0, 2, 2),
+                GridPatternItemDefinition(0, 2, 1, 1),
+                GridPatternItemDefinition(1, 2, 1, 1),
+            )
+        }
+    }
+    LazyParchmentPattern(pattern = mosaic, spacing = 8.dp, modifier = Modifier.fillMaxSize()) {
+        items(ids, key = { it }) { id ->
+            BasicText("Print $id", Modifier.animateItem())
+        }
     }
 }
 ```
@@ -113,8 +109,9 @@ across two active layouts throws `IllegalStateException`), and persists both its
   `positionForStableId(stableId)`) and pass it to `snapshot(snapshot)` inside
   `ParchmentPatternScope` or `ParchmentCardDeckScope` for `O(1)` stable-ID
   lookups without copying key arrays. `ParchmentAnchor(itemId, position, edgeFromPadding)`
-  resolves reading positions across dataset edits via `positionIn(snapshot)` and
-  saves cleanly via `ParchmentAnchor.Saver`.
+  resolves reading positions across edits via `positionIn(snapshot)`. The
+  [`ParchmentAnchor` companion](src/main/java/mobi/parchment/compose/lazy/ParchmentSnapshot.kt)
+  implements `Saver<ParchmentAnchor, Bundle>` directly.
 - **Restoring a position.** A saved anchor survives initial empty pages, another
   save while loading, and a viewport temporarily consumed by padding. When data
   arrives, Parchment looks up the saved key before falling back to its index.
@@ -132,7 +129,10 @@ across two active layouts throws `IllegalStateException`), and persists both its
   rows, use `count.toLong() * rowHeightPx` to avoid integer overflow.
   With exact prefixes, the engine stores only measured differences. Without
   them it indexes runs of equal extents. Both paths avoid composing the
-  intermediate rows.
+  intermediate rows. [`ParchmentItemExtentProvider`](src/main/java/mobi/parchment/compose/lazy/ParchmentItemExtentProvider.kt)
+  takes no viewport argument. When migrating from the View interface
+  `ItemExtentProvider`, move the density conversion into composition. Change
+  the provider or increment `getItemExtentGeneration` when estimates change.
 - **Critically-damped snap fling and tap-to-focus:** Configure snapping on any
   list, shelf, grid, pattern, or pager with
   `rememberParchmentSnapFlingBehavior(state, alignment = SnapAlignment(0.5, 0.5), maxCellsPerFling = 0, magneticPolicy = null)`
@@ -141,19 +141,54 @@ across two active layouts throws `IllegalStateException`), and persists both its
   align tapped items smoothly via
   `Modifier.parchmentTapToFocus(state, itemIndex, alignment = SnapAlignment.CENTER, enabled = true)`.
 
+### Supply uniform row sizes
+
+`Dp` arguments such as `spacing` use the screen density. For `Px` arguments
+such as `candidateOverscanPx`, `maxTravelPx` and extent estimates, use
+`LocalDensity`. This list keeps its measured row and its prefix sum in sync.
+
+```kotlin
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.LazyParchmentList
+import mobi.parchment.compose.lazy.ParchmentItemExtentProvider
+
+private class UniformRows(private val heightPx: Int) : ParchmentItemExtentProvider {
+    override fun getItemExtent(position: Int, vertical: Boolean): Int = heightPx
+    override fun getItemExtentPrefix(count: Int, vertical: Boolean): Long = count.toLong() * heightPx
+}
+
+@Composable
+internal fun PrintIndex() {
+    val height = 56.dp
+    val heightPx = with(LocalDensity.current) { height.roundToPx() }
+    val rows = remember(heightPx) { UniformRows(heightPx) }
+    LazyParchmentList(extentProvider = rows) {
+        items(count = 1_000_000, key = { it.toLong() }) { index ->
+            BasicText("Print $index", Modifier.fillMaxWidth().height(height))
+        }
+    }
+}
+```
+
 ## 3D spatial motion and card deck
 
 ### Spatial motion policies and presets
 
 `Modifier.parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen = false, clipShape = null)`
-evaluates an allocation-free `ParchmentSpatialMotionPolicy` from each card's
-`ParchmentMotionPose` into a reusable `ParchmentMotionTransformScope` during
-placement and drawing without recomposing item content.
+evaluates a [`ParchmentSpatialMotionPolicy`](src/main/java/mobi/parchment/compose/lazy/ParchmentSpatialMotionPolicy.kt)
+during placement and drawing. Built-in presets reuse the input pose. A custom
+policy receives an immutable `ParchmentMotionPose` and writes to the reusable
+`ParchmentMotionTransformScope`.
 
-- Evaluates each card once per scroll frame through `SpatialMotionFrameCache`
-  on `SpatialScrollEngine`, propagates live sibling `zIndex` (with a `+50f`
-  focus Z-order boost on visible focused cards), and sets `canFocus = false`
-  when `visible = false` (back-face culling).
+- Raises visible focused cards above their siblings and suppresses focus on
+  hidden cards (`visible = false`).
 - Scales `cameraDistance` automatically for screen density and card dimensions,
   and skips drawing when `visible = false`.
 - Renders depth dimming (`dimAlpha`) and multi-band focal specular sheen
@@ -183,9 +218,8 @@ cards into view so they remain composed and ready before crossing the edge.
 
 ### Interactive card deck
 
-`LazyParchmentCardDeck` pairs with `ParchmentCardDeckState`
-(`rememberParchmentCardDeckState(initialTopIndex = 0)`) to build swipe-peel
-wallet decks that lazily compose only the top `visibleDepth + 1` cards:
+Use `rememberParchmentCardDeckState(initialTopIndex = 0)` with
+`LazyParchmentCardDeck`. It composes up to `visibleDepth + 1` cards.
 
 - **Defaults:** `visibleDepth = 3`, `scaleStep = 0.05f`, `offsetStep = 18.dp`,
   `fanRotationDeg = 2.5f`, `dismissThresholdFraction = 0.38f`, and
@@ -194,10 +228,10 @@ wallet decks that lazily compose only the top `visibleDepth + 1` cards:
   To restrict directions, replace the previous set with an immutable value such as
   `ParchmentCardSwipeDirections(ParchmentCardSwipeDirection.LEFT, ParchmentCardSwipeDirection.RIGHT)`.
   The D-pad can move focus out of the deck in directions the deck does not handle.
-- **Zero-recomposition 2D peel and spring physics:** Tracks `swipeProgressX`,
-  `swipeProgressY`, and `activeSwipeDirection` in graphics layers with drag
-  torque tilt, `BlendMode.SrcAtop` depth dimming on background cards, and
-  critically-damped `ScrollPhysics` spring settle/snap-back.
+- Read `swipeProgressX`, `swipeProgressY` and `activeSwipeDirection` in a
+  graphics layer to follow a drag. Supply `cardShape` for clipped
+  `BlendMode.SrcOver` dimming. Unclipped cards use `BlendMode.SrcAtop` with
+  an offscreen layer.
 - **Multi-step undo:** `dismiss(direction)`, `undo(): Boolean`, `canUndo`,
   `dismissedCount`, and `reset(topIndex = 0)`, persisted across configuration
   changes and process death by `ParchmentCardDeckState.Saver`. The undo stack keeps
@@ -218,8 +252,8 @@ wallet decks that lazily compose only the top `visibleDepth + 1` cards:
 `ParchmentCarouselPreset` arrangements (`HERO` default, `MULTI_BROWSE`,
 `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN`) with
 `preferredCardWidth: Dp = 180.dp`, `spacing: Dp = 0.dp`,
-`cornerRadius: Dp = 0.dp`, and `focalSnap: Boolean = false` (snapping flings
-onto reachable focal offsets via `ScrollPhysics`).
+`cornerRadius: Dp = 0.dp`, and `focalSnap: Boolean = false`. Enable
+`focalSnap` to settle flings at reachable focal offsets.
 
 - **`ParchmentCarouselOptions`:** Configures `orientation: Orientation = Orientation.Horizontal`
   (`Horizontal` or `Vertical`), `circular: Boolean = false`,
@@ -282,6 +316,8 @@ to scale, translate toward `targetRect`, and progressively round corners strictl
 inside the placement/graphics-layer phase. Supply the destination rectangle in
 Compose root coordinates. The transition accounts for a parent offset or
 system-bar padding, including changes while the gesture is in progress.
+The [predictive back tests](src/test/java/mobi/parchment/compose/lazy/NativePredictiveBackInteropTest.kt)
+cover cancellation during selection, deck interaction and layout changes.
 
 ## Modern interactions and device features
 
@@ -299,20 +335,31 @@ label, action and localized expansion state together. When the focused row
 disappears on collapse, focus returns to that section's header.
 
 ```kotlin
-val sections = rememberParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L))
-LazyParchmentList {
-    expandableSection(
-        sectionKey = 10L,
-        accordionState = sections,
-        stickyHeader = true,
-        header = { expanded, headerModifier ->
-            BasicText(
-                if (expanded) "Chapters ▾" else "Chapters ▸",
-                headerModifier.clickable { sections.toggle(10L) },
-            )
-        },
-    ) {
-        item(key = 11L) { BasicText("Introduction") }
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import mobi.parchment.compose.lazy.LazyParchmentList
+import mobi.parchment.compose.lazy.ParchmentKeySet
+import mobi.parchment.compose.lazy.expandableSection
+import mobi.parchment.compose.lazy.rememberParchmentAccordionState
+
+@Composable
+internal fun Chapters() {
+    val sections = rememberParchmentAccordionState(initialExpandedKeys = ParchmentKeySet(10L))
+    LazyParchmentList {
+        expandableSection(
+            sectionKey = 10L,
+            accordionState = sections,
+            stickyHeader = true,
+            header = { expanded, headerModifier ->
+                BasicText(
+                    if (expanded) "Chapters ▾" else "Chapters ▸",
+                    headerModifier.clickable { sections.toggle(10L) },
+                )
+            },
+        ) {
+            item(key = 11L) { BasicText("Introduction") }
+        }
     }
 }
 ```
@@ -346,13 +393,14 @@ LazyParchmentList {
   `selectionState.rangeSelectState.isActive` is true. Back, Escape and
   `selectionState.rangeSelectState.cancel()` restore the previously committed
   keys in order, even if the data moved during the drag.
-- **Item drag-to-reorder and swipe actions:** Hoist `ParchmentItemGestureState`
-  via `rememberParchmentItemGestureState(state, hapticController = null)` and
-  apply `Modifier.parchmentItemGestures(key, index, gestureState, config = ParchmentItemGestureConfig.None, callbacks = ParchmentItemGestureCallbacks.None)`
-  for 1D/2D long-press reorder with VSync edge auto-scroll, automatic drag lift
-  scale/elevation/z-order, RTL-aware horizontal swipes (`swipeThreshold = 72.dp`,
-  `autoScrollZone = 56.dp`), key-stable pointer sessions that survive live
-  insertions, and TalkBack reorder/swipe actions.
+- Hoist `rememberParchmentItemGestureState(state)` and attach
+  `Modifier.parchmentItemGestures(key, index, gestureState, config, callbacks)`.
+  Gestures are off by default. Enable `dragEnabled` for long-press reorder
+  and set `swipeStartEnabled` or `swipeEndEnabled` for the directions the item
+  handles. Supply the matching `ParchmentItemGestureCallbacks`. A disabled
+  direction leaves the gesture available to a parent pager. The
+  [pager tests](src/test/java/mobi/parchment/compose/lazy/NativeHorizontalPagerNestingTest.kt)
+  cover LTR and RTL.
 - **Cross-collection drag-and-drop:** Wrap source and target collections in
   `ParchmentDragHost(dragState, modifier, dragOverlay, content)` backed by
   `rememberParchmentCrossCollectionDragState()` (`ParchmentCrossCollectionDragState`,
@@ -376,7 +424,8 @@ LazyParchmentList {
   (`ParchmentPrependAnchorPolicy.PIN_START_IF_AT_START` default,
   `MAINTAIN_VIEWPORT_ANCHOR`, or `NONE`) and `onPrepend: ((ParchmentPrependEvent) -> Unit)?`
   (`prependedCount`, `firstNewItemIndex`, `anchorKey`) on `LazyParchmentList`,
-  `LazyParchmentGrid`, and `LazyParchmentMasonryGrid`.
+  `LazyParchmentShelf`, `LazyParchmentGrid`, `LazyParchmentMasonryGrid`,
+  `LazyParchmentJustifiedGrid` and both pattern orientations.
 - **Autoplay video and media focus:** Coordinate single-item feed playback with
   `ParchmentPlaybackFocusState` /
   `rememberParchmentPlaybackFocusState(state, config = ParchmentPlaybackFocusConfig.Default, isPlayable = { _, _ -> true })`
@@ -429,107 +478,99 @@ LazyParchmentList {
 
 ## Android TV, Google TV, and 10-foot UI
 
-`:parchment-compose-native` is hardened for Android TV and Google TV D-pad
-remotes, gamepads, TV TalkBack, and Mali-G31 / 4K TV GPU budgets with zero
-`androidx.leanback` or `androidx.tv` runtime dependencies.
+Give every card a focusable target. Place `parchmentPlaybackFocusTarget`
+before `clickable` or `focusable` so it observes that target. The modifier
+reports focus. The card still needs an action and a visible focus state.
 
-- **`LazyLayoutPinnableItem` focus pinning across all 7 hosts:** `ParchmentState`
-  pins focused items via `LazyLayoutPinnableItem` across `LazyParchmentList` /
-  `LazyParchmentShelf`, `LazyParchmentGrid`, `LazyParchmentMasonryGrid` /
-  `LazyParchmentJustifiedGrid`, `LazyParchmentPattern`, `LazyParchmentCarousel`,
-  `LazyParchmentPager`, and `ParchmentParallaxStage`. Off-screen focused items
-  stay composed at their logical or circular offsets so Compose drives smooth
-  `BringIntoView` scrolling without synchronous jump teleports, circular hosts
-  wrap D-pad navigation cleanly across seams, Masonry/Justified probe a full
-  band per step to stay column-locked, and main-axis-only clipping preserves
-  cross-axis `1.08×` focus scale and glow halos.
-- **`ParchmentPivotBringIntoViewSpec` and sticky-header clearance:** Provide
-  `ParchmentPivotBringIntoViewSpec(pivotFraction = 0.3f, itemFraction = 0f, leadingInsetPx = { 0f })`
-  through `LocalBringIntoViewSpec` for Leanback-style pivot scrolling.
-  Native layouts reserve both edges of `contentPadding` even when `clipToPadding`
-  is false. The pivot follows the leading edge in RTL and reversed layouts.
-  Overlapping chrome, padding and sticky headers count only once. Collapsing
-  an `expandableSection` moves focus from a focused child to its header.
-- **`Modifier.parchmentTvFocusGroup`** remembers the last focused item by
-  stable key and keeps it available for synchronous focus restoration. Native
-  layouts reuse the scrollable's existing group. `LazyParchmentShelf` enables
-  this automatically. Supply a fallback requester to choose a destination
-  when the remembered item disappears.
-- **Carousel focus-to-focal and TV auto-play:** `ParchmentCarouselOptions(focusToFocus = true)`
-  (enabled by default) expands cropped peeking cards into their full focal slot
-  on D-pad focus across all five M3 presets and circular mode. Pair
-  `rememberParchmentAutoPlayController` with
-  `Modifier.parchmentAutoPlayFocusPause(controller)` (plus automatic host
-  descendant focus pause, D-pad timer resets, and spoken-service Android TV
-  TalkBack detection via `FEEDBACK_SPOKEN`) so auto-play never advances slides
-  out from under a TV viewer.
-- **TV-playable `LazyParchmentCardDeck`:** Blocks D-pad and direct focus on all
-  buried deck slots (`depth > 0`), handles D-pad arrows along
-  `allowedDirections` for spring-flight dismiss with `SoundEffectConstants`,
-  maps `ButtonB` / `Delete` / `Backspace` / `ButtonL1` to `state.undo()` only
-  when `canUndo` (never swallowing `Back` or `ButtonB` when `!canUndo`),
-  preserves Compose focus on the promoted top card across dismiss and undo, and
-  accepts `cardShape: Shape? = null` to enable the `saveLayer`-free clipped
-  `BlendMode.SrcOver` dim fast path.
-- **TV focus-driven playback and focus alignment:** `ParchmentPlaybackFocusConfig`
-  defaults `preferFocusedItem = true`; attach
-  `Modifier.parchmentPlaybackFocusTarget(focusState, index, key)` (or call
-  `focusState.reportFocusedItem(index, key)` / `clearFocusedItem(key)`) so
-  focused playable cards win selection while respecting `dwellMillis` and
-  predicting `upcomingPlaybackKey` along D-pad travel direction. Place
-  the focus observer before `focusable()` or `clickable()`, or on an ancestor. Attach
-  `Modifier.parchmentFocusToAlign(state, itemIndex, alignment = SnapAlignment.CENTER, enabled = true)`
-  (sibling to `parchmentTapToFocus`) to smoothly align focused cards onto a
-  chosen `SnapAlignment`.
-- **1× 3D spatial evaluation and `saveLayer`-free GPU path:**
-  `Modifier.parchmentSpatialMotion(state, itemIndex, policy, cullOffscreen = false, clipShape = null)`
-  evaluates each card once per scroll frame through `SpatialMotionFrameCache`,
-  applies a `+50f` focus Z-order boost, disables `canFocus` on back-face culled
-  cards, enables `saveLayer`-free clipped `BlendMode.SrcOver` dim/specular
-  shading whenever `clipShape != null`, and pairs with zero-allocation
-  `ParchmentSlotDecoration` draw passes.
-- **Haptics sound fallback and remote/gamepad keys:** Enable
-  `ParchmentHapticDetentConfig(soundFallbackEnabled = true)` to fall back to
-  `View.playSoundEffect(SoundEffectConstants.*)` when a TV lacks a vibrator or
-  `performHapticFeedback()` returns `false` (leaving `soundFallbackEnabled = false`
-  short-circuits observation completely on silent TVs). Collections also handle
-  `ChannelUp`/`ChannelDown` and `ButtonL1`/`ButtonR1` alongside
-  `PageUp`/`PageDown`/`Home`/`End` with repeat throttling and
-  `SoundEffectConstants`, while `ParchmentItemGestures`,
-  `ParchmentDragRangeSelect` (`Shift+DPAD`, `Space`/`ButtonX`),
-  `ParchmentSectionScrubber` (`.focusable()` + `DPAD_UP`/`DOWN`/`PageUp`/`PageDown`/`Home`/`End`),
-  and `ParchmentMorphContainer` (anchored focus restore on mode switches) all
-  operate cleanly with a TV remote or gamepad.
+Choose one alignment strategy per card. In this example, the pivot aligns
+the card's leading edge (`itemFraction = 0f`) at 16% of the viewport. The
+shelf already installs `parchmentTvFocusGroup()` for focus restoration.
+
+```kotlin
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import mobi.parchment.compose.lazy.LazyParchmentShelf
+import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
+import mobi.parchment.compose.lazy.parchmentPlaybackFocusTarget
+import mobi.parchment.compose.lazy.rememberParchmentPlaybackFocusState
+import mobi.parchment.compose.lazy.rememberParchmentState
+
+@Composable
+internal fun VideoShelf(ids: List<Long>, open: (Long) -> Unit) {
+    val state = rememberParchmentState()
+    val focus = rememberParchmentPlaybackFocusState(state)
+    val pivot = remember { ParchmentPivotBringIntoViewSpec(pivotFraction = 0.16f) }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides pivot) {
+        LazyParchmentShelf(state = state, modifier = Modifier.height(96.dp)) {
+            items(count = ids.size, key = { ids[it] }) { index ->
+                val id = ids[index]
+                BasicText(
+                    "Video $id",
+                    Modifier.width(160.dp).height(96.dp)
+                        .parchmentPlaybackFocusTarget(focus, index, id)
+                        .clickable { open(id) },
+                )
+            }
+        }
+    }
+}
+```
+
+- For per-card alignment, omit the custom pivot and put
+  `Modifier.parchmentFocusToAlign(state, index, alignment)` before the focus
+  target. Combining both strategies can request two scrolls to different
+  offsets. `SnapAlignment.keyline(0.16, 0)` aligns the **center** of the item.
+  The [Showcase shelves](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/SocialDiscoveryScreen.kt)
+  use a pivot.
+- The default `preferFocusedItem = true` gives visible, eligible focused
+  items priority after the configured dwell. Observe `focus.activePlaybackKey`
+  for playback and `focus.upcomingPlaybackKey` for preloading. The app owns
+  the player. The [media browser](../examples/compose/showcase/src/main/java/mobi/parchment/showcase/MediaBrowserScreen.kt)
+  demonstrates reporting focus by stable ID.
+- Supply `contentPadding` for insets. The pivot accounts for sticky headers
+  and both edges even with `clipToPadding = false`. Keep room across the
+  scroll axis for focus highlights. See [focus tests](src/test/java/mobi/parchment/compose/lazy/NativeTvFocusHardeningTest.kt)
+  and [keyboard and inset tests](src/test/java/mobi/parchment/compose/lazy/NativeEdgeToEdgeAndImeBringIntoViewTest.kt).
+- `ParchmentCarouselOptions(focusToFocus = true)` expands a focused preview
+  into its focal slot. Use `Modifier.parchmentAutoPlayFocusPause(controller)`
+  for controls outside the carousel. Only the top deck card takes focus.
+  D-pad arrows dismiss in allowed directions and `ButtonB` can undo a dismissal.
+- Set `ParchmentHapticDetentConfig(soundFallbackEnabled = true)` to request
+  sound when haptics are unavailable. Keep the default `false` for silent
+  navigation.
 
 ## Verification and Compose stability metrics
 
 ### Verify the isolated consumer build
 
-Use Python 3.11 or later. From the repository root, run:
+Run this check from the repository root with Python 3.11 or later.
 
 ```sh
 python3 -B scripts/verify_compose_native_consumer.py --offline
 ```
 
-Omit `--offline` when dependencies are not cached locally. The verifier
-([verify_compose_native_consumer.py](../scripts/verify_compose_native_consumer.py))
-stages `:library` and `:parchment-compose-native` in a temporary scratch Maven
-repository at version `0.0.0-compose-test`, verifies the release AAR byte for
-byte (manifest `minSdk = 24`, `minCompileSdk = 37` / `minCompileMinorSdk = 1`,
-zero resource symbols, archive package purity and Kotlin public API anchors via
-[check_companion_payloads.py](../scripts/check_companion_payloads.py),
-sources JAR, `proguard.txt`, `baseline-prof.txt`, and `lint.jar`), confirms that
-sibling `:parchment-compose` and `:parchment-coroutines` consumer inventories
-stay free of Compose Foundation, and compiles fresh isolated consumer builds
-using both Gradle module metadata and Maven POMs against
-[compose-native.tsv](../checks/consumers/compose-native.tsv) while rejecting
-RecyclerView and Paging inputs and inspecting `javap` call sites.
+Omit `--offline` if dependencies are missing from the cache. The
+[verifier](../scripts/verify_compose_native_consumer.py) stages core and native
+Compose in a temporary Maven repository. It checks the AAR, Kotlin sources,
+HTML documentation and metadata. Two isolated builds compile the
+[reader](../checks/compose-native/src/main/java/probe/lazy/Reader.kt)
+using Gradle module metadata and Maven POMs separately. The verifier compares
+the [dependency inventory](../checks/consumers/compose-native.tsv), rejects
+RecyclerView and Paging dependencies and inspects the compiled calls.
 
 ### Check Compose compiler stability metrics
 
-Generate Compose compiler metrics with [compose-stability.conf](compose-stability.conf)
-and gate zero unstable public classes and 100% skippable restartable
-composables with [check_compose_metrics.py](../scripts/check_compose_metrics.py):
+Generate metrics with [compose-stability.conf](compose-stability.conf).
+The [metrics check](../scripts/check_compose_metrics.py) requires stable public
+classes and skippable restartable composables.
 
 ```sh
 ./gradlew -p examples/compose :parchment-compose-native:compileReleaseKotlin \

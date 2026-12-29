@@ -1,305 +1,248 @@
-# Coroutines for native collections
+# Coroutines for Parchment Views
 
-The internal `:parchment-coroutines` Android library belongs to the standalone
-[example build](../examples/compose/settings.gradle.kts). Add
-`implementation(project(":parchment-coroutines"))` in that build to opt in.
-It supports API 21 and uses Parchment core and Kotlin coroutines. It has no
-Compose dependency or published Maven coordinate.
+Use `parchment-coroutines` to observe an Android View or wait for an adapter
+update or scroll. It requires core and Kotlin coroutines. The Android dispatcher
+is a runtime dependency. Compose is optional. For composable items see
+[native Compose](../compose-native/README.md), or [host your adapter in Compose](../compose/README.md).
+
+**3.2.0 source preview** · API 21+ · compile SDK 37 ·
+[`mobi.parchment.coroutines`](src/main/java/mobi/parchment/coroutines)
+
+[Stage the preview in your app](../docs/guides/jetpack.md) or use
+`implementation(project(":parchment-coroutines"))` inside the
+[standalone Compose build](../examples/compose/settings.gradle.kts).
+Parchment 3.1.0 on Maven Central has no coroutines companion. From the checkout
+root, build the AAR with JDK 21.
+
+```sh
+./gradlew -p examples/compose :parchment-coroutines:assembleRelease
+```
 
 ## Viewport Flow
 
-Collect a native list, grid or patterned collection in a scope owned by its
-screen. Here `showRange` accepts a `ViewportState` and runs on the collector’s
-dispatcher. Use a main-thread scope when it updates views.
+Collect from a scope owned by the screen. The library registers and removes
+each listener on the main looper. The collector runs on its own dispatcher,
+so use a main-thread scope when updating UI.
 
 ```kotlin
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import mobi.parchment.coroutines.viewportStates
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.ViewportState
 
-val reading = screenScope.launch {
-    gallery.viewportStates().collect(::showRange)
+internal fun CoroutineScope.watchViewport(
+    gallery: AbstractAdapterView<*, *>,
+    render: (ViewportState) -> Unit,
+): Job = launch {
+    gallery.viewportStates().collect { render(it) }
 }
 ```
 
-Each collection registers one listener on the main looper. The first update
-reports the current viewport, which can be `ViewportState.EMPTY` before layout.
-Changes within a looper turn can coalesce. A slow collector receives the latest
-distinct snapshot when it resumes.
-
-Cancel the scope when its screen ends, or call `reading.cancel()` to stop one
-reader. Use `reading.cancelAndJoin()` from a coroutine to wait for main-thread
-listener removal. Other collectors and listeners remain registered.
+The first update is the current viewport, possibly `ViewportState.EMPTY`
+before layout. A slow collector sees the latest distinct snapshot when it
+resumes. Cancel the returned job to remove just that listener. Use
+`cancelAndJoin()` from another coroutine if a new owner needs to wait for
+listener removal.
 
 ## Observe while a view is started
 
-In a Fragment, start this once in `onViewCreated`. Use the view’s owner
-so replacing the view also ends its subscription. This example uses the
-app’s AndroidX Lifecycle runtime.
+In a Fragment, use the view's lifecycle so a replaced View cannot keep a
+collector alive. Call this once from `onViewCreated` with `viewLifecycleOwner`.
+The app supplies AndroidX Lifecycle, for example
+`androidx.lifecycle:lifecycle-runtime-ktx:2.9.4`.
 
 ```kotlin
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import mobi.parchment.coroutines.viewportStates
+import mobi.parchment.coroutines.checkedItemIds
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 
-val owner = viewLifecycleOwner
-val watching = owner.lifecycleScope.launch {
+internal fun watchSelection(
+    owner: LifecycleOwner,
+    gallery: AbstractAdapterView<*, *>,
+    render: (List<Long>) -> Unit,
+): Job = owner.lifecycleScope.launch {
     owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-        gallery.viewportStates().collect(::showRange)
+        gallery.checkedItemIds().collect { render(it) }
     }
 }
 ```
 
-Stopping the view removes the listener. Restarting reads the current
-viewport. Destroying the view ends the job. If you hand the same gallery
-to another owner while the first is still alive, call
-`watching.cancelAndJoin()` in a coroutine before starting the next reader.
-Import `kotlinx.coroutines.cancelAndJoin` for that handoff.
-
-For media, put `gallery.observeUpcomingMedia(media).use { awaitCancellation() }`
-inside its own `repeatOnLifecycle` block. Each stop closes the subscription
-and cancels outstanding targets.
+`checkedItemIds()` emits the current stable IDs in selection order, oldest
+first. It conflates updates, suppresses duplicates and leaves a primary
+`setOnCheckedItemsChangedListener` callback intact. Stopping the view cancels
+the collection. Restarting it reads the latest selection. Use a separate
+child coroutine for each simultaneous collection.
 
 ## Wait for a scroll
 
-Call `awaitSmoothScrollToPosition(position)` on any `AbstractAdapterView`, or
-`awaitSmoothScrollToItemId(itemId, alignment = null)` on a `ListView`,
-`GridView`, or `GridPatternView`, from any dispatcher. The request starts on
-the main looper (`Dispatchers.Main.immediate`). If the view is detached from a
-window or rejects the request (for example when empty), the function returns
-`null`. An accepted request suspends until it finishes and returns its native
-`ScrollCompletion.Outcome`: `COMPLETED`, `INTERRUPTED`, `REPLACED`, or
-`TARGET_REMOVED`.
+Call `awaitSmoothScrollToPosition(position)` on any `AbstractAdapterView`.
+For an aligned seek on a `ListView`, `GridView` or `GridPatternView`, supply
+a stable-ID adapter. The aligned position overload clamps the requested
+index to the item range and resolves the ID. If you already know the ID,
+use it directly.
 
 ```kotlin
-import kotlinx.coroutines.launch
 import mobi.parchment.coroutines.awaitSmoothScrollToItemId
-import mobi.parchment.coroutines.awaitSmoothScrollToPosition
+import mobi.parchment.widget.adapterview.ScrollCompletion
 import mobi.parchment.widget.adapterview.SnapAlignment
+import mobi.parchment.widget.adapterview.listview.ListView
 
-val waiting = screenScope.launch {
-    val outcome = gallery.awaitSmoothScrollToPosition(position)
-    val byId = listView.awaitSmoothScrollToItemId(itemId, SnapAlignment.CENTER)
-    showResult(outcome, byId)
-}
+internal suspend fun centerPhoto(list: ListView<*>, id: Long): ScrollCompletion.Outcome? =
+    list.awaitSmoothScrollToItemId(id, SnapAlignment.CENTER)
 ```
 
-Cancelling `waiting` before its main-thread dispatch skips the request.
-Once submitted, **cancellation ends only the wait**. The motion may finish
-or a newer request may take its place. Use `gallery.stopScroll()` only
-when you intend to stop whichever motion is current.
+The request starts on `Dispatchers.Main.immediate` from any dispatcher.
+A detached View, unsupported alignment or rejected request returns `null`.
+Accepted requests return `COMPLETED`, `INTERRUPTED`, `REPLACED` or
+`TARGET_REMOVED`. Cancellation before dispatch skips the request. After
+submission, **cancellation ends only the wait**. Call `stopScroll()` on the
+main thread only when you intend to stop whichever motion is current.
+See the [scroll overload tests](src/test/java/mobi/parchment/coroutines/ScrollAwaitExtensionsTest.kt).
 
-## Background diffing and `AsyncListAdapter`
+## Background diffing and AsyncListAdapter
 
-Adapt any `CoroutineDispatcher` (prefer a background dispatcher such as
-`Dispatchers.Default`) into an `Executor` for `AsyncListAdapter` with
-`CoroutineDispatcher.asDiffExecutor()`, and use
-`AsyncListAdapter.submitListAndAwait(items)` to submit an immutable snapshot on
-the main looper and suspend until the diff commits or is superseded.
+Pass `Dispatchers.Default.asDiffExecutor()` to your adapter's worker
+constructor to move comparisons off the main thread. Submit immutable items
+using `submitListAndAwait`.
 
 ```kotlin
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import mobi.parchment.coroutines.asDiffExecutor
 import mobi.parchment.coroutines.submitListAndAwait
+import mobi.parchment.widget.adapterview.AsyncListAdapter
 
-val diffExecutor = Dispatchers.Default.asDiffExecutor()
-
-val publishing = screenScope.launch {
-    val committed = adapter.submitListAndAwait(updatedItems)
-    if (committed) {
-        onPublished()
-    }
-}
+internal suspend fun <T> publishRows(adapter: AsyncListAdapter<T>, rows: List<T>?): Boolean =
+    adapter.submitListAndAwait(rows)
 ```
 
-`submitListAndAwait` returns `true` when `items` commits as the active adapter
-contents (including empty-to-empty and identical-content commits) and `false` if
-a newer submission supersedes the request before publication. Duplicate stable
-IDs reject the submission with `IllegalArgumentException`, and synchronous
-worker failures propagate directly. Cancelling before main-thread dispatch skips
-submission; cancelling afterward ends only this wait without cancelling the
-adapter's background diff.
-
-## Checked item IDs
-
-Collect `checkedItemIds()` on any `AbstractAdapterView` to observe a cold,
-conflated, distinct `Flow<List<Long>>` of checked stable item IDs starting with
-the current snapshot on `Dispatchers.Main.immediate`.
-
-```kotlin
-import kotlinx.coroutines.launch
-import mobi.parchment.coroutines.checkedItemIds
-
-val selection = screenScope.launch {
-    gallery.checkedItemIds().collect(::renderSelection)
-}
-```
-
-Each collector registers an independent additive listener through
-`AbstractAdapterView.addOnCheckedItemsChangedListener` and removes it on
-cancellation, leaving any primary `setOnCheckedItemsChangedListener` callback
-and other active collectors undisturbed.
+A commit returns `true`, including identical content. A newer submission
+superseding this one returns `false`. Passing `null` clears the adapter.
+Duplicate stable IDs throw `IllegalArgumentException`. Cancellation after
+submission leaves the background diff running. See the
+[editable data tests](src/test/java/test/parchment/coroutines/KotlinEditableDatasetRecipeTest.kt)
+and [Paging 3 guide](../docs/guides/paging3.md) for paged data.
 
 ## Working ranges and upcoming media
 
-Observe concentric working ranges with `workingRangeSnapshots()` or
-`workingRangeEvents()` on any `AbstractAdapterView`. Each collector owns an
-independent `WorkingRangeSubscription` on `Dispatchers.Main.immediate` that
-closes automatically when collection ends or cancels:
+Choose by what the observer must retain. Each collection owns a separate
+`WorkingRangeSubscription` that closes when collection ends.
 
-- `workingRangeSnapshots(): Flow<WorkingRangeSnapshot>` — cold, conflated,
-  distinct flow emitting the latest `WorkingRangeSnapshot` (slow collectors may
-  skip intermediate snapshots).
-- `workingRangeEvents(): Flow<WorkingRangeEvent>` — cold, un-conflated
-  (`Channel.UNLIMITED`) flow emitting ordered `WorkingRangeEvent` updates so
-  item tier entries and exits stay paired:
-  - `WorkingRangeEvent.SnapshotChanged(val snapshot: WorkingRangeSnapshot)`
-  - `WorkingRangeEvent.ItemEntered(val position: Int, val tier: WorkingRangeTier)`
-  - `WorkingRangeEvent.ItemExited(val position: Int, val tier: WorkingRangeTier)`
+| API | Behavior | Suitable for |
+| --- | --- | --- |
+| `workingRangeSnapshots()` | Conflated, distinct bounds. Before layout, waits for a committed snapshot. | Rendering the latest preload window |
+| `workingRangeEvents()` | Ordered events with `Channel.UNLIMITED`. Slow consumers can accumulate a backlog. | Pairing preparation with cancellation |
+| `workingRangeEvents(capacity, onBufferOverflow)` | Positive finite capacity. Defaults to `DROP_OLDEST`. `DROP_LATEST` retains queued events. | Telemetry where missing events are acceptable |
+
+The bounded overload rejects zero, `Channel.UNLIMITED` and
+`BufferOverflow.SUSPEND` because synchronous View callbacks cannot suspend.
+Either drop policy can lose an entry or exit. Keep resource ownership out of
+a lossy event stream.
 
 ```kotlin
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
 import mobi.parchment.coroutines.WorkingRangeEvent
 import mobi.parchment.coroutines.workingRangeEvents
-import mobi.parchment.coroutines.workingRangeSnapshots
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 
-val ranges = screenScope.launch {
-    try {
-        gallery.workingRangeEvents().collect { event ->
-            when (event) {
-                is WorkingRangeEvent.SnapshotChanged -> updateBounds(event.snapshot)
-                is WorkingRangeEvent.ItemEntered -> startPrep(event.position, event.tier)
-                is WorkingRangeEvent.ItemExited -> cancelPrep(event.position, event.tier)
-            }
-        }
-    } finally {
-        cancelAllPendingPrep()
-    }
-}
-
-val snapshots = screenScope.launch {
-    gallery.workingRangeSnapshots().collect(::renderWorkingRange)
-}
+internal fun rangeTelemetry(view: AbstractAdapterView<*, *>): Flow<WorkingRangeEvent> =
+    view.workingRangeEvents(capacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 ```
 
-Closing a `WorkingRangeSubscription` stops callbacks without emitting synthetic
-`ItemExited` events for items still inside a range, so release any work started
-on `ItemEntered` inside `finally` (or `onCompletion`). Keep work off the main
-thread.
+The [working range tests](src/test/java/mobi/parchment/coroutines/WorkingRangeFlowTest.kt)
+cover both overflow policies. With the lossless overload, handle
+`WorkingRangeEvent.SnapshotChanged`, `ItemEntered` and `ItemExited`
+promptly. Offload slow work. Release any remaining targets in `finally`,
+because closing the subscription emits no synthetic exits.
 
-For upcoming media (`OnUpcomingMediaListener`), keep the native subscription on
-the main looper inside `use { awaitCancellation() }` because closing
-`MediaForecastSubscription` cancels every outstanding `MediaTarget` directly.
-Keep a handle for each load started by `onMediaRequested` and clear it in
-`onMediaCancelled` using the same `MediaTarget` instance. See
-[UpcomingPrints](../sample/src/main/java/mobi/parchment/ui/feature/demo/UpcomingPrints.java).
+For upcoming media, run `gallery.observeUpcomingMedia(listener).use { awaitCancellation() }`
+on the main looper in its own lifecycle coroutine. Closing the subscription
+cancels outstanding targets. Match each `onMediaCancelled` to the same
+`MediaTarget` instance from `onMediaRequested`. The
+[Java sample](../sample/src/main/java/mobi/parchment/ui/feature/demo/UpcomingPrints.java)
+shows how to keep those handles.
+
+## Active playback focus
+
+Collect `activePlaybackFocus()` for one playback candidate per viewport.
+Each collector owns a separate controller, which closes on cancellation.
+The flow conflates updates and emits distinct [`PlaybackFocusState`](src/main/java/mobi/parchment/coroutines/PlaybackFocusState.kt)
+values. In a mixed feed, pass an eligibility predicate to exclude photos
+and placeholders. The default configuration prefers an eligible focused
+item, useful on a TV with focusable rows.
 
 ```kotlin
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.launch
+import mobi.parchment.coroutines.PlaybackFocusState
+import mobi.parchment.coroutines.activePlaybackFocus
+import mobi.parchment.widget.adapterview.AbstractAdapterView
+import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate
 
-val loading = screenScope.launch(Dispatchers.Main.immediate) {
-    gallery.observeUpcomingMedia(media).use { awaitCancellation() }
+internal suspend fun watchPlayback(
+    view: AbstractAdapterView<*, *>,
+    playable: PlaybackEligibilityPredicate,
+    render: (PlaybackFocusState) -> Unit,
+) {
+    try {
+        view.activePlaybackFocus(eligibility = playable).collect { render(it) }
+    } finally {
+        render(PlaybackFocusState.EMPTY)
+    }
 }
 ```
 
-Cancel jobs independently or cancel the screen scope to close all subscriptions.
+Call this inside the same `STARTED` lifecycle pattern. Check `hasActiveItem`
+before using `activePosition`. With stable IDs, key the player by
+`activeStableId`. Use `nextCandidatePosition` and `nextCandidateStableId`
+for speculative buffering. `isScrollingTooFast` reports velocity suppression.
+The app owns player cleanup. The example sends an empty state on cancellation
+so the renderer can pause. See [playback tests](src/test/java/mobi/parchment/coroutines/PlaybackFocusFlowTest.kt).
 
 ## Save a bounded set of shelves
 
-A screen using AndroidX SavedState can register the native
-`ShelfStateStore` directly. This recipe needs no coroutine. On the main
-thread, use the screen’s `SavedStateRegistryOwner` after restoration
-(for example, after `super.onCreate` in a `ComponentActivity`). Register
-once, before binding the first shelf.
-
-```kotlin
-import androidx.savedstate.SavedStateRegistry
-import mobi.parchment.widget.adapterview.ShelfStateStore
-
-val registry = owner.savedStateRegistry
-val key = "dashboard.shelves"
-val shelves = ShelfStateStore()
-val provider = SavedStateRegistry.SavedStateProvider(shelves::saveState)
-registry.registerSavedStateProvider(key, provider)
-shelves.restoreState(registry.consumeRestoredStateForKey(key))
-```
-
-Use a stable, unique registry key per dashboard. `ShelfStateStore` bounds saved
-entries in LRU order (`DEFAULT_MAX_SAVED_ENTRIES = 1024`, configurable via
-`ShelfStateStore(maxSavedEntries)`), and calling `shelves.forget(retiredId)`
-before replacing a retired shelf discards its history immediately. See
-[binding a shelf](../docs/USAGE.md#remember-an-independently-scrolling-shelf).
-
-Keep the provider registered across stops so the owner can save it.
-If the dashboard leaves permanently before its owner, release only its
-own provider. A newer dashboard may already be using the same key.
-
-```kotlin
-if (registry.getSavedStateProvider(key) === provider) {
-    registry.unregisterSavedStateProvider(key)
-}
-```
+Use a [`ShelfStateStore`](../docs/USAGE.md#remember-an-independently-scrolling-shelf)
+to save a dashboard's reading positions independently of collection jobs.
+Register `shelves::saveState` under a unique AndroidX SavedState registry key
+and pass `consumeRestoredStateForKey(key)` to `shelves.restoreState` before
+binding the first shelf. Keep the provider registered across stops. The store
+defaults to 1,024 entries, evicts the least recently used entry at capacity
+and supports `forget(id)` for permanent removals.
 
 ## Verify the staged archives
 
-Use Python 3.11 or later. From the repository root, run
-`python3 -B scripts/verify_compose_consumer.py`.
-Add `--offline` to use cached dependencies. The Android host checks run this
-script automatically.
+From the repository root, run `python3 -B scripts/verify_compose_consumer.py`
+with Python 3.11+. Add `--offline` to use cached dependencies. The script
+stages core, Compose and coroutines in a temporary Maven repository and
+compares the AARs, Kotlin sources, HTML documentation and metadata against
+the build. The coroutines AAR includes a [baseline profile](src/main/baseline-prof.txt),
+consumer R8 rules and [embedded Lint checks](../lint/README.md) in `lint.jar`.
 
-The script stages core, Compose and coroutines in a temporary Maven repository
-at version `0.0.0-compose-test`. It compares the staged coroutines AAR with the
-local release AAR byte for byte. It checks the sources JAR against the Kotlin
-files in the checkout, verifies Kotlin metadata, archive package purity, and
-required public API anchors via `scripts/check_companion_payloads.py` covering
-all six public Kotlin API
-files (`ViewportFlowKt`, `ScrollAwaitKt`, `AsyncListAdapterAwaitKt`,
-`CheckedItemsFlowKt`, `WorkingRangeEvent`, and `WorkingRangeFlowKt`), and
-verifies compiled `invokestatic` calls in the consumer reader.
-
-Core and coroutines use the same compile SDK, 37.0. The coroutines
-manifest sets the minimum device API to 21. The archive check rejects
-extra classes, embedded libraries, resources and manifest components.
-Building the full example also requires SDK 37.1 for Compose UI.
-
-The POM and Gradle module metadata must agree on the test version and
-dependency scopes. Core, the Kotlin standard library and coroutines core
-are available when compiling. The Android dispatcher is a runtime dependency.
-The Gradle metadata must identify the exact AAR and sources JAR.
+The [eight Kotlin source files](src/main/java/mobi/parchment/coroutines) cover
+viewport and selection flows, scroll and diff completion, working-range
+events and flows, and playback state and flows. The [archive checks](../scripts/check_companion_payloads.py)
+inspect package boundaries and selected public classes. The tests above
+exercise the bounded buffer and playback behavior.
 
 ## Compile a plain Android consumer
 
-The same script builds the [Kotlin caller](../checks/coroutines/src/main/java/probe/nativeview/Reader.kt)
-in four fresh Android library projects with compile SDK 37.0 and minSdk 21.
-Each project declares only the staged coroutines library and uses neither
-the Compose plugin nor Compose UI. Each row runs once with Gradle module
-metadata and once with Maven POMs alone.
+The [verifier](../scripts/verify_compose_consumer.py) compiles the
+[Kotlin reader](../checks/coroutines/src/main/java/probe/nativeview/Reader.kt)
+in four Android library projects (compile SDK 37, minSdk 21). Each compiler
+uses Gradle module metadata and Maven POMs separately. These projects need
+neither Compose UI nor its compiler plugin.
 
-| Kotlin compiler in the client | Resolved Kotlin standard library |
+| Client compiler | Resolved Kotlin standard library |
 | --- | --- |
 | Built into Android Gradle plugin 9.5.3 | 2.2.21 |
-| Kotlin Gradle plugin 2.4.21 selected explicitly | 2.4.21 |
+| Explicit Kotlin Gradle plugin 2.4.21 | 2.4.21 |
 
-The producer uses the example project's compiler with Kotlin language and
-API version 2.2 for this module. AGP 9.5.3 requests Kotlin standard library
-2.2.10 directly, and conflict resolution with `parchment-coroutines` and
-`kotlinx-coroutines` 1.11.0 selects 2.2.21 while keeping Kotlin 2.2 metadata
-readable by the bundled compiler and letting a newer client select its own
-standard library. The checks inspect the calls to both functions, the client’s
-Kotlin metadata and the staged AAR bytes.
-
-For each compiler and metadata format, the verifier checks the release
-compile and runtime classpaths against `checks/consumers/coroutines.tsv`.
-Only `parchment-coroutines` and the Kotlin standard library added by the
-plugin appear as direct requests. The verifier checks every selected
-module and version, including the coroutines BOM. The Android dispatcher
-appears only at runtime.
-
-These are compile checks. They do not install the client on an API 21 device.
-The [Compose checks](../compose/README.md#verify-the-private-android-consumer)
-use separate projects. All temporary artifacts stay outside the signed
-release inventory.
+The [producer](build.gradle.kts) uses Kotlin 2.4.21 with language and API
+version 2.3. Its declared standard library is 2.2.21. The verifier checks
+compiled calls and [compile and runtime classpaths](../checks/consumers/coroutines.tsv).
+The Android dispatcher appears only at runtime. These checks compile clients
+without installing them on a device. The [Compose checks](../compose/README.md#verify-the-private-android-consumer)
+run separately.

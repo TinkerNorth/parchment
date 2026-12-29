@@ -21,14 +21,14 @@ import org.junit.Test;
 /**
  * Pure-JVM cross-document, manifest, and CI workflow sync law test.
  *
- * <p>Guards module documentation completeness, internal Markdown link integrity, shrinking doc size
- * caps (burned down in Wave F2), Leanback/orientation manifest hygiene across `:sample` and
- * `:showcase`, and SHA-pinned GitHub Actions across `.github/workflows/*.yml`.
+ * <p>Guards module documentation completeness, internal Markdown link integrity, architecture index
+ * size, Leanback/orientation manifest hygiene across `:sample` and `:showcase`, and SHA-pinned
+ * GitHub Actions across `.github/workflows/*.yml`.
  */
 public final class DocAndCiSyncRulesTest {
 
-    /** Shrinking legacy ceiling for `docs/ARCHITECTURE.md` (burned down in Wave F2). */
-    private static final int LEGACY_ARCHITECTURE_DOC_MAX_LINES = 1_393;
+    /** Keep the architecture entry point short enough to navigate by responsibility. */
+    private static final int ARCHITECTURE_INDEX_MAX_LINES = 160;
 
     private static final List<String> REQUIRED_MODULE_READMES =
             Collections.unmodifiableList(
@@ -85,29 +85,29 @@ public final class DocAndCiSyncRulesTest {
         assertTrue("Missing docs/ARCHITECTURE.md", archDoc.isFile());
         final int archLines = Files.readAllLines(archDoc.toPath(), StandardCharsets.UTF_8).size();
         assertTrue(
-                "docs/ARCHITECTURE.md grew past shrinking ceiling ("
+                "docs/ARCHITECTURE.md grew past the index limit ("
                         + archLines
                         + " > "
-                        + LEGACY_ARCHITECTURE_DOC_MAX_LINES
+                        + ARCHITECTURE_INDEX_MAX_LINES
                         + ")",
-                archLines <= LEGACY_ARCHITECTURE_DOC_MAX_LINES);
+                archLines <= ARCHITECTURE_INDEX_MAX_LINES);
     }
 
     @Test
     public void rootAndDocsRelativeMarkdownLinksResolveToExistingFiles() throws IOException {
         final File repoRoot = BaselineProfileFreshnessTest.resolveRepoRoot();
         final List<File> markdownFiles = new ArrayList<File>();
-        markdownFiles.add(new File(repoRoot, "README.md"));
-        markdownFiles.add(new File(repoRoot, "CONTRIBUTING.md"));
-        final File docsDir = new File(repoRoot, "docs");
-        final File[] docEntries = docsDir.listFiles();
-        assertTrue("Expected docs/ directory", docEntries != null);
-        Arrays.sort(docEntries);
-        for (int index = 0; index < docEntries.length; index++) {
-            if (docEntries[index].isFile() && docEntries[index].getName().endsWith(".md")) {
-                markdownFiles.add(docEntries[index]);
-            }
+        for (int index = 0; index < REQUIRED_MODULE_READMES.size(); index++) {
+            markdownFiles.add(new File(repoRoot, REQUIRED_MODULE_READMES.get(index)));
         }
+        markdownFiles.add(new File(repoRoot, "CONTRIBUTING.md"));
+        markdownFiles.add(new File(repoRoot, "THIRD_PARTY.md"));
+        final File docs = new File(repoRoot, "docs");
+        collectMarkdown(docs, markdownFiles, false);
+        collectMarkdown(new File(docs, "architecture"), markdownFiles, true);
+        collectMarkdown(new File(docs, "guides"), markdownFiles, true);
+        final File paging = new File(docs, "guides/paging3.md");
+        assertTrue("Missing Paging 3 guide", paging.isFile() && paging.length() > 0L);
 
         final List<String> brokenLinks = new ArrayList<String>();
         for (int fileIndex = 0; fileIndex < markdownFiles.size(); fileIndex++) {
@@ -147,6 +147,23 @@ public final class DocAndCiSyncRulesTest {
         assertTrue(
                 "Broken relative Markdown links:\n" + String.join("\n", brokenLinks),
                 brokenLinks.isEmpty());
+    }
+
+    private static void collectMarkdown(
+            final File directory, final List<File> files, final boolean recursive) {
+        final File[] entries = directory.listFiles();
+        assertTrue("Expected documentation in " + directory, entries != null);
+        Arrays.sort(entries);
+        final int before = files.size();
+        for (int index = 0; index < entries.length; index++) {
+            final File entry = entries[index];
+            if (entry.isFile() && entry.getName().endsWith(".md")) {
+                files.add(entry);
+            } else if (recursive && entry.isDirectory() && !Files.isSymbolicLink(entry.toPath())) {
+                collectMarkdown(entry, files, true);
+            }
+        }
+        assertTrue("No Markdown files in " + directory, files.size() > before);
     }
 
     @Test

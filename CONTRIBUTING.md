@@ -1,8 +1,7 @@
 # Contributing to Parchment
 
-Thanks for contributing. This document captures the conventions that are
-not obvious from reading the code: the style gates, the layout-engine
-rules, and what CI enforces.
+Start with [local setup](#getting-set-up) and [the checks](#running-the-checks).
+For a candidate build, follow the [release rehearsal](#preparing-a-release).
 
 ## Code of conduct
 
@@ -12,19 +11,53 @@ to `security@tinkernorth.com`.
 
 ## Getting set up
 
+Run commands from the repository root. For the full Android host checks, install
+the following tools.
+
+- Git, Bash and HotSpot JDK 21. Set `JAVA_HOME` and put its `bin` first on
+  `PATH` for the JVM allocation benchmark, release and upgrade checks. The
+  wrapper can start on JDK 17. Both builds select a JDK 21 daemon and target
+  Java 17 for library bytecode. Use Android Studio with the AGP version in
+  [the shared catalog](gradle/libs.versions.toml) if you prefer an IDE.
+- Android SDK platforms **37** and **37.1** (Compose uses minor API level 1),
+  Build Tools including `d8`, Platform Tools including `adb`, and the latest
+  Command-line Tools including `apkanalyzer`. Set `ANDROID_HOME` to the SDK.
+- The Android NDK and CMake **3.22.1+**. The host gate assembles `:adpf` and
+  builds `libparchment_adpf.so` for four ABIs. To select a side-by-side NDK,
+  pass `-PparchmentNdkVersion=<revision>` to Gradle. Otherwise
+  [ADPF](adpf/build.gradle.kts) reads the first nonblank value of
+  `ANDROID_NDK_LATEST_HOME` and `ANDROID_NDK_HOME`. Use an absolute NDK
+  path with a valid `Pkg.Revision` in `source.properties`.
+- Python 3.11+ with PyYAML, `gitleaks` and `osv-scanner`. Use the versions
+  pinned in [the security workflow](.github/workflows/_security.yml).
+  The [mosaic clock tests](checks/mosaic-trial/README.md#rebuild-the-optional-clock-sampler)
+  also need a C17 compiler named `cc`, POSIX headers and a 64-bit `time_t`.
+  Building the optional Android sampler uses the NDK.
+
+Open the repository root for the Java libraries, sample, benchmark and BOM.
+Open **`examples/compose` separately** for the gallery, Showcase and three
+Kotlin libraries. Its [settings](examples/compose/settings.gradle.kts) include
+the root build and substitute the checkout's core and RecyclerView bridge.
+Both builds use the root wrapper, version catalog and Foojay resolver.
+Each has its own `gradle.properties`. Only the root enables the configuration
+cache by default.
+Allow network access for the first toolchain and dependency downloads.
+
 ```bash
-# 1) Install Android Studio compatible with the AGP and SDK in gradle/libs.versions.toml; use JDK 17+
-# 2) Open the project in Android Studio (Gradle sync downloads deps and the JDK 21 daemon)
-# 3) Point git at the in-tree pre-commit hook
+export PATH="$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+python3 -c 'import tomllib, yaml'
+./gradlew help
+./gradlew -p examples/compose help
 scripts/setup-hooks.sh
 ```
 
-The pre-commit hook runs `google-java-format --aosp -i` (autofix, re-stages)
-on staged Java files when the binary is installed, and always checks that
-each staged Java file starts with the SPDX header. CI runs
-`./gradlew spotlessCheck`, Android Lint, and the test suites, so anything
-that slips locally fails the PR. `scripts/ci-local.sh` runs the same gates
-through the same Android build script and stages the publication in a temporary local Maven repository.
+The last command points Git at the in-tree hooks. The pre-commit hook checks
+the SPDX header on staged Java and Kotlin files. If `google-java-format` is
+installed, the hook checks its version against the catalog, runs
+`google-java-format --aosp -i` and re-stages each affected Java file in full.
+Keep that in mind if you stage only part of a file.
+
+For site work, follow the [website setup](website/README.md#work-locally).
 
 The [original Eclipse tutorial](docs/history/eclipse.md) covers the 2014 layout.
 
@@ -73,56 +106,81 @@ Preserve existing notices and keep all contributed code under Apache-2.0.
 ### Kotlin in the standalone Android build
 
 The standalone build includes the Compose gallery, the Showcase app, and the
-internal [Native Compose](compose-native/README.md) (`:parchment-compose-native`),
+source-staged [Native Compose](compose-native/README.md) (`:parchment-compose-native`),
 [Compose](compose/README.md) (`:parchment-compose`), and
 [viewport Flow](coroutines/README.md) (`:parchment-coroutines`) libraries. All
-three libraries use explicit Kotlin API mode (`-Xexplicit-api=strict`).
-Run these checks from the repository root.
-The shared Android build runs them locally and on CI.
+three libraries use explicit Kotlin API mode (`-Xexplicit-api=strict`). Document
+public declarations, including type parameters, parameters or constructor
+properties, and non-`Unit` return values.
+
+Keep the Kotlin compiler and Compose plugin at `2.4.21` while evaluating
+upgrades. Kotlin `2.5.0` reports false-positive `CAN_BE_VAL` warnings in
+`init` blocks under extra warnings (KT-90674). Warnings fail this build.
+The sample's `kotlinBom = "2.5.0"` aligns dependencies independently.
+[Coroutines](coroutines/build.gradle.kts) currently sets Kotlin language and
+API version `2.3` and declares stdlib `2.2.21`. Test both consumer compilers
+before changing those pins.
+
+These commands isolate the standalone checks in
+[`scripts/android-gates.sh`](scripts/android-gates.sh). Run the strict Gradle
+warning check separately, before compilation loads the included Java build's
+bundled Kotlin plugin and its deprecated `Configuration.setVisible` call.
 
 ```sh
+python3 -B scripts/check_kotlin_kdoc.py --strict --require-tags
 ./gradlew --warning-mode=fail --no-configuration-cache -p examples/compose \
   -PcheckConsumerFixtures=true -PcheckPaging=true -PcheckMosaicTrial=true help ktlintCheck detekt
 ./gradlew -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
   checkMosaicInputs lintDebug compileDebugAndroidTestKotlin \
-  :parchment-compose:assembleRelease \
-  :parchment-compose-native:testDebugUnitTest --rerun :parchment-compose-native:assembleRelease \
+  :parchment-compose:testDebugUnitTest --rerun :parchment-compose:assembleRelease \
+  :parchment-compose-native:testDebugUnitTest --rerun \
   :parchment-coroutines:testDebugUnitTest --rerun :parchment-coroutines:assembleRelease \
   :paging-check:testDebugUnitTest --rerun \
   :mosaic-trial:checkMosaicTrialInputs :mosaic-trial:testDebugUnitTest --rerun \
   :mosaic-trial:lintRelease :mosaic-trial:assembleRelease \
-  :parchment-compose:checkComposeInputs :showcase:lintDebug :showcase:lintRelease \
-  :showcase:assembleDebug :showcase:assembleRelease
+  :parchment-compose:checkComposeInputs :showcase:testDebugUnitTest --rerun \
+  :showcase:lintDebug :showcase:lintRelease :showcase:assembleDebug
 python3 -B scripts/jvm_reports.py
+./gradlew -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
+  -PparchmentComposeMetrics=true \
+  :parchment-compose-native:compileReleaseKotlin --rerun :parchment-compose-native:assembleRelease \
+  :showcase:compileReleaseKotlin --rerun :showcase:assembleRelease
 ```
+
+Keep metrics in the release-only invocation. Test compilations share the same
+report filenames. The metrics flag disables build-cache reuse for Kotlin tasks.
+The host gate checks the reports and inspects both Showcase APK variants.
+For checkouts with the optional [Compose benchmark](benchmark/README.md),
+enable `:benchmark-compose` with `-PenableComposeBenchmark=true`. The
+`:parchment-compose-native:allocBenchmark` task measures JVM allocations.
+Compare results only with matching JVMs and flags.
 
 `:parchment-compose:checkComposeInputs` checks the Kotlin compiler, Compose
 plugin, and `:parchment-compose` compile and runtime dependencies for both
 build types, confirming Compose Foundation, RecyclerView, and Paging stay off
-its dependency graph. After an intentional dependency change in `:showcase`,
-run `./gradlew -p examples/compose :showcase:dependencies --write-locks`
-and review `examples/compose/showcase/gradle.lockfile`.
+its dependency graph. Review [dependency locks](#updating-dependency-locks)
+after intentional changes.
 The debug Android test runtime has its own locked configuration. The
 runner and JUnit extension belong only to `androidTest`. Verify the
 installed app with the [Showcase instructions](examples/compose/README.md#run-the-showcase).
 
-The host gate reruns the four JVM test tasks (`:parchment-compose-native`,
-`:parchment-coroutines`, `:paging-check`, and `:mosaic-trial`) and matches each
-result to a JUnit declaration under `src/test`. Keep each test class in its own
+The host gate reruns the JVM tests. `scripts/jvm_reports.py` matches results
+for the three Kotlin libraries, `:paging-check` and `:mosaic-trial` to JUnit
+declarations under `src/test`. Keep each test class in its own
 file. Use the original annotation names and declare Robolectric SDKs as an
 ascending list on the class. For `@Config(sdk = [35, 36])`, the XML must
 contain both `method[35]` and `method`. A filtered run, ignored method,
 skipped case, duplicate or stale test name fails verification. Android CI
-keeps the four JVM suites' XML alongside the HTML in `test-results` for
-seven days. Device shard reports have a separate check.
+keeps selected XML and HTML reports in `test-results` for seven days. Device
+shard reports have a separate check.
 
 The shared checks opt into the [Paging test](checks/paging/README.md) and
 [private mosaic trial](checks/mosaic-trial/README.md). The regular example
 build leaves both projects out. The host gate also tests the APK checkers
-and inspects the manifests and classes in the trial release and Showcase
-debug APKs (`scripts/check_showcase_apk.py`). It looks for `apkanalyzer` on
+and inspects the manifests and classes in the trial release APK and the
+Showcase debug and release APKs (`scripts/check_showcase_apk.py`). It looks for `apkanalyzer` on
 `PATH` or in the SDK's `cmdline-tools/latest/bin` under
-`ANDROID_HOME` or `ANDROID_SDK_ROOT`. Both APKs stay local to the build.
+`ANDROID_HOME` or `ANDROID_SDK_ROOT`. These APKs stay local to the build.
 Android CI keeps the Showcase app's lint and ktlint reports in `lint-results`.
 
 Run `./gradlew -p examples/compose ktlintFormat` to format the example and
@@ -145,7 +203,7 @@ which confirms zero Compose Foundation, RecyclerView, or Paging classes
 enter a packaged `:parchment-compose` consumer APK. The
 [coroutines checks](coroutines/README.md#compile-a-plain-android-consumer)
 exercise both the Android plugin’s bundled Kotlin compiler and the version
-in the standalone catalog. Keep the two consumer configurations distinct
+in the shared catalog. Keep the two consumer configurations distinct
 when updating the compiler or standard library.
 
 The verifier checks release compile and runtime dependencies separately
@@ -263,8 +321,8 @@ scroll frame.
   The version catalog pins Robolectric.
 - `library/src/androidTest`: instrumented smoke tests that inflate a view
   from XML and lay it out on a real framework. CI runs them on an API 35
-  emulator; locally, `scripts/ci-local.sh` runs them when a device is
-  attached.
+  emulator. See [local device selection](#running-the-checks) before
+  connecting hardware.
 - A layout-engine change needs a unit test in the matching
   `*LayoutManagerTest`; a change to attribute parsing or inflation needs
   coverage in `HorizontalListViewTest` or the instrumented test.
@@ -295,10 +353,11 @@ scroll frame.
 - **Tests follow the same shape rules as the code.** Named nested classes
   instead of lambdas, `final` locals, one asserted step at a time.
 
-Windows note: Robolectric cannot load its native runtime when the home
-directory contains a space. The library build detects that and points the
-test JVM at a gitignored `.robolectric/` cache in the repo root; nothing to
-configure.
+If `user.home` contains a space, Robolectric can fail to load its native
+runtime. The [shared test configuration](build-logic/src/main/kotlin/mobi/parchment/buildlogic/AndroidTestConventions.kt)
+automatically points affected test JVMs at a gitignored `.robolectric/` in
+the corresponding build root. It also disables escape analysis so HotSpot
+cannot optimize away allocations measured by the JVM tests.
 
 ### Check prefetch during a fling
 
@@ -328,17 +387,30 @@ preload candidates.
 
 ## Running the checks
 
-Run `scripts/ci-local.sh --with-instrumented` with an emulator connected for
-the full local run. The default runs instrumentation when a device is
-available. `--no-instrumented` selects the host gates. Missing security
-tools fail the run unless `--allow-missing` is explicit. Install Python 3.11
-or later with PyYAML, gitleaks, and OSV-Scanner. The versions used by CI
-are pinned in [.github/workflows/_security.yml](.github/workflows/_security.yml).
+Start with the host gates. The first command runs the local security checks,
+Android build, tests, archive checks and private Maven staging. The second
+reproduces the separate CI job for the BOM, ADPF, compiler and R8 consumers.
 
-The host tests for the [mosaic clock sampler](checks/mosaic-trial/README.md#rebuild-the-optional-clock-sampler)
-need a C17 compiler named `cc`, POSIX headers and a 64-bit `time_t`.
-They use scripted clocks and a test log sink. Only the optional Android
-sampler build uses the NDK.
+```sh
+scripts/ci-local.sh --no-instrumented
+scripts/android-gates.sh consumers
+```
+
+Missing security tools fail the local runner. `--allow-missing` reports
+skips, which leave those checks outstanding.
+
+### Device selection and diagnostics
+
+For instrumentation, start an unlocked, disposable API 35 emulator and pick
+its serial from `adb devices`. For example, run
+`ANDROID_SERIAL=emulator-5554 scripts/ci-local.sh --with-instrumented`.
+The default runner picks an online `emulator-<digits>` with
+`ro.kernel.qemu=1` and skips instrumentation if no emulator is available.
+`--with-instrumented` requires an eligible target. For dedicated physical
+test hardware, select its serial with `ANDROID_SERIAL` and explicitly add
+`--allow-physical-device`. Direct Gradle and `scripts/android-gates.sh`
+commands bypass this selection guard. Disconnect other devices before using
+them.
 
 After the Compose and Showcase device tests, API 35 shard 5 installs the Showcase
 app on its emulator, resolves the launcher intent, and checks that a cold start
@@ -351,6 +423,14 @@ the APK before installing, refuses to replace an existing app, and removes
 its fresh installation when the check finishes. The Showcase device tests
 have a separate HTML report in `showcase-test-results` for seven days.
 Shard 5 must also supply their raw XML in the `showcase` report directory.
+
+Activity recreation alone does not prove process recovery. To test it
+separately on the disposable emulator, use the [Showcase instructions](examples/compose/README.md)
+for `python3 -B scripts/check_showcase_launch.py --verify-process-death`
+when available. Check that the old process exits, the PID changes and the
+selected engine survives. The underlying
+[`verify_process_death.py`](scripts/verify_process_death.py) clears logcat,
+backgrounds the task and waits for the cached state before `am kill`.
 
 The hosted per-shard artifacts (`instrumented-test-results-0` through
 `instrumented-test-results-5`, `compose-consumer-test-results-0`,
@@ -369,100 +449,99 @@ ANR dialog before the suite, CI restarts that launcher and records its input foc
 `scripts/record-input-windows.sh scripts/android-gates.sh instrumented` (or
 `scripts/record-input-windows.sh scripts/android-gates.sh shard 0` for a single shard).
 
-All five root Android modules (`:library`, `:recyclerview`, `:adpf`, `:benchmark`,
-and `:sample`), the included `layout-compiler` and `lint` builds, and the
-standalone Compose build modules (`examples/compose`, `examples/compose/showcase`,
-`compose`, `compose-native`, `coroutines`, `checks/paging`, and
-`checks/mosaic-trial`) lock their resolved dependencies in per-module
-`gradle.lockfile` files. After an intentional dependency change, regenerate the
-root Android module locks with
-`./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
-regenerate included-build locks with
-`./gradlew --no-configuration-cache :layout-compiler:dependencies --write-locks`
-and `./gradlew --no-configuration-cache :lint:dependencies --write-locks`, and
-regenerate standalone Compose locks with
-`./gradlew --no-configuration-cache -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true dependencies --write-locks`
-(or per-subproject `:dependencies --write-locks`), then review the diff and
-rerun the gates. The core `:library` module ships without runtime dependencies.
+### Updating dependency locks
+
+After an intentional dependency change, regenerate the affected
+`gradle.lockfile` files. The root task resolves debug and release runtime
+classpaths for `:library`, `:recyclerview`, `:adpf`, `:benchmark` and `:sample`.
+The core must keep zero runtime dependencies. The BOM carries only constraints.
+Name each standalone project explicitly so the report includes subprojects.
+
+```sh
+./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks
+./gradlew --no-configuration-cache :layout-compiler:dependencies :lint:dependencies --write-locks
+./gradlew --no-configuration-cache -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true \
+  :dependencies :showcase:dependencies :parchment-compose:dependencies \
+  :parchment-compose-native:dependencies :parchment-coroutines:dependencies \
+  :paging-check:dependencies :mosaic-trial:dependencies --write-locks
+```
+
+For the optional Compose benchmark, include `-PenableComposeBenchmark=true`
+and `:benchmark-compose:dependencies` in the last command.
+
+Catalog resolution also produces `settings-gradle.lockfile`,
+`examples/compose/settings-gradle.lockfile` and `lint/settings-gradle.lockfile`.
+To refresh just those settings, evaluate each build with lock writing enabled.
+Keep generated `empty=incomingCatalogForLibs0` entries.
+
+```sh
+./gradlew --no-configuration-cache help --write-locks
+./gradlew --no-configuration-cache -p examples/compose help --write-locks
+./gradlew --no-configuration-cache -p lint help --write-locks
+```
+
+Review the lockfile diff, the [consumer graphs](checks/consumers/) and
+[third-party notices](THIRD_PARTY.md). Review new licenses before running
+`python3 -B scripts/check_third_party.py --write`. Verify the inventory without
+`--write`, then rerun the host and consumer checks without `--write-locks`.
 
 ## What CI runs
 
-Build + style:
-
-- `android-ci.yml` uses fail-safe pull-request change routing (`scripts/ci_scope.py`)
-  to classify each tested merge commit as `docs-only` or `android`. Only pull requests
-  whose every changed file is strictly in verified docs/website-only paths (never
-  workflows, Gradle files, scripts, or Java/Kotlin/XML library, sample, benchmark,
-  upgrade, recipe, or consumer sources) take the fast path, which verifies root
-  Markdown hygiene and version consistency while keeping the required `build` and
-  `Instrumented tests (emulator)` status checks green without deadlocking branch
-  protection. Pushes to `main`, tags, manual/scheduled runs, and any code, build,
-  workflow, script, or ambiguous PR run the full suite: formatting, lint, JVM tests,
-  runtime locks, the library, RecyclerView bridge, benchmark and sample builds, strict
-  Javadoc archives, Maven publication staging and offline consumer rehearsal on PRs,
-  and six deterministic API 35 emulator shards (`API 35 shard 0` through `API 35 shard 5`,
-  with the Compose consumer suite across shards 0 and 5, the library and ADPF suites
-  across shards 1–4, and the Showcase suite plus cold-launch verification on shard 5). The
-  `Instrumented tests (emulator)` aggregator verifies the shard JUnit XML
-  reports with `scripts/android_reports.py`
-  so any missing, unexpectedly skipped, duplicated, errored, or failed `@Test` fails
-  the run, while guarding against spurious failures on cancelled runs. Gradle
-  invocations across Android CI, release staging, CodeQL, reference checks, and
-  consumer guide checks retry only pure transient Maven Central HTTP 429 responses
-  through `scripts/gradle-with-maven-retry.sh`.
-- `website.yml` runs on pull requests touching `website/**`, `docs/**`,
-  `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
-  `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
-  `recyclerview/**`, `adpf/**`, `bom/**`, `layout-compiler/**`, `lint/**`,
-  `examples/**`, `compose/**`, `compose-native/**`, `coroutines/**`,
-  `checks/compose/**`, `checks/compose-native/**`, `checks/coroutines/**`,
-  `checks/consumers/**`, `checks/paging/**`, `checks/mosaic-trial/**`,
-  `sample/src/main/**`,
-  `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
-  `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,
-  `.github/FUNDING.yml`, `.github/ISSUE_TEMPLATE/**`,
-  `.github/pull_request_template.md`, `LICENSE`, and
-  `scripts/gradle-with-maven-retry.sh` (and on pushes to `main` touching site inputs).
-  It fetches pinned release and preview sources, verifies version consistency and
-  working-tree guide drift (`scripts/check_version_consistency.py` and
-  `website/scripts/check-drift.mjs`), audits npm dependencies, checks the API
-  reference and sample catalogs, runs Prettier, builds the static Astro site,
-  executes the manifest, output, and project-doc tests plus Chromium, WebKit, and
-  rehearsed smoke Playwright suites, builds and runs both the published and staged
-  preview Android setup guides in fresh consumer apps, deploys `website/dist` to
-  GitHub Pages on pushes to `main`, and runs a post-deploy live `smoke` job
-  (`website/tests/production.smoke.mjs`) verifying the published revision, keyboard
-  menu and showcase Tab order, `#demo-depth` deep links and `Copy link`, compact
-  phone zero-prefetch sample playback, API reference anchor navigation, and the
-  isolated `/demos/` Motion Lab. Verify edits to repository Markdown locally with
+- [`android-ci.yml`](.github/workflows/android-ci.yml) runs the host and
+  consumer gates and six API 35 emulator shards. Shards 0 and 5 cover the
+  Compose consumer, 1–4 cover the library, 1 adds ADPF and 5 adds Showcase
+  and its cold launch. The `Instrumented tests (emulator)` job checks merged
+  JUnit XML with `scripts/android_reports.py`. Missing, unexpectedly skipped,
+  duplicated, errored or failed tests fail verification.
+- On PRs, [`ci_scope.py`](scripts/ci_scope.py) classifies the tested merge.
+  Only changes confined to approved documentation and site paths take the
+  `docs-only` route. It checks root Markdown, versions and the compatibility
+  matrix and reports required build and emulator statuses. Ambiguous changes,
+  code, scripts, build inputs and workflows take the full route, including
+  [release rehearsal](#verify-the-pr-rehearsal). Pushes to `main` run Android
+  checks without the PR rehearsal.
+- [`website.yml`](.github/workflows/website.yml) lists the PR and push paths
+  that trigger site checks. It verifies pinned sources, guide drift, npm
+  dependencies, catalogs and formatting, builds Astro and tests the output,
+  project docs, fresh Android guide consumers, Chromium and WebKit. Eligible
+  pushes to `main` deploy Pages and run the live smoke suite. After site
+  setup, check repository Markdown locally with
   `cd website && node scripts/check-drift.mjs && npm run check`.
-- `version-consistency.yml` checks the build version, release notes, and the
-  `README.md`, `recyclerview/README.md`, `adpf/README.md`, and
-  `layout-compiler/README.md` published installation examples. It
-  also checks that the sample takes its version from the library’s
-  `VERSION_NAME` property.
-- `upgrade.yml` runs on pull requests touching `checks/upgrade/**`, `library/**`,
-  `recyclerview/**`, or Gradle build files (and as a required job in `release.yml`).
-  It compiles Java and Kotlin clients against published 2.4.0, 3.0.0, and 3.1.0 AARs,
-  swaps in staged candidate AARs
-  without recompiling, recompiles against the staged AARs, runs host Robolectric tests
-  on API 24, 35, and 37, and exercises all 28 debug and R8-minified APKs on API 21, 23,
-  35, and 37 emulators. See [consumer upgrade checks](checks/upgrade/README.md).
+- [`version-consistency.yml`](.github/workflows/version-consistency.yml)
+  checks the compatibility matrix, build and sample version, release notes
+  and published installation examples for core, RecyclerView, ADPF and the
+  layout compiler.
+- [`upgrade.yml`](.github/workflows/upgrade.yml) covers changes to the upgrade
+  fixtures, modules and build inputs. It also runs on dispatch and gates releases.
+  The [upgrade checks](checks/upgrade/README.md) freeze Java and Kotlin clients
+  against 2.4.0, 3.0.0 and 3.1.0, swap in candidate binaries and recompile.
+  The 3.1.0 checks include ADPF and the host-side layout compiler. Robolectric
+  runs on API 24, 35 and 37. API 21, 23, 35 and 37 emulators run 34 debug
+  and R8-minified APKs each. API 35 and 37 also run four
+  [Kotlin coexistence APKs](checks/upgrade/coexist/README.md) with a frozen
+  3.1.0 client, the staged BOM and the three Kotlin companions.
 - `release.yml` validates a version tag, runs build and security checks,
   verifies the packaged artifacts, and publishes the signed Maven artifacts
   and the associated GitHub release. See [Preparing a release](#preparing-a-release).
 
 Security checks run on pull requests.
 
-- `security.yml`: action-pin lint, vulnerability allowlist expiry,
-  OSV-Scanner, gitleaks secret scan, and GitHub `dependency-review-action`.
-- `codeql.yml` runs the CodeQL `java-kotlin` security-extended and
-  security-and-quality query packs. Run `bash scripts/codeql-build.sh`
-  to reproduce the clean compilation steps. The standalone build includes
-  the Showcase app, Paging, the mosaic trial, JVM tests and Android tests. Its
-  `checkAnalysisSources` task requires fresh compiler runs and checks
+- `security.yml` checks action pins and allowlist expiry, runs OSV-Scanner
+  and gitleaks, and invokes GitHub `dependency-review-action` on PRs.
+- `codeql.yml` runs the CodeQL security-extended and security-and-quality
+  query packs. Reproduce the traced compilations with
+  `bash scripts/codeql-build.sh` for `java-kotlin` and
+  `bash scripts/codeql-cpp-build.sh` for ADPF's native `c-cpp` code.
+  The standalone build includes Showcase, Paging, the mosaic trial,
+  JVM tests and Android tests. Its `checkAnalysisSources` task requires
+  fresh compiler runs and checks
   every Kotlin source against the compiler inputs of its own module.
   The isolated consumer builds run separately in Android CI.
+
+For transient Maven Central HTTP 429 errors, CI uses
+[`scripts/gradle-with-maven-retry.sh`](scripts/gradle-with-maven-retry.sh)
+for builds and staging. It retries only isolated download failures. Never
+wrap a Central upload in an automatic retry.
 
 Wait for every PR check to pass before merging, including the release rehearsal,
 inventory verification, and version consistency. Branch protection requires the
@@ -474,26 +553,27 @@ skip the heavy Android and publication jobs.
 
 ## Preparing a release
 
-Validate source and binary upgrades from the published 2.4.0, 3.0.0, and 3.1.0 artifacts.
-The [consumer upgrade checks](checks/upgrade/README.md) retain compiled
-Java and Kotlin clients and exercise debug and minified APKs across Android
-versions. A host-only run leaves the device checks outstanding.
+### Rehearse the eight artifacts locally
 
-Set `VERSION_NAME` in `gradle.properties` and put the candidate first in
-`CHANGELOG.md` with the heading `## [X.Y.Z] - In preparation`. The sample
-uses the same Gradle property. Keep the `README.md`, `recyclerview/README.md`,
-`adpf/README.md`, and `layout-compiler/README.md` installation examples on the
-latest published Maven coordinate while the next
-version is in preparation. Run `python3 scripts/check_version_consistency.py`
-before opening the PR.
+Leave `VERSION_NAME` and Stable at `3.1.0`. Use JDK 21 and a clean environment
+without signing keys or Maven Central credentials. Run the following after
+the [host and consumer checks](#running-the-checks). Staging replaces the
+previous inputs in `build/release-inputs/`.
 
-Run `scripts/stage-release.sh -PVERSION_NAME=3.2.0` with JDK 21 to rehearse the
-candidate locally. The script creates a temporary Maven repository, builds the
-root projects and the Kotlin companions under `examples/compose`, then stages
-the verified files in `build/release-inputs/`. It uses no publishing credentials.
-The eight modules are `:library`, `:recyclerview`, `:adpf`, `:layout-compiler`,
-`:parchment-compose`, `:parchment-compose-native`, `:parchment-coroutines` and
-`:bom`. The compiler also supplies the Gradle plugin marker POM.
+```sh
+python3 -B scripts/check_version_consistency.py
+python3 -B scripts/check_compatibility_matrix.py
+python3 -B scripts/release_manifest.py --publish-local-tasks
+scripts/stage-release.sh -PVERSION_NAME=3.2.0
+```
+
+The [manifest](scripts/parchment_verify/manifest.py) drives two Gradle
+invocations. The root supplies `:library`, `:recyclerview`, `:adpf`, the
+included `:layout-compiler` and `:bom`. `examples/compose` supplies
+`:parchment-compose`, `:parchment-compose-native` and `:parchment-coroutines`.
+Expect six AARs, one compiler JAR and a metadata-only BOM, plus the compiler's
+plugin marker POM. Each module has a POM and Gradle `.module` metadata. The
+BOM aligns exactly the seven other modules.
 
 The rehearsal compares the Java and Kotlin sources with their source JARs,
 checks public Java types and legacy 2.4.0 bookmarks, and validates Javadoc and
@@ -506,35 +586,96 @@ resolves the Compose BOM from the version catalog for the POM consumer.
 The verifier checks it against `checks/consumers/compose-bom.sha256` before
 copying it into the isolated repository. The BOM stays out of the release inputs.
 
-The release inventory check covers the AARs, compiler JAR, sources, documentation,
-POMs, Gradle `.module` files, marker POM, dependency inventories, checksums and
-signature bundles. The BOM supplies metadata and seven constraints. Before
-publishing, a fresh build must reproduce the same files and bytes.
+Staging removes its temporary repository on exit. It leaves a flat directory
+of Maven files and per-module CycloneDX inventories. To keep a private Maven
+repository for the offline report, use a fresh directory for both builds.
 
-Publishing is a separate maintainer action. A bare version tag on the
-approved commit starts the [release workflow](.github/workflows/release.yml).
-To retry publication for an existing tag, set `tag` to that release version and
-run `gh workflow run release.yml --ref "$tag" -f tag="$tag"` from this checkout.
-The workflow verifies both the selected ref and the input. Maven credentials
-and the signing key come from the repository’s release secrets.
+```sh
+repo=$(mktemp -d) || exit 1
+./gradlew "-Dmaven.repo.local=$repo" -PVERSION_NAME=3.2.0 \
+  :library:publishToMavenLocal :recyclerview:publishToMavenLocal :adpf:publishToMavenLocal \
+  :layout-compiler:publishToMavenLocal :bom:publishToMavenLocal
+./gradlew -p examples/compose "-Dmaven.repo.local=$repo" -PVERSION_NAME=3.2.0 \
+  :parchment-compose:publishToMavenLocal :parchment-compose-native:publishToMavenLocal \
+  :parchment-coroutines:publishToMavenLocal
+```
 
-After Maven Central serves the eight modules and compiler plugin marker,
-verify them in a clean Gradle app,
-then record the publication date in `CHANGELOG.md`, update the `README.md`,
-`recyclerview/README.md`, `adpf/README.md`, and `layout-compiler/README.md`
-installation examples, and update the documentation
-site’s release version, publication date, and pinned revisions in
-[`website/versions.json`](website/versions.json) in one PR. Run `cd website && npm run sources` to fetch both revisions and
-verify the release tag commit, refresh the sample catalog
-(`python3 -B website/scripts/samples.py`) and API reference
-(`python3 -B website/scripts/reference.py`; see
-[website/scripts/reference.md](website/scripts/reference.md)), and verify with
-`python3 -B scripts/check_version_consistency.py`,
-`cd website && node scripts/check-drift.mjs && npm run check`,
-`python3 -B website/scripts/reference_test.py`,
-`python3 -B website/scripts/samples.py --check`,
-`python3 website/tests/consumer/check.py`, and
-`node website/tests/consumer/preview.mjs`.
+### Verify the PR rehearsal
+
+On Android PRs, [Android CI](.github/workflows/android-ci.yml) derives the
+candidate from `next.localVersion` without the `-local` suffix. The
+[hardening dry run](.github/workflows/_release_harden.yml) uses Syft to
+include the staged inventories in SPDX and CycloneDX SBOMs. Grype scans
+the SPDX SBOM with `--fail-on high`, including unfixed high and critical
+findings. Inspect `grype-sarif` on failure. The job creates `SHA256SUMS`
+and signs and verifies every input and the checksums with a throwaway key.
+The inventory job verifies the resulting `release-bundle`. A docs-only
+fast path supplies no rehearsal evidence.
+
+For a full offline report, unpack the matching PR's `release-bundle` into
+a fresh `build/release-bundle/` so `SHA256SUMS` is directly inside it.
+Use the same commit, toolchain (including NDK revision) and candidate
+version as the local build above.
+
+```sh
+python3 -B scripts/check_release_inventory.py build/release-bundle --version 3.2.0 \
+  --compare-rebuilt build/release-inputs
+python3 -B scripts/rehearse_release_gates.py --repo "$repo" --version 3.2.0 \
+  --release-bundle build/release-bundle --abi-baseline-dir checks/abi/3.1.0 --abi-compat \
+  --require-profile --require-lint --compose-metrics-dir compose-native/build/compose-metrics \
+  --compose-metrics-archive compose-native/build/outputs/aar/parchment-compose-native-release.aar \
+  --compose-metrics-allowlist checks/compose-metrics/allowlist.txt \
+  --report-json build/release-report.json
+```
+
+Check for eight staged modules, ten automated passes, zero failures and
+**zero skips**. The summary alone can pass with skipped gates. Run the
+[upgrade matrix](checks/upgrade/README.md) and [coexistence checks](checks/upgrade/coexist/README.md)
+separately. A host report leaves emulator runs, [physical cadence trials](benchmark/README.md)
+and [human accessibility review](docs/testing/A5_HUMAN_ACCESSIBILITY_PROTOCOL.md)
+outstanding. Record those results separately from signing and promotion.
+
+### Maintainer release and promotion
+
+1. **Prepare the cut only with maintainer approval.** In a dedicated PR,
+   set `VERSION_NAME=3.2.0` in `gradle.properties` and put
+   `## [3.2.0] - In preparation` first in `CHANGELOG.md`. Keep Stable and
+   the published install examples on the previous release. Run
+   `python3 -B scripts/check_version_consistency.py 3.2.0` and
+   `python3 -B scripts/release_notes.py 3.2.0`, then review all release gates.
+2. **Tag the approved commit.** A maintainer pushing the bare `3.2.0` tag
+   starts the [release workflow](.github/workflows/release.yml). It validates
+   the tag and notes, runs build, security and upgrade checks, then uses
+   keyless Sigstore signing and generates SLSA provenance. Before uploading
+   missing publications, it compares a fresh staging run against the bundle
+   in both directions, including file names and bytes. Only the upload step
+   receives Maven Central credentials and the PGP signing key. The workflow
+   publishes the GitHub release with the verified bundle and provenance.
+3. **Promote in a separate PR after approval.** Verify all eight artifacts
+   and the plugin marker in a clean consumer resolving Parchment exclusively
+   from Central. Date the changelog. Update installation examples in the root,
+   RecyclerView, ADPF, compiler, Compose, Native Compose, coroutines and BOM
+   READMEs. Update the [compatibility matrix](docs/COMPATIBILITY_MATRIX.md),
+   `check_compatibility_matrix.py`, `check_version_consistency.py` and their
+   tests together. Set Stable to `3.2.0`, Next to `3.3.0-local` and pin
+   the date and revisions in [`website/versions.json`](website/versions.json).
+   Update the site's artifact mapping, `reference.py` and published
+   [reference checksums](website/scripts/reference.md) before regeneration.
+
+Verify the promotion from the repository root after [site setup](website/README.md#work-locally).
+
+```sh
+(cd website && npm run sources)
+python3 -B website/scripts/samples.py
+python3 -B website/scripts/check_reference.py --write
+python3 -B scripts/check_version_consistency.py
+python3 -B scripts/check_compatibility_matrix.py
+python3 -B website/scripts/reference_test.py
+python3 -B website/scripts/samples.py --check
+(cd website && node scripts/check-drift.mjs && npm run check)
+python3 -B website/tests/consumer/check.py
+node website/tests/consumer/preview.mjs --verify-companions
+```
 
 ### Rollback, abort, and promotion boundary
 
@@ -551,45 +692,57 @@ verify the release tag commit, refresh the sample catalog
   resolve cleanly from Maven Central.
 - **Pre-publish abort and retry.** If a release run fails or is aborted before
   publication finishes, do not bypass checks or publish partial artifacts.
+  Check the deployment status and allow any pending Central publication to
+  propagate. For an approved retry, set `tag` to the existing release version.
+  A maintainer can dispatch
+  `gh workflow run release.yml --ref "$tag" -f tag="$tag"` using the same tag
+  for the workflow ref and input.
   [`scripts/pending_publications.py`](scripts/pending_publications.py) checks
-  Maven Central against the verified bundle before publishing, so
-  `gh workflow run release.yml --ref "$tag" -f tag="$tag"` safely resumes an
-  incomplete tag run and publishes only missing coordinates. Never delete or
-  force-move a pushed version tag after external systems or Sigstore Rekor
-  transparency logs observe it; if the tagged commit itself has a defect, leave
-  the tag intact (or mark any draft GitHub release accordingly) and cut the next
-  version from a fixed commit.
+  Central against the verified bundle. It skips byte-identical publications
+  and schedules only wholly absent ones. A partial module, missing marker
+  alongside a published compiler, mismatched bytes or unresolved HTTP error
+  stops the run. Investigate before retrying. Never delete or force-move a
+  pushed version tag after external systems or Sigstore Rekor transparency
+  logs observe it. For a defective commit, leave the tag intact, mark any
+  draft accordingly and cut the next version from a fixed commit.
 - **Post-publish rollback.** Maven Central artifacts and Sigstore transparency
   log entries are immutable and cannot be overwritten or deleted once published.
   If a serious regression is discovered after publication, advise consumers to
-  pin back to the prior published version immediately, document the regression
-  in [`CHANGELOG.md`](CHANGELOG.md) and the GitHub release notes, keep the docs
-  site on the unaffected version (if reverting a promotion PR back to the prior
-  published version while preparing a forward patch release, keep the newest
-  dated `CHANGELOG.md` heading aligned with `README.md`,
-  `recyclerview/README.md`, `adpf/README.md`, `layout-compiler/README.md`,
-  and `website/versions.json` for `scripts/check_version_consistency.py`,
-  and record the regression in the
-  GitHub release notes and under `## [Unreleased]` or the incoming patch
-  heading), and ship a forward patch release (`X.Y.(Z+1)`) through the full
-  verified release pipeline.
+  pin back to the prior unaffected version where available. Document it in
+  [`CHANGELOG.md`](CHANGELOG.md) and the GitHub release notes. Keep the site
+  on the unaffected release. If reverting a promotion, align the newest dated
+  changelog heading, all published install examples and `website/versions.json`
+  for `scripts/check_version_consistency.py`. Record the regression under
+  `## [Unreleased]` or the incoming patch heading. Ship a forward patch
+  release (`X.Y.(Z+1)`) through the full verified pipeline.
 
 ## Security
 
 ### Adding a vulnerability allowlist entry
 
-Open a PR that adds an entry to [`.security/allowlist.yaml`](.security/allowlist.yaml)
-(see the schema in the file). Required fields: `cve`, `reason`, `owner`,
-`expires`. CI rejects the PR if any field is missing or `expires` is in
-the past.
+Open a PR against [`.security/allowlist.yaml`](.security/allowlist.yaml).
+Give the `cve`, a specific `reason` explaining reachability or mitigation,
+an accountable `owner` and an `expires` date at most 90 days out. CI rejects
+missing fields and expired entries. OSV exceptions do not waive the separate
+Grype check on the staged release.
 
 ### Running security checks locally
 
-`scripts/ci-local.sh` runs the same action-pin, allowlist, vulnerability and
-secret checks as CI. To run just the dependency scan, use
-`bash scripts/osv-scan.sh -- .`. Set `OSV_SCANNER` to the OSV-Scanner binary
-if it is installed outside your path. GitHub runs pull-request dependency
-review and CodeQL.
+Run these independently to investigate a local failure. Use a full checkout
+for the history scan. Set `OSV_SCANNER` if its binary is outside `PATH`.
+
+```sh
+sh scripts/check-action-pins.sh
+python3 -B scripts/security-allowlist.py check
+bash scripts/osv-scan.sh -- .
+gitleaks git --config=.gitleaks.toml --redact --exit-code=1 .
+```
+
+For a dependency finding, identify the affected lockfile and upgrade or
+remove the dependency, then regenerate locks and rerun the scans. For an
+exposed credential, revoke or rotate it and follow [SECURITY.md](SECURITY.md)
+privately. Keep secrets out of reports and PRs. GitHub runs dependency
+review and CodeQL separately.
 
 ### Gradle dependency verification (`gradle/verification-metadata.xml`)
 
