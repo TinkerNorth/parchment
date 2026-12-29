@@ -110,11 +110,7 @@ public final class ParchmentDuplicateHostControllerDetector extends Detector
 
     private static boolean isRepeatingLambda(final ULambdaExpression lambda) {
         final UCallExpression enclosing = ParchmentLintSupport.enclosingCallForLambda(lambda);
-        if (enclosing == null) {
-            return false;
-        }
-        final String name = ParchmentLintSupport.callName(enclosing);
-        return name != null && ParchmentLintSupport.REPEATING_LAMBDA_METHODS.contains(name);
+        return ParchmentLintSupport.isRepeatingLambdaCall(enclosing);
     }
 
     private static boolean isDescendableLambda(final ULambdaExpression lambda) {

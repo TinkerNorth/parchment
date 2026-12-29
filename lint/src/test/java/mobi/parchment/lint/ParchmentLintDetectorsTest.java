@@ -6,12 +6,15 @@ package mobi.parchment.lint;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.bytes;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.java;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.kotlin;
+import static com.android.tools.lint.checks.infrastructure.TestFiles.manifest;
+import static com.android.tools.lint.checks.infrastructure.TestFiles.xml;
 import static com.android.tools.lint.checks.infrastructure.TestLintTask.lint;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import com.android.tools.lint.checks.infrastructure.TestFile;
+import com.android.tools.lint.client.api.LintClient;
 import com.android.tools.lint.detector.api.ApiKt;
 import com.android.tools.lint.detector.api.Issue;
 import com.intellij.psi.PsiClass;
@@ -370,9 +373,10 @@ public final class ParchmentLintDetectorsTest {
                                         + "AAgACAAxAwAAKhMAAAAA"));
 
     @Test
-    public void registryExposesAllSevenIssuesAndVendorMetadata() {
+    public void registryExposesAllEightIssuesAndVendorMetadata() {
+        LintClient.setClientName(LintClient.CLIENT_UNIT_TESTS);
         final ParchmentIssueRegistry registry = new ParchmentIssueRegistry();
-        assertEquals(7, registry.getIssues().size());
+        assertEquals(8, registry.getIssues().size());
         final Set<String> ids = new HashSet<String>();
         for (final Issue issue : registry.getIssues()) {
             ids.add(issue.getId());
@@ -384,6 +388,7 @@ public final class ParchmentLintDetectorsTest {
         assertTrue(ids.contains("ParchmentUnclosedAdpfSink"));
         assertTrue(ids.contains("ParchmentDuplicateHostController"));
         assertTrue(ids.contains("ParchmentMissingStableKey"));
+        assertTrue(ids.contains("ParchmentTvBlocksDescendants"));
         assertEquals(ApiKt.CURRENT_API, registry.getApi());
         assertNotNull(registry.getVendor());
         assertEquals("Parchment", registry.getVendor().getVendorName());
@@ -1641,5 +1646,434 @@ public final class ParchmentLintDetectorsTest {
                 .allowMissingSdk()
                 .run()
                 .expectWarningCount(5);
+    }
+
+    @Test
+    public void unclosedAdpfSinkAllowsQualifiedHolderFieldClosedInPresenterOrAdapter() {
+        lint().files(
+                        ADPF_STUBS,
+                        java(
+                                "package sample;\n"
+                                        + "import mobi.parchment.adpf.AdpfWorkloadHintSink;\n"
+                                        + "public final class LeanbackRowPresenter {\n"
+                                        + "    static final class RowHolder {\n"
+                                        + "        AdpfWorkloadHintSink sink;\n"
+                                        + "    }\n"
+                                        + "    public void onBindViewHolder(final RowHolder holder)"
+                                        + " {\n"
+                                        + "        holder.sink = AdpfWorkloadHintSink.create();\n"
+                                        + "    }\n"
+                                        + "    public void onUnbindViewHolder(final RowHolder"
+                                        + " holder) {\n"
+                                        + "        if (holder.sink != null) {\n"
+                                        + "            holder.sink.close();\n"
+                                        + "            holder.sink = null;\n"
+                                        + "        }\n"
+                                        + "    }\n"
+                                        + "}\n"),
+                        java(
+                                "package sample;\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink;\n"
+                                    + "public final class LocalAliasAdapter {\n"
+                                    + "    static final class ItemHolder {\n"
+                                    + "        AdpfWorkloadHintSink adpf;\n"
+                                    + "    }\n"
+                                    + "    public void onBindViewHolder(final ItemHolder holder)"
+                                    + " {\n"
+                                    + "        holder.adpf = AdpfWorkloadHintSink.create();\n"
+                                    + "    }\n"
+                                    + "    public void onViewRecycled(final ItemHolder holder) {\n"
+                                    + "        final AdpfWorkloadHintSink sink = holder.adpf;\n"
+                                    + "        if (sink != null) {\n"
+                                    + "            sink.close();\n"
+                                    + "            holder.adpf = null;\n"
+                                    + "        }\n"
+                                    + "    }\n"
+                                    + "}\n"),
+                        kotlin(
+                                "package sample\n"
+                                        + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                        + "class KotlinRowHolder {\n"
+                                        + "    var sink: AdpfWorkloadHintSink? = null\n"
+                                        + "}\n"
+                                        + "class KotlinRowAdapter {\n"
+                                        + "    fun onBindViewHolder(holder: KotlinRowHolder) {\n"
+                                        + "        holder.sink = AdpfWorkloadHintSink.create()\n"
+                                        + "    }\n"
+                                        + "    fun onViewRecycled(holder: KotlinRowHolder) {\n"
+                                        + "        holder.sink?.close()\n"
+                                        + "        holder.sink = null\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
+
+        // Qualified holder assignment WITHOUT close() must still report a warning.
+        lint().files(
+                        ADPF_STUBS,
+                        java(
+                                "package sample;\n"
+                                    + "import mobi.parchment.adpf.AdpfWorkloadHintSink;\n"
+                                    + "public final class LeakingPresenter {\n"
+                                    + "    static final class Holder {\n"
+                                    + "        AdpfWorkloadHintSink sink;\n"
+                                    + "    }\n"
+                                    + "    public void onBindViewHolder(final Holder holder) {\n"
+                                    + "        holder.sink = AdpfWorkloadHintSink.create();\n"
+                                    + "    }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(1);
+    }
+
+    @Test
+    public void constantShelfIdFlagsOnBindRowViewHolderAndTvMaterial3CarouselOnly() {
+        final TestFile tvMaterial3Stubs =
+                kotlin(
+                        "package androidx.tv.material3\n"
+                                + "import androidx.compose.runtime.Composable\n"
+                                + "@Composable fun Carousel(\n"
+                                + "    itemCount: Int,\n"
+                                + "    content: @Composable (Int) -> Unit,\n"
+                                + ") {}\n");
+        final TestFile customCarouselStub =
+                kotlin(
+                        "package com.example.ui\n"
+                                + "import androidx.compose.runtime.Composable\n"
+                                + "@Composable fun Carousel(content: @Composable () -> Unit) {"
+                                + " content() }\n");
+
+        lint().files(
+                        ADAPTER_STUBS,
+                        COMPOSE_STUBS,
+                        SHELF_STORE_STUB,
+                        PARCHMENT_COMPOSE_STUBS,
+                        tvMaterial3Stubs,
+                        customCarouselStub,
+                        java(
+                                "package sample;\n"
+                                        + "import android.widget.Adapter;\n"
+                                        + "import"
+                                        + " mobi.parchment.widget.adapterview.ShelfStateStore;\n"
+                                        + "public final class LeanbackRowPresenter {\n"
+                                        + "    private final ShelfStateStore mStore = new"
+                                        + " ShelfStateStore();\n"
+                                        + "    public void onBindRowViewHolder(\n"
+                                        + "            final Object holder,\n"
+                                        + "            final Object shelf,\n"
+                                        + "            final Adapter adapter,\n"
+                                        + "            final long rowId) {\n"
+                                        + "        mStore.bind(42L, shelf, adapter);\n"
+                                        + "        mStore.bind(rowId, shelf, adapter);\n"
+                                        + "    }\n"
+                                        + "}\n"),
+                        kotlin(
+                                "package sample\n"
+                                        + "import android.widget.Adapter\n"
+                                        + "import androidx.compose.runtime.Composable\n"
+                                        + "import mobi.parchment.compose.ParchmentShelf\n"
+                                        + "import"
+                                        + " mobi.parchment.widget.adapterview.ShelfStateStore\n"
+                                        + "@Composable\n"
+                                        + "fun TvHeroCarousel(\n"
+                                        + "    adapter: Adapter,\n"
+                                        + "    store: ShelfStateStore,\n"
+                                        + ") {\n"
+                                        + "    androidx.tv.material3.Carousel(itemCount = 5) {"
+                                        + " idx ->\n"
+                                        + "        ParchmentShelf(shelfId = 100L, adapter ="
+                                        + " adapter, state = store)\n"
+                                        + "        ParchmentShelf(shelfId = idx.toLong(), adapter"
+                                        + " = adapter, state = store)\n"
+                                        + "    }\n"
+                                        + "    com.example.ui.Carousel {\n"
+                                        + "        ParchmentShelf(shelfId = 200L, adapter ="
+                                        + " adapter, state = store)\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentConstantShelfIdDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(2);
+    }
+
+    @Test
+    public void tvComposeContainersRecognizedForUnrememberedStateAndMissingStableKey() {
+        final TestFile tvContainersStub =
+                kotlin(
+                        "package androidx.tv.foundation.lazy.list\n"
+                                + "import androidx.compose.runtime.Composable\n"
+                                + "import androidx.compose.ui.Modifier\n"
+                                + "@Composable fun TvLazyColumn(content: () -> Unit) {}\n"
+                                + "@Composable fun TvLazyRow(content: () -> Unit) {}\n"
+                                + "@Composable fun TvLazyVerticalGrid(content: () -> Unit) {}\n"
+                                + "@Composable fun TvLazyHorizontalGrid(content: () -> Unit) {}\n"
+                                + "@Composable fun NavigationDrawer(content: @Composable () ->"
+                                + " Unit) { content() }\n"
+                                + "@Composable fun ModalNavigationDrawer(content: @Composable ()"
+                                + " -> Unit) { content() }\n"
+                                + "@Composable fun ImmersiveList(content: @Composable () -> Unit)"
+                                + " { content() }\n");
+
+        // Unremembered state inside TV containers is flagged (unresolved container fallback
+        // covered too).
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        tvContainersStub,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import androidx.tv.foundation.lazy.list.ImmersiveList\n"
+                                    + "import"
+                                    + " androidx.tv.foundation.lazy.list.ModalNavigationDrawer\n"
+                                    + "import androidx.tv.foundation.lazy.list.NavigationDrawer\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentState\n"
+                                    + "@Composable\n"
+                                    + "fun TvScreen() {\n"
+                                    + "    NavigationDrawer {\n"
+                                    + "        val s1 = ParchmentState()\n"
+                                    + "        ModalNavigationDrawer {\n"
+                                    + "            val s2 = ParchmentState()\n"
+                                    + "            ImmersiveList {\n"
+                                    + "                val s3 = ParchmentState()\n"
+                                    + "            }\n"
+                                    + "        }\n"
+                                    + "    }\n"
+                                    + "}\n"))
+                .issues(ParchmentUnrememberedStateDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(3);
+
+        // Nested TV lazy containers act as boundaries for ParchmentMissingStableKey so inner
+        // animateItem() calls do not falsely trigger on an outer unkeyed LazyParchmentList.
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        tvContainersStub,
+                        kotlin(
+                                "package sample\n"
+                                        + "import androidx.compose.foundation.layout.Box\n"
+                                        + "import androidx.compose.runtime.Composable\n"
+                                        + "import androidx.compose.ui.Modifier\n"
+                                        + "import"
+                                        + " androidx.tv.foundation.lazy.list.TvLazyColumn\n"
+                                        + "import androidx.tv.foundation.lazy.list.TvLazyRow\n"
+                                        + "import"
+                                        + " androidx.tv.foundation.lazy.list.TvLazyVerticalGrid\n"
+                                        + "import"
+                                        + " androidx.tv.foundation.lazy.list"
+                                        + ".TvLazyHorizontalGrid\n"
+                                        + "import mobi.parchment.compose.lazy.LazyParchmentList\n"
+                                        + "import mobi.parchment.compose.lazy.ParchmentState\n"
+                                        + "@Composable\n"
+                                        + "fun NestedTvLazyBoundaries(state: ParchmentState) {\n"
+                                        + "    LazyParchmentList(state = state) {\n"
+                                        + "        items(5) { _ ->\n"
+                                        + "            TvLazyRow { Box(Modifier.animateItem()) }\n"
+                                        + "            TvLazyColumn {"
+                                        + " Box(Modifier.animateItem()) }\n"
+                                        + "            TvLazyVerticalGrid {"
+                                        + " Box(Modifier.animateItem()) }\n"
+                                        + "            TvLazyHorizontalGrid {"
+                                        + " Box(Modifier.animateItem()) }\n"
+                                        + "        }\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentMissingStableKeyDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
+    }
+
+    @Test
+    public void tvBlocksDescendantsFlagsLeanbackAppAndIsSilentOnPhoneOnlyApp() {
+        final TestFile viewGroupStub =
+                java(
+                        "package android.view;\n"
+                                + "public class ViewGroup {\n"
+                                + "    public static final int FOCUS_BEFORE_DESCENDANTS ="
+                                + " 0x20000;\n"
+                                + "    public static final int FOCUS_AFTER_DESCENDANTS ="
+                                + " 0x40000;\n"
+                                + "    public static final int FOCUS_BLOCK_DESCENDANTS ="
+                                + " 0x60000;\n"
+                                + "    public void setDescendantFocusability(int focusability)"
+                                + " {}\n"
+                                + "    public int getDescendantFocusability() { return 0; }\n"
+                                + "}\n");
+        final TestFile frameworkListStub =
+                java(
+                        "package android.widget;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "public class ListView extends ViewGroup {}\n");
+        final TestFile abstractAdapterViewStub =
+                java(
+                        "package mobi.parchment.widget.adapterview;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "public abstract class AbstractAdapterView extends ViewGroup"
+                                + " {}\n");
+        final TestFile parchmentListStub =
+                java(
+                        "package mobi.parchment.widget.adapterview.listview;\n"
+                                + "import mobi.parchment.widget.adapterview.AbstractAdapterView;\n"
+                                + "public class ListView extends AbstractAdapterView {}\n");
+        final TestFile parchmentGridStub =
+                java(
+                        "package mobi.parchment.widget.adapterview.gridview;\n"
+                                + "import mobi.parchment.widget.adapterview.AbstractAdapterView;\n"
+                                + "public class GridView extends AbstractAdapterView {}\n");
+        final TestFile parchmentPatternStub =
+                java(
+                        "package mobi.parchment.widget.adapterview.gridpatternview;\n"
+                                + "import mobi.parchment.widget.adapterview.AbstractAdapterView;\n"
+                                + "public class GridPatternView extends AbstractAdapterView {}\n");
+        final TestFile parchmentCarouselStub =
+                java(
+                        "package mobi.parchment.widget.adapterview;\n"
+                                + "public class MaskedCarouselView extends AbstractAdapterView"
+                                + " {}\n");
+        final TestFile badXml =
+                xml(
+                        "res/layout/tv_browse.xml",
+                        "<LinearLayout"
+                            + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                            + "    android:layout_width=\"match_parent\"\n"
+                            + "    android:layout_height=\"match_parent\"\n"
+                            + "    android:descendantFocusability=\"blocksDescendants\">\n"
+                            + "    <ListView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.listview.ListView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.gridview.GridView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.gridpatternview.GridPatternView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.justifiedgridview.JustifiedGridView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.MaskedCarouselView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.listview.ListView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"wrap_content\"\n"
+                            + "        android:descendantFocusability=\"afterDescendants\" />\n"
+                            + "</LinearLayout>\n");
+        final TestFile badJava =
+                java(
+                        "package sample;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "import mobi.parchment.widget.adapterview.AbstractAdapterView;\n"
+                                + "import mobi.parchment.widget.adapterview.MaskedCarouselView;\n"
+                                + "import mobi.parchment.widget.adapterview.gridview.GridView;\n"
+                                + "import mobi.parchment.widget.adapterview.listview.ListView;\n"
+                                + "public final class TvSetup {\n"
+                                + "    public void configure(\n"
+                                + "            final ListView parchmentList,\n"
+                                + "            final GridView parchmentGrid,\n"
+                                + "            final MaskedCarouselView carousel,\n"
+                                + "            final AbstractAdapterView base,\n"
+                                + "            final android.widget.ListView androidList) {\n"
+                                + "        parchmentList.setDescendantFocusability("
+                                + "ViewGroup.FOCUS_BLOCK_DESCENDANTS);\n"
+                                + "        parchmentGrid.setDescendantFocusability("
+                                + "ViewGroup.FOCUS_AFTER_DESCENDANTS);\n"
+                                + "        carousel.setDescendantFocusability("
+                                + "ViewGroup.FOCUS_BLOCK_DESCENDANTS);\n"
+                                + "        base.setDescendantFocusability("
+                                + "ViewGroup.FOCUS_BLOCK_DESCENDANTS);\n"
+                                + "        androidList.setDescendantFocusability("
+                                + "ViewGroup.FOCUS_BLOCK_DESCENDANTS);\n"
+                                + "    }\n"
+                                + "}\n");
+        final TestFile badKotlin =
+                kotlin(
+                        "package sample\n"
+                                + "import android.view.ViewGroup\n"
+                                + "import"
+                                + " mobi.parchment.widget.adapterview.gridpatternview"
+                                + ".GridPatternView\n"
+                                + "fun configureTv(grid: GridPatternView) {\n"
+                                + "    grid.descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    grid.descendantFocusability ="
+                                + " ViewGroup.FOCUS_BEFORE_DESCENDANTS\n"
+                                + "}\n");
+
+        // 1. Leanback / hybrid TV app: flags all 6 bad XML Parchment collections + 3 Java calls
+        // + 1 Kotlin property assignment = 10 errors (and ignores android.widget.ListView,
+        // LinearLayout, and afterDescendants/beforeDescendants).
+        final TestFile tvManifest =
+                manifest(
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"sample.tv\">\n"
+                                + "    <uses-feature android:name=\"android.software.leanback\""
+                                + " android:required=\"false\" />\n"
+                                + "</manifest>\n");
+        lint().files(
+                        tvManifest,
+                        viewGroupStub,
+                        frameworkListStub,
+                        abstractAdapterViewStub,
+                        parchmentListStub,
+                        parchmentGridStub,
+                        parchmentPatternStub,
+                        parchmentCarouselStub,
+                        badXml,
+                        badJava,
+                        badKotlin)
+                .issues(ParchmentTvBlocksDescendantsDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(10);
+
+        // 2. Phone-only app (no android.software.leanback in manifest): strictly 0 warnings/errors.
+        final TestFile phoneManifest =
+                manifest(
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"sample.phone\">\n"
+                                + "    <uses-feature android:name=\"android.hardware.touchscreen\""
+                                + " android:required=\"true\" />\n"
+                                + "</manifest>\n");
+        lint().files(
+                        phoneManifest,
+                        viewGroupStub,
+                        frameworkListStub,
+                        abstractAdapterViewStub,
+                        parchmentListStub,
+                        parchmentGridStub,
+                        parchmentPatternStub,
+                        parchmentCarouselStub,
+                        badXml,
+                        badJava,
+                        badKotlin)
+                .issues(ParchmentTvBlocksDescendantsDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
     }
 }
