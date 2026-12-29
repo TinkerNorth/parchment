@@ -12,6 +12,7 @@ import android.view.View;
 import android.widget.Adapter;
 import android.widget.AdapterView;
 import android.widget.Button;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import java.util.ArrayList;
@@ -61,6 +62,7 @@ public final class EditorialIssueActivity extends Activity {
     private EditorialMillionAdapter mMillionAdapter;
     private ListView<Adapter> mList;
     private TextView mStatus;
+    private View mHeroSlot;
     private View mHeroBanner;
     private View mFloatingBar;
     private SectionScrubber mScrubber;
@@ -71,6 +73,7 @@ public final class EditorialIssueActivity extends Activity {
     private AsyncPoolWarmer mAsyncWarmer;
     private AdpfWorkloadHintSink mAdpfSink;
     private float mHeroCollapseRangePx;
+    private int mHeroBottomMarginPx;
     private float mFloatingHideOffsetPx;
     private int mCellSpacingPx;
     private boolean mHasPreface;
@@ -88,6 +91,7 @@ public final class EditorialIssueActivity extends Activity {
 
         mStatus = findViewById(R.id.editorial_status);
         mList = findViewById(R.id.parchment_view);
+        mHeroSlot = findViewById(R.id.editorial_hero_slot);
         mHeroBanner = findViewById(R.id.editorial_hero_banner);
         mHeroBanner.setClipToOutline(true);
         mFloatingBar = findViewById(R.id.editorial_floating_bar);
@@ -99,6 +103,7 @@ public final class EditorialIssueActivity extends Activity {
         heroArt.showCentered(R.drawable.atlas_stacks);
 
         mHeroCollapseRangePx = getResources().getDimensionPixelSize(R.dimen.editorial_hero_height);
+        mHeroBottomMarginPx = getResources().getDimensionPixelSize(R.dimen.suite_space_xs);
         final float hideThresholdPx =
                 getResources().getDimensionPixelSize(R.dimen.editorial_chrome_hide_threshold);
         final float showThresholdPx =
@@ -532,6 +537,20 @@ public final class EditorialIssueActivity extends Activity {
         final float clamped = Math.max(0f, Math.min(1f, collapseProgress));
         mHeroBanner.setTranslationY(-clamped * mHeroCollapseRangePx);
         mHeroBanner.setAlpha(1f - clamped);
+        final int targetHeight = Math.max(0, Math.round((1f - clamped) * mHeroCollapseRangePx));
+        final int targetBottomMargin =
+                Math.max(0, Math.round((1f - clamped) * mHeroBottomMarginPx));
+        final LinearLayout.LayoutParams slotParams =
+                (LinearLayout.LayoutParams) mHeroSlot.getLayoutParams();
+        if (slotParams.height != targetHeight || slotParams.bottomMargin != targetBottomMargin) {
+            slotParams.height = targetHeight;
+            slotParams.bottomMargin = targetBottomMargin;
+            if (mHeroSlot.isInLayout()) {
+                mHeroSlot.post(mHeroSlot::requestLayout);
+            } else {
+                mHeroSlot.setLayoutParams(slotParams);
+            }
+        }
         if (chromeVisible) {
             mFloatingBar.setVisibility(View.VISIBLE);
             mFloatingBar.setAlpha(1f);

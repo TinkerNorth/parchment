@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -179,9 +180,10 @@ public fun ParchmentPageIndicator(
     colors: ParchmentIndicatorColors = ParchmentIndicatorColors.Default,
     dimensions: ParchmentIndicatorDimensions = ParchmentIndicatorDimensions.Default,
 ) {
+    val layoutDirection = LocalLayoutDirection.current
     val indicatorModifier =
         modifier
-            .indicatorSemantics(state, circular)
+            .indicatorSemantics(state, circular, layoutDirection)
             .indicatorIntrinsicSize(state, style, dimensions)
     Canvas(modifier = indicatorModifier) {
         val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
@@ -238,9 +240,10 @@ private fun Modifier.indicatorIntrinsicSize(
 private fun Modifier.indicatorSemantics(
     state: ParchmentState,
     circular: Boolean,
+    layoutDirection: LayoutDirection,
 ): Modifier =
     semantics {
-        val progress = IndicatorMath.resolveProgress(state, circular, LayoutDirection.Ltr)
+        val progress = IndicatorMath.resolveProgress(state, circular, layoutDirection)
         if (progress.pageCount > 0) {
             val activeNumber = IndicatorMath.resolveActiveSegmentIndex(progress, circular) + 1
             contentDescription = "Page $activeNumber of ${progress.pageCount}"
@@ -284,14 +287,14 @@ private fun logicalItemStart(
     return if (mirrored) viewportMain - physical - extent else physical
 }
 
-internal data class IndicatorProgress(
+internal class IndicatorProgress(
     val pageCount: Int,
     val exactPage: Float,
     val basePage: Int,
     val fraction: Float,
 )
 
-internal data class ScrollingDotWindow(
+internal class ScrollingDotWindow(
     val firstVirtualIndex: Int,
     val lastVirtualIndex: Int,
     val windowCenter: Float,

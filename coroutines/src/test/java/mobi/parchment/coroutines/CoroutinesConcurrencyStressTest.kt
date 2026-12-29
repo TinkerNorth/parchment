@@ -131,6 +131,7 @@ internal class CoroutinesConcurrencyStressTest {
         assertTrue(cancelled.all { it.isCompleted })
         assertEquals(0, host.activeViewportListeners)
         assertEquals(0, host.openWorkingRangeCount())
+        assertEquals(0, host.activeCheckedListeners)
         assertNull(host.installedCheckedListener)
     }
 
@@ -233,7 +234,8 @@ internal class CoroutinesConcurrencyStressTest {
         assertTrue(counters.allKindsObserved())
         assertEquals("Zero leaked viewport listeners", 0, host.activeViewportListeners)
         assertEquals("Zero leaked working-range subscriptions", 0, host.openWorkingRangeCount())
-        assertNull("Checked listener must be cleared after last collector cancels", host.installedCheckedListener)
+        assertEquals("Zero leaked additive checked listeners", 0, host.activeCheckedListeners)
+        assertNull("Primary checked listener must remain untouched", host.installedCheckedListener)
     }
 
     @Test
@@ -274,7 +276,8 @@ internal class CoroutinesConcurrencyStressTest {
             assertNull("Unexpected error in wave $wave: ${failure.get()}", failure.get())
             assertEquals("Leaked viewport listener after wave $wave", 0, host.activeViewportListeners)
             assertEquals("Leaked working-range subscription after wave $wave", 0, host.openWorkingRangeCount())
-            assertNull("Leaked checked listener after wave $wave", host.installedCheckedListener)
+            assertEquals("Leaked additive checked listener after wave $wave", 0, host.activeCheckedListeners)
+            assertNull("Primary checked listener disturbed in wave $wave", host.installedCheckedListener)
         }
     }
 
@@ -442,6 +445,7 @@ private class StressTrackedListView(
     context: Context,
 ) : ListView<Adapter>(context) {
     private val viewportCount = AtomicInteger(0)
+    private val checkedCount = AtomicInteger(0)
     private val subscriptions = CopyOnWriteArrayList<WorkingRangeSubscription>()
 
     @Volatile
@@ -450,6 +454,9 @@ private class StressTrackedListView(
 
     val activeViewportListeners: Int
         get() = viewportCount.get()
+
+    val activeCheckedListeners: Int
+        get() = checkedCount.get()
 
     fun openWorkingRangeCount(): Int = subscriptions.count { !it.isClosed }
 
@@ -477,6 +484,16 @@ private class StressTrackedListView(
     override fun setOnCheckedItemsChangedListener(listener: OnCheckedItemsChangedListener?) {
         installedCheckedListener = listener
         super.setOnCheckedItemsChangedListener(listener)
+    }
+
+    override fun addOnCheckedItemsChangedListener(listener: OnCheckedItemsChangedListener) {
+        check(checkedCount.incrementAndGet() > 0)
+        super.addOnCheckedItemsChangedListener(listener)
+    }
+
+    override fun removeOnCheckedItemsChangedListener(listener: OnCheckedItemsChangedListener) {
+        check(checkedCount.decrementAndGet() >= 0)
+        super.removeOnCheckedItemsChangedListener(listener)
     }
 }
 

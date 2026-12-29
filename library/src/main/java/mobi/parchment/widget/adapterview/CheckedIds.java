@@ -216,7 +216,9 @@ final class CheckedIds {
 
     static CheckedIds readFrom(final Parcel parcel) {
         final long[] ids = parcel.createLongArray();
-        if (ids != null) return new CheckedIds(ids, null);
+        if (ids != null) {
+            return ids.length > MAX_EXPANDED_IDS ? EXTERNAL : new CheckedIds(ids, null);
+        }
         final long[] runs = parcel.createLongArray();
         if (runs == null) return EXTERNAL;
         return new CheckedIds(null, runs);

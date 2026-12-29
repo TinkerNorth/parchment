@@ -12,11 +12,16 @@ import mobi.parchment.widget.adapterview.OnScrollListener;
 import mobi.parchment.widget.adapterview.ScrollState;
 
 final class PixelScrollControls
-        implements View.OnClickListener, OnScrollListener, ViewTreeObserver.OnGlobalLayoutListener {
+        implements View.OnClickListener,
+                OnScrollListener,
+                ViewTreeObserver.OnGlobalLayoutListener,
+                View.OnAttachStateChangeListener {
     private static final int NUDGE = 48;
     private final AbstractAdapterView<?, ?> mHost;
     private final TextView mReadout;
+    private ViewTreeObserver mObservedTree;
     private int mConsumed;
+    private boolean mClosed;
 
     PixelScrollControls(
             final AbstractAdapterView<?, ?> host, final View controls, final TextView readout) {
@@ -28,8 +33,51 @@ final class PixelScrollControls
         controls.findViewById(R.id.pixel_stop).setOnClickListener(this);
         mReadout.setVisibility(View.VISIBLE);
         host.setOnScrollListener(this);
-        host.getViewTreeObserver().addOnGlobalLayoutListener(this);
+        host.addOnAttachStateChangeListener(this);
+        attachGlobalLayoutListener();
         render();
+    }
+
+    private void attachGlobalLayoutListener() {
+        removeGlobalLayoutListener();
+        final ViewTreeObserver tree = mHost.getViewTreeObserver();
+        if (tree.isAlive()) {
+            mObservedTree = tree;
+            tree.addOnGlobalLayoutListener(this);
+        }
+    }
+
+    private void removeGlobalLayoutListener() {
+        if (mObservedTree != null && mObservedTree.isAlive()) {
+            mObservedTree.removeOnGlobalLayoutListener(this);
+        }
+        final ViewTreeObserver hostTree = mHost.getViewTreeObserver();
+        if (hostTree != mObservedTree && hostTree.isAlive()) {
+            hostTree.removeOnGlobalLayoutListener(this);
+        }
+        mObservedTree = null;
+    }
+
+    void close() {
+        if (mClosed) return;
+        mClosed = true;
+        removeGlobalLayoutListener();
+        mHost.removeOnAttachStateChangeListener(this);
+        mHost.setOnScrollListener(null);
+    }
+
+    @Override
+    public void onViewAttachedToWindow(final View view) {
+        if (!mClosed && view == mHost) {
+            attachGlobalLayoutListener();
+        }
+    }
+
+    @Override
+    public void onViewDetachedFromWindow(final View view) {
+        if (view == mHost) {
+            removeGlobalLayoutListener();
+        }
     }
 
     @Override

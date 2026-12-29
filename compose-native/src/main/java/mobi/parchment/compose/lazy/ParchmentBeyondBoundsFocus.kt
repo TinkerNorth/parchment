@@ -51,10 +51,12 @@ internal inline fun <T> runBeyondBoundsSteps(
     return result
 }
 
-internal data class ParchmentBeyondBoundsElement(
-    val navigator: BeyondBoundsNavigator,
-    val orientation: Orientation,
-    val reverseLayout: Boolean,
+private const val HASH_MULTIPLIER = 31
+
+internal class ParchmentBeyondBoundsElement(
+    private val navigator: BeyondBoundsNavigator,
+    private val orientation: Orientation,
+    private val reverseLayout: Boolean,
 ) : ModifierNodeElement<ParchmentBeyondBoundsNode>() {
     override fun create(): ParchmentBeyondBoundsNode = ParchmentBeyondBoundsNode(navigator, orientation, reverseLayout)
 
@@ -68,6 +70,21 @@ internal data class ParchmentBeyondBoundsElement(
         name = "parchmentBeyondBounds"
         properties["orientation"] = orientation
         properties["reverseLayout"] = reverseLayout
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is ParchmentBeyondBoundsElement) return false
+        return navigator == other.navigator &&
+            orientation == other.orientation &&
+            reverseLayout == other.reverseLayout
+    }
+
+    override fun hashCode(): Int {
+        var result = navigator.hashCode()
+        result = HASH_MULTIPLIER * result + orientation.hashCode()
+        result = HASH_MULTIPLIER * result + reverseLayout.hashCode()
+        return result
     }
 }
 
@@ -87,7 +104,7 @@ internal class ParchmentBeyondBoundsNode(
         direction: LayoutDirection,
         block: BeyondBoundsScope.() -> T?,
     ): T? {
-        val forward = resolveForward(direction) ?: return null
+        val forward = resolveForward(direction, requireLayoutDirection()) ?: return null
         return navigator.searchBeyondBounds(
             forward = forward,
             focusedBounds = focusTarget::getFocusedRect,
@@ -98,24 +115,27 @@ internal class ParchmentBeyondBoundsNode(
         }
     }
 
-    private fun resolveForward(direction: LayoutDirection): Boolean? {
-        val naturalForward =
-            when (direction) {
-                LayoutDirection.After -> true
-                LayoutDirection.Before -> false
-                LayoutDirection.Below -> if (orientation == Orientation.Vertical) true else null
-                LayoutDirection.Above -> if (orientation == Orientation.Vertical) false else null
-                LayoutDirection.Right -> resolveHorizontalDirection(right = true)
-                LayoutDirection.Left -> resolveHorizontalDirection(right = false)
-                else -> null
-            }
-        return naturalForward?.let { if (reverseLayout) !it else it }
-    }
+    internal fun resolveForward(
+        direction: LayoutDirection,
+        layoutDirection: ComposeLayoutDirection,
+    ): Boolean? =
+        when (direction) {
+            LayoutDirection.After -> true
+            LayoutDirection.Before -> false
+            LayoutDirection.Below -> if (orientation == Orientation.Vertical) !reverseLayout else null
+            LayoutDirection.Above -> if (orientation == Orientation.Vertical) reverseLayout else null
+            LayoutDirection.Right -> resolveHorizontalDirection(right = true, layoutDirection = layoutDirection)
+            LayoutDirection.Left -> resolveHorizontalDirection(right = false, layoutDirection = layoutDirection)
+            else -> null
+        }
 
-    private fun resolveHorizontalDirection(right: Boolean): Boolean? {
+    private fun resolveHorizontalDirection(
+        right: Boolean,
+        layoutDirection: ComposeLayoutDirection,
+    ): Boolean? {
         if (orientation != Orientation.Horizontal) return null
-        val rtl = requireLayoutDirection() == ComposeLayoutDirection.Rtl
-        return if (rtl) !right else right
+        val effectiveReverse = (layoutDirection == ComposeLayoutDirection.Rtl) xor reverseLayout
+        return if (effectiveReverse) !right else right
     }
 
     private object MoreContentScope : BeyondBoundsScope {

@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.GraphicsContext
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.CoroutineScope
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider
@@ -233,10 +234,20 @@ internal class ListLayoutController(
         if (measuredViewportExtent <= 0 || provider.itemCount == 0) {
             pinToTailOnHeal = false
             lastFirstMeasured = -1
+            lastScrollOffset = null
+            stickyTracker.clearParent()
+            stickyTracker.clearChild()
+            prefetcher.cancelAll()
             if (provider.itemCount == 0) {
                 circularInitialized = false
-                prefetcher.cancelAll()
+                previousCount = 0
+                previousMaxScroll = 0L
             }
+            val frame =
+                AnimationFrameContext(0L, IntOffset.Zero, animationsDisabled) { k ->
+                    provider.positionForStableId(k) >= 0
+                }
+            animator.prepareFrame(emptyList(), frame)
             state.scrollEngine.updateBounds(0L)
             state.applyMeasureResult(emptyListInfo(currentConfig, padding, viewportSize), 0, 0, null)
             return layout(viewportSize.width, viewportSize.height) {}

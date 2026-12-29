@@ -82,7 +82,7 @@ internal class SafeMeasuredContent(
                         extras = null,
                         width = placeable.width,
                         height = placeable.height,
-                        animationSpec = placeable.parentData as? ParchmentItemAnimationSpec,
+                        animationSpec = extractItemAnimationSpec(placeable.parentData),
                     )
                 }
                 else -> measureMultiple(measurables, constraints)
@@ -96,14 +96,14 @@ internal class SafeMeasuredContent(
             val extras = ArrayList<Placeable>(measurables.size - 1)
             var maxW = first.width
             var maxH = first.height
-            var spec = first.parentData as? ParchmentItemAnimationSpec
+            var spec = extractItemAnimationSpec(first.parentData)
             for (index in 1 until measurables.size) {
                 val placeable = measurables[index].measure(constraints)
                 extras.add(placeable)
                 if (placeable.width > maxW) maxW = placeable.width
                 if (placeable.height > maxH) maxH = placeable.height
                 if (spec == null) {
-                    spec = placeable.parentData as? ParchmentItemAnimationSpec
+                    spec = extractItemAnimationSpec(placeable.parentData)
                 }
             }
             return SafeMeasuredContent(first, extras, maxW, maxH, spec)

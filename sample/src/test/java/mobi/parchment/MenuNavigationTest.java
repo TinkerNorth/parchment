@@ -511,10 +511,11 @@ public class MenuNavigationTest {
         assertThat(note.performClick()).isTrue();
         assertThat(demo.<TextView>findViewById(R.id.demo_status).getText().toString())
                 .isEqualTo(demo.getResources().getStringArray(R.array.atlas_notes)[1]);
-        assertThat(selector.getText().toString()).isEqualTo("Use multi-browse");
+        assertThat(selector.getText().toString()).isEqualTo("Preset: Hero");
         assertThat(selector.performClick()).isTrue();
         shadowOf(Looper.getMainLooper()).idle();
         assertThat(gallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.MULTI_BROWSE);
+        assertThat(selector.getText().toString()).isEqualTo("Preset: Multi-browse");
         assertThat(gallery.getChildAt(0).getWidth()).isEqualTo(gallery.getChildAt(1).getWidth());
         assertThat(showXml(demo))
                 .contains("MaskedCarouselView", "parchment_carouselPreset=\"multiBrowse\"");
@@ -524,9 +525,19 @@ public class MenuNavigationTest {
         final MaskedCarouselView<?> restoredGallery = restored.findViewById(R.id.parchment_view);
         final TextView restoredSelector = restored.findViewById(R.id.demo_edit_chapter);
         assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.MULTI_BROWSE);
-        assertThat(restoredSelector.getText().toString()).isEqualTo("Use hero");
+        assertThat(restoredSelector.getText().toString()).isEqualTo("Preset: Multi-browse");
+        assertThat(restoredSelector.performClick()).isTrue();
+        assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.CENTERED_HERO);
+        assertThat(restoredSelector.getText().toString()).isEqualTo("Preset: Centered hero");
+        assertThat(restoredSelector.performClick()).isTrue();
+        assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.UNCONTAINED);
+        assertThat(restoredSelector.getText().toString()).isEqualTo("Preset: Uncontained");
+        assertThat(restoredSelector.performClick()).isTrue();
+        assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.FULL_SCREEN);
+        assertThat(restoredSelector.getText().toString()).isEqualTo("Preset: Full screen");
         assertThat(restoredSelector.performClick()).isTrue();
         assertThat(restoredGallery.getPreset()).isEqualTo(MaskedCarouselView.Preset.HERO);
+        assertThat(restoredSelector.getText().toString()).isEqualTo("Preset: Hero");
         assertThat(showXml(restored)).contains("parchment_carouselPreset=\"hero\"");
     }
 

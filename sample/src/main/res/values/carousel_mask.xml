@@ -15,6 +15,7 @@
     <string name="carousel_menu_parallax">Mask parallax &amp; focal snap</string>
 
     <string name="carousel_preset_dialog_title">Choose carousel preset</string>
+    <string name="carousel_preset_button">Preset: %1$s</string>
     <string name="carousel_preset_hero">Hero</string>
     <string name="carousel_preset_multi_browse">Multi-browse</string>
     <string name="carousel_preset_centered_hero">Centered hero</string>

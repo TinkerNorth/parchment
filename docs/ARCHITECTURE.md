@@ -458,78 +458,56 @@ gets no divider at all (`gridDivider_withANegativeCellSpacing_isNotDrawn`,
 which is why a zero spacing still draws
 (`isAGap_forANeighbourTouchingTheEndEdge_isTrue`).
 
-The two passes are one method over a strategy, the way `snapposition/` and
-`pageinterval/` hold one algorithm each. They read the same four spans with the
-roles of the axes swapped and fill the `Rect` in opposite orders, so
-`divideraxis/` holds that swap: `DividerAxisInterface` answers `getStart`,
-`getEnd`, `getBandStart`, `getBandEnd` and `setDividerBounds`, and
-`SizeDividerAxis` and `BreadthDividerAxis` are built once in `CellDivider`'s
-constructor and reused every frame. Both reach orientation only through
-`ScrollDirectionManager`, so there is still exactly one place in the engine that
-knows about left and top. What the passes share besides the axis is the
-geometry, and that lives in `CellEdges`: whether a neighbour lies across an end edge, the overlap
-of two spans, whether an overlap is real, and whether a third item stands in
-the gap inside the band a divider would span. `CellEdges` takes scalars and
-returns scalars, the shape `getDividerStart` already had, so every one of
-those facts is pinned on its own in `CellEdgesTest` without a layout manager
-and without weakening anything's visibility.
+The geometry engine lives in `DividerGeometry` (package-private, owned by `CellDivider`),
+and orientation mapping stays exclusively inside `ScrollDirectionManager` (the legacy
+`divideraxis/` helpers `DividerAxisInterface`, `SizeDividerAxis`, and `BreadthDividerAxis`
+remain public for binary compatibility, while `CellDivider` feeds scroll-axis and
+breadth-axis rectangles directly into `DividerGeometry` and converts emitted segments
+back through `ScrollDirectionManager.setDrawBounds`). For non-overlapping, positive-sized
+tiles, `DividerGeometry.edges(owners, thickness, segments)` runs a zero-allocation
+`O(N log N)` band-axis sweep-line across both axes:
 
-The third of those facts is what keeps a divider from being drawn across an
-item that stands between two others: a candidate occludes the edge when it is
-across the item's end edge and the neighbour is across *its* end edge, and it
-reaches the band. Without it, three items in a line would be divided 1-2, 2-3
-and also 1-3, the last drawn straight through the middle one.
+- Each candidate rectangle emits packed `long` band-start and band-end events sorted
+  in-place with a primitive introsort (`sortLongs`).
+- Active rectangles along the sweep are maintained in an array-backed AVL balanced binary
+  search tree tracking each rectangle's immediate nearest neighbour (`mRightCandidate`).
+- Whenever a rectangle leaves the active set or is superseded by an intervening rectangle,
+  any unoccluded trailing-edge neighbour pair owned by the current cell (`tile < owners`)
+  is recorded, sorted deterministically, and converted to centered divider bounds via
+  `CellDivider.getDividerStart(gapStart, gapEnd, thickness)`.
 
-Because this runs on every frame while anything moves, the neighbour search is
-bounded by structure rather than cached. The candidates for an item in a drawn
-cell are the items of that cell and of the next one, and nothing else: cells
-are laid end to end along the scroll axis, so an item two cells away is never
-the nearest thing across a gap. Inside one cell there is no such bound, and a
-`GridPatternGroupDefinition` that leaves a grid position empty is divided across
-that empty position as though it were a gap, because nothing in the draw pass
-can tell a hole from spacing
-(`gridPatternDivider_acrossAHoleInThePattern_isStillDrawn` pins that), but only
-while nothing stands anywhere in the gap inside the band: `isGapOccupied`
-answers for the whole edge, so an item beside the hole occludes the edge across
-the hole too and nothing is drawn there
-(`gridPatternDivider_acrossAHoleWithAnItemBesideItInTheGap_isNotDrawn`). In a
-pattern without holes that is the right answer, because whatever fills the rest
-of the band is a neighbour in its own right and gets its own divider.
+When any candidate tile has zero or negative dimensions or two active tiles overlap along
+an axis during the sweep (for example under negative `parchment_cellSpacing`), the sweep
+aborts cleanly and `DividerGeometry` falls back to `edgesFallback`, which evaluates the
+exact `CellEdges` scalar predicates (`isAcrossTheEndEdge`, `isAGap`, `isAnOverlap`, and
+`isInTheGap` / `reachesTheBand` occlusion checks pinned in `CellEdgesTest` and matched
+against the sweep oracle in `DividerGeometryTest`). That occlusion rule keeps a divider
+from being drawn straight through a third item standing between two others: three items
+in a line are divided 1-2 and 2-3, never 1-3.
 
-The work per frame is therefore linear in the number of drawn cells
-(`gridDivider_theWorkItDoes_growsWithTheDrawnItemsRatherThanTheirSquare`) and
-independent of the adapter's size and of how far the view has been scrolled,
-but the cost of one cell is cubic in the items of two adjacent cells, not
-linear in them: for each item and each axis the neighbour scan reads every
-item of this cell and the next, and for each neighbour that passes the cheap
-tests `isGapOccupied` reads them all again. A cell of n items with N items in
-it and the next together costs up to 2·n·N·(N+1) item reads — 12 for
-`ListView`, 80 for a `GridView` with two views per cell, 1,100 for one of the
-sample's five-item pattern groups. Measured rather than bounded, a frame that
-draws all three of the sample's pattern groups, eleven items, makes 384 item
-reads and paints 20 dividers, and each read is an indexed list lookup and two
-`View` getters, so the frame spends microseconds here against its 16 ms. A
-pattern of dozens of items per group would not: at thirty items per group the
-bound is 219,600 reads per cell. The fix for that is to take the occupancy scan
-out of the neighbour loop — only a candidate across the item's end edge can
-occlude it, and the neighbour loop already visits every one of those, so a
-sweep over them in order of their starts, marking the run of the band each
-covers into a reused array, finds the neighbours and the occluders in one pass.
-That is a follow-up, not part of the change that introduced the rule. Nothing
-is computed once per layout pass and kept, because the layout pass runs on
-every frame too while scrolling, so a cache would save nothing and would have
-to be allocated and invalidated on every cell that is recycled or prepended
-mid-gesture.
+Because this runs on every frame while anything moves, the candidate set for an item in
+cell `i` is bounded to the items of cell `i` (the `owners`) and the next drawn cell
+`i + 1` (`getLastCandidateCellIndex`): cells lie end to end along the scroll axis, so an
+item two cells away is never the nearest neighbour across a gap. Inside a single
+`GridPatternGroupDefinition`, an omitted grid position is still divided across the hole
+as though it were a gap (`gridPatternDivider_acrossAHoleInThePattern_isStillDrawn`),
+unless another tile stands anywhere in the gap inside the band
+(`gridPatternDivider_acrossAHoleWithAnItemBesideItInTheGap_isNotDrawn`).
 
-Nothing on the path allocates: one `Rect` field is refilled per divider
-(`everyGridDividerOfEveryFrame_isMeasuredIntoTheSameBoundsRect`), every loop
-is indexed rather than iterated, and the items are reached through
-`LayoutManager.getDrawnCellViewCount` and `getDrawnCellView`, which index into
-a cell instead of copying its view list the way `getViews` does. Those two,
-with `getDrawnCellCount`, are `protected final`: `protected` carries the
-package access `CellDivider` and the tests need, and `final` keeps a subclass
-from overriding one and silently relocating every divider. What a `Drawable`
-does inside its own `draw` is its own business.
+For `GridPatternLayoutManager` with non-negative `cellSpacing`, `CellDivider` avoids
+re-sweeping identical repeating groups by delegating to `PatternDividers`. Using local
+group tile coordinates (`GridPatternGroup.getTileBounds`), `PatternDividers` caches the
+emitted `DividerGeometry.Rectangles` for up to 8 `(geometryKey, nextGeometryKey,
+logicalItemCount, nextLogicalItemCount, offset)` pairs in a fixed ring buffer. Repeated
+groups across the viewport reuse cached segment lists directly, translating each segment
+by `(cellStart, startBreadthPadding)` and skipping segments outside `canvas.getClipBounds`.
+
+Steady-state frames allocate nothing: `CellDivider` reuses one `mBounds` `Rect` and one
+`mClip` `Rect` (`everyGridDividerOfEveryFrame_isMeasuredIntoTheSameBoundsRect`),
+`DividerGeometry` reuses its primitive coordinate, event, AVL-node, and segment arrays
+plus pooled `Rectangles`, and non-pattern layouts reach child views through the
+`protected final` indexed accessors `LayoutManager.getDrawnCellCount`,
+`getDrawnCellViewCount`, and `getDrawnCellView` without copying child lists.
 
 Dividers are decoration and never enter the layout: the items sit where
 `parchment_cellSpacing` puts them and the divider is centred in the gap
@@ -545,16 +523,17 @@ grid (`dividerInXmlOnAGridView_whereTwoGapsCross_paintsNothing`).
 
 A divider begins and ends where the items it separates do, and knows nothing
 about padding. It follows the content, and so it is inside the padding exactly
-when the content is. This is the one place the new rule moved an existing line,
-and it moved it onto a pre-existing layout bug rather than away from one:
-`ListLayoutManager.layoutCell` centres a row in the *whole* breadth rather than
-inside the padding box, so with asymmetric padding the row sits off-centre of
-that box and overhangs one padding edge. The divider used to span the padding
-box and now spans the row, overhang included
-(`divider_withPaddingSet_spansTheRowsItSeparatesAndNoFurther`). Fixing the
-centring is a separate change; until then the divider tells the truth about
-where the row is. `android:clipToPadding` is applied by `ViewGroup.dispatchDraw`
-and restored before it returns, so it never clips the divider either way.
+when the content is (`divider_withPaddingSet_spansTheRowsItSeparatesAndNoFurther`).
+On ordinary zero-offset frames (`renderOffset == 0f`), `ViewGroup.dispatchDraw`
+applies and restores `android:clipToPadding` around child drawing before
+`CellDivider.draw` runs, so dividers span the exact items they separate (including
+any cross-axis overhang). When `renderOffset = mSubpixelOffset + mDragPredictionOffset`
+is non-zero during sub-pixel motion or opt-in 240 Hz touch prediction,
+`AbstractAdapterView.dispatchDraw` translates the divider pass by `(dx, dy)` to
+stay locked to the translated children and, whenever `getClipToPadding()` is true
+and `|renderOffset| > 0.5f`, clips strictly along the scroll axis (leaving the
+breadth axis unclipped) so predicted dividers never bleed into scroll-axis padding
+while preserving breadth overhang.
 
 `parchment_gravity` can leave a view shorter than its row along the scroll
 axis, and the divider follows the view there too: two items of different

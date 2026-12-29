@@ -72,9 +72,11 @@ Preserve existing notices and keep all contributed code under Apache-2.0.
 
 ### Kotlin in the standalone Android build
 
-The standalone build includes the Compose gallery, the Showcase app and the internal
-[Compose](compose/README.md) and [viewport Flow](coroutines/README.md)
-libraries. Both libraries use explicit Kotlin API mode.
+The standalone build includes the Compose gallery, the Showcase app, and the
+internal [Native Compose](compose-native/README.md) (`:parchment-compose-native`),
+[Compose](compose/README.md) (`:parchment-compose`), and
+[viewport Flow](coroutines/README.md) (`:parchment-coroutines`) libraries. All
+three libraries use explicit Kotlin API mode (`-Xexplicit-api=strict`).
 Run these checks from the repository root.
 The shared Android build runs them locally and on CI.
 
@@ -104,13 +106,14 @@ The debug Android test runtime has its own locked configuration. The
 runner and JUnit extension belong only to `androidTest`. Verify the
 installed app with the [Showcase instructions](examples/compose/README.md#run-the-showcase).
 
-The host gate reruns the three JVM test tasks and matches each result to a
-JUnit declaration under `src/test`. Keep each test class in its own file.
-Use the original annotation names and declare Robolectric SDKs as an
+The host gate reruns the four JVM test tasks (`:parchment-compose-native`,
+`:parchment-coroutines`, `:paging-check`, and `:mosaic-trial`) and matches each
+result to a JUnit declaration under `src/test`. Keep each test class in its own
+file. Use the original annotation names and declare Robolectric SDKs as an
 ascending list on the class. For `@Config(sdk = [35, 36])`, the XML must
 contain both `method[35]` and `method`. A filtered run, ignored method,
 skipped case, duplicate or stale test name fails verification. Android CI
-keeps the three JVM suites' XML alongside the HTML in `test-results` for
+keeps the four JVM suites' XML alongside the HTML in `test-results` for
 seven days. Device shard reports have a separate check.
 
 The shared checks opt into the [Paging test](checks/paging/README.md) and
@@ -348,10 +351,13 @@ its fresh installation when the check finishes. The Showcase device tests
 have a separate HTML report in `showcase-test-results` for seven days.
 Shard 5 must also supply their raw XML in the `showcase` report directory.
 
-The hosted `instrumented-test-results-0` and `instrumented-test-results-1` artifacts
-include each API 35 shard’s HTML test report and `input-windows/timeline.log`, while
-`instrumented-test-results` holds the merged and verified JUnit XML produced by
-`scripts/android_reports.py`. Find the failing test’s `TestRunner` entry and read the
+The hosted per-shard artifacts (`instrumented-test-results-0` through
+`instrumented-test-results-5`, `compose-consumer-test-results-0`,
+`compose-consumer-test-results-5`, `showcase-test-results`, and
+`adpf-test-results`) include each API 35 shard’s HTML test reports and
+`input-windows/timeline.log`, while `instrumented-test-results` holds the merged
+and verified JUnit XML produced by `scripts/android_reports.py`. Find the failing
+test’s `TestRunner` entry and read the
 surrounding `input_focus`, keyguard, and display events to see which window held input
 focus. Compare the same timestamps in `dispatch.log` for the system’s active window,
 focus-request result, and input layers belonging to the test activity. The accompanying
@@ -362,12 +368,21 @@ ANR dialog before the suite, CI restarts that launcher and records its input foc
 `scripts/record-input-windows.sh scripts/android-gates.sh instrumented` (or
 `scripts/record-input-windows.sh scripts/android-gates.sh shard 0` for a single shard).
 
-All five Android modules (`:library`, `:recyclerview`, `:adpf`, `:benchmark`, and `:sample`,
-plus the included `layout-compiler` build) lock their resolved runtime dependencies. After
-an intentional dependency change, regenerate the Android module locks with
+All five root Android modules (`:library`, `:recyclerview`, `:adpf`, `:benchmark`,
+and `:sample`), the included `layout-compiler` and `lint` builds, and the
+standalone Compose build modules (`examples/compose`, `examples/compose/showcase`,
+`compose`, `compose-native`, `coroutines`, `checks/paging`, and
+`checks/mosaic-trial`) lock their resolved dependencies in per-module
+`gradle.lockfile` files. After an intentional dependency change, regenerate the
+root Android module locks with
 `./gradlew --no-configuration-cache resolveRuntimeDependencies --write-locks`,
-then review the diff and rerun the gates. The core `:library` module ships without
-runtime dependencies.
+regenerate included-build locks with
+`./gradlew --no-configuration-cache :layout-compiler:dependencies --write-locks`
+and `./gradlew --no-configuration-cache :lint:dependencies --write-locks`, and
+regenerate standalone Compose locks with
+`./gradlew --no-configuration-cache -p examples/compose -PcheckPaging=true -PcheckMosaicTrial=true dependencies --write-locks`
+(or per-subproject `:dependencies --write-locks`), then review the diff and
+rerun the gates. The core `:library` module ships without runtime dependencies.
 
 ## What CI runs
 
@@ -397,9 +412,10 @@ Build + style:
 - `website.yml` runs on pull requests touching `website/**`, `docs/**`,
   `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`,
   `CODE_OF_CONDUCT.md`, `THIRD_PARTY.md`, `benchmark/README.md`, `library/**`,
-  `recyclerview/**`, `adpf/**`, `layout-compiler/**`, `examples/**`, `compose/**`,
-  `coroutines/**`, `checks/compose/**`, `checks/coroutines/**`, `checks/consumers/**`,
-  `checks/paging/**`, `checks/mosaic-trial/**`,
+  `recyclerview/**`, `adpf/**`, `bom/**`, `layout-compiler/**`, `lint/**`,
+  `examples/**`, `compose/**`, `compose-native/**`, `coroutines/**`,
+  `checks/compose/**`, `checks/compose-native/**`, `checks/coroutines/**`,
+  `checks/consumers/**`, `checks/paging/**`, `checks/mosaic-trial/**`,
   `sample/src/main/**`,
   `sample/build.gradle.kts`, `gradle.properties`, `gradle/**`,
   `scripts/check_version_consistency*.py`, `.github/workflows/website.yml`,

@@ -72,4 +72,20 @@
         <attr name="parchment_cardCornerRadius" format="dimension" />
         <attr name="parchment_cellSpacing" />
     </declare-styleable>
+
+    <declare-styleable name="CarouselIndicatorView">
+        <attr name="parchment_indicatorStyle" format="enum">
+            <enum name="worm" value="0" />
+            <enum name="expandingPill" value="1" />
+            <enum name="scrollingDots" value="2" />
+            <enum name="segmentedBar" value="3" />
+        </attr>
+        <attr name="parchment_indicatorActiveColor" format="color" />
+        <attr name="parchment_indicatorInactiveColor" format="color" />
+        <attr name="parchment_indicatorDotSize" format="dimension" />
+        <attr name="parchment_indicatorDotSpacing" format="dimension" />
+        <attr name="parchment_indicatorPillWidthMultiplier" format="float" />
+        <attr name="parchment_indicatorMaxVisibleDots" format="integer" />
+        <attr name="parchment_indicatorCircular" format="boolean" />
+    </declare-styleable>
 </resources>

@@ -21,6 +21,8 @@ import mobi.parchment.widget.adapterview.ViewportState
  * Emits the latest distinct viewport for each collector, starting with the current snapshot.
  * Collection owns one listener on the main looper until cancellation. Slow collectors can
  * skip intermediate snapshots, and an unavailable layout emits [ViewportState.EMPTY].
+ *
+ * @return cold conflated flow of distinct [ViewportState] updates
  */
 public fun AbstractAdapterView<*, *>.viewportStates(): Flow<ViewportState> =
     callbackFlow {

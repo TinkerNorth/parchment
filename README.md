@@ -20,18 +20,18 @@ keep your `RecyclerView` and install the optional pattern layout manager.
 | Different tile sizes in a repeating group | [Repeating mosaic](#a-repeating-mosaic) · [Kotlin, Java and XML](https://parchment.tinkernorth.com/guides/grid/) |
 | Two layers that travel at different speeds | [Paired parallax](#paired-parallax) · [Headland passage](https://parchment.tinkernorth.com/samples/headland-passage/) |
 | Adaptive columns, masonry, justified rows or 5-preset masked carousels | [Adaptive grids](https://parchment.tinkernorth.com/guides/adaptive/) · [Masonry](https://parchment.tinkernorth.com/guides/masonry-photo-grids/) · [Justified](https://parchment.tinkernorth.com/guides/justified-photo-rows/) · [Carousel](https://parchment.tinkernorth.com/guides/masked-photo-carousels/) |
-| 3D spatial transforms, swipeable card decks, and modern gestures | [Spatial motion and interactions](#spatial-motion-carousels-and-modern-interactions) · [Layout engine](docs/ARCHITECTURE.md#the-draw-pass) |
-| Native Compose lazy layouts, View hosts, coroutines, and BOM | [Native Compose](compose-native/README.md) · [Compose View hosts](compose/README.md) · [Coroutines](coroutines/README.md) · [BOM](bom/build.gradle.kts) |
+| 3D spatial transforms, swipeable card decks, and modern gestures | [Spatial 3D motion](docs/USAGE.md#spatial-3d-motion-and-card-transforms) · [Card decks](docs/USAGE.md#interactive-card-decks) · [Crop parallax](docs/USAGE.md#crop-parallax-and-depth-backdrops) · [Layout engine](docs/ARCHITECTURE.md#the-draw-pass) |
+| Native Compose lazy layouts, View hosts, coroutines, BOM, and Lint | [Native Compose](compose-native/README.md) · [Compose View hosts](compose/README.md) · [Coroutines](coroutines/README.md) · [BOM](bom/README.md) · [Lint](lint/README.md) |
 | Collect viewport changes, working ranges, or load more rows | [Coroutine recipes](coroutines/README.md) · [Paging test](checks/paging/README.md) |
 
 **Source-staged Jetpack modules.** Build [`parchment-compose-native`](compose-native/README.md),
 [`parchment-compose`](compose/README.md), [`parchment-coroutines`](coroutines/README.md),
-and [`parchment-bom`](bom/build.gradle.kts) from this checkout. The Paging
+and [`parchment-bom`](bom/README.md) from this checkout. The Paging
 example runs as an opt-in test. See the [Jetpack roadmap](docs/JETPACK_ROADMAP.md)
 for module boundaries and release readiness criteria.
 
 **Quality, profiles, and twin showcases.** Library AARs bundle ART baseline
-profiles and ship 7 embedded Android Lint checks (`lintPublish`) catching
+profiles and ship [7 embedded Android Lint checks](lint/README.md) (`lintPublish`) catching
 unremembered adapters/state, constant shelf IDs, mutated pattern definitions,
 unclosed ADPF sinks, duplicate host controllers, and missing stable keys.
 Explore everything offline in twin Nord Coastal editorial showcase apps:
@@ -86,6 +86,15 @@ Or in a version catalog:
 parchment = { group = "mobi.parchment", name = "parchment", version = "3.1.0" }
 parchment-recyclerview = { group = "mobi.parchment", name = "parchment-recyclerview", version = "3.1.0" }
 ```
+
+Two additional optional companion artifacts are published on Maven Central at
+the same release version: `mobi.parchment:parchment-adpf` for Android 16+
+CPU/GPU ADPF workload hints ([ADPF guide](adpf/README.md)) and the
+`mobi.parchment.layout-compiler` Gradle plugin
+(`mobi.parchment:parchment-layout-compiler`) for build-time XML-to-`TypedViewFactory`
+code generation ([Layout compiler guide](layout-compiler/README.md)). See the
+[Artifact compatibility matrix](docs/COMPATIBILITY_MATRIX.md) for SDK, Java,
+Kotlin, and native ABI requirements across every module.
 
 Both the core library and the optional RecyclerView bridge support devices
 running Android 5.0 (API 21) or later. Both AARs require the consuming app to
@@ -163,9 +172,9 @@ Open **Tidal atlas** in the sample app and use **Choose a walk** to explore the 
 
 ## Spatial motion, carousels, and modern interactions
 
-- **3D spatial transforms and swipeable card decks:** Install a zero-allocation `SpatialMotionPolicy` with any of the 7 built-in 3D presets in `CardTransformPresets` (`coverFlow3D`, `cylindricalWheel`, `cardCube`, `bookFlip`, `accordionFold`, `helixDepthWheel`, `cardDeckStack`) for unified Z-order painting/hit-testing, back-face culling, and rounded-outline `PorterDuff.Mode.SRC_ATOP` depth dimming and specular sheen, and pair with `CardDeckTouchController` for 2D drag-to-peel swipes, bounded `O(1)` undo, and tap-background-card-to-focus. [Draw pass architecture](docs/ARCHITECTURE.md#the-draw-pass)
-- **Material 3 5-preset masked carousels:** `MaskedCarouselView` supports `HERO`, `MULTI_BROWSE`, `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN` in horizontal or vertical orientation with optional circular wraparound, `CarouselMaskAware` progress callbacks, allocation-free `CarouselIndicatorView` (`WORM`, `EXPANDING_PILL`, `SCROLLING_DOTS`, `SEGMENTED_BAR`), and lifecycle- and TalkBack-aware `CarouselAutoPlayController`. [Carousel architecture](docs/ARCHITECTURE.md#cells)
-- **Modern interactions:** Combine pinch-to-zoom column morphing (`GridPinchZoomController`), 2D drag lasso range selection (`DragRangeSelectController`), foldable book-pane and reading-line hinge support (`FoldHingeBounds`, `SnapAlignment.forHinge`), prepend viewport anchoring (`PrependAnchorPolicy`), collapsing hero/chrome tracking (`CollapsingChromeTracker`), single-winner autoplay focus (`ActivePlaybackFocusController`), and velocity-gated tactile detents (`HapticDetentConfig`). [Touch and snapping architecture](docs/ARCHITECTURE.md#touch)
+- **3D spatial transforms, swipeable card decks, and crop parallax:** Install a zero-allocation `SpatialMotionPolicy` with any of the 7 built-in 3D presets in `CardTransformPresets` (`coverFlow3D`, `cylindricalWheel`, `cardCube`, `bookFlip`, `accordionFold`, `helixDepthWheel`, `cardDeckStack`) for unified Z-order painting/hit-testing, back-face culling, and rounded-outline `PorterDuff.Mode.SRC_ATOP` depth dimming and specular sheen; pair with `CardDeckTouchController` for 2D drag-to-peel swipes, bounded `O(1)` undo, and tap-background-card-to-focus, or combine `ImageCropParallax` and `DepthBackdropRenderer` for bounded inner-frame parallax and repeating backdrops. [Spatial 3D motion guide](docs/USAGE.md#spatial-3d-motion-and-card-transforms) · [Card decks guide](docs/USAGE.md#interactive-card-decks) · [Crop parallax and depth backdrops](docs/USAGE.md#crop-parallax-and-depth-backdrops) · [Draw pass architecture](docs/ARCHITECTURE.md#the-draw-pass)
+- **Material 3 5-preset masked carousels:** `MaskedCarouselView` supports `HERO`, `MULTI_BROWSE`, `CENTERED_HERO`, `UNCONTAINED`, and `FULL_SCREEN` in horizontal or vertical orientation with optional circular wraparound, `CarouselMaskAware` progress callbacks, allocation-free `CarouselIndicatorView` (`WORM`, `EXPANDING_PILL`, `SCROLLING_DOTS`, `SEGMENTED_BAR`), and lifecycle- and TalkBack-aware `CarouselAutoPlayController`. [Masked photo carousels guide](docs/USAGE.md#masked-photo-carousels) · [Carousel architecture](docs/ARCHITECTURE.md#cells)
+- **Modern interactions:** Combine [pinch-to-zoom grid columns](docs/USAGE.md#pinch-to-zoom-grid-columns) (`GridPinchZoomController`), [2D drag lasso range selection](docs/USAGE.md#check-multiple-rows) (`DragRangeSelectController`), [foldable book-pane and reading-line hinge support](docs/USAGE.md#foldable-hinges-and-multi-pane-grids) (`FoldHingeBounds`, `SnapAlignment.forHinge`), [zero-jump prepend anchoring](docs/USAGE.md#zero-jump-prepend-anchoring) (`PrependAnchorPolicy`), [collapsible accordion sections](docs/USAGE.md#collapsible-accordion-sections) (`SectionAdapter`), [collapsing hero/chrome tracking](docs/USAGE.md#collapsing-headers-and-chrome) (`CollapsingChromeTracker`), [single-winner autoplay focus](docs/USAGE.md#active-playback-focus) (`ActivePlaybackFocusController`), and [velocity-gated tactile detents](docs/USAGE.md#haptic-detents) (`HapticDetentConfig`). [Touch and snapping architecture](docs/ARCHITECTURE.md#touch)
 
 ## Sample apps
 

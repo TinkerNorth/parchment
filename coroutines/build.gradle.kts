@@ -68,6 +68,7 @@ dependencies {
     api(libs.coroutines.stdlib)
     api(libs.coroutines.core)
     implementation(libs.coroutines.android)
+    lintPublish(shared.parchment.lint)
     testImplementation(shared.junit)
     testImplementation(shared.robolectric)
 }

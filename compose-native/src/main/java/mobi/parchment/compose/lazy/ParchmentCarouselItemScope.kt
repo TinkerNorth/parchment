@@ -362,10 +362,12 @@ internal class CarouselItemInfoStore {
     }
 }
 
-private data class MaskClipFadeElement(
-    val explicitInfo: State<ParchmentCarouselItemInfo>?,
-    val minAlpha: Float,
-    val startMaskFraction: Float,
+private const val ELEMENT_HASH_MULTIPLIER = 31
+
+private class MaskClipFadeElement(
+    private val explicitInfo: State<ParchmentCarouselItemInfo>?,
+    private val minAlpha: Float,
+    private val startMaskFraction: Float,
 ) : ModifierNodeElement<MaskClipFadeNode>() {
     override fun create(): MaskClipFadeNode = MaskClipFadeNode(explicitInfo, minAlpha, startMaskFraction)
 
@@ -377,6 +379,20 @@ private data class MaskClipFadeElement(
         name = "maskClipFade"
         properties["minAlpha"] = minAlpha
         properties["startMaskFraction"] = startMaskFraction
+    }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is MaskClipFadeElement &&
+            explicitInfo == other.explicitInfo &&
+            minAlpha == other.minAlpha &&
+            startMaskFraction == other.startMaskFraction
+    }
+
+    override fun hashCode(): Int {
+        var result = explicitInfo?.hashCode() ?: 0
+        result = ELEMENT_HASH_MULTIPLIER * result + minAlpha.hashCode()
+        return ELEMENT_HASH_MULTIPLIER * result + startMaskFraction.hashCode()
     }
 }
 

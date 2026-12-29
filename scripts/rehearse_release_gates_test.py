@@ -655,13 +655,12 @@ class RehearseReleaseGatesTest(unittest.TestCase):
             "parchment-recyclerview",
             "parchment-compose",
             "parchment-compose-native",
+            "parchment-coroutines",
         ):
             self.assertIn("'--require-profile'", by_artifact[full_artifact])
             self.assertIn("'--require-lint'", by_artifact[full_artifact])
         self.assertNotIn("'--require-profile'", by_artifact["parchment-adpf"])
         self.assertIn("'--require-lint'", by_artifact["parchment-adpf"])
-        self.assertNotIn("'--require-profile'", by_artifact["parchment-coroutines"])
-        self.assertNotIn("'--require-lint'", by_artifact["parchment-coroutines"])
 
 
 if __name__ == "__main__":

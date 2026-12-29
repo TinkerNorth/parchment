@@ -3,6 +3,7 @@
 
 package test.parchment.paging
 
+import android.widget.AdapterView
 import androidx.paging.Pager
 import androidx.paging.PagingConfig
 import androidx.paging.PagingSource.LoadParams
@@ -10,6 +11,7 @@ import androidx.paging.PagingSource.LoadResult
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -154,8 +156,10 @@ internal class ParchmentPagingPresenterTest {
                 enablePlaceholders = true,
                 maxSize = 12,
             )
-        host.collect(withPlaceholders)
+        host.collect(withPlaceholders, placeholdersEnabled = true)
         host.await("placeholder initial") { host.adapter.count == 24 && host.adapter.presenter.peek(3) == 3L }
+        assertFalse(host.adapter.hasStableIds())
+        assertEquals(AdapterView.INVALID_ROW_ID, host.adapter.getItemId(20))
         host.adapter.recorder.clear()
 
         for (target in listOf(4, 8, 12)) {
@@ -260,8 +264,10 @@ internal class ParchmentPagingPresenterTest {
                     }
                 }
             }
-        host.collect(pager)
+        host.collect(pager, placeholdersEnabled = true)
         host.await("initial append setup") { host.adapter.count == 3 + initialAfter }
+        assertFalse(host.adapter.hasStableIds())
+        assertEquals(AdapterView.INVALID_ROW_ID, host.adapter.getItemId(3))
         host.adapter.recorder.clear()
         allowAppend.complete(Unit)
         host.adapter.presenter[2]
@@ -307,8 +313,10 @@ internal class ParchmentPagingPresenterTest {
                     }
                 }
             }
-        host.collect(pager)
+        host.collect(pager, placeholdersEnabled = true)
         host.await("initial prepend setup") { host.adapter.count == initialBefore + tail.size }
+        assertFalse(host.adapter.hasStableIds())
+        assertEquals(AdapterView.INVALID_ROW_ID, host.adapter.getItemId(0))
         host.adapter.recorder.clear()
         allowPrepend.complete(Unit)
         host.adapter.presenter[initialBefore]
