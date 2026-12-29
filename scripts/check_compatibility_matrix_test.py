@@ -117,7 +117,13 @@ class CompatibilityMatrixTest(unittest.TestCase):
     def test_mutated_toolchain_versions_each_fail(self) -> None:
         mutations = (
             ("examples/compose/gradle/libs.versions.toml", 'kotlin = "2.4.21"', 'kotlin = "2.5.0"', "kotlin"),
-            ("examples/compose/gradle/libs.versions.toml", 'coroutines = "1.9.0"', 'coroutines = "1.10.0"', "coroutines"),
+            (
+                "examples/compose/gradle/libs.versions.toml",
+                'coroutinesStdlib = "2.2.21"',
+                'coroutinesStdlib = "2.2.99"',
+                "coroutinesStdlib",
+            ),
+            ("examples/compose/gradle/libs.versions.toml", 'coroutines = "1.11.0"', 'coroutines = "1.12.0"', "coroutines"),
             (
                 "examples/compose/gradle/libs.versions.toml",
                 'composeBom = "2026.12.00"',

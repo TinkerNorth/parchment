@@ -34,6 +34,11 @@ updates:
       prefix: "chore(deps)"
     open-pull-requests-limit: 10
     ignore:
+      # Kotlin 2.5.0 hits upstream KT-90674 (false-positive CAN_BE_VAL on init {} local vars under extraWarnings, targeted for 2.5.20) and DEPRECATED_LANGUAGE_VERSION on :parchment-coroutines (KOTLIN_2_2 for AGP 9.5.3).
+      - dependency-name: "org.jetbrains.kotlin.plugin.compose"
+        versions: ["2.5.0"]
+      - dependency-name: "org.jetbrains.kotlin:kotlin-gradle-plugin"
+        versions: ["2.5.0"]
       # Coroutines library keeps Kotlin 2.2 metadata readable by AGP's bundled compiler.
       - dependency-name: "org.jetbrains.kotlin:kotlin-stdlib"
         versions: [">= 2.3.0"]
