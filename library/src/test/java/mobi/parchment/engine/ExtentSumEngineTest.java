@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (C) 2014 Emir Hasanbegovic and Parchment contributors.
 
-package mobi.parchment.widget.adapterview.listview;
+package mobi.parchment.engine;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -10,12 +10,12 @@ import java.util.List;
 import java.util.Random;
 import org.junit.Test;
 
-public final class ExtentSumTreeTest {
+public final class ExtentSumEngineTest {
     private static final long MEMORY_BUDGET_BYTES = 15L * 1024L;
 
     @Test
     public void sparseDeltaEmptyStateUsesZeroBytesAndReturnsZero() {
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         assertThat(deltas.entryCount()).isZero();
         assertThat(deltas.estimatedBytes()).isZero();
         assertThat(deltas.deltaAt(0)).isZero();
@@ -29,7 +29,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void sparseDeltaAddMergeAndCancelToZeroRestoresZeroBytes() {
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         assertThat(deltas.addDelta(0, 0L)).isTrue();
         assertThat(deltas.addDelta(-1, 5L)).isFalse();
         assertThat(deltas.entryCount()).isZero();
@@ -60,7 +60,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void sparseDeltaRejectsSigned64BitOverflowAndLongMinValueWithoutMutating() {
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         assertThat(deltas.addDelta(0, Long.MIN_VALUE)).isTrue();
         assertThat(deltas.addDelta(0, -1L)).isFalse();
         assertThat(deltas.addDelta(1, -1L)).isFalse();
@@ -84,7 +84,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void sparseDeltaPrefixSumAndClearRangeHandleBoundariesAndMultiLeafTrees() {
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         for (int index = 0; index < 200; index++) {
             final int position = index * 5_000;
             final long delta = (index % 2 == 0) ? (index + 1L) : -(index + 1L);
@@ -129,7 +129,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void sparseDeltaOneMillionRowSparseMemoryStaysUnder15Kb() {
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         final int totalRows = 1_000_000;
         final int patchedCount = 128;
         final int stride = totalRows / patchedCount;
@@ -150,7 +150,7 @@ public final class ExtentSumTreeTest {
     public void sparseDeltaRandomizedFuzzingMatchesFlatReferenceArray() {
         final int size = 1024;
         final long[] reference = new long[size];
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         final Random random = new Random(0x5EED1337L);
 
         for (int step = 0; step < 5_000; step++) {
@@ -200,7 +200,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeEmptyAndBoundaryQueriesAreExact() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         assertThat(tree.rowCount()).isZero();
         assertThat(tree.runCount()).isZero();
         assertThat(tree.totalExtent()).isZero();
@@ -216,7 +216,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeOneMillionPiecewiseUniformRowsStayUnder15Kb() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         final int sectionCount = 50;
         final int rowsPerSection = 20_000;
         final long[] sectionSteps = new long[sectionCount];
@@ -270,7 +270,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeSetStepCoalescesAcrossLeafBoundaries() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         final int runs = 120;
         for (int index = 0; index < runs; index++) {
             final long step = (index % 2 == 0) ? 40L : 80L;
@@ -294,7 +294,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeInvalidateAndTruncateWorkIncrementally() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         final long[] backing = new long[500];
         for (int index = 0; index < backing.length; index++) {
             backing[index] = 30L + (index / 25) * 5L;
@@ -302,39 +302,18 @@ public final class ExtentSumTreeTest {
         }
         assertThat(tree.checkInvariants()).isTrue();
 
-        // invalidateRange only queries [start, end).
-        final int[] reads = new int[1];
+        final ArraySteps source = new ArraySteps(0, backing);
         backing[100] = 777L;
         backing[101] = 777L;
-        assertThat(
-                        tree.invalidateRange(
-                                100,
-                                102,
-                                new ExtentSumTree.StepProvider() {
-                                    @Override
-                                    public long stepAt(final int position) {
-                                        reads[0]++;
-                                        return backing[position];
-                                    }
-                                }))
-                .isTrue();
-        assertThat(reads[0]).isEqualTo(2);
+        assertThat(tree.invalidateRange(100, 102, source)).isTrue();
+        assertThat(source.mReads).isEqualTo(2);
         assertThat(tree.stepAt(100)).isEqualTo(777L);
         assertThat(tree.stepAt(101)).isEqualTo(777L);
         assertThat(tree.checkInvariants()).isTrue();
 
-        // Failed StepProvider in invalidateRange leaves tree intact.
+        // Failed StepSource in invalidateRange leaves tree intact.
         final long totalBeforeFailure = tree.totalExtent();
-        assertThat(
-                        tree.invalidateRange(
-                                10,
-                                15,
-                                new ExtentSumTree.StepProvider() {
-                                    @Override
-                                    public long stepAt(final int position) {
-                                        return position == 12 ? 0L : 50L;
-                                    }
-                                }))
+        assertThat(tree.invalidateRange(10, 15, new ArraySteps(10, 50L, 50L, 0L, 50L, 50L)))
                 .isFalse();
         assertThat(tree.totalExtent()).isEqualTo(totalBeforeFailure);
         assertThat(tree.checkInvariants()).isTrue();
@@ -352,52 +331,26 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeInvalidateRangeAbortsCleanlyOnReentrantClearOrTruncate() {
-        final ExtentSumTree cleared = new ExtentSumTree();
+        final ExtentSumEngine cleared = new ExtentSumEngine();
         for (int index = 0; index < 80; index++) {
             assertThat(cleared.appendRun(1, 32L + (index % 3) * 8L)).isTrue();
         }
-        assertThat(
-                        cleared.invalidateRange(
-                                10,
-                                20,
-                                new ExtentSumTree.StepProvider() {
-                                    @Override
-                                    public long stepAt(final int position) {
-                                        if (position == 15) {
-                                            cleared.clear();
-                                        }
-                                        return 48L;
-                                    }
-                                }))
-                .isFalse();
+        assertThat(cleared.invalidateRange(10, 20, new ClearingSteps(cleared))).isFalse();
         assertThat(cleared.rowCount()).isZero();
         assertThat(cleared.checkInvariants()).isTrue();
 
-        final ExtentSumTree truncated = new ExtentSumTree();
+        final ExtentSumEngine truncated = new ExtentSumEngine();
         for (int index = 0; index < 80; index++) {
             assertThat(truncated.appendRun(1, 32L + (index % 3) * 8L)).isTrue();
         }
-        assertThat(
-                        truncated.invalidateRange(
-                                10,
-                                20,
-                                new ExtentSumTree.StepProvider() {
-                                    @Override
-                                    public long stepAt(final int position) {
-                                        if (position == 15) {
-                                            truncated.truncate(5);
-                                        }
-                                        return 48L;
-                                    }
-                                }))
-                .isFalse();
+        assertThat(truncated.invalidateRange(10, 20, new TruncatingSteps(truncated))).isFalse();
         assertThat(truncated.rowCount()).isEqualTo(5);
         assertThat(truncated.checkInvariants()).isTrue();
     }
 
     @Test
     public void runTreeSixtyFourBitOverflowSafety() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         final long hugeStep = (long) Integer.MAX_VALUE + 123L;
         assertThat(tree.appendRun(1_000_000, hugeStep)).isTrue();
         final long expectedTotal = 1_000_000L * hugeStep;
@@ -419,7 +372,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeRandomizedFuzzingMatchesReferenceList() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         final List<Long> reference = new ArrayList<Long>();
         final Random random = new Random(0xCAFEBABEL);
         final long[] palette = new long[] {19L, 32L, 48L, 70L, 128L};
@@ -448,14 +401,7 @@ public final class ExtentSumTreeTest {
                 }
                 assertThat(
                                 tree.invalidateRange(
-                                        start,
-                                        start + len,
-                                        new ExtentSumTree.StepProvider() {
-                                            @Override
-                                            public long stepAt(final int position) {
-                                                return replacements[position - start];
-                                            }
-                                        }))
+                                        start, start + len, new ArraySteps(start, replacements)))
                         .isTrue();
             } else {
                 final int newSize = random.nextInt(reference.size() + 1);
@@ -473,7 +419,7 @@ public final class ExtentSumTreeTest {
     }
 
     private static void assertMatchesReference(
-            final ExtentSumTree tree, final List<Long> reference) {
+            final ExtentSumEngine tree, final List<Long> reference) {
         assertThat(tree.checkInvariants()).isTrue();
         assertThat(tree.rowCount()).isEqualTo(reference.size());
         long offset = 0L;
@@ -500,7 +446,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreePrependRunOneMillionRowsCoalescesAndGuardsOverflow() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         assertThat(tree.prependRun(0, 40L)).isTrue();
         assertThat(tree.prependRun(-1, 40L)).isFalse();
         assertThat(tree.prependRun(1, 0L)).isFalse();
@@ -543,13 +489,13 @@ public final class ExtentSumTreeTest {
         assertThat(tree.checkInvariants()).isTrue();
 
         // Row count overflow and sum overflow are rejected without mutation.
-        final ExtentSumTree nearMaxRows = new ExtentSumTree();
+        final ExtentSumEngine nearMaxRows = new ExtentSumEngine();
         assertThat(nearMaxRows.appendRun(Integer.MAX_VALUE - 5, 1L)).isTrue();
         assertThat(nearMaxRows.prependRun(6, 1L)).isFalse();
         assertThat(nearMaxRows.rowCount()).isEqualTo(Integer.MAX_VALUE - 5);
         assertThat(nearMaxRows.checkInvariants()).isTrue();
 
-        final ExtentSumTree nearMaxSum = new ExtentSumTree();
+        final ExtentSumEngine nearMaxSum = new ExtentSumEngine();
         assertThat(nearMaxSum.appendRun(1, Long.MAX_VALUE - 10L)).isTrue();
         assertThat(nearMaxSum.prependRun(1, 11L)).isFalse();
         assertThat(nearMaxSum.totalExtent()).isEqualTo(Long.MAX_VALUE - 10L);
@@ -558,8 +504,8 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeSplicePrependJoinsMultiHeightTreesAndCoalescesBoundary() {
-        final ExtentSumTree prefix = new ExtentSumTree();
-        final ExtentSumTree target = new ExtentSumTree();
+        final ExtentSumEngine prefix = new ExtentSumEngine();
+        final ExtentSumEngine target = new ExtentSumEngine();
         final List<Long> reference = new ArrayList<>();
 
         for (int index = 0; index < 120; index++) {
@@ -578,7 +524,7 @@ public final class ExtentSumTreeTest {
 
         assertThat(target.splicePrepend(target)).isFalse();
         assertThat(target.splicePrepend(null)).isTrue();
-        assertThat(target.splicePrepend(new ExtentSumTree())).isTrue();
+        assertThat(target.splicePrepend(new ExtentSumEngine())).isTrue();
         assertThat(target.splicePrepend(prefix)).isTrue();
         assertThat(prefix.rowCount()).isZero();
         assertThat(prefix.checkInvariants()).isTrue();
@@ -587,7 +533,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void sparseDeltaShiftPositionsUpdatesMultiLeafTreeAndGuardsOverflow() {
-        final ExtentSumTree.SparseDeltaTree deltas = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         deltas.shiftPositions(10);
         assertThat(deltas.entryCount()).isZero();
         assertThat(deltas.checkInvariants()).isTrue();
@@ -617,7 +563,7 @@ public final class ExtentSumTreeTest {
         assertThat(deltas.prefixSum(500)).isZero();
 
         // Overflowing keys are discarded safely while safe keys shift cleanly.
-        final ExtentSumTree.SparseDeltaTree edge = new ExtentSumTree.SparseDeltaTree();
+        final ExtentSumEngine.SparseDeltaIndex edge = new ExtentSumEngine.SparseDeltaIndex();
         assertThat(edge.addDelta(10, 7L)).isTrue();
         assertThat(edge.addDelta(Integer.MAX_VALUE - 5, 9L)).isTrue();
         edge.shiftPositions(10);
@@ -629,7 +575,7 @@ public final class ExtentSumTreeTest {
 
     @Test
     public void runTreeRandomizedPrependAndSpliceFuzzMatchesReferenceList() {
-        final ExtentSumTree tree = new ExtentSumTree();
+        final ExtentSumEngine tree = new ExtentSumEngine();
         final List<Long> reference = new ArrayList<>();
         final Random random = new Random(0xC0FFEE42L);
         final long[] palette = new long[] {20L, 40L, 60L, 80L, 100L};
@@ -645,7 +591,7 @@ public final class ExtentSumTreeTest {
                 }
             } else if (op < 55) {
                 final int runs = 1 + random.nextInt(8);
-                final ExtentSumTree prefix = new ExtentSumTree();
+                final ExtentSumEngine prefix = new ExtentSumEngine();
                 final List<Long> prefixRef = new ArrayList<>();
                 for (int r = 0; r < runs; r++) {
                     final int len = 1 + random.nextInt(5);
@@ -682,5 +628,54 @@ public final class ExtentSumTreeTest {
             }
         }
         assertMatchesReference(tree, reference);
+    }
+
+    private static final class ArraySteps implements ExtentSumEngine.StepSource {
+        private final int mStart;
+        private final long[] mSteps;
+        private int mReads;
+
+        private ArraySteps(final int start, final long... steps) {
+            mStart = start;
+            mSteps = steps;
+        }
+
+        @Override
+        public long stepAt(final int position) {
+            mReads++;
+            return mSteps[position - mStart];
+        }
+    }
+
+    private static final class ClearingSteps implements ExtentSumEngine.StepSource {
+        private final ExtentSumEngine mTree;
+
+        private ClearingSteps(final ExtentSumEngine tree) {
+            mTree = tree;
+        }
+
+        @Override
+        public long stepAt(final int position) {
+            if (position == 15) {
+                mTree.clear();
+            }
+            return 48L;
+        }
+    }
+
+    private static final class TruncatingSteps implements ExtentSumEngine.StepSource {
+        private final ExtentSumEngine mTree;
+
+        private TruncatingSteps(final ExtentSumEngine tree) {
+            mTree = tree;
+        }
+
+        @Override
+        public long stepAt(final int position) {
+            if (position == 15) {
+                mTree.truncate(5);
+            }
+            return 48L;
+        }
     }
 }
