@@ -35,6 +35,11 @@ const galleryScreens = new Map([
     ["/screens/compose-showcase-3d.png", [1080, 2400]],
     ["/screens/compose-showcase-carousel.png", [1080, 2400]],
     ["/screens/compose-showcase-deck.png", [1080, 2400]],
+    ["/screens/tv-browse-views.png", [1920, 1080]],
+    ["/screens/tv-spatial-3d.png", [1920, 1080]],
+    ["/screens/tv-card-deck.png", [1920, 1080]],
+    ["/screens/tv-browse-compose.png", [1920, 1080]],
+    ["/screens/tv-browse-compose-carousel.png", [1920, 1080]],
 ]);
 const escape = md.utils.escapeHtml;
 const code = (language, example) =>
@@ -130,10 +135,16 @@ function render(raw, file, ref) {
                 child.type === "image" ? galleryScreens.get(child.attrGet("src")) : null;
             if (screenDims) {
                 child.attrSet("src", to(child.attrGet("src")));
-                child.attrSet("class", "gallery-screen");
+                child.attrSet(
+                    "class",
+                    screenDims[0] > screenDims[1]
+                        ? "gallery-screen gallery-screen-tv"
+                        : "gallery-screen",
+                );
                 child.attrSet("width", String(screenDims[0]));
                 child.attrSet("height", String(screenDims[1]));
                 child.attrSet("loading", "lazy");
+                child.attrSet("decoding", "async");
             }
             const url = child.attrGet("href");
             if (
@@ -199,6 +210,8 @@ const nextLinks = {
     "spatial-3d": ["CardTransformPresets", "Spatial 3D gallery"],
     "card-deck": ["CardDeckTouchController", "Spatial 3D gallery"],
     "m3-carousel": ["MaskedCarouselView", "Coastal carousel"],
+    "android-tv": ["ShelfStateStore", "Coastal shelves"],
+    "android-tv-google-tv-and-10-foot-ui": ["ShelfStateStore", "Coastal shelves"],
     "compose-native-start": ["SpatialMotionPolicy", "Compose shelves"],
 };
 const shots = {
@@ -218,6 +231,9 @@ const shots = {
     "Spatial 3D gallery": "spatial-3d",
     "Editorial issue & 1M survey": "editorial-1m",
     "Shoreline cinema": "shoreline-cinema",
+};
+const nextShots = {
+    "Coastal shelves": "tv-browse-views",
 };
 const guideFor = {
     "Linear list": "start",
@@ -573,7 +589,8 @@ $&`,
         put(key, topicNames[key] || textOf(text), group, body, file, "#" + key);
     });
     if (next) {
-        for (const id of ["spatial-3d", "card-deck", "m3-carousel"]) full(id, "Layouts");
+        for (const id of ["spatial-3d", "card-deck", "m3-carousel", "android-tv"])
+            full(id, "Layouts");
     }
     full("update-data", "Data and interaction", "docs/ADAPTER_UPDATES.md");
     if (next) {
@@ -659,7 +676,7 @@ function pagesFor(key) {
                 description: sample.detail,
                 terms: sample.terms,
                 source: sample.source,
-                photo: shots[sample.title] || null,
+                photo: (next && nextShots[sample.title]) || shots[sample.title] || null,
                 guide: topic,
                 guideAnchor: anchor,
             }),

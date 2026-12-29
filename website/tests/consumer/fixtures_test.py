@@ -135,10 +135,10 @@ class CasesKindEnforcementTest(unittest.TestCase):
     def test_inventory_loads_exact_block_counts_for_both_tracks(self):
         stable, preview, meta = fixtures.guide_cases()
         viewport = {"viewport_kotlin", "viewport_java"}
-        for cases, count in ((stable, 62), (preview, 100)):
+        for cases, count in ((stable, 62), (preview, 106)):
             self.assertIn(cases.blocks.keys() & viewport, (set(), viewport))
             self.assertEqual(count, len(cases.blocks.keys() - viewport))
-        self.assertEqual(102, len(preview.blocks))
+        self.assertEqual(108, len(preview.blocks))
         self.assertEqual(3, len(stable.keys_of_kind("command")))
         self.assertEqual(14, len(preview.keys_of_kind("command")))
         self.assertNotIn("mosaic_schedule", stable.blocks)
@@ -617,6 +617,8 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
             "GridPinchZoomController.attach(",
             "PrependAnchorPolicy.MAINTAIN_VIEWPORT_ANCHOR",
             "PlaybackFocusConfig.Builder()",
+            "setKeyboardControlEnabled(true)",
+            "setPauseOnFocus(true)",
         ):
             self.assertIn(token, feature_java)
 
@@ -640,6 +642,8 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
             "setTapToFocusEnabled(true)",
             "CarouselIndicatorView.Style.SEGMENTED_BAR",
             "CarouselAutoPlayController",
+            "SnapAlignment.keyline(0.16, 0)",
+            "preferFocusedItem(true)",
         ):
             self.assertIn(token, tutorial_java)
         head_tutorial_java = fixtures.next_tutorial_fragments(preview, "HEAD")
@@ -683,6 +687,7 @@ class TemplatesCoordinatesAndR8Test(unittest.TestCase):
                         "tutorial_spatial_xml.xml",
                         "tutorial_deck_xml.xml",
                         "tutorial_carousel_xml.xml",
+                        "tutorial_tv_rail_xml.xml",
                     ):
                         self.assertTrue(
                             (root / "app/src/main/res/layout" / layout_name).is_file(),

@@ -484,8 +484,10 @@ def layouts(main, blocks, preview=False):
                 "tutorial_spatial_xml",
                 "tutorial_deck_xml",
                 "tutorial_carousel_xml",
+                "tutorial_tv_rail_xml",
             ]
         )
+        validate_tv_manifest(blocks.example("tutorial_tv_manifest", "xml"))
     for key in standalone:
         put(main / f"res/layout/{key}.xml", blocks.example(key, "xml"))
     contextual = ["sizing", "snap", "paging", "circular"]
@@ -564,6 +566,34 @@ def _split_kotlin_imports(source):
     return "\n".join(imports), body
 
 
+def validate_tv_manifest(source):
+    root = ET.fromstring(source)
+    if root.tag != "manifest":
+        raise ValueError(f"Expected <manifest> root in tutorial_tv_manifest, found <{root.tag}>")
+    name_attr = f"{{{ANDROID_NS_URI}}}name"
+    required_attr = f"{{{ANDROID_NS_URI}}}required"
+    banner_attr = f"{{{ANDROID_NS_URI}}}banner"
+    features = {
+        el.attrib.get(name_attr): el.attrib.get(required_attr)
+        for el in root.findall("uses-feature")
+    }
+    for feature in (
+        "android.software.leanback",
+        "android.hardware.touchscreen",
+        "android.hardware.gamepad",
+    ):
+        if features.get(feature) != "false":
+            raise ValueError(
+                f"tutorial_tv_manifest must declare {feature} with android:required=\"false\""
+            )
+    app = root.find("application")
+    if app is None or not app.attrib.get(banner_attr):
+        raise ValueError("tutorial_tv_manifest <application> must declare android:banner")
+    categories = {el.attrib.get(name_attr) for el in root.findall(".//category")}
+    if "android.intent.category.LEANBACK_LAUNCHER" not in categories:
+        raise ValueError("tutorial_tv_manifest must declare LEANBACK_LAUNCHER category")
+
+
 def next_feature_fragments(blocks):
     snippets = {
         key: indent(blocks.fragment(key, "java"), "        ")
@@ -573,6 +603,7 @@ def next_feature_fragments(blocks):
             "card_deck",
             "crop_parallax",
             "fold_hinge",
+            "tv_ten_foot",
             "accordion",
             "collapsing_chrome",
             "haptic_detents",
@@ -610,6 +641,7 @@ import mobi.parchment.widget.adapterview.PlaybackEligibilityPredicate;
 import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
 import mobi.parchment.widget.adapterview.PrependAnchorPolicy;
 import mobi.parchment.widget.adapterview.SectionAdapter;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.gridpatternview.GridPatternView;
 import mobi.parchment.widget.adapterview.gridview.GridView;
@@ -651,6 +683,17 @@ public final class NextFeatureFragments {{
     public static void foldHinge(
             final GridView<?> gridView, final Rect hingeRectInHostPx) {{
 {snippets["fold_hinge"]}
+    }}
+
+    public static PlaybackFocusConfig tvTenFoot(
+            final ListView<Adapter> shelf,
+            final ShelfStateStore shelves,
+            final long railId,
+            final Adapter railAdapter,
+            final CardDeckTouchController deck,
+            final CarouselAutoPlayController autoPlay) {{
+{snippets["tv_ten_foot"]}
+        return tvPlayback;
     }}
 
     public static void accordion(
@@ -723,6 +766,7 @@ def next_tutorial_fragments(blocks, ref=None):
             "tutorial_deck_views_controller",
             "tutorial_deck_views_state",
             "tutorial_carousel_views",
+            "tutorial_tv_views_browse",
         )
     }
     has_save_state = _has_card_deck_save_state(ref)
@@ -745,6 +789,8 @@ package com.example.coast;
 
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Adapter;
+import mobi.parchment.widget.adapterview.ActivePlaybackFocusController;
 import mobi.parchment.widget.adapterview.CardDeckTouchController;
 import mobi.parchment.widget.adapterview.CardTransformPresets;
 import mobi.parchment.widget.adapterview.CarouselAutoPlayController;
@@ -752,6 +798,10 @@ import mobi.parchment.widget.adapterview.CarouselIndicatorView;
 import mobi.parchment.widget.adapterview.ItemMotionPose;
 import mobi.parchment.widget.adapterview.MaskedCarouselView;
 import mobi.parchment.widget.adapterview.MotionTransform3D;
+import mobi.parchment.widget.adapterview.OnActivePlaybackItemListener;
+import mobi.parchment.widget.adapterview.PlaybackFocusConfig;
+import mobi.parchment.widget.adapterview.ShelfStateStore;
+import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SpatialMotionPolicy;
 import mobi.parchment.widget.adapterview.listview.ListView;
 
@@ -793,6 +843,19 @@ public final class NextTutorialFragments {{{deck_state_compat}
             final MaskedCarouselView<?> carousel, final CarouselIndicatorView indicator) {{
 {snippets["tutorial_carousel_views"]}
         return autoPlay;
+    }}
+
+    public static ActivePlaybackFocusController tvBrowse(
+            final ListView<Adapter> rail,
+            final ShelfStateStore shelves,
+            final long railId,
+            final Adapter railAdapter,
+            final ListView<?> spatialGallery,
+            final CardDeckTouchController deck,
+            final CarouselAutoPlayController autoPlay,
+            final OnActivePlaybackItemListener playbackListener) {{
+{snippets["tutorial_tv_views_browse"]}
+        return playback;
     }}
 }}"""
 
@@ -841,6 +904,10 @@ internal fun NativePatternSample(prints: List<PrintItem>) {{
     list_body = indent(blocks.fragment("tutorial_compose_native_list", "kotlin"), "    ")
     grid_body = indent(blocks.fragment("tutorial_compose_native_grid", "kotlin"), "    ")
     shelf_body = indent(blocks.fragment("tutorial_compose_native_spatial", "kotlin"), "    ")
+    tv_browse_body = indent(blocks.fragment("tutorial_tv_compose_browse", "kotlin"), "    ")
+    tv_media_body = indent(
+        blocks.fragment("tutorial_tv_compose_spatial_deck_carousel", "kotlin"), "    "
+    )
     put(
         module / "src/main/java/com/example/coast/lazy/NativeTutorialSamples.kt",
         f"""// SPDX-License-Identifier: Apache-2.0
@@ -848,6 +915,7 @@ internal fun NativePatternSample(prints: List<PrintItem>) {{
 
 package com.example.coast.lazy
 
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -855,7 +923,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -868,20 +938,30 @@ import mobi.parchment.compose.lazy.ParchmentAutoPlayLoopMode
 import mobi.parchment.compose.lazy.ParchmentCardSwipeDirection
 import mobi.parchment.compose.lazy.ParchmentCarouselOptions
 import mobi.parchment.compose.lazy.ParchmentGridCells
+import mobi.parchment.compose.lazy.ParchmentHapticDetentConfig
 import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMotionPresets
 import mobi.parchment.compose.lazy.ParchmentPageIndicator
+import mobi.parchment.compose.lazy.ParchmentPivotBringIntoViewSpec
+import mobi.parchment.compose.lazy.ParchmentPlaybackFocusConfig
 import mobi.parchment.compose.lazy.items
 import mobi.parchment.compose.lazy.itemsIndexed
 import mobi.parchment.compose.lazy.maskClipFade
+import mobi.parchment.compose.lazy.parchmentAutoPlayFocusPause
+import mobi.parchment.compose.lazy.parchmentFocusToAlign
+import mobi.parchment.compose.lazy.parchmentHapticDetents
 import mobi.parchment.compose.lazy.parchmentPinchToZoom
+import mobi.parchment.compose.lazy.parchmentPlaybackFocusTarget
 import mobi.parchment.compose.lazy.parchmentSpatialMotion
+import mobi.parchment.compose.lazy.parchmentTvFocusGroup
 import mobi.parchment.compose.lazy.rememberParchmentAutoPlayController
 import mobi.parchment.compose.lazy.rememberParchmentCardDeckState
 import mobi.parchment.compose.lazy.rememberParchmentPinchZoomState
+import mobi.parchment.compose.lazy.rememberParchmentPlaybackFocusState
 import mobi.parchment.compose.lazy.rememberParchmentSnapFlingBehavior
 import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.widget.adapterview.MaskedCarouselView
+import mobi.parchment.widget.adapterview.SnapAlignment
 
 @Composable
 internal fun ChapterBanner(pinProgress: Float) {{
@@ -962,6 +1042,19 @@ internal fun NativeGridQuickstartSample(
 @Composable
 internal fun NativeSpatialQuickstartSample(prints: List<PrintItem>) {{
 {shelf_body}
+}}
+
+@Composable
+internal fun NativeTvBrowseTutorialSample(prints: List<PrintItem>) {{
+{tv_browse_body}
+}}
+
+@Composable
+internal fun NativeTvSpatialDeckCarouselTutorialSample(
+    prints: List<PrintItem>,
+    onTogglePin: (Long) -> Unit,
+) {{
+{tv_media_body}
 }}""",
     )
     put(

@@ -270,17 +270,30 @@ test("mosaic performance searches reach the Next workload from either track", ()
     }
 });
 
-test("Android TV searches reach the Next gallery checks from either track", () => {
-    const tv = "next/guides/compose/#check-the-gallery-on-android-tv";
+test("Android TV and Google TV searches route to the dedicated Next TV tutorial while preserving gallery check queries", () => {
+    const tvGuide = "next/guides/android-tv/";
+    const tvGallery = "next/guides/compose/#check-the-gallery-on-android-tv";
     for (const version of ["stable", "next"]) {
         for (const query of [
             "Android TV",
+            "Google TV",
+            "Leanback",
+            "10-foot",
+            "gamepad",
+            "controller",
+            "TV browse",
+            "D-pad",
+            "dpad",
+        ]) {
+            assert.equal(first(query, version), tvGuide, `${query} (${version})`);
+        }
+        for (const query of [
             "carousel TV",
             "TV carousel",
             "GalleryComparisonTest",
             "NestedVerticalListTest",
         ]) {
-            assert.equal(first(query, version), tv, `${query} (${version})`);
+            assert.equal(first(query, version), tvGallery, `${query} (${version})`);
         }
     }
 });
@@ -311,13 +324,7 @@ test("Android carousel host searches reach the Next Compose guide from either tr
 
 test("carousel keyboard and index searches reach the Next gallery from either track", () => {
     for (const version of ["stable", "next"]) {
-        for (const query of [
-            "carousel keyboard",
-            "D-pad",
-            "dpad",
-            "carousel dpad",
-            "ScrollToIndex",
-        ]) {
+        for (const query of ["carousel keyboard", "carousel dpad", "ScrollToIndex"]) {
             assert.equal(first(query, version), "next/guides/compose/", query);
         }
     }

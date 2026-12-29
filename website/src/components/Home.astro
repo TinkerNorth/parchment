@@ -9,6 +9,8 @@ const { next, prefix } = page;
 const guide = (path) => to(prefix + "guides/" + path + "/");
 const twinViewsScreen = assetsManifest.screens["spatial-3d"];
 const twinComposeScreen = assetsManifest.screens["compose-showcase-3d"];
+const twinTvViewsScreen = assetsManifest.screens["tv-browse-views"];
+const twinTvComposeScreen = assetsManifest.screens["tv-browse-compose"];
 const featured = next
     ? [
           [
@@ -28,6 +30,12 @@ const featured = next
               "Material 3 Carousels & Modern Interactions",
               "Pair five M3 presets, mask parallax, canvas page indicators, and auto-play.",
               "grid",
+          ],
+          [
+              "android-tv",
+              "Android TV & Google TV (10-Foot UI)",
+              "Build Leanback browse shelves, D-pad 3D carousels, gamepad controls, and focus sound cues.",
+              "tv",
           ],
       ]
     : [
@@ -73,7 +81,8 @@ const choices = [
                     </h1>
                     <p>
                         Build GPU-composited 3D galleries, swipeable card decks, Material 3
-                        carousels, and adaptive grids in Jetpack Compose Native or Android Views.
+                        carousels, and 10-foot Android TV &amp; Google TV browse shelves across
+                        phones, foldables, and TVs in Jetpack Compose Native or Android Views.
                     </p>
                     <div class="actions">
                         <a class="button primary" href={to("next/demos/#lab-spatial-3d")}>
@@ -221,9 +230,9 @@ const choices = [
             <div>
                 <h2 id="twins-title">See it on Android</h2>
                 <p>
-                    Explore two Nord Coastal Android 15 companion apps side by side: the classic
-                    Android Views gallery (<code>:sample</code>) and its Jetpack Compose editorial
-                    twin (<code>examples/compose:showcase</code>).
+                    Explore two Nord Coastal companion apps across Android phones and 1080p Google
+                    TV: the classic Android Views gallery (<code>:sample</code>) and its Jetpack
+                    Compose editorial twin (<code>examples/compose:showcase</code>).
                 </p>
             </div>
             <div class="try-twins-actions">
@@ -290,6 +299,56 @@ const choices = [
                     <a class="inline" href={guide("compose-native-start")}>
                         Compose Native quickstart <Icon name="arrow" />
                     </a>
+                </div>
+            </article>
+            <article class="twin-card twin-card-tv">
+                <div class="twin-tv-shots">
+                    <a
+                        class="twin-shot twin-shot-tv"
+                        href={to("screens/tv-browse-views.png")}
+                        aria-label="View full-size 1080p Google TV screenshot of the Views 10-foot Browse Home"
+                    >
+                        <img
+                            src={to("assets/" + twinTvViewsScreen.file)}
+                            width={twinTvViewsScreen.width}
+                            height={twinTvViewsScreen.height}
+                            loading="lazy"
+                            decoding="async"
+                            alt="1080p Google TV screenshot of the Parchment Views Browse Home with hero preview, glowing focus halo, and controller hint bar"
+                        />
+                    </a>
+                    <a
+                        class="twin-shot twin-shot-tv"
+                        href={to("screens/tv-browse-compose.png")}
+                        aria-label="View full-size 1080p Google TV screenshot of the Jetpack Compose Showcase on TV"
+                    >
+                        <img
+                            src={to("assets/" + twinTvComposeScreen.file)}
+                            width={twinTvComposeScreen.width}
+                            height={twinTvComposeScreen.height}
+                            loading="lazy"
+                            decoding="async"
+                            alt="1080p Google TV screenshot of the Jetpack Compose Showcase with compact left navigation rail and CoverFlow 3D"
+                        />
+                    </a>
+                </div>
+                <div class="twin-body">
+                    <span class="twin-tag">Google TV &amp; Android TV · 1080p 10-Foot UI</span>
+                    <h3>Leanback browse shelves, 3D D-pad &amp; gamepads</h3>
+                    <p>
+                        Launch both companion apps on Android TV or Google TV with zero{" "}
+                        <code>androidx.leanback</code> runtime dependency—complete with pivot focus
+                        shelves, D-pad CoverFlow 3D &amp; Card Deck controls, joystick support, and
+                        audible focus cues.
+                    </p>
+                    <div class="twin-tv-links">
+                        <a class="inline" href={guide("android-tv")}>
+                            Android TV &amp; Google TV guide <Icon name="arrow" />
+                        </a>
+                        <a class="inline" href={to("next/samples/coastal-shelves/")}>
+                            Coastal shelves sample <Icon name="arrow" />
+                        </a>
+                    </div>
                 </div>
             </article>
         </div>

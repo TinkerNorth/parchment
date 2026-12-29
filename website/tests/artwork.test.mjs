@@ -101,11 +101,16 @@ test("preview posters and responsive screen thumbnails are fingerprinted, smalle
         assert.equal(info.height, 260, track);
         assert.ok(bytes.length < readFileSync(`dist/motion/${expectedId}.webp`).length, track);
     }
-    for (const name of [
-        "spatial-3d",
-        "compose-showcase-3d",
-        "compose-showcase-carousel",
-        "compose-showcase-deck",
+    for (const [name, expectedWidth, expectedHeight] of [
+        ["spatial-3d", 360, 800],
+        ["compose-showcase-3d", 360, 800],
+        ["compose-showcase-carousel", 360, 800],
+        ["compose-showcase-deck", 360, 800],
+        ["tv-browse-views", 480, 270],
+        ["tv-spatial-3d", 480, 270],
+        ["tv-card-deck", 480, 270],
+        ["tv-browse-compose", 480, 270],
+        ["tv-browse-compose-carousel", 480, 270],
     ]) {
         const entry = screens[name];
         assert.ok(entry, `Missing screens manifest entry for ${name}`);
@@ -116,8 +121,8 @@ test("preview posters and responsive screen thumbnails are fingerprinted, smalle
         const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
         assert.equal(info.width, entry.width, name);
         assert.equal(info.height, entry.height, name);
-        assert.equal(info.width, 360, name);
-        assert.equal(info.height, 800, name);
+        assert.equal(info.width, expectedWidth, name);
+        assert.equal(info.height, expectedHeight, name);
         assert.ok(bytes.length < readFileSync(`dist/screens/${name}.png`).length, name);
     }
 });

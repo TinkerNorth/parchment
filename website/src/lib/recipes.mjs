@@ -198,6 +198,30 @@ const studies = {
         intro: "Swipe through the circular Centered Hero strip. The active card stays framed by symmetric previews with inner mask parallax while the expanding pill indicator tracks scroll progress.",
         check: "MaskedCarouselView measures every card at its full hero width and clips the exposed slice using analytic AGSL rounded-rectangle shaders on Android 13+ (falling back to outline/path clipping on older APIs) so text never reflows while resizing. CarouselIndicatorView pre-allocates its Paint and RectF objects for zero per-frame allocations in onDraw; detach it in onDestroy().",
     },
+    "tv-browse": {
+        preview: true,
+        className: "TvBrowse",
+        layout: "tv_browse",
+        rows: ["card"],
+        paired: false,
+        apis: [
+            "ListView",
+            "ShelfStateStore",
+            "SharedRowPool",
+            "SharedRowPoolProvider",
+            "SnapAlignment",
+            "PlaybackFocusConfig",
+        ],
+        highlights: [
+            "SnapAlignment.keyline(TV_KEYLINE_FRACTION, 0)",
+            "shelves.bind(FEATURED_RAIL_ID, rail, adapter, true)",
+            "SharedRowPoolProvider",
+            "PlaybackFocusConfig.Builder().preferFocusedItem(true)",
+            'android:paddingStart="48dp"',
+        ],
+        intro: "Step along a 10-foot browse rail with a D-pad or gamepad inside the 5% TV overscan safe zone. Focused cards align cleanly to the 16% keyline, share detached views across rails, remember their card per shelf, and drive focus-aware hero or trailer playback.",
+        check: 'Keep android:clipChildren="false" and android:clipToPadding="false" with 48dp horizontal and 27dp vertical overscan padding so focused TV cards can scale and glow without clipping. AbstractAdapterView defaults to FOCUS_AFTER_DESCENDANTS when XML omits android:descendantFocusability, ShelfStateStore.bind(..., true) preserves typed scrap across compatible rails sharing a SharedRowPool, and PlaybackFocusConfig.Builder().preferFocusedItem(true) prioritizes the focused card in non-touch TV mode while honoring dwellMillis. Close both ActivePlaybackFocusController and SharedRowPool in onDestroy().',
+    },
 };
 
 const sampleBase = "sample/src/main/java/mobi/parchment/";

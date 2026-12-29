@@ -1135,7 +1135,7 @@ class PublishedDataTest(unittest.TestCase):
         self.assertEqual(len(self.api["stable"]), 84)
         self.assertEqual(sum(len(item["members"]) for item in self.api["stable"]), 457)
         self.assertEqual(len(self.api["next"]), 132)
-        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 874)
+        self.assertEqual(sum(len(item["members"]) for item in self.api["next"]), 882)
         expected_next_only_types = {
             "ItemMotionPolicy",
             "ItemMotionPose",
@@ -1275,6 +1275,7 @@ class PublishedDataTest(unittest.TestCase):
             ("AdpfWorkloadHintSink", "public void notifyGpuWorkloadIncrease(boolean, long)"),
             ("AdpfWorkloadHintSink", "public int getGpuDispatchedHintCount()"),
             ("AdpfWorkloadHintSink", "public int getGpuAcceptedHintCount()"),
+            ("AbstractAdapterView", "public boolean moveItem(int, int)"),
             ("PatternLayoutManager", "public boolean supportsPredictiveItemAnimations()"),
         )
         for owner, member in next_only_members:
@@ -1296,6 +1297,19 @@ class PublishedDataTest(unittest.TestCase):
         )
         self.assertIn("public Bundle saveState()", candidate["CardDeckTouchController"]["members"])
         self.assertIn("public void restoreState(Bundle)", candidate["CardDeckTouchController"]["members"])
+        self.assertIn("public void setKeyboardControlEnabled(boolean)", candidate["CardDeckTouchController"]["members"])
+        self.assertIn("public boolean isKeyboardControlEnabled()", candidate["CardDeckTouchController"]["members"])
+        self.assertIn("public void setPauseOnFocus(boolean)", candidate["CarouselAutoPlayController"]["members"])
+        self.assertIn("public boolean isPauseOnFocus()", candidate["CarouselAutoPlayController"]["members"])
+        self.assertIn(
+            "public static final boolean DEFAULT_PREFER_FOCUSED_ITEM",
+            candidate["PlaybackFocusConfig"]["members"],
+        )
+        self.assertIn("public boolean isPreferFocusedItem()", candidate["PlaybackFocusConfig"]["members"])
+        self.assertIn(
+            "public PlaybackFocusConfig.Builder preferFocusedItem(boolean)",
+            candidate["PlaybackFocusConfig.Builder"]["members"],
+        )
         self.assertIn("public Bundle saveState()", candidate["GridPinchZoomController"]["members"])
         self.assertIn("public void restoreState(Bundle)", candidate["GridPinchZoomController"]["members"])
         self.assertIn("public void cancelSelection()", candidate["DragRangeSelectController"]["members"])

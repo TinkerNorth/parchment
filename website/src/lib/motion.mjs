@@ -137,6 +137,16 @@ const rawDemos = [
         sample: "coastal-carousel",
         guide: "masked-photo-carousels",
     },
+    {
+        id: "tv-browse",
+        preview: true,
+        label: "Google TV",
+        title: "Browse rails on a 10-foot screen",
+        description:
+            "Step across nested horizontal rails with a D-pad or gamepad: the hero artwork crossfades, focus aligns cleanly, and ShelfStateStore remembers each rail’s active card.",
+        sample: "coastal-shelves",
+        guide: "android-tv",
+    },
 ];
 
 if (captureManifest.clips.length !== rawDemos.length || captureById.size !== rawDemos.length) {

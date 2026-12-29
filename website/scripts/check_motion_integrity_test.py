@@ -797,6 +797,72 @@ class MotionIntegrityFailureDetectorTests(unittest.TestCase):
         self.assertTrue(any("expectedDurationRangeSec" in e for e in errors), errors)
         self.assertTrue(any("missing encode" in e for e in errors), errors)
 
+    def test_validate_manifest_schema_accepts_tv_profile_and_rejects_bad_tv_profiles(self) -> None:
+        base_clip = {
+            "id": "tv-browse",
+            "sample": "coastal-shelves",
+            "sampleRef": "0" * 40,
+            "scene": {"activity": "mobi.parchment.MenuActivity"},
+            "captureKind": "released-gesture",
+            "captureLabel": "1080p Google TV D-pad browse loop (API 36)",
+            "device": {
+                "formFactor": "tv",
+                "apiLevel": 36,
+                "androidVersion": "16",
+                "displayPx": "1920x1080",
+                "contentAreaPx": "1920x1080",
+                "densityScale": 2,
+                "densityDpi": 320,
+                "orientation": "landscape",
+            },
+            "crop": "1920:1080:0:0",
+            "screenrecord": {"timeLimitSec": 16, "bitRateBps": 16000000, "showTouches": False},
+            "gestureSwipes": [{"type": "key", "keycode": "KEYCODE_DPAD_RIGHT"}],
+            "hold": None,
+            "encode": {
+                "width": 810,
+                "height": 540,
+                "fps": 30,
+                "codec": "libx264",
+                "pixelFormat": "yuv420p",
+                "preset": "slow",
+                "crf": 20,
+                "gop": 30,
+                "movflags": "+faststart",
+                "mode": "live",
+            },
+            "posterTimestampSec": 0.0,
+            "expectedDurationRangeSec": [8.7, 9.2],
+            "loopSeam": {"required": True, "maxMad": 5.0},
+        }
+        manifest = {
+            "schemaVersion": 1,
+            "sampleRef": "0" * 40,
+            "device": {"apiLevel": 35, "contentAreaPx": "960x640", "densityScale": 2},
+            "crop": "960:640:0:400",
+            "output": {"video": {}, "poster": {}, "thumb": {}, "gif": {}},
+            "clips": [base_clip],
+        }
+        self.assertEqual(integrity.validate_manifest_schema(manifest), [])
+
+        bad_api = json.loads(json.dumps(manifest))
+        bad_api["clips"][0]["device"]["apiLevel"] = 34
+        self.assertTrue(
+            any("apiLevel in (35, 36)" in e for e in integrity.validate_manifest_schema(bad_api))
+        )
+
+        bad_size = json.loads(json.dumps(manifest))
+        bad_size["clips"][0]["device"]["contentAreaPx"] = "1280x720"
+        self.assertTrue(
+            any("1920x1080" in e for e in integrity.validate_manifest_schema(bad_size))
+        )
+
+        bad_ff = json.loads(json.dumps(manifest))
+        bad_ff["clips"][0]["device"]["formFactor"] = "watch"
+        self.assertTrue(
+            any("formFactor" in e for e in integrity.validate_manifest_schema(bad_ff))
+        )
+
     def test_mp4_atom_parser_and_faststart_edge_cases(self) -> None:
         def box(fourcc: bytes, payload: bytes = b"") -> bytes:
             return struct.pack(">I4s", 8 + len(payload), fourcc) + payload

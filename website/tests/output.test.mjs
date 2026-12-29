@@ -165,6 +165,8 @@ test("the main routes exist on both tracks", () => {
         "guides/interactive-card-decks/",
         "guides/crop-parallax-and-depth-backdrops/",
         "guides/foldable-hinges-and-multi-pane-grids/",
+        "guides/android-tv-google-tv-and-10-foot-ui/",
+        "guides/android-tv/",
         "guides/collapsible-accordion-sections/",
         "guides/collapsing-headers-and-chrome/",
         "guides/haptic-detents/",
@@ -758,7 +760,7 @@ test("every Android demo has a downloadable loop, compact 648x432 phone video, a
             assert.ok(page.html.includes("gifs/" + id + ".gif"), sample);
         }
     }
-    assert.equal(samplePagesChecked, 24, "Expected 10 stable + 14 Next motion sample demo entries");
+    assert.equal(samplePagesChecked, 25, "Expected 10 stable + 15 Next motion sample demo entries");
 
     const motionManifestPath = new URL("../.astro/motion.json", import.meta.url);
     assert.ok(existsSync(motionManifestPath), "Missing .astro/motion.json manifest");
@@ -1093,6 +1095,24 @@ test("each motion sample teaches its effect with prerequisites, API links, edge 
             apis: ["MaskedCarouselView", "MaskedCarouselView.Preset", "CarouselIndicatorView"],
             terms: ["CENTERED_HERO", "EXPANDING_PILL", "AGSL"],
         },
+        {
+            sample: "coastal-shelves",
+            name: "TvBrowse",
+            layout: "tv_browse",
+            previewOnly: true,
+            guide: "android-tv",
+            nextGuide: "android-tv",
+            rows: ["card"],
+            apis: [
+                "ListView",
+                "ShelfStateStore",
+                "SharedRowPool",
+                "SharedRowPoolProvider",
+                "SnapAlignment",
+                "PlaybackFocusConfig",
+            ],
+            terms: ["TV_KEYLINE_FRACTION", "preferFocusedItem(true)", "48dp"],
+        },
     ];
     const previewHtml = pages.get("next/guides/start/").html;
     const stagedVersion = previewHtml.match(/-PVERSION_NAME=(\d+\.\d+\.\d+-local)\b/)?.[1];
@@ -1420,11 +1440,14 @@ test("every sample route links Read the guide before Open the code to an explici
         "spatial-3d-gallery": "spatial-3d-motion-and-card-transforms/",
         "shoreline-cinema": "active-playback-focus/",
     };
+    const nextGuideOverrides = {
+        "linear-list": "xml/",
+        "coastal-shelves": "android-tv/",
+    };
     const expected = {};
     for (const [sampleSlug, guide] of Object.entries(catalogGuides)) {
         expected["samples/" + sampleSlug + "/"] = guide;
-        expected["next/samples/" + sampleSlug + "/"] =
-            sampleSlug === "linear-list" ? "xml/" : guide;
+        expected["next/samples/" + sampleSlug + "/"] = nextGuideOverrides[sampleSlug] || guide;
     }
     for (const [sampleSlug, guide] of Object.entries(nextOnlyCatalogGuides)) {
         expected["next/samples/" + sampleSlug + "/"] = guide;
@@ -1561,6 +1584,10 @@ test("every page has unique titles, clean non-code descriptions, and verified so
         ["pinned-gallery-titles", { id: "pinned", title: "Keep the chapter in sight" }],
         ["contact-sheets", { id: "scenes", title: "Cut from scene to scene" }],
         ["spatial-3d-gallery", { id: "coverflow", title: "Tilt prints in 3D depth" }],
+        [
+            "coastal-shelves",
+            { id: "tv-browse", title: "Browse rails on a 10-foot screen", nextOnly: true },
+        ],
     ]);
 
     const metaOf = (page, attr, key) =>
@@ -1623,7 +1650,9 @@ test("every page has unique titles, clean non-code descriptions, and verified so
         }
 
         const sampleSlug = path.match(/^(?:next\/)?samples\/([^/]+)\/$/)?.[1];
-        const demo = sampleSlug ? demoMeta.get(sampleSlug) : undefined;
+        const rawDemo = sampleSlug ? demoMeta.get(sampleSlug) : undefined;
+        const demo =
+            rawDemo && (!rawDemo.nextOnly || path.startsWith("next/")) ? rawDemo : undefined;
         if (demo) {
             demoCardCount++;
             const asset = "motion/" + demo.id + ".webp";
@@ -1647,7 +1676,7 @@ test("every page has unique titles, clean non-code descriptions, and verified so
         }
     }
 
-    assert.equal(demoCardCount, 21, "Expected 10 stable + 11 Next static demo sample OG cards");
+    assert.equal(demoCardCount, 22, "Expected 10 stable + 12 Next static demo sample OG cards");
 });
 
 for (const route of ["demos/", "next/demos/"]) {

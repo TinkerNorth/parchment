@@ -49,7 +49,15 @@ PRESET_TERMS = {
     "selection": "selectWhileScrolling selectOnSnap",
     "dividers": "divider color spacing border",
 }
-NEXT_PRESET_TERMS = {}
+NEXT_PRESET_TERMS = {
+    "coastalShelves": (
+        "Android TV Google TV 10-foot Leanback TvBrowseHome browse rails D-pad gamepad "
+        "SnapAlignment.keyline sound effects"
+    ),
+    "coastalCarousel": (
+        "Android TV Google TV 10-foot D-pad focal open CarouselAutoPlayController setPauseOnFocus"
+    ),
+}
 DEMO_FILES = {
     "featuredPrints": "FeaturedPrints",
     "masonryPrints": "ViewedPrints",
@@ -99,15 +107,18 @@ ACTIVITY_TERMS = {
 NEXT_ACTIVITY_TERMS = {
     "SpatialGalleryActivity": (
         "3D spatial coverflow 3d cylinder cube book flip accordion fold helix "
-        "card deck undo pin SpatialMotionPolicy CardTransformPresets CardDeckTouchController"
+        "card deck undo pin SpatialMotionPolicy CardTransformPresets CardDeckTouchController "
+        "Android TV Google TV 10-foot D-pad gamepad setKeyboardControlEnabled"
     ),
     "EditorialIssueActivity": (
         "collapsible accordions collapsing header chrome section scrubber "
-        "million rows 1m survey CollapsingChromeTracker GridPinchZoomController FoldHingeBounds"
+        "million rows 1m survey CollapsingChromeTracker GridPinchZoomController FoldHingeBounds "
+        "Android TV Google TV 10-foot D-pad"
     ),
     "CoastalCinemaActivity": (
         "active playback focus media prefetch video autoplay dwell "
-        "PlaybackFocusConfig observePlaybackFocus"
+        "PlaybackFocusConfig observePlaybackFocus "
+        "Android TV Google TV 10-foot D-pad gamepad preferFocusedItem"
     ),
 }
 STABLE_TOPIC_COUNTS = [12, 5, 6, 8, 5, 4, 5]

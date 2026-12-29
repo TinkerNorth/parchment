@@ -42,6 +42,18 @@ const twinScreens = [
         alt: "Android 15 screenshot of the Jetpack Compose Showcase interactive card deck",
     },
 ];
+const twinTvScreens = [
+    {
+        id: "tv-browse-views",
+        title: "Views · Google TV Browse",
+        alt: "1080p Google TV screenshot of the Parchment Views Browse Home with hero preview and horizontal rails",
+    },
+    {
+        id: "tv-browse-compose",
+        title: "Compose · Google TV 3D",
+        alt: "1080p Google TV screenshot of the Jetpack Compose Showcase left navigation rail and CoverFlow 3D",
+    },
+];
 const index = pages.filter((q) => q.kind === kind && q.next === next && q.id);
 const groups = [...new Set(index.map((q) => q.group))];
 const start = to(prefix + "guides/start/");
@@ -88,6 +100,11 @@ const nextLabLinks = {
     "spatial-3d": ["lab-spatial-3d", "Try the 3D spatial motion lab"],
     "card-deck": ["lab-spatial-3d", "Try the interactive card deck lab"],
     "m3-carousel": ["lab-m3-carousel", "Try the Material 3 carousel lab"],
+    "android-tv": ["lab-nested-shelves", "Try nested shelves retaining scroll"],
+    "android-tv-google-tv-and-10-foot-ui": [
+        "lab-nested-shelves",
+        "Try nested shelves retaining scroll",
+    ],
     "compose-native-start": ["twin-showcase-apps", "Explore twin Views & Compose showcases"],
 };
 const labLink =
@@ -114,16 +131,23 @@ const others =
         {kind === "samples" && next && (
             <section class="twin-showcase-panel" aria-labelledby="twin-showcase-heading">
                 <div class="twin-showcase-copy">
-                    <h2 id="twin-showcase-heading">Two Android 15 companion apps</h2>
+                    <h2 id="twin-showcase-heading">
+                        Companion apps for Android phones &amp; Google TV
+                    </h2>
                     <p>
                         Run the Android Views sample with{" "}
                         <code>./gradlew :sample:installDebug</code> or install its Jetpack Compose
                         editorial twin with{" "}
-                        <code>./gradlew -p examples/compose :showcase:installDebug</code>.
+                        <code>./gradlew -p examples/compose :showcase:installDebug</code>. Both run
+                        offline on Android phones and 1080p Android TV / Google TV with D-pad and
+                        gamepad support.
                     </p>
                     <div class="related">
                         <a href={to("next/samples/spatial-3d-gallery/")}>
                             <Icon name="phone" /> Spatial 3D sample
+                        </a>
+                        <a href={to("next/guides/android-tv/")}>
+                            <Icon name="tv" /> Android TV guide
                         </a>
                         <a href={to("next/guides/compose/#run-the-compose-showcase")}>
                             <Icon name="code" /> Compose Showcase guide
@@ -142,6 +166,31 @@ const others =
                                     href={to("screens/" + screenId + ".png")}
                                     aria-label={
                                         "View full-size Android 15 screenshot: " + screenTitle
+                                    }
+                                >
+                                    <img
+                                        src={to("assets/" + thumb.file)}
+                                        width={thumb.width}
+                                        height={thumb.height}
+                                        loading="lazy"
+                                        decoding="async"
+                                        alt={alt}
+                                    />
+                                </a>
+                                <figcaption>{screenTitle}</figcaption>
+                            </figure>
+                        );
+                    })}
+                </div>
+                <div class="twin-showcase-tv-strip" aria-label="1080p Google TV captures">
+                    {twinTvScreens.map(({ id: screenId, title: screenTitle, alt }) => {
+                        const thumb = assetsManifest.screens[screenId];
+                        return (
+                            <figure class="twin-showcase-shot twin-showcase-shot-tv">
+                                <a
+                                    href={to("screens/" + screenId + ".png")}
+                                    aria-label={
+                                        "View full-size 1080p Google TV screenshot: " + screenTitle
                                     }
                                 >
                                     <img
@@ -537,7 +586,7 @@ const others =
                         </div>
                         {p.photo && (
                             <a
-                                class="device"
+                                class:list={["device", { "device-tv": p.photo.startsWith("tv-") }]}
                                 href={to("screens/" + p.photo + ".png")}
                                 aria-label={"View full size screenshot of " + p.title}
                             >

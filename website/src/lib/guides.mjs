@@ -70,6 +70,8 @@ export const guideDescriptions = {
         "Build a 2D swipeable card deck with LIKE, NOPE, and SUPER overlays, in-card pin buttons, background tap-to-focus, and multi-step undo.",
     "m3-carousel":
         "Build Material 3 masked carousels across all five presets with vertical and circular modes, mask parallax, indicators, and auto-play.",
+    "android-tv":
+        "Build 10-foot Android TV and Google TV browse shelves, 3D galleries, card decks, and carousels in Views and Compose Native.",
     "compose-native-start":
         "Build LazyParchmentList and LazyParchmentGrid screens with 3D spatial motion, pinch-to-zoom columns, and the Compose Showcase.",
     "spatial-3d-motion-and-card-transforms":

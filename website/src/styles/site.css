@@ -510,6 +510,13 @@ kbd {
 .night .path:nth-of-type(3) .tile {
     color: #adcbf4;
 }
+.path:nth-of-type(4) .tile {
+    background: #7b63a421;
+    color: #654e8c;
+}
+.night .path:nth-of-type(4) .tile {
+    color: #ccb8f0;
+}
 .block {
     color: #e3f2ee;
     background: #152e36;
@@ -907,6 +914,14 @@ pre code {
     max-height: 68vh;
     object-fit: cover;
     object-position: top;
+}
+.device.device-tv {
+    max-width: 440px;
+    border-radius: 14px;
+}
+.device.device-tv img {
+    aspect-ratio: 16 / 9;
+    max-height: none;
 }
 .overview {
     border-radius: 12px;
@@ -1663,6 +1678,28 @@ html:not(.night) #theme svg:first-child,
     object-fit: cover;
     object-position: top;
 }
+.twin-card-tv {
+    grid-column: 1 / -1;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 24px;
+}
+.twin-tv-shots {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.twin-shot-tv {
+    border-radius: 12px;
+    border-width: 3px;
+}
+.twin-shot-tv img {
+    aspect-ratio: 16 / 9;
+}
+.twin-tv-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 20px;
+}
 .twin-body {
     min-width: 0;
 }
@@ -1742,6 +1779,20 @@ html:not(.night) #theme svg:first-child,
     aspect-ratio: 9 / 20;
     object-fit: cover;
     object-position: top;
+}
+.twin-showcase-tv-strip {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+    padding-top: 18px;
+    border-top: 1px solid var(--rule);
+}
+.twin-showcase-shot-tv a {
+    border-radius: 10px;
+}
+.twin-showcase-shot-tv img {
+    aspect-ratio: 16 / 9;
 }
 .twin-showcase-shot figcaption {
     margin-top: 8px;
@@ -1874,6 +1925,11 @@ html:not(.night) #theme svg:first-child,
     border-radius: 12px;
     outline: 1px solid var(--rule);
 }
+.article .prose .gallery-screen-tv {
+    width: min(100%, 44rem);
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+}
 .article .prose h2 a {
     text-decoration: underline;
 }
@@ -1926,6 +1982,7 @@ html:not(.night) #theme svg:first-child,
         flex-wrap: wrap;
     }
     .twin-cards,
+    .twin-card-tv,
     .twin-showcase-panel {
         grid-template-columns: 1fr;
     }
@@ -1984,10 +2041,14 @@ html:not(.night) #theme svg:first-child,
         gap: 16px;
         padding: 16px;
     }
+    .twin-card-tv {
+        grid-template-columns: 1fr;
+    }
     .twin-showcase-panel {
         padding: 18px;
     }
-    .twin-showcase-strip {
+    .twin-showcase-strip,
+    .twin-showcase-tv-strip {
         gap: 10px;
     }
     .support {
@@ -2058,6 +2119,13 @@ html:not(.night) #theme svg:first-child,
     }
     .twin-shot {
         max-width: 190px;
+    }
+    .twin-tv-shots,
+    .twin-showcase-tv-strip {
+        grid-template-columns: 1fr;
+    }
+    .twin-shot-tv {
+        max-width: none;
     }
 }
 @media (max-width: 370px) {

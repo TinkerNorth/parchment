@@ -533,6 +533,7 @@ test("Next Compose new 3D, card deck, M3 carousel, and quickstart tutorials pass
         ["/next/guides/spatial-3d/", "lab-spatial-3d"],
         ["/next/guides/card-deck/", "lab-spatial-3d"],
         ["/next/guides/m3-carousel/", "lab-m3-carousel"],
+        ["/next/guides/android-tv/", "lab-nested-shelves"],
         ["/next/guides/compose-native-start/", "twin-showcase-apps"],
     ];
 
@@ -589,7 +590,9 @@ test("Next Compose homepage spotlights 3D spatial motion, Compose Native, Twin S
     await expect(page.locator(".paths")).toContainText(
         "Material 3 Carousels & Modern Interactions",
     );
-    await expect(page.locator(".try-twins .twin-card")).toHaveCount(2);
+    await expect(page.locator(".paths")).toContainText("Android TV & Google TV (10-Foot UI)");
+    await expect(page.locator(".try-twins .twin-card")).toHaveCount(3);
+    await expect(page.locator(".try-twins .twin-card-tv")).toBeVisible();
     await expect(page.locator(".try-twins")).toContainText("./gradlew :sample:installDebug");
     await expect(page.locator(".try-twins")).toContainText(
         "./gradlew -p examples/compose :showcase:installDebug",
@@ -597,7 +600,8 @@ test("Next Compose homepage spotlights 3D spatial motion, Compose Native, Twin S
 
     await page.goto("/next/samples/");
     await expect(page.locator(".twin-showcase-panel")).toBeVisible();
-    await expect(page.locator(".twin-showcase-shot")).toHaveCount(3);
+    await expect(page.locator(".twin-showcase-shot")).toHaveCount(5);
+    await expect(page.locator(".twin-showcase-shot-tv")).toHaveCount(2);
     await expect(page.locator(".twin-showcase-panel")).toContainText(
         "./gradlew -p examples/compose :showcase:installDebug",
     );
@@ -611,6 +615,7 @@ test("Next Compose homepage spotlights 3D spatial motion, Compose Native, Twin S
     await expect(page.locator("h1")).not.toContainText("3D");
     await expect(page.locator(".try-twins")).toHaveCount(0);
     await expect(page.locator("#demo-coverflow")).toHaveCount(0);
+    await expect(page.locator("#demo-tv-browse")).toHaveCount(0);
 });
 
 test("copy puts only the Gradle block on the clipboard and announces success", async ({

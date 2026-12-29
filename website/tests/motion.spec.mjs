@@ -118,6 +118,14 @@ const expectedNextOnlyDemos = [
         sample: "coastal-carousel",
         nextGuide: "masked-photo-carousels",
     },
+    {
+        id: "tv-browse",
+        preview: true,
+        label: "Google TV",
+        title: "Browse rails on a 10-foot screen",
+        sample: "coastal-shelves",
+        nextGuide: "android-tv",
+    },
 ];
 
 const expectedNextDemos = [...expectedNextOnlyDemos, ...expectedDemos];
@@ -1901,7 +1909,7 @@ test("direct demo links select only the target clip, respect fragment scroll, an
     media.length = 0;
     await page.goto("/next/#demo-mosaic");
     await expect(selected).toHaveText("Mosaic");
-    await expect(page.locator("#position")).toHaveText("10");
+    await expect(page.locator("#position")).toHaveText("11");
     await expect(page.getByRole("tabpanel")).toContainText("A changing rhythm of tiles");
     await expect(page.locator(".version a")).toHaveAttribute("href", "/#demo-mosaic");
     await expect(film).toHaveAttribute("src", "/motion/mosaic.mp4");
@@ -1919,6 +1927,17 @@ test("direct demo links select only the target clip, respect fragment scroll, an
     await expect(film).toHaveJSProperty("paused", false);
     await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
     expect([...new Set(media)]).toEqual(["/motion/coverflow.mp4"]);
+
+    media.length = 0;
+    await page.goto("/next/#demo-tv-browse");
+    await expect(selected).toHaveText("Google TV");
+    await expect(page.locator("#position")).toHaveText("05");
+    await expect(page.getByRole("tabpanel")).toContainText("Browse rails on a 10-foot screen");
+    await expect(page.locator(".version a")).toHaveAttribute("href", "/#motion");
+    await expect(film).toHaveAttribute("src", "/motion/tv-browse.mp4");
+    await expect(film).toHaveJSProperty("paused", false);
+    await expect.poll(() => film.evaluate((v) => v.currentTime)).toBeGreaterThan(0);
+    expect([...new Set(media)]).toEqual(["/motion/tv-browse.mp4"]);
 
     // Unknown hash selects index 0 without clobbering location.hash or leaking onto .version a
     await page.goto("/#unknown");
