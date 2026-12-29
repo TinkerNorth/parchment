@@ -241,7 +241,7 @@ public final class AdpfWorkloadHintSink implements WorkloadHintSink, AutoCloseab
 
         long handleToClose = 0L;
         synchronized (mLock) {
-            if (mClosed || mNativeSessionHandle != handle) {
+            if (mClosed) {
                 return;
             }
             mDispatchedHintCount++;
