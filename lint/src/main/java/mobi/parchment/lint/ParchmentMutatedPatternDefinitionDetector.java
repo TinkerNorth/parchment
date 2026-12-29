@@ -15,11 +15,11 @@ import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMethod;
 import com.intellij.psi.PsiType;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import mobi.parchment.lint.UastComposeAndSymbolSupport.BranchOperations;
 import org.jetbrains.uast.UBinaryExpression;
 import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UElement;
@@ -28,12 +28,11 @@ import org.jetbrains.uast.UExpressionList;
 import org.jetbrains.uast.UIfExpression;
 import org.jetbrains.uast.UMethod;
 import org.jetbrains.uast.UReferenceExpression;
-import org.jetbrains.uast.USwitchClauseExpression;
-import org.jetbrains.uast.USwitchClauseExpressionWithBody;
 import org.jetbrains.uast.USwitchExpression;
 import org.jetbrains.uast.UastBinaryOperator;
 import org.jetbrains.uast.UastCallKind;
 import org.jetbrains.uast.visitor.AbstractUastVisitor;
+import org.jetbrains.uast.visitor.UastVisitor;
 
 /**
  * Warns when {@code GridPatternGroupDefinition.addGridPatternItemDefinition(...)} is invoked after
@@ -61,33 +60,6 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
 
     private static final String MUTATOR_METHOD = "addGridPatternItemDefinition";
 
-    private static final Set<String> REGISTRATION_METHODS =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "addGridPatternGroupDefinition",
-                                    "mosaic",
-                                    "PatternLayoutManager",
-                                    "ParchmentPattern")));
-
-    private static final Set<String> REGISTRATION_CONSTRUCTOR_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.widget.adapterview.gridpatternview"
-                                            + ".PatternLayoutManager",
-                                    "PatternLayoutManager",
-                                    "mobi.parchment.compose.lazy.ParchmentPattern",
-                                    "ParchmentPattern")));
-
-    private static final Set<String> DEFINITION_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.widget.adapterview.gridpatternview"
-                                            + ".GridPatternGroupDefinition",
-                                    "GridPatternGroupDefinition")));
-
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
         return Collections.<Class<? extends UElement>>singletonList(UMethod.class);
@@ -103,24 +75,27 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
             return false;
         }
         final PsiType type = receiver.getExpressionType();
-        return type != null && ParchmentLintSupport.isTypeAssignableTo(type, DEFINITION_TYPES);
+        return type != null
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        type, ParchmentSymbolCatalog.PATTERN_DEFINITION_TYPES);
     }
 
     private static boolean isRegistrationCall(final UCallExpression call, final String name) {
-        if (name != null && REGISTRATION_METHODS.contains(name)) {
+        if (name != null && ParchmentSymbolCatalog.PATTERN_REGISTRATION_METHODS.contains(name)) {
             return true;
         }
         if (UastCallKind.CONSTRUCTOR_CALL.equals(call.getKind())) {
             final PsiType returnType = call.getReturnType();
             return returnType != null
-                    && ParchmentLintSupport.isTypeAssignableTo(
-                            returnType, REGISTRATION_CONSTRUCTOR_TYPES);
+                    && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                            returnType,
+                            ParchmentSymbolCatalog.PATTERN_REGISTRATION_CONSTRUCTOR_TYPES);
         }
         return false;
     }
 
     private static boolean isListFactoryCall(final UCallExpression call) {
-        final String name = ParchmentLintSupport.callName(call);
+        final String name = UastCallAndSetterResolver.callName(call);
         if ("listOf".equals(name) || "mutableListOf".equals(name)) {
             return true;
         }
@@ -145,7 +120,7 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
                 return fqcn.equals(owner.getQualifiedName()) || simpleName.equals(owner.getName());
             }
         }
-        final UExpression receiver = call.getReceiver();
+        final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(call);
         if (receiver != null) {
             final String text = receiver.asSourceString();
             return fqcn.equals(text) || simpleName.equals(text);
@@ -170,7 +145,8 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
         }
     }
 
-    private static final class RegistrationMutationVisitor extends AbstractUastVisitor {
+    private static final class RegistrationMutationVisitor extends AbstractUastVisitor
+            implements BranchOperations<Set<String>> {
         private final JavaContext mContext;
         private final Set<String> mRegisteredDefinitions;
 
@@ -181,13 +157,42 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
         }
 
         @Override
+        public Set<String> copyState(final Set<String> state) {
+            return new HashSet<String>(state);
+        }
+
+        @Override
+        public UastVisitor createBranchVisitor(final Set<String> branchState) {
+            return new RegistrationMutationVisitor(mContext, branchState);
+        }
+
+        @Override
+        public void mergeInto(
+                final Set<String> target,
+                final List<Set<String>> survivingBranchStates,
+                final boolean hasDefaultBranch) {
+            if (survivingBranchStates.isEmpty()) {
+                return;
+            }
+            final Set<String> intersection = new HashSet<String>(survivingBranchStates.get(0));
+            for (int i = 1; i < survivingBranchStates.size(); i++) {
+                intersection.retainAll(survivingBranchStates.get(i));
+            }
+            if (!hasDefaultBranch) {
+                intersection.retainAll(target);
+            }
+            target.clear();
+            target.addAll(intersection);
+        }
+
+        @Override
         public boolean visitBinaryExpression(final UBinaryExpression node) {
             if (UastBinaryOperator.ASSIGN.equals(node.getOperator())) {
                 node.getRightOperand().accept(this);
                 final UExpression left =
-                        ParchmentLintSupport.unwrapParentheses(node.getLeftOperand());
+                        UastCallAndSetterResolver.unwrapParentheses(node.getLeftOperand());
                 if (left instanceof UReferenceExpression && !mRegisteredDefinitions.isEmpty()) {
-                    final String key = ParchmentLintSupport.resolveVariableKey(left);
+                    final String key = UastComposeAndSymbolSupport.resolveVariableKey(left);
                     if (key != null) {
                         mRegisteredDefinitions.remove(key);
                     }
@@ -199,73 +204,20 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
 
         @Override
         public boolean visitIfExpression(final UIfExpression node) {
-            final UExpression condition = node.getCondition();
-            if (condition != null) {
-                condition.accept(this);
-            }
-            final UExpression thenExpr = node.getThenExpression();
-            final Set<String> thenState = new HashSet<String>(mRegisteredDefinitions);
-            if (thenExpr != null) {
-                thenExpr.accept(new RegistrationMutationVisitor(mContext, thenState));
-            }
-            final UExpression elseExpr = node.getElseExpression();
-            if (elseExpr != null) {
-                final Set<String> elseState = new HashSet<String>(mRegisteredDefinitions);
-                elseExpr.accept(new RegistrationMutationVisitor(mContext, elseState));
-                thenState.retainAll(elseState);
-                mRegisteredDefinitions.clear();
-                mRegisteredDefinitions.addAll(thenState);
-            }
+            UastComposeAndSymbolSupport.visitIfBranches(node, this, mRegisteredDefinitions, this);
             return true;
         }
 
         @Override
         public boolean visitSwitchExpression(final USwitchExpression node) {
-            final UExpression expr = node.getExpression();
-            if (expr != null) {
-                expr.accept(this);
-            }
-            final UExpressionList body = node.getBody();
-            if (body != null) {
-                final List<UExpression> clauses = body.getExpressions();
-                for (int i = 0; i < clauses.size(); i++) {
-                    final UExpression clause = clauses.get(i);
-                    if (clause instanceof USwitchClauseExpressionWithBody) {
-                        final USwitchClauseExpressionWithBody withBody =
-                                (USwitchClauseExpressionWithBody) clause;
-                        final List<UExpression> caseValues = withBody.getCaseValues();
-                        for (int j = 0; j < caseValues.size(); j++) {
-                            caseValues.get(j).accept(this);
-                        }
-                        final UExpression guard = withBody.getGuard();
-                        if (guard != null) {
-                            guard.accept(this);
-                        }
-                        final UExpressionList clauseBody = withBody.getBody();
-                        if (clauseBody != null) {
-                            clauseBody.accept(
-                                    new RegistrationMutationVisitor(
-                                            mContext, new HashSet<String>(mRegisteredDefinitions)));
-                        }
-                    } else if (clause instanceof USwitchClauseExpression) {
-                        final List<UExpression> caseValues =
-                                ((USwitchClauseExpression) clause).getCaseValues();
-                        for (int j = 0; j < caseValues.size(); j++) {
-                            caseValues.get(j).accept(this);
-                        }
-                    } else {
-                        clause.accept(
-                                new RegistrationMutationVisitor(
-                                        mContext, new HashSet<String>(mRegisteredDefinitions)));
-                    }
-                }
-            }
+            UastComposeAndSymbolSupport.visitSwitchBranches(
+                    node, this, mRegisteredDefinitions, this);
             return true;
         }
 
         @Override
         public boolean visitCallExpression(final UCallExpression node) {
-            final String name = ParchmentLintSupport.callName(node);
+            final String name = UastCallAndSetterResolver.callName(node);
             if (isRegistrationCall(node, name)) {
                 final UExpression receiver = node.getReceiver();
                 if (receiver != null) {
@@ -281,9 +233,11 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
                 return true;
             }
             if (MUTATOR_METHOD.equals(name)) {
-                final UExpression receiver = node.getReceiver();
+                final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(node);
                 final String key =
-                        receiver != null ? ParchmentLintSupport.resolveVariableKey(receiver) : null;
+                        receiver != null
+                                ? UastComposeAndSymbolSupport.resolveVariableKey(receiver)
+                                : null;
                 if (key != null
                         && mRegisteredDefinitions.contains(key)
                         && isPatternDefinitionReceiver(receiver)) {
@@ -301,7 +255,7 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
         }
 
         private void recordRegisteredArg(final UExpression rawArg) {
-            final UExpression arg = ParchmentLintSupport.unwrapArgument(rawArg);
+            final UExpression arg = UastCallAndSetterResolver.unwrapArgument(rawArg);
             if (arg instanceof UExpressionList) {
                 final List<UExpression> items = ((UExpressionList) arg).getExpressions();
                 for (int i = 0; i < items.size(); i++) {
@@ -309,7 +263,7 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
                 }
                 return;
             }
-            final UExpression unwrappedCall = ParchmentLintSupport.unwrapCallExpression(arg);
+            final UExpression unwrappedCall = UastCallAndSetterResolver.unwrapCallExpression(arg);
             if (unwrappedCall instanceof UCallExpression) {
                 final UCallExpression call = (UCallExpression) unwrappedCall;
                 if (UastCallKind.NEW_ARRAY_WITH_INITIALIZER.equals(call.getKind())
@@ -322,7 +276,7 @@ public final class ParchmentMutatedPatternDefinitionDetector extends Detector
                 }
             }
             if (isPatternDefinitionReceiver(arg)) {
-                final String key = ParchmentLintSupport.resolveVariableKey(arg);
+                final String key = UastComposeAndSymbolSupport.resolveVariableKey(arg);
                 if (key != null) {
                     mRegisteredDefinitions.add(key);
                 }
