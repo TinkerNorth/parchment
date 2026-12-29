@@ -8,6 +8,7 @@ import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Adapter
+import android.widget.AdapterView
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -88,6 +89,7 @@ internal class RecordingObserver : ParchmentPagingPresenter.DispatchObserver {
 }
 
 internal class PagedItemAdapter(
+    var placeholdersEnabled: Boolean = false,
     val recorder: RecordingObserver = RecordingObserver(),
 ) : IncrementalAdapter() {
     val presenter = ParchmentPagingPresenter<Long>(this, recorder)
@@ -96,11 +98,11 @@ internal class PagedItemAdapter(
 
     override fun getItem(position: Int): Long? = presenter.peek(position)
 
-    override fun getItemId(position: Int): Long = presenter.peek(position) ?: (-1L - position)
+    override fun getItemId(position: Int): Long = presenter.peek(position) ?: AdapterView.INVALID_ROW_ID
 
-    override fun hasStableIds(): Boolean = true
+    override fun hasStableIds(): Boolean = !placeholdersEnabled
 
-    override fun areAllItemsEnabled(): Boolean = false
+    override fun areAllItemsEnabled(): Boolean = !placeholdersEnabled
 
     override fun isEnabled(position: Int): Boolean = presenter.peek(position) != null
 
@@ -135,10 +137,12 @@ internal class PagedRowView(
     }
 }
 
-internal class PagingHostHarness {
+internal class PagingHostHarness(
+    placeholdersEnabled: Boolean = false,
+) {
     private val activityController = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     private val root = FrameLayout(activityController.get())
-    val adapter = PagedItemAdapter()
+    val adapter = PagedItemAdapter(placeholdersEnabled = placeholdersEnabled)
     val list: ListView<Adapter>
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var collectorJob: Job? = null
@@ -156,7 +160,11 @@ internal class PagingHostHarness {
         layoutList()
     }
 
-    fun collect(pager: Pager<Int, Long>) {
+    fun collect(
+        pager: Pager<Int, Long>,
+        placeholdersEnabled: Boolean = adapter.placeholdersEnabled,
+    ) {
+        adapter.placeholdersEnabled = placeholdersEnabled
         collectorJob?.cancel()
         collectorJob = scope.launch { pager.flow.collectLatest(adapter.presenter::collectFrom) }
     }

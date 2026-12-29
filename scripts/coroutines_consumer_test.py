@@ -15,11 +15,33 @@ VERSIONS = tomllib.loads(CATALOG.read_text(encoding="utf-8"))["versions"]
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
 METADATA = {"bundled": "2,2,0", "current": "2,4,0"}
 VIEW = "Lmobi/parchment/widget/adapterview/AbstractAdapterView;"
+LIST_VIEW = "Lmobi/parchment/widget/adapterview/listview/ListView;"
+GRID_VIEW = "Lmobi/parchment/widget/adapterview/gridview/GridView;"
+PATTERN_VIEW = "Lmobi/parchment/widget/adapterview/gridpatternview/GridPatternView;"
+ALIGNMENT = "Lmobi/parchment/widget/adapterview/SnapAlignment;"
+ADAPTER = "Lmobi/parchment/widget/adapterview/AsyncListAdapter;"
+CONT = "Lkotlin/coroutines/Continuation;"
 CALLS = (
     "       7: invokestatic  #21     // Method mobi/parchment/coroutines/ViewportFlowKt.viewportStates:"
     f"({VIEW})Lkotlinx/coroutines/flow/Flow;",
+    "       8: invokestatic  #22     // Method mobi/parchment/coroutines/CheckedItemsFlowKt.checkedItemIds:"
+    f"({VIEW})Lkotlinx/coroutines/flow/Flow;",
+    "       9: invokestatic  #23     // Method mobi/parchment/coroutines/WorkingRangeFlowKt.workingRangeSnapshots:"
+    f"({VIEW})Lkotlinx/coroutines/flow/Flow;",
+    "      10: invokestatic  #24     // Method mobi/parchment/coroutines/WorkingRangeFlowKt.workingRangeEvents:"
+    f"({VIEW})Lkotlinx/coroutines/flow/Flow;",
+    "      11: invokestatic  #25     // Method mobi/parchment/coroutines/AsyncListAdapterAwaitKt.asDiffExecutor:"
+    "(Lkotlinx/coroutines/CoroutineDispatcher;)Ljava/util/concurrent/Executor;",
+    "      12: invokestatic  #26     // Method mobi/parchment/coroutines/AsyncListAdapterAwaitKt.submitListAndAwait:"
+    f"({ADAPTER}Ljava/util/List;{CONT})Ljava/lang/Object;",
     "       3: invokestatic  #31     // Method mobi/parchment/coroutines/ScrollAwaitKt.awaitSmoothScrollToPosition:"
-    f"({VIEW}ILkotlin/coroutines/Continuation;)Ljava/lang/Object;",
+    f"({VIEW}I{CONT})Ljava/lang/Object;",
+    "      13: invokestatic  #32     // Method mobi/parchment/coroutines/ScrollAwaitKt.awaitSmoothScrollToItemId:"
+    f"({LIST_VIEW}J{ALIGNMENT}{CONT})Ljava/lang/Object;",
+    "      14: invokestatic  #33     // Method mobi/parchment/coroutines/ScrollAwaitKt.awaitSmoothScrollToItemId:"
+    f"({GRID_VIEW}J{ALIGNMENT}{CONT})Ljava/lang/Object;",
+    "      15: invokestatic  #34     // Method mobi/parchment/coroutines/ScrollAwaitKt.awaitSmoothScrollToItemId:"
+    f"({PATTERN_VIEW}J{ALIGNMENT}{CONT})Ljava/lang/Object;",
 )
 
 
@@ -51,12 +73,13 @@ class CoroutinesReaderTest(ArchiveFixture):
                         with self.assertRaises(ValueError):
                             verify_coroutines_reader(self.library, compiler)
 
-    def test_requires_both_static_calls_with_exact_owners_and_descriptors(self):
+    def test_requires_all_static_calls_with_exact_owners_and_descriptors(self):
         for call in CALLS:
+            mutated = call.replace("(", "(I", 1)
             for replacement in (
                 "",
                 call.replace("coroutines/", "other/", 1),
-                call.replace(VIEW, "Ljava/lang/Object;"),
+                mutated,
                 f"       1: ldc  #10    // String {call.strip()}",
             ):
                 self.javap.return_value = disassembly(METADATA["bundled"]).replace(call, replacement)
