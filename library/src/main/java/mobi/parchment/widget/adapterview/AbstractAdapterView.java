@@ -26,6 +26,7 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.AbsSavedState;
 import android.view.Display;
+import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
@@ -225,7 +226,18 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     private final Rect mMotionClipRectScratch = new Rect();
     private final Rect mMotionCanvasClipScratch = new Rect();
     private final RectF mMotionLayerBoundsScratch = new RectF();
-    private final ArrayList<View> mMotionTempHiddenViews = new ArrayList<>();
+    private int[] mHitTestOrderBuffer = EMPTY_INT_ARRAY;
+    private float[] mHitTestZBuffer = EMPTY_FLOAT_ARRAY;
+    private int mHitTestOrderDepth;
+    private final Matrix mMotionInverseMatrixScratch = new Matrix();
+    private final float[] mMotionPointScratch = new float[2];
+    private View mMotionTouchTarget;
+    private boolean mMotionTouchActive;
+    private boolean mSuperTouchActive;
+    private View mMotionHoverTarget;
+    private boolean mSuperHoverActive;
+    private boolean mHasPendingDataSetChange;
+    private int mLastLaidOutAdapterCount = INVALID_POSITION;
     private SceneHost mSceneHost;
     private CheckedItems mCheckedItems;
     private OnCheckedItemsChangedListener mCheckedListener;
@@ -920,12 +932,29 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!mHasMotionCulling) {
             return super.onRequestFocusInDescendants(direction, previous);
         }
-        final int hiddenStart = hideMotionCulledChildrenForDispatch();
-        try {
-            return super.onRequestFocusInDescendants(direction, previous);
-        } finally {
-            restoreMotionCulledChildrenAfterDispatch(hiddenStart);
+        final int count = getChildCount();
+        final int index;
+        final int increment;
+        final int end;
+        if ((direction & FOCUS_FORWARD) != 0) {
+            index = 0;
+            increment = 1;
+            end = count;
+        } else {
+            index = count - 1;
+            increment = -1;
+            end = -1;
         }
+        for (int i = index; i != end; i += increment) {
+            final View child = getChildAt(i);
+            if (child != null
+                    && child.getVisibility() == VISIBLE
+                    && !isMotionCulledChild(child)
+                    && child.requestFocus(direction, previous)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @Override
@@ -1442,6 +1471,35 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final int boundPositionForChild(final View child) {
         return mAdapterViewInitializer.getAdapterViewManager().viewportPosition(child);
+    }
+
+    final boolean isCardDeckTargetFresh(
+            @Nullable final View view, final int position, final int expectedBindingGen) {
+        if (mHasPendingDataSetChange
+                || (mLastLaidOutAdapterCount != INVALID_POSITION
+                        && getCount() != mLastLaidOutAdapterCount)
+                || mAdapterViewInitializer == null) {
+            return false;
+        }
+        final LayoutManager<Cell> layout = mAdapterViewInitializer.getLayoutManager();
+        if (expectedBindingGen != Integer.MIN_VALUE
+                && layout != null
+                && (layout.bindingGeneration() != expectedBindingGen || layout.hasPendingJump())) {
+            return false;
+        }
+        if (view == null) {
+            return true;
+        }
+        if (mAdapter == null || position < 0 || position >= mAdapter.getCount()) {
+            return false;
+        }
+        if (!mAdapter.hasStableIds()) {
+            return true;
+        }
+        final AdapterViewManager manager = mAdapterViewInitializer.getAdapterViewManager();
+        return manager == null
+                || !manager.hasRecordedId(view)
+                || manager.recordedIdValue(view) == mAdapter.getItemId(position);
     }
 
     final long bindGenerationForChild(final View child) {
@@ -2669,6 +2727,11 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mAdapterViewInitializer.getChildTouchListener().clearPendingScrollDisplacement();
         mNestedDrag.stopFling();
         cancelItemInteractions();
+        mMotionTouchTarget = null;
+        mMotionTouchActive = false;
+        mSuperTouchActive = false;
+        mMotionHoverTarget = null;
+        mSuperHoverActive = false;
         super.onDetachedFromWindow();
         cancelPrefetch();
         mTrajectoryPredictor.reset();
@@ -3265,6 +3328,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             return;
         }
         final boolean vertical = layoutManager.isVerticalScroll();
+        final boolean axisReversed = layoutManager.getScrollDirectionManager().reversed();
         final int viewportStart = vertical ? getPaddingTop() : getPaddingLeft();
         final int viewportEnd =
                 vertical ? getHeight() - getPaddingBottom() : getWidth() - getPaddingRight();
@@ -3287,6 +3351,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                     viewportStart,
                     viewportEnd,
                     vertical,
+                    axisReversed,
                     reducedMotion,
                     pinnedHeading);
             return;
@@ -3362,6 +3427,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             final int viewportStart,
             final int viewportEnd,
             final boolean vertical,
+            final boolean axisReversed,
             final boolean reducedMotion,
             @Nullable final View pinnedHeading) {
         ensureMotionBuffers(count);
@@ -3373,7 +3439,6 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         final float viewportExtent = Math.max(0f, (float) (viewportEnd - viewportStart));
         final float halfViewport = viewportExtent * 0.5f;
         final float viewportCenter = viewportStart + halfViewport;
-        final boolean rtl = getLayoutDirection() == LAYOUT_DIRECTION_RTL;
         final float density = ItemMotionPose.displayDensity(this);
         final ItemTransitions itemTransitions = mItemTransitions;
         final CardDeckTouchController cardDeck = mCardDeckController;
@@ -3418,6 +3483,12 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                 mMotionDimBuffer[index] = 0f;
                 mMotionSpecularBuffer[index] = 0f;
                 mMotionCulledBuffer[index] = false;
+                if (!hasFirstNonPinnedZ) {
+                    hasFirstNonPinnedZ = true;
+                    firstNonPinnedZ = 0f;
+                } else if (Float.compare(0f, firstNonPinnedZ) != 0) {
+                    hasVaryingZ = true;
+                }
                 continue;
             }
             final boolean controlledByCardDeck =
@@ -3441,7 +3512,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
                         childExtent,
                         vertical,
                         reducedMotion,
-                        rtl,
+                        axisReversed,
                         density,
                         scratch);
             } else {
@@ -3828,6 +3899,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (!layoutManager.replaceAdapter(adapter, preserve)) {
             return;
         }
+        mHasPendingDataSetChange = true;
         if (mCheckedItems != null) mCheckedItems.updated(null);
         sceneDataChanged();
 
@@ -3837,6 +3909,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     private void onAdapterDataSetChanged() {
+        mHasPendingDataSetChange = true;
         mCleanPreAttachLayout = false;
         mAttachAnimationLayoutOnly = false;
         mAdapterViewInitializer.getChildTouchListener().updateTrackedPosition(this, null);
@@ -4161,7 +4234,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     private void cancelItemInteractions() {
         if (mPinchZoomController != null) mPinchZoomController.cancelActiveInteraction();
-        if (mCardDeckController != null) mCardDeckController.cancelActiveInteraction();
+        if (mCardDeckController != null) mCardDeckController.onHostInteractionCancelled();
         if (mDragRangeSelectController != null) mDragRangeSelectController.cancelActiveSelection();
         if (mItemGestures != null) mItemGestures.cancel();
         if (mItemTransitions != null) mItemTransitions.cancel();
@@ -4335,6 +4408,10 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             applied = layoutFrameInternal(left, top, right, bottom, movementFrame);
         } finally {
             mInLayoutFrame = false;
+        }
+        if (!movementFrame && !mLastLayoutFrameAborted) {
+            mHasPendingDataSetChange = false;
+            mLastLaidOutAdapterCount = getCount();
         }
         applyItemMotionPolicyIfNeeded();
         drainWorkingRangeSpecUpdatesAfterLayout();
@@ -5233,22 +5310,89 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return layoutManager.getChildDrawingOrder(childCount, drawingPosition);
     }
 
-    final View childInDrawingOrder(final int childCount, final int drawingPosition) {
-        int index =
-                isChildrenDrawingOrderEnabled()
-                        ? getChildDrawingOrder(childCount, drawingPosition)
-                        : drawingPosition;
-        if (index < 0 || index >= childCount) {
-            index = drawingPosition;
+    final int[] acquireHitTestOrder(final int childCount) {
+        final int actualCount = Math.min(childCount, getChildCount());
+        if (actualCount <= 0) {
+            return EMPTY_INT_ARRAY;
+        }
+        final int[] order;
+        final float[] zValues;
+        if (mHitTestOrderDepth == 0) {
+            if (mHitTestOrderBuffer.length < actualCount) {
+                final int capacity = Math.max(actualCount, 8);
+                mHitTestOrderBuffer = new int[capacity];
+                mHitTestZBuffer = new float[capacity];
+            }
+            order = mHitTestOrderBuffer;
+            zValues = mHitTestZBuffer;
+        } else {
+            order = new int[actualCount];
+            zValues = new float[actualCount];
+        }
+        mHitTestOrderDepth++;
+        final boolean customOrder = isChildrenDrawingOrderEnabled();
+        boolean hasNonZeroZ = false;
+        for (int i = 0; i < actualCount; i++) {
+            int index = customOrder ? getChildDrawingOrder(actualCount, i) : i;
+            if (index < 0 || index >= actualCount) {
+                index = i;
+            }
+            order[i] = index;
+            final View child = getChildAt(index);
+            final float z = child != null ? child.getZ() : 0f;
+            final float safeZ = Float.isFinite(z) ? z : 0f;
+            zValues[i] = safeZ;
+            if (safeZ != 0f) {
+                hasNonZeroZ = true;
+            }
+        }
+        if (hasNonZeroZ && actualCount > 1) {
+            for (int i = 1; i < actualCount; i++) {
+                final int keyIndex = order[i];
+                final float keyZ = zValues[i];
+                int j = i - 1;
+                while (j >= 0 && zValues[j] > keyZ) {
+                    order[j + 1] = order[j];
+                    zValues[j + 1] = zValues[j];
+                    j--;
+                }
+                order[j + 1] = keyIndex;
+                zValues[j + 1] = keyZ;
+            }
+        }
+        return order;
+    }
+
+    final void releaseHitTestOrder(@NonNull final int[] order) {
+        if (order != EMPTY_INT_ARRAY && mHitTestOrderDepth > 0) {
+            mHitTestOrderDepth--;
+        }
+    }
+
+    @Nullable
+    final View childAtOrderedIndex(final int childCount, final int childIndex) {
+        if (childIndex < 0 || childIndex >= childCount) {
+            return null;
         }
         if (mHasMotionCulling
                 && mMotionChildCount == childCount
-                && index >= 0
-                && index < childCount
-                && mMotionCulledBuffer[index]) {
+                && mMotionCulledBuffer[childIndex]) {
             return null;
         }
-        return getChildAt(index);
+        return getChildAt(childIndex);
+    }
+
+    final View childInDrawingOrder(final int childCount, final int drawingPosition) {
+        final int actualCount = Math.min(childCount, getChildCount());
+        if (drawingPosition < 0 || drawingPosition >= actualCount) {
+            return getChildAt(drawingPosition);
+        }
+        final int[] order = acquireHitTestOrder(actualCount);
+        try {
+            return childAtOrderedIndex(actualCount, order[drawingPosition]);
+        } finally {
+            releaseHitTestOrder(order);
+        }
     }
 
     @Override
@@ -5609,60 +5753,204 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         return index >= 0 && index < mMotionChildCount && mMotionCulledBuffer[index];
     }
 
-    private boolean isMotionCulledOrDescendant(@Nullable final View view) {
-        if (!mHasMotionCulling || view == null || view == this) {
-            return false;
-        }
-        View current = view;
-        while (current != null) {
-            final ViewParent parent = current.getParent();
-            if (parent == this) {
-                return isMotionCulledChild(current);
-            }
-            current = parent instanceof View ? (View) parent : null;
-        }
-        return false;
-    }
-
     private void removeMotionCulledViews(final ArrayList<View> views, final int start) {
         if (!mHasMotionCulling || views == null) {
             return;
         }
         for (int index = views.size() - 1; index >= start; index--) {
-            if (isMotionCulledOrDescendant(views.get(index))) {
+            View current = views.get(index);
+            boolean culled = false;
+            if (current != null && current != this) {
+                while (current != null) {
+                    final ViewParent parent = current.getParent();
+                    if (parent == this) {
+                        culled = isMotionCulledChild(current);
+                        break;
+                    }
+                    current = parent instanceof View ? (View) parent : null;
+                }
+            }
+            if (culled) {
                 views.remove(index);
             }
         }
     }
 
-    private int hideMotionCulledChildrenForDispatch() {
-        final int startIndex = mMotionTempHiddenViews.size();
-        if (!mHasMotionCulling) {
-            return startIndex;
+    private boolean isPointInTransformedChild(
+            @NonNull final View child, final float x, final float y) {
+        final int width = child.getWidth();
+        final int height = child.getHeight();
+        if (width <= 0 || height <= 0) {
+            return false;
         }
-        final int count = getChildCount();
-        if (mMotionChildCount != count) {
-            return startIndex;
+        final float localX = x + getScrollX() - child.getLeft();
+        final float localY = y + getScrollY() - child.getTop();
+        final Matrix matrix = child.getMatrix();
+        final float mappedX;
+        final float mappedY;
+        if (matrix == null) {
+            mappedX = localX - child.getTranslationX();
+            mappedY = localY - child.getTranslationY();
+        } else if (matrix.isIdentity()) {
+            mappedX = localX;
+            mappedY = localY;
+        } else {
+            if (!matrix.invert(mMotionInverseMatrixScratch)) {
+                return false;
+            }
+            mMotionPointScratch[0] = localX;
+            mMotionPointScratch[1] = localY;
+            mMotionInverseMatrixScratch.mapPoints(mMotionPointScratch);
+            mappedX = mMotionPointScratch[0];
+            mappedY = mMotionPointScratch[1];
         }
-        for (int index = 0; index < count; index++) {
-            if (mMotionCulledBuffer[index]) {
-                final View child = getChildAt(index);
-                if (child != null && child.getVisibility() == VISIBLE) {
-                    mMotionTempHiddenViews.add(child);
-                    child.setVisibility(INVISIBLE);
+        return mappedX >= 0f && mappedX < width && mappedY >= 0f && mappedY < height;
+    }
+
+    private boolean dispatchTransformedMotionToChild(
+            @NonNull final MotionEvent event,
+            @NonNull final View child,
+            final boolean isTouch,
+            final boolean isHover,
+            final int overrideAction) {
+        final int originalAction = event.getAction();
+        final boolean changeAction = overrideAction != originalAction;
+        if (isTouch && overrideAction == MotionEvent.ACTION_CANCEL) {
+            final MotionEvent cancelEvent = MotionEvent.obtain(event);
+            try {
+                cancelEvent.setAction(MotionEvent.ACTION_CANCEL);
+                return child.dispatchTouchEvent(cancelEvent);
+            } finally {
+                cancelEvent.recycle();
+            }
+        }
+        final float offsetX = getScrollX() - child.getLeft();
+        final float offsetY = getScrollY() - child.getTop();
+        final Matrix matrix = child.getMatrix();
+        final boolean hasMatrix = matrix != null && !matrix.isIdentity();
+        final boolean needsPointerSource =
+                isHover && (event.getSource() & InputDevice.SOURCE_CLASS_POINTER) == 0;
+        if (!hasMatrix && !changeAction && !needsPointerSource) {
+            event.offsetLocation(offsetX, offsetY);
+            try {
+                return isTouch
+                        ? child.dispatchTouchEvent(event)
+                        : child.dispatchGenericMotionEvent(event);
+            } finally {
+                event.offsetLocation(-offsetX, -offsetY);
+            }
+        }
+        final MotionEvent transformed = MotionEvent.obtain(event);
+        try {
+            if (changeAction) {
+                transformed.setAction(overrideAction);
+            }
+            if (needsPointerSource) {
+                transformed.setSource(transformed.getSource() | InputDevice.SOURCE_CLASS_POINTER);
+            }
+            transformed.offsetLocation(offsetX, offsetY);
+            if (hasMatrix) {
+                if (!matrix.invert(mMotionInverseMatrixScratch)) {
+                    return false;
+                }
+                transformed.transform(mMotionInverseMatrixScratch);
+            }
+            return isTouch
+                    ? child.dispatchTouchEvent(transformed)
+                    : child.dispatchGenericMotionEvent(transformed);
+        } finally {
+            transformed.recycle();
+        }
+    }
+
+    private boolean dispatchMotionCulledTouchEvent(@NonNull final MotionEvent ev) {
+        final int action = ev.getAction();
+        final int actionMasked = action & MotionEvent.ACTION_MASK;
+        if (actionMasked == MotionEvent.ACTION_DOWN && mMotionTouchTarget != null) {
+            final View previous = mMotionTouchTarget;
+            mMotionTouchTarget = null;
+            dispatchTransformedMotionToChild(ev, previous, true, false, MotionEvent.ACTION_CANCEL);
+        }
+        final boolean intercepted;
+        if (actionMasked == MotionEvent.ACTION_DOWN || mMotionTouchTarget != null) {
+            if (!mChildDisallowsIntercept) {
+                intercepted = onInterceptTouchEvent(ev);
+                ev.setAction(action);
+            } else {
+                intercepted = false;
+            }
+        } else {
+            intercepted = true;
+        }
+        final boolean canceled = actionMasked == MotionEvent.ACTION_CANCEL;
+        boolean alreadyDispatched = false;
+        if (!canceled
+                && !intercepted
+                && mMotionTouchTarget == null
+                && (actionMasked == MotionEvent.ACTION_DOWN
+                        || actionMasked == MotionEvent.ACTION_HOVER_MOVE)) {
+            final int childCount = getChildCount();
+            if (childCount > 0) {
+                final float x = ev.getX(0);
+                final float y = ev.getY(0);
+                final int[] order = acquireHitTestOrder(childCount);
+                try {
+                    final int effectiveCount = Math.min(childCount, order.length);
+                    for (int i = effectiveCount - 1; i >= 0; i--) {
+                        final View child = childAtOrderedIndex(effectiveCount, order[i]);
+                        if (child == null
+                                || (child.getVisibility() != VISIBLE
+                                        && child.getAnimation() == null)
+                                || !isPointInTransformedChild(child, x, y)) {
+                            continue;
+                        }
+                        if (dispatchTransformedMotionToChild(ev, child, true, false, action)) {
+                            mMotionTouchTarget = child;
+                            alreadyDispatched = true;
+                            break;
+                        }
+                    }
+                } finally {
+                    releaseHitTestOrder(order);
                 }
             }
         }
-        return startIndex;
-    }
-
-    private void restoreMotionCulledChildrenAfterDispatch(final int startIndex) {
-        for (int index = mMotionTempHiddenViews.size() - 1; index >= startIndex; index--) {
-            final View child = mMotionTempHiddenViews.remove(index);
-            if (child.getVisibility() == INVISIBLE) {
-                child.setVisibility(VISIBLE);
+        final boolean handled;
+        if (mMotionTouchTarget == null) {
+            final int savedAction = ev.getAction();
+            if (canceled && savedAction != MotionEvent.ACTION_CANCEL) {
+                ev.setAction(MotionEvent.ACTION_CANCEL);
             }
+            try {
+                handled = onTouchEvent(ev);
+            } finally {
+                if (canceled && savedAction != MotionEvent.ACTION_CANCEL) {
+                    ev.setAction(savedAction);
+                }
+            }
+        } else if (alreadyDispatched) {
+            handled = true;
+        } else {
+            final boolean cancelChild = canceled || intercepted;
+            final View target = mMotionTouchTarget;
+            if (cancelChild) {
+                mMotionTouchTarget = null;
+            }
+            handled =
+                    dispatchTransformedMotionToChild(
+                            ev,
+                            target,
+                            true,
+                            false,
+                            cancelChild ? MotionEvent.ACTION_CANCEL : action);
         }
+        if (canceled
+                || actionMasked == MotionEvent.ACTION_UP
+                || actionMasked == MotionEvent.ACTION_HOVER_MOVE) {
+            mMotionTouchTarget = null;
+            mMotionTouchActive = false;
+        }
+        return handled;
     }
 
     @Override
@@ -6014,15 +6302,135 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         if (mPassive) {
             return false;
         }
+        final int action = event.getAction();
+        if (!mHasMotionCulling && mMotionHoverTarget == null) {
+            mSuperHoverActive =
+                    action == MotionEvent.ACTION_HOVER_ENTER
+                            || action == MotionEvent.ACTION_HOVER_MOVE;
+            return super.dispatchHoverEvent(event);
+        }
+        if (mSuperHoverActive) {
+            mSuperHoverActive = false;
+            final MotionEvent exitEvent = MotionEvent.obtain(event);
+            try {
+                exitEvent.setAction(MotionEvent.ACTION_HOVER_EXIT);
+                super.dispatchHoverEvent(exitEvent);
+            } finally {
+                exitEvent.recycle();
+            }
+        }
+        final View previousTarget = mMotionHoverTarget;
+        View nextTarget = null;
+        boolean handled = false;
+        if (action != MotionEvent.ACTION_HOVER_EXIT) {
+            final int childCount = getChildCount();
+            if (childCount > 0) {
+                final float x = event.getX();
+                final float y = event.getY();
+                final int[] order = acquireHitTestOrder(childCount);
+                try {
+                    final int effectiveCount = Math.min(childCount, order.length);
+                    for (int i = effectiveCount - 1; i >= 0; i--) {
+                        final View child = childAtOrderedIndex(effectiveCount, order[i]);
+                        if (child == null
+                                || (child.getVisibility() != VISIBLE
+                                        && child.getAnimation() == null)
+                                || !isPointInTransformedChild(child, x, y)) {
+                            continue;
+                        }
+                        if (child == previousTarget) {
+                            nextTarget = child;
+                            handled =
+                                    action == MotionEvent.ACTION_HOVER_MOVE
+                                            && dispatchTransformedMotionToChild(
+                                                    event,
+                                                    child,
+                                                    false,
+                                                    true,
+                                                    MotionEvent.ACTION_HOVER_MOVE);
+                            break;
+                        }
+                        boolean entered =
+                                dispatchTransformedMotionToChild(
+                                        event, child, false, true, MotionEvent.ACTION_HOVER_ENTER);
+                        if (action == MotionEvent.ACTION_HOVER_MOVE
+                                && child.getParent() == this
+                                && !isMotionCulledChild(child)) {
+                            entered |=
+                                    dispatchTransformedMotionToChild(
+                                            event,
+                                            child,
+                                            false,
+                                            true,
+                                            MotionEvent.ACTION_HOVER_MOVE);
+                        }
+                        if (entered) {
+                            nextTarget = child;
+                            handled = true;
+                            break;
+                        }
+                    }
+                } finally {
+                    releaseHitTestOrder(order);
+                }
+            }
+        }
+        if (previousTarget != null && previousTarget != nextTarget) {
+            if (previousTarget.getParent() == this && !isMotionCulledChild(previousTarget)) {
+                dispatchTransformedMotionToChild(
+                        event, previousTarget, false, true, MotionEvent.ACTION_HOVER_EXIT);
+            }
+        }
+        mMotionHoverTarget = nextTarget;
+        return handled || onHoverEvent(event);
+    }
+
+    @Override
+    protected boolean dispatchGenericPointerEvent(final MotionEvent event) {
+        if (mPassive) {
+            return false;
+        }
         if (!mHasMotionCulling) {
-            return super.dispatchHoverEvent(event);
+            return super.dispatchGenericPointerEvent(event);
         }
-        final int hiddenStart = hideMotionCulledChildrenForDispatch();
-        try {
-            return super.dispatchHoverEvent(event);
-        } finally {
-            restoreMotionCulledChildrenAfterDispatch(hiddenStart);
+        final int childCount = getChildCount();
+        if (childCount > 0) {
+            final float x = event.getX();
+            final float y = event.getY();
+            final int[] order = acquireHitTestOrder(childCount);
+            try {
+                final int effectiveCount = Math.min(childCount, order.length);
+                for (int i = effectiveCount - 1; i >= 0; i--) {
+                    final View child = childAtOrderedIndex(effectiveCount, order[i]);
+                    if (child == null
+                            || (child.getVisibility() != VISIBLE && child.getAnimation() == null)
+                            || !isPointInTransformedChild(child, x, y)) {
+                        continue;
+                    }
+                    if (dispatchTransformedMotionToChild(
+                            event, child, false, false, event.getAction())) {
+                        return true;
+                    }
+                }
+            } finally {
+                releaseHitTestOrder(order);
+            }
         }
+        return false;
+    }
+
+    @Override
+    protected boolean dispatchGenericFocusedEvent(final MotionEvent event) {
+        if (mPassive) {
+            return false;
+        }
+        if (mHasMotionCulling) {
+            final View focusedChild = getFocusedChild();
+            if (focusedChild != null && isMotionCulledChild(focusedChild)) {
+                return false;
+            }
+        }
+        return super.dispatchGenericFocusedEvent(event);
     }
 
     @Override
@@ -6374,19 +6782,46 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mDispatchingTouch = true;
         mGestureObserved = false;
         mHandledOwnTouch = false;
-        final boolean hideCulled =
-                mHasMotionCulling
-                        && (action == MotionEvent.ACTION_DOWN
-                                || action == MotionEvent.ACTION_POINTER_DOWN
-                                || action == MotionEvent.ACTION_HOVER_MOVE);
-        final int hiddenStart = hideCulled ? hideMotionCulledChildrenForDispatch() : -1;
         final boolean handled;
         try {
-            handled = super.dispatchTouchEvent(event);
-        } finally {
-            if (hideCulled) {
-                restoreMotionCulledChildrenAfterDispatch(hiddenStart);
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (mHasMotionCulling) {
+                    if (mSuperTouchActive) {
+                        mSuperTouchActive = false;
+                        final MotionEvent cancelSuper = MotionEvent.obtain(event);
+                        try {
+                            cancelSuper.setAction(MotionEvent.ACTION_CANCEL);
+                            super.dispatchTouchEvent(cancelSuper);
+                        } finally {
+                            cancelSuper.recycle();
+                        }
+                    }
+                    mMotionTouchActive = true;
+                    handled = dispatchMotionCulledTouchEvent(event);
+                } else {
+                    if (mMotionTouchTarget != null) {
+                        final View previous = mMotionTouchTarget;
+                        mMotionTouchTarget = null;
+                        dispatchTransformedMotionToChild(
+                                event, previous, true, false, MotionEvent.ACTION_CANCEL);
+                    }
+                    mMotionTouchActive = false;
+                    mSuperTouchActive = true;
+                    handled = super.dispatchTouchEvent(event);
+                }
+            } else if (mMotionTouchActive) {
+                handled = dispatchMotionCulledTouchEvent(event);
+            } else if (mSuperTouchActive) {
+                handled = super.dispatchTouchEvent(event);
+                if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                    mSuperTouchActive = false;
+                }
+            } else if (mHasMotionCulling) {
+                handled = dispatchMotionCulledTouchEvent(event);
+            } else {
+                handled = super.dispatchTouchEvent(event);
             }
+        } finally {
             mDispatchingTouch = false;
         }
         if (action == MotionEvent.ACTION_DOWN) {
@@ -6894,6 +7329,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             view.clearAnimation();
         }
         if (view.getParent() != this) {
+            if (mMotionTouchTarget == view) mMotionTouchTarget = null;
+            if (mMotionHoverTarget == view) mMotionHoverTarget = null;
             if (mCardDeckController != null) {
                 mCardDeckController.onHostChildRemoved(view);
             }
@@ -6906,6 +7343,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
         mDetachedViews.add(view);
         mMotionChildCount = 0;
         mChildrenChanged = true;
+        if (mMotionTouchTarget == view) mMotionTouchTarget = null;
+        if (mMotionHoverTarget == view) mMotionHoverTarget = null;
         if (mCardDeckController != null) {
             mCardDeckController.onHostChildRemoved(view);
         }
@@ -7036,6 +7475,8 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             removeViewInLayout(view);
         }
         mMotionChildCount = 0;
+        if (mMotionTouchTarget == view) mMotionTouchTarget = null;
+        if (mMotionHoverTarget == view) mMotionHoverTarget = null;
         if (mCardDeckController != null) mCardDeckController.onHostChildRemoved(view);
         if (mItemMotionPolicy != null) mItemMotionPolicy.reset(view);
         final boolean inOverlay = mItemTransitions != null && mItemTransitions.removed(view);
@@ -7237,6 +7678,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
             if (mView.mItemGestures != null) mView.mItemGestures.cancel();
             mView.cancelPrefetch();
             if (!update.changesStructure()) return;
+            mView.mHasPendingDataSetChange = true;
             mView.mTrajectoryPredictor.reset();
             mView.mTouchPredictionController.reset();
             mView.mHasCoalescedDragPending = false;

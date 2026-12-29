@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
 import android.graphics.Matrix;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
@@ -20,6 +21,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Objects;
+import mobi.parchment.R;
 
 /**
  * Interactive 2D swipe-peel and wallet-focus touch controller for {@link AbstractAdapterView} card
@@ -53,6 +55,10 @@ public final class CardDeckTouchController {
     private static final long DETACHED_FRAME_DELAY_MS = 16L;
     private static final long STATIONARY_RELEASE_DECAY_MS = 100L;
     private static final float REVERSE_CANCEL_VELOCITY_FACTOR = 0.5f;
+    private static final String KEY_UNDO_POSITIONS = "parchment.card_deck.undo_positions";
+    private static final String KEY_UNDO_ITEM_IDS = "parchment.card_deck.undo_item_ids";
+    private static final String KEY_UNDO_DIRECTIONS = "parchment.card_deck.undo_directions";
+    private static final String KEY_FOCUSED_POSITION = "parchment.card_deck.focused_position";
 
     /** Cardinal swipe directions recognized by {@link CardDeckTouchController}. */
     public enum SwipeDirection {
@@ -216,11 +222,11 @@ public final class CardDeckTouchController {
     private final View.OnAttachStateChangeListener mAttachListener = new HostAttachListener(this);
     private final Matrix mInverseMatrix = new Matrix();
     private final float[] mTouchPoint = new float[2];
-    private final int mActionDismissLeftId = View.generateViewId();
-    private final int mActionDismissRightId = View.generateViewId();
-    private final int mActionDismissUpId = View.generateViewId();
-    private final int mActionDismissDownId = View.generateViewId();
-    private final int mActionUndoId = View.generateViewId();
+    private final int mActionDismissLeftId = R.id.parchment_card_deck_dismiss_left;
+    private final int mActionDismissRightId = R.id.parchment_card_deck_dismiss_right;
+    private final int mActionDismissUpId = R.id.parchment_card_deck_dismiss_up;
+    private final int mActionDismissDownId = R.id.parchment_card_deck_dismiss_down;
+    private final int mActionUndoId = R.id.parchment_card_deck_undo;
 
     private AbstractAdapterView<?, ?> mHost;
     private State mState = State.IDLE;
@@ -271,6 +277,8 @@ public final class CardDeckTouchController {
     private float mBaseAlpha = 1f;
     private float mNextBaseScaleX = 1f;
     private float mNextBaseScaleY = 1f;
+    private long mActiveBindGeneration;
+    private long mNextBindGeneration;
 
     private float mAnimStartX;
     private float mAnimStartY;
@@ -347,7 +355,8 @@ public final class CardDeckTouchController {
     @MainThread
     public void detach() {
         cancelActiveInteraction();
-        restoreAndClearParkedCards();
+        restoreParkedCards(
+                AbstractAdapterView.INVALID_POSITION, AbstractAdapterView.INVALID_ROW_ID, true);
         recycleVelocityTracker();
         final AbstractAdapterView<?, ?> host = mHost;
         mHost = null;
@@ -629,8 +638,91 @@ public final class CardDeckTouchController {
     /** Clears all stored entries in the undo history without invoking listeners. */
     @MainThread
     public void clearUndoHistory() {
+        for (int i = 0; i < mUndoDirections.length; i++) {
+            mUndoDirections[i] = null;
+        }
         mUndoHead = 0;
         mUndoSize = 0;
+    }
+
+    /**
+     * Captures this controller's ordered undo stack and focused position into a {@link Bundle} for
+     * configuration changes or process state restoration.
+     *
+     * <p>The returned bundle preserves dismissed card positions, adapter item IDs, and swipe
+     * directions from oldest to newest along with {@link #getFocusedPosition()}, and can be passed
+     * to {@link #restoreState(Bundle)} on a newly created or reattached controller.
+     *
+     * @return non-null {@link Bundle} containing serialized deck undo history and focus state
+     */
+    @NonNull
+    @MainThread
+    public Bundle saveState() {
+        final Bundle out = new Bundle();
+        final int size = mUndoSize;
+        final int[] positions = new int[size];
+        final long[] itemIds = new long[size];
+        final int[] directionOrdinals = new int[size];
+        if (size > 0 && mUndoCapacity > 0) {
+            final int oldest = (mUndoHead - size + mUndoCapacity) % mUndoCapacity;
+            for (int i = 0; i < size; i++) {
+                final int slot = (oldest + i) % mUndoCapacity;
+                positions[i] = mUndoPositions[slot];
+                itemIds[i] = mUndoItemIds[slot];
+                final SwipeDirection dir = mUndoDirections[slot];
+                directionOrdinals[i] = dir != null ? dir.ordinal() : SwipeDirection.NONE.ordinal();
+            }
+        }
+        out.putIntArray(KEY_UNDO_POSITIONS, positions);
+        out.putLongArray(KEY_UNDO_ITEM_IDS, itemIds);
+        out.putIntArray(KEY_UNDO_DIRECTIONS, directionOrdinals);
+        out.putInt(KEY_FOCUSED_POSITION, mFocusedPosition);
+        return out;
+    }
+
+    /**
+     * Restores the ordered undo stack and focused position previously captured by {@link
+     * #saveState()}.
+     *
+     * <p>Passing {@code null} is a no-op. Existing undo history is replaced, malformed or
+     * out-of-range entries are ignored, and if the saved undo stack exceeds {@link
+     * #getUndoCapacity()} only the most recent {@link #getUndoCapacity()} entries are retained.
+     *
+     * @param state saved state bundle produced by {@link #saveState()}, or {@code null}
+     */
+    @MainThread
+    public void restoreState(@Nullable final Bundle state) {
+        if (state == null) {
+            return;
+        }
+        clearUndoHistory();
+        final int focused =
+                state.getInt(KEY_FOCUSED_POSITION, AbstractAdapterView.INVALID_POSITION);
+        mFocusedPosition = focused >= 0 ? focused : AbstractAdapterView.INVALID_POSITION;
+        if (mUndoCapacity == 0) {
+            return;
+        }
+        final int[] positions = state.getIntArray(KEY_UNDO_POSITIONS);
+        final long[] itemIds = state.getLongArray(KEY_UNDO_ITEM_IDS);
+        final int[] directionOrdinals = state.getIntArray(KEY_UNDO_DIRECTIONS);
+        if (positions == null || itemIds == null || directionOrdinals == null) {
+            return;
+        }
+        final int count =
+                Math.min(positions.length, Math.min(itemIds.length, directionOrdinals.length));
+        final SwipeDirection[] directions = SwipeDirection.values();
+        for (int i = 0; i < count; i++) {
+            final int pos = positions[i];
+            final int ordinal = directionOrdinals[i];
+            if (pos < 0 || ordinal < 0 || ordinal >= directions.length) {
+                continue;
+            }
+            final SwipeDirection dir = directions[ordinal];
+            if (dir == SwipeDirection.NONE) {
+                continue;
+            }
+            pushUndoEntry(pos, itemIds[i], dir);
+        }
     }
 
     /**
@@ -642,29 +734,37 @@ public final class CardDeckTouchController {
      * @param direction non-null target {@link SwipeDirection} (must not be {@link
      *     SwipeDirection#NONE})
      * @return {@code true} if dismissal was started or committed, {@code false} if detached,
-     *     disallowed, or no frontmost card is available
+     *     disallowed, awaiting layout after a data change, or no frontmost card is available
      * @throws NullPointerException if {@code direction} is {@code null}
      */
     @MainThread
     public boolean dismiss(@NonNull final SwipeDirection direction) {
         Objects.requireNonNull(direction, "direction");
-        if (mHost == null
-                || !mHost.isEnabled()
+        final AbstractAdapterView<?, ?> host = mHost;
+        if (host == null
+                || !host.isEnabled()
                 || direction == SwipeDirection.NONE
                 || !isDirectionAllowed(direction)) {
             return false;
         }
+        final LayoutManager<?> layoutBefore = host.sceneLayout();
+        final int generationBefore = layoutBefore != null ? layoutBefore.bindingGeneration() : 0;
         if (mState == State.DISMISSING) {
             finishPendingDismissImmediately();
         } else if (mState != State.IDLE) {
             cancelActiveInteraction();
         }
+        final AbstractAdapterView<?, ?> currentHost = mHost;
+        if (currentHost == null || !currentHost.isEnabled() || !isDirectionAllowed(direction)) {
+            return false;
+        }
         final View frontCard = findFrontmostCard();
         if (frontCard == null) {
             return false;
         }
-        final int position = mHost.getPositionForView(frontCard);
-        if (position == AbstractAdapterView.INVALID_POSITION) {
+        final int position = currentHost.getPositionForView(frontCard);
+        if (position == AbstractAdapterView.INVALID_POSITION
+                || !currentHost.isCardDeckTargetFresh(frontCard, position, generationBefore)) {
             return false;
         }
         mActiveCard = frontCard;
@@ -700,7 +800,7 @@ public final class CardDeckTouchController {
         final SwipeDirection previousDirection = mUndoDirections[mUndoHead];
         mUndoDirections[mUndoHead] = null;
 
-        restoreAndClearParkedCards();
+        restoreParkedCards(position, itemId, false);
 
         final OnCardUndoListener listener = mOnCardUndoListener;
         if (listener != null) {
@@ -710,8 +810,13 @@ public final class CardDeckTouchController {
         if (host != null) {
             final int count = host.getCount();
             if (position >= 0 && position < count) {
-                final int centeredOffset = computeCenteredOffset(host, position);
-                host.scrollToPositionWithOffset(position, centeredOffset);
+                final LayoutManager<?> layout = host.sceneLayout();
+                final boolean center =
+                        (layout != null && layout.getEffectiveSnapPosition() == SnapPosition.center)
+                                || host.getItemMotionPolicy()
+                                        instanceof MotionTransform3D.InternalSpatialEvaluator;
+                final int offset = center ? computeCenteredOffset(host, position) : 0;
+                host.scrollToPositionWithOffset(position, offset);
             }
             host.refreshItemMotion();
             host.invalidate();
@@ -737,13 +842,22 @@ public final class CardDeckTouchController {
         } else if (mState != State.IDLE) {
             cancelActiveInteraction();
         }
-        restoreAndClearParkedCards();
+        final AbstractAdapterView<?, ?> currentHost = mHost;
+        if (currentHost == null || position >= currentHost.getCount()) {
+            return false;
+        }
+        restoreParkedCards(position, Long.MIN_VALUE, false);
         mFocusedPosition = position;
         final long itemId = resolveItemId(position);
-        final int offset = shouldCenterOnFocus(host) ? computeCenteredOffset(host, position) : 0;
-        host.scrollToPositionWithOffset(position, offset);
-        host.refreshItemMotion();
-        host.invalidate();
+        final LayoutManager<?> layout = currentHost.sceneLayout();
+        final boolean center =
+                (layout != null && layout.getEffectiveSnapPosition() == SnapPosition.center)
+                        || currentHost.getItemMotionPolicy()
+                                instanceof MotionTransform3D.InternalSpatialEvaluator;
+        final int offset = center ? computeCenteredOffset(currentHost, position) : 0;
+        currentHost.scrollToPositionWithOffset(position, offset);
+        currentHost.refreshItemMotion();
+        currentHost.invalidate();
         final OnCardFocusListener listener = mOnCardFocusListener;
         if (listener != null) {
             listener.onCardFocused(position, itemId);
@@ -802,22 +916,30 @@ public final class CardDeckTouchController {
             if (mAllowLeft) {
                 info.addAction(
                         new AccessibilityNodeInfo.AccessibilityAction(
-                                mActionDismissLeftId, "Dismiss card left"));
+                                mActionDismissLeftId,
+                                mHost.getResources()
+                                        .getText(R.string.parchment_card_deck_dismiss_left)));
             }
             if (mAllowRight) {
                 info.addAction(
                         new AccessibilityNodeInfo.AccessibilityAction(
-                                mActionDismissRightId, "Dismiss card right"));
+                                mActionDismissRightId,
+                                mHost.getResources()
+                                        .getText(R.string.parchment_card_deck_dismiss_right)));
             }
             if (mAllowUp) {
                 info.addAction(
                         new AccessibilityNodeInfo.AccessibilityAction(
-                                mActionDismissUpId, "Dismiss card up"));
+                                mActionDismissUpId,
+                                mHost.getResources()
+                                        .getText(R.string.parchment_card_deck_dismiss_up)));
             }
             if (mAllowDown) {
                 info.addAction(
                         new AccessibilityNodeInfo.AccessibilityAction(
-                                mActionDismissDownId, "Dismiss card down"));
+                                mActionDismissDownId,
+                                mHost.getResources()
+                                        .getText(R.string.parchment_card_deck_dismiss_down)));
             }
             if (mAllowLeft || mAllowRight || mAllowUp || mAllowDown) {
                 info.addAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_DISMISS);
@@ -826,7 +948,8 @@ public final class CardDeckTouchController {
         if (canUndo()) {
             info.addAction(
                     new AccessibilityNodeInfo.AccessibilityAction(
-                            mActionUndoId, "Undo dismissed card"));
+                            mActionUndoId,
+                            mHost.getResources().getText(R.string.parchment_card_deck_undo)));
         }
     }
 
@@ -855,7 +978,16 @@ public final class CardDeckTouchController {
             return dismiss(SwipeDirection.DOWN);
         }
         if (action == AccessibilityNodeInfo.ACTION_DISMISS) {
-            final SwipeDirection primary = firstAllowedDirection();
+            final SwipeDirection primary =
+                    mAllowRight
+                            ? SwipeDirection.RIGHT
+                            : (mAllowLeft
+                                    ? SwipeDirection.LEFT
+                                    : (mAllowUp
+                                            ? SwipeDirection.UP
+                                            : (mAllowDown
+                                                    ? SwipeDirection.DOWN
+                                                    : SwipeDirection.NONE)));
             return primary != SwipeDirection.NONE && dismiss(primary);
         }
         if (action == mActionUndoId) {
@@ -884,6 +1016,13 @@ public final class CardDeckTouchController {
         for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
             final ParkedCard parked = mParkedDismissedCards.get(index);
             if (host == null || parked.mView.getParent() != host) {
+                if (host != null
+                        && host.bindGenerationForChild(parked.mView) == parked.mBindGeneration) {
+                    parked.mView.setTranslationX(parked.mBaseTranslationX);
+                    parked.mView.setTranslationY(parked.mBaseTranslationY);
+                    parked.mView.setRotation(parked.mBaseRotation);
+                    parked.mView.setAlpha(parked.mBaseAlpha);
+                }
                 mParkedDismissedCards.remove(index);
                 continue;
             }
@@ -905,13 +1044,62 @@ public final class CardDeckTouchController {
         }
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            return handleActionDown(event);
+            return handleActionDown(host, event);
         }
         if (mState == State.IDLE || mState == State.SNAPPING_BACK || mState == State.DISMISSING) {
             return false;
         }
         if (action == MotionEvent.ACTION_MOVE) {
-            return handleActionMove(event);
+            final int pointerIndex = event.findPointerIndex(mActivePointerId);
+            if (pointerIndex < 0) {
+                return mState == State.DRAGGING;
+            }
+            final float x = event.getX(pointerIndex);
+            final float y = event.getY(pointerIndex);
+            final float dx = x - mDownX;
+            final float dy = y - mDownY;
+            if (mState == State.TRACKING_BACKGROUND) {
+                if (host.isDisallowInterceptActive() || Math.hypot(dx, dy) > mTouchSlop) {
+                    clearTrackingState();
+                }
+                return false;
+            }
+            recordMoveVelocity(event, x, y);
+            if (mState == State.TRACKING_FRONT) {
+                if (host.isDisallowInterceptActive()) {
+                    clearTrackingState();
+                    recycleVelocityTracker();
+                    return false;
+                }
+                if (Math.hypot(dx, dy) <= mTouchSlop) {
+                    return false;
+                }
+                final SwipeDirection initialDirection = resolveDragDirection(dx, dy);
+                if (!isDirectionAllowed(initialDirection)
+                        || mActiveCard == null
+                        || mActiveCard.getParent() != host) {
+                    clearTrackingState();
+                    recycleVelocityTracker();
+                    return false;
+                }
+                captureCardBaselines(mActiveCard, mNextCard);
+                mState = State.DRAGGING;
+                host.cancelCollectionTouch(event);
+                if (mHost == null || mState != State.DRAGGING) {
+                    return false;
+                }
+                final ViewParent parent = mHost.getParent();
+                if (parent != null) {
+                    parent.requestDisallowInterceptTouchEvent(true);
+                }
+                applyDragVisuals(dx, dy, true);
+                return true;
+            }
+            if (mState == State.DRAGGING) {
+                applyDragVisuals(dx, dy, true);
+                return true;
+            }
+            return false;
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN) {
             if (mState == State.TRACKING_BACKGROUND) {
@@ -921,22 +1109,85 @@ public final class CardDeckTouchController {
             return mState == State.DRAGGING;
         }
         if (action == MotionEvent.ACTION_POINTER_UP) {
-            return handlePointerUp(event);
+            final int pointerIndex = event.getActionIndex();
+            if (event.getPointerId(pointerIndex) != mActivePointerId) {
+                return mState == State.DRAGGING;
+            }
+            if (mState == State.TRACKING_BACKGROUND) {
+                clearTrackingState();
+                return false;
+            }
+            if (event.getPointerCount() > 1
+                    && (mState == State.DRAGGING || mState == State.TRACKING_FRONT)) {
+                final int newPointerIndex = pointerIndex == 0 ? 1 : 0;
+                final float oldX = event.getX(pointerIndex);
+                final float oldY = event.getY(pointerIndex);
+                final float newX = event.getX(newPointerIndex);
+                final float newY = event.getY(newPointerIndex);
+                if (mState == State.DRAGGING) {
+                    mDownX = newX - mCurrentDx;
+                    mDownY = newY - mCurrentDy;
+                } else {
+                    mDownX = newX - (oldX - mDownX);
+                    mDownY = newY - (oldY - mDownY);
+                }
+                mActivePointerId = event.getPointerId(newPointerIndex);
+                mLastX = newX;
+                mLastY = newY;
+                mLastEventTimeMs = event.getEventTime();
+                mDeltaVx = 0f;
+                mDeltaVy = 0f;
+                if (mVelocityTracker != null) {
+                    mVelocityTracker.clear();
+                }
+                return mState == State.DRAGGING;
+            }
+            if (mState == State.DRAGGING) {
+                return handleActionUp(event);
+            }
+            clearTrackingState();
+            recycleVelocityTracker();
+            return false;
         }
         if (action == MotionEvent.ACTION_UP) {
             return handleActionUp(event);
         }
         if (action == MotionEvent.ACTION_CANCEL) {
-            return handleActionCancel();
+            if (mState == State.DRAGGING) {
+                recycleVelocityTracker();
+                final ViewParent parent = host.getParent();
+                if (parent != null) {
+                    parent.requestDisallowInterceptTouchEvent(false);
+                }
+                startSnapBackAnimation(mCurrentDx, mCurrentDy, 0f, 0f);
+                return true;
+            }
+            clearTrackingState();
+            recycleVelocityTracker();
+            return false;
         }
         return mState == State.DRAGGING;
+    }
+
+    void onHostInteractionCancelled() {
+        if (mState == State.DISMISSING) {
+            finishPendingDismissImmediately();
+        } else {
+            cancelActiveInteraction();
+        }
     }
 
     void cancelActiveInteraction() {
         stopAnimationTicker();
         recycleVelocityTracker();
-        final boolean wasDragging = mState == State.DRAGGING;
-        if (wasDragging && mHost != null) {
+        final State previousState = mState;
+        final int previousPosition = mActivePosition;
+        final boolean hadProgress =
+                previousState == State.DRAGGING
+                        || previousState == State.SNAPPING_BACK
+                        || mSwipeProgressX != 0f
+                        || mSwipeProgressY != 0f;
+        if (previousState == State.DRAGGING && mHost != null) {
             final ViewParent parent = mHost.getParent();
             if (parent != null) {
                 parent.requestDisallowInterceptTouchEvent(false);
@@ -944,10 +1195,36 @@ public final class CardDeckTouchController {
         }
         restoreActiveAndNextCards();
         clearTrackingState();
+        final OnSwipeProgressListener listener = mOnSwipeProgressListener;
+        if (hadProgress
+                && listener != null
+                && previousPosition != AbstractAdapterView.INVALID_POSITION) {
+            listener.onSwipeProgress(previousPosition, 0f, 0f, SwipeDirection.NONE);
+        }
     }
 
     void onHostChildRemoved(@NonNull final View child) {
-        removeParkedCard(child);
+        final AbstractAdapterView<?, ?> host = mHost;
+        for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+            final ParkedCard parked = mParkedDismissedCards.get(index);
+            if (parked.mView == child) {
+                if (host == null || host.bindGenerationForChild(child) == parked.mBindGeneration) {
+                    parked.mView.setTranslationX(parked.mBaseTranslationX);
+                    parked.mView.setTranslationY(parked.mBaseTranslationY);
+                    parked.mView.setRotation(parked.mBaseRotation);
+                    parked.mView.setAlpha(parked.mBaseAlpha);
+                }
+                mParkedDismissedCards.remove(index);
+            }
+        }
+        if (mState == State.DISMISSING && child == mNextCard && child != mActiveCard) {
+            if (host == null || host.bindGenerationForChild(child) == mNextBindGeneration) {
+                child.setScaleX(mNextBaseScaleX);
+                child.setScaleY(mNextBaseScaleY);
+            }
+            mNextCard = null;
+            return;
+        }
         if (child == mActiveCard || child == mNextCard || child == mTappedBackgroundCard) {
             if (mState == State.DISMISSING && child == mActiveCard) {
                 finishPendingDismissImmediately();
@@ -957,58 +1234,17 @@ public final class CardDeckTouchController {
         }
     }
 
-    private boolean handlePointerUp(@NonNull final MotionEvent event) {
-        final int pointerIndex = event.getActionIndex();
-        if (event.getPointerId(pointerIndex) != mActivePointerId) {
-            return mState == State.DRAGGING;
-        }
-        if (mState == State.TRACKING_BACKGROUND) {
-            clearTrackingState();
-            return false;
-        }
-        if (event.getPointerCount() > 1
-                && (mState == State.DRAGGING || mState == State.TRACKING_FRONT)) {
-            final int newPointerIndex = pointerIndex == 0 ? 1 : 0;
-            final float oldX = event.getX(pointerIndex);
-            final float oldY = event.getY(pointerIndex);
-            final float newX = event.getX(newPointerIndex);
-            final float newY = event.getY(newPointerIndex);
-            if (mState == State.DRAGGING) {
-                mDownX = newX - mCurrentDx;
-                mDownY = newY - mCurrentDy;
-            } else {
-                mDownX = newX - (oldX - mDownX);
-                mDownY = newY - (oldY - mDownY);
-            }
-            mActivePointerId = event.getPointerId(newPointerIndex);
-            mLastX = newX;
-            mLastY = newY;
-            mLastEventTimeMs = event.getEventTime();
-            mDeltaVx = 0f;
-            mDeltaVy = 0f;
-            if (mVelocityTracker != null) {
-                mVelocityTracker.clear();
-            }
-            return mState == State.DRAGGING;
-        }
-        if (mState == State.DRAGGING) {
-            return handleActionUp(event);
-        }
-        clearTrackingState();
-        recycleVelocityTracker();
-        return false;
-    }
-
-    private boolean handleActionDown(@NonNull final MotionEvent event) {
+    private boolean handleActionDown(
+            @NonNull final AbstractAdapterView<?, ?> host, @NonNull final MotionEvent event) {
         if (mState == State.SNAPPING_BACK
                 && mActiveCard != null
-                && mActiveCard.getParent() == mHost
+                && mActiveCard.getParent() == host
                 && hitTestsChild(
                         mActiveCard,
                         event.getX(),
                         event.getY(),
-                        mHost.getScrollX(),
-                        mHost.getScrollY())) {
+                        host.getScrollX(),
+                        host.getScrollY())) {
             stopAnimationTicker();
             final float x = event.getX();
             final float y = event.getY();
@@ -1020,9 +1256,14 @@ public final class CardDeckTouchController {
             mLastEventTimeMs = event.getEventTime();
             mDeltaVx = 0f;
             mDeltaVy = 0f;
-            ensureVelocityTracker().addMovement(event);
+            if (mVelocityTracker == null) {
+                mVelocityTracker = VelocityTracker.obtain();
+            } else {
+                mVelocityTracker.clear();
+            }
+            mVelocityTracker.addMovement(event);
             mState = State.DRAGGING;
-            final ViewParent parent = mHost.getParent();
+            final ViewParent parent = host.getParent();
             if (parent != null) {
                 parent.requestDisallowInterceptTouchEvent(true);
             }
@@ -1033,17 +1274,45 @@ public final class CardDeckTouchController {
         } else if (mState != State.IDLE) {
             cancelActiveInteraction();
         }
+        final AbstractAdapterView<?, ?> currentHost = mHost;
+        if (currentHost == null
+                || !currentHost.isEnabled()
+                || !currentHost.isCardDeckTargetFresh(null, 0, Integer.MIN_VALUE)) {
+            return false;
+        }
         final View frontCard = findFrontmostCard();
         if (frontCard == null) {
             return false;
         }
-        final View hitCard = hitTestCard(event.getX(), event.getY());
+        View hitCard = null;
+        final LayoutManager<?> hitLayout = currentHost.sceneLayout();
+        final View hitPinned = hitLayout != null ? hitLayout.getPinnedHeading() : null;
+        final int hitChildCount = currentHost.getChildCount();
+        final int hitScrollX = currentHost.getScrollX();
+        final int hitScrollY = currentHost.getScrollY();
+        final int[] hitOrder = currentHost.acquireHitTestOrder(hitChildCount);
+        try {
+            final int effectiveCount = Math.min(hitChildCount, hitOrder.length);
+            for (int i = effectiveCount - 1; i >= 0; i--) {
+                final View child = currentHost.childAtOrderedIndex(effectiveCount, hitOrder[i]);
+                if (child == null || child == hitPinned || isParkedDismissedChild(child)) {
+                    continue;
+                }
+                if (hitTestsChild(child, event.getX(), event.getY(), hitScrollX, hitScrollY)) {
+                    hitCard = child;
+                    break;
+                }
+            }
+        } finally {
+            currentHost.releaseHitTestOrder(hitOrder);
+        }
         if (hitCard == null) {
             return false;
         }
         if (hitCard == frontCard) {
-            final int position = mHost.getPositionForView(frontCard);
-            if (position == AbstractAdapterView.INVALID_POSITION) {
+            final int position = currentHost.getPositionForView(frontCard);
+            if (position == AbstractAdapterView.INVALID_POSITION
+                    || !currentHost.isCardDeckTargetFresh(frontCard, position, Integer.MIN_VALUE)) {
                 return false;
             }
             mActiveCard = frontCard;
@@ -1059,12 +1328,17 @@ public final class CardDeckTouchController {
             mDeltaVx = 0f;
             mDeltaVy = 0f;
             captureCardBaselines(frontCard, mNextCard);
-            ensureVelocityTracker().addMovement(event);
+            if (mVelocityTracker == null) {
+                mVelocityTracker = VelocityTracker.obtain();
+            } else {
+                mVelocityTracker.clear();
+            }
+            mVelocityTracker.addMovement(event);
             mState = State.TRACKING_FRONT;
             return false;
         }
         if (mTapBackgroundToFocusEnabled) {
-            final int bgPosition = mHost.getPositionForView(hitCard);
+            final int bgPosition = currentHost.getPositionForView(hitCard);
             if (bgPosition != AbstractAdapterView.INVALID_POSITION) {
                 mTappedBackgroundCard = hitCard;
                 mTappedBackgroundPosition = bgPosition;
@@ -1073,60 +1347,6 @@ public final class CardDeckTouchController {
                 mDownY = event.getY();
                 mState = State.TRACKING_BACKGROUND;
             }
-        }
-        return false;
-    }
-
-    private boolean handleActionMove(@NonNull final MotionEvent event) {
-        final int pointerIndex = event.findPointerIndex(mActivePointerId);
-        if (pointerIndex < 0) {
-            return false;
-        }
-        final float x = event.getX(pointerIndex);
-        final float y = event.getY(pointerIndex);
-        final float dx = x - mDownX;
-        final float dy = y - mDownY;
-
-        if (mState == State.TRACKING_BACKGROUND) {
-            if (mHost.isDisallowInterceptActive() || Math.hypot(dx, dy) > mTouchSlop) {
-                clearTrackingState();
-            }
-            return false;
-        }
-
-        recordMoveVelocity(event, x, y);
-
-        if (mState == State.TRACKING_FRONT) {
-            if (mHost.isDisallowInterceptActive()) {
-                clearTrackingState();
-                recycleVelocityTracker();
-                return false;
-            }
-            if (Math.hypot(dx, dy) <= mTouchSlop) {
-                return false;
-            }
-            final SwipeDirection initialDirection = resolveDragDirection(dx, dy);
-            if (!isDirectionAllowed(initialDirection)
-                    || mActiveCard == null
-                    || mActiveCard.getParent() != mHost) {
-                clearTrackingState();
-                recycleVelocityTracker();
-                return false;
-            }
-            captureCardBaselines(mActiveCard, mNextCard);
-            mState = State.DRAGGING;
-            mHost.cancelCollectionTouch(event);
-            final ViewParent parent = mHost.getParent();
-            if (parent != null) {
-                parent.requestDisallowInterceptTouchEvent(true);
-            }
-            applyDragVisuals(dx, dy, true);
-            return true;
-        }
-
-        if (mState == State.DRAGGING) {
-            applyDragVisuals(dx, dy, true);
-            return true;
         }
         return false;
     }
@@ -1205,31 +1425,64 @@ public final class CardDeckTouchController {
 
         final float cardWidth = mActiveCard != null ? Math.max(1f, mActiveCard.getWidth()) : 1f;
         final float cardHeight = mActiveCard != null ? Math.max(1f, mActiveCard.getHeight()) : 1f;
-        final SwipeDirection commitDirection =
-                resolveCommitDirection(mCurrentDx, mCurrentDy, vx, vy, cardWidth, cardHeight);
+        final float distThresholdX = Math.max(1f, cardWidth * mDismissThresholdFraction);
+        final float distThresholdY = Math.max(1f, cardHeight * mDismissThresholdFraction);
+        final float absDx = Math.abs(mCurrentDx);
+        final float absDy = Math.abs(mCurrentDy);
+        final float absVx = Math.abs(vx);
+        final float absVy = Math.abs(vy);
+        final SwipeDirection hDir =
+                mCurrentDx < 0f
+                        ? SwipeDirection.LEFT
+                        : (mCurrentDx > 0f
+                                ? SwipeDirection.RIGHT
+                                : (vx < 0f
+                                        ? SwipeDirection.LEFT
+                                        : (vx > 0f ? SwipeDirection.RIGHT : SwipeDirection.NONE)));
+        final SwipeDirection vDir =
+                mCurrentDy < 0f
+                        ? SwipeDirection.UP
+                        : (mCurrentDy > 0f
+                                ? SwipeDirection.DOWN
+                                : (vy < 0f
+                                        ? SwipeDirection.UP
+                                        : (vy > 0f ? SwipeDirection.DOWN : SwipeDirection.NONE)));
+        final boolean hReverseCancel =
+                mCurrentDx != 0f && mCurrentDx * vx < 0f && absVx >= reverseVelocityThreshold;
+        final boolean hVelCommit =
+                absVx >= mDismissVelocityThresholdPxPerSec
+                        && (mCurrentDx == 0f || mCurrentDx * vx > 0f);
+        final boolean hCommit =
+                hDir != SwipeDirection.NONE
+                        && isDirectionAllowed(hDir)
+                        && !hReverseCancel
+                        && (absDx >= distThresholdX || hVelCommit);
+        final boolean vReverseCancel =
+                mCurrentDy != 0f && mCurrentDy * vy < 0f && absVy >= reverseVelocityThreshold;
+        final boolean vVelCommit =
+                absVy >= mDismissVelocityThresholdPxPerSec
+                        && (mCurrentDy == 0f || mCurrentDy * vy > 0f);
+        final boolean vCommit =
+                vDir != SwipeDirection.NONE
+                        && isDirectionAllowed(vDir)
+                        && !vReverseCancel
+                        && (absDy >= distThresholdY || vVelCommit);
+        final SwipeDirection commitDirection;
+        if (hCommit && vCommit) {
+            commitDirection = (absDx / distThresholdX) >= (absDy / distThresholdY) ? hDir : vDir;
+        } else if (hCommit) {
+            commitDirection = hDir;
+        } else if (vCommit) {
+            commitDirection = vDir;
+        } else {
+            commitDirection = SwipeDirection.NONE;
+        }
         if (commitDirection != SwipeDirection.NONE) {
             startDismissAnimation(commitDirection, mCurrentDx, mCurrentDy);
         } else {
             startSnapBackAnimation(mCurrentDx, mCurrentDy, vx, vy);
         }
         return true;
-    }
-
-    private boolean handleActionCancel() {
-        if (mState == State.DRAGGING) {
-            recycleVelocityTracker();
-            if (mHost != null) {
-                final ViewParent parent = mHost.getParent();
-                if (parent != null) {
-                    parent.requestDisallowInterceptTouchEvent(false);
-                }
-            }
-            startSnapBackAnimation(mCurrentDx, mCurrentDy, 0f, 0f);
-            return true;
-        }
-        clearTrackingState();
-        recycleVelocityTracker();
-        return false;
     }
 
     private void recordMoveVelocity(
@@ -1249,10 +1502,12 @@ public final class CardDeckTouchController {
     }
 
     private void captureCardBaselines(@NonNull final View activeCard, @Nullable final View next) {
+        final AbstractAdapterView<?, ?> host = mHost;
         mBaseTranslationX = activeCard.getTranslationX();
         mBaseTranslationY = activeCard.getTranslationY();
         mBaseRotation = activeCard.getRotation();
         mBaseAlpha = activeCard.getAlpha();
+        mActiveBindGeneration = host != null ? host.bindGenerationForChild(activeCard) : 0L;
         if (activeCard.getWidth() > 0) {
             mLastCardWidth = activeCard.getWidth();
         }
@@ -1262,9 +1517,11 @@ public final class CardDeckTouchController {
         if (next != null) {
             mNextBaseScaleX = next.getScaleX();
             mNextBaseScaleY = next.getScaleY();
+            mNextBindGeneration = host != null ? host.bindGenerationForChild(next) : 0L;
         } else {
             mNextBaseScaleX = 1f;
             mNextBaseScaleY = 1f;
+            mNextBindGeneration = 0L;
         }
     }
 
@@ -1280,13 +1537,20 @@ public final class CardDeckTouchController {
         final float height = Math.max(1f, activeCard.getHeight());
         activeCard.setTranslationX(mBaseTranslationX + dx);
         activeCard.setTranslationY(mBaseTranslationY + dy);
-        final float tilt = clamp(dx / width, -1f, 1f) * mMaxTiltDegrees;
+        final float rawTiltRatio = dx / width;
+        final float tilt =
+                (Float.isFinite(rawTiltRatio) ? Math.max(-1f, Math.min(1f, rawTiltRatio)) : 0f)
+                        * mMaxTiltDegrees;
         activeCard.setRotation(mBaseRotation + tilt);
 
         final float thresholdX = Math.max(1f, width * mDismissThresholdFraction);
         final float thresholdY = Math.max(1f, height * mDismissThresholdFraction);
-        final float sx = clamp(dx / thresholdX, -1f, 1f);
-        final float sy = clamp(dy / thresholdY, -1f, 1f);
+        final float ratioX = dx / thresholdX;
+        final float ratioY = dy / thresholdY;
+        final float rawSx = Float.isFinite(ratioX) ? Math.max(-1f, Math.min(1f, ratioX)) : 0f;
+        final float rawSy = Float.isFinite(ratioY) ? Math.max(-1f, Math.min(1f, ratioY)) : 0f;
+        final float sx = (rawSx < 0f && !mAllowLeft) || (rawSx > 0f && !mAllowRight) ? 0f : rawSx;
+        final float sy = (rawSy < 0f && !mAllowUp) || (rawSy > 0f && !mAllowDown) ? 0f : rawSy;
         mSwipeProgressX = sx;
         mSwipeProgressY = sy;
 
@@ -1304,13 +1568,17 @@ public final class CardDeckTouchController {
 
         final OnSwipeProgressListener listener = mOnSwipeProgressListener;
         if (listener != null) {
-            listener.onSwipeProgress(mActivePosition, sx, sy, resolveDragDirection(dx, dy));
+            final SwipeDirection rawDirection = resolveDragDirection(dx, dy);
+            final SwipeDirection reportedDirection =
+                    isDirectionAllowed(rawDirection) ? rawDirection : resolveDragDirection(sx, sy);
+            listener.onSwipeProgress(mActivePosition, sx, sy, reportedDirection);
         }
     }
 
     private void startSnapBackAnimation(
             final float startDx, final float startDy, final float vx, final float vy) {
-        if (isReducedMotion() || (startDx == 0f && startDy == 0f && vx == 0f && vy == 0f)) {
+        if ((mHost != null && ItemMotionPose.isSystemReducedMotion(mHost.getContext()))
+                || (startDx == 0f && startDy == 0f && vx == 0f && vy == 0f)) {
             finishSnapBack();
             return;
         }
@@ -1363,7 +1631,7 @@ public final class CardDeckTouchController {
         }
         mDismissTargetX = targetX;
         mDismissTargetY = targetY;
-        if (isReducedMotion()) {
+        if (mHost != null && ItemMotionPose.isSystemReducedMotion(mHost.getContext())) {
             commitDismiss(direction);
             return;
         }
@@ -1380,7 +1648,7 @@ public final class CardDeckTouchController {
         scheduleNextAnimationFrame();
     }
 
-    private void stepAnimationFrame() {
+    void stepAnimationFrame() {
         mAnimationPosted = false;
         if (mHost == null
                 || (mState != State.SNAPPING_BACK && mState != State.DISMISSING)
@@ -1438,6 +1706,7 @@ public final class CardDeckTouchController {
     private void commitDismiss(@NonNull final SwipeDirection direction) {
         stopAnimationTicker();
         final View activeCard = mActiveCard;
+        final View nextCard = mNextCard;
         final int position = mActivePosition;
         final long itemId = mActiveItemId;
         final AbstractAdapterView<?, ?> host = mHost;
@@ -1445,6 +1714,10 @@ public final class CardDeckTouchController {
         final float baseTy = mBaseTranslationY;
         final float baseRot = mBaseRotation;
         final float baseAlpha = mBaseAlpha;
+        final float nextBaseScaleX = mNextBaseScaleX;
+        final float nextBaseScaleY = mNextBaseScaleY;
+        final long activeBindGeneration = mActiveBindGeneration;
+        final long nextBindGeneration = mNextBindGeneration;
         final float targetX = mDismissTargetX;
         final float targetY = mDismissTargetY;
 
@@ -1452,13 +1725,35 @@ public final class CardDeckTouchController {
             activeCard.setTranslationX(baseTx + targetX);
             activeCard.setTranslationY(baseTy + targetY);
             activeCard.setAlpha(0f);
-            parkDismissedCard(
-                    activeCard,
-                    baseTx,
-                    baseTy,
-                    baseRot,
-                    baseAlpha,
-                    host.bindGenerationForChild(activeCard));
+            for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+                if (mParkedDismissedCards.get(index).mView == activeCard) {
+                    mParkedDismissedCards.remove(index);
+                }
+            }
+            mParkedDismissedCards.add(
+                    new ParkedCard(
+                            activeCard,
+                            position,
+                            itemId,
+                            baseTx,
+                            baseTy,
+                            baseRot,
+                            baseAlpha,
+                            host.bindGenerationForChild(activeCard)));
+        } else if (activeCard != null
+                && (host == null
+                        || host.bindGenerationForChild(activeCard) == activeBindGeneration)) {
+            activeCard.setTranslationX(baseTx);
+            activeCard.setTranslationY(baseTy);
+            activeCard.setRotation(baseRot);
+            activeCard.setAlpha(baseAlpha);
+        }
+        if (nextCard != null
+                && (host == null
+                        || (nextCard.getParent() == host
+                                && host.bindGenerationForChild(nextCard) == nextBindGeneration))) {
+            nextCard.setScaleX(nextBaseScaleX);
+            nextCard.setScaleY(nextBaseScaleY);
         }
         clearTrackingState();
 
@@ -1484,33 +1779,76 @@ public final class CardDeckTouchController {
         }
     }
 
-    private void parkDismissedCard(
-            @NonNull final View view,
-            final float baseTx,
-            final float baseTy,
-            final float baseRot,
-            final float baseAlpha,
-            final long bindGeneration) {
-        removeParkedCard(view);
-        mParkedDismissedCards.add(
-                new ParkedCard(view, baseTx, baseTy, baseRot, baseAlpha, bindGeneration));
-    }
-
-    private void removeParkedCard(@NonNull final View view) {
-        for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
-            if (mParkedDismissedCards.get(index).mView == view) {
-                mParkedDismissedCards.remove(index);
-            }
-        }
-    }
-
-    private void restoreAndClearParkedCards() {
+    private void restoreParkedCards(final int position, final long itemId, final boolean clearAll) {
         if (mParkedDismissedCards.isEmpty()) {
             return;
         }
         final AbstractAdapterView<?, ?> host = mHost;
-        for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
-            final ParkedCard parked = mParkedDismissedCards.remove(index);
+        if (clearAll) {
+            for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+                final ParkedCard parked = mParkedDismissedCards.remove(index);
+                if (host != null
+                        && parked.mView.getParent() == host
+                        && host.bindGenerationForChild(parked.mView) == parked.mBindGeneration) {
+                    parked.mView.setTranslationX(parked.mBaseTranslationX);
+                    parked.mView.setTranslationY(parked.mBaseTranslationY);
+                    parked.mView.setRotation(parked.mBaseRotation);
+                    parked.mView.setAlpha(parked.mBaseAlpha);
+                }
+            }
+            return;
+        }
+        if (itemId == Long.MIN_VALUE) {
+            for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+                final ParkedCard parked = mParkedDismissedCards.get(index);
+                final boolean matchesPosition =
+                        parked.mPosition == position
+                                || (host != null
+                                        && parked.mView.getParent() == host
+                                        && host.getPositionForView(parked.mView) == position);
+                if (matchesPosition) {
+                    mParkedDismissedCards.remove(index);
+                    if (host != null
+                            && parked.mView.getParent() == host
+                            && host.bindGenerationForChild(parked.mView)
+                                    == parked.mBindGeneration) {
+                        parked.mView.setTranslationX(parked.mBaseTranslationX);
+                        parked.mView.setTranslationY(parked.mBaseTranslationY);
+                        parked.mView.setRotation(parked.mBaseRotation);
+                        parked.mView.setAlpha(parked.mBaseAlpha);
+                    }
+                }
+            }
+            return;
+        }
+        int matchIndex = -1;
+        if (itemId != AbstractAdapterView.INVALID_ROW_ID) {
+            for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+                final ParkedCard parked = mParkedDismissedCards.get(index);
+                if (parked.mPosition == position && parked.mItemId == itemId) {
+                    matchIndex = index;
+                    break;
+                }
+            }
+            if (matchIndex < 0) {
+                for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+                    if (mParkedDismissedCards.get(index).mItemId == itemId) {
+                        matchIndex = index;
+                        break;
+                    }
+                }
+            }
+        }
+        if (matchIndex < 0) {
+            for (int index = mParkedDismissedCards.size() - 1; index >= 0; index--) {
+                if (mParkedDismissedCards.get(index).mPosition == position) {
+                    matchIndex = index;
+                    break;
+                }
+            }
+        }
+        if (matchIndex >= 0) {
+            final ParkedCard parked = mParkedDismissedCards.remove(matchIndex);
             if (host != null
                     && parked.mView.getParent() == host
                     && host.bindGenerationForChild(parked.mView) == parked.mBindGeneration) {
@@ -1537,13 +1875,18 @@ public final class CardDeckTouchController {
     }
 
     private void restoreActiveAndNextCards() {
-        if (mActiveCard != null) {
+        final AbstractAdapterView<?, ?> host = mHost;
+        if (mActiveCard != null
+                && (host == null
+                        || host.bindGenerationForChild(mActiveCard) == mActiveBindGeneration)) {
             mActiveCard.setTranslationX(mBaseTranslationX);
             mActiveCard.setTranslationY(mBaseTranslationY);
             mActiveCard.setRotation(mBaseRotation);
             mActiveCard.setAlpha(mBaseAlpha);
         }
-        if (mNextCard != null) {
+        if (mNextCard != null
+                && (host == null
+                        || host.bindGenerationForChild(mNextCard) == mNextBindGeneration)) {
             mNextCard.setScaleX(mNextBaseScaleX);
             mNextCard.setScaleY(mNextBaseScaleY);
         }
@@ -1557,6 +1900,8 @@ public final class CardDeckTouchController {
         mTappedBackgroundCard = null;
         mActivePosition = AbstractAdapterView.INVALID_POSITION;
         mActiveItemId = AbstractAdapterView.INVALID_ROW_ID;
+        mActiveBindGeneration = 0L;
+        mNextBindGeneration = 0L;
         mTappedBackgroundPosition = AbstractAdapterView.INVALID_POSITION;
         mCurrentDx = 0f;
         mCurrentDy = 0f;
@@ -1589,15 +1934,6 @@ public final class CardDeckTouchController {
         mMainHandler.removeCallbacks(mAnimationTicker);
     }
 
-    private VelocityTracker ensureVelocityTracker() {
-        if (mVelocityTracker == null) {
-            mVelocityTracker = VelocityTracker.obtain();
-        } else {
-            mVelocityTracker.clear();
-        }
-        return mVelocityTracker;
-    }
-
     private void recycleVelocityTracker() {
         if (mVelocityTracker != null) {
             mVelocityTracker.recycle();
@@ -1614,17 +1950,23 @@ public final class CardDeckTouchController {
         final LayoutManager<?> layout = host.sceneLayout();
         final View pinnedHeading = layout != null ? layout.getPinnedHeading() : null;
         final int childCount = host.getChildCount();
-        for (int i = childCount - 1; i >= 0; i--) {
-            final View child = host.childInDrawingOrder(childCount, i);
-            if (child == null
-                    || child == pinnedHeading
-                    || child.getVisibility() != View.VISIBLE
-                    || isParkedDismissedChild(child)) {
-                continue;
+        final int[] order = host.acquireHitTestOrder(childCount);
+        try {
+            final int effectiveCount = Math.min(childCount, order.length);
+            for (int i = effectiveCount - 1; i >= 0; i--) {
+                final View child = host.childAtOrderedIndex(effectiveCount, order[i]);
+                if (child == null
+                        || child == pinnedHeading
+                        || child.getVisibility() != View.VISIBLE
+                        || isParkedDismissedChild(child)) {
+                    continue;
+                }
+                if (host.getPositionForView(child) != AbstractAdapterView.INVALID_POSITION) {
+                    return child;
+                }
             }
-            if (host.getPositionForView(child) != AbstractAdapterView.INVALID_POSITION) {
-                return child;
-            }
+        } finally {
+            host.releaseHitTestOrder(order);
         }
         return null;
     }
@@ -1638,57 +1980,32 @@ public final class CardDeckTouchController {
         final LayoutManager<?> layout = host.sceneLayout();
         final View pinnedHeading = layout != null ? layout.getPinnedHeading() : null;
         final int childCount = host.getChildCount();
-        boolean seenFront = false;
-        for (int i = childCount - 1; i >= 0; i--) {
-            final View child = host.childInDrawingOrder(childCount, i);
-            if (child == null
-                    || child == pinnedHeading
-                    || child.getVisibility() != View.VISIBLE
-                    || isParkedDismissedChild(child)) {
-                continue;
-            }
-            if (!seenFront) {
-                if (child == frontCard) {
-                    seenFront = true;
+        final int[] order = host.acquireHitTestOrder(childCount);
+        try {
+            final int effectiveCount = Math.min(childCount, order.length);
+            boolean seenFront = false;
+            for (int i = effectiveCount - 1; i >= 0; i--) {
+                final View child = host.childAtOrderedIndex(effectiveCount, order[i]);
+                if (child == null
+                        || child == pinnedHeading
+                        || child.getVisibility() != View.VISIBLE
+                        || isParkedDismissedChild(child)) {
+                    continue;
                 }
-                continue;
+                if (!seenFront) {
+                    if (child == frontCard) {
+                        seenFront = true;
+                    }
+                    continue;
+                }
+                if (host.getPositionForView(child) != AbstractAdapterView.INVALID_POSITION) {
+                    return child;
+                }
             }
-            if (host.getPositionForView(child) != AbstractAdapterView.INVALID_POSITION) {
-                return child;
-            }
+        } finally {
+            host.releaseHitTestOrder(order);
         }
         return null;
-    }
-
-    @Nullable
-    private View hitTestCard(final float touchX, final float touchY) {
-        final AbstractAdapterView<?, ?> host = mHost;
-        if (host == null) {
-            return null;
-        }
-        final LayoutManager<?> layout = host.sceneLayout();
-        final View pinnedHeading = layout != null ? layout.getPinnedHeading() : null;
-        final int childCount = host.getChildCount();
-        final int scrollX = host.getScrollX();
-        final int scrollY = host.getScrollY();
-        for (int i = childCount - 1; i >= 0; i--) {
-            final View child = host.childInDrawingOrder(childCount, i);
-            if (child == null || child == pinnedHeading || isParkedDismissedChild(child)) {
-                continue;
-            }
-            if (hitTestsChild(child, touchX, touchY, scrollX, scrollY)) {
-                return child;
-            }
-        }
-        return null;
-    }
-
-    private static boolean shouldCenterOnFocus(@NonNull final AbstractAdapterView<?, ?> host) {
-        final LayoutManager<?> layout = host.sceneLayout();
-        if (layout != null && layout.getEffectiveSnapPosition() == SnapPosition.center) {
-            return true;
-        }
-        return host.getItemMotionPolicy() instanceof MotionTransform3D.InternalSpatialEvaluator;
     }
 
     private int computeCenteredOffset(
@@ -1784,28 +2101,6 @@ public final class CardDeckTouchController {
         return adapter.getItemId(position);
     }
 
-    private boolean isReducedMotion() {
-        final AbstractAdapterView<?, ?> host = mHost;
-        return host != null && ItemMotionPose.isSystemReducedMotion(host.getContext());
-    }
-
-    @NonNull
-    private SwipeDirection firstAllowedDirection() {
-        if (mAllowRight) {
-            return SwipeDirection.RIGHT;
-        }
-        if (mAllowLeft) {
-            return SwipeDirection.LEFT;
-        }
-        if (mAllowUp) {
-            return SwipeDirection.UP;
-        }
-        if (mAllowDown) {
-            return SwipeDirection.DOWN;
-        }
-        return SwipeDirection.NONE;
-    }
-
     @NonNull
     private SwipeDirection resolveDragDirection(final float dx, final float dy) {
         final float absDx = Math.abs(dx);
@@ -1817,88 +2112,6 @@ public final class CardDeckTouchController {
             return dx < 0f ? SwipeDirection.LEFT : SwipeDirection.RIGHT;
         }
         return dy < 0f ? SwipeDirection.UP : SwipeDirection.DOWN;
-    }
-
-    @NonNull
-    private SwipeDirection resolveCommitDirection(
-            final float dx,
-            final float dy,
-            final float vx,
-            final float vy,
-            final float cardWidth,
-            final float cardHeight) {
-        final float distThresholdX = Math.max(1f, cardWidth * mDismissThresholdFraction);
-        final float distThresholdY = Math.max(1f, cardHeight * mDismissThresholdFraction);
-        final float absDx = Math.abs(dx);
-        final float absDy = Math.abs(dy);
-        final float absVx = Math.abs(vx);
-        final float absVy = Math.abs(vy);
-
-        final SwipeDirection hDir;
-        if (dx < 0f) {
-            hDir = SwipeDirection.LEFT;
-        } else if (dx > 0f) {
-            hDir = SwipeDirection.RIGHT;
-        } else if (vx < 0f) {
-            hDir = SwipeDirection.LEFT;
-        } else if (vx > 0f) {
-            hDir = SwipeDirection.RIGHT;
-        } else {
-            hDir = SwipeDirection.NONE;
-        }
-
-        final SwipeDirection vDir;
-        if (dy < 0f) {
-            vDir = SwipeDirection.UP;
-        } else if (dy > 0f) {
-            vDir = SwipeDirection.DOWN;
-        } else if (vy < 0f) {
-            vDir = SwipeDirection.UP;
-        } else if (vy > 0f) {
-            vDir = SwipeDirection.DOWN;
-        } else {
-            vDir = SwipeDirection.NONE;
-        }
-
-        final float reverseVelocityThreshold =
-                mDismissVelocityThresholdPxPerSec * REVERSE_CANCEL_VELOCITY_FACTOR;
-        final boolean hReverseCancel =
-                dx != 0f && dx * vx < 0f && absVx >= reverseVelocityThreshold;
-        final boolean hVelCommit =
-                absVx >= mDismissVelocityThresholdPxPerSec && (dx == 0f || dx * vx > 0f);
-        final boolean hCommit =
-                hDir != SwipeDirection.NONE
-                        && isDirectionAllowed(hDir)
-                        && !hReverseCancel
-                        && (absDx >= distThresholdX || hVelCommit);
-
-        final boolean vReverseCancel =
-                dy != 0f && dy * vy < 0f && absVy >= reverseVelocityThreshold;
-        final boolean vVelCommit =
-                absVy >= mDismissVelocityThresholdPxPerSec && (dy == 0f || dy * vy > 0f);
-        final boolean vCommit =
-                vDir != SwipeDirection.NONE
-                        && isDirectionAllowed(vDir)
-                        && !vReverseCancel
-                        && (absDy >= distThresholdY || vVelCommit);
-
-        if (hCommit && vCommit) {
-            return (absDx / distThresholdX) >= (absDy / distThresholdY) ? hDir : vDir;
-        }
-        if (hCommit) {
-            return hDir;
-        }
-        if (vCommit) {
-            return vDir;
-        }
-        return SwipeDirection.NONE;
-    }
-
-    private static float clamp(final float value, final float min, final float max) {
-        if (!Float.isFinite(value)) {
-            return 0f;
-        }
-        return Math.max(min, Math.min(max, value));
     }
 
     private static final class AnimationTicker implements Runnable {
@@ -1916,6 +2129,8 @@ public final class CardDeckTouchController {
 
     private static final class ParkedCard {
         final View mView;
+        final int mPosition;
+        final long mItemId;
         final float mBaseTranslationX;
         final float mBaseTranslationY;
         final float mBaseRotation;
@@ -1924,12 +2139,16 @@ public final class CardDeckTouchController {
 
         ParkedCard(
                 @NonNull final View view,
+                final int position,
+                final long itemId,
                 final float baseTranslationX,
                 final float baseTranslationY,
                 final float baseRotation,
                 final float baseAlpha,
                 final long bindGeneration) {
             mView = view;
+            mPosition = position;
+            mItemId = itemId;
             mBaseTranslationX = baseTranslationX;
             mBaseTranslationY = baseTranslationY;
             mBaseRotation = baseRotation;
@@ -1950,7 +2169,7 @@ public final class CardDeckTouchController {
 
         @Override
         public void onViewDetachedFromWindow(@NonNull final View v) {
-            mController.cancelActiveInteraction();
+            mController.onHostInteractionCancelled();
         }
     }
 }

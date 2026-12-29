@@ -333,15 +333,72 @@ public class ChildTouchGestureListener extends AdapterAnimator {
         final int scrollX = viewGroup.getScrollX();
         final int scrollY = viewGroup.getScrollY();
 
+        if (adapterView != null) {
+            final int[] order = adapterView.acquireHitTestOrder(childCount);
+            try {
+                final int effectiveCount = Math.min(childCount, order.length);
+                for (int p = 0; p < pointerCount; p++) {
+                    final float touchX = event.getX(p);
+                    final float touchY = event.getY(p);
+
+                    for (int i = effectiveCount - 1; i >= 0; i--) {
+                        final View child =
+                                adapterView.childAtOrderedIndex(effectiveCount, order[i]);
+                        if (hitTestsChild(child, touchX, touchY, scrollX, scrollY)) {
+                            if (isInteractiveTouchTarget(child)) {
+                                mInitialTouchView = child;
+                            }
+                            return super.onDown(event);
+                        }
+                    }
+                }
+            } finally {
+                adapterView.releaseHitTestOrder(order);
+            }
+            return super.onDown(event);
+        }
+
+        int[] genericOrder = null;
+        if (childCount > 1) {
+            boolean hasNonZeroZ = false;
+            for (int i = 0; i < childCount; i++) {
+                final View child = viewGroup.getChildAt(i);
+                final float z = child != null ? child.getZ() : 0f;
+                if (Float.isFinite(z) && z != 0f) {
+                    hasNonZeroZ = true;
+                    break;
+                }
+            }
+            if (hasNonZeroZ) {
+                genericOrder = new int[childCount];
+                final float[] zValues = new float[childCount];
+                for (int i = 0; i < childCount; i++) {
+                    genericOrder[i] = i;
+                    final View child = viewGroup.getChildAt(i);
+                    final float z = child != null ? child.getZ() : 0f;
+                    zValues[i] = Float.isFinite(z) ? z : 0f;
+                }
+                for (int i = 1; i < childCount; i++) {
+                    final int keyIndex = genericOrder[i];
+                    final float keyZ = zValues[i];
+                    int j = i - 1;
+                    while (j >= 0 && zValues[j] > keyZ) {
+                        genericOrder[j + 1] = genericOrder[j];
+                        zValues[j + 1] = zValues[j];
+                        j--;
+                    }
+                    genericOrder[j + 1] = keyIndex;
+                    zValues[j + 1] = keyZ;
+                }
+            }
+        }
         for (int p = 0; p < pointerCount; p++) {
             final float touchX = event.getX(p);
             final float touchY = event.getY(p);
 
             for (int i = childCount - 1; i >= 0; i--) {
-                final View child =
-                        adapterView != null
-                                ? adapterView.childInDrawingOrder(childCount, i)
-                                : viewGroup.getChildAt(i);
+                final int childIndex = genericOrder != null ? genericOrder[i] : i;
+                final View child = viewGroup.getChildAt(childIndex);
                 if (hitTestsChild(child, touchX, touchY, scrollX, scrollY)) {
                     if (isInteractiveTouchTarget(child)) {
                         mInitialTouchView = child;
