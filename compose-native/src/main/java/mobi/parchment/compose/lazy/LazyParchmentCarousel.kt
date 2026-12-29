@@ -6,6 +6,7 @@ package mobi.parchment.compose.lazy
 import androidx.collection.MutableLongSet
 import androidx.compose.foundation.OverscrollEffect
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.ScrollScope
@@ -146,7 +147,23 @@ public fun LazyParchmentCarousel(
         ScrollSurfaceOptions(options.orientation, false, effectiveFling, userScrollEnabled, effectiveOverscroll, false)
     val tapModifier =
         if (options.tapToFocus) modifier.carouselTapToFocus(state, controller, coroutineScope) else modifier
-    ParchmentLazyHost(state, controller, tapModifier, PaddingValues(0.dp), scrollOptions)
+    val bringIntoViewSpec = if (options.focusToFocus) CarouselFocusBringIntoViewSpec else null
+    ParchmentLazyHost(
+        state = state,
+        controller = controller,
+        modifier = tapModifier,
+        contentPadding = PaddingValues(0.dp),
+        scrollOptions = scrollOptions,
+        bringIntoViewSpec = bringIntoViewSpec,
+    )
+}
+
+internal object CarouselFocusBringIntoViewSpec : BringIntoViewSpec {
+    override fun calculateScrollDistance(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+    ): Float = 0f
 }
 
 /**
@@ -767,6 +784,8 @@ internal class CarouselLayoutController(
         if (target != null && target != state.scrollOffsetPixels) {
             focusAlignJob?.cancel()
             focusAlignJob = controllerScope.launch { state.animateScrollToItem(index) }
+        } else if (eligible && focusAlignJob?.isActive == true) {
+            focusAlignJob?.cancel()
         }
     }
 

@@ -129,6 +129,20 @@ public final class TvMode {
         view.setPadding(left, view.getPaddingTop(), right, view.getPaddingBottom());
     }
 
+    /** Applies 5% horizontal and top overscan-safe padding (e.g. for top headers above content). */
+    public static void applyTopAndHorizontalOverscanPadding(@NonNull final View view) {
+        final Context context = view.getContext();
+        if (!isTelevision(context)) {
+            return;
+        }
+        final int horizontal = overscanHorizontalPx(context);
+        final int vertical = overscanVerticalPx(context);
+        final int left = Math.max(view.getPaddingLeft(), horizontal);
+        final int top = Math.max(view.getPaddingTop(), vertical);
+        final int right = Math.max(view.getPaddingRight(), horizontal);
+        view.setPadding(left, top, right, view.getPaddingBottom());
+    }
+
     /** Applies 5% overscan-safe padding to the first content child of {@code activity} on TV. */
     public static void applyOverscanToActivityRoot(@NonNull final Activity activity) {
         if (!isTelevision(activity)) {

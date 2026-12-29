@@ -179,7 +179,13 @@ public final class EditorialIssueActivity extends Activity {
 
         if (tvMode) {
             final LinearLayout root = findViewById(R.id.editorial_root);
-            TvMode.applyHorizontalOverscanPadding(root);
+            root.setPadding(0, 0, 0, 0);
+            final int overscanH = TvMode.overscanHorizontalPx(this);
+            final int overscanV = TvMode.overscanVerticalPx(this);
+            mStatus.setPadding(overscanH, overscanV, overscanH, TvMode.dpPx(this, 2));
+            for (int index = 1; index < root.getChildCount(); index++) {
+                TvMode.applyHorizontalOverscanPadding(root.getChildAt(index));
+            }
             mAudio.manageSystemSoundSuppression(mList);
             mHintBar = TvControllerHintBar.attachIfTv(root, R.string.tv_hint_editorial, mAudio);
         }

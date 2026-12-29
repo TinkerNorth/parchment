@@ -4,7 +4,7 @@
     <dimen name="tv_overscan_vertical">27dp</dimen>
     <dimen name="list_item_vertical_picture_height">220dp</dimen>
     <dimen name="list_item_horizontal_height">240dp</dimen>
-    <dimen name="editorial_hero_height">56dp</dimen>
+    <dimen name="editorial_hero_height">44dp</dimen>
     <dimen name="editorial_survey_type_size">16sp</dimen>
     <dimen name="xml_text_size">14sp</dimen>
 </resources>

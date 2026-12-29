@@ -21,6 +21,7 @@ mobi/parchment/compose/lazy/CardTransformElement.class
 mobi/parchment/compose/lazy/CardTransformHelpers.class
 mobi/parchment/compose/lazy/CardTransformNode.class
 mobi/parchment/compose/lazy/CarouselFocalSnapFlingBehavior.class
+mobi/parchment/compose/lazy/CarouselFocusBringIntoViewSpec.class
 mobi/parchment/compose/lazy/CarouselItemInfoStore.class
 mobi/parchment/compose/lazy/CarouselLayoutConfig.class
 mobi/parchment/compose/lazy/CarouselLayoutController$onCardFocused$1.class

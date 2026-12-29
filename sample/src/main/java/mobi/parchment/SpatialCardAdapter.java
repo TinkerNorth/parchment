@@ -80,6 +80,7 @@ final class SpatialCardAdapter extends BaseAdapter
     private final int mAccentColor;
     private final int mOnAccentColor;
     private final boolean mTvMode;
+    private boolean mDeckMode;
     private int mCardWidthPx;
     private int mCardHeightPx;
 
@@ -192,6 +193,10 @@ final class SpatialCardAdapter extends BaseAdapter
         notifyDataSetChanged();
     }
 
+    void setDeckMode(final boolean deckMode) {
+        mDeckMode = deckMode;
+    }
+
     void setCards(@NonNull final List<SpatialCard> cards) {
         mCards.clear();
         mCards.addAll(cards);
@@ -296,6 +301,7 @@ final class SpatialCardAdapter extends BaseAdapter
         holder.mBadgeView.setText(item.mBadge);
         holder.mTitleView.setText(item.mTitle);
         holder.mSubtitleView.setText(item.mSubtitle);
+        holder.mSubtitleView.setAlpha(mDeckMode && position > 0 ? 0f : 1f);
         card.setContentDescription(item.mDescription);
         if (mTvMode) {
             holder.mPinButton.setFocusable(false);

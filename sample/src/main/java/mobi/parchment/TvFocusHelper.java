@@ -13,6 +13,7 @@ import android.view.animation.DecelerateInterpolator;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import mobi.parchment.sample.R;
+import mobi.parchment.widget.adapterview.AbstractAdapterView;
 
 /**
  * GPU-only focus lift helper for Android TV cards.
@@ -39,6 +40,79 @@ public final class TvFocusHelper {
     public static void disableClippingForFocus(@NonNull final ViewGroup container) {
         container.setClipChildren(false);
         container.setClipToPadding(false);
+    }
+
+    /**
+     * Requests initial TV focus on Card 0 / primary item inside {@code host} once laid out.
+     *
+     * <p>Never steals focus if a child inside {@code host} already holds focus (e.g. after state
+     * restoration or user navigation).
+     */
+    public static void requestInitialContentFocus(@NonNull final ViewGroup host) {
+        if (!TvMode.isTelevision(host.getContext())) {
+            return;
+        }
+        if (tryFocusPrimaryContent(host)) {
+            return;
+        }
+        final InitialContentFocus pending = new InitialContentFocus(host);
+        host.addOnLayoutChangeListener(pending);
+        host.post(pending);
+    }
+
+    static boolean tryFocusPrimaryContent(@NonNull final ViewGroup host) {
+        if (host.hasFocus() && !host.isFocused()) {
+            return true;
+        }
+        final View target = resolvePrimaryContentChild(host);
+        if (target == null) {
+            return false;
+        }
+        return target.requestFocus() || (host.hasFocus() && !host.isFocused());
+    }
+
+    @Nullable
+    private static View resolvePrimaryContentChild(@NonNull final ViewGroup host) {
+        if (host.getChildCount() == 0) {
+            return null;
+        }
+        View first = null;
+        if (host instanceof AbstractAdapterView) {
+            final AbstractAdapterView<?, ?> collection = (AbstractAdapterView<?, ?>) host;
+            final int count = collection.getChildCount();
+            for (int index = 0; index < count; index++) {
+                final View child = collection.getChildAt(index);
+                if (collection.getPositionForView(child) == 0) {
+                    first = child;
+                    break;
+                }
+            }
+        }
+        if (first == null) {
+            first = host.getChildAt(0);
+        }
+        if (first instanceof ViewGroup) {
+            final AbstractAdapterView<?, ?> nested = findNestedCollection((ViewGroup) first);
+            if (nested != null) {
+                return resolvePrimaryContentChild(nested);
+            }
+        }
+        return first;
+    }
+
+    @Nullable
+    private static AbstractAdapterView<?, ?> findNestedCollection(@NonNull final ViewGroup group) {
+        if (group instanceof AbstractAdapterView) {
+            return (AbstractAdapterView<?, ?>) group;
+        }
+        final int count = group.getChildCount();
+        for (int index = 0; index < count; index++) {
+            final View child = group.getChildAt(index);
+            if (child instanceof AbstractAdapterView) {
+                return (AbstractAdapterView<?, ?>) child;
+            }
+        }
+        return null;
     }
 
     /** Installs a recycling-safe GPU focus lift listener on {@code view}. */
@@ -108,6 +182,53 @@ public final class TvFocusHelper {
             if (mCallback != null) {
                 mCallback.onFocusChanged(hasFocus);
             }
+        }
+    }
+
+    private static final class InitialContentFocus
+            implements Runnable, View.OnLayoutChangeListener {
+        private static final int MAX_RETRIES = 4;
+
+        private final ViewGroup mHost;
+        private int mAttempts;
+        private boolean mFinished;
+
+        private InitialContentFocus(final ViewGroup host) {
+            mHost = host;
+        }
+
+        @Override
+        public void onLayoutChange(
+                final View view,
+                final int left,
+                final int top,
+                final int right,
+                final int bottom,
+                final int oldLeft,
+                final int oldTop,
+                final int oldRight,
+                final int oldBottom) {
+            if (!mFinished && tryFocusPrimaryContent(mHost)) {
+                finish();
+            }
+        }
+
+        @Override
+        public void run() {
+            if (mFinished) {
+                return;
+            }
+            if (tryFocusPrimaryContent(mHost) || ++mAttempts >= MAX_RETRIES) {
+                finish();
+                return;
+            }
+            mHost.post(this);
+        }
+
+        private void finish() {
+            mFinished = true;
+            mHost.removeOnLayoutChangeListener(this);
+            mHost.removeCallbacks(this);
         }
     }
 }

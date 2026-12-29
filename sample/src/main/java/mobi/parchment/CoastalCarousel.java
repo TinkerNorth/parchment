@@ -41,6 +41,7 @@ final class CoastalCarousel extends CoastAdapter
     private final AutoPlayProgressBridge mAutoPlayBridge;
     private final MaskTelemetryListener mMaskTelemetry;
     private final Runnable mDeferredStatusRefresh = new RefreshMaskStatusRunnable(this);
+    private final boolean mTvMode;
     private boolean mRefreshPosted;
     private boolean mAutoPlayEnabled;
     private boolean mParallaxEnabled;
@@ -76,6 +77,7 @@ final class CoastalCarousel extends CoastAdapter
         mStatus = status;
         mAgslToggle = agslToggle;
         mMaskStatus = maskStatus;
+        mTvMode = TvMode.isTelevision(gallery.getContext());
         mAutoPlayBridge = new AutoPlayProgressBridge(this);
         mMaskTelemetry = new MaskTelemetryListener(this);
 
@@ -329,7 +331,24 @@ final class CoastalCarousel extends CoastAdapter
         note.setContentDescription(
                 row.getResources().getString(R.string.coastal_note_for, getItem(position)));
         note.setOnClickListener(this);
+        if (mTvMode) {
+            note.setFocusable(false);
+            note.setFocusableInTouchMode(false);
+        }
         return row;
+    }
+
+    boolean showFocusedNote() {
+        final View focused = mGallery.findFocus();
+        int position = focused != null ? mGallery.getPositionForView(focused) : -1;
+        if (position < 0 || position >= getCount()) {
+            position = mGallery.getCurrentFocalPosition();
+        }
+        if (position >= 0 && position < getCount()) {
+            mStatus.setText(noteAt(position));
+            return true;
+        }
+        return false;
     }
 
     @Override

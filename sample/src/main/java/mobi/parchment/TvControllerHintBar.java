@@ -25,10 +25,11 @@ import mobi.parchment.sample.R;
  */
 public final class TvControllerHintBar extends LinearLayout {
     private static final float HINT_TEXT_SP = 14f;
-    private static final int VERTICAL_PAD_DP = 6;
+    private static final int VERTICAL_PAD_DP = 4;
     private static final int CHIP_PAD_H_DP = 12;
     private static final int CHIP_PAD_V_DP = 4;
     private static final int CHIP_MIN_HEIGHT_DP = 36;
+    private static final int ELEVATION_DP = 4;
 
     private final TextView mHintText;
     private final Button mSoundToggle;
@@ -43,7 +44,8 @@ public final class TvControllerHintBar extends LinearLayout {
         setId(R.id.tv_hint_bar);
         setOrientation(HORIZONTAL);
         setGravity(Gravity.CENTER_VERTICAL);
-        setBackgroundColor(resolveColor(context, R.color.tv_hint_bar_surface));
+        setBackground(context.getDrawable(R.drawable.tv_hint_bar_background));
+        setElevation(TvMode.dpPx(context, ELEVATION_DP));
         final int padH = Math.max(TvMode.dpPx(context, 16), TvMode.overscanHorizontalPx(context));
         final int padV = TvMode.dpPx(context, VERTICAL_PAD_DP);
         setPadding(padH, padV, padH, padV);

@@ -15,7 +15,6 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.BaseAdapter;
-import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
@@ -60,7 +59,6 @@ final class TvBrowseHome {
     private final TextView mHeroTitle;
     private final TextView mHeroDescription;
     private final LinearLayout mHeroPills;
-    private final Button mSoundButton;
     private final TvControllerHintBar mHintBar;
     @Nullable private ObjectAnimator mHeroAnimator;
     private long mHeroItemId = -1L;
@@ -79,12 +77,10 @@ final class TvBrowseHome {
         mHeroTitle = activity.findViewById(R.id.tv_hero_title);
         mHeroDescription = activity.findViewById(R.id.tv_hero_description);
         mHeroPills = activity.findViewById(R.id.tv_hero_pills);
-        mSoundButton = activity.findViewById(R.id.tv_home_sound);
         mHintBar = activity.findViewById(R.id.tv_hint_bar);
 
         final View searchButton = activity.findViewById(R.id.tv_home_search);
         searchButton.setOnClickListener(new SearchClickListener(this));
-        mSoundButton.setOnClickListener(new SoundClickListener(this));
         mHintBar.setHintText(R.string.tv_hint_home);
         mHintBar.bindAudioFeedback(mAudio);
         mAudio.setOnStateChangedListener(new AudioSyncListener(this));
@@ -101,7 +97,7 @@ final class TvBrowseHome {
         if (!mRails.isEmpty() && !mRails.get(0).mItems.isEmpty()) {
             showHero(mRails.get(0), mRails.get(0).mItems.get(0), false);
         }
-        mOuterShelves.requestFocus();
+        TvFocusHelper.requestInitialContentFocus(mOuterShelves);
     }
 
     void onStart() {
@@ -183,8 +179,6 @@ final class TvBrowseHome {
     }
 
     private void syncSoundButtons() {
-        final boolean on = mAudio.isUserEnabled();
-        mSoundButton.setText(on ? R.string.tv_sound_on : R.string.tv_sound_off);
         mHintBar.refreshSoundChip();
     }
 
@@ -595,16 +589,14 @@ final class TvBrowseHome {
             final long id,
             final Preset preset,
             final int badgeRes,
-            final int fallbackArtwork,
+            final int artworkRes,
             final int[] pills) {
-        final int presetArt = preset.getArtworkResourceId();
-        final int artwork = CoastImage.sourceSize(presetArt) != null ? presetArt : fallbackArtwork;
         return new BrowseItem(
                 id,
                 preset.getTitleResourceId(),
                 preset.getDescriptionResourceId(),
                 badgeRes,
-                artwork,
+                artworkRes,
                 DemoActivity.intentFor(context, preset),
                 pills);
     }
@@ -840,19 +832,6 @@ final class TvBrowseHome {
         @Override
         public void onClick(final View view) {
             mHome.openSearch();
-        }
-    }
-
-    private static final class SoundClickListener implements View.OnClickListener {
-        private final TvBrowseHome mHome;
-
-        private SoundClickListener(final TvBrowseHome home) {
-            mHome = home;
-        }
-
-        @Override
-        public void onClick(final View view) {
-            mHome.toggleSound();
         }
     }
 
