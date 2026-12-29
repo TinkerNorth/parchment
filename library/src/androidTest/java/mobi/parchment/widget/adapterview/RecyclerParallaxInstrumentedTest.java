@@ -34,15 +34,22 @@ import mobi.parchment.widget.adapterview.listview.FixedItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.RuleChain;
+import org.junit.rules.TestRule;
 import org.junit.runner.RunWith;
 
 @RunWith(AndroidJUnit4.class)
 public final class RecyclerParallaxInstrumentedTest {
-    @Rule public final AccessibilitySyncRule mAccessibility = new AccessibilitySyncRule();
+    private final AnimatorScaleRule mAnimatorScale = new AnimatorScaleRule(1f);
+
+    private final AccessibilitySyncRule mAccessibility = new AccessibilitySyncRule();
+
+    private final ActivityScenarioRule<HarnessActivity> mActivity =
+            new ActivityScenarioRule<>(HarnessActivity.class);
 
     @Rule
-    public final ActivityScenarioRule<HarnessActivity> mActivity =
-            new ActivityScenarioRule<>(HarnessActivity.class);
+    public final TestRule mRules =
+            RuleChain.outerRule(mAnimatorScale).around(mAccessibility).around(mActivity);
 
     private Fixture mFixture;
 
@@ -268,9 +275,8 @@ public final class RecyclerParallaxInstrumentedTest {
                                             Settings.Global.ANIMATOR_DURATION_SCALE,
                                             1)
                                     == 0;
-                    if (reduced) assertEquals(7, backStart(0));
-                    else
-                        assertTrue("background interpolates with real scrolling", backStart(0) < 7);
+                    assertFalse("AnimatorScaleRule must keep system animations enabled", reduced);
+                    assertTrue("background interpolates with real scrolling", backStart(0) < 7);
                     assertSame(mButton, mStage.findFocus());
                     break;
                 case REVERSE:

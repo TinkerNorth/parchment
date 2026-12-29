@@ -298,24 +298,24 @@ public final class DividerGeometryTest {
         assertRectanglesEqual(actual, expected, "400-tile dense non-uniform mosaic");
         assertThat(actual.size()).isGreaterThan(600);
 
-        final Rect firstSegmentRect = actual.get(0);
-        // Warmup and verify steady-state reuse and fast runtime.
-        for (int warmup = 0; warmup < 5; warmup++) {
-            populate(geometry, tiles);
-            geometry.edges(tiles.length, DEFAULT_THICKNESS, actual);
+        final int segmentCount = actual.size();
+        final Rect[] pooledRects = new Rect[segmentCount];
+        for (int index = 0; index < segmentCount; index++) {
+            pooledRects[index] = actual.get(index);
         }
-        assertThat(actual.get(0)).isSameAs(firstSegmentRect);
 
-        final int timedRuns = 20;
-        final long startNanos = System.nanoTime();
-        for (int run = 0; run < timedRuns; run++) {
+        // Verify deterministic steady-state reuse (zero new Rect allocations) and exact oracle
+        // parity across repeated runs without wall-clock timing assumptions.
+        final int repeatedRuns = 20;
+        for (int run = 0; run < repeatedRuns; run++) {
             populate(geometry, tiles);
             geometry.edges(tiles.length, DEFAULT_THICKNESS, actual);
+            assertThat(actual.size()).isEqualTo(expected.size());
         }
-        final long elapsedNanos = System.nanoTime() - startNanos;
-        final double millisPerCall = elapsedNanos / (timedRuns * 1_000_000.0);
-        assertThat(actual.size()).isEqualTo(expected.size());
-        assertThat(millisPerCall).isLessThan(50.0);
+        for (int index = 0; index < segmentCount; index++) {
+            assertThat(actual.get(index)).isSameAs(pooledRects[index]);
+        }
+        assertRectanglesEqual(actual, expected, "400-tile dense non-uniform mosaic after reuse");
     }
 
     @Test

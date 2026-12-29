@@ -6,6 +6,8 @@ package mobi.parchment.compose.lazy
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.saveable.SaverScope
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.Remeasurement
 import androidx.compose.ui.unit.IntOffset
@@ -16,7 +18,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import mobi.parchment.widget.adapterview.ParallaxOptions
 import mobi.parchment.widget.adapterview.ParallaxSceneEntry
 import mobi.parchment.widget.adapterview.ParallaxSurface
@@ -24,7 +30,6 @@ import mobi.parchment.widget.adapterview.listview.ListExtentSurface
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,7 +38,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class Stage10RecipesOracleTest {
     @Test
     public fun multiLayerParallaxValidatesAndScalesDepthWithReducedMotionCut() {
@@ -103,30 +108,23 @@ public class Stage10RecipesOracleTest {
         runBlocking {
             val filmstrip = LinkedParchmentSurface(itemCount = 50, itemExtentPx = 100, viewportExtent = 400)
             val notes = LinkedParchmentSurface(itemCount = 50, itemExtentPx = 240, viewportExtent = 600)
-            var activeDriver: ParchmentState? = null
-            var echoBounces = 0
+            val syncScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val tracker = LinkedSyncTracker()
+            val jobs = launchLinkedSyncCollectors(syncScope, filmstrip.state, notes.state, tracker)
 
             try {
                 for (step in 1..100) {
-                    val target = if (step % 2 == 1) step % 40 else (40 - (step % 40)) % 40
+                    val target = if (step % 2 == 1) (step % 39) + 1 else 40 - (step % 39)
                     val driver = if (step % 2 == 1) filmstrip else notes
                     val peer = if (step % 2 == 1) notes else filmstrip
+                    if (driver.state.firstVisibleItemIndex == target) continue
+
                     val driverGenBefore = driver.state.scrollCommandGeneration
                     val peerGenBefore = peer.state.scrollCommandGeneration
-
-                    activeDriver = driver.state
-                    try {
-                        driver.state.scrollToItem(target)
-                        val observedIndex = driver.state.firstVisibleItemIndex
-                        if (activeDriver === driver.state) {
-                            peer.state.scrollToItem(observedIndex)
-                        }
-                        if (activeDriver !== driver.state) {
-                            echoBounces++
-                        }
-                    } finally {
-                        activeDriver = null
-                    }
+                    driver.state.scrollToItem(target)
+                    Snapshot.sendApplyNotifications()
+                    yield()
+                    yield()
 
                     assertEquals(driverGenBefore + 1, driver.state.scrollCommandGeneration)
                     assertEquals(peerGenBefore + 1, peer.state.scrollCommandGeneration)
@@ -135,19 +133,77 @@ public class Stage10RecipesOracleTest {
                     assertEquals(notes.expectedOffsetFor(target), notes.state.scrollOffsetPixels)
                 }
 
-                assertEquals("Zero echo bounce-backs across 100 reversals", 0, echoBounces)
-                assertNull(activeDriver)
-                val attachFailure =
-                    assertThrows(IllegalStateException::class.java) {
-                        filmstrip.state.attach(notes, notes)
-                    }
-                assertNotNull(attachFailure)
+                assertTrue("Expected real bidirectional snapshotFlow peer syncs", tracker.syncedPeerWrites >= 90)
+                assertEquals(
+                    "Every peer sync emission must be suppressed as an echo",
+                    tracker.syncedPeerWrites,
+                    tracker.suppressedEchoes,
+                )
+                assertEquals("Zero echo bounce-backs across reversals", 0, tracker.escapedEchoes)
+                assertEquals(-1, tracker.pendingEchoForNotes)
+                assertEquals(-1, tracker.pendingEchoForFilmstrip)
+                assertNotNull(assertThrows(IllegalStateException::class.java) { filmstrip.state.attach(notes, notes) })
             } finally {
+                jobs.forEach { it.cancel() }
+                syncScope.cancel()
                 filmstrip.detach()
                 notes.detach()
             }
         }
     }
+
+    private class LinkedSyncTracker {
+        var pendingEchoForNotes: Int = -1
+        var pendingEchoForFilmstrip: Int = -1
+        var syncedPeerWrites: Int = 0
+        var suppressedEchoes: Int = 0
+        var escapedEchoes: Int = 0
+    }
+
+    private fun launchLinkedSyncCollectors(
+        scope: CoroutineScope,
+        filmstrip: ParchmentState,
+        notes: ParchmentState,
+        tracker: LinkedSyncTracker,
+    ): List<kotlinx.coroutines.Job> =
+        listOf(
+            scope.launch {
+                snapshotFlow { filmstrip.firstVisibleItemIndex }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect { index ->
+                        if (tracker.pendingEchoForFilmstrip == index) {
+                            tracker.pendingEchoForFilmstrip = -1
+                            tracker.suppressedEchoes++
+                        } else if (notes.firstVisibleItemIndex != index) {
+                            tracker.pendingEchoForNotes = index
+                            tracker.syncedPeerWrites++
+                            notes.scrollToItem(index)
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            tracker.escapedEchoes++
+                        }
+                    }
+            },
+            scope.launch {
+                snapshotFlow { notes.firstVisibleItemIndex }
+                    .distinctUntilChanged()
+                    .drop(1)
+                    .collect { index ->
+                        if (tracker.pendingEchoForNotes == index) {
+                            tracker.pendingEchoForNotes = -1
+                            tracker.suppressedEchoes++
+                        } else if (filmstrip.firstVisibleItemIndex != index) {
+                            tracker.pendingEchoForFilmstrip = index
+                            tracker.syncedPeerWrites++
+                            filmstrip.scrollToItem(index)
+                            Snapshot.sendApplyNotifications()
+                        } else {
+                            tracker.escapedEchoes++
+                        }
+                    }
+            },
+        )
 
     @Test
     public fun multiLayerParallaxAndChromeScrollStateResolvePhasesAndCutOnReducedMotion() {

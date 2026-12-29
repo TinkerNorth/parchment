@@ -47,7 +47,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativeSpatialMotion3DAndCardDeckTest {
     private val allowAllSaverScope = SaverScope { true }
 

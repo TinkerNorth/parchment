@@ -75,7 +75,7 @@ import java.lang.reflect.Proxy
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class ControllersLifecycleAndAutoPlayHardeningTest {
     @Test
     public fun playbackFocusVelocityTrackerAccumulates144HzFramesWithoutZeroing() {

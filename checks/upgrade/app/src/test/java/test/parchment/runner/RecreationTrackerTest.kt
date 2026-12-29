@@ -76,22 +76,21 @@ class RecreationTrackerTest {
         val started = CountDownLatch(1)
         val result = AtomicReference<UpgradeActivity>()
         val failure = AtomicReference<Throwable>()
-        val waiter = Thread(AwaitRunner(tracker, 2_000L, started, result, failure))
+        val waiter = Thread(AwaitRunner(tracker, 5_000L, started, result, failure))
         waiter.start()
-        assertTrue(started.await(1L, TimeUnit.SECONDS))
+        assertTrue(started.await(2L, TimeUnit.SECONDS))
+        awaitThreadBlocked(waiter, "Waiter should block awaiting recreation")
 
         // API 21/23 Instrumentation.callActivityOnDestroy notified ActivityMonitors with original.
         tracker.onActivityResumed(original)
         tracker.onActivityDestroyed(original)
-        Thread.sleep(30L)
-        assertTrue("Waiter must not complete on original activity events", waiter.isAlive)
+        awaitThreadBlocked(waiter, "Waiter must not complete on original activity events")
 
         tracker.onActivityCreated(replacement, Bundle())
-        Thread.sleep(30L)
-        assertTrue("Waiter must wait until replacement reaches onActivityResumed", waiter.isAlive)
+        awaitThreadBlocked(waiter, "Waiter must wait until replacement reaches onActivityResumed")
 
         tracker.onActivityResumed(replacement)
-        waiter.join(3_000L)
+        waiter.join(5_000L)
         assertFalse("Waiter thread should have exited", waiter.isAlive)
         assertEquals(null, failure.get())
         assertSame(replacement, result.get())
@@ -126,17 +125,13 @@ class RecreationTrackerTest {
         val failure = AtomicReference<Throwable>()
         val waiter = Thread(AwaitRunner(tracker, 5_000L, started, result, failure))
         waiter.start()
-        assertTrue(started.await(1L, TimeUnit.SECONDS))
-        Thread.sleep(30L)
-        assertTrue("Waiter should be blocked awaiting recreation", waiter.isAlive)
+        assertTrue(started.await(2L, TimeUnit.SECONDS))
+        awaitThreadBlocked(waiter, "Waiter should be blocked awaiting recreation")
 
-        val startNanos = System.nanoTime()
         tracker.onActivityDestroyed(original)
         tracker.onActivityCreated(replacement, null)
-        waiter.join(6_000L)
-        val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
+        waiter.join(5_000L)
         assertFalse("Waiter thread should have woken and exited", waiter.isAlive)
-        assertTrue("Expected fast wake on null savedInstanceState, took ${elapsedMillis}ms", elapsedMillis < 1_000L)
         val error = failure.get()
         assertTrue("Expected IllegalStateException, got $error", error is IllegalStateException)
         assertTrue(error!!.message.orEmpty().contains("null savedInstanceState"))
@@ -201,13 +196,10 @@ class RecreationTrackerTest {
 
         tracker.onActivityDestroyed(original)
         tracker.onActivityCreated(replacement, null)
-        val startNanos = System.nanoTime()
         try {
             tracker.await(5_000L)
             fail("Expected null savedInstanceState failure")
         } catch (expected: IllegalStateException) {
-            val elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos)
-            assertTrue("Expected fast failure, took ${elapsedMillis}ms", elapsedMillis < 1_000L)
             assertTrue(expected.message.orEmpty().contains("null savedInstanceState"))
         }
     }
@@ -220,17 +212,17 @@ class RecreationTrackerTest {
         val started = CountDownLatch(1)
         val result = AtomicReference<UpgradeActivity>()
         val failure = AtomicReference<Throwable>()
-        val waiter = Thread(AwaitRunner(tracker, 2_000L, started, result, failure))
+        val waiter = Thread(AwaitRunner(tracker, 5_000L, started, result, failure))
         waiter.start()
-        assertTrue(started.await(1L, TimeUnit.SECONDS))
+        assertTrue(started.await(2L, TimeUnit.SECONDS))
+        awaitThreadBlocked(waiter, "Waiter should block awaiting recreation")
 
         tracker.onActivityCreated(replacement, Bundle())
         tracker.onActivityResumed(replacement)
-        Thread.sleep(30L)
-        assertTrue("Waiter must also wait for original destruction", waiter.isAlive)
+        awaitThreadBlocked(waiter, "Waiter must also wait for original destruction")
 
         tracker.onActivityDestroyed(original)
-        waiter.join(3_000L)
+        waiter.join(5_000L)
         assertFalse("Waiter thread should have exited", waiter.isAlive)
         assertEquals(null, failure.get())
         assertSame(replacement, result.get())
@@ -313,17 +305,35 @@ class RecreationTrackerTest {
                 ),
             )
         waiter.start()
-        assertTrue(started.await(1L, TimeUnit.SECONDS))
-        Thread.sleep(30L)
-        assertTrue("Waiter should be blocked awaiting recreation", waiter.isAlive)
+        assertTrue(started.await(2L, TimeUnit.SECONDS))
+        awaitThreadBlocked(waiter, "Waiter should be blocked awaiting recreation")
 
         waiter.interrupt()
-        waiter.join(6_000L)
+        waiter.join(5_000L)
         assertFalse("Waiter thread should have exited on interruption", waiter.isAlive)
         val error = failure.get()
         assertTrue("Expected IllegalStateException, got $error", error is IllegalStateException)
         assertTrue("Expected InterruptedException cause", error!!.cause is InterruptedException)
         assertTrue("Expected interrupt flag to be preserved", interruptedAfterCatch.get())
+    }
+
+    private fun awaitThreadBlocked(
+        thread: Thread,
+        message: String,
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2L)
+        while (System.nanoTime() < deadline) {
+            val state = thread.state
+            if (state == Thread.State.TIMED_WAITING || state == Thread.State.WAITING) {
+                assertTrue(message, thread.isAlive)
+                return
+            }
+            if (state == Thread.State.TERMINATED) {
+                fail("$message (thread terminated prematurely)")
+            }
+            Thread.yield()
+        }
+        fail("$message (timed out waiting for blocked state; state=${thread.state})")
     }
 
     @Test

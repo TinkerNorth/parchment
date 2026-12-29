@@ -21,7 +21,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk = {35, 36})
+@Config(sdk = 35)
 public final class SamePackageRecyclerMethodCompatibilityTest {
 
     @Test

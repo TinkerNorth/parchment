@@ -37,6 +37,8 @@ import mobi.parchment.widget.adapterview.gridview.GridView;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.RuleChain;
+import org.junit.rules.TestRule;
 import org.junit.runner.RunWith;
 
 /**
@@ -80,9 +82,12 @@ public final class AdapterViewSurfaceInstrumentedTest {
     private static final int FLING_STEPS = 4;
     private static final int WRAPS_TO_CROSS = 3;
 
-    @Rule
-    public final ActivityScenarioRule<HarnessActivity> mActivityRule =
+    private final AnimatorScaleRule mAnimatorScale = new AnimatorScaleRule(1f);
+
+    private final ActivityScenarioRule<HarnessActivity> mActivityRule =
             new ActivityScenarioRule<>(HarnessActivity.class);
+
+    @Rule public final TestRule mRules = RuleChain.outerRule(mAnimatorScale).around(mActivityRule);
 
     @Test
     public void aRealDragPullsDrawsAndReleasesThePhysicalTopAndANearbyFlingIsAbsorbed() {
@@ -93,9 +98,12 @@ public final class AdapterViewSurfaceInstrumentedTest {
         final LaidOutChildren atStart = harness.settle();
         assertEquals(0, atStart.adapterPosition(0));
         assertTrue("outward travel reached the platform edge", edges.mTop.mPull > 0);
-        if (android.os.Build.VERSION.SDK_INT < 31
-                || android.animation.ValueAnimator.areAnimatorsEnabled())
-            assertTrue("the View drew the platform effect", edges.mTop.mDraws > 0);
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            assertTrue(
+                    "AnimatorScaleRule must keep ValueAnimator enabled",
+                    android.animation.ValueAnimator.areAnimatorsEnabled());
+        }
+        assertTrue("the View drew the platform effect", edges.mTop.mDraws > 0);
         assertTrue("the finger released the effect", edges.mTop.mReleases > 0);
         harness.dragAndRelease(GESTURE_X, 510, GESTURE_X, 110, 8);
         assertTrue(harness.settle().adapterPosition(0) > 0);

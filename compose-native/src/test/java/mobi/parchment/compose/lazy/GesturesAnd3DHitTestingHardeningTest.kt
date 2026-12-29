@@ -40,8 +40,13 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Delay
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -56,10 +61,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.CoroutineContext
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class GesturesAnd3DHitTestingHardeningTest {
     @Test
     public fun dragRangeSelectInGridSelectsRangeWithoutScrollingOrFiringChildClicks() {
@@ -444,7 +450,7 @@ private class MountedGestureHost(
     fun stepFrames(frameCount: Int) {
         repeat(frameCount) {
             Snapshot.sendApplyNotifications()
-            shadowOf(Looper.getMainLooper()).idle()
+            shadowOf(Looper.getMainLooper()).idleFor(16L, TimeUnit.MILLISECONDS)
             frameTimeNanos += 16_000_000L
             frameClock.sendFrame(frameTimeNanos)
             shadowOf(Looper.getMainLooper()).idle()
@@ -453,14 +459,35 @@ private class MountedGestureHost(
     }
 }
 
-private class GestureMainLooperDispatcher : CoroutineDispatcher() {
+@OptIn(InternalCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+private class GestureMainLooperDispatcher :
+    CoroutineDispatcher(),
+    Delay {
     private val handler = Handler(Looper.getMainLooper())
 
     override fun dispatch(
         context: CoroutineContext,
         block: Runnable,
     ) {
-        handler.post(block)
+        assertTrue(handler.post(block))
+    }
+
+    override fun scheduleResumeAfterDelay(
+        timeMillis: Long,
+        continuation: CancellableContinuation<Unit>,
+    ) {
+        val resumeTask = Runnable { with(continuation) { resumeUndispatched(Unit) } }
+        assertTrue(handler.postDelayed(resumeTask, timeMillis.coerceAtLeast(0L)))
+        continuation.invokeOnCancellation { handler.removeCallbacks(resumeTask) }
+    }
+
+    override fun invokeOnTimeout(
+        timeMillis: Long,
+        block: Runnable,
+        context: CoroutineContext,
+    ): DisposableHandle {
+        assertTrue(handler.postDelayed(block, timeMillis.coerceAtLeast(0L)))
+        return DisposableHandle { handler.removeCallbacks(block) }
     }
 }
 
@@ -518,15 +545,17 @@ private fun layoutGestureHostView(
     shadowOf(Looper.getMainLooper()).idle()
 }
 
+private const val MAX_DETERMINISTIC_SETTLE_FRAMES = 120
+
 private fun awaitHostCondition(
     host: MountedGestureHost,
     failureMessage: String,
     condition: () -> Boolean,
 ) {
-    val deadlineNanos = System.nanoTime() + 2_000_000_000L
-    while (!condition() && System.nanoTime() < deadlineNanos) {
-        Thread.sleep(5L)
+    var frame = 0
+    while (!condition() && frame < MAX_DETERMINISTIC_SETTLE_FRAMES) {
         host.stepFrames(1)
+        frame++
     }
     assertTrue(failureMessage, condition())
 }

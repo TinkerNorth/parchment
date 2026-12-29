@@ -13,13 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -42,9 +43,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import mobi.parchment.compose.ShelfConsumerActivity
+import mobi.parchment.widget.adapterview.SectionScrubber
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -54,7 +58,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import android.graphics.Color as AndroidColor
 
@@ -182,43 +185,46 @@ class Stage10MotionRecipesTest {
     fun r2SynchronizedFilmstripAndVariableNotesZeroEchoAcross100Reversals() {
         val filmstripState = ParchmentState()
         val notesState = ParchmentState()
-        mount(STAGE_W, STAGE_H) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                LazyParchmentShelf(
-                    modifier = Modifier.fillMaxWidth().height(120.dp),
-                    state = filmstripState,
-                ) {
-                    items(count = ROW_COUNT, key = { it.toLong() }) {
-                        Box(modifier = Modifier.width(90.dp).height(100.dp))
-                    }
-                }
-                LazyParchmentList(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    state = notesState,
-                ) {
-                    items(count = ROW_COUNT, key = { it.toLong() }) { index ->
-                        val heightDp = if (index % 2 == 0) 90.dp else 150.dp
-                        Box(modifier = Modifier.fillMaxWidth().height(heightDp))
-                    }
-                }
-            }
-        }
-        awaitFrames(3)
+        val counters = BidirectionalSyncCounters()
 
-        val sync = FilmstripNotesSync(filmstripState, notesState)
-        runOnMain {
-            runBlocking {
-                for (step in 1..100) {
-                    val target = if (step % 2 == 1) step % 20 else (20 - (step % 20)) % 20
-                    val driver = if (step % 2 == 1) 1 else 2
-                    sync.driveFrom(driver, target)
+        withMotionRecomposer(
+            motionScale = ToggleableMotionScale(1f),
+            widthPx = STAGE_W,
+            heightPx = STAGE_H,
+            content = {
+                BidirectionalFilmstripNotesHarness(filmstripState, notesState, counters)
+            },
+        ) {
+            awaitFrames(3)
+            val reversals = 24
+            for (step in 1..reversals) {
+                val target = if (step % 2 == 1) (step % 15) + 1 else 16 - (step % 15)
+                val driver = if (step % 2 == 1) filmstripState else notesState
+                val peer = if (step % 2 == 1) notesState else filmstripState
+                runOnMain {
+                    if (driver.firstVisibleItemIndex != target) {
+                        runBlocking { driver.scrollToItem(target) }
+                        Snapshot.sendApplyNotifications()
+                    }
+                }
+                ComposeAndroidTestHost.awaitCondition(
+                    "Peer synchronized to index $target on step $step",
+                ) {
+                    filmstripState.firstVisibleItemIndex == target &&
+                        notesState.firstVisibleItemIndex == target &&
+                        peer.firstVisibleItemIndex == target
                 }
             }
+            awaitFrames(2)
+            assertTrue("Expected real snapshotFlow peer syncs", counters.syncedPeerWrites >= 20)
+            assertEquals(
+                "Every peer sync emission must be suppressed cleanly as an echo",
+                counters.syncedPeerWrites,
+                counters.suppressedPeerEchoes,
+            )
+            assertEquals(0, counters.escapedEchoes)
+            assertEquals(filmstripState.firstVisibleItemIndex, notesState.firstVisibleItemIndex)
         }
-        awaitFrames(3)
-        assertEquals(100, sync.suppressedPeerEchoes)
-        assertEquals(0, sync.escapedEchoes)
-        assertEquals(filmstripState.firstVisibleItemIndex, notesState.firstVisibleItemIndex)
     }
 
     @Test
@@ -266,51 +272,58 @@ class Stage10MotionRecipesTest {
     @Test
     fun r4TimecodedClipScrubberCoalescesRapidSeeksAndFlushesOnRest() {
         val timelineState = ParchmentState()
-        mount(STAGE_W, 200) {
-            LazyParchmentShelf(modifier = Modifier.fillMaxSize(), state = timelineState) {
-                items(count = 60, key = { it.toLong() }) {
-                    Box(modifier = Modifier.width(60.dp).height(120.dp))
+        val activatedKeys = mutableListOf<Long>()
+        val focusRef = arrayOfNulls<ParchmentPlaybackFocusState>(1)
+
+        withMotionRecomposer(
+            motionScale = ToggleableMotionScale(1f),
+            widthPx = STAGE_W,
+            heightPx = 220,
+            content = {
+                TimecodedScrubberScene(timelineState, focusRef) { key ->
+                    assertTrue(activatedKeys.add(key))
+                }
+            },
+        ) {
+            awaitFrames(3)
+            runOnMain {
+                activatedKeys.clear()
+                runBlocking {
+                    for (frame in 1 until 30) {
+                        timelineState.scrollToItem(frame)
+                        Snapshot.sendApplyNotifications()
+                    }
                 }
             }
-        }
-        awaitFrames(3)
-
-        val decodedFrames = mutableListOf<Long>()
-        var inFlight = false
-        var pending: Long? = null
-
-        fun submitSeek(ts: Long) {
-            if (!inFlight) {
-                inFlight = true
-                decodedFrames.add(ts)
-            } else {
-                pending = ts
+            ComposeAndroidTestHost.awaitCondition(
+                "Settled frame 29 commits active playback focus after dwell",
+            ) {
+                val focusState = focusRef[0] ?: return@awaitCondition false
+                val visibleKeys =
+                    timelineState.layoutInfo.visibleItemsInfo
+                        .map { it.key }
+                        .toSet()
+                val activeKey = focusState.activePlaybackKey
+                timelineState.firstVisibleItemIndex == 29 &&
+                    activeKey != null &&
+                    visibleKeys.contains(activeKey)
+            }
+            runOnMain {
+                val focusState = checkNotNull(focusRef[0])
+                val visibleKeys =
+                    timelineState.layoutInfo.visibleItemsInfo
+                        .map { it.key }
+                        .toSet()
+                assertEquals(29, timelineState.firstVisibleItemIndex)
+                assertTrue("Settled shelf must render target frame 29", visibleKeys.contains(29L))
+                val committed = checkNotNull(focusState.activePlaybackKey)
+                assertTrue("Committed playback key $committed must be visible at rest", visibleKeys.contains(committed))
+                assertTrue(
+                    "Rapid 29-step scrub must coalesce intermediate seeks (activated=$activatedKeys)",
+                    activatedKeys.size <= 2,
+                )
             }
         }
-
-        fun finishDecode() {
-            val next = pending
-            if (next != null) {
-                pending = null
-                decodedFrames.add(next)
-            } else {
-                inFlight = false
-            }
-        }
-
-        runOnMain {
-            runBlocking {
-                for (frame in 0 until 30) {
-                    timelineState.scrollToItem(frame)
-                    submitSeek(frame * 33L)
-                }
-            }
-        }
-        awaitFrames(2)
-        finishDecode()
-        finishDecode()
-        assertEquals(listOf(0L, 29 * 33L), decodedFrames)
-        assertEquals(29, timelineState.firstVisibleItemIndex)
     }
 
     private fun verifyFullMotionLayerRatios(layerCoords: Map<Pair<Int, Long>, LayoutCoordinates>) {
@@ -486,21 +499,48 @@ class Stage10MotionRecipesTest {
             }
         }
     }
+}
 
-    private fun mount(
-        widthPx: Int,
-        heightPx: Int,
-        content: @Composable () -> Unit,
-    ) {
-        runOnMain {
-            activityRule.scenario.onActivity { activity ->
-                val view = ComposeView(activity)
-                view.setContent {
-                    CompositionLocalProvider(content = content)
+@Composable
+private fun TimecodedScrubberScene(
+    timelineState: ParchmentState,
+    focusRef: Array<ParchmentPlaybackFocusState?>,
+    onActivated: (Long) -> Unit,
+) {
+    val sections =
+        remember {
+            ParchmentSectionList.of(
+                SectionScrubber.Section(1L, "00:00", 0),
+                SectionScrubber.Section(2L, "00:15", 15),
+                SectionScrubber.Section(3L, "00:30", 30),
+                SectionScrubber.Section(4L, "00:45", 45),
+            )
+        }
+    val focusState =
+        rememberParchmentPlaybackFocusState(
+            state = timelineState,
+            config = ParchmentPlaybackFocusConfig(dwellMillis = 120L),
+        )
+    LaunchedEffect(focusState) {
+        snapshotFlow { focusState.activePlaybackKey }
+            .distinctUntilChanged()
+            .collect { key ->
+                if (key != null) {
+                    onActivated(key)
                 }
-                activity.setContentView(view, ViewGroup.LayoutParams(widthPx, heightPx))
+            }
+    }
+    focusRef[0] = focusState
+    Box(modifier = Modifier.fillMaxSize()) {
+        LazyParchmentShelf(modifier = Modifier.fillMaxSize(), state = timelineState) {
+            items(count = 60, key = { it.toLong() }) {
+                Box(modifier = Modifier.width(60.dp).height(120.dp))
             }
         }
+        ParchmentSectionScrubber(
+            sections = sections,
+            state = timelineState,
+        )
     }
 }
 
@@ -784,47 +824,73 @@ private class ToggleableMotionScale(
     }
 }
 
-private class FilmstripNotesSync(
-    private val filmstrip: ParchmentState,
-    private val notes: ParchmentState,
-) {
-    private val activeDriver = AtomicInteger(0)
+private class BidirectionalSyncCounters {
+    var pendingEchoForNotes: Int = -1
+    var pendingEchoForFilmstrip: Int = -1
+    var syncedPeerWrites: Int = 0
     var suppressedPeerEchoes: Int = 0
-        private set
     var escapedEchoes: Int = 0
-        private set
+}
 
-    suspend fun driveFrom(
-        driver: Int,
-        target: Int,
-    ) {
-        if (!activeDriver.compareAndSet(0, driver)) {
-            suppressedPeerEchoes++
-            return
+@Composable
+private fun BidirectionalFilmstripNotesHarness(
+    filmstripState: ParchmentState,
+    notesState: ParchmentState,
+    counters: BidirectionalSyncCounters,
+) {
+    LaunchedEffect(filmstripState, notesState) {
+        launch {
+            snapshotFlow { filmstripState.firstVisibleItemIndex }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { index ->
+                    if (counters.pendingEchoForFilmstrip == index) {
+                        counters.pendingEchoForFilmstrip = -1
+                        counters.suppressedPeerEchoes++
+                    } else if (notesState.firstVisibleItemIndex != index) {
+                        counters.pendingEchoForNotes = index
+                        counters.syncedPeerWrites++
+                        notesState.scrollToItem(index)
+                    } else {
+                        counters.escapedEchoes++
+                    }
+                }
         }
-        try {
-            filmstrip.scrollToItem(target)
-            notes.scrollToItem(target)
-            val peer = if (driver == 1) 2 else 1
-            onPeerObserved(peer, target)
-        } finally {
-            activeDriver.set(0)
+        launch {
+            snapshotFlow { notesState.firstVisibleItemIndex }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { index ->
+                    if (counters.pendingEchoForNotes == index) {
+                        counters.pendingEchoForNotes = -1
+                        counters.suppressedPeerEchoes++
+                    } else if (filmstripState.firstVisibleItemIndex != index) {
+                        counters.pendingEchoForFilmstrip = index
+                        counters.syncedPeerWrites++
+                        filmstripState.scrollToItem(index)
+                    } else {
+                        counters.escapedEchoes++
+                    }
+                }
         }
     }
-
-    private suspend fun onPeerObserved(
-        peer: Int,
-        target: Int,
-    ) {
-        if (activeDriver.compareAndSet(0, peer)) {
-            try {
-                escapedEchoes++
-                filmstrip.scrollToItem(target)
-            } finally {
-                activeDriver.set(0)
+    Column(modifier = Modifier.fillMaxSize()) {
+        LazyParchmentShelf(
+            modifier = Modifier.fillMaxWidth().height(120.dp),
+            state = filmstripState,
+        ) {
+            items(count = ROW_COUNT, key = { it.toLong() }) {
+                Box(modifier = Modifier.width(90.dp).height(100.dp))
             }
-        } else {
-            suppressedPeerEchoes++
+        }
+        LazyParchmentList(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            state = notesState,
+        ) {
+            items(count = ROW_COUNT, key = { it.toLong() }) { index ->
+                val heightDp = if (index % 2 == 0) 90.dp else 150.dp
+                Box(modifier = Modifier.fillMaxWidth().height(heightDp))
+            }
         }
     }
 }

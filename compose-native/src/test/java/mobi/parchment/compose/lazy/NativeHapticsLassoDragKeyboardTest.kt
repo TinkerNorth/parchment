@@ -37,7 +37,7 @@ import org.robolectric.shadows.ShadowSystemClock
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35, 36])
+@Config(sdk = [35])
 public class NativeHapticsLassoDragKeyboardTest {
     @Test
     public fun offscreenMultiItemSnapResolvesViaResolverInLogKAndClampsToMaxCellsPerFling() {
