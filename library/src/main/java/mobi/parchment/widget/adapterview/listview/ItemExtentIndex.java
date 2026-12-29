@@ -7,6 +7,7 @@ import android.content.res.Configuration;
 import android.graphics.Rect;
 import android.view.ViewGroup;
 import java.util.Arrays;
+import mobi.parchment.engine.ExtentSumEngine;
 
 /** Cumulative item steps for one adapter generation and measurement environment. */
 final class ItemExtentIndex {
@@ -52,8 +53,8 @@ final class ItemExtentIndex {
     private final int mLayoutDirection;
     private final Configuration mConfiguration;
     final int mSpacing;
-    private ExtentSumTree.SparseDeltaTree mDeltas;
-    private ExtentSumTree mTree;
+    private ExtentSumEngine.SparseDeltaIndex mDeltas;
+    private ExtentSumEngine mTree;
     private int[] mPendingPositions;
     private long[] mPendingSteps;
     private int mPendingCount;
@@ -118,7 +119,7 @@ final class ItemExtentIndex {
         if (mCircular && mCount > MAX_MATERIALIZED_ROWS) {
             return;
         }
-        mTree = new ExtentSumTree();
+        mTree = new ExtentSumEngine();
         mMode = Mode.SCALAR;
     }
 
@@ -245,7 +246,7 @@ final class ItemExtentIndex {
             mTotalStale = true;
             return;
         }
-        final ExtentSumTree tree = mTree;
+        final ExtentSumEngine tree = mTree;
         if (tree == null) {
             return;
         }
@@ -269,21 +270,21 @@ final class ItemExtentIndex {
                 tree.invalidateRange(
                         start,
                         clampedEnd,
-                        new RangeRefreshStepProvider(
+                        new RangeRefreshStepSource(
                                 mProvider, mViewport, mVertical, mSpacing, mutation));
         if (!updated && mutation.mCurrent) {
             invalidateKnownExtents();
         }
     }
 
-    private static final class RangeRefreshStepProvider implements ExtentSumTree.StepProvider {
+    private static final class RangeRefreshStepSource implements ExtentSumEngine.StepSource {
         private final ItemExtentProvider mProvider;
         private final ViewGroup mViewport;
         private final boolean mVertical;
         private final int mSpacing;
         private final Mutation mMutation;
 
-        RangeRefreshStepProvider(
+        RangeRefreshStepSource(
                 final ItemExtentProvider provider,
                 final ViewGroup viewport,
                 final boolean vertical,
@@ -328,7 +329,7 @@ final class ItemExtentIndex {
             }
             return true;
         }
-        final ExtentSumTree tree = mTree;
+        final ExtentSumEngine tree = mTree;
         if (tree == null || (mCircular && newCount > MAX_MATERIALIZED_ROWS)) {
             return false;
         }
@@ -337,7 +338,7 @@ final class ItemExtentIndex {
             if (insertedCount > MAX_MATERIALIZED_ROWS - materialized) {
                 return false;
             }
-            final ExtentSumTree prefix = new ExtentSumTree();
+            final ExtentSumEngine prefix = new ExtentSumEngine();
             for (int position = 0; position < insertedCount; position++) {
                 final int extent = mProvider.getItemExtent(position, mViewport, mVertical);
                 if (!mutation.mCurrent) {
@@ -480,7 +481,7 @@ final class ItemExtentIndex {
             return;
         }
         if (mDeltas == null) {
-            mDeltas = new ExtentSumTree.SparseDeltaTree();
+            mDeltas = new ExtentSumEngine.SparseDeltaIndex();
         }
         if (!mDeltas.addDelta(position, diff) || mDeltas.entryCount() > MAX_DELTA_ENTRIES) {
             failPrefixIndex();
@@ -533,7 +534,7 @@ final class ItemExtentIndex {
     private void observeScalarUnmaterialized(
             final int position, final int actualExtent, final boolean activeSeek) {
         final Mutation mutation = mMutation;
-        final ExtentSumTree tree = mTree;
+        final ExtentSumEngine tree = mTree;
         final int reported = mProvider.getItemExtent(position, mViewport, mVertical);
         if (!mutation.mCurrent) {
             return;
@@ -713,7 +714,7 @@ final class ItemExtentIndex {
     }
 
     private boolean ensurePosition(final int targetCount) {
-        final ExtentSumTree tree = mTree;
+        final ExtentSumEngine tree = mTree;
         if (mRetired || mMode != Mode.SCALAR || tree == null) {
             return false;
         }
@@ -750,7 +751,7 @@ final class ItemExtentIndex {
     }
 
     private boolean ensureThrough(final long targetPixel) {
-        final ExtentSumTree tree = mTree;
+        final ExtentSumEngine tree = mTree;
         if (mRetired || mMode != Mode.SCALAR || tree == null) {
             return false;
         }

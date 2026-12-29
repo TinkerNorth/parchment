@@ -40,6 +40,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- In a [grid split by a foldable hinge](docs/USAGE.md#foldable-hinges-and-multi-pane-grids), a tile restricted to one pane now moves to the next row when it runs out of space. With very large lane counts, integer overflow could place it in a negative lane or in the wrong pane.
 - A list now keeps the [replacement scroll](docs/USAGE.md#completion-for-an-animated-request) when an adapter or workload callback interrupts the start of an animated scroll.
 - A [selection made during prefetch cleanup](docs/USAGE.md#scrolling-programmatically) now survives the earlier command. A direct layout selection can also replace a pending scroll on a snapping list.
 - On a list without snapping, selecting an undrawn row no longer cancels a pending [immediate scroll](docs/USAGE.md#scrolling-programmatically). An animated item seek still reports `REPLACED`.

@@ -24,9 +24,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import mobi.parchment.engine.ExtentSumEngine;
 import mobi.parchment.test.R;
 import mobi.parchment.widget.adapterview.gridview.GridView;
-import mobi.parchment.widget.adapterview.listview.ExtentSumTreeTestBridge;
 import mobi.parchment.widget.adapterview.listview.ItemExtentProvider;
 import mobi.parchment.widget.adapterview.listview.ListView;
 import mobi.parchment.widget.adapterview.masonrygridview.MasonryGridView;
@@ -63,12 +63,12 @@ public final class PinchPrependPlaybackFocusTest {
     }
 
     // -------------------------------------------------------------------------
-    // 1. ExtentSumTree prependRun / splicePrepend / SparseDeltaTree shiftPositions
+    // 1. ExtentSumEngine prependRun / splicePrepend / SparseDeltaIndex shiftPositions
     // -------------------------------------------------------------------------
 
     @Test
-    public void extentSumTreeOneMillionRowPrependAndSpliceMaintainInvariants() {
-        final ExtentSumTreeTestBridge tree = new ExtentSumTreeTestBridge();
+    public void extentSumEngineOneMillionRowPrependAndSpliceMaintainInvariants() {
+        final ExtentSumEngine tree = new ExtentSumEngine();
         assertThat(tree.prependRun(0, 50L)).isTrue();
         assertThat(tree.prependRun(-1, 50L)).isFalse();
         assertThat(tree.prependRun(5, 0L)).isFalse();
@@ -94,7 +94,7 @@ public final class PinchPrependPlaybackFocusTest {
         assertThat(tree.checkInvariants()).isTrue();
 
         // Distinct-step prepend via splicePrepend.
-        final ExtentSumTreeTestBridge prefix = new ExtentSumTreeTestBridge();
+        final ExtentSumEngine prefix = new ExtentSumEngine();
         assertThat(prefix.appendRun(25_000, 95L)).isTrue();
         assertThat(prefix.appendRun(25_000, 40L)).isTrue();
         assertThat(tree.splicePrepend(prefix)).isTrue();
@@ -110,9 +110,8 @@ public final class PinchPrependPlaybackFocusTest {
     }
 
     @Test
-    public void sparseDeltaTreeShiftPositionsShiftsKeysAndGuardsOverflow() {
-        final ExtentSumTreeTestBridge.SparseDeltaBridge deltas =
-                new ExtentSumTreeTestBridge.SparseDeltaBridge();
+    public void sparseDeltaIndexShiftPositionsShiftsKeysAndGuardsOverflow() {
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         for (int index = 0; index < 80; index++) {
             assertThat(deltas.addDelta(index * 50, index + 1L)).isTrue();
         }
@@ -645,7 +644,6 @@ public final class PinchPrependPlaybackFocusTest {
         final int topBefore = findChildForPosition(list, posBefore).getTop();
         final long idBefore = adapter.getItemId(posBefore);
 
-        // Prepend 6 items -> SparseDeltaTree shifts healed delta cleanly, 0px viewport drift!
         adapter.prependWithActualHeight(6, 110);
         adapter.notifyItemRangeInserted(0, 6);
         layoutView(list, 200, 300);

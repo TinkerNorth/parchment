@@ -494,13 +494,13 @@ as though it were a gap (`gridPatternDivider_acrossAHoleInThePattern_isStillDraw
 unless another tile stands anywhere in the gap inside the band
 (`gridPatternDivider_acrossAHoleWithAnItemBesideItInTheGap_isNotDrawn`).
 
-For `GridPatternLayoutManager` with non-negative `cellSpacing`, `CellDivider` avoids
-re-sweeping identical repeating groups by delegating to `PatternDividers`. Using local
-group tile coordinates (`GridPatternGroup.getTileBounds`), `PatternDividers` caches the
-emitted `DividerGeometry.Rectangles` for up to 8 `(geometryKey, nextGeometryKey,
-logicalItemCount, nextLogicalItemCount, offset)` pairs in a fixed ring buffer. Repeated
-groups across the viewport reuse cached segment lists directly, translating each segment
-by `(cellStart, startBreadthPadding)` and skipping segments outside `canvas.getClipBounds`.
+For `GridPatternLayoutManager` with non-negative `cellSpacing`, `CellDivider` caches
+divider segments for up to eight adjacent group pairs in a ring buffer. The cache
+key includes both geometry keys, both logical item counts and the distance between
+the two group starts. On a miss, the layout manager supplies local tile coordinates
+through `getCachedDividerTileBounds`. As groups scroll, `CellDivider` translates each
+cached segment by `(cellStart, startBreadthPadding)` and skips segments outside
+`canvas.getClipBounds`.
 
 Steady-state frames allocate nothing: `CellDivider` reuses one `mBounds` `Rect` and one
 `mClip` `Rect` (`everyGridDividerOfEveryFrame_isMeasuredIntoTheSameBoundsRect`),

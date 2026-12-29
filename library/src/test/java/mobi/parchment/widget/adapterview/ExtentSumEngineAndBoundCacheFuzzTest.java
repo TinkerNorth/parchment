@@ -13,24 +13,24 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import mobi.parchment.widget.adapterview.listview.ExtentSumTreeTestBridge;
+import mobi.parchment.engine.ExtentSumEngine;
 import org.junit.Test;
 
 /**
- * Pure-JVM deterministic fuzzer covering {@code ExtentSumTree}, {@code SparseDeltaTree}, and {@link
- * BoundViewCache} across 15,000+ randomized operations in under 500 ms.
+ * Exercises {@link ExtentSumEngine}, {@link ExtentSumEngine.SparseDeltaIndex} and {@link
+ * BoundViewCache} against deterministic reference models.
  */
-public final class ExtentSumTreeAndBoundCacheFuzzTest {
+public final class ExtentSumEngineAndBoundCacheFuzzTest {
     private static final int TOTAL_STEPS = 15_000;
     private static final int MAX_ORACLE_ROWS = 2_000;
 
     @Test
-    public void extentSumTreeMatchesOracleAcross15000Steps() {
+    public void extentSumEngineMatchesOracleAcross15000Steps() {
         DeterministicFuzzHarness.runCorpus(
-                "ExtentSumTreeAndBoundCacheFuzzTest",
+                "ExtentSumEngineAndBoundCacheFuzzTest",
                 TOTAL_STEPS,
                 (session, steps) -> {
-                    ExtentSumTreeTestBridge tree = new ExtentSumTreeTestBridge();
+                    ExtentSumEngine tree = new ExtentSumEngine();
                     final ArrayList<Long> oracle = new ArrayList<>();
                     long oracleTotal = 0L;
 
@@ -61,8 +61,7 @@ public final class ExtentSumTreeAndBoundCacheFuzzTest {
                         } else if (op < 54 && oracle.size() < MAX_ORACLE_ROWS) {
                             final int remaining = MAX_ORACLE_ROWS - oracle.size();
                             final int runs = session.nextInt(1, 5);
-                            final ExtentSumTreeTestBridge prefixTree =
-                                    new ExtentSumTreeTestBridge();
+                            final ExtentSumEngine prefixTree = new ExtentSumEngine();
                             final ArrayList<Long> prefixList = new ArrayList<>();
                             int added = 0;
                             for (int r = 0; r < runs && added < remaining; r++) {
@@ -100,7 +99,7 @@ public final class ExtentSumTreeAndBoundCacheFuzzTest {
                             assertEquals(pos, tree.find(expectedStart + oracle.get(pos)));
                         } else {
                             session.recordOp(step, "reset()");
-                            tree = new ExtentSumTreeTestBridge();
+                            tree = new ExtentSumEngine();
                             oracle.clear();
                             oracleTotal = 0L;
                         }
@@ -119,8 +118,8 @@ public final class ExtentSumTreeAndBoundCacheFuzzTest {
     }
 
     @Test
-    public void extentSumTreeMillionItem64BitBoundaryInvariants() {
-        final ExtentSumTreeTestBridge tree = new ExtentSumTreeTestBridge();
+    public void extentSumEngineMillionItem64BitBoundaryInvariants() {
+        final ExtentSumEngine tree = new ExtentSumEngine();
         assertTrue(tree.appendRun(500_000, 3_000L));
         assertTrue(tree.appendRun(500_000, 4_000L));
         assertEquals(1_000_000, tree.rowCount());
@@ -145,13 +144,13 @@ public final class ExtentSumTreeAndBoundCacheFuzzTest {
     }
 
     @Test
-    public void sparseDeltaTreeMatchesOracleAcrossRandomizedOps() {
+    public void sparseDeltaIndexMatchesOracleAcrossRandomizedOps() {
         DeterministicFuzzHarness.runCorpus(
-                "SparseDeltaTreeFuzz",
+                "SparseDeltaIndexFuzz",
                 6_000,
                 (session, steps) -> {
-                    final ExtentSumTreeTestBridge.SparseDeltaBridge tree =
-                            new ExtentSumTreeTestBridge.SparseDeltaBridge();
+                    final ExtentSumEngine.SparseDeltaIndex tree =
+                            new ExtentSumEngine.SparseDeltaIndex();
                     final HashMap<Integer, Long> oracle = new HashMap<>();
 
                     for (int step = 0; step < steps; step++) {
@@ -171,7 +170,7 @@ public final class ExtentSumTreeAndBoundCacheFuzzTest {
                             final int shift = session.nextInt(-16, 33);
                             session.recordOp(step, "shiftPositions(" + shift + ")");
                             tree.shiftPositions(shift);
-                            // SparseDeltaTree.shiftPositions ignores nonpositive shifts (no-op).
+                            // SparseDeltaIndex.shiftPositions ignores nonpositive shifts (no-op).
                             if (shift > 0) {
                                 final HashMap<Integer, Long> shifted = new HashMap<>();
                                 for (final Map.Entry<Integer, Long> entry : oracle.entrySet()) {
