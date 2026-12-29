@@ -30,9 +30,11 @@ public final class PlaygroundActivity extends Activity {
     protected void onCreate(final Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_playground);
-        final String name = getIntent().getStringExtra(PAGE);
-        final SetupPage page = name == null ? null : SetupPage.valueOf(name);
-        getActionBar().setDisplayHomeAsUpEnabled(true);
+        final Intent intent = getIntent();
+        final SetupPage page = parsePage(intent == null ? null : intent.getStringExtra(PAGE));
+        if (getActionBar() != null) {
+            getActionBar().setDisplayHomeAsUpEnabled(true);
+        }
         mForm = new PlaygroundForm(this);
         if (page == null) showDesigner();
         else showPage(page, savedInstanceState);
@@ -40,6 +42,17 @@ public final class PlaygroundActivity extends Activity {
             mForm.show(page == null ? new PlaygroundOptions.Builder().build() : page.mOptions);
         findViewById(R.id.playground_show).setOnClickListener(new ShowDemo(mForm));
         findViewById(R.id.custom_parallax).setOnClickListener(new PairWithBackground(mForm));
+    }
+
+    private static SetupPage parsePage(final String raw) {
+        if (raw == null) {
+            return null;
+        }
+        try {
+            return SetupPage.valueOf(raw);
+        } catch (final IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     private void showDesigner() {

@@ -41,8 +41,8 @@ public fun Modifier.parchmentFrameRate(
     return this.then(ParchmentFrameRateElement(state))
 }
 
-private data class ParchmentFrameRateElement(
-    val state: ParchmentState,
+private class ParchmentFrameRateElement(
+    private val state: ParchmentState,
 ) : ModifierNodeElement<ParchmentFrameRateNode>() {
     override fun create(): ParchmentFrameRateNode = ParchmentFrameRateNode(state)
 
@@ -54,6 +54,13 @@ private data class ParchmentFrameRateElement(
         name = "parchmentFrameRate"
         properties["state"] = state
     }
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        return other is ParchmentFrameRateElement && state == other.state
+    }
+
+    override fun hashCode(): Int = state.hashCode()
 }
 
 private class ParchmentFrameRateNode(

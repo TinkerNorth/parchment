@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.layout.LookaheadScope
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import kotlinx.coroutines.delay
 
 private const val MORPH_SETTLE_DELAY_MS = 300L
@@ -108,7 +111,7 @@ internal fun preserveMorphAnchorOnModeSwitch(
     nextMode: ParchmentMorphMode,
     reducedMotion: Boolean,
 ): MorphAnchorSnapshot {
-    val resolvedAnchor = state.anchor ?: synthesizeLeadingAnchor(state.layoutInfo)
+    val resolvedAnchor = state.anchor ?: synthesizeLeadingAnchor(state.layoutInfo, state.scrollEngine.layoutDirection)
     val rawFraction = state.scrollEngine.fraction
     val safeFraction = if (rawFraction.isFinite()) rawFraction else 0.0
     if (resolvedAnchor != null) {
@@ -138,13 +141,17 @@ internal fun restoreMorphSubpixelOffset(
     }
 }
 
-private fun synthesizeLeadingAnchor(info: ParchmentLayoutInfo): ParchmentAnchor? {
+internal fun synthesizeLeadingAnchor(
+    info: ParchmentLayoutInfo,
+    layoutDirection: LayoutDirection,
+): ParchmentAnchor? {
     val first = info.visibleItemsInfo.firstOrNull() ?: return null
     val vertical = info.orientation == Orientation.Vertical
     val viewportMain = if (vertical) info.viewportSize.height else info.viewportSize.width
     val itemCoord = if (vertical) first.offset.y else first.offset.x
     val itemExtent = if (vertical) first.size.height else first.size.width
-    val mainCoord = if (info.reverseLayout) viewportMain - itemCoord - itemExtent else itemCoord
+    val mirrored = isEffectiveReverseScrolling(info.orientation, info.reverseLayout, layoutDirection)
+    val mainCoord = if (mirrored) viewportMain - itemCoord - itemExtent else itemCoord
     val edgeFromPadding = mainCoord - info.beforeContentPadding
     return ParchmentAnchor(itemId = first.key, position = first.index, edgeFromPadding = edgeFromPadding)
 }
@@ -167,14 +174,9 @@ public fun ParchmentMorphContainer(
     content: @Composable ParchmentMorphScope.(ParchmentMorphMode) -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val layoutDirection = LocalLayoutDirection.current
     val reduced = LocalInspectionMode.current || coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val transitionState = remember(state) { MorphTransitionState(mode) }
-    if (transitionState.currentMode != mode) {
-        val snapshot = preserveMorphAnchorOnModeSwitch(state, transitionState, mode, reduced)
-        check(snapshot.subpixelFraction.isFinite())
-    } else if (reduced && transitionState.isTransitioning) {
-        transitionState.isTransitioning = false
-    }
     LaunchedEffect(state, mode, reduced) {
         val fraction = transitionState.pendingSubpixelFraction
         if (fraction != 0.0) {
@@ -186,6 +188,15 @@ public fun ParchmentMorphContainer(
             if (!reduced) {
                 delay(MORPH_SETTLE_DELAY_MS)
             }
+            transitionState.isTransitioning = false
+        }
+    }
+    SideEffect {
+        state.scrollEngine.layoutDirection = layoutDirection
+        if (transitionState.currentMode != mode) {
+            val snapshot = preserveMorphAnchorOnModeSwitch(state, transitionState, mode, reduced)
+            check(snapshot.subpixelFraction.isFinite())
+        } else if (reduced && transitionState.isTransitioning) {
             transitionState.isTransitioning = false
         }
     }

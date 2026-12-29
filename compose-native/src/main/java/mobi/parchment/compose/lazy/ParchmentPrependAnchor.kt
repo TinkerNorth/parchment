@@ -3,9 +3,28 @@
 
 package mobi.parchment.compose.lazy
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Immutable
 
 private const val HASH_MULTIPLIER = 31
+private var cachedPrependMainHandler: Handler? = null
+
+internal fun dispatchPrependEvent(
+    callback: ((ParchmentPrependEvent) -> Unit)?,
+    event: ParchmentPrependEvent,
+) {
+    if (callback == null) return
+    val mainLooper = runCatching { Looper.getMainLooper() }.getOrNull()
+    if (mainLooper != null) {
+        val handler =
+            cachedPrependMainHandler?.takeIf { it.looper === mainLooper }
+                ?: Handler(mainLooper).also { cachedPrependMainHandler = it }
+        handler.post { callback(event) }
+    } else {
+        callback(event)
+    }
+}
 
 /**
  * Policy governing how scroll position responds when items are prepended to the leading edge of a

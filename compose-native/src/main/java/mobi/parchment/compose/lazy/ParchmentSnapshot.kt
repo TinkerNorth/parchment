@@ -180,13 +180,17 @@ internal class SegmentedSnapshot(
     }
 
     override fun positionForStableId(stableId: Long): Int {
-        val ordinalHit = findOrdinalPosition(stableId)
-        if (ordinalHit != NO_POSITION) return ordinalHit
         val backingHit = findBackingPosition(stableId)
+        val customHit =
+            if (backingHit == NO_POSITION && hasCustomKeySegments) {
+                getOrBuildCustomKeyIndex().getOrDefault(stableId, NO_POSITION)
+            } else {
+                NO_POSITION
+            }
         return when {
             backingHit != NO_POSITION -> backingHit
-            hasCustomKeySegments -> getOrBuildCustomKeyIndex().getOrDefault(stableId, NO_POSITION)
-            else -> NO_POSITION
+            customHit != NO_POSITION -> customHit
+            else -> findOrdinalPosition(stableId)
         }
     }
 

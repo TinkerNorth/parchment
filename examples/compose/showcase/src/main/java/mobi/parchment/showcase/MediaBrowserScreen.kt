@@ -3,6 +3,7 @@
 
 package mobi.parchment.showcase
 
+import android.os.Bundle
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +15,17 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
@@ -44,6 +49,7 @@ import mobi.parchment.compose.lazy.rememberParchmentState
 import mobi.parchment.compose.lazy.rememberParchmentViewabilityTracker
 import mobi.parchment.compose.rememberParchmentListController
 import mobi.parchment.widget.adapterview.ScrollState
+import kotlin.math.abs
 
 private const val PREFETCH_LOOKAHEAD: Int = 3
 private const val MAX_CACHED_PAGES: Int = 2
@@ -55,6 +61,22 @@ private const val PREWARM_THUMB_W_DP: Int = 96
 private const val PREWARM_THUMB_H_DP: Int = 76
 private const val MEDIA_PARALLAX_SPEED: Float = 0.84f
 private const val MEDIA_PARALLAX_TRAVEL_PX: Float = 24f
+private const val MEDIA_FOCUS_MIN_VISIBLE: Float = 0.5f
+private const val MEDIA_FOCUS_DWELL_MS: Long = 150L
+private const val MEDIA_IMPRESSION_MIN_VISIBLE: Float = 0.5f
+private const val MEDIA_IMPRESSION_DWELL_MS: Long = 600L
+private const val KEY_MEDIA_PAGES: String = "media_pages"
+private const val KEY_MEDIA_OFFLINE: String = "media_offline"
+private const val KEY_MEDIA_SELECTED_ID: String = "media_selected_id"
+private const val KEY_MEDIA_EXPLICIT: String = "media_explicit"
+private const val KEY_MEDIA_PREFETCH: String = "media_prefetch"
+private const val KEY_MEDIA_SEEK_VERSION: String = "media_seek_version"
+private const val KEY_MEDIA_IMPRESSIONS: String = "media_impressions"
+private const val KEY_MEDIA_VIEW_PREFETCH: String = "media_view_prefetch"
+private const val KEY_MEDIA_VIEW_SEEN: String = "media_view_seen"
+private const val KEY_MEDIA_FOUNDATION_PREFETCH: String = "media_foundation_prefetch"
+private const val KEY_MEDIA_FOUNDATION_SEEN: String = "media_foundation_seen"
+private const val KEY_MEDIA_COALESCER: String = "media_coalescer"
 
 @Stable
 private class MediaHostStates(
@@ -82,6 +104,44 @@ private class MediaBrowserUiState(
     val seenViewClipIds: MutableSet<Long> = mutableSetOf()
     val seenFoundationClipIds: MutableSet<Long> = mutableSetOf()
     val coalescer: ShowcaseSeekCoalescer = ShowcaseSeekCoalescer()
+
+    fun saveToBundle(): Bundle =
+        Bundle().apply {
+            putIntArray(KEY_MEDIA_PAGES, pages.toIntArray())
+            putBoolean(KEY_MEDIA_OFFLINE, offlineCache)
+            putLong(KEY_MEDIA_SELECTED_ID, selectedClipId)
+            putBoolean(KEY_MEDIA_EXPLICIT, explicitSelection)
+            putInt(KEY_MEDIA_PREFETCH, prefetchEvents)
+            putInt(KEY_MEDIA_SEEK_VERSION, seekVersion)
+            putInt(KEY_MEDIA_IMPRESSIONS, impressions)
+            putInt(KEY_MEDIA_VIEW_PREFETCH, viewPrefetchEvents)
+            putLongArray(KEY_MEDIA_VIEW_SEEN, seenViewClipIds.toLongArray())
+            putInt(KEY_MEDIA_FOUNDATION_PREFETCH, foundationPrefetchEvents)
+            putLongArray(KEY_MEDIA_FOUNDATION_SEEN, seenFoundationClipIds.toLongArray())
+            putBundle(KEY_MEDIA_COALESCER, coalescer.saveToBundle())
+        }
+
+    fun restoreFromBundle(bundle: Bundle) {
+        val savedPages = bundle.getIntArray(KEY_MEDIA_PAGES)
+        if (savedPages != null && savedPages.isNotEmpty()) {
+            pages = savedPages.toList()
+        }
+        offlineCache = bundle.getBoolean(KEY_MEDIA_OFFLINE, false)
+        selectedClipId = bundle.getLong(KEY_MEDIA_SELECTED_ID, selectedClipId)
+        explicitSelection = bundle.getBoolean(KEY_MEDIA_EXPLICIT, false)
+        prefetchEvents = bundle.getInt(KEY_MEDIA_PREFETCH, 0).coerceAtLeast(0)
+        seekVersion = bundle.getInt(KEY_MEDIA_SEEK_VERSION, 0).coerceAtLeast(0)
+        impressions = bundle.getInt(KEY_MEDIA_IMPRESSIONS, 0).coerceAtLeast(0)
+        viewPrefetchEvents = bundle.getInt(KEY_MEDIA_VIEW_PREFETCH, 0).coerceAtLeast(0)
+        seenViewClipIds.clear()
+        bundle.getLongArray(KEY_MEDIA_VIEW_SEEN)?.let { seenViewClipIds.addAll(it.toList()) }
+        viewImpressions = seenViewClipIds.size
+        foundationPrefetchEvents = bundle.getInt(KEY_MEDIA_FOUNDATION_PREFETCH, 0).coerceAtLeast(0)
+        seenFoundationClipIds.clear()
+        bundle.getLongArray(KEY_MEDIA_FOUNDATION_SEEN)?.let { seenFoundationClipIds.addAll(it.toList()) }
+        foundationImpressions = seenFoundationClipIds.size
+        coalescer.restoreFromBundle(bundle.getBundle(KEY_MEDIA_COALESCER))
+    }
 
     fun resolveFocus(
         engine: ShowcaseEngine,
@@ -173,20 +233,31 @@ private class MediaBrowserUiState(
         foundationImpressions = seenFoundationClipIds.size
     }
 
-    private fun resolveViewFocus(
+    fun resolveViewFocus(
         clips: MediaClipList,
         controller: ParchmentListController,
     ): MediaFocusSnapshot {
         val first = controller.firstVisiblePosition
         val fast = controller.scrollState == ScrollState.settling
-        return if (first !in clips.items.indices) {
+        val activeIndex =
+            if (first !in clips.items.indices) {
+                null
+            } else {
+                val last = controller.lastVisiblePosition.coerceIn(first, clips.items.lastIndex)
+                val center = (first + last) / 2
+                (first..last).filter { clips[it].isVideo }.minByOrNull { abs(it - center) }
+            }
+        return if (activeIndex == null) {
             MediaFocusSnapshot(0L, 0L, fast)
         } else {
-            val last = controller.lastVisiblePosition.coerceIn(first, clips.items.lastIndex)
-            val center = (first + last) / 2
-            val active = clips[center].id
-            val next = clips.items.getOrNull(center + 1)?.id ?: 0L
-            MediaFocusSnapshot(active, next, fast)
+            var next = 0L
+            for (idx in (activeIndex + 1) until clips.size) {
+                if (clips[idx].isVideo) {
+                    next = clips[idx].id
+                    break
+                }
+            }
+            MediaFocusSnapshot(clips[activeIndex].id, next, fast)
         }
     }
 }
@@ -196,21 +267,13 @@ internal fun MediaBrowserScreen(
     chrome: ShowcaseStageChromeState,
     callbacks: ShowcaseStageChromeCallbacks,
 ) {
-    val uiState = remember { MediaBrowserUiState(buildMediaPage(0).items.first().id) }
-    val listState = rememberParchmentState()
-    val viewListController = rememberParchmentListController()
-    val foundationListState = rememberLazyListState()
-    val focusConfig = remember { ParchmentPlaybackFocusConfig(dwellMillis = 0L) }
-    val focusState = rememberParchmentPlaybackFocusState(listState, focusConfig)
-    val hosts =
-        remember(listState, viewListController, foundationListState, focusState) {
-            MediaHostStates(listState, viewListController, foundationListState, focusState)
+    val initialClipId = remember { buildMediaPage(0).items.first().id }
+    val uiState =
+        rememberSaveable(initialClipId, saver = MediaBrowserParts.uiStateSaver(initialClipId)) {
+            MediaBrowserUiState(initialClipId)
         }
-    val viewabilityConfig = remember { ParchmentViewabilityConfig(impressionDwellMillis = 0L) }
-    rememberParchmentViewabilityTracker(listState, viewabilityConfig) { event ->
-        if (event.type == ParchmentViewabilityEventType.IMPRESSION_COMMITTED) uiState.impressions++
-    }
     val clips = remember(uiState.pages) { MediaClipList(uiState.pages.flatMap { buildMediaPage(it).items }) }
+    val hosts = MediaBrowserParts.rememberHostStates(clips, uiState)
     MediaMetricsEffects(chrome.engine, clips, hosts, uiState)
 
     ShowcaseStageScaffold(
@@ -256,52 +319,9 @@ private fun MediaMetricsEffects(
     hosts: MediaHostStates,
     uiState: MediaBrowserUiState,
 ) {
-    val artworkCache = LocalCoastalArtworkCache.current
-    val density = LocalDensity.current
-
-    LaunchedEffect(hosts.listState, clips, artworkCache, density) {
-        val thumbW = with(density) { PREWARM_THUMB_W_DP.dp.roundToPx() }
-        val thumbH = with(density) { PREWARM_THUMB_H_DP.dp.roundToPx() }
-        val observer =
-            ParchmentWorkingRangeObserver { entered, _, _ ->
-                uiState.prefetchEvents++
-                if (artworkCache != null) {
-                    for (idx in entered) {
-                        if (idx in clips.items.indices) {
-                            val clip = clips[idx]
-                            artworkCache.prewarm(clip.artworkRes, clip.framing, thumbW, thumbH)
-                        }
-                    }
-                }
-            }
-        hosts.listState.prefetchConfig = ParchmentPrefetchConfig(PREFETCH_LOOKAHEAD, observer)
-    }
-    LaunchedEffect(hosts.viewListController) {
-        configureViewMediaPrefetch(hosts.viewListController)
-    }
-    LaunchedEffect(engine, hosts.listState) {
-        if (engine == ShowcaseEngine.PARCHMENT_NATIVE) {
-            snapshotFlow { hosts.listState.isScrollInProgress }.collect { scrolling ->
-                if (scrolling && uiState.explicitSelection) {
-                    uiState.explicitSelection = false
-                }
-            }
-        }
-    }
-    LaunchedEffect(engine, hosts.viewListController, clips) {
-        if (engine == ShowcaseEngine.PARCHMENT_VIEW) {
-            val controller = hosts.viewListController
-            snapshotFlow { controller.firstVisiblePosition to controller.lastVisiblePosition }
-                .collect { (first, last) -> uiState.recordViewRange(clips, first, last) }
-        }
-    }
-    LaunchedEffect(engine, hosts.foundationListState, clips) {
-        if (engine == ShowcaseEngine.FOUNDATION) {
-            val foundationState = hosts.foundationListState
-            snapshotFlow { foundationState.layoutInfo.visibleItemsInfo.map { it.index } }
-                .collect { visibleIndices -> uiState.recordFoundationIndices(clips, visibleIndices) }
-        }
-    }
+    MediaBrowserParts.PrefetchEffects(clips, hosts, uiState)
+    MediaBrowserParts.ScrollFlushEffect(engine, hosts, uiState)
+    MediaBrowserParts.VisibilityTrackingEffects(engine, clips, hosts, uiState)
 }
 
 private fun applyMediaAction(
@@ -361,7 +381,7 @@ private fun MediaCatalogBody(
             MediaNativeCatalog(clips, uiState.selectedClipId, hosts, onSelectClip)
         }
         chrome.engine == ShowcaseEngine.PARCHMENT_VIEW -> {
-            MediaViewCatalog(clips, uiState.selectedClipId, hosts.viewListController, onSelectClip)
+            MediaViewCatalog(clips, uiState, hosts.viewListController, onSelectClip)
         }
         else -> {
             MediaFoundationCatalog(clips, uiState.selectedClipId, hosts.foundationListState, onSelectClip)
@@ -396,7 +416,7 @@ private fun MediaNativeCatalog(
                         speed = MEDIA_PARALLAX_SPEED,
                         maxTravelPx = MEDIA_PARALLAX_TRAVEL_PX,
                     ),
-                badgeContent = { MediaNativeFocusBadge(clip.id, hosts.focusState) },
+                badgeContent = { MediaNativeFocusBadge(clip, hosts.focusState) },
             )
         }
     }
@@ -405,30 +425,190 @@ private fun MediaNativeCatalog(
 @Composable
 private fun MediaViewCatalog(
     clips: MediaClipList,
-    selectedClipId: Long,
+    uiState: MediaBrowserUiState,
     controller: ParchmentListController,
     onSelectClip: (Long) -> Unit,
 ) {
     val artworkCache = LocalCoastalArtworkCache.current
     val callbacks = remember(onSelectClip) { ParchmentItemCallbacks(onItemClick = { _, id -> onSelectClip(id) }) }
-    val adapter =
-        remember(clips, selectedClipId, artworkCache) {
-            val specs =
-                clips.items.map { clip ->
-                    ViewRowSpec(
-                        id = clip.id,
-                        label = clip.title,
-                        aspectRatio = 1f,
-                        tint = clip.tint,
-                        selected = clip.id == selectedClipId,
-                        subtitle = "${clip.durationMs}ms · ${clip.subtitle}",
-                        artworkRes = clip.artworkRes,
-                        framing = clip.framing,
-                    )
-                }
-            ShowcaseViewAdapter(ViewRowSpecList(specs), artworkCache = artworkCache)
+    val focus = uiState.resolveViewFocus(clips, controller)
+    val specs =
+        remember(clips, uiState.selectedClipId, focus) {
+            MediaBrowserParts.buildMediaViewSpecs(clips, uiState.selectedClipId, focus)
         }
+    val adapter = remember(artworkCache) { ShowcaseViewAdapter(specs, artworkCache = artworkCache) }
+    SideEffect {
+        adapter.rows = specs
+    }
     ParchmentList(MEDIA_VIEW_ID, adapter, controller, Modifier.fillMaxSize(), callbacks)
+}
+
+@Immutable
+private data class ViewBadgeStyle(
+    val label: String,
+    val fillHex: Long,
+    val inkHex: Long,
+    val borderHex: Long,
+)
+
+@Immutable
+private object MediaBrowserParts {
+    fun uiStateSaver(initialClipId: Long): Saver<MediaBrowserUiState, Bundle> =
+        Saver(
+            save = { it.saveToBundle() },
+            restore = { bundle -> MediaBrowserUiState(initialClipId).apply { restoreFromBundle(bundle) } },
+        )
+
+    @Composable
+    fun rememberHostStates(
+        clips: MediaClipList,
+        uiState: MediaBrowserUiState,
+    ): MediaHostStates {
+        val listState = rememberParchmentState()
+        val viewListController = rememberParchmentListController()
+        val foundationListState = rememberLazyListState()
+        val focusConfig =
+            remember {
+                ParchmentPlaybackFocusConfig(
+                    minVisibleFraction = MEDIA_FOCUS_MIN_VISIBLE,
+                    dwellMillis = MEDIA_FOCUS_DWELL_MS,
+                )
+            }
+        val focusState =
+            rememberParchmentPlaybackFocusState(listState, focusConfig) { idx, _ ->
+                clips.items.getOrNull(idx)?.isVideo == true
+            }
+        val viewabilityConfig =
+            remember {
+                ParchmentViewabilityConfig(
+                    minVisibleFraction = MEDIA_IMPRESSION_MIN_VISIBLE,
+                    impressionDwellMillis = MEDIA_IMPRESSION_DWELL_MS,
+                )
+            }
+        rememberParchmentViewabilityTracker(listState, viewabilityConfig) { event ->
+            if (event.type == ParchmentViewabilityEventType.IMPRESSION_COMMITTED) uiState.impressions++
+        }
+        return remember(listState, viewListController, foundationListState, focusState) {
+            MediaHostStates(listState, viewListController, foundationListState, focusState)
+        }
+    }
+
+    @Composable
+    fun PrefetchEffects(
+        clips: MediaClipList,
+        hosts: MediaHostStates,
+        uiState: MediaBrowserUiState,
+    ) {
+        val artworkCache = LocalCoastalArtworkCache.current
+        val density = LocalDensity.current
+        LaunchedEffect(hosts.listState, clips, artworkCache, density) {
+            val thumbW = with(density) { PREWARM_THUMB_W_DP.dp.roundToPx() }
+            val thumbH = with(density) { PREWARM_THUMB_H_DP.dp.roundToPx() }
+            val observer =
+                ParchmentWorkingRangeObserver { entered, _, _ ->
+                    uiState.prefetchEvents++
+                    if (artworkCache != null) {
+                        for (idx in entered) {
+                            val clip = clips.items.getOrNull(idx) ?: continue
+                            artworkCache.prewarm(clip.artworkRes, clip.framing, thumbW, thumbH)
+                        }
+                    }
+                }
+            hosts.listState.prefetchConfig = ParchmentPrefetchConfig(PREFETCH_LOOKAHEAD, observer)
+        }
+        LaunchedEffect(hosts.viewListController) {
+            configureViewMediaPrefetch(hosts.viewListController)
+        }
+    }
+
+    @Composable
+    fun ScrollFlushEffect(
+        engine: ShowcaseEngine,
+        hosts: MediaHostStates,
+        uiState: MediaBrowserUiState,
+    ) {
+        LaunchedEffect(engine, hosts) {
+            var wasScrolling = false
+            snapshotFlow { isEngineScrolling(engine, hosts) }.collect { scrolling ->
+                if (scrolling && uiState.explicitSelection) uiState.explicitSelection = false
+                if (wasScrolling && !scrolling && uiState.coalescer.flushAtRest()) uiState.seekVersion++
+                wasScrolling = scrolling
+            }
+        }
+    }
+
+    @Composable
+    fun VisibilityTrackingEffects(
+        engine: ShowcaseEngine,
+        clips: MediaClipList,
+        hosts: MediaHostStates,
+        uiState: MediaBrowserUiState,
+    ) {
+        LaunchedEffect(engine, hosts.viewListController, clips) {
+            if (engine == ShowcaseEngine.PARCHMENT_VIEW) {
+                val controller = hosts.viewListController
+                snapshotFlow { controller.firstVisiblePosition to controller.lastVisiblePosition }
+                    .collect { (first, last) -> uiState.recordViewRange(clips, first, last) }
+            }
+        }
+        LaunchedEffect(engine, hosts.foundationListState, clips) {
+            if (engine == ShowcaseEngine.FOUNDATION) {
+                val foundationState = hosts.foundationListState
+                snapshotFlow { foundationState.layoutInfo.visibleItemsInfo.map { it.index } }
+                    .collect { visibleIndices -> uiState.recordFoundationIndices(clips, visibleIndices) }
+            }
+        }
+    }
+
+    fun buildMediaViewSpecs(
+        clips: MediaClipList,
+        selectedClipId: Long,
+        focus: MediaFocusSnapshot,
+    ): ViewRowSpecList =
+        ViewRowSpecList(
+            clips.items.map { clip ->
+                val kind = resolveMediaRowBadgeKind(clip, focus.activeKey, focus.upcomingKey)
+                val style = resolveViewBadgeColors(kind)
+                val subtitle =
+                    if (clip.isVideo) "${clip.durationMs}ms · ${clip.subtitle}" else "Still · ${clip.subtitle}"
+                ViewRowSpec(
+                    id = clip.id,
+                    label = clip.title,
+                    aspectRatio = 1f,
+                    tint = clip.tint,
+                    selected = clip.id == selectedClipId,
+                    subtitle = subtitle,
+                    artworkRes = clip.artworkRes,
+                    framing = clip.framing,
+                    badge = style.label,
+                    badgeFillHex = style.fillHex,
+                    badgeInkHex = style.inkHex,
+                    badgeBorderHex = style.borderHex,
+                )
+            },
+        )
+
+    private fun isEngineScrolling(
+        engine: ShowcaseEngine,
+        hosts: MediaHostStates,
+    ): Boolean =
+        when (engine) {
+            ShowcaseEngine.PARCHMENT_NATIVE -> hosts.listState.isScrollInProgress
+            ShowcaseEngine.PARCHMENT_VIEW -> hosts.viewListController.scrollState != ScrollState.idle
+            ShowcaseEngine.FOUNDATION -> hosts.foundationListState.isScrollInProgress
+        }
+
+    private fun resolveViewBadgeColors(kind: MediaRowBadgeKind): ViewBadgeStyle =
+        when (kind) {
+            MediaRowBadgeKind.PLAYING ->
+                ViewBadgeStyle("PLAYING", COASTAL_ACCENT_HEX, COASTAL_CANVAS_HEX, COASTAL_ACCENT_HEX)
+            MediaRowBadgeKind.NEXT ->
+                ViewBadgeStyle("NEXT", COASTAL_RAISED_HEX, COASTAL_GOLD_HEX, COASTAL_GOLD_HEX)
+            MediaRowBadgeKind.READY ->
+                ViewBadgeStyle("READY", COASTAL_RAISED_HEX, COASTAL_ACCENT_HEX, COASTAL_OUTLINE_HEX)
+            MediaRowBadgeKind.STILL ->
+                ViewBadgeStyle("STILL", COASTAL_CANVAS_HEX, COASTAL_MUTED_HEX, COASTAL_OUTLINE_HEX)
+        }
 }
 
 @Composable
@@ -451,7 +631,7 @@ private fun MediaFoundationCatalog(
                 selected = clip.id == selectedClipId,
                 onClick = { onSelectClip(clip.id) },
                 badgeContent = {
-                    MediaSnapshotFocusBadge(clip.id) {
+                    MediaSnapshotFocusBadge(clip) {
                         resolveFoundationFocusSnapshot(clips, foundationListState)
                     }
                 },

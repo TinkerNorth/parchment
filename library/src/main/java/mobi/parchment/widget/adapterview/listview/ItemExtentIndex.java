@@ -26,15 +26,15 @@ final class ItemExtentIndex {
     }
 
     static final class Mutation {
-        private boolean mCurrent = true;
+        boolean mCurrent = true;
 
         boolean isCurrent() {
             return mCurrent;
         }
     }
 
-    private final ItemExtentProvider mProvider;
-    private final boolean mVertical;
+    final ItemExtentProvider mProvider;
+    final boolean mVertical;
     private final boolean mCircular;
     private long mGeneration;
     private Mode mMode = Mode.NONE;
@@ -43,7 +43,7 @@ final class ItemExtentIndex {
     private boolean mTotalStale;
     private boolean mRetired;
     private int mCount;
-    private final ViewGroup mViewport;
+    final ViewGroup mViewport;
     private final int mWidthSpec;
     private final int mHeightSpec;
     private final int mWidth;
@@ -51,7 +51,7 @@ final class ItemExtentIndex {
     private final Rect mPadding;
     private final int mLayoutDirection;
     private final Configuration mConfiguration;
-    private final int mSpacing;
+    final int mSpacing;
     private ExtentSumTree.SparseDeltaTree mDeltas;
     private ExtentSumTree mTree;
     private int[] mPendingPositions;
@@ -301,6 +301,10 @@ final class ItemExtentIndex {
             }
             mCount = newCount;
             mTotalStale = true;
+            final long nextGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
+            if (mutation.mCurrent) {
+                mGeneration = nextGeneration;
+            }
             return true;
         }
         final ExtentSumTree tree = mTree;
@@ -335,6 +339,10 @@ final class ItemExtentIndex {
         }
         shiftPendingScalarPatches(insertedCount);
         mCount = newCount;
+        final long nextGeneration = mProvider.getItemExtentGeneration(mViewport, mVertical);
+        if (mutation.mCurrent) {
+            mGeneration = nextGeneration;
+        }
         return true;
     }
 

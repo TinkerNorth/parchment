@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.ParchmentListController
 import mobi.parchment.compose.ParchmentPrefetchConfig
 import mobi.parchment.compose.lazy.ParchmentPlaybackFocusState
+import kotlin.math.abs
 
 private const val POSTER_MIN_HEIGHT_DP: Int = 140
 private const val POSTER_SCRIM_TOP_PAD_DP: Int = 36
@@ -56,6 +57,7 @@ internal enum class MediaToolbarAction {
 internal enum class MediaRowBadgeKind {
     PLAYING,
     NEXT,
+    READY,
     STILL,
 }
 
@@ -82,15 +84,37 @@ internal fun resolveFoundationFocusSnapshot(
     listState: LazyListState,
 ): MediaFocusSnapshot {
     val visible = listState.layoutInfo.visibleItemsInfo
-    return if (visible.isEmpty()) {
+    val centerOrdinal = visible.size / 2
+    val activeEntry =
+        visible
+            .filter { info -> clips.items.getOrNull(info.index)?.isVideo == true }
+            .minByOrNull { info -> abs(visible.indexOf(info) - centerOrdinal) }
+    return if (activeEntry == null) {
         MediaFocusSnapshot(0L, 0L, false)
     } else {
-        val centerIndex = visible[visible.size / 2].index
-        val focusId = clips.items.getOrNull(centerIndex)?.id ?: 0L
-        val nextId = clips.items.getOrNull(centerIndex + 1)?.id ?: 0L
-        MediaFocusSnapshot(focusId, nextId, false)
+        val activeIdx = activeEntry.index
+        var nextId = 0L
+        for (idx in (activeIdx + 1) until clips.size) {
+            if (clips[idx].isVideo) {
+                nextId = clips[idx].id
+                break
+            }
+        }
+        MediaFocusSnapshot(clips[activeIdx].id, nextId, false)
     }
 }
+
+internal fun resolveMediaRowBadgeKind(
+    clip: MediaClip,
+    activeKey: Long?,
+    upcomingKey: Long?,
+): MediaRowBadgeKind =
+    when {
+        !clip.isVideo -> MediaRowBadgeKind.STILL
+        clip.id == activeKey -> MediaRowBadgeKind.PLAYING
+        clip.id == upcomingKey -> MediaRowBadgeKind.NEXT
+        else -> MediaRowBadgeKind.READY
+    }
 
 @Composable
 internal fun MediaControlsSection(
@@ -214,7 +238,12 @@ internal fun MediaClipRow(
                 overflow = TextOverflow.Ellipsis,
             )
             BasicText(
-                text = "${clip.durationMs}ms · ${clip.subtitle}",
+                text =
+                    if (clip.isVideo) {
+                        "${clip.durationMs}ms · ${clip.subtitle}"
+                    } else {
+                        "Still · ${clip.subtitle}"
+                    },
                 style = typography.caption,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -226,17 +255,13 @@ internal fun MediaClipRow(
 
 @Composable
 internal fun MediaNativeFocusBadge(
-    clipId: Long,
+    clip: MediaClip,
     focusState: ParchmentPlaybackFocusState,
 ) {
     val kind by
-        remember(focusState, clipId) {
+        remember(focusState, clip.id, clip.isVideo) {
             derivedStateOf {
-                when (clipId) {
-                    focusState.activePlaybackKey -> MediaRowBadgeKind.PLAYING
-                    focusState.upcomingPlaybackKey -> MediaRowBadgeKind.NEXT
-                    else -> MediaRowBadgeKind.STILL
-                }
+                resolveMediaRowBadgeKind(clip, focusState.activePlaybackKey, focusState.upcomingPlaybackKey)
             }
         }
     MediaChromeParts.RowStatusBadge(kind = kind)
@@ -244,18 +269,14 @@ internal fun MediaNativeFocusBadge(
 
 @Composable
 internal fun MediaSnapshotFocusBadge(
-    clipId: Long,
+    clip: MediaClip,
     focusProvider: () -> MediaFocusSnapshot,
 ) {
     val kind by
-        remember(focusProvider, clipId) {
+        remember(focusProvider, clip.id, clip.isVideo) {
             derivedStateOf {
                 val snapshot = focusProvider()
-                when (clipId) {
-                    snapshot.activeKey -> MediaRowBadgeKind.PLAYING
-                    snapshot.upcomingKey -> MediaRowBadgeKind.NEXT
-                    else -> MediaRowBadgeKind.STILL
-                }
+                resolveMediaRowBadgeKind(clip, snapshot.activeKey, snapshot.upcomingKey)
             }
         }
     MediaChromeParts.RowStatusBadge(kind = kind)
@@ -364,6 +385,13 @@ private object MediaChromeParts {
                     background = tokens.colors.surfaces.raised,
                     textColor = tokens.colors.ink.gold,
                     borderColor = tokens.colors.ink.gold,
+                )
+            MediaRowBadgeKind.READY ->
+                CoastalBadgePill(
+                    label = "READY",
+                    background = tokens.colors.surfaces.raised,
+                    textColor = tokens.colors.ink.accent,
+                    borderColor = tokens.colors.surfaces.outline,
                 )
             MediaRowBadgeKind.STILL ->
                 CoastalBadgePill(

@@ -57,6 +57,7 @@ import mobi.parchment.compose.lazy.ParchmentIndicatorStyle
 import mobi.parchment.compose.lazy.ParchmentMorphMode
 import mobi.parchment.compose.lazy.maskClipFade
 import mobi.parchment.compose.lazy.parchmentBackReturnTransition
+import mobi.parchment.widget.adapterview.AbstractAdapterView
 import mobi.parchment.widget.adapterview.CarouselIndicatorView
 import mobi.parchment.widget.adapterview.MaskedCarouselView
 import mobi.parchment.widget.adapterview.ScrollCompletion
@@ -81,6 +82,7 @@ private const val VIEW_AUTOPLAY_POLL_MS: Long = 100L
 private const val NANOS_PER_MILLI: Long = 1_000_000L
 private const val CENTERED_VISIBLE_SPAN: Int = 2
 private const val HALF_DIVISOR: Int = 2
+private const val MAX_PAGE_OFFSET_FRACTION: Float = 0.999f
 
 internal enum class PhotoToolbarAction {
     PREPEND,
@@ -118,6 +120,24 @@ internal enum class PhotoCarouselPreset(
             UNCONTAINED -> FULL_SCREEN
             FULL_SCREEN -> HERO
         }
+
+    companion object {
+        fun fromCode(raw: String?): PhotoCarouselPreset {
+            val trimmed = raw?.trim()
+            if (trimmed.isNullOrEmpty()) return CENTERED_HERO
+            val normalized = trimmed.lowercase().replace("-", "_").replace(" ", "_")
+            return when (normalized) {
+                "hero" -> HERO
+                "multi_browse", "multibrowse" -> MULTI_BROWSE
+                "centered_hero", "centeredhero" -> CENTERED_HERO
+                "uncontained" -> UNCONTAINED
+                "full_screen", "fullscreen" -> FULL_SCREEN
+                else ->
+                    entries.firstOrNull { it.code == normalized || it.name.equals(trimmed, ignoreCase = true) }
+                        ?: CENTERED_HERO
+            }
+        }
+    }
 }
 
 @Immutable
@@ -139,12 +159,13 @@ internal data class PhotoCarouselConfig(
         return copy(autoPlayEnabled = nextAutoPlay, indicatorStyle = nextIndicator)
     }
 
-    fun toggleIndicatorStyle(): PhotoCarouselConfig {
+    fun cycleIndicatorStyle(): PhotoCarouselConfig {
         val nextIndicator =
-            if (indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR) {
-                ParchmentIndicatorStyle.SCROLLING_DOTS
-            } else {
-                ParchmentIndicatorStyle.SEGMENTED_BAR
+            when (indicatorStyle) {
+                ParchmentIndicatorStyle.WORM -> ParchmentIndicatorStyle.EXPANDING_PILL
+                ParchmentIndicatorStyle.EXPANDING_PILL -> ParchmentIndicatorStyle.SCROLLING_DOTS
+                ParchmentIndicatorStyle.SCROLLING_DOTS -> ParchmentIndicatorStyle.SEGMENTED_BAR
+                ParchmentIndicatorStyle.SEGMENTED_BAR -> ParchmentIndicatorStyle.WORM
             }
         return copy(indicatorStyle = nextIndicator)
     }
@@ -155,6 +176,26 @@ internal data class PhotoControlsState(
     val mode: ParchmentMorphMode,
     val carousel: PhotoCarouselConfig,
     val lassoActive: Boolean,
+    val detailOpen: Boolean = false,
+)
+
+@Immutable
+private data class ViewCarouselPageState(
+    val activePage: Int,
+    val offsetFraction: Float,
+)
+
+@Immutable
+private data class ViewIndicatorRenderState(
+    val activeArgb: Int,
+    val inactiveArgb: Int,
+    val viewStyle: CarouselIndicatorView.Style,
+    val pageCount: Int,
+    val activePage: Int,
+    val offsetFraction: Float,
+    val circular: Boolean,
+    val autoPlayEnabled: Boolean,
+    val description: String,
 )
 
 @Stable
@@ -213,8 +254,10 @@ internal fun PhotoControlsSection(
                 CoastalChip("Prepend", tag = "g2:prepend") { onAction(PhotoToolbarAction.PREPEND) }
                 CoastalChip("Drop Sel", tag = "g2:drop_sel") { onAction(PhotoToolbarAction.DROP_SELECTED) }
                 CoastalChip("Detail", tag = "g2:detail") { onAction(PhotoToolbarAction.OPEN_DETAIL) }
-                CoastalChip("Back Cancel", tag = "g2:back_cancel") { onAction(PhotoToolbarAction.BACK_CANCEL) }
-                CoastalChip("Back Commit", tag = "g2:back_commit") { onAction(PhotoToolbarAction.BACK_COMMIT) }
+                if (!state.detailOpen) {
+                    CoastalChip("Back Cancel", tag = "g2:back_cancel") { onAction(PhotoToolbarAction.BACK_CANCEL) }
+                    CoastalChip("Back Commit", tag = "g2:back_commit") { onAction(PhotoToolbarAction.BACK_COMMIT) }
+                }
                 CoastalChip("Cols -", tag = "g2:zoom_in") { onAction(PhotoToolbarAction.ZOOM_IN) }
                 CoastalChip("Cols +", tag = "g2:zoom_out") { onAction(PhotoToolbarAction.ZOOM_OUT) }
                 CoastalChip("Lasso 3", selected = state.lassoActive, tag = "g2:lasso_demo") {
@@ -273,6 +316,10 @@ internal fun PhotoCard(
 internal fun PhotoDetailOverlay(
     photo: PhotoEntry,
     backState: ParchmentBackReturnState,
+    showStatus: Boolean,
+    statusProvider: () -> String,
+    onBackCancel: () -> Unit,
+    onBackCommit: () -> Unit,
     onClose: () -> Unit,
 ) {
     val tokens = LocalCoastalTokens.current
@@ -310,6 +357,10 @@ internal fun PhotoDetailOverlay(
             }
             PhotoChromeParts.DetailAtlasSheet(
                 photo = photo,
+                showStatus = showStatus,
+                statusProvider = statusProvider,
+                onBackCancel = onBackCancel,
+                onBackCommit = onBackCommit,
                 modifier =
                     Modifier
                         .fillMaxWidth()
@@ -371,24 +422,38 @@ internal fun PhotoViewCarouselIndicator(
     carousel: PhotoCarouselConfig,
 ) {
     val tokens = LocalCoastalTokens.current
+    val density = LocalDensity.current
     val isInspection = LocalInspectionMode.current
     val coroutineScope = rememberCoroutineScope()
     val reducedMotion = isInspection || coroutineScope.coroutineContext[MotionDurationScale]?.scaleFactor == 0f
     val holder = remember { IndicatorViewHolder() }
-    val activePage = PhotoChromeParts.resolveViewCarouselPage(controller, pageCount, carousel.preset)
-    val viewStyle =
-        if (carousel.indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR) {
-            CarouselIndicatorView.Style.SEGMENTED_BAR
-        } else {
-            CarouselIndicatorView.Style.SCROLLING_DOTS
-        }
-    val description = if (pageCount > 0) "Page ${activePage + 1} of $pageCount" else ""
-    val activeArgb =
-        tokens.colors.ink.accent
-            .toArgb()
-    val inactiveArgb =
-        tokens.colors.surfaces.outline
-            .toArgb()
+    val preferredCardWidthPx = with(density) { PHOTO_CAROUSEL_CARD_DP.dp.roundToPx().coerceAtLeast(1) }
+    val pageState =
+        PhotoChromeParts.resolveViewCarouselPageState(
+            controller = controller,
+            pageCount = pageCount,
+            preset = carousel.preset,
+            circular = carousel.circular,
+            preferredCardWidthPx = preferredCardWidthPx,
+        )
+    val viewStyle = PhotoChromeParts.toViewIndicatorStyle(carousel.indicatorStyle)
+    val description = if (pageCount > 0) "Page ${pageState.activePage + 1} of $pageCount" else ""
+    val renderState =
+        ViewIndicatorRenderState(
+            activeArgb =
+                tokens.colors.ink.accent
+                    .toArgb(),
+            inactiveArgb =
+                tokens.colors.surfaces.outline
+                    .toArgb(),
+            viewStyle = viewStyle,
+            pageCount = pageCount,
+            activePage = pageState.activePage,
+            offsetFraction = pageState.offsetFraction,
+            circular = carousel.circular,
+            autoPlayEnabled = carousel.autoPlayEnabled,
+            description = description,
+        )
 
     LaunchedEffect(controller, carousel.autoPlayEnabled, pageCount, carousel.preset, reducedMotion) {
         if (carousel.autoPlayEnabled && pageCount > 1 && !reducedMotion) {
@@ -400,20 +465,19 @@ internal fun PhotoViewCarouselIndicator(
         }
     }
 
-    PhotoChromeParts.ViewIndicatorBox(
-        holder = holder,
-        activeArgb = activeArgb,
-        inactiveArgb = inactiveArgb,
-        viewStyle = viewStyle,
-        pageCount = pageCount,
-        activePage = activePage,
-        autoPlayEnabled = carousel.autoPlayEnabled,
-        description = description,
-    )
+    PhotoChromeParts.ViewIndicatorBox(holder = holder, state = renderState)
 }
 
 @Immutable
 private object PhotoChromeParts {
+    fun toViewIndicatorStyle(style: ParchmentIndicatorStyle): CarouselIndicatorView.Style =
+        when (style) {
+            ParchmentIndicatorStyle.WORM -> CarouselIndicatorView.Style.WORM
+            ParchmentIndicatorStyle.EXPANDING_PILL -> CarouselIndicatorView.Style.EXPANDING_PILL
+            ParchmentIndicatorStyle.SCROLLING_DOTS -> CarouselIndicatorView.Style.SCROLLING_DOTS
+            ParchmentIndicatorStyle.SEGMENTED_BAR -> CarouselIndicatorView.Style.SEGMENTED_BAR
+        }
+
     @Composable
     fun CarouselControls(
         carousel: PhotoCarouselConfig,
@@ -422,10 +486,11 @@ private object PhotoChromeParts {
         val tokens = LocalCoastalTokens.current
         val typography = LocalCoastalTypography.current
         val indicatorLabel =
-            if (carousel.indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR) {
-                "Indicator: Bars"
-            } else {
-                "Indicator: Dots"
+            when (carousel.indicatorStyle) {
+                ParchmentIndicatorStyle.WORM -> "Indicator: Worm"
+                ParchmentIndicatorStyle.EXPANDING_PILL -> "Indicator: Pill"
+                ParchmentIndicatorStyle.SCROLLING_DOTS -> "Indicator: Dots"
+                ParchmentIndicatorStyle.SEGMENTED_BAR -> "Indicator: Bars"
             }
 
         Column(verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm)) {
@@ -463,9 +528,9 @@ private object PhotoChromeParts {
                 )
                 CoastalChip(
                     label = indicatorLabel,
-                    selected = carousel.indicatorStyle == ParchmentIndicatorStyle.SEGMENTED_BAR,
+                    selected = carousel.indicatorStyle != ParchmentIndicatorStyle.SCROLLING_DOTS,
                     tag = "g2:carousel_indicator_style",
-                    onClick = { onCarouselChange(carousel.toggleIndicatorStyle()) },
+                    onClick = { onCarouselChange(carousel.cycleIndicatorStyle()) },
                 )
             }
         }
@@ -513,13 +578,7 @@ private object PhotoChromeParts {
     @Composable
     fun ViewIndicatorBox(
         holder: IndicatorViewHolder,
-        activeArgb: Int,
-        inactiveArgb: Int,
-        viewStyle: CarouselIndicatorView.Style,
-        pageCount: Int,
-        activePage: Int,
-        autoPlayEnabled: Boolean,
-        description: String,
+        state: ViewIndicatorRenderState,
     ) {
         val tokens = LocalCoastalTokens.current
         Box(
@@ -532,8 +591,9 @@ private object PhotoChromeParts {
             AndroidView(
                 factory = { context ->
                     CarouselIndicatorView(context).apply {
-                        activeColor = activeArgb
-                        inactiveColor = inactiveArgb
+                        activeColor = state.activeArgb
+                        inactiveColor = state.inactiveArgb
+                        isCircular = state.circular
                         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                         holder.view = this
                     }
@@ -542,12 +602,13 @@ private object PhotoChromeParts {
                 onRelease = { holder.view = null },
                 update = { view ->
                     holder.view = view
-                    view.activeColor = activeArgb
-                    view.inactiveColor = inactiveArgb
-                    view.style = viewStyle
-                    view.setPageState(pageCount, activePage, 0f)
+                    view.activeColor = state.activeArgb
+                    view.inactiveColor = state.inactiveArgb
+                    view.style = state.viewStyle
+                    view.isCircular = state.circular
+                    view.setPageState(state.pageCount, state.activePage, state.offsetFraction)
                     view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    if (!autoPlayEnabled) view.segmentProgress = 0f
+                    if (!state.autoPlayEnabled) view.segmentProgress = 0f
                 },
             )
             Box(
@@ -556,7 +617,7 @@ private object PhotoChromeParts {
                         .fillMaxSize()
                         .semantics {
                             testTag = "g2:carousel_indicator"
-                            if (description.isNotEmpty()) contentDescription = description
+                            if (state.description.isNotEmpty()) contentDescription = state.description
                         },
             )
         }
@@ -623,6 +684,10 @@ private object PhotoChromeParts {
     @Composable
     fun DetailAtlasSheet(
         photo: PhotoEntry,
+        showStatus: Boolean,
+        statusProvider: () -> String,
+        onBackCancel: () -> Unit,
+        onBackCommit: () -> Unit,
         modifier: Modifier = Modifier,
     ) {
         val tokens = LocalCoastalTokens.current
@@ -654,7 +719,54 @@ private object PhotoChromeParts {
                 text = "Swipe back edge to scrub predictive return transition.",
                 style = typography.caption.copy(color = tokens.colors.atlas.legend),
             )
+            if (showStatus) {
+                CoastalTelemetryStatusLeaf(statusTag = "g2:status", statusProvider = statusProvider)
+            }
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.sm),
+            ) {
+                CoastalChip("Back Cancel", tag = "g2:back_cancel", onClick = onBackCancel)
+                CoastalChip("Back Commit", selected = true, tag = "g2:back_commit", onClick = onBackCommit)
+            }
         }
+    }
+
+    fun resolveViewCarouselPageState(
+        controller: ParchmentCarouselController,
+        pageCount: Int,
+        preset: PhotoCarouselPreset,
+        circular: Boolean,
+        preferredCardWidthPx: Int,
+    ): ViewCarouselPageState {
+        val activePage = resolveViewCarouselPage(controller, pageCount, preset)
+        val hasPages = pageCount > 1 && controller.firstVisiblePosition >= 0
+        val atFiniteEnd = !circular && activePage >= pageCount - 1
+        if (!hasPages || atFiniteEnd) {
+            return ViewCarouselPageState(activePage, 0f)
+        }
+        val viewport = controller.viewport
+        val mainExtent = (if (viewport.isVertical) viewport.heightPixels else viewport.widthPixels).coerceAtLeast(1)
+        val stepPx =
+            if (preset == PhotoCarouselPreset.FULL_SCREEN) {
+                mainExtent.toFloat()
+            } else {
+                preferredCardWidthPx.toFloat().coerceIn(1f, mainExtent.toFloat())
+            }
+        val edgeScrolledPx = (-viewport.firstVisibleEdgePixels).coerceAtLeast(0)
+        val fraction =
+            when {
+                edgeScrolledPx > 0 -> (edgeScrolledPx.toFloat() / stepPx).coerceIn(0f, MAX_PAGE_OFFSET_FRACTION)
+                controller.scrollState != ScrollState.idle &&
+                    viewport.scrollOffsetPixels != AbstractAdapterView.UNKNOWN_SCROLL_OFFSET -> {
+                    val remainder = (viewport.scrollOffsetPixels.toDouble() % stepPx.toDouble()).toFloat()
+                    val positive = if (remainder < 0f) remainder + stepPx else remainder
+                    (positive / stepPx).coerceIn(0f, MAX_PAGE_OFFSET_FRACTION)
+                }
+                else -> 0f
+            }
+        return ViewCarouselPageState(activePage, fraction)
     }
 
     fun resolveViewCarouselPage(

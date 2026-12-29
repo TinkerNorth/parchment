@@ -84,12 +84,14 @@ internal fun ShowcaseStageScaffold(
                 .background(tokens.colors.surfaces.canvas),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ShowcaseStageTopBar(chrome = chrome, callbacks = callbacks)
+            if (!chrome.stageOnly) {
+                ShowcaseStageTopBar(chrome = chrome, callbacks = callbacks)
+            }
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                 content()
             }
         }
-        if (chrome.controlsOpen) {
+        if (chrome.controlsOpen && !chrome.stageOnly) {
             ShowcaseControlsSheet(
                 chrome = chrome,
                 callbacks = callbacks,
@@ -192,7 +194,7 @@ internal fun ShowcaseControlsSheet(
             verticalArrangement = Arrangement.spacedBy(tokens.spacing.md),
         ) {
             StageChromeParts.SheetHeader(onClose = { callbacks.onToggleControls(false) })
-            StageChromeParts.TelemetryStatusLeaf(statusTag = statusTag, statusProvider = statusProvider)
+            CoastalTelemetryStatusLeaf(statusTag = statusTag, statusProvider = statusProvider)
             Column(
                 modifier =
                     Modifier
@@ -358,6 +360,33 @@ internal fun CoastalBadgePill(
     }
 }
 
+@Composable
+internal fun CoastalTelemetryStatusLeaf(
+    statusTag: String,
+    statusProvider: () -> String,
+) {
+    val tokens = LocalCoastalTokens.current
+    val typography = LocalCoastalTypography.current
+    val shapes = LocalCoastalShapes.current
+    val status by remember(statusProvider) { derivedStateOf { statusProvider() } }
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shapes.badge)
+                .background(tokens.colors.surfaces.canvas)
+                .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
+                .semantics(mergeDescendants = true) { testTag = statusTag }
+                .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
+    ) {
+        BasicText(
+            text = status,
+            style = typography.monoBadge.copy(color = tokens.colors.ink.muted),
+        )
+    }
+}
+
 @Immutable
 private object StageChromeParts {
     @Composable
@@ -431,33 +460,6 @@ private object StageChromeParts {
                 overflow = TextOverflow.Ellipsis,
             )
             CoastalChip(label = "Close", selected = false, tag = "stage:controls_close", onClick = onClose)
-        }
-    }
-
-    @Composable
-    fun TelemetryStatusLeaf(
-        statusTag: String,
-        statusProvider: () -> String,
-    ) {
-        val tokens = LocalCoastalTokens.current
-        val typography = LocalCoastalTypography.current
-        val shapes = LocalCoastalShapes.current
-        val status by remember(statusProvider) { derivedStateOf { statusProvider() } }
-
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clip(shapes.badge)
-                    .background(tokens.colors.surfaces.canvas)
-                    .border(SHOWCASE_BORDER_DP.dp, tokens.colors.surfaces.outline, shapes.badge)
-                    .semantics(mergeDescendants = true) { testTag = statusTag }
-                    .padding(horizontal = tokens.spacing.md, vertical = tokens.spacing.sm),
-        ) {
-            BasicText(
-                text = status,
-                style = typography.monoBadge.copy(color = tokens.colors.ink.muted),
-            )
         }
     }
 

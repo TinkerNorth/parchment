@@ -243,8 +243,9 @@ internal class GridLayoutController(
         pendingSilentShift = 0L
         pendingPrependAnchorBand = -1
         val scrollingUp = state.scrollEngine.lastConsumedPixels < 0L && initialOffset > 0L
-        val programmaticJump = state.scrollCommandGeneration != lastMeasureCommandGeneration
-        lastMeasureCommandGeneration = state.scrollCommandGeneration
+        val jumpGeneration = state.scrollCommandGeneration + state.programmaticJumpGeneration
+        val programmaticJump = jumpGeneration != lastMeasureCommandGeneration
+        lastMeasureCommandGeneration = jumpGeneration
         val savedAnchor = state.anchor
         val anchorBand =
             if (savedAnchor != null) {
