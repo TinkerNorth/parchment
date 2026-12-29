@@ -7,10 +7,31 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.util.Random;
+import mobi.parchment.engine.GridSpanEngine;
 import mobi.parchment.widget.adapterview.HingeSpanPolicy;
 import org.junit.Test;
 
-public final class GridSpanIndexTest {
+public final class GridSpanLookupAdapterTest {
+    @Test
+    public void hingeFitDoesNotWrapAtMaximumLaneCount() {
+        final int lanes = Integer.MAX_VALUE;
+        final int leftLanes = lanes / 2;
+        for (final HingeSpanPolicy policy :
+                new HingeSpanPolicy[] {
+                    HingeSpanPolicy.LEFT_PANE_ONLY, HingeSpanPolicy.RIGHT_PANE_ONLY
+                }) {
+            final PolicyLookup lookup =
+                    new PolicyLookup(
+                            new int[] {lanes - 1, lanes},
+                            new HingeSpanPolicy[] {HingeSpanPolicy.SPAN_ACROSS, policy});
+            final GridSpanEngine index =
+                    GridSpanEngine.withHinge(
+                            0, 0, lanes, leftLanes, new GridSpanLookupAdapter(lookup));
+            assertEquals(1, index.band(1));
+            assertEquals(policy == HingeSpanPolicy.LEFT_PANE_ONLY ? 0 : leftLanes, index.lane(1));
+        }
+    }
+
     @Test
     public void randomSeeksMatchSequentialPackingAndReadEachPositionOnce() {
         final int count = 100_000;
@@ -35,7 +56,8 @@ public final class GridSpanIndexTest {
             used += size;
         }
         final CountingLookup lookup = new CountingLookup(sizes);
-        final GridSpanIndex index = new GridSpanIndex(lookup, lanes);
+        final GridSpanEngine index =
+                GridSpanEngine.withHinge(0, 0, lanes, 0, new GridSpanLookupAdapter(lookup));
         assertEquals(bands[80_000], index.band(80_000));
         assertEquals(80_001, lookup.mReads);
         for (int seek = 0; seek < 500; seek++) {
@@ -43,11 +65,11 @@ public final class GridSpanIndexTest {
             assertEquals(bands[position], index.band(position));
             assertEquals(starts[position], index.lane(position));
             assertEquals(sizes[position], index.span(position));
-            assertEquals(firsts[bands[position]], index.first(bands[position], count));
+            assertEquals(firsts[bands[position]], index.firstInBand(bands[position], count));
         }
         assertEquals(80_001, lookup.mReads);
         assertEquals(band + 1, index.bandCount(count));
-        assertEquals(count, index.first(band + 1, count));
+        assertEquals(count, index.firstInBand(band + 1, count));
         assertEquals(count, lookup.mReads);
     }
 
@@ -55,8 +77,10 @@ public final class GridSpanIndexTest {
     public void emptyAdapterNeedsNoMetadataAndLargeLaneCountCannotOverflow() {
         final int[] sizes = {Integer.MAX_VALUE - 2, 1, 3, Integer.MAX_VALUE};
         final CountingLookup lookup = new CountingLookup(sizes);
-        final GridSpanIndex index = new GridSpanIndex(lookup, Integer.MAX_VALUE);
-        assertEquals(0, index.first(0, 0));
+        final GridSpanEngine index =
+                GridSpanEngine.withHinge(
+                        0, 0, Integer.MAX_VALUE, 0, new GridSpanLookupAdapter(lookup));
+        assertEquals(0, index.firstInBand(0, 0));
         assertEquals(0, index.bandCount(0));
         assertEquals(0, lookup.mReads);
         assertEquals(3, index.bandCount(sizes.length));
@@ -69,7 +93,8 @@ public final class GridSpanIndexTest {
     public void zeroNegativeAndOversizedSpansIdentifyOffendingPositionAndLaneCount() {
         for (final int invalid : new int[] {0, -1, 4}) {
             final CountingLookup lookup = new CountingLookup(new int[] {1, invalid});
-            final GridSpanIndex index = new GridSpanIndex(lookup, 3);
+            final GridSpanEngine index =
+                    GridSpanEngine.withHinge(0, 0, 3, 0, new GridSpanLookupAdapter(lookup));
             try {
                 index.band(1);
                 throw new AssertionError("Accepted invalid span " + invalid);
@@ -85,7 +110,7 @@ public final class GridSpanIndexTest {
     public void negativePositionIsRejectedBeforeReadingAnySpan() {
         final CountingLookup lookup = new CountingLookup(new int[0]);
         try {
-            new GridSpanIndex(lookup, 3).band(-1);
+            GridSpanEngine.withHinge(0, 0, 3, 0, new GridSpanLookupAdapter(lookup)).band(-1);
         } finally {
             assertEquals(0, lookup.mReads);
         }
@@ -94,7 +119,9 @@ public final class GridSpanIndexTest {
     @Test(expected = IllegalArgumentException.class)
     public void changingACachedItemToAnOversizedSpanFailsWhenTheLookupIsReadAgain() {
         final int[] sizes = {1, 2};
-        final GridSpanIndex index = new GridSpanIndex(new CountingLookup(sizes), 3);
+        final GridSpanEngine index =
+                GridSpanEngine.withHinge(
+                        0, 0, 3, 0, new GridSpanLookupAdapter(new CountingLookup(sizes)));
         assertEquals(1, index.bandCount(sizes.length));
         sizes[1] = 4;
         index.invalidateChanges(1, 2);
@@ -116,7 +143,8 @@ public final class GridSpanIndexTest {
             // lane 2, span 2
         };
         final PolicyLookup lookup = new PolicyLookup(sizes, policies);
-        final GridSpanIndex index = new GridSpanIndex(lookup, 4, 2);
+        final GridSpanEngine index =
+                GridSpanEngine.withHinge(0, 0, 4, 2, new GridSpanLookupAdapter(lookup));
 
         assertEquals(0, index.band(0));
         assertEquals(0, index.lane(0));
@@ -147,11 +175,11 @@ public final class GridSpanIndexTest {
         assertEquals(2, index.span(6));
 
         assertEquals(5, index.bandCount(sizes.length));
-        assertEquals(0, index.first(0, sizes.length));
-        assertEquals(1, index.first(1, sizes.length));
-        assertEquals(3, index.first(2, sizes.length));
-        assertEquals(4, index.first(3, sizes.length));
-        assertEquals(6, index.first(4, sizes.length));
+        assertEquals(0, index.firstInBand(0, sizes.length));
+        assertEquals(1, index.firstInBand(1, sizes.length));
+        assertEquals(3, index.firstInBand(2, sizes.length));
+        assertEquals(4, index.firstInBand(3, sizes.length));
+        assertEquals(6, index.firstInBand(4, sizes.length));
 
         // Changing policy on cached item invalidates from that position cleanly.
         policies[1] = HingeSpanPolicy.RIGHT_PANE_ONLY;

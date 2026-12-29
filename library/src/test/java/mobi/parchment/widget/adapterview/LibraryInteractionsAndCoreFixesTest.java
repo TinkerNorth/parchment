@@ -506,7 +506,6 @@ public final class LibraryInteractionsAndCoreFixesTest {
         final int queriesRightAfterSplice = adapter.mExtentQueries;
         assertThat(queriesRightAfterSplice - queriesBeforePrepend).isEqualTo(5);
 
-        // Next scroll/frame must reuse the spliced ExtentSumTree rather than rebuilding from 0!
         list.scrollByPixels(100);
         relayout(list, 200, 300);
         assertThat(adapter.mExtentQueries - queriesRightAfterSplice).isLessThanOrEqualTo(3);
