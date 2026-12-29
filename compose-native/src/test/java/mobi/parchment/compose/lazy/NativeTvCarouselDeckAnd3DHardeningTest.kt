@@ -7,6 +7,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -723,9 +724,11 @@ private fun verifySlotDecorationZeroPerFrameAllocations() {
 
 private fun verifyHapticSoundFallbackAndSilentTvShortCircuit() {
     val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-    val vibManager = activity.getSystemService(VibratorManager::class.java)
-    if (vibManager != null) {
-        shadowOf(vibManager.defaultVibrator).setHasVibrator(false)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val vibManager = activity.getSystemService(VibratorManager::class.java)
+        if (vibManager != null) {
+            shadowOf(vibManager.defaultVibrator).setHasVibrator(false)
+        }
     }
     val playedSounds = ArrayList<Int>()
     val view =
