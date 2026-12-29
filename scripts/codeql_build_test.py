@@ -27,7 +27,52 @@ class CodeQLBuildTest(unittest.TestCase):
             "uses: github/codeql-action/init",
             "run: bash scripts/codeql-build.sh",
             "uses: github/codeql-action/analyze",
+            "uses: github/codeql-action/init",
+            "run: bash scripts/codeql-cpp-build.sh",
+            "uses: github/codeql-action/analyze",
         ])
+
+    def test_cpp_codeql_build_script_traces_clean_adpf_native_build_with_retry(self):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            scripts = work / "scripts"
+            scripts.mkdir()
+            cpp_script = SCRIPT.with_name("codeql-cpp-build.sh")
+            shutil.copy2(cpp_script, scripts)
+            shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
+            gradle = work / "gradlew"
+            gradle.write_text(
+                "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
+                "calls = Path('calls')\n"
+                "index = len(calls.read_text().splitlines()) if calls.exists() else 0\n"
+                "with calls.open('a') as log: print(json.dumps(sys.argv[1:]), file=log)\n"
+                "code, message = json.loads(Path('outcomes').read_text())[index]\n"
+                "print(message, file=sys.stderr)\nsys.exit(code)\n"
+            )
+            gradle.chmod(0o755)
+            (work / "outcomes").write_text(json.dumps([(9, RATE_LIMIT), (0, "NATIVE OK")]))
+            sleep = work / "sleep"
+            sleep.write_text('#!/bin/sh\necho "$1" >> delays\n')
+            sleep.chmod(0o755)
+            proc = subprocess.run(
+                ["bash", str(scripts / "codeql-cpp-build.sh")],
+                cwd=work,
+                text=True,
+                capture_output=True,
+                env={**os.environ, "PATH": temp + os.pathsep + os.environ["PATH"]},
+            )
+            self.assertEqual(0, proc.returncode, proc.stderr)
+            expected_args = [
+                "--console=plain",
+                "--no-daemon",
+                "--no-configuration-cache",
+                "--no-build-cache",
+                ":adpf:clean",
+                ":adpf:externalNativeBuildDebug",
+            ]
+            recorded = [json.loads(line) for line in (work / "calls").read_text().splitlines()]
+            self.assertEqual([expected_args, expected_args], recorded)
+            self.assertEqual(["30"], (work / "delays").read_text().splitlines())
 
     def run_build(self, outcomes, *, stage_release=False):
         with tempfile.TemporaryDirectory() as temp:
@@ -39,6 +84,7 @@ class CodeQLBuildTest(unittest.TestCase):
             shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
             if stage_release:
                 shutil.copy2(SCRIPT.with_name("release_manifest.py"), scripts)
+                shutil.copytree(SCRIPT.with_name("parchment_verify"), scripts / "parchment_verify")
             gradle = work / "gradlew"
             gradle.write_text(
                 "#!/usr/bin/env python3\nimport json, sys\nfrom pathlib import Path\n"
@@ -443,6 +489,7 @@ class CodeQLBuildTest(unittest.TestCase):
             shutil.copy2(SCRIPT.with_name("stage-release.sh"), scripts)
             shutil.copy2(SCRIPT.with_name("gradle-with-maven-retry.sh"), scripts)
             shutil.copy2(SCRIPT.with_name("release_manifest.py"), scripts)
+            shutil.copytree(SCRIPT.with_name("parchment_verify"), scripts / "parchment_verify")
             (work / "gradle.properties").write_text("VERSION_NAME=3.0.0\n", encoding="utf-8")
             for module in ("library", "recyclerview", "adpf", "layout-compiler"):
                 (work / module).mkdir()

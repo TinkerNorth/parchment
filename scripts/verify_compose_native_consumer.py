@@ -7,32 +7,58 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-import hashlib
+import importlib.util
 import io
-import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 
-_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
-if _SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPTS_DIR)
 
-from check_aar_extras import extract_jar_class_methods  # noqa: E402
-from check_companion_payloads import (  # noqa: E402
-    AAR_METADATA,
-    OPTIONAL_AAR_ENTRIES,
-    verify_entries,
-    verify_lint_jar,
-    verify_manifest,
-    verify_profile,
-    verify_proguard,
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load parchment_verify package from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+def _load_sibling(module_name: str):
+    if module_name in sys.modules:
+        return sys.modules[module_name]
+    path = Path(__file__).resolve().with_name(f"{module_name}.py")
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot load {module_name} from {path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import (  # noqa: E402
+    open_verified_zip as _open_verified_zip,
+    sha256_bytes as digest,
 )
-from check_maven_archives import _open_verified_zip, _parse_classfile  # noqa: E402
+from parchment_verify.gradle_runner import (  # noqa: E402
+    find_javap,
+    read_kotlin_versions,
+    run_gradle,
+)
+
+_check_companion_payloads = _load_sibling("check_companion_payloads")
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -69,13 +95,8 @@ INVOKESTATIC_RE = re.compile(
 )
 
 
-def digest(archive: Path) -> bytes:
-    return hashlib.sha256(archive.read_bytes()).digest()
-
-
 def kotlin_versions() -> dict[str, str]:
-    catalog = ROOT / "examples/compose/gradle/libs.versions.toml"
-    return tomllib.loads(catalog.read_text(encoding="utf-8"))["versions"]
+    return read_kotlin_versions(ROOT)
 
 
 def open_classes(aar: Path):
@@ -86,67 +107,11 @@ def open_classes(aar: Path):
 
 
 def verify_classes(data: bytes) -> frozenset[str]:
-    inventory = ROOT / "checks/consumers/compose-native-classes.txt"
-    classes = [line for line in inventory.read_text(encoding="utf-8").splitlines() if line]
-    metadata = f"META-INF/{COMPANION}.kotlin_module"
-    stream = io.BytesIO(data)
-    stream.name = f"{COMPANION}.aar!/classes.jar"
-    with _open_verified_zip(stream) as jar:
-        verify_entries(jar, {*classes, metadata})
-        if not jar.read(metadata):
-            raise ValueError(f"Empty Kotlin metadata for {COMPANION}")
-        for name in classes:
-            owner, _, _ = _parse_classfile(jar.read(name))
-            if f"{owner}.class" != name:
-                raise ValueError(f"Wrong class in {name}: {owner}")
-    return frozenset(name.removesuffix(".class") for name in classes if name.endswith(".class"))
+    return _check_companion_payloads.verify_classes(data, "compose-native")
 
 
 def verify_payload(library: Path) -> None:
-    with _open_verified_zip(library) as archive:
-        required_entries = {"AndroidManifest.xml", "classes.jar", "R.txt", AAR_METADATA}
-        if (ROOT / "compose-native/consumer-rules.pro").is_file():
-            required_entries.add("proguard.txt")
-        optional_present = verify_entries(
-            archive,
-            required_entries,
-            optional=OPTIONAL_AAR_ENTRIES - required_entries,
-        )
-        verify_manifest(archive.read("AndroidManifest.xml"), "compose-native", PACKAGE, MIN_SDK)
-        expected = (
-            "aarFormatVersion=1.0",
-            "aarMetadataVersion=1.0",
-            "minCompileSdk=37",
-            f"minCompileMinorSdk={MIN_COMPILE_MINOR_SDK}",
-            "minCompileSdkExtension=0",
-            "minAndroidGradlePluginVersion=1.0.0",
-            "coreLibraryDesugaringEnabled=false",
-        )
-        if sorted(archive.read(AAR_METADATA).decode().splitlines()) != sorted(expected):
-            raise ValueError("Unexpected compose-native AAR metadata")
-        if archive.read("R.txt").decode().strip():
-            raise ValueError("Unexpected compose-native resource symbols")
-        classes_bytes = archive.read("classes.jar")
-        known_classes = verify_classes(classes_bytes)
-        if "proguard.txt" in required_entries or "proguard.txt" in optional_present:
-            verify_proguard(archive.read("proguard.txt"), "compose-native")
-        class_methods = (
-            extract_jar_class_methods(classes_bytes, f"{COMPANION}.aar!/classes.jar")
-            if any(name in optional_present for name in ("baseline-prof.txt", "startup-prof.txt"))
-            else None
-        )
-        for profile_name in ("baseline-prof.txt", "startup-prof.txt"):
-            if profile_name in optional_present:
-                verify_profile(
-                    archive.read(profile_name),
-                    profile_name,
-                    "compose-native",
-                    known_classes,
-                    class_methods=class_methods,
-                    classes_jar_bytes=classes_bytes,
-                )
-        if "lint.jar" in optional_present:
-            verify_lint_jar(archive.read("lint.jar"), "compose-native")
+    _check_companion_payloads.verify_payload(library, "compose-native")
 
 
 def verify_sources(archive: Path) -> None:
@@ -285,9 +250,7 @@ def disassemble(archive: Path, reader: str, mode: str) -> str:
             raise ValueError(f"Missing compiled {mode} consumer {reader}")
         target = Path(directory) / "ReaderKt.class"
         target.write_bytes(jar.read(reader))
-        home = os.environ.get("JAVA_HOME")
-        javap = str(Path(home) / "bin/javap") if home else "javap"
-        return subprocess.check_output([javap, "-c", "-v", str(target)], text=True)
+        return subprocess.check_output([find_javap(), "-c", "-v", str(target)], text=True)
 
 
 def verify_reader(archive: Path, mode: str) -> None:
@@ -299,19 +262,12 @@ def verify_reader(archive: Path, mode: str) -> None:
 
 
 def gradle(project: Path, offline: bool, *tasks: str) -> None:
-    flags = ["--offline"] if offline else []
-    subprocess.run(
-        [
-            str(ROOT / "scripts/gradle-with-maven-retry.sh"),
-            "--console=plain",
-            "--no-configuration-cache",
-            "-p",
-            str(project),
-            *flags,
-            *tasks,
-        ],
-        cwd=ROOT,
-        check=True,
+    run_gradle(
+        ROOT,
+        project,
+        tasks,
+        offline=offline,
+        no_configuration_cache=True,
     )
 
 

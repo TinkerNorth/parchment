@@ -1,31 +1,37 @@
 """Check that the signed release bundle retains every Maven artifact, checksum, and SBOM component."""
 import argparse
-import hashlib
 import importlib.util
 import json
 from pathlib import Path
 import re
 import sys
-from zipfile import BadZipFile, ZipFile
 
 
-def _load_release_manifest():
-    manifest_path = Path(__file__).resolve().with_name("release_manifest.py")
-    for name in ("release_manifest", "scripts.release_manifest"):
-        existing = sys.modules.get(name)
-        if existing is not None and getattr(existing, "__file__", None):
-            if Path(existing.__file__).resolve() == manifest_path:
-                return existing
-    spec = importlib.util.spec_from_file_location("release_manifest", manifest_path)
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
     if spec is None or spec.loader is None:
-        raise RuntimeError(f"Unable to load {manifest_path}")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["release_manifest"] = module
-    spec.loader.exec_module(module)
-    return module
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
 
 
-_MANIFEST = _load_release_manifest()
+_bootstrap_parchment_verify()
+
+from parchment_verify import manifest as _MANIFEST  # noqa: E402
+from parchment_verify.archives import open_verified_zip, sha256_file  # noqa: E402
 _PLUGIN_MARKER = _MANIFEST.default_plugin_artifact().marker
 MAVEN_GROUP_ID = _MANIFEST.MAVEN_GROUP_ID
 PLUGIN_DESCRIPTOR = _PLUGIN_MARKER.descriptor
@@ -77,24 +83,19 @@ def parse_sha256sums(path):
 
 
 def _check_zip_artifact(path, suffix):
-    try:
-        with ZipFile(path) as jar:
-            names = jar.namelist()
-            if len(set(names)) != len(names) or jar.testzip() is not None:
-                raise ValueError(f"Corrupt or duplicate entries in {path.name}")
-            if suffix == ".aar" and "classes.jar" not in names:
-                raise ValueError(f"{path.name} is missing classes.jar")
-            if suffix == ".jar":
-                if PLUGIN_DESCRIPTOR not in names:
-                    raise ValueError(f"{path.name} is missing {PLUGIN_DESCRIPTOR}")
-                if not any(name.endswith(".class") for name in names):
-                    raise ValueError(f"{path.name} contains no compiled classes")
-            if suffix == "-sources.jar" and not any(name.endswith(".java") for name in names):
-                raise ValueError(f"{path.name} contains no Java sources")
-            if suffix == "-javadoc.jar" and "index.html" not in names:
-                raise ValueError(f"{path.name} is missing index.html")
-    except BadZipFile as error:
-        raise ValueError(f"{path.name} is not a valid zip archive") from error
+    with open_verified_zip(path, path.name) as jar:
+        names = jar.namelist()
+        if suffix == ".aar" and "classes.jar" not in names:
+            raise ValueError(f"{path.name} is missing classes.jar")
+        if suffix == ".jar":
+            if PLUGIN_DESCRIPTOR not in names:
+                raise ValueError(f"{path.name} is missing {PLUGIN_DESCRIPTOR}")
+            if not any(name.endswith(".class") for name in names):
+                raise ValueError(f"{path.name} contains no compiled classes")
+        if suffix == "-sources.jar" and not any(name.endswith(".java") for name in names):
+            raise ValueError(f"{path.name} contains no Java sources")
+        if suffix == "-javadoc.jar" and "index.html" not in names:
+            raise ValueError(f"{path.name} is missing index.html")
 
 
 def _find_component(group, artifact, seed):
@@ -120,7 +121,7 @@ def _check_bundle_file(bundle, filename, checksums, *, expected_inventory_hash=N
     path = bundle / filename
     if not path.is_file() or path.stat().st_size == 0:
         raise ValueError(f"Release bundle is missing {filename}")
-    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = sha256_file(path)
     expected_digest = checksums.get(filename)
     if expected_digest is None:
         raise ValueError(f"SHA256SUMS omits {filename}")

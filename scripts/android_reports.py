@@ -1,10 +1,40 @@
 """Require the union of API 35 shard reports to match every discovered JUnit @Test method."""
 
 from dataclasses import dataclass
+import importlib.util
 from pathlib import Path
 import re
 import sys
 import xml.etree.ElementTree as ET
+
+
+def _bootstrap_parchment_verify():
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.source_lex import (  # noqa: E402, F401
+    split_top_level_commas as _split_top_level_commas,
+    strip_comments_and_strings,
+)
 
 
 TARGET_API_LEVEL = 35
@@ -59,94 +89,6 @@ class ClassScope:
     is_abstract: bool
     is_ignored: bool
     annotations: tuple[tuple[str, str | None], ...]
-
-
-def strip_comments_and_strings(source, *, is_kotlin=False):
-    out = []
-    i = 0
-    length = len(source)
-    while i < length:
-        ch = source[i]
-        nxt = source[i + 1] if i + 1 < length else ""
-        if ch == "/" and nxt == "/":
-            out.append(" ")
-            i += 2
-            while i < length and source[i] != "\n":
-                i += 1
-        elif ch == "/" and nxt == "*":
-            out.append(" ")
-            depth = 1
-            i += 2
-            while i < length and depth > 0:
-                c = source[i]
-                n = source[i + 1] if i + 1 < length else ""
-                if is_kotlin and c == "/" and n == "*":
-                    depth += 1
-                    i += 2
-                elif c == "*" and n == "/":
-                    depth -= 1
-                    i += 2
-                else:
-                    if c == "\n":
-                        out.append("\n")
-                    i += 1
-        elif is_kotlin and ch == "`":
-            out.append(ch)
-            i += 1
-            while i < length and source[i] not in ("`", "\n"):
-                out.append(source[i])
-                i += 1
-            if i < length and source[i] == "`":
-                out.append("`")
-                i += 1
-        elif source.startswith('"""', i):
-            out.append('""')
-            i += 3
-            while i < length:
-                if not is_kotlin and source[i] == "\\" and i + 1 < length:
-                    if source[i + 1] == "\n":
-                        out.append("\n")
-                    i += 2
-                elif source.startswith('"""', i):
-                    i += 3
-                    if is_kotlin:
-                        while i < length and source[i] == '"':
-                            i += 1
-                    break
-                else:
-                    if source[i] == "\n":
-                        out.append("\n")
-                    i += 1
-        elif ch == '"':
-            out.append('""')
-            i += 1
-            while i < length:
-                if source[i] == "\\" and i + 1 < length:
-                    i += 2
-                elif source[i] == '"':
-                    i += 1
-                    break
-                else:
-                    if source[i] == "\n":
-                        out.append("\n")
-                    i += 1
-        elif ch == "'":
-            out.append("''")
-            i += 1
-            while i < length:
-                if source[i] == "\\" and i + 1 < length:
-                    i += 2
-                elif source[i] == "'":
-                    i += 1
-                    break
-                else:
-                    if source[i] == "\n":
-                        out.append("\n")
-                    i += 1
-        else:
-            out.append(ch)
-            i += 1
-    return "".join(out)
 
 
 def _skip_whitespace(source, pos):
@@ -216,27 +158,6 @@ def _annotation_chains(source, *, is_kotlin=False):
                 continue
         pos += 1
     return chains
-
-
-def _split_top_level_commas(text):
-    parts = []
-    buf = []
-    depth = 0
-    for ch in text:
-        if ch in "([{":
-            depth += 1
-            buf.append(ch)
-        elif ch in ")]}":
-            depth = max(0, depth - 1)
-            buf.append(ch)
-        elif ch == "," and depth == 0:
-            parts.append("".join(buf))
-            buf = []
-        else:
-            buf.append(ch)
-    if buf:
-        parts.append("".join(buf))
-    return parts
 
 
 def _validate_annotations_for_api35(annotations, file):

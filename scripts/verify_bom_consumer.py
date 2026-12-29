@@ -6,25 +6,52 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Sequence
-import json
+import importlib.util
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
 
+
+def _bootstrap_parchment_verify() -> None:
+    if "parchment_verify" in sys.modules:
+        return
+    try:
+        import parchment_verify  # noqa: F401
+        return
+    except ModuleNotFoundError:
+        pass
+    pkg_dir = Path(__file__).resolve().parent / "parchment_verify"
+    spec = importlib.util.spec_from_file_location(
+        "parchment_verify",
+        pkg_dir / "__init__.py",
+        submodule_search_locations=[str(pkg_dir)],
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load parchment_verify from {pkg_dir}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["parchment_verify"] = mod
+    spec.loader.exec_module(mod)
+
+
+_bootstrap_parchment_verify()
+
+from parchment_verify.archives import verify_bom_module as _verify_bom_module  # noqa: E402
+from parchment_verify.archives import verify_bom_pom as _verify_bom_pom  # noqa: E402
+from parchment_verify.gradle_runner import run_gradle  # noqa: E402
+from parchment_verify.manifest import (  # noqa: E402
+    BOM_ARTIFACT as _BOM_SPEC,
+    BOM_CONSTRAINT_ARTIFACTS,
+    MAVEN_GROUP_ID,
+    PUBLISHED_ARTIFACTS,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
-GROUP = "mobi.parchment"
-BOM_ARTIFACT = "parchment-bom"
+GROUP = MAVEN_GROUP_ID
+BOM_ARTIFACT = _BOM_SPEC.artifact_id
 DEFAULT_VERSION = "0.0.0-bom-test"
-EXPECTED_CONSTRAINTS: tuple[str, ...] = (
-    "parchment",
-    "parchment-recyclerview",
-    "parchment-adpf",
-    "parchment-layout-compiler",
-)
+EXPECTED_CONSTRAINTS: tuple[str, ...] = BOM_CONSTRAINT_ARTIFACTS
 REQUESTED_CONSUMER_ARTIFACTS: tuple[str, ...] = (
     "parchment",
     "parchment-recyclerview",
@@ -135,110 +162,32 @@ tasks.register("printResolvedBomCoordinates") {
 """
 
 
-def _xml_local(tag: str) -> str:
-    if "}" in tag:
-        return tag.split("}", 1)[1]
-    return tag
-
-
-def _child_text(element: ET.Element, name: str) -> str:
-    for child in element:
-        if _xml_local(child.tag) == name:
-            return (child.text or "").strip()
-    return ""
-
-
 def verify_bom_pom(pom_path: Path, expected_version: str) -> tuple[str, ...]:
     """Validate that a parchment-bom POM is constraints-only and aligns all published artifacts."""
-    root = ET.fromstring(pom_path.read_text(encoding="utf-8"))
-    packaging = _child_text(root, "packaging")
-    if packaging != "pom":
-        raise ValueError(f"Expected <packaging>pom</packaging> in {pom_path}, got {packaging!r}")
-
-    for child in root:
-        if _xml_local(child.tag) == "dependencies":
-            direct = [dep for dep in child if _xml_local(dep.tag) == "dependency"]
-            if direct:
-                raise ValueError(f"BOM {pom_path} must not declare direct <dependencies> ({len(direct)} found)")
-
-    managed: dict[str, str] = {}
-    for child in root:
-        if _xml_local(child.tag) != "dependencyManagement":
-            continue
-        for deps_el in child:
-            if _xml_local(deps_el.tag) != "dependencies":
-                continue
-            for dep in deps_el:
-                if _xml_local(dep.tag) != "dependency":
-                    continue
-                group = _child_text(dep, "groupId")
-                artifact = _child_text(dep, "artifactId")
-                version = _child_text(dep, "version")
-                if group != GROUP:
-                    raise ValueError(f"Unexpected BOM constraint group {group!r} for {artifact!r}")
-                if artifact in managed:
-                    raise ValueError(f"Duplicate BOM constraint for {artifact!r}")
-                if version != expected_version:
-                    raise ValueError(
-                        f"BOM constraint {artifact!r} has version {version!r}, expected {expected_version!r}"
-                    )
-                managed[artifact] = version
-
-    expected = set(EXPECTED_CONSTRAINTS)
-    actual = set(managed)
-    if actual != expected:
-        missing = sorted(expected - actual)
-        extra = sorted(actual - expected)
-        raise ValueError(f"BOM POM constraint mismatch: missing={missing}, extra={extra}")
-    return tuple(sorted(actual))
+    constraints = _verify_bom_pom(
+        pom_path,
+        expected_version,
+        EXPECTED_CONSTRAINTS,
+        group_id=GROUP,
+        artifact_id=BOM_ARTIFACT,
+        require_central_portal=False,
+        exact_artifacts=True,
+    )
+    return tuple(sorted(artifact for _, artifact, _ in constraints))
 
 
 def verify_bom_module(module_path: Path, expected_version: str) -> tuple[str, ...]:
     """Validate Gradle Module Metadata (.module) for parchment-bom."""
-    data = json.loads(module_path.read_text(encoding="utf-8"))
-    component = data.get("component", {})
-    if component.get("group") != GROUP or component.get("module") != BOM_ARTIFACT:
-        raise ValueError(f"Unexpected BOM component identity in {module_path}: {component}")
-    if component.get("version") != expected_version:
-        raise ValueError(
-            f"Unexpected BOM module version {component.get('version')!r}, expected {expected_version!r}"
-        )
-
-    variants = data.get("variants", [])
-    if not variants:
-        raise ValueError(f"BOM module {module_path} declares no variants")
-
-    matched_variants = 0
-    for variant in variants:
-        attrs = variant.get("attributes", {})
-        category = attrs.get("org.gradle.category")
-        if category not in {"platform", "enforced-platform"}:
-            raise ValueError(f"Unexpected BOM variant category {category!r} in {variant.get('name')!r}")
-        direct_deps = variant.get("dependencies", [])
-        if direct_deps:
-            raise ValueError(f"BOM variant {variant.get('name')!r} must not declare direct dependencies")
-        if category == "platform":
-            matched_variants += 1
-            constraints = variant.get("dependencyConstraints", [])
-            actual: dict[str, str] = {}
-            for item in constraints:
-                if item.get("group") != GROUP:
-                    raise ValueError(f"Unexpected BOM constraint group in .module: {item}")
-                name = str(item.get("module", ""))
-                ver = str(item.get("version", {}).get("requires", ""))
-                if ver != expected_version:
-                    raise ValueError(
-                        f"BOM .module constraint {name!r} has version {ver!r}, expected {expected_version!r}"
-                    )
-                actual[name] = ver
-            if set(actual) != set(EXPECTED_CONSTRAINTS):
-                raise ValueError(
-                    f"BOM .module variant {variant.get('name')!r} constraints {sorted(actual)} "
-                    f"!= {sorted(EXPECTED_CONSTRAINTS)}"
-                )
-
-    if matched_variants == 0:
-        raise ValueError(f"BOM module {module_path} has no 'platform' variants")
+    expected_tuples = tuple(sorted((GROUP, art, expected_version) for art in EXPECTED_CONSTRAINTS))
+    _verify_bom_module(
+        module_path,
+        expected_version,
+        expected_tuples,
+        group_id=GROUP,
+        artifact_id=BOM_ARTIFACT,
+        require_all_variants=False,
+        allow_enforced_platform=True,
+    )
     return tuple(sorted(EXPECTED_CONSTRAINTS))
 
 
@@ -298,42 +247,28 @@ def strip_module_metadata(src_repo: Path, dst_repo: Path) -> Path:
 
 
 def _run_gradle(project_dir: Path, offline: bool, *args: str) -> str:
-    cmd = [
-        str(ROOT / "gradlew"),
-        "--console=plain",
-        "--no-configuration-cache",
-        "-p",
-        str(project_dir),
-    ]
-    if offline:
-        cmd.append("--offline")
-    cmd.extend(args)
-    completed = subprocess.run(
-        cmd,
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if completed.returncode != 0:
+    try:
+        completed = run_gradle(ROOT, project_dir, args, offline=offline, capture_output=True)
+    except subprocess.CalledProcessError as error:
         raise RuntimeError(
-            f"Gradle command failed ({completed.returncode}): {' '.join(cmd)}\n"
-            f"STDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}"
-        )
+            f"Gradle command failed ({error.returncode}): {' '.join(error.cmd)}\n"
+            f"STDOUT:\n{error.output or ''}\nSTDERR:\n{error.stderr or ''}"
+        ) from error
     return completed.stdout
 
 
 def stage_bom_artifacts(repo_dir: Path, version: str, offline: bool) -> None:
     """Publish BOM and published Parchment artifacts into an isolated local Maven directory."""
+    publish_tasks = (
+        _BOM_SPEC.publish_local_task,
+        *(spec.publish_local_task for spec in PUBLISHED_ARTIFACTS),
+    )
     _run_gradle(
         ROOT,
         offline,
         f"-Dmaven.repo.local={repo_dir}",
         f"-PVERSION_NAME={version}",
-        ":bom:publishToMavenLocal",
-        ":library:publishToMavenLocal",
-        ":recyclerview:publishToMavenLocal",
-        ":adpf:publishToMavenLocal",
-        ":layout-compiler:publishToMavenLocal",
+        *publish_tasks,
     )
 
 
@@ -382,7 +317,7 @@ def verify_bom_end_to_end(version: str, repo_dir: Path | None, offline: bool) ->
             staged_repo.mkdir(parents=True, exist_ok=True)
             stage_bom_artifacts(staged_repo, version, offline)
 
-        bom_dir = staged_repo / "mobi" / "parchment" / BOM_ARTIFACT / version
+        bom_dir = staged_repo / _BOM_SPEC.maven_repo_prefix / version
         pom_constraints = verify_bom_pom(bom_dir / f"{BOM_ARTIFACT}-{version}.pom", version)
         module_constraints = verify_bom_module(bom_dir / f"{BOM_ARTIFACT}-{version}.module", version)
 

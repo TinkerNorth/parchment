@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from zipfile import ZipFile
 
-from check_companion_payloads import verify_payload, verify_profile
+from check_companion_payloads import REQUIRED_PUBLIC_CLASSES, verify_payload, verify_profile
 from check_maven_archives_test import _class_bytes
 
 
@@ -67,8 +67,7 @@ def _class_bytes_with_methods(internal_name, access_flags, methods=(("<init>", "
 
 
 def classes(module, method_overrides=None):
-    inventory = ROOT / f"checks/consumers/{module}-classes.txt"
-    names = inventory.read_text(encoding="utf-8").splitlines()
+    names = [f"{owner}.class" for owner in sorted(REQUIRED_PUBLIC_CLASSES[module])]
     overrides = method_overrides or {}
     entries = {
         name: _class_bytes_with_methods(
@@ -134,16 +133,36 @@ class CompanionPayloadTest(unittest.TestCase):
                 with self.subTest(module=module, extra=extra), self.assertRaises(ValueError):
                     self.check(module, entries | {extra: b"unexpected"})
 
-    def test_jar_rejects_unlisted_classes_and_non_class_files(self):
+    def test_jar_rejects_foreign_forbidden_test_classes_and_non_class_files(self):
         entries = payload("coroutines")
         jar = classes("coroutines")
         for owner in (
-            "other/Foreign", "mobi/parchment/coroutines/Unexpected", "mobi/parchment/coroutines/ViewportTest",
-            "mobi/parchment/coroutines/ScrollAwaitKt$Extra", "mobi/parchment/coroutines/test/Probe",
+            "other/Foreign",
+            "mobi/parchment/compose/LeakedCompose",
+            "mobi/parchment/coroutines/ViewportTest",
+            "mobi/parchment/coroutines/ScrollProbe",
+            "mobi/parchment/coroutines/R",
+            "mobi/parchment/coroutines/BuildConfig",
+            "mobi/parchment/coroutines/test/Helper",
         ):
             changed = jar | {owner + ".class": _class_bytes(owner, 0x21)}
             with self.subTest(owner=owner), self.assertRaises(ValueError):
                 self.check("coroutines", entries | {"classes.jar": archive(changed)})
+        # Compose must also reject compose-native and example/gallery leaks.
+        compose_entries = payload("compose")
+        compose_jar = classes("compose")
+        for owner in (
+            "mobi/parchment/compose/lazy/ParchmentState",
+            "mobi/parchment/compose/GalleryKt",
+            "mobi/parchment/compose/ShelfConsumerActivity",
+            "mobi/parchment/compose/LazyMosaicKt",
+        ):
+            changed = compose_jar | {owner + ".class": _class_bytes(owner, 0x21)}
+            with self.subTest(compose_leak=owner), self.assertRaises(ValueError):
+                self.check("compose", compose_entries | {"classes.jar": archive(changed)})
+        # Benign new synthetic lambda or helper inside the companion's own package passes!
+        benign = "mobi/parchment/coroutines/ScrollAwaitKt$newHelper$1"
+        self.check("coroutines", entries | {"classes.jar": archive(jar | {benign + ".class": _class_bytes(benign, 0x21)})})
         for name in ("META-INF/other.kotlin_module", "META-INF/services/other"):
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.check("coroutines", entries | {"classes.jar": archive(jar | {name: b"unexpected"})})
@@ -366,11 +385,6 @@ class CompanionPayloadTest(unittest.TestCase):
         from unittest.mock import patch
 
         fake_root = self.root / "fake-checkout"
-        (fake_root / "checks/consumers").mkdir(parents=True)
-        (fake_root / "checks/consumers/coroutines-classes.txt").write_text(
-            (ROOT / "checks/consumers/coroutines-classes.txt").read_text(encoding="utf-8"),
-            encoding="utf-8",
-        )
         rules = b"-keep class mobi.parchment.coroutines.** { *; }\n"
         (fake_root / "coroutines").mkdir(parents=True)
         (fake_root / "coroutines/consumer-rules.pro").write_bytes(rules)

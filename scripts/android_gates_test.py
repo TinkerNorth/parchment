@@ -42,6 +42,30 @@ class AndroidGatesTest(unittest.TestCase):
                 "import sys\nwith open('python_calls', 'a') as log: print('check_footprint_budgets ' + ' '.join(sys.argv[1:]), file=log)\n",
                 encoding="utf-8",
             )
+            (scripts / "check_16kb_alignment.py").write_text(
+                "import sys\nwith open('python_calls', 'a') as log: print('check_16kb_alignment ' + ' '.join(sys.argv[1:]), file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "check_public_abi.py").write_text(
+                "import sys\nwith open('python_calls', 'a') as log: print('check_public_abi ' + ' '.join(sys.argv[1:]), file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "check_compose_metrics.py").write_text(
+                "import sys\nwith open('python_calls', 'a') as log: print('check_compose_metrics ' + ' '.join(sys.argv[1:]), file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "verify_bom_consumer.py").write_text(
+                "with open('python_calls', 'a') as log: print('verify_bom_consumer', file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "verify_adpf_and_compiler_consumers.py").write_text(
+                "with open('python_calls', 'a') as log: print('verify_adpf_and_compiler_consumers', file=log)\n",
+                encoding="utf-8",
+            )
+            (scripts / "verify_r8_consumers.py").write_text(
+                "with open('python_calls', 'a') as log: print('verify_r8_consumers', file=log)\n",
+                encoding="utf-8",
+            )
             (scripts / "verify_compose_native_consumer.py").write_text(
                 "with open('python_calls', 'a') as log: print('verify_compose_native_consumer', file=log)\n",
                 encoding="utf-8",
@@ -66,6 +90,15 @@ class AndroidGatesTest(unittest.TestCase):
             (scripts / "stub_test.py").write_text(
                 "import sys, unittest\nclass StubTest(unittest.TestCase):\n"
                 "    def test_ok(self): self.assertTrue(sys.flags.dont_write_bytecode)\n",
+                encoding="utf-8",
+            )
+            bench_scripts = root / "benchmark/scripts"
+            bench_scripts.mkdir(parents=True)
+            (bench_scripts / "bench_stub_test.py").write_text(
+                "import sys, unittest\nclass BenchStubTest(unittest.TestCase):\n"
+                "    def test_ok(self):\n"
+                "        self.assertTrue(sys.flags.dont_write_bytecode)\n"
+                "        with open('python_calls', 'a') as log: print('benchmark_scripts_tests', file=log)\n",
                 encoding="utf-8",
             )
             trial = root / "checks/mosaic-trial"
@@ -163,6 +196,8 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertNotIn("--refresh-dependencies", calls[1])
         self.assertIn(":library:releaseJavadocJar", calls[2])
         self.assertIn(":recyclerview:releaseJavadocJar", calls[2])
+        self.assertIn(":sample:lintRelease", calls[2])
+        self.assertIn(":sample:assembleRelease", calls[2])
         self.assertIn(":adpf:lintDebug", calls[2])
         self.assertIn(":adpf:testDebugUnitTest", calls[2])
         self.assertIn(":adpf:assembleRelease", calls[2])
@@ -189,14 +224,16 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(
             [
                 "--console=plain", "-p", "examples/compose", "-PcheckPaging=true", "-PcheckMosaicTrial=true",
+                "-PparchmentComposeMetrics=true",
                 "checkMosaicInputs", "lintDebug",
                 "compileDebugAndroidTestKotlin", ":parchment-compose:assembleRelease",
-                ":parchment-compose-native:testDebugUnitTest", "--rerun", ":parchment-compose-native:assembleRelease",
+                ":parchment-compose-native:testDebugUnitTest", "--rerun",
+                ":parchment-compose-native:compileReleaseKotlin", "--rerun", ":parchment-compose-native:assembleRelease",
                 ":parchment-coroutines:testDebugUnitTest", "--rerun", ":parchment-coroutines:assembleRelease",
                 ":paging-check:testDebugUnitTest", "--rerun", ":mosaic-trial:checkMosaicTrialInputs",
                 ":mosaic-trial:testDebugUnitTest", "--rerun", ":mosaic-trial:lintRelease", ":mosaic-trial:assembleRelease",
                 ":parchment-compose:checkComposeInputs", ":showcase:lintDebug", ":showcase:lintRelease",
-                ":showcase:assembleDebug", ":showcase:assembleRelease",
+                ":showcase:assembleDebug", ":showcase:compileReleaseKotlin", "--rerun", ":showcase:assembleRelease",
             ],
             calls[5],
         )
@@ -205,23 +242,44 @@ class AndroidGatesTest(unittest.TestCase):
                 "check_version_consistency",
                 "check_kotlin_kdoc --strict",
                 "check_compatibility_matrix",
+                "benchmark_scripts_tests",
                 "jvm_reports",
                 "test_apk_checker",
                 "check_apk checks/mosaic-trial/build/outputs/apk/release/mosaic-trial-release.apk",
                 "check_showcase_apk examples/compose/showcase/build/outputs/apk/debug/showcase-debug.apk",
+                "check_showcase_apk --release examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk",
+                "check_16kb_alignment --require-native adpf/build/outputs/aar/adpf-release.aar",
+                "check_16kb_alignment sample/build/outputs/apk/release/sample-release-unsigned.apk examples/compose/showcase/build/outputs/apk/release/showcase-release-unsigned.apk",
                 "check_maven_archives --built library",
                 "check_maven_archives --built recyclerview",
                 "check_maven_archives --built adpf",
                 "check_maven_archives --built layout-compiler",
+                "check_public_abi --check --compat --repo . --abi-dir checks/abi/3.1.0",
                 "check_aar_extras --aar library/build/outputs/aar/library-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar recyclerview/build/outputs/aar/recyclerview-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar adpf/build/outputs/aar/adpf-release.aar --require-lint",
                 "check_aar_extras --aar compose/build/outputs/aar/parchment-compose-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar compose-native/build/outputs/aar/parchment-compose-native-release.aar --require-profile --require-lint",
                 "check_aar_extras --aar coroutines/build/outputs/aar/parchment-coroutines-release.aar --require-profile --require-lint",
+                "check_compose_metrics compose-native/build/compose-metrics --archive compose-native/build/outputs/aar/parchment-compose-native-release.aar --allowlist checks/compose-metrics/allowlist.txt",
+                "check_compose_metrics examples/compose/showcase/build/compose-metrics --include-non-public",
                 "check_footprint_budgets --check",
                 "verify_compose_native_consumer",
                 "verify_compose_consumer",
+            ],
+            python_calls,
+        )
+
+    def test_consumers_gate_runs_bom_adpf_compiler_and_r8_verifiers(self):
+        status, calls, python_calls, delays = self.run_gate("consumers")
+        self.assertEqual(0, status)
+        self.assertEqual([], calls)
+        self.assertEqual([], delays)
+        self.assertEqual(
+            [
+                "verify_bom_consumer",
+                "verify_adpf_and_compiler_consumers",
+                "verify_r8_consumers",
             ],
             python_calls,
         )
@@ -231,7 +289,13 @@ class AndroidGatesTest(unittest.TestCase):
         self.assertEqual(27, status)
         self.assertIn(":mosaic-trial:testDebugUnitTest", calls[-1])
         self.assertEqual(
-            ["check_version_consistency", "check_kotlin_kdoc --strict", "check_compatibility_matrix", "jvm_reports"],
+            [
+                "check_version_consistency",
+                "check_kotlin_kdoc --strict",
+                "check_compatibility_matrix",
+                "benchmark_scripts_tests",
+                "jvm_reports",
+            ],
             python_calls,
         )
         self.assertEqual([], delays)
@@ -247,12 +311,13 @@ class AndroidGatesTest(unittest.TestCase):
                         "check_version_consistency",
                         "check_kotlin_kdoc --strict",
                         "check_compatibility_matrix",
+                        "benchmark_scripts_tests",
                         "jvm_reports",
                         "test_apk_checker",
                     ],
-                    python_calls[:5],
+                    python_calls[:6],
                 )
-                self.assertEqual(5 if failure == "tests" else 6, len(python_calls))
+                self.assertEqual(6 if failure == "tests" else 7, len(python_calls))
                 self.assertEqual([], delays)
 
     def test_showcase_apk_failure_stops_before_archive_and_reader_checks(self):
@@ -275,7 +340,12 @@ class AndroidGatesTest(unittest.TestCase):
                 self.assertEqual(1, status)
                 self.assertIn(task, calls[-1])
                 self.assertEqual(
-                    ["check_version_consistency", "check_kotlin_kdoc --strict", "check_compatibility_matrix"],
+                    [
+                        "check_version_consistency",
+                        "check_kotlin_kdoc --strict",
+                        "check_compatibility_matrix",
+                        "benchmark_scripts_tests",
+                    ],
                     python_calls,
                 )
                 self.assertEqual([], delays)
