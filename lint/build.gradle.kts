@@ -53,10 +53,10 @@ tasks.named<Jar>("jar") {
 
 dependencies {
     constraints {
-        compileOnly("com.google.guava:guava:33.7.2-jre") {
+        compileOnly("com.google.guava:guava:33.8.0-jre") {
             because("Fixes GHSA-xxph-c9ww-hj94")
         }
-        testImplementation("com.google.guava:guava:33.7.2-jre") {
+        testImplementation("com.google.guava:guava:33.8.0-jre") {
             because("Fixes GHSA-xxph-c9ww-hj94")
         }
     }

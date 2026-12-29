@@ -5,7 +5,7 @@ import tempfile
 import tomllib
 import unittest
 
-from verify_compose_consumer import VERSION, expected_graph, verify_graph
+from verify_compose_consumer import BUNDLED_DIRECT_STDLIB, VERSION, expected_graph, verify_graph
 
 
 CATALOG = Path(__file__).resolve().parents[1] / "examples/compose/gradle/libs.versions.toml"
@@ -15,6 +15,7 @@ SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
 
 def coroutines_tables(compiler):
     stdlib = VERSIONS["coroutinesStdlib" if compiler == "bundled" else "kotlin"]
+    direct_stdlib = BUNDLED_DIRECT_STDLIB if compiler == "bundled" else stdlib
     coroutines = VERSIONS["coroutines"]
     common = (
         ("mobi.parchment", "parchment", VERSION, "aar"),
@@ -32,8 +33,10 @@ def coroutines_tables(compiler):
         for group, module, version, extension in sorted(dependencies):
             row = "\t".join((scope, group, module, version))
             tables["components"].append(row)
-            if module in ("parchment-coroutines", "kotlin-stdlib"):
+            if module == "parchment-coroutines":
                 tables["direct"].append(row)
+            elif module == "kotlin-stdlib":
+                tables["direct"].append("\t".join((scope, group, module, direct_stdlib)))
             if extension:
                 tables["inputs"].append(f"{row}\t/cache/{module}-{version}.{extension}")
     return tables
@@ -77,12 +80,13 @@ class ConsumerGraphTest(unittest.TestCase):
     def test_compose_checks_versions_scope_and_multiplicity_even_for_transitive_artifacts(self):
         tables = {name: ["\t".join(row) for row in rows] for name, rows in expected_graph("pom", None).items()}
         inputs = tables["inputs"]
-        core = "releaseRuntimeClasspath\tandroidx.core\tcore\t1.16.0\tcore-1.16.0.aar"
+        androidx_core = VERSIONS["androidxCore"]
+        core = f"releaseRuntimeClasspath\tandroidx.core\tcore\t{androidx_core}\tcore-{androidx_core}.aar"
         self.assertEqual(2, inputs.count(core))
         for original, replacement in (
             (core, []), (core, [core, core]),
             (next(row for row in inputs if "\tsavedstate-android\t" in row), []),
-            (core, [core.replace("1.16.0", "stale", 1)]),
+            (core, [core.replace(androidx_core, "stale", 1)]),
             (core, [core.replace("Runtime", "Compile")]),
         ):
             index = inputs.index(original)

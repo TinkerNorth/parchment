@@ -434,7 +434,7 @@ against `checks/consumers/compose.tsv`. The only direct requests are for
 `parchment-compose` and the Kotlin standard library added by the plugin.
 Both formats resolve the same artifacts. The only difference in selected
 modules is the Compose BOM, which appears with Gradle metadata. At runtime,
-Gradle reports the same AndroidX Core 1.16.0 file for the regular and ad hoc
+Gradle reports the same AndroidX Core 1.20.0 file for the regular and ad hoc
 variants. Both occurrences count.
 
 Each reader rejects local file or project dependencies. The full Compose

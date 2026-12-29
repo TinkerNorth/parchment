@@ -280,14 +280,16 @@ metadata and once with Maven POMs alone.
 
 | Kotlin compiler in the client | Resolved Kotlin standard library |
 | --- | --- |
-| Built into Android Gradle plugin 9.5.3 | 2.2.10 |
+| Built into Android Gradle plugin 9.5.3 | 2.2.21 |
 | Kotlin Gradle plugin 2.4.21 selected explicitly | 2.4.21 |
 
 The producer uses the example project's compiler with Kotlin language and
-API version 2.2 for this module. That lets the bundled compiler read the
-library while a newer client can select its own standard library. The checks
-inspect the calls to both functions, the client’s Kotlin metadata and the
-staged AAR bytes.
+API version 2.2 for this module. AGP 9.5.3 requests Kotlin standard library
+2.2.10 directly, and conflict resolution with `parchment-coroutines` and
+`kotlinx-coroutines` 1.11.0 selects 2.2.21 while keeping Kotlin 2.2 metadata
+readable by the bundled compiler and letting a newer client select its own
+standard library. The checks inspect the calls to both functions, the client’s
+Kotlin metadata and the staged AAR bytes.
 
 For each compiler and metadata format, the verifier checks the release
 compile and runtime classpaths against `checks/consumers/coroutines.tsv`.

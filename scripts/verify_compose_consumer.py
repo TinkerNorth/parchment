@@ -26,6 +26,9 @@ CORE = "parchment"
 COMPANION = "parchment-compose"
 COROUTINES = "parchment-coroutines"
 SCOPES = ("releaseCompileClasspath", "releaseRuntimeClasspath")
+# Direct kotlin-stdlib version injected by AGP 9.5.3's built-in Kotlin support;
+# conflict resolution with parchment-coroutines + kotlinx-coroutines selects coroutinesStdlib.
+BUNDLED_DIRECT_STDLIB = "2.2.10"
 
 
 def digest(archive):
@@ -646,9 +649,10 @@ def expected_graph(mode, compiler):
     companion = COMPANION if compiler is None else COROUTINES
     versions = kotlin_versions()
     stdlib = versions["coroutinesStdlib" if compiler == "bundled" else "kotlin"]
+    direct_stdlib = BUNDLED_DIRECT_STDLIB if compiler == "bundled" else stdlib
     direct = (
         ("mobi.parchment", companion, VERSION),
-        ("org.jetbrains.kotlin", "kotlin-stdlib", stdlib),
+        ("org.jetbrains.kotlin", "kotlin-stdlib", direct_stdlib),
     )
     reports = {
         "direct": [(scope, *dep) for scope in SCOPES for dep in direct],
@@ -658,12 +662,17 @@ def expected_graph(mode, compiler):
     inventory = ROOT / "checks/consumers" / ("compose.tsv" if compiler is None else "coroutines.tsv")
     for line in inventory.read_text(encoding="utf-8").splitlines():
         kind, coordinate, *files = line.replace("{stdlib}", stdlib).split("\t")
-        if kind not in ("api", "runtime", "metadata-api") or not files:
+        if kind not in ("api", "compile", "runtime", "metadata-api") or not files:
             raise ValueError(f"Invalid row in {inventory.name}: {line}")
         if kind == "metadata-api" and mode == "pom":
             continue
         group, name, version = coordinate.split(":")
-        scopes = ("releaseRuntimeClasspath",) if kind == "runtime" else SCOPES
+        if kind == "compile":
+            scopes = ("releaseCompileClasspath",)
+        elif kind == "runtime":
+            scopes = ("releaseRuntimeClasspath",)
+        else:
+            scopes = SCOPES
         for scope in scopes:
             row = (scope, group, name, version)
             reports["components"].append(row)
