@@ -503,12 +503,13 @@ internal class ComposeBridgeUnitTest {
     }
 }
 
-private class BridgeTestAdapter(
+internal class BridgeTestAdapter(
     private val count: Int,
+    private val stableIds: Boolean = true,
 ) : IncrementalAdapter() {
     override fun getCount(): Int = count
 
-    override fun hasStableIds(): Boolean = true
+    override fun hasStableIds(): Boolean = stableIds
 
     override fun getItem(position: Int): Long = 100L + position
 

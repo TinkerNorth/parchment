@@ -29,14 +29,6 @@ import mobi.parchment.widget.adapterview.ShelfStateStore
 import mobi.parchment.widget.adapterview.SnapAlignment
 import mobi.parchment.widget.adapterview.SnapPosition
 import mobi.parchment.widget.adapterview.listview.ListView
-import java.util.WeakHashMap
-
-private class ParallaxPlanes(
-    val back: ListView<Adapter>,
-    val front: ListView<Adapter>,
-)
-
-private val parallaxPlanes = WeakHashMap<ParallaxView, ParallaxPlanes>()
 
 /**
  * Hosts a paired Parchment [ParallaxView] coordinating a passive background plane with an
@@ -349,58 +341,44 @@ private fun applyControlledParallaxBind(
     }
 }
 
-private fun createPair(context: Context): ParallaxView {
-    val background =
-        ListView<Adapter>(context, Orientation.vertical, SnapPosition.onScreen).apply {
-            isSaveEnabled = false
-        }
-    val foreground =
-        ListView<Adapter>(context, Orientation.vertical, SnapPosition.onScreen).apply {
-            isSaveEnabled = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-        }
-    val stage =
-        ParallaxView(context).apply {
-            isSaveEnabled = false
-            descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            addView(
-                background,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
+private class ParallaxPlane(
+    context: Context,
+) : ListView<Adapter>(context, Orientation.vertical, SnapPosition.onScreen) {
+    init {
+        isSaveEnabled = false
+        layoutParams =
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            addView(
-                foreground,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                ),
-            )
-        }
-    parallaxPlanes[stage] = ParallaxPlanes(background, foreground)
-    return stage
+    }
 }
+
+private fun createPair(context: Context): ParallaxView =
+    ParallaxView(context).apply {
+        isSaveEnabled = false
+        descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
+        addView(ParallaxPlane(context))
+        addView(ParallaxPlane(context).apply { descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS })
+    }
+
+// The stage owns both planes in insertion order. Its optional hardware surface is appended last.
+private val ParallaxView.back: ListView<Adapter>
+    get() = getChildAt(0) as ParallaxPlane
+
+private val ParallaxView.front: ListView<Adapter>
+    get() = getChildAt(1) as ParallaxPlane
 
 private fun releasePair(stage: ParallaxView) {
     stage.isHardwareBackgroundPlaneEnabled = false
     stage.setMotionEnabled(true)
-    val planes = stage.planes
-    planes.front.setSnapAlignment(null)
-    planes.front.setUseLogicalDirection(false)
-    releaseCollection(planes.front)
-    planes.back.adapter = null
+    val front = stage.front
+    front.setSnapAlignment(null)
+    front.setUseLogicalDirection(false)
+    releaseCollection(front)
+    stage.back.adapter = null
     stage.options = ParallaxOptions.DEFAULT
 }
-
-private val ParallaxView.planes: ParallaxPlanes
-    get() = parallaxPlanes[this] ?: error("ParallaxView was not created by ParchmentParallax.")
-
-private val ParallaxView.back: ListView<Adapter>
-    get() = planes.back
-
-private val ParallaxView.front: ListView<Adapter>
-    get() = planes.front
 
 private fun applyParallaxLayers(
     stage: ParallaxView,

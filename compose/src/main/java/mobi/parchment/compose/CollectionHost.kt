@@ -113,8 +113,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
                     val token = directRef.forDirect(view)
                     if (mount.needsBind(token, controller, id, adapter, config)) {
                         mount.prepareBind(token, controller)
-                        configureAndBindHost(view, id, adapter, controller, config)
-                        attachOrSyncController(view, adapter, controller, callbacks)
+                        controller.bindHost(view, id, adapter, config, callbacks)
                         mount.markBound(id, adapter, state, config)
                     } else {
                         controller.bridge.updateCallbacks(callbacks)
@@ -162,8 +161,7 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
                     if (mount.needsBind(token, controller, id, adapter, config)) {
                         mount.prepareBind(token, controller)
                         if (view.adapter !== adapter) host.cancelActiveNestedTouch()
-                        configureAndBindHost(view, id, adapter, controller, config)
-                        attachOrSyncController(view, adapter, controller, callbacks)
+                        controller.bindHost(view, id, adapter, config, callbacks)
                         mount.markBound(id, adapter, state, config)
                         host.syncConfiguration(nestedScroll)
                     } else {
@@ -188,28 +186,29 @@ internal class CollectionHost<V : AbstractAdapterView<Adapter, *>, C, T : Parchm
         )
     }
 
-    private fun configureAndBindHost(
+    private fun T.bindHost(
         view: V,
         id: Long,
         adapter: Adapter,
-        controller: T,
         config: C,
+        callbacks: ParchmentItemCallbacks,
     ) {
+        // Binding validates the incoming adapter against the view's current selection mode.
+        disableStaleMultiSelectIfNeeded(view, adapter, callbacks, this)
         if (configureControlled != null) {
-            configureControlled.invoke(controller, view, config)
+            configureControlled.invoke(this, view, config)
         } else {
             configure?.invoke(view, config)
         }
-        controller.state.bind(id, view, adapter)
+        state.bind(id, view, adapter)
+        attachOrSyncController(view, this, callbacks)
     }
 
     private fun attachOrSyncController(
         view: V,
-        adapter: Adapter,
         controller: T,
         callbacks: ParchmentItemCallbacks,
     ) {
-        disableStaleMultiSelectIfNeeded(view, adapter, callbacks, controller)
         if (controller.attachedView !== view) {
             controller.bridge.attach(view, callbacks)
         } else {

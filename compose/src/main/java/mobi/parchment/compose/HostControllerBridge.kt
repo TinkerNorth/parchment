@@ -124,9 +124,6 @@ internal class HostControllerBridge(
         if (attachedView !== view) return
         clearPendingPreDrawSync()
         focus.detach(view)
-        for (index in 0 until playbackFocusHandles.size) {
-            playbackFocusHandles[index].detachFromHost()
-        }
         view.removeOnViewportChangedListener(observer)
         view.removeOnLayoutChangeListener(observer)
         view.removeOnAttachStateChangeListener(observer)
@@ -155,6 +152,11 @@ internal class HostControllerBridge(
         checkedItemIds = emptyList()
         isCheckedItemRestoreRequired = false
         lifecycle.clearState()
+        // Closing an active observer delivers its final pause synchronously. Publish detachment
+        // first and visit a snapshot so listeners may close handles or register for the next host.
+        for (handle in playbackFocusHandles.toList()) {
+            handle.detachFromHost()
+        }
     }
 
     fun updatePrefetchConfig(next: ParchmentHostPrefetchConfig?) {
