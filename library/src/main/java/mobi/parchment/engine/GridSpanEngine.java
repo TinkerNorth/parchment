@@ -441,11 +441,11 @@ public final class GridSpanEngine {
             final int cursorInBand = (int) (previous % mLaneCount);
             final long bandStart = previous - cursorInBand;
             if (policy == HINGE_LEFT_PANE_ONLY) {
-                start = cursorInBand + span <= mLeftLanes ? previous : bandStart + mLaneCount;
+                start = span <= mLeftLanes - cursorInBand ? previous : bandStart + mLaneCount;
             } else {
                 if (cursorInBand < mLeftLanes) {
                     start = bandStart + mLeftLanes;
-                } else if (cursorInBand + span <= mLaneCount) {
+                } else if (span <= mLaneCount - cursorInBand) {
                     start = previous;
                 } else {
                     start = bandStart + mLaneCount + mLeftLanes;

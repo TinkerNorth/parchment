@@ -11,7 +11,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
-import mobi.parchment.widget.adapterview.listview.ExtentSumTreeTestBridge;
+import mobi.parchment.engine.ExtentSumEngine;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -151,31 +151,45 @@ public final class HotPathAllocationLawsTest {
     }
 
     @Test
-    public void extentSumTreeAndSparseDeltaQueriesAllocateZeroBytes() {
-        final ExtentSumTreeTestBridge tree = new ExtentSumTreeTestBridge();
+    public void extentSumEngineAndSparseDeltaQueriesAllocateZeroBytes() {
+        final ExtentSumEngine tree = new ExtentSumEngine();
         for (int run = 0; run < 200; run++) {
             assertTrue(tree.appendRun(50, 96L + (run % 7) * 16L));
         }
-        final ExtentSumTreeTestBridge.SparseDeltaBridge deltas =
-                new ExtentSumTreeTestBridge.SparseDeltaBridge();
+        final ExtentSumEngine.SparseDeltaIndex deltas = new ExtentSumEngine.SparseDeltaIndex();
         for (int i = 0; i < 256; i++) {
             assertTrue(deltas.addDelta(i * 37, (i % 2 == 0 ? 12L : -8L)));
         }
 
-        final long total = tree.totalExtent();
         assertZeroBytesAllocated(
-                "ExtentSumTree + SparseDeltaTree steady-state queries",
-                () -> {
-                    long sum = 0L;
-                    for (int i = 0; i < 64; i++) {
-                        final int pos = (i * 151) % 10_000;
-                        final long start = tree.start(pos);
-                        final long step = tree.stepAt(pos);
-                        final int found = tree.find(Math.min(total, start + 1L));
-                        sum += start + step + found + deltas.deltaAt(pos) + deltas.prefixSum(pos);
-                    }
-                    sSink ^= sum;
-                });
+                "ExtentSumEngine + SparseDeltaIndex steady-state queries",
+                new ExtentQueries(tree, deltas));
+    }
+
+    private static final class ExtentQueries implements Runnable {
+        private final ExtentSumEngine mTree;
+        private final ExtentSumEngine.SparseDeltaIndex mDeltas;
+        private final long mTotal;
+
+        private ExtentQueries(
+                final ExtentSumEngine tree, final ExtentSumEngine.SparseDeltaIndex deltas) {
+            mTree = tree;
+            mDeltas = deltas;
+            mTotal = tree.totalExtent();
+        }
+
+        @Override
+        public void run() {
+            long sum = 0L;
+            for (int i = 0; i < 64; i++) {
+                final int pos = (i * 151) % 10_000;
+                final long start = mTree.start(pos);
+                final long step = mTree.stepAt(pos);
+                final int found = mTree.find(Math.min(mTotal, start + 1L));
+                sum += start + step + found + mDeltas.deltaAt(pos) + mDeltas.prefixSum(pos);
+            }
+            sSink ^= sum;
+        }
     }
 
     @Test
