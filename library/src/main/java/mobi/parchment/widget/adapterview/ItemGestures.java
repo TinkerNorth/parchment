@@ -157,8 +157,17 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     boolean canSwipeHorizontally(final int direction) {
         return mState == STATE_TRACKING
                 && mLayout.isVerticalScroll()
-                && mListener.canSwipe(mPosition, direction)
-                && mState == STATE_TRACKING;
+                && permitsSwipe(mPosition, direction);
+    }
+
+    // Permission and handle callbacks can cancel this gesture or install a new one on the same row.
+    private boolean isCurrent(final int session) {
+        return session == mSession;
+    }
+
+    private boolean permitsSwipe(final int position, final int direction) {
+        final int session = mSession;
+        return mListener.canSwipe(position, direction) && isCurrent(session);
     }
 
     private void classifyMove() {
@@ -167,10 +176,11 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         final float absAcross = Math.abs(across);
         final float absAlong = Math.abs(along);
         if (Math.max(absAcross, absAlong) <= mSlop) return;
-        if (absAcross > absAlong
-                && mListener.canSwipe(mPosition, swipeDirection(across))
-                && mState == STATE_TRACKING
-                && claimRowLease()) {
+        final int session = mSession;
+        final boolean accepted =
+                absAcross > absAlong && mListener.canSwipe(mPosition, swipeDirection(across));
+        if (!isCurrent(session)) return;
+        if (accepted && claimRowLease()) {
             mState = STATE_SWIPING;
         } else {
             cancel();
@@ -195,10 +205,11 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
 
     boolean pickUp(final View row) {
         if (mState != STATE_TRACKING || row != mRow) return false;
-        if (!mListener.canDrag(mPosition) || mState != STATE_TRACKING || row != mRow) return false;
+        final int session = mSession;
+        if (!mListener.canDrag(mPosition) || !isCurrent(session)) return false;
         final View item = mView.adapterContent(row);
         final View handle = mListener.getDragHandle(item, mPosition);
-        if (mState != STATE_TRACKING || row != mRow || handle == null || !handle.isEnabled()) {
+        if (!isCurrent(session) || handle == null || !handle.isEnabled()) {
             return false;
         }
         if (!mBounds.contains(item, handle, mStartX, mStartY)) return false;
@@ -211,10 +222,10 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         if (mState != STATE_IDLE || row == null || !mView.isEnabled()) return false;
         final int pos = mView.getPositionForView(row);
         final int session = mSession;
-        if (!eligible(pos) || !mListener.canDrag(pos) || mSession != session) return false;
+        if (!eligible(pos) || !mListener.canDrag(pos) || !isCurrent(session)) return false;
         final View item = mView.adapterContent(row);
         final View handle = mListener.getDragHandle(item, pos);
-        if (handle == null || !handle.isEnabled() || mSession != session) return false;
+        if (handle == null || !handle.isEnabled() || !isCurrent(session)) return false;
         mRow = row;
         if (!claimRowLease()) {
             mRow = null;
@@ -247,10 +258,12 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     }
 
     boolean moveItem(final int fromPosition, final int toPosition) {
+        final int session = mSession;
         if (fromPosition == toPosition
                 || !eligible(fromPosition)
                 || !eligible(toPosition)
-                || !mListener.canDrag(fromPosition)) {
+                || !mListener.canDrag(fromPosition)
+                || !isCurrent(session)) {
             return false;
         }
         cancel();
@@ -274,10 +287,10 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         }
         final int session = mSession;
         if (!eligible(mPosition) || !mListener.canDrag(mPosition)) {
-            cancel();
+            if (isCurrent(session)) cancel();
             return false;
         }
-        if (session != mSession || !event.hasNoModifiers()) return false;
+        if (!isCurrent(session) || !event.hasNoModifiers()) return false;
         if (keyCode == KeyEvent.KEYCODE_BACK
                 || keyCode == KeyEvent.KEYCODE_BUTTON_B
                 || keyCode == KeyEvent.KEYCODE_ESCAPE
@@ -297,14 +310,14 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
             if (target != LayoutManager.INVALID_POSITION
                     && eligible(target)
                     && mListener.onMove(mPosition, target)) {
-                if (mSession != session) return true;
+                if (!isCurrent(session)) return true;
                 restoreTranslation();
                 mTransformLease.release();
                 mPosition = target;
                 final int direction = CollectionNavigation.focusDirection(keyCode);
                 final boolean repeating = event.getRepeatCount() > 0;
                 mView.focusItem(target, direction, repeating, false);
-                if (mSession != session) return true;
+                if (!isCurrent(session)) return true;
                 mRow = mLayout.getViewForPosition(target);
                 if (mRow != null) {
                     if (!claimRowLease()) {
@@ -435,11 +448,12 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     private void drop() {
         final int from = mPosition;
         if (mState == STATE_DRAGGING) {
+            final int session = mSession;
             final View target = hit(mRow);
             final int to = target == null ? -1 : mView.getPositionForView(target);
             final boolean accepted =
                     to != mPosition && eligible(to) && eligible(from) && mListener.canDrag(from);
-            if (mState != STATE_DRAGGING) return;
+            if (!isCurrent(session)) return;
             cancel();
             if (accepted) mListener.onMove(from, to);
             return;
@@ -449,10 +463,11 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
         final int breadth = mLayout.isVerticalScroll() ? mRow.getWidth() : mRow.getHeight();
         final boolean complete = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
         cancel();
-        if (complete && eligible(from) && mListener.canSwipe(from, direction)) {
+        if (complete && eligible(from) && permitsSwipe(from, direction)) {
+            final int session = mSession;
             final HapticDetentController haptic = mView.getHapticDetentController();
             if (haptic != null) haptic.trigger(mView, HapticDetentType.CONFIRM);
-            mListener.onSwipe(from, direction);
+            if (isCurrent(session)) mListener.onSwipe(from, direction);
         }
     }
 
@@ -508,9 +523,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
 
     @Override
     void onPopulateItemAccessibility(
-            @NonNull final View row,
-            final int position,
-            @NonNull final AccessibilityNodeInfo info) {
+            final int position, @NonNull final AccessibilityNodeInfo info) {
         if (!eligible(position)) return;
         if (mListener.canDrag(position)) {
             if (eligible(position - 1)) {
@@ -568,8 +581,7 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
     }
 
     @Override
-    boolean onPerformItemAccessibilityAction(
-            @NonNull final View row, final int position, final int action) {
+    boolean onPerformItemAccessibilityAction(final int position, final int action) {
         if (!eligible(position)) return false;
         if (action == R.id.parchment_move_earlier || action == R.id.parchment_move_later) {
             final int to = position + (action == R.id.parchment_move_earlier ? -1 : 1);
@@ -579,6 +591,6 @@ final class ItemGestures extends CollectionHostExtension implements EdgeAutoScro
             return false;
         }
         final int direction = swipeDirection(action == R.id.parchment_swipe_start ? -1 : 1);
-        return mListener.canSwipe(position, direction) && mListener.onSwipe(position, direction);
+        return permitsSwipe(position, direction) && mListener.onSwipe(position, direction);
     }
 }

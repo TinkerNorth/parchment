@@ -2494,7 +2494,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
 
     final void describeItem(final View item, final AccessibilityNodeInfo info) {
         mAccessibility.describeItem(item, info);
-        mExtensions.dispatchPopulateItemAccessibility(item, getPositionForView(item), info);
+        mExtensions.dispatchPopulateItemAccessibility(getPositionForView(item), info);
     }
 
     final boolean performChoiceAction(final View item, final int action) {
@@ -2502,8 +2502,7 @@ public abstract class AbstractAdapterView<ADAPTER extends Adapter, Cell>
     }
 
     final boolean performItemAction(final View item, final int action) {
-        return mExtensions.dispatchPerformItemAccessibilityAction(
-                item, getPositionForView(item), action);
+        return mExtensions.dispatchPerformItemAccessibilityAction(getPositionForView(item), action);
     }
 
     final void focusItem(final int target, final int direction) {

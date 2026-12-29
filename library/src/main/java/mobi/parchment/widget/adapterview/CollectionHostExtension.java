@@ -4,13 +4,11 @@
 package mobi.parchment.widget.adapterview;
 
 import android.graphics.Canvas;
-import android.os.Bundle;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
 import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 
 /**
  * Pluggable host extension SPI for {@link AbstractAdapterView}.
@@ -73,7 +71,7 @@ abstract class CollectionHostExtension {
 
     void onChildAttached(@NonNull final View child) {}
 
-    void onChildRemoved(@NonNull final View child, final int removalReason) {}
+    void onChildRemoved(@NonNull final View child) {}
 
     /** Whether the current pointer can start a swipe toward FOCUS_LEFT or FOCUS_RIGHT. */
     boolean canSwipeHorizontally(final int direction) {
@@ -93,23 +91,20 @@ abstract class CollectionHostExtension {
         return false;
     }
 
-    void onItemClick(@NonNull final View row, final int position, final int modifiers) {}
+    void onItemClick(final int position, final int modifiers) {}
 
     void onDrawOverlay(@NonNull final Canvas canvas) {}
 
     void onPopulateHostAccessibility(@NonNull final AccessibilityNodeInfo info) {}
 
-    boolean onPerformHostAccessibilityAction(final int action, @Nullable final Bundle arguments) {
+    boolean onPerformHostAccessibilityAction(final int action) {
         return false;
     }
 
     void onPopulateItemAccessibility(
-            @NonNull final View row,
-            final int position,
-            @NonNull final AccessibilityNodeInfo info) {}
+            final int position, @NonNull final AccessibilityNodeInfo info) {}
 
-    boolean onPerformItemAccessibilityAction(
-            @NonNull final View row, final int position, final int action) {
+    boolean onPerformItemAccessibilityAction(final int position, final int action) {
         return false;
     }
 
@@ -207,13 +202,13 @@ abstract class CollectionHostExtension {
             }
         }
 
-        void dispatchChildRemoved(@NonNull final View child, final int removalReason) {
+        void dispatchChildRemoved(@NonNull final View child) {
             if ((mCapabilityMask & CAP_CHILD_EVENTS) == 0) return;
             final Registration[] snapshot = mEntries;
             for (int i = 0; i < snapshot.length; i++) {
                 final Registration entry = snapshot[i];
                 if ((entry.mActive & CAP_CHILD_EVENTS) != 0) {
-                    entry.mExtension.onChildRemoved(child, removalReason);
+                    entry.mExtension.onChildRemoved(child);
                 }
             }
         }
@@ -281,13 +276,13 @@ abstract class CollectionHostExtension {
             return false;
         }
 
-        void dispatchItemClick(@NonNull final View row, final int position, final int modifiers) {
+        void dispatchItemClick(final int position, final int modifiers) {
             if ((mCapabilityMask & CAP_CLICK) == 0) return;
             final Registration[] snapshot = mEntries;
             for (int i = 0; i < snapshot.length; i++) {
                 final Registration entry = snapshot[i];
                 if ((entry.mActive & CAP_CLICK) != 0) {
-                    entry.mExtension.onItemClick(row, position, modifiers);
+                    entry.mExtension.onItemClick(position, modifiers);
                 }
             }
         }
@@ -314,14 +309,13 @@ abstract class CollectionHostExtension {
             }
         }
 
-        boolean dispatchPerformHostAccessibilityAction(
-                final int action, @Nullable final Bundle arguments) {
+        boolean dispatchPerformHostAccessibilityAction(final int action) {
             if ((mCapabilityMask & CAP_HOST_A11Y) == 0) return false;
             final Registration[] snapshot = mEntries;
             for (int i = 0; i < snapshot.length; i++) {
                 final Registration entry = snapshot[i];
                 if ((entry.mActive & CAP_HOST_A11Y) != 0
-                        && entry.mExtension.onPerformHostAccessibilityAction(action, arguments)) {
+                        && entry.mExtension.onPerformHostAccessibilityAction(action)) {
                     return true;
                 }
             }
@@ -329,28 +323,24 @@ abstract class CollectionHostExtension {
         }
 
         void dispatchPopulateItemAccessibility(
-                @NonNull final View row,
-                final int position,
-                @NonNull final AccessibilityNodeInfo info) {
+                final int position, @NonNull final AccessibilityNodeInfo info) {
             if ((mCapabilityMask & CAP_ITEM_A11Y) == 0) return;
             final Registration[] snapshot = mEntries;
             for (int i = 0; i < snapshot.length; i++) {
                 final Registration entry = snapshot[i];
                 if ((entry.mActive & CAP_ITEM_A11Y) != 0) {
-                    entry.mExtension.onPopulateItemAccessibility(row, position, info);
+                    entry.mExtension.onPopulateItemAccessibility(position, info);
                 }
             }
         }
 
-        boolean dispatchPerformItemAccessibilityAction(
-                @NonNull final View row, final int position, final int action) {
+        boolean dispatchPerformItemAccessibilityAction(final int position, final int action) {
             if ((mCapabilityMask & CAP_ITEM_A11Y) == 0) return false;
             final Registration[] snapshot = mEntries;
             for (int i = 0; i < snapshot.length; i++) {
                 final Registration entry = snapshot[i];
                 if ((entry.mActive & CAP_ITEM_A11Y) != 0
-                        && entry.mExtension.onPerformItemAccessibilityAction(
-                                row, position, action)) {
+                        && entry.mExtension.onPerformItemAccessibilityAction(position, action)) {
                     return true;
                 }
             }

@@ -576,6 +576,25 @@ public final class FeedInteractionTest {
     }
 
     @Test
+    public void removingTheListenerDuringProgrammaticDragPermissionAbandonsTheMove() {
+        final HandleActions actions = attachHandles();
+        actions.mRemoveOnCheck = mView;
+        assertFalse(mView.moveItem(0, 1));
+        assertEquals(0, actions.mCalls);
+    }
+
+    @Test
+    public void removingTheListenerDuringAccessibleSwipePermissionAbandonsTheSwipe() {
+        final HandleActions actions = attachHandles();
+        final View row = mView.getChildAt(0);
+        final int swipe = action(row, "Swipe left");
+        assertNotEquals(0, swipe);
+        actions.mRemoveOnSwipe = mView;
+        assertFalse(row.performAccessibilityAction(swipe, null));
+        assertEquals(0, actions.mCalls);
+    }
+
+    @Test
     public void removingTheListenerFromCanDragSkipsTheGripCallback() {
         final HandleActions actions = attachHandles();
         final View source = mView.getChildAt(0);
@@ -684,6 +703,14 @@ public final class FeedInteractionTest {
         private boolean mNoHandle;
         private AbstractAdapterView<?, ?> mRemoveOnLookup;
         private AbstractAdapterView<?, ?> mRemoveOnCheck;
+        private AbstractAdapterView<?, ?> mRemoveOnSwipe;
+
+        @Override
+        public boolean canSwipe(final int position, final int direction) {
+            if (mRemoveOnSwipe != null) mRemoveOnSwipe.setOnItemGestureListener(null);
+            return super.canSwipe(position, direction);
+        }
+
         private View mHandle;
         private View mTarget;
         private int mFrom = -1;

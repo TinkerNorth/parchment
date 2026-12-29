@@ -139,7 +139,7 @@ final class CollectionInputRouter {
 
     boolean performAccessibilityAction(final int action, final Bundle arguments) {
         if (mHost.mPassive) return false;
-        if (mHost.extensions().dispatchPerformHostAccessibilityAction(action, arguments)) {
+        if (mHost.extensions().dispatchPerformHostAccessibilityAction(action)) {
             return true;
         }
         final int direction = mHost.accessibility().direction(action);
@@ -203,7 +203,7 @@ final class CollectionInputRouter {
             return;
         }
         layoutManager.onItemClick(view, position, id);
-        mHost.extensions().dispatchItemClick(view, position, clickModifiers);
+        mHost.extensions().dispatchItemClick(position, clickModifiers);
         mHost.performItemClick(view, position, id);
         if (layoutManager.isTapToSnapEnabled()
                 && !mHost.mAdapterViewInitializer

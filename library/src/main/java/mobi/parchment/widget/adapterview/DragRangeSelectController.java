@@ -196,6 +196,11 @@ public final class DragRangeSelectController implements AutoCloseable {
         if (revision != mSelectionRevision) return;
         final HapticDetentController haptic = mHost.getHapticDetentController();
         if (haptic != null) haptic.trigger(mHost, detent);
+        notifyIfCurrent(revision, selectedCount);
+    }
+
+    private void notifyIfCurrent(final int revision, final int selectedCount) {
+        // Haptics can call back into application code and start another selection.
         if (revision == mSelectionRevision && mListener != null) {
             mListener.onRangeSelectionChanged(mAnchorPosition, mCurrentPosition, selectedCount);
         }

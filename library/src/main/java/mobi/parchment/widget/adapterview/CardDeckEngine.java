@@ -5,7 +5,6 @@ package mobi.parchment.widget.adapterview;
 
 import android.content.Context;
 import android.graphics.Matrix;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.DisplayMetrics;
@@ -316,7 +315,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
     }
 
     @Override
-    boolean onPerformHostAccessibilityAction(final int action, @Nullable final Bundle arguments) {
+    boolean onPerformHostAccessibilityAction(final int action) {
         return mController.performAccessibilityAction(action);
     }
 
@@ -360,7 +359,7 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
     }
 
     @Override
-    void onChildRemoved(@NonNull final View child, final int removalReason) {
+    void onChildRemoved(@NonNull final View child) {
         final AbstractAdapterView<?, ?> host = mHost;
         for (int i = mParkedCount - 1; i >= 0; i--) {
             if (mParkedViews[i] == child) restoreAndRemoveParkedSlot(host, i);
@@ -717,7 +716,6 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
             activeCard.setTranslationY(baseTy + targetY);
             activeCard.setAlpha(0f);
             parkActiveCard(
-                    host,
                     activeCard,
                     position,
                     itemId,
@@ -791,7 +789,6 @@ final class CardDeckEngine extends CollectionHostExtension implements Runnable {
     }
 
     private void parkActiveCard(
-            final AbstractAdapterView<?, ?> host,
             final View view,
             final int pos,
             final long id,

@@ -94,7 +94,7 @@ final class CheckedItems extends CollectionHostExtension {
     }
 
     @Override
-    void onItemClick(final View row, final int position, final int modifiers) {
+    void onItemClick(final int position, final int modifiers) {
         if ((modifiers & KeyEvent.META_SHIFT_ON) != 0
                 && mHasAnchor
                 && mHost.isItemEnabled(null, position)) {
@@ -110,8 +110,7 @@ final class CheckedItems extends CollectionHostExtension {
     }
 
     @Override
-    void onPopulateItemAccessibility(
-            final View row, final int position, final AccessibilityNodeInfo info) {
+    void onPopulateItemAccessibility(final int position, final AccessibilityNodeInfo info) {
         final boolean checked = checked(position);
         info.setCheckable(true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {

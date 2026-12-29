@@ -786,8 +786,7 @@ public final class GridPinchZoomController implements AutoCloseable {
         }
 
         @Override
-        boolean onPerformHostAccessibilityAction(
-                final int action, @Nullable final Bundle arguments) {
+        boolean onPerformHostAccessibilityAction(final int action) {
             return mOwner.performAccessibilityActionInternal(action);
         }
 

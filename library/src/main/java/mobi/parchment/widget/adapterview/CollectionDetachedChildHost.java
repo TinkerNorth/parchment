@@ -56,14 +56,14 @@ final class CollectionDetachedChildHost {
         prepareForChildRemoval(view, removalReason);
         if (view.getParent() != mHost) {
             mHost.mMotionHost.onChildRemoved(view);
-            mHost.extensions().dispatchChildRemoved(view, removalReason);
+            mHost.extensions().dispatchChildRemoved(view);
             return;
         }
         mHost.detachViewFromParentInternal(view);
         mDetachedViews.add(view);
         mHost.mMotionHost.onChildRemoved(view);
         mHost.markChildrenChanged();
-        mHost.extensions().dispatchChildRemoved(view, removalReason);
+        mHost.extensions().dispatchChildRemoved(view);
         if (mHost.mAdapterViewInitializer != null
                 && !mHost.mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
                 && !mDetachedCleanupPosted) {
@@ -177,7 +177,7 @@ final class CollectionDetachedChildHost {
             mHost.removeViewInLayoutInternal(view);
         }
         mHost.mMotionHost.onChildRemoved(view);
-        mHost.extensions().dispatchChildRemoved(view, HostLifecycleHub.REMOVAL_TEARDOWN);
+        mHost.extensions().dispatchChildRemoved(view);
         final ItemTransitions transitions = mHost.mItemTransitions;
         final boolean inOverlay = transitions != null && transitions.removed(view);
         // ViewGroup continues to draw a removed child until its legacy Animation finishes.
