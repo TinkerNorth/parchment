@@ -8,9 +8,11 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 import warnings
 
+import pending_publications
 from pending_publications import USER_AGENT, fetch_file, pending_tasks
 
 
@@ -117,6 +119,87 @@ class PublicationRetryTest(unittest.TestCase):
 
     def tasks(self):
         return pending_tasks(self.bundle, "3.0.0", self.fetch)
+
+    def test_post_upload_rereads_every_file_without_emitting_publish_tasks(self):
+        for artifact in self.MODULE_FILES:
+            self.publish(artifact)
+        self.assertEqual(self.tasks(), [])
+        stdout = io.StringIO()
+        with patch.object(pending_publications, "fetch_file", side_effect=self.fetch) as fetch:
+            with redirect_stdout(stdout):
+                pending_publications.main([str(self.bundle), "3.0.0", "--require-published"])
+        self.assertCountEqual([call.args[0] for call in fetch.call_args_list], self.url_by_name.values())
+        self.assertEqual(stdout.getvalue(), "")
+
+    def test_post_upload_waits_for_partial_and_missing_publications_together(self):
+        for artifact in self.MODULE_FILES:
+            self.publish(artifact)
+        self.unpublish("parchment-bom")
+        marker = "mobi.parchment.layout-compiler.gradle.plugin-3.0.0.pom"
+        del self.central[self.url_by_name[marker]]
+        sleeps = []
+        urls = []
+
+        def fetch(url, destination):
+            urls.append(url)
+            return self.fetch(url, destination)
+
+        def propagate(delay):
+            sleeps.append(delay)
+            self.publish("parchment-bom" if len(sleeps) == 1 else "parchment-layout-compiler")
+
+        with redirect_stderr(io.StringIO()):
+            pending_publications.verify_publications(self.bundle, "3.0.0", fetch, sleep=propagate)
+        retries = [
+            self.url_by_name["parchment-bom-3.0.0.pom"],
+            self.url_by_name["parchment-bom-3.0.0.module"],
+            self.url_by_name[marker],
+            self.url_by_name[marker],
+        ]
+        self.assertCountEqual(urls, [*self.url_by_name.values(), *retries])
+        self.assertEqual(sleeps, [5, 10])
+
+    def test_post_upload_permanent_404_has_one_bounded_retry_budget(self):
+        sleeps = []
+        with redirect_stderr(io.StringIO()), self.assertRaisesRegex(ValueError, "parchment-bom-3.0.0.module"):
+            pending_publications.verify_publications(
+                self.bundle, "3.0.0", self.fetch, sleep=sleeps.append, max_attempts=4,
+            )
+        self.assertEqual(sleeps, [5, 10, 20])
+        with self.assertRaisesRegex(ValueError, "max_attempts"):
+            pending_publications.verify_publications(self.bundle, "3.0.0", self.fetch, max_attempts=0)
+
+    def test_post_upload_rejects_mismatches_even_while_other_files_are_missing(self):
+        name = "parchment-compose-native-3.0.0.module"
+        self.central[self.url_by_name[name]] = b"x" * len(name)
+        sleeps = []
+        with self.assertRaisesRegex(ValueError, f"{name} differs"):
+            pending_publications.verify_publications(self.bundle, "3.0.0", self.fetch, sleep=sleeps.append)
+        with self.assertRaisesRegex(ValueError, "HTTP 503"):
+            pending_publications.verify_publications(self.bundle, "3.0.0", lambda *_: 503, sleep=sleeps.append)
+        self.assertEqual(sleeps, [])
+
+    def test_missing_local_file_blocks_both_upload_and_verification(self):
+        name = "parchment-3.0.0.aar"
+        (self.bundle / name).unlink()
+        with self.assertRaisesRegex(ValueError, f"bundle is missing {name}"):
+            self.tasks()
+        with self.assertRaisesRegex(ValueError, f"bundle is missing {name}"):
+            pending_publications.verify_publications(self.bundle, "3.0.0", self.fetch)
+
+    def test_post_upload_cli_fails_closed_and_cannot_plan_another_upload(self):
+        argv = [str(self.bundle), "3.0.0", "--require-published"]
+        stdout = io.StringIO()
+        with patch.object(pending_publications, "fetch_file", return_value=403) as fetch:
+            with redirect_stderr(io.StringIO()), redirect_stdout(stdout):
+                with self.assertRaises(SystemExit) as error:
+                    pending_publications.main(argv)
+                self.assertEqual(error.exception.code, 1)
+                with self.assertRaises(SystemExit) as error:
+                    pending_publications.main([*argv, "--github-output"])
+                self.assertEqual(error.exception.code, 2)
+        fetch.assert_called_once()
+        self.assertEqual(stdout.getvalue(), "")
 
     def test_partial_retry_routes_each_project_to_its_build(self):
         from pending_publications import publication_groups

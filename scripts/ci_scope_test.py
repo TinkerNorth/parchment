@@ -479,6 +479,25 @@ class ChangeScopeTest(unittest.TestCase):
         self.assertIn('./gradlew "${tasks[@]}"', publish)
         self.assertIn('./gradlew -p examples/compose "${tasks[@]}"', publish)
 
+    def test_central_readback_gates_every_github_release_action(self):
+        release = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        upload, github = release.split("      - name: Publish the completed GitHub release", 1)
+        readback = upload.rsplit("      - name: ", 1)[1]
+        self.assertIn(
+            '        run: python3 -I scripts/pending_publications.py release "$GITHUB_REF_NAME" --require-published',
+            readback.splitlines(),
+        )
+        self.assertIn("timeout-minutes: 15", readback)
+        for forbidden in ("if:", "continue-on-error", "secrets.", "gradlew"):
+            self.assertNotIn(forbidden, readback)
+        self.assertNotIn("gh release ", upload)
+        self.assertIn("gh release create", github)
+        self.assertIn("gh release upload", github)
+        self.assertIn("gh release edit", github)
+        for workflow in ("android-ci.yml", "_release_harden.yml"):
+            dry_run = (REPO_ROOT / ".github/workflows" / workflow).read_text(encoding="utf-8")
+            self.assertNotIn("pending_publications.py", dry_run)
+
     def test_android_and_website_workflows_enforce_hardening_invariants(self):
         android_yml = (REPO_ROOT / ".github/workflows/android-ci.yml").read_text(encoding="utf-8")
         for snippet in (

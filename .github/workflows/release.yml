@@ -160,6 +160,9 @@ jobs:
             read -ra tasks <<< "$COMPOSE_TASKS"
             ./gradlew -p examples/compose "${tasks[@]}"
           fi
+      - name: Verify every published Maven Central file against the signed bundle
+        timeout-minutes: 15
+        run: python3 -I scripts/pending_publications.py release "$GITHUB_REF_NAME" --require-published
       - name: Publish the completed GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
