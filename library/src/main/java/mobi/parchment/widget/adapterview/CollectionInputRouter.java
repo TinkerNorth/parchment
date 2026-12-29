@@ -40,15 +40,9 @@ final class CollectionInputRouter {
         if (action == KeyEvent.ACTION_UP && keyCode == mLastNavRepeatKeyCode) {
             resetNavRepeatState();
         }
-        final ItemGestures gestures = mHost.mItemGestures;
-        final CollectionNavigation navigation = mHost.mNavigation;
-        if (gestures != null && gestures.key(event, navigation)) return true;
-        final DragRangeSelectController dragSelect = mHost.getDragRangeSelectController();
-        if (dragSelect != null && dragSelect.onHostKeyEvent(event, navigation)) return true;
-        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
-        if (cardDeck != null && cardDeck.onHostKeyEvent(event)) return true;
-        final CheckedItems checked = mHost.getCheckedItems();
-        if (checked != null && checked.key(event, navigation)) return true;
+        if (mHost.extensions().dispatchKeyEvent(event, mHost.mNavigation)) {
+            return true;
+        }
         if (keyCode == KeyEvent.KEYCODE_TAB
                 && action == KeyEvent.ACTION_DOWN
                 && (event.hasNoModifiers() || event.hasModifiers(KeyEvent.META_SHIFT_ON))
@@ -145,8 +139,7 @@ final class CollectionInputRouter {
 
     boolean performAccessibilityAction(final int action, final Bundle arguments) {
         if (mHost.mPassive) return false;
-        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
-        if (cardDeck != null && cardDeck.performAccessibilityAction(action)) {
+        if (mHost.extensions().dispatchPerformHostAccessibilityAction(action)) {
             return true;
         }
         final int direction = mHost.accessibility().direction(action);
@@ -210,8 +203,7 @@ final class CollectionInputRouter {
             return;
         }
         layoutManager.onItemClick(view, position, id);
-        final CheckedItems checked = mHost.getCheckedItems();
-        if (checked != null) checked.click(position, clickModifiers);
+        mHost.extensions().dispatchItemClick(position, clickModifiers);
         mHost.performItemClick(view, position, id);
         if (layoutManager.isTapToSnapEnabled()
                 && !mHost.mAdapterViewInitializer
@@ -232,10 +224,7 @@ final class CollectionInputRouter {
 
         final int position = mHost.getPositionForView(view);
         if (!isPositionEnabled(position)) return false;
-        final ItemGestures gestures = mHost.mItemGestures;
-        if (gestures != null && gestures.pickUp(view)) return true;
-        final DragRangeSelectController dragSelect = mHost.getDragRangeSelectController();
-        if (dragSelect != null && dragSelect.onItemLongClick(position)) return true;
+        if (mHost.extensions().dispatchItemLongClick(view, position)) return true;
 
         final AdapterView.OnItemLongClickListener onItemLongClickListener =
                 mHost.getOnItemLongClickListener();
@@ -393,11 +382,12 @@ final class CollectionInputRouter {
         final LayoutManager<?> layout = mHost.sceneLayout();
         return mHost.getOnItemClickListener() != null
                 || mHost.getOnItemLongClickListener() != null
-                || mHost.getCheckedItems() != null
+                || mHost.extensions()
+                        .hasCapability(
+                                CollectionHostExtension.CAP_CLICK
+                                        | CollectionHostExtension.CAP_LONG_CLICK)
                 || layout.isTapToSnapEnabled()
-                || mHost.willConsumeClickForFocus(row, position)
-                || mHost.mItemGestures != null
-                || mHost.getDragRangeSelectController() != null;
+                || mHost.willConsumeClickForFocus(row, position);
     }
 
     private boolean dispatchNavigationKey(final int keyCode, final KeyEvent event) {

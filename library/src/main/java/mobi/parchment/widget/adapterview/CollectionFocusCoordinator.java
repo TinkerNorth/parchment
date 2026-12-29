@@ -145,10 +145,10 @@ final class CollectionFocusCoordinator {
         if (mFocusKeyline != null && focused != null && focused.isFocused()) {
             mFocusKeyline.request(mHost);
         }
-        if (mHost.mMotionHost.hasSpatialMotionPolicy()
+        if (mHost.mMotionHost.mSpatialHost.hasSpatialMotionPolicy()
                 && !mHost.framePipeline().isInLayoutFrame()
                 && mHost.mAdapterViewInitializer != null) {
-            mHost.mMotionHost.applyItemMotionPolicyIfNeeded();
+            mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
             mHost.invalidate();
         }
         if (!mHost.framePipeline().isInLayoutFrame()
@@ -188,10 +188,10 @@ final class CollectionFocusCoordinator {
         if (mHost.detachedHost().isFinishingDetachedViews()) {
             return;
         }
-        if (mHost.mMotionHost.hasSpatialMotionPolicy()
+        if (mHost.mMotionHost.mSpatialHost.hasSpatialMotionPolicy()
                 && !mHost.framePipeline().isInLayoutFrame()
                 && mHost.mAdapterViewInitializer != null) {
-            mHost.mMotionHost.applyItemMotionPolicyIfNeeded();
+            mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
             mHost.invalidate();
         }
     }
@@ -246,7 +246,7 @@ final class CollectionFocusCoordinator {
         if (tabs != null) {
             return tabs.request(mHost, null, direction, previous);
         }
-        if (!mHost.mMotionHost.hasMotionCulling()) {
+        if (!mHost.mMotionHost.mSpatialHost.mHasMotionCulling) {
             return mHost.superOnRequestFocusInDescendants(direction, previous);
         }
         final int count = mHost.getChildCount();
@@ -555,7 +555,7 @@ final class CollectionFocusCoordinator {
                 start = headingEnd;
             }
         }
-        if (mHost.mMotionHost.hasSpatialMotionPolicy() && !mHost.isInTouchMode()) {
+        if (mHost.mMotionHost.mSpatialHost.hasSpatialMotionPolicy() && !mHost.isInTouchMode()) {
             final int viewportCenter = start + (end - start) / 2;
             final int childCenter = (axis.getViewStart(child) + axis.getViewEnd(child)) / 2;
             return layout.axisDelta(viewportCenter - childCenter);

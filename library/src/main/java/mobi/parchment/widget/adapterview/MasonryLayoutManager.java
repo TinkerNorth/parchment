@@ -148,4 +148,27 @@ public final class MasonryLayoutManager extends SpatialLayoutManager<MasonryInde
         }
         return INVALID_POSITION;
     }
+
+    @Override
+    protected LaneCountAdjustable createLaneCountAdjuster() {
+        return new MasonryLaneAdjuster(this);
+    }
+
+    private static final class MasonryLaneAdjuster implements LaneCountAdjustable {
+        private final MasonryLayoutManager mLayout;
+
+        MasonryLaneAdjuster(final MasonryLayoutManager layout) {
+            mLayout = layout;
+        }
+
+        @Override
+        public int getLaneCount() {
+            return mLayout.getLaneCount();
+        }
+
+        @Override
+        public void setFixedLaneCount(final int count) {
+            mLayout.setFixedLaneCount(count);
+        }
+    }
 }

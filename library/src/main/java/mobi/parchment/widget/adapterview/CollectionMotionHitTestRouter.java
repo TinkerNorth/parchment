@@ -140,7 +140,7 @@ final class CollectionMotionHitTestRouter {
         if (childIndex < 0 || childIndex >= childCount) {
             return null;
         }
-        if (mMotionHost.isMotionCulledChildIndex(childCount, childIndex)) {
+        if (mMotionHost.mSpatialHost.isMotionCulledChildIndex(childCount, childIndex)) {
             return null;
         }
         return mHost.getChildAt(childIndex);
@@ -160,16 +160,16 @@ final class CollectionMotionHitTestRouter {
     }
 
     boolean isMotionCulledChild(@Nullable final View child) {
-        if (!mMotionHost.hasMotionCulling() || child == null) {
+        if (!mMotionHost.mSpatialHost.mHasMotionCulling || child == null) {
             return false;
         }
         final int count = mHost.getChildCount();
         final int index = mHost.indexOfChild(child);
-        return index >= 0 && mMotionHost.isMotionCulledChildIndex(count, index);
+        return index >= 0 && mMotionHost.mSpatialHost.isMotionCulledChildIndex(count, index);
     }
 
     void removeMotionCulledViews(final ArrayList<View> views, final int start) {
-        if (!mMotionHost.hasMotionCulling() || views == null) {
+        if (!mMotionHost.mSpatialHost.mHasMotionCulling || views == null) {
             return;
         }
         for (int index = views.size() - 1; index >= start; index--) {
@@ -191,19 +191,37 @@ final class CollectionMotionHitTestRouter {
         }
     }
 
+    @Nullable
+    private View hitCandidateAt(
+            final int effectiveCount, final int childIndex, final float x, final float y) {
+        final View child = childAtOrderedIndex(effectiveCount, childIndex);
+        if (child == null
+                || (child.getVisibility() != View.VISIBLE && child.getAnimation() == null)
+                || !ViewHitTest.isPointInTransformedChild(
+                        mHost, child, x, y, mMotionInverseMatrixScratch, mMotionPointScratch)) {
+            return null;
+        }
+        return child;
+    }
+
+    private void cancelSuperMotion(final MotionEvent event, final boolean hover) {
+        final MotionEvent copy = MotionEvent.obtain(event);
+        try {
+            copy.setAction(hover ? MotionEvent.ACTION_HOVER_EXIT : MotionEvent.ACTION_CANCEL);
+            if (hover) mHost.superDispatchHoverEvent(copy);
+            else mHost.superDispatchTouchEvent(copy);
+        } finally {
+            copy.recycle();
+        }
+    }
+
     boolean dispatchTouchWithCulling(final MotionEvent event, final int action) {
-        final boolean hasMotionCulling = mMotionHost.hasMotionCulling();
+        final boolean hasMotionCulling = mMotionHost.mSpatialHost.mHasMotionCulling;
         if (action == MotionEvent.ACTION_DOWN) {
             if (hasMotionCulling) {
                 if (mSuperTouchActive) {
                     mSuperTouchActive = false;
-                    final MotionEvent cancelSuper = MotionEvent.obtain(event);
-                    try {
-                        cancelSuper.setAction(MotionEvent.ACTION_CANCEL);
-                        mHost.superDispatchTouchEvent(cancelSuper);
-                    } finally {
-                        cancelSuper.recycle();
-                    }
+                    cancelSuperMotion(event, false);
                 }
                 mMotionTouchActive = true;
                 return dispatchMotionCulledTouchEvent(event);
@@ -239,7 +257,7 @@ final class CollectionMotionHitTestRouter {
             return false;
         }
         final int action = event.getAction();
-        if (!mMotionHost.hasMotionCulling() && mMotionHoverTarget == null) {
+        if (!mMotionHost.mSpatialHost.mHasMotionCulling && mMotionHoverTarget == null) {
             mSuperHoverActive =
                     action == MotionEvent.ACTION_HOVER_ENTER
                             || action == MotionEvent.ACTION_HOVER_MOVE;
@@ -247,13 +265,7 @@ final class CollectionMotionHitTestRouter {
         }
         if (mSuperHoverActive) {
             mSuperHoverActive = false;
-            final MotionEvent exitEvent = MotionEvent.obtain(event);
-            try {
-                exitEvent.setAction(MotionEvent.ACTION_HOVER_EXIT);
-                mHost.superDispatchHoverEvent(exitEvent);
-            } finally {
-                exitEvent.recycle();
-            }
+            cancelSuperMotion(event, true);
         }
         final View previousTarget = mMotionHoverTarget;
         View nextTarget = null;
@@ -267,13 +279,8 @@ final class CollectionMotionHitTestRouter {
                 try {
                     final int effectiveCount = Math.min(childCount, order.length);
                     for (int i = effectiveCount - 1; i >= 0; i--) {
-                        final View child = childAtOrderedIndex(effectiveCount, order[i]);
-                        if (child == null
-                                || (child.getVisibility() != View.VISIBLE
-                                        && child.getAnimation() == null)
-                                || !isPointInTransformedChild(child, x, y)) {
-                            continue;
-                        }
+                        final View child = hitCandidateAt(effectiveCount, order[i], x, y);
+                        if (child == null) continue;
                         if (child == previousTarget) {
                             nextTarget = child;
                             handled =
@@ -325,7 +332,7 @@ final class CollectionMotionHitTestRouter {
         if (mHost.mPassive) {
             return false;
         }
-        if (!mMotionHost.hasMotionCulling()) {
+        if (!mMotionHost.mSpatialHost.mHasMotionCulling) {
             return mHost.superDispatchGenericPointerEvent(event);
         }
         final int childCount = mHost.getChildCount();
@@ -336,13 +343,8 @@ final class CollectionMotionHitTestRouter {
             try {
                 final int effectiveCount = Math.min(childCount, order.length);
                 for (int i = effectiveCount - 1; i >= 0; i--) {
-                    final View child = childAtOrderedIndex(effectiveCount, order[i]);
-                    if (child == null
-                            || (child.getVisibility() != View.VISIBLE
-                                    && child.getAnimation() == null)
-                            || !isPointInTransformedChild(child, x, y)) {
-                        continue;
-                    }
+                    final View child = hitCandidateAt(effectiveCount, order[i], x, y);
+                    if (child == null) continue;
                     if (dispatchTransformedMotionToChild(
                             event, child, false, false, event.getAction())) {
                         return true;
@@ -359,44 +361,13 @@ final class CollectionMotionHitTestRouter {
         if (mHost.mPassive) {
             return false;
         }
-        if (mMotionHost.hasMotionCulling()) {
+        if (mMotionHost.mSpatialHost.mHasMotionCulling) {
             final View focusedChild = mHost.getFocusedChild();
             if (focusedChild != null && isMotionCulledChild(focusedChild)) {
                 return false;
             }
         }
         return mHost.superDispatchGenericFocusedEvent(event);
-    }
-
-    private boolean isPointInTransformedChild(
-            @NonNull final View child, final float x, final float y) {
-        final int width = child.getWidth();
-        final int height = child.getHeight();
-        if (width <= 0 || height <= 0) {
-            return false;
-        }
-        final float localX = x + mHost.getScrollX() - child.getLeft();
-        final float localY = y + mHost.getScrollY() - child.getTop();
-        final Matrix matrix = child.getMatrix();
-        final float mappedX;
-        final float mappedY;
-        if (matrix == null) {
-            mappedX = localX - child.getTranslationX();
-            mappedY = localY - child.getTranslationY();
-        } else if (matrix.isIdentity()) {
-            mappedX = localX;
-            mappedY = localY;
-        } else {
-            if (!matrix.invert(mMotionInverseMatrixScratch)) {
-                return false;
-            }
-            mMotionPointScratch[0] = localX;
-            mMotionPointScratch[1] = localY;
-            mMotionInverseMatrixScratch.mapPoints(mMotionPointScratch);
-            mappedX = mMotionPointScratch[0];
-            mappedY = mMotionPointScratch[1];
-        }
-        return mappedX >= 0f && mappedX < width && mappedY >= 0f && mappedY < height;
     }
 
     private boolean dispatchTransformedMotionToChild(
@@ -489,13 +460,8 @@ final class CollectionMotionHitTestRouter {
                 try {
                     final int effectiveCount = Math.min(childCount, order.length);
                     for (int i = effectiveCount - 1; i >= 0; i--) {
-                        final View child = childAtOrderedIndex(effectiveCount, order[i]);
-                        if (child == null
-                                || (child.getVisibility() != View.VISIBLE
-                                        && child.getAnimation() == null)
-                                || !isPointInTransformedChild(child, x, y)) {
-                            continue;
-                        }
+                        final View child = hitCandidateAt(effectiveCount, order[i], x, y);
+                        if (child == null) continue;
                         if (dispatchTransformedMotionToChild(ev, child, true, false, action)) {
                             mMotionTouchTarget = child;
                             alreadyDispatched = true;
@@ -574,7 +540,7 @@ final class CollectionMotionHitTestRouter {
         float cornerRadius = 0f;
         boolean directSrcOverEligible = false;
         if (child instanceof CarouselWindow) {
-            final float cwRadius = ((CarouselWindow) child).cornerRadiusForTest();
+            final float cwRadius = ((CarouselWindow) child).mCornerRadiusPx;
             if (cwRadius > 0f) {
                 cornerRadius = CarouselWindow.effectiveRadius(width, height, cwRadius);
             }
@@ -734,18 +700,8 @@ final class CollectionMotionHitTestRouter {
                 if (alphaInt > 0) {
                     paint.setShader(null);
                     paint.setColor(alphaInt << 24);
-                    if (cornerRadius > 0f) {
-                        canvas.drawRoundRect(
-                                drawLeft,
-                                drawTop,
-                                drawRight,
-                                drawBottom,
-                                cornerRadius,
-                                cornerRadius,
-                                paint);
-                    } else {
-                        canvas.drawRect(drawLeft, drawTop, drawRight, drawBottom, paint);
-                    }
+                    drawOverlayShape(
+                            canvas, drawLeft, drawTop, drawRight, drawBottom, cornerRadius, paint);
                 }
             }
             if (specularIntensity > 0f) {
@@ -763,32 +719,36 @@ final class CollectionMotionHitTestRouter {
                                         new float[] {0f, 0.45f, 1f},
                                         Shader.TileMode.CLAMP);
                     }
-                    final float drawWidth = Math.max(1f, drawRight - drawLeft);
-                    final float drawHeight = Math.max(1f, drawBottom - drawTop);
-                    mMotionSpecularMatrix.setScale(drawWidth, drawHeight);
+                    mMotionSpecularMatrix.setScale(
+                            Math.max(1f, drawRight - drawLeft), Math.max(1f, drawBottom - drawTop));
                     mMotionSpecularMatrix.postTranslate(drawLeft, drawTop);
                     mMotionSpecularShader.setLocalMatrix(mMotionSpecularMatrix);
                     paint.setShader(mMotionSpecularShader);
                     paint.setColor(0xFFFFFFFF);
                     paint.setAlpha(alphaInt);
-                    if (cornerRadius > 0f) {
-                        canvas.drawRoundRect(
-                                drawLeft,
-                                drawTop,
-                                drawRight,
-                                drawBottom,
-                                cornerRadius,
-                                cornerRadius,
-                                paint);
-                    } else {
-                        canvas.drawRect(drawLeft, drawTop, drawRight, drawBottom, paint);
-                    }
+                    drawOverlayShape(
+                            canvas, drawLeft, drawTop, drawRight, drawBottom, cornerRadius, paint);
                 }
             }
         } finally {
             paint.setShader(null);
             paint.setXfermode(null);
             canvas.restoreToCount(save);
+        }
+    }
+
+    private static void drawOverlayShape(
+            final Canvas canvas,
+            final float left,
+            final float top,
+            final float right,
+            final float bottom,
+            final float cornerRadius,
+            final Paint paint) {
+        if (cornerRadius > 0f) {
+            canvas.drawRoundRect(left, top, right, bottom, cornerRadius, cornerRadius, paint);
+        } else {
+            canvas.drawRect(left, top, right, bottom, paint);
         }
     }
 

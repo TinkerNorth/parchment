@@ -11,20 +11,26 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
+import java.lang.ref.WeakReference;
 
 final class ParallaxMotionPreference extends ContentObserver {
-    private final View mHost;
+    private final WeakReference<View> mHostRef;
     private final ContentResolver mResolver;
     private boolean mEnabled;
+    private boolean mObserving;
 
     ParallaxMotionPreference(final View host) {
         super(new Handler(Looper.getMainLooper()));
-        mHost = host;
+        mHostRef = host != null ? new WeakReference<>(host) : null;
         final Context context = host != null ? host.getContext() : null;
+        final Context appContext =
+                context != null && context.getApplicationContext() != null
+                        ? context.getApplicationContext()
+                        : context;
         ContentResolver resolver = null;
-        if (context != null) {
+        if (appContext != null) {
             try {
-                resolver = context.getContentResolver();
+                resolver = appContext.getContentResolver();
             } catch (final RuntimeException ignored) {
                 resolver = null;
             }
@@ -34,11 +40,12 @@ final class ParallaxMotionPreference extends ContentObserver {
     }
 
     void observe() {
-        if (mResolver != null) {
+        if (!mObserving && mResolver != null) {
             try {
                 final Uri uri = Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE);
                 if (uri != null) {
                     mResolver.registerContentObserver(uri, false, this);
+                    mObserving = true;
                 }
             } catch (final RuntimeException ignored) {
                 // Ignore restricted ContentResolver environments (e.g. preview or custom Context).
@@ -48,12 +55,14 @@ final class ParallaxMotionPreference extends ContentObserver {
     }
 
     void stop() {
-        if (mResolver != null) {
-            try {
-                mResolver.unregisterContentObserver(this);
-            } catch (final RuntimeException ignored) {
-                // Ignore if observer registration was skipped or resolver is unavailable.
-            }
+        if (!mObserving || mResolver == null) {
+            return;
+        }
+        mObserving = false;
+        try {
+            mResolver.unregisterContentObserver(this);
+        } catch (final RuntimeException ignored) {
+            // Ignore if observer registration was skipped or resolver is unavailable.
         }
     }
 
@@ -70,8 +79,9 @@ final class ParallaxMotionPreference extends ContentObserver {
         final boolean enabled = enabledBySystem();
         if (enabled == mEnabled) return;
         mEnabled = enabled;
-        if (mHost != null) {
-            mHost.requestLayout();
+        final View host = mHostRef != null ? mHostRef.get() : null;
+        if (host != null) {
+            host.requestLayout();
         }
     }
 

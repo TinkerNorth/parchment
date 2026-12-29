@@ -39,6 +39,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.AttributeSetBuilderImpl;
+import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.util.ReflectionHelpers;
 
@@ -46,12 +47,14 @@ import org.robolectric.util.ReflectionHelpers;
 @Config(qualifiers = "mdpi")
 public final class CarouselHardeningRegressionTest {
 
+    private ActivityController<Activity> mWindow;
     private Activity mActivity;
     private FrameLayout mRoot;
 
     @Before
     public void setUp() {
-        mActivity = Robolectric.buildActivity(Activity.class).setup().get();
+        mWindow = Robolectric.buildActivity(Activity.class).setup();
+        mActivity = mWindow.get();
         mActivity.getApplicationInfo().flags |= ApplicationInfo.FLAG_SUPPORTS_RTL;
         mRoot = new FrameLayout(mActivity);
         mActivity.setContentView(mRoot);
@@ -316,26 +319,22 @@ public final class CarouselHardeningRegressionTest {
         controller.attach(carousel);
 
         assertTrue(controller.isRunning());
-        assertTrue(controller.mTouchExplorationRegistered);
-        assertNotNull(controller.mObservedContentResolver);
+        assertTrue(controller.isObservingEnvironmentForTest());
 
         mRoot.removeView(carousel);
         assertFalse(controller.isRunning());
-        assertFalse(controller.mTouchExplorationRegistered);
-        assertEquals(null, controller.mObservedContentResolver);
+        assertFalse(controller.isObservingEnvironmentForTest());
 
         mRoot.addView(carousel, new FrameLayout.LayoutParams(300, 100));
         final Object attachInfo = ReflectionHelpers.getField(carousel, "mAttachInfo");
         if (attachInfo != null) {
             ReflectionHelpers.setField(attachInfo, "mWindowVisibility", View.VISIBLE);
         }
-        assertTrue(controller.mTouchExplorationRegistered);
-        assertNotNull(controller.mObservedContentResolver);
+        assertTrue(controller.isObservingEnvironmentForTest());
         assertTrue(controller.isRunning());
 
         controller.detach();
-        assertFalse(controller.mTouchExplorationRegistered);
-        assertEquals(null, controller.mObservedContentResolver);
+        assertFalse(controller.isObservingEnvironmentForTest());
     }
 
     @Test
@@ -432,7 +431,7 @@ public final class CarouselHardeningRegressionTest {
         assertTrue(controller.isRunning());
 
         // 1. Runtime reduced-motion ContentObserver automatically pauses and resumes without
-        // manual onTick().
+        // manual onScheduledRun().
         setReducedMotion(true);
         mActivity
                 .getContentResolver()
@@ -459,7 +458,7 @@ public final class CarouselHardeningRegressionTest {
         controller.setResumeDelayMillis(1_000L);
         assertFalse(controller.isRunning());
         clock.advanceBy(500L);
-        controller.onResumeDelayElapsed();
+        controller.onScheduledRun();
         assertTrue(controller.isRunning());
 
         // Setting resumeDelayMillis <= already-elapsed delay resumes immediately.
@@ -471,9 +470,9 @@ public final class CarouselHardeningRegressionTest {
         assertTrue(controller.isRunning());
 
         // 3. Window focus transitions pause and resume cleanly.
-        controller.onHostWindowFocusChanged(false);
+        mWindow.windowFocusChanged(false);
         assertFalse(controller.isRunning());
-        controller.onHostWindowFocusChanged(true);
+        mWindow.windowFocusChanged(true);
         assertTrue(controller.isRunning());
 
         // 4. Hidden dwell clamping: elapsed >= interval while hidden resets dwell instead of
@@ -482,12 +481,12 @@ public final class CarouselHardeningRegressionTest {
         controller.setPauseOnFocus(false);
         carousel.setVisibility(View.GONE);
         clock.advanceBy(10_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertFalse(controller.isRunning());
         assertEquals(0, controller.getCurrentPosition());
 
         carousel.setVisibility(View.VISIBLE);
-        controller.onHostPreDraw();
+        carousel.getViewTreeObserver().dispatchOnPreDraw();
         assertTrue(controller.isRunning());
         assertEquals(0, controller.getCurrentPosition());
         assertEquals(0f, controller.getProgress(), 0.001f);
@@ -852,7 +851,7 @@ public final class CarouselHardeningRegressionTest {
             final FakeClock clock,
             final long deltaMs) {
         clock.advanceBy(deltaMs);
-        controller.onTick();
+        controller.onScheduledRun();
         driveToRest(carousel, width, height);
     }
 

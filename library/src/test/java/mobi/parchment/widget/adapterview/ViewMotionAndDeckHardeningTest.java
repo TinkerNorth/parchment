@@ -485,6 +485,90 @@ public final class ViewMotionAndDeckHardeningTest {
     }
 
     @Test
+    public void cardDeckReentrantDismissFromDetachCannotRetainLeases() {
+        final AbstractAdapterView<?, ?> host = createStackedDeckHost(4);
+        final CardDeckTouchController deck = new CardDeckTouchController();
+        deck.attach(host);
+        assertTrue(deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
+        final AtomicBoolean accepted = new AtomicBoolean();
+        deck.setOnSwipeProgressListener((position, x, y, dir) ->
+                accepted.set(deck.dismiss(CardDeckTouchController.SwipeDirection.LEFT)));
+        deck.close();
+        assertFalse(accepted.get());
+        assertFalse(deck.isAnimating());
+        for (int i = 0; i < host.getChildCount(); i++) {
+            assertEquals(
+                    ChildTransformArbiter.OWNER_NONE,
+                    host.transformArbiter().activeLeaseOwner(host.getChildAt(i)));
+        }
+    }
+
+    @Test
+    public void cardDeckReentrantReplacementLeavesOnlyOneHostRegistration() {
+        final AbstractAdapterView<?, ?> host = createStackedDeckHost(4);
+        final CardDeckTouchController first = new CardDeckTouchController();
+        final CardDeckTouchController superseded = new CardDeckTouchController();
+        final CardDeckTouchController last = new CardDeckTouchController();
+        first.attach(host);
+        assertTrue(first.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
+        first.setOnSwipeProgressListener((position, x, y, dir) -> last.attach(host));
+        superseded.attach(host);
+        assertFalse(first.isAttached());
+        assertFalse(superseded.isAttached());
+        assertTrue(last.isAttached());
+        assertEquals(last, host.mCardDeckController);
+        last.close();
+        assertFalse(host.extensions().hasCapability(CollectionHostExtension.CAP_HOST_A11Y));
+    }
+
+    @Test
+    public void cardDeckReentrantAttachPreservesTheNewestHost() {
+        final AbstractAdapterView<?, ?> original = createStackedDeckHost(4);
+        final AbstractAdapterView<?, ?> superseded = createStackedDeckHost(4);
+        final AbstractAdapterView<?, ?> last = createStackedDeckHost(4);
+        try (final CardDeckTouchController deck = new CardDeckTouchController()) {
+            deck.attach(original);
+            assertTrue(deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
+            deck.setOnSwipeProgressListener((position, x, y, dir) -> deck.attach(last));
+            deck.attach(superseded);
+            assertEquals(deck, last.mCardDeckController);
+            assertFalse(original.extensions().hasCapability(CollectionHostExtension.CAP_HOST_A11Y));
+            assertFalse(
+                    superseded.extensions().hasCapability(CollectionHostExtension.CAP_HOST_A11Y));
+        }
+        assertFalse(last.extensions().hasCapability(CollectionHostExtension.CAP_HOST_A11Y));
+    }
+
+    @Test
+    public void cardDeckReentrantUndoDoesNotScrollTheNewHost() {
+        final AbstractAdapterView<?, ?> original = createStackedDeckHost(4);
+        final AbstractAdapterView<?, ?> next = createStackedDeckHost(4);
+        try (final CardDeckTouchController deck = new CardDeckTouchController()) {
+            deck.attach(original);
+            assertTrue(deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
+            advanceControllerAnimations(deck);
+            deck.setOnCardUndoListener((position, id, dir) -> deck.attach(next));
+            assertNotNull(deck.undoLastDismiss());
+            assertEquals(deck, next.mCardDeckController);
+            assertFalse(next.sceneLayout().hasPendingReveal());
+        }
+    }
+
+    @Test
+    public void cardDeckReentrantDismissDoesNotForwardFocusToTheNewHost() {
+        final AbstractAdapterView<?, ?> original = createStackedDeckHost(4);
+        final AbstractAdapterView<?, ?> next = createStackedDeckHost(4);
+        try (final CardDeckTouchController deck = new CardDeckTouchController()) {
+            deck.attach(original);
+            assertTrue(deck.dismiss(CardDeckTouchController.SwipeDirection.RIGHT));
+            deck.setOnCardDismissedListener((position, id, dir) -> deck.attach(next));
+            assertFalse(deck.bringToFront(2));
+            assertEquals(deck, next.mCardDeckController);
+            assertFalse(next.sceneLayout().hasPendingReveal());
+        }
+    }
+
+    @Test
     public void cardDeckPassesChildButtonTapsAndRespectsRequestDisallowIntercept() {
         final ButtonCardAdapter adapter = new ButtonCardAdapter(mContext, 4, 200);
         final ListView<BaseAdapter> listView = createStackedDeckHostWithAdapter(adapter);
@@ -828,6 +912,24 @@ public final class ViewMotionAndDeckHardeningTest {
         assertEquals(CardDeckTouchController.SwipeDirection.LEFT, dismissed.get(0));
 
         controller.detach();
+    }
+
+    @Test
+    public void releaseAfterHoldingAShortFlickDiscardsTheStaleTrackerVelocity() {
+        final ListView<BaseAdapter> listView = createStackedDeckHost(4);
+        try (final CardDeckTouchController controller = new CardDeckTouchController()) {
+            controller.attach(listView);
+            controller.setDismissVelocityThresholdPxPerSecond(800f);
+            final long down = SystemClock.uptimeMillis();
+            dispatchTouch(listView, MotionEvent.ACTION_DOWN, down, down, 100f, 120f);
+            dispatchTouch(listView, MotionEvent.ACTION_MOVE, down, down + 10L, 80f, 120f);
+            dispatchTouch(listView, MotionEvent.ACTION_MOVE, down, down + 20L, 60f, 120f);
+            assertTrue(controller.isDragging());
+            dispatchTouch(listView, MotionEvent.ACTION_UP, down, down + 320L, 60f, 120f);
+            advanceControllerAnimations(controller);
+            assertEquals(0, controller.getDismissedCount());
+            assertEquals(0f, listView.getChildAt(0).getTranslationX(), 0.01f);
+        }
     }
 
     @Test

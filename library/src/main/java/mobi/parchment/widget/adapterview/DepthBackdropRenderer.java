@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import androidx.annotation.NonNull;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Allocation-free deterministic multi-layer repeating Canvas backdrop renderer driven by scroll
@@ -33,6 +34,7 @@ public final class DepthBackdropRenderer {
      * @param layers ordered list of backdrop layers drawn back-to-front
      */
     public DepthBackdropRenderer(@NonNull final List<DepthBackdropLayer> layers) {
+        Objects.requireNonNull(layers, "layers");
         final int count = layers.size();
         mLayers = new DepthBackdropLayer[count];
         for (int index = 0; index < count; index++) {
@@ -173,6 +175,7 @@ public final class DepthBackdropRenderer {
             final long scrollOffsetPx,
             final boolean vertical,
             final boolean reducedMotion) {
+        Objects.requireNonNull(canvas, "canvas");
         if (viewportWidth <= 0 || viewportHeight <= 0 || mLayers.length == 0) {
             return;
         }

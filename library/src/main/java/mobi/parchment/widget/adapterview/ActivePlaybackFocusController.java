@@ -250,19 +250,11 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         if (host != null) {
             detachObserver(host);
         }
-        wakeAt(-1L);
-        clearPending();
-        resetVelocity();
         mObservedAdapter = null;
         mPreDrawSnapshotValid = false;
         mLastFocusedChild = null;
         mLastEvaluatedAdapter = null;
-        commitState(
-                AdapterView.INVALID_POSITION,
-                AdapterView.INVALID_ROW_ID,
-                AdapterView.INVALID_POSITION,
-                AdapterView.INVALID_ROW_ID,
-                false);
+        pausePlayback(true);
     }
 
     private void detachObserver(@NonNull final AbstractAdapterView<?, ?> host) {
@@ -334,61 +326,102 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
                 && !mScrollingTooFast
                 && mPendingPosition == AdapterView.INVALID_POSITION
                 && (mWakeAtMs < 0L || now < mWakeAtMs)
-                && host.currentScrollState() == ScrollState.idle) {
-            host.getLocationOnScreen(mScreenLocationScratch);
-            if (mScreenLocationScratch[0] == mLastScreenX
-                    && mScreenLocationScratch[1] == mLastScreenY
-                    && host.getWidth() == mLastWidth
-                    && host.getHeight() == mLastHeight
-                    && host.getVisibility() == mLastVisibility
-                    && host.getWindowVisibility() == mLastWindowVisibility
-                    && host.isShown() == mLastShown
-                    && host.isAttachedToWindow() == mLastAttached
-                    && host.isLaidOut() == mLastLaidOut
-                    && host.isPassiveCollection() == mLastPassive
-                    && host.getFocusedChild() == mLastFocusedChild
-                    && host.isInTouchMode() == mLastInTouchMode) {
-                final Adapter adapter = host.getAdapter();
-                final int adapterCount = adapter == null ? -1 : adapter.getCount();
-                if (adapter == mLastEvaluatedAdapter && adapterCount == mLastAdapterCount) {
-                    final LayoutManager<?> layout = host.sceneLayout();
-                    final int childCount = host.getChildCount();
-                    final int firstChildPos;
-                    final int firstChildEdge;
-                    if (childCount > 0) {
-                        final View firstChild = host.getChildAt(0);
-                        firstChildPos = layout.getAdapterViewManager().boundPosition(firstChild);
-                        firstChildEdge =
-                                layout.isVerticalScroll()
-                                        ? firstChild.getTop()
-                                        : firstChild.getLeft();
-                    } else {
-                        firstChildPos = AdapterView.INVALID_POSITION;
-                        firstChildEdge = 0;
-                    }
-                    if (layout.bindingGeneration() == mLastBindingGeneration
-                            && host.exactScrollOffset() == mLastExactOffset
-                            && childCount == mLastChildCount
-                            && firstChildPos == mLastFirstChildPos
-                            && firstChildEdge == mLastFirstChildEdge) {
-                        return;
-                    }
-                }
-            }
+                && host.currentScrollState() == ScrollState.idle
+                && syncPreDrawSnapshot(host, true)) {
+            return;
         }
         evaluate(now);
     }
 
-    private float currentVelocityPxPerSec(final long now) {
-        if (mLastScrollTimeMs < 0L) {
-            return 0f;
+    private boolean syncPreDrawSnapshot(
+            @NonNull final AbstractAdapterView<?, ?> host, final boolean checkOnly) {
+        host.getLocationOnScreen(mScreenLocationScratch);
+        final int sx = mScreenLocationScratch[0];
+        final int sy = mScreenLocationScratch[1];
+        final int width = host.getWidth();
+        final int height = host.getHeight();
+        final int vis = host.getVisibility();
+        final int winVis = host.getWindowVisibility();
+        final boolean shown = host.isShown();
+        final boolean attached = host.isAttachedToWindow();
+        final boolean laidOut = host.isLaidOut();
+        final boolean passive = host.isPassiveCollection();
+        final View focused = host.getFocusedChild();
+        final boolean inTouchMode = host.isInTouchMode();
+        if (checkOnly
+                && (sx != mLastScreenX
+                        || sy != mLastScreenY
+                        || width != mLastWidth
+                        || height != mLastHeight
+                        || vis != mLastVisibility
+                        || winVis != mLastWindowVisibility
+                        || shown != mLastShown
+                        || attached != mLastAttached
+                        || laidOut != mLastLaidOut
+                        || passive != mLastPassive
+                        || focused != mLastFocusedChild
+                        || inTouchMode != mLastInTouchMode)) {
+            return false;
         }
-        final long elapsed = now - mLastScrollTimeMs;
-        if (elapsed >= VELOCITY_IDLE_TIMEOUT_MS) {
-            resetVelocity();
-            return 0f;
+        final Adapter adapter = host.getAdapter();
+        final int adapterCount = adapter == null ? -1 : adapter.getCount();
+        if (checkOnly && (adapter != mLastEvaluatedAdapter || adapterCount != mLastAdapterCount)) {
+            return false;
         }
-        return mVelocityPxPerSec;
+        final LayoutManager<?> layout = host.sceneLayout();
+        final int bindingGen = layout.bindingGeneration();
+        final long exactOffset = host.exactScrollOffset();
+        final int childCount = host.getChildCount();
+        final int firstPos;
+        final int firstEdge;
+        if (childCount > 0) {
+            final View firstChild = host.getChildAt(0);
+            firstPos = layout.getAdapterViewManager().boundPosition(firstChild);
+            firstEdge = layout.isVerticalScroll() ? firstChild.getTop() : firstChild.getLeft();
+        } else {
+            firstPos = AdapterView.INVALID_POSITION;
+            firstEdge = 0;
+        }
+        if (checkOnly) {
+            return bindingGen == mLastBindingGeneration
+                    && exactOffset == mLastExactOffset
+                    && childCount == mLastChildCount
+                    && firstPos == mLastFirstChildPos
+                    && firstEdge == mLastFirstChildEdge;
+        }
+        mLastScreenX = sx;
+        mLastScreenY = sy;
+        mLastWidth = width;
+        mLastHeight = height;
+        mLastVisibility = vis;
+        mLastWindowVisibility = winVis;
+        mLastShown = shown;
+        mLastAttached = attached;
+        mLastLaidOut = laidOut;
+        mLastPassive = passive;
+        mLastFocusedChild = focused;
+        mLastInTouchMode = inTouchMode;
+        mLastEvaluatedAdapter = adapter;
+        mLastAdapterCount = adapterCount;
+        mLastBindingGeneration = bindingGen;
+        mLastExactOffset = exactOffset;
+        mLastChildCount = childCount;
+        mLastFirstChildPos = firstPos;
+        mLastFirstChildEdge = firstEdge;
+        mPreDrawSnapshotValid = true;
+        return false;
+    }
+
+    private void pausePlayback(final boolean resetVel) {
+        wakeAt(-1L);
+        clearPending();
+        if (resetVel) resetVelocity();
+        commitState(
+                AdapterView.INVALID_POSITION,
+                AdapterView.INVALID_ROW_ID,
+                AdapterView.INVALID_POSITION,
+                AdapterView.INVALID_ROW_ID,
+                false);
     }
 
     private void resetVelocity() {
@@ -403,50 +436,12 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             return;
         }
         mEvaluationCount++;
-        host.getLocationOnScreen(mScreenLocationScratch);
-        mLastScreenX = mScreenLocationScratch[0];
-        mLastScreenY = mScreenLocationScratch[1];
-        mLastWidth = host.getWidth();
-        mLastHeight = host.getHeight();
-        mLastVisibility = host.getVisibility();
-        mLastWindowVisibility = host.getWindowVisibility();
-        mLastShown = host.isShown();
-        mLastAttached = host.isAttachedToWindow();
-        mLastLaidOut = host.isLaidOut();
-        mLastPassive = host.isPassiveCollection();
-        mLastFocusedChild = host.getFocusedChild();
-        mLastInTouchMode = host.isInTouchMode();
-        final Adapter snapshotAdapter = host.getAdapter();
-        mLastEvaluatedAdapter = snapshotAdapter;
-        mLastAdapterCount = snapshotAdapter == null ? -1 : snapshotAdapter.getCount();
-        final LayoutManager<?> snapshotLayout = host.sceneLayout();
-        mLastBindingGeneration = snapshotLayout.bindingGeneration();
-        mLastExactOffset = host.exactScrollOffset();
-        final int snapshotChildCount = host.getChildCount();
-        mLastChildCount = snapshotChildCount;
-        if (snapshotChildCount > 0) {
-            final View firstChild = host.getChildAt(0);
-            mLastFirstChildPos = snapshotLayout.getAdapterViewManager().boundPosition(firstChild);
-            mLastFirstChildEdge =
-                    snapshotLayout.isVerticalScroll() ? firstChild.getTop() : firstChild.getLeft();
-        } else {
-            mLastFirstChildPos = AdapterView.INVALID_POSITION;
-            mLastFirstChildEdge = 0;
-        }
-        mPreDrawSnapshotValid = true;
+        syncPreDrawSnapshot(host, false);
         if (!host.isAttachedToWindow()
                 || !host.isShown()
                 || host.getWindowVisibility() != View.VISIBLE
                 || host.isPassiveCollection()) {
-            wakeAt(-1L);
-            clearPending();
-            resetVelocity();
-            commitState(
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    false);
+            pausePlayback(true);
             return;
         }
 
@@ -454,17 +449,12 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         final boolean adapterSwapped = adapter != mObservedAdapter;
         if (adapterSwapped) {
             mObservedAdapter = adapter;
-            clearPending();
+            mPendingPosition = AdapterView.INVALID_POSITION;
+            mPendingStableId = AdapterView.INVALID_ROW_ID;
+            mPendingSinceMs = -1L;
         }
         if (adapter == null || adapter.getCount() <= 0) {
-            wakeAt(-1L);
-            clearPending();
-            commitState(
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    false);
+            pausePlayback(false);
             return;
         }
         if (!host.isLaidOut()) {
@@ -474,14 +464,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         final LayoutManager<?> layout = host.sceneLayout();
         final View heading = layout.getPinnedHeading();
         if (!mGeometry.viewport(host, heading)) {
-            wakeAt(-1L);
-            clearPending();
-            commitState(
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    false);
+            pausePlayback(false);
             return;
         }
 
@@ -492,14 +475,7 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         final int vpMax = vertical ? mViewportRect.bottom : mViewportRect.right;
         final float vpExtent = vpMax - vpMin;
         if (vpExtent <= 0f) {
-            wakeAt(-1L);
-            clearPending();
-            commitState(
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    AdapterView.INVALID_POSITION,
-                    AdapterView.INVALID_ROW_ID,
-                    false);
+            pausePlayback(false);
             return;
         }
 
@@ -532,6 +508,9 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
         final int childCount = host.getChildCount();
         for (int index = 0; index < childCount; index++) {
             final View row = host.getChildAt(index);
+            if (host.isChildVisuallyHidden(row)) {
+                continue;
+            }
             final int position = manager.boundPosition(row);
             if (position < 0) {
                 continue;
@@ -591,11 +570,22 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             winnerStableId = focusedWinnerStableId;
         }
 
-        final float velocity = currentVelocityPxPerSec(now);
+        final float velocity;
+        if (mLastScrollTimeMs < 0L) {
+            velocity = 0f;
+        } else if (now - mLastScrollTimeMs >= VELOCITY_IDLE_TIMEOUT_MS) {
+            resetVelocity();
+            velocity = 0f;
+        } else {
+            velocity = mVelocityPxPerSec;
+        }
         final boolean tooFast = Math.abs(velocity) > mConfig.getMaxScrollVelocityPxPerSec();
         long nextWake = -1L;
         if (tooFast && mLastScrollTimeMs >= 0L) {
-            nextWake = safeAdd(mLastScrollTimeMs, VELOCITY_IDLE_TIMEOUT_MS);
+            nextWake =
+                    VELOCITY_IDLE_TIMEOUT_MS > Long.MAX_VALUE - mLastScrollTimeMs
+                            ? Long.MAX_VALUE
+                            : mLastScrollTimeMs + VELOCITY_IDLE_TIMEOUT_MS;
         }
 
         final int itemCount = adapter.getCount();
@@ -634,14 +624,14 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
                 } else {
                     mPendingPosition = winnerPos;
                 }
-                final long elapsed = Math.max(0L, now - mPendingSinceMs);
-                final long remaining = dwellMillis - elapsed;
+                final long remaining = dwellMillis - Math.max(0L, now - mPendingSinceMs);
                 if (remaining <= 0L) {
                     clearPending();
                     effectiveActivePos = winnerPos;
                     effectiveActiveId = winnerStableId;
                 } else {
-                    final long due = safeAdd(now, remaining);
+                    final long due =
+                            remaining > Long.MAX_VALUE - now ? Long.MAX_VALUE : now + remaining;
                     nextWake = nextWake < 0L || due < nextWake ? due : nextWake;
                     if (!adapterSwapped && activeStillValid) {
                         effectiveActivePos = activeCurrentPos;
@@ -692,31 +682,18 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             return AdapterView.INVALID_POSITION;
         }
         final int direction = mScrollDirection >= 0 ? 1 : -1;
-        if (!circular) {
-            int position = anchorPosition + direction;
-            int scanned = 0;
-            while (position >= 0 && position < itemCount && scanned < MAX_NEXT_CANDIDATE_SCAN) {
-                final long stableId =
-                        hasStableIds ? adapter.getItemId(position) : AdapterView.INVALID_ROW_ID;
-                if (eligibility == null || eligibility.isEligibleForPlayback(position, stableId)) {
-                    return position;
-                }
-                position += direction;
-                scanned++;
-            }
-            return AdapterView.INVALID_POSITION;
-        }
-        if (itemCount <= 1) {
-            return AdapterView.INVALID_POSITION;
-        }
-        final int maxSteps = Math.min(itemCount - 1, MAX_NEXT_CANDIDATE_SCAN);
+        final int maxSteps =
+                circular
+                        ? Math.min(itemCount - 1, MAX_NEXT_CANDIDATE_SCAN)
+                        : MAX_NEXT_CANDIDATE_SCAN;
         int position = anchorPosition;
         for (int scanned = 0; scanned < maxSteps; scanned++) {
             position += direction;
-            if (position >= itemCount) {
-                position = 0;
-            } else if (position < 0) {
-                position = itemCount - 1;
+            if (circular) {
+                if (position >= itemCount) position = 0;
+                else if (position < 0) position = itemCount - 1;
+            } else if (position < 0 || position >= itemCount) {
+                break;
             }
             final long stableId =
                     hasStableIds ? adapter.getItemId(position) : AdapterView.INVALID_ROW_ID;
@@ -788,10 +765,6 @@ public final class ActivePlaybackFocusController implements AutoCloseable {
             return storedId == candidateId;
         }
         return storedPos == candidatePos;
-    }
-
-    private static long safeAdd(final long base, final long delta) {
-        return delta > Long.MAX_VALUE - base ? Long.MAX_VALUE : base + delta;
     }
 
     private static final class Watch

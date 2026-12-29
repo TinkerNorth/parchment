@@ -44,6 +44,7 @@ public class CarouselIndicatorView extends View {
     private static final float DEFAULT_PILL_WIDTH_MULTIPLIER = 2.5f;
     private static final float SEGMENT_DEFAULT_WIDTH_MULTIPLIER = 3f;
     private static final int MAX_WRAP_SEGMENTS = 12;
+    private static final Style[] STYLES = Style.values();
 
     /** Visual rendering styles supported by {@link CarouselIndicatorView}. */
     public enum Style {
@@ -86,6 +87,7 @@ public class CarouselIndicatorView extends View {
     private float mPageOffsetFraction;
     private int mLastA11yPage = -1;
     private int mLastA11yCount = -1;
+    private boolean mManagedA11yImportance;
 
     @Nullable private AbstractAdapterView<?, ?> mAttachedHost;
     boolean mHostListenersRegistered;
@@ -141,21 +143,13 @@ public class CarouselIndicatorView extends View {
                     context.obtainStyledAttributes(
                             attrs, R.styleable.CarouselIndicatorView, defStyleAttr, 0);
             try {
-                switch (values.getInt(
-                        R.styleable.CarouselIndicatorView_parchment_indicatorStyle, 0)) {
-                    case 1:
-                        mStyle = Style.EXPANDING_PILL;
-                        break;
-                    case 2:
-                        mStyle = Style.SCROLLING_DOTS;
-                        break;
-                    case 3:
-                        mStyle = Style.SEGMENTED_BAR;
-                        break;
-                    default:
-                        mStyle = Style.WORM;
-                        break;
-                }
+                final int styleIndex =
+                        values.getInt(
+                                R.styleable.CarouselIndicatorView_parchment_indicatorStyle, 0);
+                mStyle =
+                        styleIndex >= 0 && styleIndex < STYLES.length
+                                ? STYLES[styleIndex]
+                                : Style.WORM;
                 mActiveColor =
                         values.getColor(
                                 R.styleable.CarouselIndicatorView_parchment_indicatorActiveColor,
@@ -206,7 +200,8 @@ public class CarouselIndicatorView extends View {
         mInactivePaint.setColor(mInactiveColor);
         mScratchPaint.setStyle(Paint.Style.FILL);
         if (getImportantForAccessibility() == IMPORTANT_FOR_ACCESSIBILITY_AUTO) {
-            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+            mManagedA11yImportance = true;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
     }
 
@@ -417,7 +412,8 @@ public class CarouselIndicatorView extends View {
      * @param progress fill fraction clamped to {@code [0, 1]}
      */
     public void setSegmentProgress(final float progress) {
-        final float clamped = clamp01(progress);
+        final float clamped =
+                !Float.isFinite(progress) || progress <= 0f ? 0f : Math.min(1f, progress);
         if (Float.compare(mSegmentProgress, clamped) == 0) {
             return;
         }
@@ -506,7 +502,10 @@ public class CarouselIndicatorView extends View {
                     mCircular
                             ? CarouselGeometry.floorModInt(currentPage, safeCount)
                             : Math.max(0, Math.min(safeCount - 1, currentPage));
-            final float clampedOffset = clamp01(pageOffsetFraction);
+            final float clampedOffset =
+                    !Float.isFinite(pageOffsetFraction) || pageOffsetFraction <= 0f
+                            ? 0f
+                            : Math.min(1f, pageOffsetFraction);
             normalizedOffset = !mCircular && normalizedPage >= safeCount - 1 ? 0f : clampedOffset;
         }
         final boolean countChanged = safeCount != mPageCount;
@@ -587,110 +586,10 @@ public class CarouselIndicatorView extends View {
         if (host == null) {
             return;
         }
-        final LayoutManager<?> layout = host.sceneLayout();
-        if (host instanceof MaskedCarouselView) {
-            final MaskedCarouselView<?> carousel = (MaskedCarouselView<?>) host;
-            setCircular(carousel.isCircularScroll());
-            if (carousel.readIndicatorPageState(mPageStateScratch, mOffsetScratch)) {
-                setPageState(mPageStateScratch[0], mPageStateScratch[1], mOffsetScratch[0]);
-                return;
-            }
-        } else if (layout != null) {
-            setCircular(layout.isCircular());
-        }
-        final int count = host.getCount();
-        if (count <= 0) {
-            setPageState(0, 0, 0f);
-            return;
-        }
-        if (host.getChildCount() > 0) {
-            final ScrollDirectionManager direction =
-                    layout != null ? layout.getScrollDirectionManager() : null;
-            final boolean vertical = direction != null && direction.isVerticalScroll();
-            final int spacing = layout != null ? Math.max(0, layout.getCellSpacing()) : 0;
-            final boolean centeredHost =
-                    layout != null
-                            && direction != null
-                            && (layout.getEffectiveSnapPosition() == SnapPosition.center
-                                    || SnapAlignment.CENTER.equals(layout.sceneSnapAlignment())
-                                    || host.getItemMotionPolicy() instanceof SpatialMotionPolicy);
-            if (centeredHost) {
-                final int paddingStart = layout.getStartSizePadding();
-                final int viewportExtent = layout.getSizeInsidePadding(host);
-                final float viewportCenter = paddingStart + viewportExtent * 0.5f;
-                final View pinnedHeading = layout.getPinnedHeading();
-                View floorChild = null;
-                int floorPos = LayoutManager.INVALID_POSITION;
-                float floorDist = Float.POSITIVE_INFINITY;
-                View leadingChild = null;
-                int leadingPos = LayoutManager.INVALID_POSITION;
-                float leadingCenter = Float.POSITIVE_INFINITY;
-                final int childCount = host.getChildCount();
-                for (int i = 0; i < childCount; i++) {
-                    final View child = host.getChildAt(i);
-                    if (child == null || child == pinnedHeading) {
-                        continue;
-                    }
-                    final int pos = host.getPositionForView(child);
-                    if (pos < 0) {
-                        continue;
-                    }
-                    final float childCenter =
-                            (direction.getViewStart(child) + direction.getViewEnd(child)) * 0.5f;
-                    final float signedDist = viewportCenter - childCenter;
-                    if (signedDist >= -0.5f) {
-                        final float clampedDist = Math.max(0f, signedDist);
-                        if (clampedDist < floorDist) {
-                            floorDist = clampedDist;
-                            floorChild = child;
-                            floorPos = pos;
-                        }
-                    }
-                    if (childCenter < leadingCenter) {
-                        leadingCenter = childCenter;
-                        leadingChild = child;
-                        leadingPos = pos;
-                    }
-                }
-                if (floorChild != null) {
-                    final int itemExtent =
-                            vertical ? floorChild.getHeight() : floorChild.getWidth();
-                    final int step = itemExtent + spacing;
-                    final float frac = step > 0 ? clamp01(floorDist / (float) step) : 0f;
-                    setPageState(count, floorPos, frac);
-                    return;
-                }
-                if (leadingChild != null) {
-                    setPageState(count, leadingPos, 0f);
-                    return;
-                }
-            }
-            final int visibleFirstPos = host.getFirstVisiblePosition();
-            final View boundFirst =
-                    layout != null && visibleFirstPos >= 0
-                            ? layout.getViewForPosition(visibleFirstPos)
-                            : null;
-            final View first = boundFirst != null ? boundFirst : host.getChildAt(0);
-            final int firstPos =
-                    visibleFirstPos >= 0
-                            ? visibleFirstPos
-                            : Math.max(0, host.getPositionForView(first));
-            final int itemExtent = vertical ? first.getHeight() : first.getWidth();
-            final int step = itemExtent + spacing;
-            final int paddingStart =
-                    layout != null
-                            ? layout.getStartSizePadding()
-                            : (vertical ? host.getPaddingTop() : host.getPaddingLeft());
-            final int childStart =
-                    direction != null
-                            ? direction.getViewStart(first)
-                            : (vertical ? first.getTop() : first.getLeft());
-            final float frac =
-                    step > 0 ? clamp01((float) (paddingStart - childStart) / (float) step) : 0f;
-            setPageState(count, firstPos, frac);
-            return;
-        }
-        setPageState(count, 0, 0f);
+        final boolean circular =
+                FocalItemResolver.readPageState(host, mPageStateScratch, mOffsetScratch);
+        setCircular(circular);
+        setPageState(mPageStateScratch[0], mPageStateScratch[1], mOffsetScratch[0]);
     }
 
     private void updateAccessibilityDescription() {
@@ -701,7 +600,13 @@ public class CarouselIndicatorView extends View {
         mLastA11yPage = mCurrentPage;
         if (mPageCount <= 0) {
             setContentDescription(null);
+            if (mManagedA11yImportance) {
+                setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+            }
             return;
+        }
+        if (mManagedA11yImportance) {
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
         }
         setContentDescription(
                 getResources()
@@ -715,7 +620,26 @@ public class CarouselIndicatorView extends View {
     protected void onMeasure(final int widthMeasureSpec, final int heightMeasureSpec) {
         final int padH = getPaddingLeft() + getPaddingRight();
         final int padV = getPaddingTop() + getPaddingBottom();
-        final float desiredContentWidth = computeDesiredContentWidth();
+        final float desiredContentWidth;
+        if (mPageCount <= 0) {
+            desiredContentWidth = 0f;
+        } else if (mStyle == Style.WORM) {
+            desiredContentWidth = mPageCount * mDotDiameterPx + (mPageCount - 1) * mDotSpacingPx;
+        } else if (mStyle == Style.EXPANDING_PILL) {
+            desiredContentWidth =
+                    (mPageCount - 1) * mDotDiameterPx
+                            + (mDotDiameterPx * mPillWidthMultiplier)
+                            + (mPageCount - 1) * mDotSpacingPx;
+        } else if (mStyle == Style.SCROLLING_DOTS) {
+            final int visible = Math.min(mPageCount, mMaxVisibleDots);
+            desiredContentWidth =
+                    visible * mDotDiameterPx + Math.max(0, visible - 1) * mDotSpacingPx;
+        } else {
+            final int wrapCount = Math.min(mPageCount, MAX_WRAP_SEGMENTS);
+            desiredContentWidth =
+                    wrapCount * (mDotDiameterPx * SEGMENT_DEFAULT_WIDTH_MULTIPLIER)
+                            + Math.max(0, wrapCount - 1) * mDotSpacingPx;
+        }
         final float desiredContentHeight =
                 mStyle == Style.SEGMENTED_BAR
                         ? Math.max(2f, mDotDiameterPx * 0.5f)
@@ -726,29 +650,6 @@ public class CarouselIndicatorView extends View {
                 Math.max(getSuggestedMinimumHeight(), (int) Math.ceil(desiredContentHeight) + padV);
         setMeasuredDimension(
                 resolveSize(desiredW, widthMeasureSpec), resolveSize(desiredH, heightMeasureSpec));
-    }
-
-    private float computeDesiredContentWidth() {
-        if (mPageCount <= 0) {
-            return 0f;
-        }
-        switch (mStyle) {
-            case WORM:
-                return mPageCount * mDotDiameterPx + (mPageCount - 1) * mDotSpacingPx;
-            case EXPANDING_PILL:
-                return (mPageCount - 1) * mDotDiameterPx
-                        + (mDotDiameterPx * mPillWidthMultiplier)
-                        + (mPageCount - 1) * mDotSpacingPx;
-            case SCROLLING_DOTS:
-                final int visible = Math.min(mPageCount, mMaxVisibleDots);
-                return visible * mDotDiameterPx + Math.max(0, visible - 1) * mDotSpacingPx;
-            case SEGMENTED_BAR:
-                final int wrapCount = Math.min(mPageCount, MAX_WRAP_SEGMENTS);
-                return wrapCount * (mDotDiameterPx * SEGMENT_DEFAULT_WIDTH_MULTIPLIER)
-                        + Math.max(0, wrapCount - 1) * mDotSpacingPx;
-            default:
-                return 0f;
-        }
     }
 
     @Override
@@ -813,17 +714,10 @@ public class CarouselIndicatorView extends View {
                             ? (startX + totalWidth - radius - (count - 1) * step)
                             : (startX + radius + (count - 1) * step);
             final float firstCx = rtl ? (startX + totalWidth - radius) : (startX + radius);
-            final float rLast = radius * (1f - t);
-            final float rFirst = radius * t;
-            if (rLast > 0f) {
-                canvas.drawCircle(lastCx, centerY, rLast, mActivePaint);
-            }
-            if (rFirst > 0f) {
-                canvas.drawCircle(firstCx, centerY, rFirst, mActivePaint);
-            }
+            if (t < 1f) canvas.drawCircle(lastCx, centerY, radius * (1f - t), mActivePaint);
+            canvas.drawCircle(firstCx, centerY, radius * t, mActivePaint);
             return;
         }
-
         final float effectiveT = count > 1 && mCurrentPage < count - 1 ? t : 0f;
         final float headT = Math.min(1f, effectiveT * 2f);
         final float tailT = Math.max(0f, (effectiveT - 0.5f) * 2f);
@@ -855,21 +749,14 @@ public class CarouselIndicatorView extends View {
 
         float cursor = 0f;
         for (int i = 0; i < count; i++) {
-            final float weight;
-            if (count == 1) {
-                weight = 1f;
-            } else if (i == mCurrentPage) {
-                weight = 1f - t;
-            } else if (i == nextPage && t > 0f) {
-                weight = t;
-            } else {
-                weight = 0f;
-            }
+            final float weight =
+                    count == 1
+                            ? 1f
+                            : (i == mCurrentPage ? 1f - t : (i == nextPage && t > 0f ? t : 0f));
             final float w = mDotDiameterPx + extraWidth * weight;
             final float left = rtl ? (startX + totalWidth - cursor - w) : (startX + cursor);
-            final float right = left + w;
             mScratchPaint.setColor(blendArgb(mInactiveColor, mActiveColor, weight));
-            mDrawRect.set(left, centerY - radius, right, centerY + radius);
+            mDrawRect.set(left, centerY - radius, left + w, centerY + radius);
             canvas.drawRoundRect(mDrawRect, radius, radius, mScratchPaint);
             cursor += w + mDotSpacingPx;
             mLastDrawnDotCount++;
@@ -894,17 +781,10 @@ public class CarouselIndicatorView extends View {
             for (int i = 0; i < count; i++) {
                 final float delta = (float) (i - half);
                 final float cx = rtl ? (centerX - delta * step) : (centerX + delta * step);
-                final float activeWeight;
-                if (count == 1) {
-                    activeWeight = 1f;
-                } else if (mCircular) {
-                    final double rawDiff = Math.abs((double) i - continuousPos);
-                    final double wrappedDiff = Math.min(rawDiff, (double) count - rawDiff);
-                    activeWeight = (float) Math.max(0.0, 1.0 - wrappedDiff);
-                } else {
-                    activeWeight =
-                            (float) Math.max(0.0, 1.0 - Math.abs((double) i - continuousPos));
-                }
+                final double rawDiff = Math.abs((double) i - continuousPos);
+                final double diff =
+                        mCircular ? Math.min(rawDiff, (double) count - rawDiff) : rawDiff;
+                final float activeWeight = count == 1 ? 1f : (float) Math.max(0.0, 1.0 - diff);
                 mScratchPaint.setColor(blendArgb(mInactiveColor, mActiveColor, activeWeight));
                 canvas.drawCircle(cx, centerY, baseRadius, mScratchPaint);
                 mLastDrawnDotCount++;
@@ -913,21 +793,12 @@ public class CarouselIndicatorView extends View {
         }
 
         final double half = (vis - 1) * 0.5;
-        final double windowCenter;
-        final boolean hasMoreLeading;
-        final boolean hasMoreTrailing;
-        if (mCircular) {
-            windowCenter = continuousPos;
-            hasMoreLeading = true;
-            hasMoreTrailing = true;
-        } else {
-            final double minCenter = half;
-            final double maxCenter = (count - 1) - half;
-            windowCenter = Math.max(minCenter, Math.min(maxCenter, continuousPos));
-            hasMoreLeading = windowCenter > minCenter + 0.001;
-            hasMoreTrailing = windowCenter < maxCenter - 0.001;
-        }
-
+        final double windowCenter =
+                mCircular
+                        ? continuousPos
+                        : Math.max(half, Math.min((count - 1) - half, continuousPos));
+        final boolean hasMoreLeading = mCircular || windowCenter > half + 0.001;
+        final boolean hasMoreTrailing = mCircular || windowCenter < (count - 1) - half - 0.001;
         long minV = (long) Math.ceil(windowCenter - half - 0.5);
         long maxV = (long) Math.floor(windowCenter + half + 0.5);
         if (!mCircular) {
@@ -940,14 +811,9 @@ public class CarouselIndicatorView extends View {
         for (long v = minV; v <= maxV; v++) {
             final double delta = (double) v - windowCenter;
             float scale = 1f;
-            if (delta < 0.0 && hasMoreLeading) {
-                scale = edgeScale((float) (half + delta));
-            } else if (delta > 0.0 && hasMoreTrailing) {
-                scale = edgeScale((float) (half - delta));
-            }
-            if (scale <= 0f) {
-                continue;
-            }
+            if (delta < 0.0 && hasMoreLeading) scale = edgeScale((float) (half + delta));
+            else if (delta > 0.0 && hasMoreTrailing) scale = edgeScale((float) (half - delta));
+            if (scale <= 0f) continue;
             final float cx =
                     rtl ? (centerX - (float) delta * step) : (centerX + (float) delta * step);
             final float activeWeight =
@@ -955,12 +821,8 @@ public class CarouselIndicatorView extends View {
             mScratchPaint.setColor(blendArgb(mInactiveColor, mActiveColor, activeWeight));
             canvas.drawCircle(cx, centerY, baseRadius * scale, mScratchPaint);
             mLastDrawnDotCount++;
-            if (scale < minScale) {
-                minScale = scale;
-            }
-            if (scale > maxScale) {
-                maxScale = scale;
-            }
+            if (scale < minScale) minScale = scale;
+            if (scale > maxScale) maxScale = scale;
         }
         if (mLastDrawnDotCount > 0) {
             mLastDrawnMinDotScale = minScale;
@@ -969,19 +831,10 @@ public class CarouselIndicatorView extends View {
     }
 
     private static float edgeScale(final float edgeDist) {
-        if (edgeDist <= -0.5f) {
-            return 0f;
-        }
-        if (edgeDist < 0f) {
-            return ((edgeDist + 0.5f) / 0.5f) * 0.45f;
-        }
-        if (edgeDist < 1f) {
-            return 0.45f + edgeDist * 0.30f;
-        }
-        if (edgeDist < 1.5f) {
-            return 0.75f + ((edgeDist - 1f) / 0.5f) * 0.25f;
-        }
-        return 1f;
+        if (edgeDist <= -0.5f) return 0f;
+        if (edgeDist < 0f) return ((edgeDist + 0.5f) / 0.5f) * 0.45f;
+        if (edgeDist < 1f) return 0.45f + edgeDist * 0.30f;
+        return edgeDist < 1.5f ? 0.75f + ((edgeDist - 1f) / 0.5f) * 0.25f : 1f;
     }
 
     private void drawSegmentedBar(
@@ -996,13 +849,11 @@ public class CarouselIndicatorView extends View {
         final float radius = barHeight * 0.5f;
         final float top = centerY - radius;
         final float bottom = centerY + radius;
-        final float totalGaps = Math.max(0, count - 1) * mDotSpacingPx;
-        final float effectiveGap = totalGaps < contentWidth ? mDotSpacingPx : 0f;
+        final float effectiveGap =
+                Math.max(0, count - 1) * mDotSpacingPx < contentWidth ? mDotSpacingPx : 0f;
         final float segmentWidth =
                 (contentWidth - Math.max(0, count - 1) * effectiveGap) / (float) count;
-        if (segmentWidth <= 0f) {
-            return;
-        }
+        if (segmentWidth <= 0f) return;
 
         for (int i = 0; i < count; i++) {
             final float segLeft =
@@ -1016,21 +867,14 @@ public class CarouselIndicatorView extends View {
             mDrawRect.set(segLeft, top, segRight, bottom);
             canvas.drawRoundRect(mDrawRect, radius, radius, mInactivePaint);
 
-            final float fill;
-            if (i < mCurrentPage) {
-                fill = 1f;
-            } else if (i == mCurrentPage) {
-                fill = mSegmentProgress;
-            } else {
-                fill = 0f;
-            }
+            final float fill = i < mCurrentPage ? 1f : (i == mCurrentPage ? mSegmentProgress : 0f);
             if (fill > 0f) {
                 final float fillWidth = segmentWidth * fill;
-                if (rtl) {
-                    mDrawRect.set(segRight - fillWidth, top, segRight, bottom);
-                } else {
-                    mDrawRect.set(segLeft, top, segLeft + fillWidth, bottom);
-                }
+                mDrawRect.set(
+                        rtl ? segRight - fillWidth : segLeft,
+                        top,
+                        rtl ? segRight : segLeft + fillWidth,
+                        bottom);
                 canvas.drawRoundRect(mDrawRect, radius, radius, mActivePaint);
             }
             mLastDrawnDotCount++;
@@ -1049,32 +893,22 @@ public class CarouselIndicatorView extends View {
         return mLastDrawnMaxDotScale;
     }
 
-    private static float clamp01(final float value) {
-        if (!Float.isFinite(value) || value <= 0f) {
-            return 0f;
-        }
-        return Math.min(1f, value);
-    }
-
     private static int blendArgb(final int from, final int to, final float fraction) {
-        if (fraction <= 0f) {
-            return from;
-        }
-        if (fraction >= 1f) {
-            return to;
-        }
-        final int fromA = (from >>> 24) & 0xFF;
-        final int fromR = (from >>> 16) & 0xFF;
-        final int fromG = (from >>> 8) & 0xFF;
-        final int fromB = from & 0xFF;
-        final int toA = (to >>> 24) & 0xFF;
-        final int toR = (to >>> 16) & 0xFF;
-        final int toG = (to >>> 8) & 0xFF;
-        final int toB = to & 0xFF;
-        final int a = Math.round(fromA + (toA - fromA) * fraction);
-        final int r = Math.round(fromR + (toR - fromR) * fraction);
-        final int g = Math.round(fromG + (toG - fromG) * fraction);
-        final int b = Math.round(fromB + (toB - fromB) * fraction);
+        if (fraction <= 0f) return from;
+        if (fraction >= 1f) return to;
+        final int a =
+                Math.round(
+                        ((from >>> 24) & 0xFF)
+                                + ((((to >>> 24) & 0xFF) - ((from >>> 24) & 0xFF)) * fraction));
+        final int r =
+                Math.round(
+                        ((from >>> 16) & 0xFF)
+                                + ((((to >>> 16) & 0xFF) - ((from >>> 16) & 0xFF)) * fraction));
+        final int g =
+                Math.round(
+                        ((from >>> 8) & 0xFF)
+                                + ((((to >>> 8) & 0xFF) - ((from >>> 8) & 0xFF)) * fraction));
+        final int b = Math.round((from & 0xFF) + (((to & 0xFF) - (from & 0xFF)) * fraction));
         return (a << 24) | (r << 16) | (g << 8) | b;
     }
 

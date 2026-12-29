@@ -50,11 +50,12 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
 
     private final Rect mVisible = new Rect();
     @Nullable private ArrayList<View> mFocusableScratch;
+    private int mFocusableScratchDepth;
     private View mContent;
     private boolean mHasMeasuredContent;
     private boolean mMeasuredContentRtl;
 
-    private float mCornerRadiusPx;
+    float mCornerRadiusPx;
     private boolean mHardwareShaderAllowed = true;
     private boolean mHostHardwareAccelerated;
     private Runnable mOnAgslUnavailable;
@@ -251,17 +252,19 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         if (content == null) return;
         final int fullWidth = content.getMeasuredWidth();
         final int fullHeight = content.getMeasuredHeight();
-        final int shiftX;
-        final int shiftY;
-        if (mVertical) {
-            shiftX = 0;
-            shiftY = computeParallaxShift(fullHeight - windowHeight, mMaskParallaxFactor, false);
+        final int excess = mVertical ? fullHeight - windowHeight : fullWidth - windowWidth;
+        final int shift;
+        if (excess <= 0) {
+            shift = 0;
+        } else if (mMaskParallaxFactor == 0.5f) {
+            shift = -(excess / 2);
         } else {
-            shiftY = 0;
-            shiftX =
-                    computeParallaxShift(
-                            fullWidth - windowWidth, mMaskParallaxFactor, mHorizontalRtl);
+            final float effective =
+                    !mVertical && mHorizontalRtl ? (1f - mMaskParallaxFactor) : mMaskParallaxFactor;
+            shift = -Math.round(excess * effective);
         }
+        final int shiftX = mVertical ? 0 : shift;
+        final int shiftY = mVertical ? shift : 0;
         if (content.isLayoutRequested()
                 || content.getWidth() != fullWidth
                 || content.getHeight() != fullHeight) {
@@ -269,25 +272,9 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         } else {
             final int dx = shiftX - content.getLeft();
             final int dy = shiftY - content.getTop();
-            if (dx != 0) {
-                content.offsetLeftAndRight(dx);
-            }
-            if (dy != 0) {
-                content.offsetTopAndBottom(dy);
-            }
+            if (dx != 0) content.offsetLeftAndRight(dx);
+            if (dy != 0) content.offsetTopAndBottom(dy);
         }
-    }
-
-    private static int computeParallaxShift(
-            final int excess, final float parallaxFactor, final boolean rtl) {
-        if (excess <= 0) {
-            return 0;
-        }
-        if (parallaxFactor == 0.5f) {
-            return -(excess / 2);
-        }
-        final float effective = rtl ? (1f - parallaxFactor) : parallaxFactor;
-        return -Math.round(excess * effective);
     }
 
     @Override
@@ -349,11 +336,18 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
     @Override
     protected boolean onRequestFocusInDescendants(final int direction, final Rect previous) {
         if (!isCropped()) return super.onRequestFocusInDescendants(direction, previous);
-        if (mFocusableScratch == null) {
-            mFocusableScratch = new ArrayList<>(4);
+        final ArrayList<View> visible;
+        final boolean usingScratch = mFocusableScratchDepth == 0;
+        if (usingScratch) {
+            if (mFocusableScratch == null) {
+                mFocusableScratch = new ArrayList<>(4);
+            }
+            visible = mFocusableScratch;
+            visible.clear();
+        } else {
+            visible = new ArrayList<>(4);
         }
-        final ArrayList<View> visible = mFocusableScratch;
-        visible.clear();
+        mFocusableScratchDepth++;
         try {
             addFocusables(visible, direction);
             final boolean forward = (direction & FOCUS_FORWARD) != 0;
@@ -363,7 +357,10 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
             }
             return false;
         } finally {
-            visible.clear();
+            mFocusableScratchDepth--;
+            if (usingScratch) {
+                visible.clear();
+            }
         }
     }
 
@@ -492,58 +489,31 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         if (mActiveMaskMode == MASK_MODE_NONE && mOutlineProvider == null && mClipPath == null) {
             return;
         }
-        if (mAgslMask != null) {
-            mAgslMask.clearEffect(this);
-        }
+        if (mAgslMask != null) mAgslMask.clearEffect(this);
         if (mOutlineProvider != null || getOutlineProvider() != ViewOutlineProvider.BACKGROUND) {
             setOutlineProvider(ViewOutlineProvider.BACKGROUND);
             mOutlineProvider = null;
             invalidateOutline();
         }
-        if (getClipToOutline()) {
-            setClipToOutline(false);
-        }
-        clearSoftwarePath();
+        if (getClipToOutline()) setClipToOutline(false);
+        mClipPath = null;
+        mClipRect = null;
+        mPathWidth = -1;
+        mPathHeight = -1;
+        mPathRadiusPx = Float.NaN;
         mActiveMaskMode = MASK_MODE_NONE;
         mAppliedWidth = -1;
         mAppliedHeight = -1;
         mAppliedRadiusPx = Float.NaN;
     }
 
-    private void clearActiveRenderEffect() {
-        if (mAgslMask != null) {
-            mAgslMask.clearEffect(this);
-        }
-        if (mActiveMaskMode == MASK_MODE_AGSL) {
-            mActiveMaskMode = MASK_MODE_NONE;
-            mAppliedWidth = -1;
-            mAppliedHeight = -1;
-            mAppliedRadiusPx = Float.NaN;
-        }
-    }
-
     private void releaseMask() {
-        if (mAgslMask != null) {
-            mAgslMask.clearEffect(this);
-            mAgslMask = null;
-        }
-        if (mOutlineProvider != null || getOutlineProvider() != ViewOutlineProvider.BACKGROUND) {
-            setOutlineProvider(ViewOutlineProvider.BACKGROUND);
-            mOutlineProvider = null;
-            invalidateOutline();
-        }
-        if (getClipToOutline()) {
-            setClipToOutline(false);
-        }
-        clearSoftwarePath();
+        clearAllMaskState();
+        mAgslMask = null;
         mCornerRadiusPx = 0f;
         mHardwareShaderAllowed = true;
         mHostHardwareAccelerated = false;
         mOnAgslUnavailable = null;
-        mActiveMaskMode = MASK_MODE_NONE;
-        mAppliedWidth = -1;
-        mAppliedHeight = -1;
-        mAppliedRadiusPx = Float.NaN;
     }
 
     private void ensureClipPath(final int w, final int h, final float effective) {
@@ -562,23 +532,11 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
         }
     }
 
-    private void clearSoftwarePath() {
-        mClipPath = null;
-        mClipRect = null;
-        mPathWidth = -1;
-        mPathHeight = -1;
-        mPathRadiusPx = Float.NaN;
-    }
-
     private void releaseContent() {
         if (mContent == null || mContent.getParent() != this) return;
         removeView(mContent);
-        if (mContent.getLeft() != 0) {
-            mContent.offsetLeftAndRight(-mContent.getLeft());
-        }
-        if (mContent.getTop() != 0) {
-            mContent.offsetTopAndBottom(-mContent.getTop());
-        }
+        if (mContent.getLeft() != 0) mContent.offsetLeftAndRight(-mContent.getLeft());
+        if (mContent.getTop() != 0) mContent.offsetTopAndBottom(-mContent.getTop());
     }
 
     @Override
@@ -592,7 +550,13 @@ final class CarouselWindow extends ViewGroup implements RowLifecycle {
 
     @Override
     public void onRowUnbound() {
-        clearActiveRenderEffect();
+        if (mAgslMask != null) mAgslMask.clearEffect(this);
+        if (mActiveMaskMode == MASK_MODE_AGSL) {
+            mActiveMaskMode = MASK_MODE_NONE;
+            mAppliedWidth = -1;
+            mAppliedHeight = -1;
+            mAppliedRadiusPx = Float.NaN;
+        }
         mCornerRadiusPx = 0f;
         mOnAgslUnavailable = null;
         mInterceptTapForFocus = false;

@@ -162,7 +162,11 @@ The device tests switch between two 40-card shelves in the same Android view and
 ## A native carousel frame
 
 The internal [NativeCarousel](src/main/java/mobi/parchment/widget/adapterview/NativeCarousel.kt)
-uses the same finite card geometry as `MaskedCarouselView`. Give it a bounded
+uses the same finite card geometry as `MaskedCarouselView`. This fixture belongs
+to the library group so it can exercise the internal engine directly. Applications
+can use the public `LazyParchmentCarousel` API in the native Compose preview.
+
+Give the fixture a bounded
 viewport, a logical pixel offset and one Compose child per card. The hero
 preset shows one large card and a preview. Multi-browse fits several large
 cards when space permits. The preview reveals the center of the full-size

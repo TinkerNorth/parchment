@@ -50,6 +50,49 @@ public final class MaskedCarouselAgslTest {
     private static final int CARD_COLOR = Color.rgb(34, 140, 198);
 
     @Test
+    @Config(sdk = 35, qualifiers = "television-mdpi")
+    public void televisionMasksPreferOutlinesUnlessExplicitlyEnabled() {
+        final MaskedCarouselView<SolidCards> view =
+                new MaskedCarouselView<>(RuntimeEnvironment.getApplication());
+        assertFalse(view.isHardwareShaderMaskingEnabled());
+        view.setHardwareShaderMaskingEnabled(true);
+        assertTrue(view.isHardwareShaderMaskingEnabled());
+        view.setHardwareShaderMaskingEnabled(false);
+        assertFalse(view.isHardwareShaderMaskingEnabled());
+    }
+
+    @Test
+    @Config(sdk = 35)
+    public void maskEligibilityUsesTheHostDisplayCacheBetweenConfigurationChanges() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final CountingCarousel view = new CountingCarousel(activity);
+        activity.setContentView(view);
+        assertTrue(view.isAttachedToWindow());
+        assertTrue(view.isHardwareShaderMaskingEnabled());
+        final int queries = view.mResourceQueries;
+        for (int i = 0; i < 1000; i++) assertTrue(view.isHardwareShaderMaskingEnabled());
+        assertEquals(queries, view.mResourceQueries);
+        view.systemEnvironmentHub().onConfigurationChanged();
+        assertTrue(view.isHardwareShaderMaskingEnabled());
+        assertTrue(view.mResourceQueries > queries);
+        activity.finish();
+    }
+
+    private static final class CountingCarousel extends MaskedCarouselView<SolidCards> {
+        private int mResourceQueries;
+
+        CountingCarousel(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public android.content.res.Resources getResources() {
+            mResourceQueries++;
+            return super.getResources();
+        }
+    }
+
+    @Test
     @Config(sdk = 35, qualifiers = "mdpi")
     public void xmlCornerRadiusAndDefaultsValidateInputsWithZeroOverheadWhenZero() {
         final Context context = RuntimeEnvironment.getApplication();
@@ -264,6 +307,38 @@ public final class MaskedCarouselAgslTest {
         verifyAgslEndToEnd();
         final Mounted mounted = mount(R.layout.masked_carousel_rounded, true);
         verifyBlurEffectsOnApi31Plus(mounted.mActivity);
+    }
+
+    @Test
+    @Config(sdk = 35, qualifiers = "mdpi")
+    public void thermalChangesRefreshCommittedMasksWithoutMovementAndRespectExplicitMode() {
+        CarouselWindow.sShaderMaskFactoryForTest = new RecordingMaskFactory();
+        try {
+            final Mounted mounted = mount(R.layout.masked_carousel_rounded, true);
+            final ThermalGovernor governor = ThermalGovernor.create(null);
+            mounted.mCarousel.setThermalGovernorForTest(governor);
+            final CarouselWindow hero = mounted.window(0);
+            final CarouselWindow preview = mounted.window(1);
+            final long token = governor.sessionToken();
+            assertEquals(CarouselWindow.MASK_MODE_AGSL, hero.activeMaskModeForTest());
+
+            governor.onStatusPush(token, ThermalGovernor.STATUS_SEVERE);
+            assertFalse(mounted.mCarousel.isHardwareShaderMaskingEnabled());
+            assertEquals(CarouselWindow.MASK_MODE_OUTLINE, hero.activeMaskModeForTest());
+            assertEquals(CarouselWindow.MASK_MODE_OUTLINE, preview.activeMaskModeForTest());
+            assertFalse(hero.hasAppliedRenderEffectForTest());
+
+            governor.onStatusPush(token, ThermalGovernor.STATUS_NONE);
+            assertEquals(CarouselWindow.MASK_MODE_AGSL, hero.activeMaskModeForTest());
+            governor.onHeadroomPush(token, 1.1f, null);
+            assertEquals(CarouselWindow.MASK_MODE_OUTLINE, hero.activeMaskModeForTest());
+            mounted.mCarousel.setHardwareShaderMaskingEnabled(true);
+            governor.onHeadroomPush(token, 0f, null);
+            governor.onStatusPush(token, ThermalGovernor.STATUS_SEVERE);
+            assertEquals(CarouselWindow.MASK_MODE_AGSL, hero.activeMaskModeForTest());
+        } finally {
+            CarouselWindow.sShaderMaskFactoryForTest = null;
+        }
     }
 
     @Test

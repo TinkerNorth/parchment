@@ -397,7 +397,7 @@ final class CandidateStageProbes {
         list.setMultiSelectEnabled(true);
         final RecordingLassoListener lassoListener = new RecordingLassoListener();
         try (DragRangeSelectController lasso =
-                DragRangeSelectController.attach(list, list.getCheckedItems(), lassoListener)) {
+                DragRangeSelectController.attach(list, lassoListener)) {
             lasso.startSelection(0);
             lasso.updateSelection(2);
             JavaContractProbe.check(

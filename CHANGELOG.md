@@ -34,6 +34,9 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Changed
 
+- In the Views preview, call `DragRangeSelectController.attach(host, listener)`. The host owns checked items and enables multi-selection automatically for adapters with stable IDs. Use `getCheckedItemIds()` to read the selection.
+- Card deck and carousel auto-play controllers now implement `AutoCloseable`. Call `cancelActiveInteraction()` on a deck to cancel a pending dismissal without losing undo history.
+- Rounded carousel masks now default to outline clipping on TVs, low-memory devices and thermally throttled hosts. An explicit shader preference still takes precedence.
 - Both native Compose `ParchmentParallaxStage` overloads accept foreground `contentPadding`. When passing content lambdas positionally, name the content arguments to keep them after the new optional parameter.
 - Native Compose layouts track the focused key across layout changes, respect both padded viewport edges when the keyboard opens and expose item positions and headings to accessibility services.
 - The Compose Native source preview now uses `ParchmentCarouselPreset`, `ParchmentSection`, and `ParchmentHapticDetentType`. Pass local pixel coordinates to `ParchmentHingeBounds`. Implement `ParchmentItemExtentProvider` without a viewport argument for lists and shelves. Existing Views adapters keep their 3.1.0 contracts.
@@ -42,6 +45,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Pinches continue across column changes. Cancelling a deck drag or closing auto-play from a listener releases its pending work. A late scroll completion cannot reset auto-play on a new host. Cancelling range selection restores the original checked items, even when the selection mode changes during a callback. Nested scrolling parents can now claim the initial swipe before a deck or row gesture takes control.
 - Compose restores the saved reading position when data arrives after an empty first frame or the viewport regains space. A subsequent scroll request overrides the saved position. Finite pagers now honor restored positions too.
 - Grid and parallax placements retain 64-bit offsets through reversal and pane positioning. Folded displays release stale clip state, and fixed-rate TVs keep their default frame-rate vote.
 - In a [grid split by a foldable hinge](docs/USAGE.md#foldable-hinges-and-multi-pane-grids), a tile restricted to one pane now moves to the next row when it runs out of space. With very large lane counts, integer overflow could place it in a negative lane or in the wrong pane.

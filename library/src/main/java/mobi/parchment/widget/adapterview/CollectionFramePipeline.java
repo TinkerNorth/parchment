@@ -282,11 +282,8 @@ final class CollectionFramePipeline {
             mHasPendingDataSetChange = false;
             mLastLaidOutAdapterCount = mHost.getCount();
         }
-        mHost.mMotionHost.applyItemMotionPolicyIfNeeded();
-        final CardDeckTouchController cardDeck = mHost.mCardDeckController;
-        if (cardDeck != null) {
-            cardDeck.onHostLayoutComplete();
-        }
+        mHost.mMotionHost.mSpatialHost.applyItemMotionPolicyIfNeeded();
+        mHost.extensions().dispatchHostEvent(HostLifecycleHub.EVENT_LAYOUT_COMPLETE);
         mHost.prefetchCoordinator().drainWorkingRangeSpecUpdatesAfterLayout();
         return applied;
     }
@@ -374,7 +371,7 @@ final class CollectionFramePipeline {
         final FlingLayerCache flingCache = mTelemetry.flingLayerCache();
         return (mHost.mPassive && layoutManager.isPassiveSceneIsolated())
                 || (flingCache != null && flingCache.isActive())
-                || mHost.mMotionHost.needsParentRedrawForMotion()
+                || mHost.mMotionHost.mSpatialHost.needsParentRedrawForMotion()
                 || cellDivider.hasDivider()
                 || layoutManager.hasVisibleSectionDecorations()
                 || mHost.edges().isActive()
@@ -610,7 +607,7 @@ final class CollectionFramePipeline {
         final float previousSubpixel = mSubpixelOffset;
         final boolean supportsSubpixel =
                 !mHost.mPassive
-                        && mHost.mMotionHost.getItemMotionPolicy() == null
+                        && mHost.mMotionHost.mSpatialHost.mItemMotionPolicy == null
                         && layoutManager.supportsSubpixelCanvasTranslation();
         final boolean preConsumed =
                 requestedDisplacement != 0 && animation.getDisplacement() != requestedDisplacement;
