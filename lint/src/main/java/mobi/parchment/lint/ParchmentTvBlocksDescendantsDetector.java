@@ -24,7 +24,6 @@ import com.android.tools.lint.detector.api.XmlScanner;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiField;
-import com.intellij.psi.PsiType;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -32,13 +31,13 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import mobi.parchment.lint.UastCallAndSetterResolver.PropertySetterMatch;
+import org.jetbrains.uast.UBinaryExpression;
 import org.jetbrains.uast.UCallExpression;
-import org.jetbrains.uast.UClass;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
 import org.jetbrains.uast.UQualifiedReferenceExpression;
 import org.jetbrains.uast.UReferenceExpression;
-import org.jetbrains.uast.UastUtils;
 import org.w3c.dom.Attr;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -47,8 +46,10 @@ import org.w3c.dom.NodeList;
 
 /**
  * Flags {@code android:descendantFocusability="blocksDescendants"} or {@code
- * setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS)} on Parchment collections in
- * Leanback / Android TV apps, where blocking descendant focus breaks D-pad navigation into tiles.
+ * setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS)} (including Kotlin property
+ * assignments and {@code apply}/{@code with}/{@code run} scope blocks) on Parchment collections and
+ * parallax stages ({@code ParallaxView}, {@code RecyclerParallaxView}) in Leanback / Android TV
+ * apps, where blocking descendant focus breaks D-pad navigation into tiles.
  */
 public final class ParchmentTvBlocksDescendantsDetector extends Detector
         implements XmlScanner, SourceCodeScanner {
@@ -76,21 +77,6 @@ public final class ParchmentTvBlocksDescendantsDetector extends Detector
     private static final String CONST_FOCUS_BLOCK_DESCENDANTS = "FOCUS_BLOCK_DESCENDANTS";
     private static final int FOCUS_BLOCK_DESCENDANTS_VALUE = 0x60000;
 
-    private static final Set<String> PARCHMENT_COLLECTION_FQCNS =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.widget.adapterview.AbstractAdapterView",
-                                    "mobi.parchment.widget.adapterview.listview.ListView",
-                                    "mobi.parchment.widget.adapterview.gridview.GridView",
-                                    "mobi.parchment.widget.adapterview.gridpatternview"
-                                            + ".GridPatternView",
-                                    "mobi.parchment.widget.adapterview.masonrygridview"
-                                            + ".MasonryGridView",
-                                    "mobi.parchment.widget.adapterview.justifiedgridview"
-                                            + ".JustifiedGridView",
-                                    "mobi.parchment.widget.adapterview.MaskedCarouselView")));
-
     @Override
     public boolean appliesTo(final ResourceFolderType folderType) {
         return folderType == ResourceFolderType.LAYOUT;
@@ -110,7 +96,9 @@ public final class ParchmentTvBlocksDescendantsDetector extends Detector
             return;
         }
         final Element owner = attribute.getOwnerElement();
-        if (owner == null || !PARCHMENT_COLLECTION_FQCNS.contains(owner.getTagName())) {
+        if (owner == null
+                || !ParchmentSymbolCatalog.PARCHMENT_COLLECTION_FQCNS.contains(
+                        owner.getTagName())) {
             return;
         }
         final Incident incident =
@@ -127,7 +115,8 @@ public final class ParchmentTvBlocksDescendantsDetector extends Detector
 
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
-        return Collections.<Class<? extends UElement>>singletonList(UCallExpression.class);
+        return Arrays.<Class<? extends UElement>>asList(
+                UCallExpression.class, UBinaryExpression.class);
     }
 
     @Override
@@ -174,29 +163,21 @@ public final class ParchmentTvBlocksDescendantsDetector extends Detector
         return false;
     }
 
-    private static boolean isParchmentCollectionReceiver(
-            final UExpression receiver, final PsiType receiverType, final UElement site) {
-        if (receiverType != null) {
-            return ParchmentLintSupport.isTypeAssignableTo(
-                    receiverType, PARCHMENT_COLLECTION_FQCNS);
+    private static boolean isParchmentCollectionReceiver(final PropertySetterMatch match) {
+        // Strictly match by FQCN (never simple names) so android.widget.ListView / GridView
+        // never false-positive.
+        if (match.receiverType != null) {
+            return UastComposeAndSymbolSupport.isTypeAssignableTo(
+                    match.receiverType, ParchmentSymbolCatalog.PARCHMENT_COLLECTION_FQCNS);
         }
-        if (receiver != null) {
-            final PsiType exprType = receiver.getExpressionType();
-            return exprType != null
-                    && ParchmentLintSupport.isTypeAssignableTo(
-                            exprType, PARCHMENT_COLLECTION_FQCNS);
-        }
-        final UClass enclosing = UastUtils.getParentOfType(site, UClass.class, false);
-        if (enclosing != null) {
-            final PsiClass javaPsi = enclosing.getJavaPsi();
-            return ParchmentLintSupport.isClassOrSuperInSet(javaPsi, PARCHMENT_COLLECTION_FQCNS);
-        }
-        return false;
+        return match.fallbackClass != null
+                && UastComposeAndSymbolSupport.isClassOrSuperInSet(
+                        match.fallbackClass, ParchmentSymbolCatalog.PARCHMENT_COLLECTION_FQCNS);
     }
 
     private static boolean isFocusBlockDescendantsValue(
             final JavaContext context, final UExpression rawExpr) {
-        final UExpression expr = ParchmentLintSupport.unwrapArgument(rawExpr);
+        final UExpression expr = UastCallAndSetterResolver.unwrapArgument(rawExpr);
         if (expr == null) {
             return false;
         }
@@ -222,13 +203,14 @@ public final class ParchmentTvBlocksDescendantsDetector extends Detector
                 return false;
             }
             return CONST_FOCUS_BLOCK_DESCENDANTS.equals(
-                    ParchmentLintSupport.simpleReferenceName(leaf));
+                    UastComposeAndSymbolSupport.simpleReferenceName(leaf));
         }
         return false;
     }
 
     private final class TvBlocksDescendantsHandler extends UElementHandler {
         private final JavaContext mContext;
+        private final Set<PsiElement> mReportedAnchors = new HashSet<PsiElement>();
 
         TvBlocksDescendantsHandler(final JavaContext context) {
             mContext = context;
@@ -236,24 +218,41 @@ public final class ParchmentTvBlocksDescendantsDetector extends Detector
 
         @Override
         public void visitCallExpression(final UCallExpression node) {
-            if (!METHOD_SET_DESCENDANT_FOCUSABILITY.equals(ParchmentLintSupport.callName(node))) {
+            final PropertySetterMatch match =
+                    UastCallAndSetterResolver.matchSetterCall(
+                            node, METHOD_SET_DESCENDANT_FOCUSABILITY);
+            if (match != null) {
+                reportIfBlocked(match);
+            }
+        }
+
+        @Override
+        public void visitBinaryExpression(final UBinaryExpression node) {
+            final PropertySetterMatch match =
+                    UastCallAndSetterResolver.matchPropertyAssignment(
+                            node, ATTR_DESCENDANT_FOCUSABILITY, METHOD_SET_DESCENDANT_FOCUSABILITY);
+            if (match != null) {
+                reportIfBlocked(match);
+            }
+        }
+
+        private void reportIfBlocked(final PropertySetterMatch match) {
+            if (!isFocusBlockDescendantsValue(mContext, match.valueExpression)) {
                 return;
             }
-            final List<UExpression> args = node.getValueArguments();
-            if (args.size() != 1) {
+            if (!isParchmentCollectionReceiver(match)) {
                 return;
             }
-            if (!isFocusBlockDescendantsValue(mContext, args.get(0))) {
-                return;
-            }
-            if (!isParchmentCollectionReceiver(node.getReceiver(), node.getReceiverType(), node)) {
+            final PsiElement canonicalAnchor =
+                    UastComposeAndSymbolSupport.canonicalPsiElement(match.dedupeAnchor);
+            if (canonicalAnchor != null && !mReportedAnchors.add(canonicalAnchor)) {
                 return;
             }
             final Incident incident =
                     new Incident(
                             ISSUE,
-                            node,
-                            mContext.getLocation(node),
+                            match.reportNode,
+                            mContext.getLocation(match.reportNode),
                             "Do not call setDescendantFocusability(ViewGroup"
                                     + ".FOCUS_BLOCK_DESCENDANTS) on a Parchment collection in an"
                                     + " Android TV / Leanback app; it blocks D-pad focus from"

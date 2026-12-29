@@ -3,12 +3,31 @@
 
 package mobi.parchment.widget.adapterview;
 
+import mobi.parchment.engine.SpatialIndexEngine;
+
 /** Geometry in content coordinates for the adapter prefix needed by a spatial viewport. */
 abstract class SpatialIndex {
+    private static final class AspectRatioBridge implements SpatialIndexEngine.AspectRatioLookup {
+        private final ItemAspectRatios mLookup;
+
+        AspectRatioBridge(final ItemAspectRatios lookup) {
+            mLookup = lookup;
+        }
+
+        @Override
+        public float getItemAspectRatio(final int position) {
+            return mLookup.getItemAspectRatio(position);
+        }
+    }
+
     private final ItemAspectRatios mLookup;
 
     SpatialIndex(final ItemAspectRatios lookup) {
         mLookup = lookup;
+    }
+
+    static SpatialIndexEngine.AspectRatioLookup bridgeLookup(final ItemAspectRatios lookup) {
+        return lookup == null ? null : new AspectRatioBridge(lookup);
     }
 
     final float aspectRatio(final int position) {

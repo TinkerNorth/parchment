@@ -11,11 +11,15 @@ import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
+import androidx.annotation.NonNull;
+import java.lang.ref.WeakReference;
 import java.util.List;
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.Orientation;
 import mobi.parchment.widget.adapterview.PatternTileBridge;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
@@ -99,6 +103,32 @@ public class GridPatternView<ADAPTER extends Adapter>
         super.onDetachedFromWindow();
     }
 
+    private static final class ProgrammaticConfig {
+        final WeakReference<Context> mContext;
+        final Orientation mOrientation;
+        final SnapPosition mSnapPosition;
+
+        ProgrammaticConfig(
+                final Context context,
+                final Orientation orientation,
+                final SnapPosition snapPosition) {
+            mContext = new WeakReference<>(context);
+            mOrientation = orientation;
+            mSnapPosition = snapPosition;
+        }
+    }
+
+    private static final ThreadLocal<ProgrammaticConfig> PENDING_CONFIG = new ThreadLocal<>();
+
+    private static Context pushProgrammaticConfig(
+            final Context context, final Orientation orientation, final SnapPosition snapPosition) {
+        Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(orientation, "orientation");
+        Objects.requireNonNull(snapPosition, "snapPosition");
+        PENDING_CONFIG.set(new ProgrammaticConfig(context, orientation, snapPosition));
+        return context;
+    }
+
     /**
      * Creates a grid pattern view.
      *
@@ -106,6 +136,22 @@ public class GridPatternView<ADAPTER extends Adapter>
      */
     public GridPatternView(Context context) {
         super(context);
+    }
+
+    /**
+     * Creates a grid pattern view programmatically with the supplied scroll orientation and snap
+     * rule without XML inflation.
+     *
+     * @param context view context
+     * @param orientation scroll axis orientation
+     * @param snapPosition default cell snap rule
+     */
+    public GridPatternView(
+            @NonNull final Context context,
+            @NonNull final Orientation orientation,
+            @NonNull final SnapPosition snapPosition) {
+        super(pushProgrammaticConfig(context, orientation, snapPosition));
+        PENDING_CONFIG.remove();
     }
 
     /**
@@ -194,6 +240,14 @@ public class GridPatternView<ADAPTER extends Adapter>
     @Override
     protected AdapterViewInitializer<GridPatternGroup> getAdapterViewInitializer(
             Context context, AttributeSet attributeSet) {
+        final ProgrammaticConfig pending = PENDING_CONFIG.get();
+        final ProgrammaticConfig config;
+        if (pending != null) {
+            PENDING_CONFIG.remove();
+            config = attributeSet == null && pending.mContext.get() == context ? pending : null;
+        } else {
+            config = null;
+        }
         final GridPatternAttributes gridPatternAttributes =
                 new GridPatternAttributes(context, attributeSet);
 
@@ -202,14 +256,18 @@ public class GridPatternView<ADAPTER extends Adapter>
         final boolean isCircularScroll = gridPatternAttributes.isCircularScroll();
         final boolean snapToPosition = gridPatternAttributes.isSnapToPosition();
         final int viewPagerInterval = gridPatternAttributes.getViewPagerInterval();
-        final SnapPosition snapPosition = gridPatternAttributes.getSnapPosition();
+        final SnapPosition snapPosition =
+                config != null ? config.mSnapPosition : gridPatternAttributes.getSnapPosition();
         final boolean scrollWithinContent = gridPatternAttributes.scrollWithinContent();
         final boolean selectOnSnap = gridPatternAttributes.selectOnSnap();
         final boolean selectWhileScrolling = gridPatternAttributes.selectWhileScrolling();
         final Drawable divider = gridPatternAttributes.getDivider();
         final int dividerSize = gridPatternAttributes.getDividerSize();
         final float ratio = gridPatternAttributes.getRatio();
-        mIsVerticalScroll = gridPatternAttributes.isVertical();
+        mIsVerticalScroll =
+                config != null
+                        ? config.mOrientation == Orientation.vertical
+                        : gridPatternAttributes.isVertical();
 
         final GridPatternLayoutManagerAttributes gridLayoutManagerAttributes =
                 new GridPatternLayoutManagerAttributes(

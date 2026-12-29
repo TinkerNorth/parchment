@@ -13,13 +13,10 @@ import com.android.tools.lint.detector.api.Scope;
 import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiType;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UClass;
 import org.jetbrains.uast.UElement;
@@ -51,19 +48,6 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
                     new Implementation(
                             ParchmentUnrememberedAdapterDetector.class, Scope.JAVA_FILE_SCOPE));
 
-    private static final Set<String> TRACKED_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "android.widget.Adapter",
-                                    "android.widget.BaseAdapter",
-                                    "android.widget.ListAdapter",
-                                    "mobi.parchment.compose.ParallaxLayers",
-                                    "Adapter",
-                                    "BaseAdapter",
-                                    "ListAdapter",
-                                    "ParallaxLayers")));
-
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
         return Collections.<Class<? extends UElement>>singletonList(UCallExpression.class);
@@ -75,14 +59,20 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
     }
 
     private static boolean isTrackedAdapterExpression(final UExpression expression) {
-        final UExpression unwrapped = ParchmentLintSupport.unwrapCallExpression(expression);
+        final UExpression unwrapped = UastCallAndSetterResolver.unwrapCallExpression(expression);
         final PsiType type = unwrapped.getExpressionType();
-        if (type != null && ParchmentLintSupport.isTypeAssignableTo(type, TRACKED_TYPES)) {
+        if (type != null
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        type, ParchmentSymbolCatalog.ADAPTER_TRACKED_TYPES)) {
             return true;
         }
         if (unwrapped instanceof UCallExpression) {
-            final String name = ParchmentLintSupport.callName((UCallExpression) unwrapped);
-            return name != null && (name.endsWith("Adapter") || "ParallaxLayers".equals(name));
+            final String name = UastCallAndSetterResolver.callName((UCallExpression) unwrapped);
+            return name != null
+                    && (name.endsWith("Adapter")
+                            || ParchmentSymbolCatalog.simpleNameOf(
+                                            ParchmentSymbolCatalog.PARALLAX_LAYERS_FQCN)
+                                    .equals(name));
         }
         return false;
     }
@@ -119,18 +109,18 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
 
         @Override
         public boolean visitLambdaExpression(final ULambdaExpression node) {
-            return ParchmentLintSupport.isNonComposableLambdaBoundary(node);
+            return UastComposeAndSymbolSupport.isNonComposableLambdaBoundary(node);
         }
 
         @Override
         public boolean visitLocalVariable(final ULocalVariable node) {
             final UExpression init = node.getUastInitializer();
-            final String key = ParchmentLintSupport.resolveDeclaredVariableKey(node);
+            final String key = UastComposeAndSymbolSupport.resolveDeclaredVariableKey(node);
             if (init != null
                     && key != null
-                    && ParchmentLintSupport.isInsideComposable(node)
-                    && !ParchmentLintSupport.isRememberCall(init)
-                    && ParchmentLintSupport.isAllocationExpression(init)
+                    && UastComposeAndSymbolSupport.isInsideComposable(node)
+                    && !UastComposeAndSymbolSupport.isRememberCall(init)
+                    && UastComposeAndSymbolSupport.isAllocationExpression(init)
                     && isTrackedAdapterExpression(init)) {
                 mUnremembered.put(key, init);
             }
@@ -147,23 +137,23 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
 
         @Override
         public void visitCallExpression(final UCallExpression node) {
-            final String name = ParchmentLintSupport.callName(node);
-            if (name == null || !ParchmentLintSupport.COMPOSE_BRIDGE_HOSTS.contains(name)) {
+            final String name = UastCallAndSetterResolver.callName(node);
+            if (name == null || !ParchmentSymbolCatalog.COMPOSE_BRIDGE_HOSTS.contains(name)) {
                 return;
             }
-            if (!ParchmentLintSupport.isInsideComposable(node)) {
+            if (!UastComposeAndSymbolSupport.isInsideComposable(node)) {
                 return;
             }
-            final UMethod enclosing = ParchmentLintSupport.enclosingMethod(node);
+            final UMethod enclosing = UastComposeAndSymbolSupport.enclosingMethod(node);
             final Map<String, UExpression> unrememberedLocals =
                     collectUnrememberedLocals(enclosing);
             final List<UExpression> args = node.getValueArguments();
             for (int i = 0; i < args.size(); i++) {
-                final UExpression arg = ParchmentLintSupport.unwrapArgument(args.get(i));
-                if (ParchmentLintSupport.isRememberCall(arg)) {
+                final UExpression arg = UastCallAndSetterResolver.unwrapArgument(args.get(i));
+                if (UastComposeAndSymbolSupport.isRememberCall(arg)) {
                     continue;
                 }
-                if (ParchmentLintSupport.isAllocationExpression(arg)
+                if (UastComposeAndSymbolSupport.isAllocationExpression(arg)
                         && isTrackedAdapterExpression(arg)) {
                     mContext.report(
                             ISSUE,
@@ -174,9 +164,9 @@ public final class ParchmentUnrememberedAdapterDetector extends Detector
                                     + name
                                     + ".");
                 } else {
-                    final String key = ParchmentLintSupport.resolveVariableKey(arg);
+                    final String key = UastComposeAndSymbolSupport.resolveVariableKey(arg);
                     if (key != null && unrememberedLocals.containsKey(key)) {
-                        final String refName = ParchmentLintSupport.simpleReferenceName(arg);
+                        final String refName = UastComposeAndSymbolSupport.simpleReferenceName(arg);
                         mContext.report(
                                 ISSUE,
                                 arg,

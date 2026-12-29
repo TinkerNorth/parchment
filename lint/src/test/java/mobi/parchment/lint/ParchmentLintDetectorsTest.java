@@ -8,12 +8,12 @@ import static com.android.tools.lint.checks.infrastructure.TestFiles.java;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.kotlin;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.manifest;
 import static com.android.tools.lint.checks.infrastructure.TestFiles.xml;
-import static com.android.tools.lint.checks.infrastructure.TestLintTask.lint;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import com.android.tools.lint.checks.infrastructure.TestFile;
+import com.android.tools.lint.checks.infrastructure.TestLintTask;
 import com.android.tools.lint.client.api.LintClient;
 import com.android.tools.lint.detector.api.ApiKt;
 import com.android.tools.lint.detector.api.Issue;
@@ -23,12 +23,37 @@ import com.intellij.psi.PsiField;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.Set;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.junit.runners.Parameterized;
 
+/**
+ * Full Parchment Lint detector test suite parameterized across Kotlin 1.9 (K1 language semantics)
+ * and Kotlin 2.0 (K2 language semantics) under Android Lint's FIR/K2 UAST engine and default {@code
+ * TestMode} source transformations.
+ */
+@RunWith(Parameterized.class)
 public final class ParchmentLintDetectorsTest {
+
+    @Parameterized.Parameters(name = "kotlin={0}")
+    public static Collection<Object[]> kotlinLanguageModes() {
+        return Arrays.asList(new Object[][] {{"1.9"}, {"2.0"}});
+    }
+
+    private final String mKotlinLanguageLevel;
+
+    public ParchmentLintDetectorsTest(final String kotlinLanguageLevel) {
+        mKotlinLanguageLevel = kotlinLanguageLevel;
+    }
+
+    private TestLintTask lint() {
+        return TestLintTask.lint().kotlinLanguageLevel(mKotlinLanguageLevel);
+    }
 
     private static final TestFile COMPOSE_STUBS =
             kotlin(
@@ -117,6 +142,11 @@ public final class ParchmentLintDetectorsTest {
                             + "class ParchmentViewabilityTracker\n"
                             + "class ParchmentAutoPlayController\n"
                             + "class ParchmentHapticDetentController\n"
+                            + "class StickyHeaderState(val key: Long = 0L, val index: Int = 0,"
+                            + " val pinProgress: Float = 0f)\n"
+                            + "class ParchmentSlotDecorationState(val index: Int = 0, val key:"
+                            + " Long = 0L, val progress: Float = 0f, val isFocused: Boolean ="
+                            + " false, val visibleFraction: Float = 0f)\n"
                             + "class ParchmentPattern(val items: List<Any>) {\n"
                             + "    companion object {\n"
                             + "        fun vertical(items: List<Any>): ParchmentPattern ="
@@ -137,6 +167,26 @@ public final class ParchmentLintDetectorsTest {
                             + "    )\n"
                             + "}\n"
                             + "interface ParchmentListScope : ParchmentPatternScope\n"
+                            + "class ParchmentCardDeckScope {\n"
+                            + "    fun items(\n"
+                            + "        count: Int,\n"
+                            + "        key: ((Int) -> Long)? = null,\n"
+                            + "        contentType: (Int) -> Any? = { null },\n"
+                            + "        itemContent: @Composable ParchmentItemScope.(Int) -> Unit,\n"
+                            + "    ) {}\n"
+                            + "}\n"
+                            + "fun <T> ParchmentCardDeckScope.items(\n"
+                            + "    items: List<T>,\n"
+                            + "    key: ((T) -> Long)? = null,\n"
+                            + "    contentType: (T) -> Any? = { null },\n"
+                            + "    itemContent: @Composable ParchmentItemScope.(T) -> Unit,\n"
+                            + ") {}\n"
+                            + "fun <T> ParchmentCardDeckScope.itemsIndexed(\n"
+                            + "    items: List<T>,\n"
+                            + "    key: ((Int, T) -> Long)? = null,\n"
+                            + "    contentType: (Int, T) -> Any? = { _, _ -> null },\n"
+                            + "    itemContent: @Composable ParchmentItemScope.(Int, T) -> Unit,\n"
+                            + ") {}\n"
                             + "fun <T> ParchmentPatternScope.items(\n"
                             + "    items: List<T>,\n"
                             + "    key: ((T) -> Long)? = null,\n"
@@ -172,7 +222,7 @@ public final class ParchmentLintDetectorsTest {
                             + ") {}\n"
                             + "@Composable fun LazyParchmentCardDeck(\n"
                             + "    state: ParchmentCardDeckState,\n"
-                            + "    content: ParchmentPatternScope.() -> Unit = {},\n"
+                            + "    content: ParchmentCardDeckScope.() -> Unit = {},\n"
                             + ") {}\n"
                             + "@Composable fun ParchmentMorphContainer(\n"
                             + "    content: @Composable () -> Unit = {},\n"
@@ -452,11 +502,11 @@ public final class ParchmentLintDetectorsTest {
                                         return null;
                                     }
                                 });
-        assertTrue(ParchmentLintSupport.isCompiledPsi(compiledField));
-        assertEquals(-1, ParchmentLintSupport.elementOffset(compiledField));
+        assertTrue(UastComposeAndSymbolSupport.isCompiledPsi(compiledField));
+        assertEquals(-1, UastComposeAndSymbolSupport.elementOffset(compiledField));
         assertEquals(
                 "compiled:androidx.recyclerview.widget.RecyclerView.State#mTargetPosition",
-                ParchmentLintSupport.psiElementKey(compiledField, "mTargetPosition"));
+                UastComposeAndSymbolSupport.psiElementKey(compiledField, "mTargetPosition"));
     }
 
     @Test
@@ -2072,6 +2122,734 @@ public final class ParchmentLintDetectorsTest {
                         badJava,
                         badKotlin)
                 .issues(ParchmentTvBlocksDescendantsDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectClean();
+    }
+
+    // Pre-compiled Kotlin 2.2 JAR for mobi.parchment.compose.ParchmentShelf overloads
+    // (shelfId: Long, adapter, state, modifier = ...) and (maxItems: Int, adapter, modifier = ...)
+    // whose .class files expose JVM synthetic parameter names (p0, p1, ...) to verify mixed
+    // positional + named argument resolution against compiled Kotlin AARs.
+    private static final TestFile COMPILED_COMPOSE_HOST_JAR =
+            bytes(
+                    "libs/compiled-parchment-compose.jar",
+                    Base64.getDecoder()
+                            .decode(
+                                    "UEsDBBQACAgIAAAAIQAAAAAAAAAAAAAAAAAUAA0ATUVUQS1JTkYvTUFOSUZFU1QuTUZVVAUAAQCm"
+                                        + "zhL+ygAA803My0xLLS7RDUstKs7Mz7NSMNQz4OVyLkpNLElN0XWqtFLwSi1xKkrMzCtW8M4vycnM"
+                                        + "4+Xi5QIAUEsHCK8TKa85AAAANwAAAFBLAwQUAAgICAAAACEAAAAAAAAAAAAAAAAALQAJAG1vYmkv"
+                                        + "cGFyY2htZW50L2NvbXBvc2UvQ29tcGlsZWRNb2RpZmllci5jbGFzc1VUBQABAKbOEpVSTW8TMRB9"
+                                        + "4y35WFJICR8J5aOlkUovbFs4UYRURSBWSoNEql568m7c4mRjV2sn4pi/BNw4oEjc+FGI2QXBgUux"
+                                        + "LM/Mm/Ebz5O///jyFcAzdAnbU5vo6ELm6fupMj5K7fTCOhX12OpMjY7sSJ9plVdBhOZYzmWUSXMe"
+                                        + "vU3GKvVVBITaizTTRvuXhODxzglh75Kc3QKQRltTRZUQdrvxYHh8OOi9Ijzt/zfJQQN1hHXUcJVQ"
+                                        + "/wM3sFqgAtcIW32bn0dj5ZNcauMiaYz10nOViwbWD2ZZdkBY60+s55GiI+XlSHrJmJjOA9ZMFAcI"
+                                        + "NCkclkR80IW3y95oj7C5XIShaItQNNlbLmpn7eViQ+yLXXpO4tuiEhSF+4Sdy87Hvblfq/cr/cY6"
+                                        + "P/SzxD2ZeML6u5nxeqpiM9dOJ5k6/DsPYaVnR4rQiI1ReS+TzilGw6Gd5al6zT0Ind8EJ/9cr/A7"
+                                        + "sVLO2ikEZPuQowrbZonWcKWMNjhqsS1W9RMan3H9YxkE2OQzLEsFU3TwqBAQD7BVfj7WmSlunCKI"
+                                        + "0Sr3TdyKcRt3YrTROQU53MU65x3uOdx3WP0JUEsHCCrzKjmyAQAAuQIAAFBLAwQUAAgICAAAACEA"
+                                        + "AAAAAAAAAAAAAAAANwAJAG1vYmkvcGFyY2htZW50L2NvbXBvc2UvQ29tcGlsZWRNb2RpZmllciRD"
+                                        + "b21wYW5pb24uY2xhc3NVVAUAAQCmzhKVUctu00AUPTN2E8c1NG15pLwfoVAWuClILKiQSgQiUppK"
+                                        + "pIqEspo4A53G9lSeScWyKz6EP6hYVAIJVV3yUYg7Duq6+HHvnTPnHs89/v3nxy8AL7DK0Mr0SMUH"
+                                        + "okj2MpnbONHZgTYyblNWqRxv67H6pGTRdIDIlc6rYAz1fXEo4lTkn+Od0b5MbBUew+MLilUxx1DZ"
+                                        + "VLmyrxm8J2uDCFUEIXzUGHy7pwzD8+5/H+0VQ7CZpKVuCO7Ewmaz0+vvbvXabyMsIKoRXGdY7E60"
+                                        + "JWK8La0YCyuolWeHHtnCXQADm7iCZuVflKvWqRq3GFZPj6KQN/jsDXhw9tVrnB5t8HX2phbws28V"
+                                        + "P+B1z7E3GNYuOgUdoHY+CMNye8Z7r43t2+nIPJtYsqatx5Jhoaty2ZtmI1nsilFKyFJXJyIdiEK5"
+                                        + "9T8w6uS5LNqpMEaSoWFfT4tEvlNub+XDNLcqkwNlFJG38lxbYenTBi2yyCcDKmD1hvPMmUI3/SFC"
+                                        + "79EqdvZQnnt6gvC43L5PsVKCPh5QjGYEzJftAS6dN18ntrvmf4J/PMHl71g8LgEPDymGROMkdQcr"
+                                        + "aJbSd/GI8kvCl0hweQivgyvlcxXXOqTX6BD3xhDM4CZuDeEbRAa3DaoGwV9QSwcIus9n3N0BAADt"
+                                        + "AgAAUEsDBBQACAgIAAAAIQAAAAAAAAAAAAAAAAAsAAkAbW9iaS9wYXJjaG1lbnQvY29tcG9zZS9D"
+                                        + "b21waWxlZEFkYXB0ZXIuY2xhc3NVVAUAAQCmzhKNjs9Kw0AQxr/daFvjv9Yq1BcQT25bvHkqBbFQ"
+                                        + "ESx4yWmTrLpNshuym+Kxz+VBCt58KHHSvoAzw8wH8zG/+fn9/AJwiwuGq8LGWpSySt4LZbxIbFFa"
+                                        + "p8SUps5VOkll6VXVBmPoLuVKilyaN/EUL1Xi2wgYevPM+lwb8ai8TKWXdwy8WAVE4E0DA8saQRf4"
+                                        + "h27UkFQ6YrjcrDshH/CQd0m9DjbrMR+y73UraAxjhuv5/94jJGH60932wTq/8HXsbjLPEC5sXSXq"
+                                        + "nuxEfK6N14V60U7HuZoYY7302hrXIiT2sAuO/raf4ZzmiG7vU7YiBDO0t9XBwQwhDmc4wnEE5nCC"
+                                        + "0wjcoevQ+wNQSwcI3lXpUggBAABiAQAAUEsDBBQACAgIAAAAIQAAAAAAAAAAAAAAAAAvAAkAbW9i"
+                                        + "aS9wYXJjaG1lbnQvY29tcG9zZS9Db21waWxlZFNoZWxmU3RvcmUuY2xhc3NVVAUAAQCmzhKNUMtK"
+                                        + "AzEUPcm00zpWre/6WrjzAY6K4EIRtCAWqoKVbrrKTKONnUlkkorLfot/4EpwIcWlHyUmox8ghHPv"
+                                        + "OeeSnNyv7/cPAAdYI9hMVSTCR5bFvZRLE8YqfVSah3VbRcK7rR5P7lpGZbwEQlB9YE8sTJi8D6+j"
+                                        + "Bx6bEjwC/1hIYU4IvI3NdgVF+AEKKBEUTE9ogu3mv185Iphu9pVJhAwvuWFdZpjVaPrk2cjUAQhI"
+                                        + "3zU2D30Wrtu1XXePYH00rAS0RgNaHQ0DWqa10XCf7pKz0ueLXyjTqucG94m7Y7b+G+JCadMyg0jv"
+                                        + "9I1NXFddTjDVFJJfDdKIZ7csSqwy01QxS9osE47/iUFLDbKYnwtHlm4G0oiUt4UW1j2VUhlmhJIa"
+                                        + "e6B2IX/Z3X4s1iwLcw4Ut95QfnUfxJJFPxfLWLZY+R3AGILcX8lxEau2Hlpv3HqVDrwGJvIziakG"
+                                        + "qphuYAazHRCNOcx3UNAINBY0ihr+D1BLBwhav/bscAEAAAECAABQSwMEFAAICAgAAAAhAAAAAAAA"
+                                        + "AAAAAAAAAC8ACQBtb2JpL3BhcmNobWVudC9jb21wb3NlL0NvbXBvc2VIb3N0U3R1YnNLdC5jbGFz"
+                                        + "c1VUBQABAKbOEsVVW08bRxT+Zm3j9WLDYgzBbqC0uMUEkwWS3uKmUYoUZRNDqrrlhb6M1wMs3gva"
+                                        + "WaNIlSr+Q5/6M9on1IeK5/6oqmfGLoEUNURqVdk635kzZ8585+Lx73/8+huA+3jEsBLGXd855ol3"
+                                        + "GIoodbw4PI6lcLaG+DSWaScddOXzNA/GYB/xE+4EPDpwXnSPhEfWDMPEV3+d7xyKYJ/htPGs/Q+B"
+                                        + "/UD0Hvf4cSqS1pv8dMROGifija7bcc/f9ynmyi7DUjtODpwjkXYT7kfS4VEUpzz1Y9J34nRnEAQt"
+                                        + "hjwf0jBhMiz04zTwI+foJHT8iKwRDxw3ShM673syD4thxjsUXn8UgNLmoSBHhuVG+/XStC5ZOirI"
+                                        + "ARErooiShXFMMOQkERImbAYzHHE3USZWUiXt9hjYM4bGTUvJsPoW1aTe37igDLNXW1zviX0+CFKG"
+                                        + "H//fVrt/L7vq/vINz+fxDkNBWXlEo8Fw76Y31y8OtYqYx0IBt/FuETmMWTDwHsO3DfffKsyVwTZD"
+                                        + "/tJNRShpOlyGw//gmmuLqnJbUrktM0y1Rz+VbZHSLyjlNCFGeJKhV8VQAsStT6aXvlqtk9bbYPj+"
+                                        + "/LRunZ9ahm0MoaBhzrgGbLPWsM9Pa8Y62xyzDcIMYZYwRzhGmN80TeVmrBdqi69cLcLxC9cLF0Vh"
+                                        + "kyliG2/d4DzuM0y//iLe7dP0Z7finmCYbPuR2BmEXZF8w7sBWcrt2OPBLk98tR4Z618PotQPhRud"
+                                        + "+NIn08UD8vjV68RQ6qTc62/z49GxohtFItkKuJSCtq1OPEg88cRXe9VRyN1hwEtxsEG9yqpmkKyq"
+                                        + "waT1J7T6jjBHWGmWC2eYXCtPkaxmy9MEP6sO4lOSY1SqaUziM9Lv6DgV+szoeBWYmCU/pdm4hYzW"
+                                        + "ypgjvwekz2T1COSvSrtANGqkKxJfEgW1U53J2eYPP2H8Fyye4/aD7EJzrZo9w/tDJi2SGTBbU5rQ"
+                                        + "F1l0+QRda+mklkZJPSdUu6VVnVTzmmyKxF5lszh0RB0f6GxKOhumNZWDoXOYzFzD/sMR+4cUQpdw"
+                                        + "Pk/crSH37dpq8wyNK8RLl4hPEYsK3TFFq891Igwf0asxT4Ef6kMf4wvCF2RfofB39pBxsaq/TawR"
+                                        + "4q4LB+t7YKq7m3soSvoTwT2JipamxKyELXFLoiwxJ1En+59QSwcILo8XB3ADAADvBwAAUEsDBBQA"
+                                        + "CAgIAAAAIQAAAAAAAAAAAAAAAAAbAAkATUVUQS1JTkYvbWFpbi5rb3RsaW5fbW9kdWxlVVQFAAEA"
+                                        + "ps4SY2BgYGZgYGCCYjDg0uESy81PytQrSCxKzshNzSvRS87PLcgvThUScoYwPPKLS4JLSpOKvUuU"
+                                        + "GLQYAFBLBwh+/OXUOgAAAEYAAABQSwECFAAUAAgICAAAACEArxMprzkAAAA3AAAAFAANAAAAAAAA"
+                                        + "AAAAAAAAAAAATUVUQS1JTkYvTUFOSUZFU1QuTUZVVAUAAQCmzhL+ygAAUEsBAhQAFAAICAgAAAAh"
+                                        + "ACrzKjmyAQAAuQIAAC0ACQAAAAAAAAAAAAAAiAAAAG1vYmkvcGFyY2htZW50L2NvbXBvc2UvQ29t"
+                                        + "cGlsZWRNb2RpZmllci5jbGFzc1VUBQABAKbOElBLAQIUABQACAgIAAAAIQC6z2fc3QEAAO0CAAA3"
+                                        + "AAkAAAAAAAAAAAAAAJ4CAABtb2JpL3BhcmNobWVudC9jb21wb3NlL0NvbXBpbGVkTW9kaWZpZXIk"
+                                        + "Q29tcGFuaW9uLmNsYXNzVVQFAAEAps4SUEsBAhQAFAAICAgAAAAhAN5V6VIIAQAAYgEAACwACQAA"
+                                        + "AAAAAAAAAAAA6QQAAG1vYmkvcGFyY2htZW50L2NvbXBvc2UvQ29tcGlsZWRBZGFwdGVyLmNsYXNz"
+                                        + "VVQFAAEAps4SUEsBAhQAFAAICAgAAAAhAFq/9uxwAQAAAQIAAC8ACQAAAAAAAAAAAAAAVAYAAG1v"
+                                        + "YmkvcGFyY2htZW50L2NvbXBvc2UvQ29tcGlsZWRTaGVsZlN0b3JlLmNsYXNzVVQFAAEAps4SUEsB"
+                                        + "AhQAFAAICAgAAAAhAC6PFwdwAwAA7wcAAC8ACQAAAAAAAAAAAAAAKggAAG1vYmkvcGFyY2htZW50"
+                                        + "L2NvbXBvc2UvQ29tcG9zZUhvc3RTdHVic0t0LmNsYXNzVVQFAAEAps4SUEsBAhQAFAAICAgAAAAh"
+                                        + "AH785dQ6AAAARgAAABsACQAAAAAAAAAAAAAAAAwAAE1FVEEtSU5GL21haW4ua290bGluX21vZHVs"
+                                        + "ZVVUBQABAKbOElBLBQYAAAAABwAHAKICAACMDAAAAAA="));
+
+    @Test
+    public void constantShelfIdHandlesCompiledAarMixedPositionalAndNamedArgs() {
+        lint().files(
+                        COMPILED_COMPOSE_HOST_JAR,
+                        kotlin(
+                                "package sample\n"
+                                        + "import mobi.parchment.compose.CompiledAdapter\n"
+                                        + "import mobi.parchment.compose.CompiledModifier\n"
+                                        + "import mobi.parchment.compose.CompiledShelfStore\n"
+                                        + "import mobi.parchment.compose.ParchmentShelf\n"
+                                        + "fun mixedCompiledCalls(\n"
+                                        + "    adapter: CompiledAdapter,\n"
+                                        + "    store: CompiledShelfStore,\n"
+                                        + ") {\n"
+                                        + "    for (i in 0..3) {\n"
+                                        + "        // Mixed positional ID + trailing named arg:"
+                                        + " MUST flag!\n"
+                                        + "        ParchmentShelf(1L, adapter, store, modifier ="
+                                        + " CompiledModifier)\n"
+                                        + "        // All named with constant ID: MUST flag!\n"
+                                        + "        ParchmentShelf(\n"
+                                        + "            shelfId = 2L,\n"
+                                        + "            adapter = adapter,\n"
+                                        + "            state = store,\n"
+                                        + "            modifier = CompiledModifier,\n"
+                                        + "        )\n"
+                                        + "        // Mixed positional dynamic ID + named arg:"
+                                        + " CLEAN\n"
+                                        + "        ParchmentShelf(i.toLong(), adapter, store,"
+                                        + " modifier = CompiledModifier)\n"
+                                        + "        // Compiled non-ID Int overload with named arg:"
+                                        + " CLEAN\n"
+                                        + "        ParchmentShelf(42, adapter, modifier ="
+                                        + " CompiledModifier)\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentConstantShelfIdDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(2);
+    }
+
+    @Test
+    public void tvBlocksDescendantsCoversParallaxViewsScopeFunctionsAndKotlinPropertyAssignment() {
+        final TestFile viewGroupStub =
+                java(
+                        "package android.view;\n"
+                                + "public class ViewGroup {\n"
+                                + "    public static final int FOCUS_BEFORE_DESCENDANTS ="
+                                + " 0x20000;\n"
+                                + "    public static final int FOCUS_AFTER_DESCENDANTS ="
+                                + " 0x40000;\n"
+                                + "    public static final int FOCUS_BLOCK_DESCENDANTS ="
+                                + " 0x60000;\n"
+                                + "    public void setDescendantFocusability(int focusability)"
+                                + " {}\n"
+                                + "    public int getDescendantFocusability() { return 0; }\n"
+                                + "}\n");
+        final TestFile frameworkListStub =
+                java(
+                        "package android.widget;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "public class ListView extends ViewGroup {}\n");
+        final TestFile abstractAdapterViewStub =
+                java(
+                        "package mobi.parchment.widget.adapterview;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "public abstract class AbstractAdapterView extends ViewGroup"
+                                + " {}\n");
+        final TestFile parchmentListStub =
+                java(
+                        "package mobi.parchment.widget.adapterview.listview;\n"
+                                + "import mobi.parchment.widget.adapterview.AbstractAdapterView;\n"
+                                + "public class ListView extends AbstractAdapterView {}\n");
+        final TestFile parallaxViewStub =
+                java(
+                        "package mobi.parchment.widget.adapterview;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "public final class ParallaxView extends ViewGroup {}\n");
+        final TestFile recyclerParallaxViewStub =
+                java(
+                        "package mobi.parchment.widget.adapterview;\n"
+                                + "import android.view.ViewGroup;\n"
+                                + "public final class RecyclerParallaxView extends ViewGroup"
+                                + " {}\n");
+        final TestFile tvManifest =
+                manifest(
+                        "<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                                + "    package=\"sample.tv\">\n"
+                                + "    <uses-feature android:name=\"android.software.leanback\""
+                                + " android:required=\"false\" />\n"
+                                + "</manifest>\n");
+        final TestFile parallaxXml =
+                xml(
+                        "res/layout/tv_parallax.xml",
+                        "<LinearLayout"
+                            + " xmlns:android=\"http://schemas.android.com/apk/res/android\"\n"
+                            + "    android:layout_width=\"match_parent\"\n"
+                            + "    android:layout_height=\"match_parent\">\n"
+                            + "    <mobi.parchment.widget.adapterview.ParallaxView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"match_parent\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.RecyclerParallaxView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"match_parent\"\n"
+                            + "        android:descendantFocusability=\"blocksDescendants\" />\n"
+                            + "    <mobi.parchment.widget.adapterview.ParallaxView\n"
+                            + "        android:layout_width=\"match_parent\"\n"
+                            + "        android:layout_height=\"match_parent\"\n"
+                            + "        android:descendantFocusability=\"afterDescendants\" />\n"
+                            + "</LinearLayout>\n");
+        final TestFile kotlinScopes =
+                kotlin(
+                        "package sample\n"
+                                + "import android.view.ViewGroup\n"
+                                + "import mobi.parchment.widget.adapterview.ParallaxView\n"
+                                + "import mobi.parchment.widget.adapterview.RecyclerParallaxView\n"
+                                + "import mobi.parchment.widget.adapterview.listview.ListView\n"
+                                + "class KotlinCustomList : ListView() {\n"
+                                + "    var customProp: Int = 0\n"
+                                + "    fun configureSelf() {\n"
+                                + "        descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "}\n"
+                                + "fun configureScopes(\n"
+                                + "    listView: ListView,\n"
+                                + "    parallax: ParallaxView,\n"
+                                + "    recyclerParallax: RecyclerParallaxView,\n"
+                                + "    androidList: android.widget.ListView,\n"
+                                + ") {\n"
+                                + "    listView.apply {\n"
+                                + "        descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "    with(listView) {\n"
+                                + "        descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "    listView.run {\n"
+                                + "        descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "    parallax.apply {\n"
+                                + "        setDescendantFocusability("
+                                + "ViewGroup.FOCUS_BLOCK_DESCENDANTS)\n"
+                                + "    }\n"
+                                + "    with(recyclerParallax) {\n"
+                                + "        descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "    listView.also {\n"
+                                + "        it.descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "    listView.let { v ->\n"
+                                + "        v.descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "    }\n"
+                                + "    // Inner non-Parchment scope MUST NOT false-positive!\n"
+                                + "    listView.apply {\n"
+                                + "        androidList.apply {\n"
+                                + "            descendantFocusability ="
+                                + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                + "        }\n"
+                                + "    }\n"
+                                + "    // Safe mode in scope MUST NOT false-positive!\n"
+                                + "    parallax.apply {\n"
+                                + "        descendantFocusability ="
+                                + " ViewGroup.FOCUS_AFTER_DESCENDANTS\n"
+                                + "    }\n"
+                                + "}\n");
+
+        // 2 XML (ParallaxView + RecyclerParallaxView) + 1 subclass implicit + 7 scope functions =
+        // 10 errors (never double-reported across UCallExpression / UBinaryExpression).
+        lint().files(
+                        tvManifest,
+                        viewGroupStub,
+                        frameworkListStub,
+                        abstractAdapterViewStub,
+                        parchmentListStub,
+                        parallaxViewStub,
+                        recyclerParallaxViewStub,
+                        parallaxXml,
+                        kotlinScopes)
+                .issues(ParchmentTvBlocksDescendantsDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(10);
+
+        // Pure Kotlin property assignment (UBinaryExpression(ASSIGN) in K2 UAST without Java
+        // synthetic setter lowering) across direct write and apply/with/run scope blocks.
+        final TestFile kotlinPropertyHostStub =
+                kotlin(
+                        "package mobi.parchment.widget.adapterview\n"
+                                + "open class ParallaxView {\n"
+                                + "    var descendantFocusability: Int = 0\n"
+                                + "}\n");
+        lint().files(
+                        tvManifest,
+                        viewGroupStub,
+                        kotlinPropertyHostStub,
+                        kotlin(
+                                "package sample\n"
+                                        + "import android.view.ViewGroup\n"
+                                        + "import mobi.parchment.widget.adapterview.ParallaxView\n"
+                                        + "fun configureKotlinProperty(pv: ParallaxView) {\n"
+                                        + "    pv.descendantFocusability ="
+                                        + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                        + "    pv.apply {\n"
+                                        + "        descendantFocusability ="
+                                        + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                        + "    }\n"
+                                        + "    with(pv) {\n"
+                                        + "        descendantFocusability ="
+                                        + " ViewGroup.FOCUS_BLOCK_DESCENDANTS\n"
+                                        + "    }\n"
+                                        + "    pv.run {\n"
+                                        + "        descendantFocusability ="
+                                        + " ViewGroup.FOCUS_AFTER_DESCENDANTS\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentTvBlocksDescendantsDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(3);
+    }
+
+    @Test
+    public void missingStableKeyCoversRealParchmentCardDeckScope() {
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.foundation.layout.Box\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import androidx.compose.ui.Modifier\n"
+                                    + "import mobi.parchment.compose.lazy.LazyParchmentCardDeck\n"
+                                    + "import mobi.parchment.compose.lazy.ParchmentCardDeckState\n"
+                                    + "import mobi.parchment.compose.lazy.items\n"
+                                    + "import mobi.parchment.compose.lazy.itemsIndexed\n"
+                                    + "@Composable\n"
+                                    + "fun BadDeck(deck: ParchmentCardDeckState, cards: List<Long>)"
+                                    + " {\n"
+                                    + "    LazyParchmentCardDeck(state = deck) {\n"
+                                    + "        items(5) { _ ->\n"
+                                    + "            Box(Modifier.animateItem())\n"
+                                    + "        }\n"
+                                    + "        items(cards) { _ ->\n"
+                                    + "            Box(Modifier.animateItem())\n"
+                                    + "        }\n"
+                                    + "        itemsIndexed(cards) { _, _ ->\n"
+                                    + "            Box(Modifier.animateItem())\n"
+                                    + "        }\n"
+                                    + "    }\n"
+                                    + "}\n"
+                                    + "@Composable\n"
+                                    + "fun GoodDeck(deck: ParchmentCardDeckState, cards:"
+                                    + " List<Long>) {\n"
+                                    + "    LazyParchmentCardDeck(state = deck) {\n"
+                                    + "        items(5, key = { it.toLong() }) { _ ->\n"
+                                    + "            Box(Modifier.animateItem())\n"
+                                    + "        }\n"
+                                    + "        items(cards, key = { it }) { _ ->\n"
+                                    + "            Box(Modifier.animateItem())\n"
+                                    + "        }\n"
+                                    + "        itemsIndexed(cards, key = { _, id -> id }) { _, _"
+                                    + " ->\n"
+                                    + "            Box(Modifier.animateItem())\n"
+                                    + "        }\n"
+                                    + "    }\n"
+                                    + "}\n"))
+                .issues(ParchmentMissingStableKeyDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(3);
+    }
+
+    @Test
+    public void unrememberedStateCoversStickyHeaderStateAndSlotDecorationState() {
+        lint().files(
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import androidx.compose.runtime.Composable\n"
+                                    + "import androidx.compose.runtime.remember\n"
+                                    + "import"
+                                    + " mobi.parchment.compose.lazy.ParchmentSlotDecorationState\n"
+                                    + "import mobi.parchment.compose.lazy.StickyHeaderState\n"
+                                    + "@Composable\n"
+                                    + "fun BadStickyAndSlotStates() {\n"
+                                    + "    val sticky = StickyHeaderState(1L, 0, 0f)\n"
+                                    + "    val slot = ParchmentSlotDecorationState(0, 1L, 0f,"
+                                    + " false, 1f)\n"
+                                    + "    sticky.hashCode()\n"
+                                    + "    slot.hashCode()\n"
+                                    + "}\n"
+                                    + "@Composable\n"
+                                    + "fun GoodStickyAndSlotStates() {\n"
+                                    + "    val sticky = remember { StickyHeaderState(1L, 0, 0f) }\n"
+                                    + "    val slot = remember { ParchmentSlotDecorationState(0,"
+                                    + " 1L, 0f, false, 1f) }\n"
+                                    + "    sticky.hashCode()\n"
+                                    + "    slot.hashCode()\n"
+                                    + "}\n"))
+                .issues(ParchmentUnrememberedStateDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(2);
+    }
+
+    @Test
+    public void mutatedPatternDefinitionMergesWhenBranchesAndPreservesReassignment() {
+        lint().files(
+                        PATTERN_ITEM_STUB,
+                        PATTERN_STUBS,
+                        PATTERN_VIEW_STUBS,
+                        SECTION_LAYOUT_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                    + "import"
+                                    + " mobi.parchment.widget.adapterview.gridpatternview.GridPatternGroupDefinition\n"
+                                    + "import"
+                                    + " mobi.parchment.widget.adapterview.gridpatternview.GridPatternItemDefinition\n"
+                                    + "import"
+                                    + " mobi.parchment.widget.adapterview.gridpatternview.GridPatternView\n"
+                                    + "import"
+                                    + " mobi.parchment.widget.adapterview.gridpatternview.SectionLayout\n"
+                                    + "fun badWhenRegisteredOnAllPaths(\n"
+                                    + "    mode: Int,\n"
+                                    + "    view: GridPatternView,\n"
+                                    + ") {\n"
+                                    + "    val item = GridPatternItemDefinition(0, 0, 1, 1)\n"
+                                    + "    val g1 = GridPatternGroupDefinition()\n"
+                                    + "    when (mode) {\n"
+                                    + "        0 -> SectionLayout.mosaic(g1)\n"
+                                    + "        else -> view.addGridPatternGroupDefinition(g1)\n"
+                                    + "    }\n"
+                                    + "    g1.addGridPatternItemDefinition(item)\n"
+                                    + "    val g2 = GridPatternGroupDefinition()\n"
+                                    + "    when (mode) {\n"
+                                    + "        0 -> return\n"
+                                    + "        else -> SectionLayout.mosaic(g2)\n"
+                                    + "    }\n"
+                                    + "    g2.addGridPatternItemDefinition(item)\n"
+                                    + "}\n"
+                                    + "fun goodWhenReassignedOnAllPaths(mode: Int) {\n"
+                                    + "    val item = GridPatternItemDefinition(0, 0, 1, 1)\n"
+                                    + "    var g = GridPatternGroupDefinition()\n"
+                                    + "    SectionLayout.mosaic(g)\n"
+                                    + "    when (mode) {\n"
+                                    + "        0 -> g = GridPatternGroupDefinition()\n"
+                                    + "        else -> g = GridPatternGroupDefinition()\n"
+                                    + "    }\n"
+                                    + "    g.addGridPatternItemDefinition(item)\n"
+                                    + "}\n"))
+                .issues(ParchmentMutatedPatternDefinitionDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(2);
+    }
+
+    @Test
+    public void duplicateHostControllerFlagsHoistedControllerReusedInForAndWhileLoops() {
+        lint().files(
+                        ADAPTER_STUBS,
+                        COMPOSE_STUBS,
+                        UI_STUBS,
+                        LAYOUT_STUBS,
+                        SHELF_STORE_STUB,
+                        PARCHMENT_COMPOSE_STUBS,
+                        PARCHMENT_NATIVE_STUBS,
+                        kotlin(
+                                "package sample\n"
+                                        + "import android.widget.Adapter\n"
+                                        + "import androidx.compose.runtime.Composable\n"
+                                        + "import androidx.compose.runtime.remember\n"
+                                        + "import mobi.parchment.compose.ParchmentList\n"
+                                        + "import mobi.parchment.compose.ParchmentListController\n"
+                                        + "import mobi.parchment.compose.lazy.LazyParchmentList\n"
+                                        + "import mobi.parchment.compose.lazy.ParchmentState\n"
+                                        + "import"
+                                        + " mobi.parchment.widget.adapterview.ShelfStateStore\n"
+                                        + "class FeedItem(val id: Long, val state:"
+                                        + " ParchmentState, val selected: Boolean)\n"
+                                        + "@Composable\n"
+                                        + "fun BadLoops(\n"
+                                        + "    adapter: Adapter,\n"
+                                        + "    hoistedController: ParchmentListController,\n"
+                                        + "    hoistedState: ParchmentState,\n"
+                                        + ") {\n"
+                                        + "    for (i in 0..2) {\n"
+                                        + "        ParchmentList(i.toLong(), adapter,"
+                                        + " hoistedController)\n"
+                                        + "    }\n"
+                                        + "    var idx = 0\n"
+                                        + "    while (idx < 3) {\n"
+                                        + "        LazyParchmentList(state = hoistedState)\n"
+                                        + "        idx++\n"
+                                        + "    }\n"
+                                        + "}\n"
+                                        + "@Composable\n"
+                                        + "fun GoodLoops(\n"
+                                        + "    adapter: Adapter,\n"
+                                        + "    store: ShelfStateStore,\n"
+                                        + "    feeds: List<FeedItem>,\n"
+                                        + "    singleSelectedState: ParchmentState,\n"
+                                        + ") {\n"
+                                        + "    for (feed in feeds) {\n"
+                                        + "        LazyParchmentList(state = feed.state)\n"
+                                        + "    }\n"
+                                        + "    for (i in 0..2) {\n"
+                                        + "        val localState = remember { ParchmentState() }\n"
+                                        + "        LazyParchmentList(state = localState)\n"
+                                        + "        ParchmentList(i.toLong(), adapter, store)\n"
+                                        + "    }\n"
+                                        + "    for (feed in feeds) {\n"
+                                        + "        if (feed.selected) {\n"
+                                        + "            LazyParchmentList(state ="
+                                        + " singleSelectedState)\n"
+                                        + "            break\n"
+                                        + "        }\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentDuplicateHostControllerDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectErrorCount(2);
+    }
+
+    @Test
+    public void unclosedAdpfSinkFlagsCloseBeforeCreateSingleBranchDeadCallbackAndVarReassignment() {
+        final TestFile buttonStub =
+                java(
+                        "package sample.ui;\n"
+                                + "public final class FakeButton {\n"
+                                + "    public interface OnClickListener { void onClick(); }\n"
+                                + "    public void setOnClickListener(OnClickListener l) {}\n"
+                                + "}\n");
+        lint().files(
+                        ADPF_STUBS,
+                        buttonStub,
+                        kotlin(
+                                "package sample\n"
+                                        + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                        + "import sample.ui.FakeButton\n"
+                                        + "// FN #1: close-before-create (local and field without"
+                                        + " teardown)\n"
+                                        + "fun fn1CloseBeforeCreateLocal(\n"
+                                        + "    existing: AdpfWorkloadHintSink?,\n"
+                                        + ") {\n"
+                                        + "    var sink = existing\n"
+                                        + "    sink?.close()\n"
+                                        + "    sink = AdpfWorkloadHintSink.create()\n"
+                                        + "}\n"
+                                        + "class Fn1CloseBeforeCreateField {\n"
+                                        + "    private var sink: AdpfWorkloadHintSink? = null\n"
+                                        + "    fun start() {\n"
+                                        + "        sink?.close()\n"
+                                        + "        sink = AdpfWorkloadHintSink.create()\n"
+                                        + "    }\n"
+                                        + "}\n"
+                                        + "// FN #2: single-branch close (if and when)\n"
+                                        + "fun fn2SingleBranchIf(flag: Boolean) {\n"
+                                        + "    val s = AdpfWorkloadHintSink.create()\n"
+                                        + "    if (flag) s.close()\n"
+                                        + "}\n"
+                                        + "fun fn2SingleBranchWhen(mode: Int) {\n"
+                                        + "    val s = AdpfWorkloadHintSink.create()\n"
+                                        + "    when (mode) {\n"
+                                        + "        0 -> s.close()\n"
+                                        + "        else -> Unit\n"
+                                        + "    }\n"
+                                        + "}\n"
+                                        + "// FN #3: dead user-triggered callback\n"
+                                        + "fun fn3DeadCallback(button: FakeButton) {\n"
+                                        + "    val s = AdpfWorkloadHintSink.create()\n"
+                                        + "    button.setOnClickListener { s.close() }\n"
+                                        + "}\n"
+                                        + "class Fn3DeadCallbackField(private val button:"
+                                        + " FakeButton) {\n"
+                                        + "    private var sink: AdpfWorkloadHintSink? = null\n"
+                                        + "    fun start() {\n"
+                                        + "        sink = AdpfWorkloadHintSink.create()\n"
+                                        + "    }\n"
+                                        + "    fun wireUi() {\n"
+                                        + "        button.setOnClickListener { sink?.close() }\n"
+                                        + "    }\n"
+                                        + "}\n"
+                                        + "// FN #4: var & field reassignment before close\n"
+                                        + "fun fn4VarReassignment(other: AdpfWorkloadHintSink) {\n"
+                                        + "    var s = AdpfWorkloadHintSink.create()\n"
+                                        + "    s = other\n"
+                                        + "    s.close()\n"
+                                        + "}\n"
+                                        + "fun fn4DoubleCreateReassignment() {\n"
+                                        + "    var s = AdpfWorkloadHintSink.create()\n"
+                                        + "    s = AdpfWorkloadHintSink.create()\n"
+                                        + "    s.close()\n"
+                                        + "}\n"
+                                        + "class Fn4FieldOverwriteWithDestroy {\n"
+                                        + "    private var sink: AdpfWorkloadHintSink? = null\n"
+                                        + "    fun start(other: AdpfWorkloadHintSink) {\n"
+                                        + "        sink = AdpfWorkloadHintSink.create()\n"
+                                        + "        sink = other\n"
+                                        + "    }\n"
+                                        + "    fun onDestroy() {\n"
+                                        + "        sink?.close()\n"
+                                        + "    }\n"
+                                        + "}\n"
+                                        + "// Nested scope closing unrelated sink MUST flag!\n"
+                                        + "fun nestedUnrelatedScope(other: AdpfWorkloadHintSink)"
+                                        + " {\n"
+                                        + "    val s = AdpfWorkloadHintSink.create()\n"
+                                        + "    s.apply {\n"
+                                        + "        other.apply { close() }\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
+                .allowMissingSdk()
+                .run()
+                .expectWarningCount(10);
+    }
+
+    @Test
+    public void
+            unclosedAdpfSinkAllowsScopeFunctionsNullGuardsTryFinallyAndLifecycleTeardownCallbacks() {
+        final TestFile lifecycleStubs =
+                kotlin(
+                        "package sample.lifecycle\n"
+                                + "interface OnAttachStateChangeListener {\n"
+                                + "    fun onViewAttachedToWindow()\n"
+                                + "    fun onViewDetachedFromWindow()\n"
+                                + "}\n"
+                                + "fun interface LifecycleEventObserver {\n"
+                                + "    fun onStateChanged(event: String)\n"
+                                + "}\n"
+                                + "class FakeView {\n"
+                                + "    fun doOnDetach(block: () -> Unit) {}\n"
+                                + "    fun addOnAttachStateChangeListener("
+                                + "l: OnAttachStateChangeListener) {}\n"
+                                + "}\n"
+                                + "class FakeLifecycle {\n"
+                                + "    fun addObserver(observer: LifecycleEventObserver) {}\n"
+                                + "}\n");
+        lint().files(
+                        ADPF_STUBS,
+                        COMPOSE_STUBS,
+                        lifecycleStubs,
+                        kotlin(
+                                "package sample\n"
+                                        + "import mobi.parchment.adpf.AdpfWorkloadHintSink\n"
+                                        + "import sample.lifecycle.FakeLifecycle\n"
+                                        + "import sample.lifecycle.FakeView\n"
+                                        + "import sample.lifecycle.LifecycleEventObserver\n"
+                                        + "import sample.lifecycle.OnAttachStateChangeListener\n"
+                                        + "// FP #1: Kotlin scope functions\n"
+                                        + "fun fp1ScopeFunctions() {\n"
+                                        + "    val s1 = AdpfWorkloadHintSink.create()\n"
+                                        + "    s1.apply { close() }\n"
+                                        + "    val s2 = AdpfWorkloadHintSink.create()\n"
+                                        + "    with(s2) { close() }\n"
+                                        + "    val s3 = AdpfWorkloadHintSink.create()\n"
+                                        + "    s3.run { close() }\n"
+                                        + "    val s4 = AdpfWorkloadHintSink.create()\n"
+                                        + "    s4.also { it.close() }\n"
+                                        + "    val s5 = AdpfWorkloadHintSink.create()\n"
+                                        + "    s5.let { it.close() }\n"
+                                        + "    val s6 = AdpfWorkloadHintSink.create()\n"
+                                        + "    s6.let { sink -> sink.close() }\n"
+                                        + "    AdpfWorkloadHintSink.create().apply { close() }\n"
+                                        + "    with(AdpfWorkloadHintSink.create()) { close() }\n"
+                                        + "}\n"
+                                        + "// Null-guards, both-branch close, alias before"
+                                        + " overwrite, and try/finally\n"
+                                        + "fun safeControlFlow(\n"
+                                        + "    flag: Boolean,\n"
+                                        + "    other: AdpfWorkloadHintSink,\n"
+                                        + "): Int {\n"
+                                        + "    val nullable: AdpfWorkloadHintSink? ="
+                                        + " AdpfWorkloadHintSink.create()\n"
+                                        + "    if (nullable != null) {\n"
+                                        + "        nullable.close()\n"
+                                        + "    }\n"
+                                        + "    val branched = AdpfWorkloadHintSink.create()\n"
+                                        + "    if (flag) {\n"
+                                        + "        branched.close()\n"
+                                        + "    } else {\n"
+                                        + "        branched.close()\n"
+                                        + "    }\n"
+                                        + "    var aliased = AdpfWorkloadHintSink.create()\n"
+                                        + "    val keep = aliased\n"
+                                        + "    aliased = other\n"
+                                        + "    keep.close()\n"
+                                        + "    val guarded = AdpfWorkloadHintSink.create()\n"
+                                        + "    try {\n"
+                                        + "        return guarded.hashCode()\n"
+                                        + "    } finally {\n"
+                                        + "        guarded.close()\n"
+                                        + "    }\n"
+                                        + "}\n"
+                                        + "// Legitimate lifecycle teardown callbacks\n"
+                                        + "fun safeLifecycleTeardown(\n"
+                                        + "    view: FakeView,\n"
+                                        + "    lifecycle: FakeLifecycle,\n"
+                                        + ") {\n"
+                                        + "    val s1 = AdpfWorkloadHintSink.create()\n"
+                                        + "    view.doOnDetach { s1.close() }\n"
+                                        + "    val s2 = AdpfWorkloadHintSink.create()\n"
+                                        + "    view.addOnAttachStateChangeListener(\n"
+                                        + "        object : OnAttachStateChangeListener {\n"
+                                        + "            override fun onViewAttachedToWindow() {}\n"
+                                        + "            override fun onViewDetachedFromWindow() {\n"
+                                        + "                s2.close()\n"
+                                        + "            }\n"
+                                        + "        }\n"
+                                        + "    )\n"
+                                        + "    val s3 = AdpfWorkloadHintSink.create()\n"
+                                        + "    lifecycle.addObserver(\n"
+                                        + "        LifecycleEventObserver { event ->\n"
+                                        + "            if (event == \"ON_DESTROY\") s3.close()\n"
+                                        + "        }\n"
+                                        + "    )\n"
+                                        + "}\n"
+                                        + "// Idempotent field re-attach with onDestroy teardown\n"
+                                        + "class SafeFieldReattach {\n"
+                                        + "    private var sink: AdpfWorkloadHintSink? = null\n"
+                                        + "    fun start() {\n"
+                                        + "        sink?.close()\n"
+                                        + "        sink = AdpfWorkloadHintSink.create()\n"
+                                        + "    }\n"
+                                        + "    fun onDestroy() {\n"
+                                        + "        sink?.close()\n"
+                                        + "        sink = null\n"
+                                        + "    }\n"
+                                        + "}\n"))
+                .issues(ParchmentUnclosedAdpfSinkDetector.ISSUE)
                 .allowMissingSdk()
                 .run()
                 .expectClean();

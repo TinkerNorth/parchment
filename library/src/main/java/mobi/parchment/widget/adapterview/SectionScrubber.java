@@ -433,6 +433,11 @@ public final class SectionScrubber extends SeekBar {
             mKey = source.readInt() == 0 ? null : source.readLong();
         }
 
+        private SavedState(final Parcelable superState, final Parcel source) {
+            super(superState);
+            mKey = source.readInt() == 0 ? null : source.readLong();
+        }
+
         @Override
         public void writeToParcel(final Parcel out, final int flags) {
             super.writeToParcel(out, flags);
@@ -440,10 +445,22 @@ public final class SectionScrubber extends SeekBar {
             if (mKey != null) out.writeLong(mKey);
         }
 
-        private static final class StateCreator implements Parcelable.Creator<SavedState> {
+        private static final class StateCreator
+                implements Parcelable.ClassLoaderCreator<SavedState> {
+            @Override
+            public SavedState createFromParcel(final Parcel source, final ClassLoader loader) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    final ClassLoader resolved =
+                            loader != null ? loader : SavedState.class.getClassLoader();
+                    return new SavedState(
+                            LayoutManagerState.readSuperState(source, resolved), source);
+                }
+                return new SavedState(source);
+            }
+
             @Override
             public SavedState createFromParcel(final Parcel source) {
-                return new SavedState(source);
+                return createFromParcel(source, SavedState.class.getClassLoader());
             }
 
             @Override

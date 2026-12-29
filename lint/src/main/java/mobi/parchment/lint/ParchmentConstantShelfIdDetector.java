@@ -15,14 +15,9 @@ import com.android.tools.lint.detector.api.Severity;
 import com.android.tools.lint.detector.api.SourceCodeScanner;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiMethod;
-import com.intellij.psi.PsiParameter;
 import com.intellij.psi.PsiType;
-import com.intellij.psi.PsiTypes;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.jetbrains.uast.UCallExpression;
 import org.jetbrains.uast.UElement;
 import org.jetbrains.uast.UExpression;
@@ -30,7 +25,6 @@ import org.jetbrains.uast.ULambdaExpression;
 import org.jetbrains.uast.ULiteralExpression;
 import org.jetbrains.uast.ULoopExpression;
 import org.jetbrains.uast.UMethod;
-import org.jetbrains.uast.UNamedExpression;
 import org.jetbrains.uast.UUnaryExpression;
 
 /**
@@ -56,18 +50,6 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
                     new Implementation(
                             ParchmentConstantShelfIdDetector.class, Scope.JAVA_FILE_SCOPE));
 
-    private static final Set<String> SHELF_STORE_TYPES =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList(
-                                    "mobi.parchment.widget.adapterview.ShelfStateStore",
-                                    "ShelfStateStore")));
-
-    private static final Set<String> ADAPTER_BIND_METHODS =
-            Collections.unmodifiableSet(
-                    new HashSet<String>(
-                            Arrays.asList("getView", "onBindViewHolder", "onBindRowViewHolder")));
-
     @Override
     public List<Class<? extends UElement>> getApplicableUastTypes() {
         return Collections.<Class<? extends UElement>>singletonList(UCallExpression.class);
@@ -86,8 +68,9 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
             }
             if (current instanceof ULambdaExpression) {
                 final UCallExpression enclosingCall =
-                        ParchmentLintSupport.enclosingCallForLambda((ULambdaExpression) current);
-                if (ParchmentLintSupport.isRepeatingLambdaCall(enclosingCall)) {
+                        UastCallAndSetterResolver.enclosingCallForLambda(
+                                (ULambdaExpression) current);
+                if (UastComposeAndSymbolSupport.isRepeatingLambdaCall(enclosingCall)) {
                     return true;
                 }
             }
@@ -97,12 +80,13 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
     }
 
     private static boolean isInsideAdapterBindMethod(final UElement node) {
-        final UMethod enclosing = ParchmentLintSupport.enclosingMethod(node);
-        return enclosing != null && ADAPTER_BIND_METHODS.contains(enclosing.getName());
+        final UMethod enclosing = UastComposeAndSymbolSupport.enclosingMethod(node);
+        return enclosing != null
+                && ParchmentSymbolCatalog.ADAPTER_BIND_METHODS.contains(enclosing.getName());
     }
 
     private static boolean isShelfStateStoreBindCall(final UCallExpression call) {
-        if (!"bind".equals(ParchmentLintSupport.callName(call))) {
+        if (!"bind".equals(UastCallAndSetterResolver.callName(call))) {
             return false;
         }
         final PsiMethod resolved = call.resolve();
@@ -111,91 +95,49 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
             if (owner != null) {
                 final String qualified = owner.getQualifiedName();
                 final String simple = owner.getName();
-                return SHELF_STORE_TYPES.contains(qualified) || SHELF_STORE_TYPES.contains(simple);
+                return ParchmentSymbolCatalog.SHELF_STORE_TYPES.contains(qualified)
+                        || ParchmentSymbolCatalog.SHELF_STORE_TYPES.contains(simple);
             }
         }
         final PsiType receiverType = call.getReceiverType();
         if (receiverType != null
-                && ParchmentLintSupport.isTypeAssignableTo(receiverType, SHELF_STORE_TYPES)) {
+                && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                        receiverType, ParchmentSymbolCatalog.SHELF_STORE_TYPES)) {
             return true;
         }
-        final UExpression receiver = call.getReceiver();
+        final UExpression receiver = UastCallAndSetterResolver.explicitReceiver(call);
         if (receiver != null) {
             final PsiType exprType = receiver.getExpressionType();
             return exprType != null
-                    && ParchmentLintSupport.isTypeAssignableTo(exprType, SHELF_STORE_TYPES);
+                    && UastComposeAndSymbolSupport.isTypeAssignableTo(
+                            exprType, ParchmentSymbolCatalog.SHELF_STORE_TYPES);
         }
         return false;
     }
 
     private static UExpression findComposeHostIdArgument(final UCallExpression call) {
-        final List<UExpression> args = call.getValueArguments();
-        boolean sawNamedArg = false;
-        for (int i = 0; i < args.size(); i++) {
-            final UExpression arg = args.get(i);
-            if (arg instanceof UNamedExpression
-                    || ParchmentLintSupport.kotlinArgumentName(call, arg) != null) {
-                sawNamedArg = true;
-            }
-            final String paramName = ParchmentLintSupport.parameterNameForArgument(call, arg);
-            if (paramName != null && ParchmentLintSupport.ID_PARAMETER_NAMES.contains(paramName)) {
-                return ParchmentLintSupport.unwrapArgument(arg);
-            }
-        }
-        if (sawNamedArg || args.isEmpty()) {
-            return null;
-        }
-        final PsiMethod resolved = call.resolve();
-        if (resolved != null) {
-            // Compiled Kotlin AARs omit source parameter names in JVM bytecode (p0, p1, ...);
-            // Parchment bridge hosts take a leading Long host ID in slot 0.
-            if (ParchmentLintSupport.isCompiledPsi(resolved)) {
-                final PsiParameter[] params = resolved.getParameterList().getParameters();
-                if (params.length > 0 && isLongType(params[0].getType())) {
-                    return ParchmentLintSupport.unwrapArgument(args.get(0));
-                }
-            }
-            return null;
-        }
-        return ParchmentLintSupport.unwrapArgument(args.get(0));
-    }
-
-    private static boolean isLongType(final PsiType type) {
-        return PsiTypes.longType().equals(type) || "java.lang.Long".equals(type.getCanonicalText());
+        // Parchment bridge hosts take a leading Long host ID in positional slot 0. Resolving via
+        // positional prefix handles mixed positional+named calls against compiled Kotlin AARs
+        // (e.g., ParchmentShelf(1L, adapter, state, modifier = Modifier)) whose JVM param 0 is p0.
+        return UastCallAndSetterResolver.findNamedOrPositionalArgument(
+                call, ParchmentSymbolCatalog.ID_PARAMETER_NAMES, 0, true, 1);
     }
 
     private static UExpression findShelfBindKeyArgument(final UCallExpression call) {
-        final List<UExpression> args = call.getValueArguments();
-        boolean sawNamedArg = false;
-        for (int i = 0; i < args.size(); i++) {
-            final UExpression arg = args.get(i);
-            if (arg instanceof UNamedExpression
-                    || ParchmentLintSupport.kotlinArgumentName(call, arg) != null) {
-                sawNamedArg = true;
-            }
-            final String paramName = ParchmentLintSupport.parameterNameForArgument(call, arg);
-            if ("key".equals(paramName)
-                    || (paramName != null
-                            && ParchmentLintSupport.ID_PARAMETER_NAMES.contains(paramName))) {
-                return ParchmentLintSupport.unwrapArgument(arg);
-            }
-        }
-        if (sawNamedArg || args.size() < 3) {
-            return null;
-        }
         // ShelfStateStore.bind(long key, AbstractAdapterView shelf, A adapter[, boolean])
-        return ParchmentLintSupport.unwrapArgument(args.get(0));
+        return UastCallAndSetterResolver.findNamedOrPositionalArgument(
+                call, ParchmentSymbolCatalog.SHELF_BIND_KEY_PARAMETER_NAMES, 0, true, 3);
     }
 
     private static boolean isConstantNumericLiteral(
             final JavaContext context, final UExpression expression) {
-        final UExpression unwrapped = ParchmentLintSupport.unwrapArgument(expression);
+        final UExpression unwrapped = UastCallAndSetterResolver.unwrapArgument(expression);
         if (unwrapped instanceof ULiteralExpression) {
             return ((ULiteralExpression) unwrapped).getValue() instanceof Number;
         }
         if (unwrapped instanceof UUnaryExpression) {
             final UExpression operand =
-                    ParchmentLintSupport.unwrapArgument(
+                    UastCallAndSetterResolver.unwrapArgument(
                             ((UUnaryExpression) unwrapped).getOperand());
             if (operand instanceof ULiteralExpression) {
                 return ((ULiteralExpression) operand).getValue() instanceof Number;
@@ -214,11 +156,11 @@ public final class ParchmentConstantShelfIdDetector extends Detector implements 
 
         @Override
         public void visitCallExpression(final UCallExpression node) {
-            final String name = ParchmentLintSupport.callName(node);
+            final String name = UastCallAndSetterResolver.callName(node);
             if (name == null) {
                 return;
             }
-            if (ParchmentLintSupport.COMPOSE_BRIDGE_HOSTS.contains(name)) {
+            if (ParchmentSymbolCatalog.COMPOSE_BRIDGE_HOSTS.contains(name)) {
                 if (!isInsideLoopOrRepeatingLambda(node)) {
                     return;
                 }
