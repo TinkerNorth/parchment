@@ -17,9 +17,68 @@ import android.widget.Adapter;
 final class CollectionHostPort
         implements LayoutHostPort, ChildOffsetObserver, ChildCacheLifecycleHook {
     private final AbstractAdapterView<?, ?> mHost;
+    private boolean mHasHostPreviewScale;
+    private float mSavedHostScaleX = 1f;
+    private float mSavedHostScaleY = 1f;
+    private boolean mSavedHostPivotSet;
+    private float mSavedHostPivotX;
+    private float mSavedHostPivotY;
 
     CollectionHostPort(final AbstractAdapterView<?, ?> host) {
         mHost = host;
+    }
+
+    void setHostPreviewScale(final float scale, final float pivotX, final float pivotY) {
+        if (!mHasHostPreviewScale) {
+            mHasHostPreviewScale = true;
+            mSavedHostScaleX = mHost.getScaleX();
+            mSavedHostScaleY = mHost.getScaleY();
+            mSavedHostPivotSet =
+                    android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                            && ItemMotionPose.Api28Pivot.isPivotSet(mHost);
+            mSavedHostPivotX = mHost.getPivotX();
+            mSavedHostPivotY = mHost.getPivotY();
+        }
+        if (Float.compare(mHost.getPivotX(), pivotX) != 0) {
+            mHost.setPivotX(pivotX);
+        }
+        if (Float.compare(mHost.getPivotY(), pivotY) != 0) {
+            mHost.setPivotY(pivotY);
+        }
+        final float targetX = mSavedHostScaleX * scale;
+        final float targetY = mSavedHostScaleY * scale;
+        if (Float.compare(mHost.getScaleX(), targetX) != 0) {
+            mHost.setScaleX(targetX);
+        }
+        if (Float.compare(mHost.getScaleY(), targetY) != 0) {
+            mHost.setScaleY(targetY);
+        }
+    }
+
+    void clearHostPreviewScale() {
+        if (!mHasHostPreviewScale) {
+            return;
+        }
+        mHasHostPreviewScale = false;
+        if (Float.compare(mHost.getScaleX(), mSavedHostScaleX) != 0) {
+            mHost.setScaleX(mSavedHostScaleX);
+        }
+        if (Float.compare(mHost.getScaleY(), mSavedHostScaleY) != 0) {
+            mHost.setScaleY(mSavedHostScaleY);
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P
+                && !mSavedHostPivotSet) {
+            if (ItemMotionPose.Api28Pivot.isPivotSet(mHost)) {
+                ItemMotionPose.Api28Pivot.resetPivot(mHost);
+            }
+            return;
+        }
+        if (Float.compare(mHost.getPivotX(), mSavedHostPivotX) != 0) {
+            mHost.setPivotX(mSavedHostPivotX);
+        }
+        if (Float.compare(mHost.getPivotY(), mSavedHostPivotY) != 0) {
+            mHost.setPivotY(mSavedHostPivotY);
+        }
     }
 
     @Override

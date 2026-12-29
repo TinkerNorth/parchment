@@ -53,17 +53,17 @@ final class CollectionDetachedChildHost {
                 return;
             }
         }
-        prepareForChildRemoval(view, removalReason != RemovalReason.UPDATE_REBUILD);
+        prepareForChildRemoval(view, removalReason);
         if (view.getParent() != mHost) {
             mHost.mMotionHost.onChildRemoved(view);
-            mHost.notifyCardDeckChildRemoved(view);
+            mHost.extensions().dispatchChildRemoved(view);
             return;
         }
         mHost.detachViewFromParentInternal(view);
         mDetachedViews.add(view);
         mHost.mMotionHost.onChildRemoved(view);
         mHost.markChildrenChanged();
-        mHost.notifyCardDeckChildRemoved(view);
+        mHost.extensions().dispatchChildRemoved(view);
         if (mHost.mAdapterViewInitializer != null
                 && !mHost.mAdapterViewInitializer.getAdapterViewManager().isInLayoutPass()
                 && !mDetachedCleanupPosted) {
@@ -146,8 +146,7 @@ final class CollectionDetachedChildHost {
         ItemAccessibilityDelegate.bind(child);
         final int childCount = mHost.getChildCount();
         final int drawPosition = Math.min(index, childCount);
-        final CheckedItems checked = mHost.getCheckedItems();
-        if (checked != null) checked.bind(child);
+        mHost.extensions().dispatchChildAttached(child);
         mHost.markChildrenChanged();
         final boolean added;
         if (takeDetachedView(child)) {
@@ -163,7 +162,7 @@ final class CollectionDetachedChildHost {
     }
 
     void removeViewInAdapterView(final View view) {
-        prepareForChildRemoval(view, true);
+        prepareForChildRemoval(view, HostLifecycleHub.REMOVAL_TEARDOWN);
         if (takeDetachedView(view)) {
             mFinishingDetachedViews++;
             try {
@@ -178,7 +177,7 @@ final class CollectionDetachedChildHost {
             mHost.removeViewInLayoutInternal(view);
         }
         mHost.mMotionHost.onChildRemoved(view);
-        mHost.notifyCardDeckChildRemoved(view);
+        mHost.extensions().dispatchChildRemoved(view);
         final ItemTransitions transitions = mHost.mItemTransitions;
         final boolean inOverlay = transitions != null && transitions.removed(view);
         // ViewGroup continues to draw a removed child until its legacy Animation finishes.
@@ -188,17 +187,17 @@ final class CollectionDetachedChildHost {
         mHost.markChildrenChanged();
     }
 
-    private void prepareForChildRemoval(final View view, final boolean notifyItemGestures) {
+    private void prepareForChildRemoval(final View view, final int removalReason) {
         if (mHost.mAdapterViewInitializer != null) {
             mHost.mAdapterViewInitializer.getLayoutManager().clearPressedView(view);
         }
         mHost.mFramePipeline.mTelemetry.removeChildFromFlingCache(view);
-        if (notifyItemGestures) {
+        if (removalReason != RemovalReason.UPDATE_REBUILD) {
             mHost.notifyItemGesturesRemoved(view);
         }
-        mHost.mMotionHost.clearSkippedPinnedHeadingIfMatches(view);
+        mHost.mMotionHost.mSpatialHost.clearSkippedPinnedHeadingIfMatches(view);
         mHost.mInputRouter.clearConfirmTargetIfMatches(view);
-        if (mHost.getCheckedItems() != null) {
+        if (mHost.checkedItems() != null) {
             view.setActivated(false);
         }
         if (mHost.mPassive && view.getAnimation() != null) {

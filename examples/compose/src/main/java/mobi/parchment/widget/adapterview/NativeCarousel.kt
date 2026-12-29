@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import mobi.parchment.compose.CarouselStyle
+import mobi.parchment.engine.CarouselEngine
 import kotlin.math.nextDown
 
 private val maxPreview = 48.dp
@@ -51,7 +52,7 @@ internal class NativeCarousel(
 ) : LazyLayoutItemProvider,
     LazyLayoutMeasurePolicy {
     private val mask = if (style.cornerRadiusPx > 0f) RoundedCornerShape(style.cornerRadiusPx) else RectangleShape
-    private var frame: CarouselGeometry? = null
+    private var frame: CarouselEngine? = null
     private val focus = CardFocus()
     var rtl = false
         private set
@@ -136,7 +137,7 @@ internal class NativeCarousel(
         }
 
         fun offsetFor(
-            geometry: CarouselGeometry,
+            geometry: CarouselEngine,
             offset: Long,
         ): Long {
             val index = focused ?: return offset
@@ -203,7 +204,7 @@ internal class NativeCarousel(
     }
 
     private fun updateViewport(
-        geometry: CarouselGeometry,
+        geometry: CarouselEngine,
         width: Int,
         height: Int,
     ) {
@@ -221,13 +222,18 @@ internal class NativeCarousel(
         val width = constraints.maxWidth
         val height = constraints.maxHeight
         val geometry =
-            CarouselGeometry(
+            CarouselEngine.create(
                 width,
                 spacing,
                 style.preferredCardWidthPx,
                 maxPreview.roundToPx().coerceAtLeast(1),
-                style.preset == MaskedCarouselView.Preset.MULTI_BROWSE,
+                if (style.preset == MaskedCarouselView.Preset.MULTI_BROWSE) {
+                    CarouselEngine.Preset.MULTI_BROWSE
+                } else {
+                    CarouselEngine.Preset.HERO
+                },
                 itemCount,
+                false,
             )
         rtl = layoutDirection == LayoutDirection.Rtl
         updateViewport(geometry, width, height)

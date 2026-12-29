@@ -29,6 +29,7 @@ import androidx.annotation.NonNull;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.engine.CarouselEngine;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -63,16 +64,17 @@ public final class M3CarouselAutoPlayIndicatorTest {
     @Test
     public void carouselGeometry_allFivePresetsComputeExpectedSlotArrangements() {
         // 1. HERO: one large card + trailing preview.
-        final CarouselGeometry hero =
-                new CarouselGeometry(300, 10, 100, 40, MaskedCarouselView.Preset.HERO, 5);
+        final CarouselEngine hero =
+                CarouselGeometry.create(300, 10, 100, 40, MaskedCarouselView.Preset.HERO, 5, false);
         assertEquals(250, hero.fullWidth());
         assertEquals(1, hero.largeCount());
         assertSlot(hero, 0, 0, 0, 250);
         assertSlot(hero, 1, 0, 260, 300);
 
         // 2. MULTI_BROWSE: multiple preferred-width cards + preview.
-        final CarouselGeometry multi =
-                new CarouselGeometry(370, 10, 100, 40, MaskedCarouselView.Preset.MULTI_BROWSE, 10);
+        final CarouselEngine multi =
+                CarouselGeometry.create(
+                        370, 10, 100, 40, MaskedCarouselView.Preset.MULTI_BROWSE, 10, false);
         assertEquals(3, multi.largeCount());
         assertEquals(100, multi.fullWidth());
         assertSlot(multi, 0, 0, 0, 100);
@@ -81,8 +83,9 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertSlot(multi, 3, 0, 330, 370);
 
         // 3. CENTERED_HERO: symmetric previews on leading & trailing edges framing center hero.
-        final CarouselGeometry centered =
-                new CarouselGeometry(300, 10, 180, 40, MaskedCarouselView.Preset.CENTERED_HERO, 5);
+        final CarouselEngine centered =
+                CarouselGeometry.create(
+                        300, 10, 180, 40, MaskedCarouselView.Preset.CENTERED_HERO, 5, false);
         assertEquals(200, centered.fullWidth());
         assertEquals(40, centered.peek());
         assertEquals(210, centered.step());
@@ -107,8 +110,9 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertSlot(centered, 4, frame4, 100, 300);
 
         // 4. UNCONTAINED: uniform preferred-width cards flowing smoothly off viewport edge.
-        final CarouselGeometry uncontained =
-                new CarouselGeometry(400, 10, 150, 40, MaskedCarouselView.Preset.UNCONTAINED, 5);
+        final CarouselEngine uncontained =
+                CarouselGeometry.create(
+                        400, 10, 150, 40, MaskedCarouselView.Preset.UNCONTAINED, 5, false);
         assertEquals(150, uncontained.fullWidth());
         assertEquals(160, uncontained.step());
         assertEquals(390L, uncontained.maxScroll());
@@ -122,8 +126,9 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertSlot(uncontained, 2, uncontained.maxScroll(), -70, 80);
 
         // 5. FULL_SCREEN: 100% viewport extent with optional spacing.
-        final CarouselGeometry fullScreen =
-                new CarouselGeometry(320, 12, 100, 40, MaskedCarouselView.Preset.FULL_SCREEN, 4);
+        final CarouselEngine fullScreen =
+                CarouselGeometry.create(
+                        320, 12, 100, 40, MaskedCarouselView.Preset.FULL_SCREEN, 4, false);
         assertEquals(320, fullScreen.fullWidth());
         assertEquals(332, fullScreen.step());
         assertEquals(996L, fullScreen.maxScroll());
@@ -136,14 +141,14 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
     @Test
     public void carouselGeometry_circularWrappingSupportsNegativeAndForwardWrapping() {
-        final CarouselGeometry centeredCircular =
-                new CarouselGeometry(
+        final CarouselEngine centeredCircular =
+                CarouselGeometry.create(
                         300, 10, 180, 40, MaskedCarouselView.Preset.CENTERED_HERO, 5, true);
-        assertTrue(centeredCircular.isCircularActive());
-        assertEquals(1050L, centeredCircular.cycleLength());
+        assertTrue(centeredCircular.isCircular());
+        assertEquals(1050L, centeredCircular.periodLength());
         // Even at scroll 0, item 4 is the leading symmetric preview and item 1 is trailing preview.
-        assertEquals(-1L, centeredCircular.firstVirtual(0L));
-        assertEquals(3L, centeredCircular.endVirtualExclusive(0L));
+        assertEquals(-1L, centeredCircular.firstSlot(0L));
+        assertEquals(3L, centeredCircular.endExclusiveSlot(0L));
         assertEquals(4, centeredCircular.adapterPosition(-1L));
         assertEquals(0, centeredCircular.startForSlot(-1L, 0L));
         assertEquals(40, centeredCircular.endForSlot(-1L, 0L));
@@ -157,10 +162,10 @@ public final class M3CarouselAutoPlayIndicatorTest {
         // Full cycle forward lands back on item 0.
         assertEquals(0, centeredCircular.focalPosition(1050L));
 
-        final CarouselGeometry fullScreenCircular =
-                new CarouselGeometry(
+        final CarouselEngine fullScreenCircular =
+                CarouselGeometry.create(
                         300, 0, 180, 40, MaskedCarouselView.Preset.FULL_SCREEN, 3, true);
-        assertEquals(-1L, fullScreenCircular.firstVirtual(-150L));
+        assertEquals(-1L, fullScreenCircular.firstSlot(-150L));
         assertEquals(2, fullScreenCircular.adapterPosition(-1L));
         assertEquals(-150, fullScreenCircular.startForSlot(-1L, -150L));
         assertEquals(150, fullScreenCircular.endForSlot(-1L, -150L));
@@ -342,6 +347,126 @@ public final class M3CarouselAutoPlayIndicatorTest {
     }
 
     @Test
+    public void autoPlayController_closeDuringProgressLeavesNoPendingTickOrResume() {
+        final FakeClock clock = new FakeClock(1_000L);
+        final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
+        final RecordingCarousel carousel = new RecordingCarousel(mActivity);
+        mountCarousel(carousel, new MaskAwareCards(3), 300, 100);
+        controller.setPauseOnFocus(false);
+        controller.setOnAutoPlayProgressListener(new CloseOnProgress(controller));
+        controller.attach(carousel);
+        assertTrue(controller.isRunning());
+        clock.advanceBy(500L);
+        carousel.runTick();
+        assertFalse(controller.isAttached());
+        assertFalse(carousel.hasPendingWork());
+
+        controller.setOnAutoPlayProgressListener(null);
+        controller.attach(carousel);
+        controller.onHostScrollStateChanged(carousel, ScrollState.dragging);
+        controller.setOnAutoPlayProgressListener(new CloseOnProgress(controller));
+        controller.onHostScrollStateChanged(carousel, ScrollState.idle);
+        assertFalse(controller.isAttached());
+        assertFalse(carousel.hasPendingWork());
+    }
+
+    @Test
+    public void autoPlayController_retiredCompletionAndTickCannotDriveAnotherAttachment() {
+        final FakeClock clock = new FakeClock(1_000L);
+        final CarouselAutoPlayController controller = new CarouselAutoPlayController(clock);
+        final RecordingCarousel first = new RecordingCarousel(mActivity);
+        mountCarousel(first, new MaskAwareCards(3), 300, 100);
+        controller.setPauseOnFocus(false);
+        controller.attach(first);
+        assertTrue(controller.advanceNow());
+        final Runnable oldTick = first.mDelay;
+        final ScrollCompletion oldCompletion = first.mCompletion;
+        assertNotNull(oldTick);
+        assertNotNull(oldCompletion);
+        controller.close();
+
+        final RecordingCarousel second = new RecordingCarousel(mActivity);
+        mountCarousel(second, new MaskAwareCards(3), 300, 100);
+        controller.attach(second);
+        assertTrue(controller.advanceNow());
+        oldCompletion.onFinished(ScrollCompletion.Outcome.INTERRUPTED);
+        assertEquals(1, controller.getCurrentPosition());
+        clock.advanceBy(controller.getIntervalMillis());
+        oldTick.run();
+        assertEquals(1, controller.getCurrentPosition());
+        second.mCompletion.onFinished(ScrollCompletion.Outcome.TARGET_REMOVED);
+        assertEquals(0, controller.getCurrentPosition());
+
+        final ScrollCompletion priorSession = second.mCompletion;
+        controller.close();
+        controller.attach(second);
+        assertTrue(controller.advanceNow());
+        priorSession.onFinished(ScrollCompletion.Outcome.INTERRUPTED);
+        assertEquals(1, controller.getCurrentPosition());
+        controller.close();
+    }
+
+    private static final class CloseOnProgress
+            implements CarouselAutoPlayController.OnAutoPlayProgressListener {
+        private final CarouselAutoPlayController mController;
+
+        CloseOnProgress(final CarouselAutoPlayController controller) {
+            mController = controller;
+        }
+
+        @Override
+        public void onAutoPlayProgress(final int position, final float progress) {
+            mController.close();
+        }
+    }
+
+    private static final class RecordingCarousel extends MaskedCarouselView<MaskAwareCards> {
+        private Runnable mTick;
+        private Runnable mDelay;
+        private ScrollCompletion mCompletion;
+
+        @Override
+        public boolean smoothScrollToPosition(
+                final int position, final ScrollCompletion completion) {
+            mCompletion = completion;
+            return true;
+        }
+
+        RecordingCarousel(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public void postOnAnimation(final Runnable action) {
+            mTick = action;
+        }
+
+        @Override
+        public boolean postDelayed(final Runnable action, final long delayMillis) {
+            mDelay = action;
+            return true;
+        }
+
+        @Override
+        public boolean removeCallbacks(final Runnable action) {
+            if (action == mTick) mTick = null;
+            if (action == mDelay) mDelay = null;
+            return super.removeCallbacks(action);
+        }
+
+        boolean hasPendingWork() {
+            return mTick != null || mDelay != null;
+        }
+
+        void runTick() {
+            final Runnable tick = mTick;
+            assertNotNull(tick);
+            mTick = null;
+            tick.run();
+        }
+    }
+
+    @Test
     public void autoPlayController_wrapPingPongAndStopModesWithDeterministicClock() {
         final MaskAwareCards adapter = new MaskAwareCards(3);
         final MaskedCarouselView<MaskAwareCards> carousel = mountCarousel(adapter, 300, 100);
@@ -360,7 +485,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
         // Half-interval emits progress == 0.5f.
         clock.advanceBy(2_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(0.5f, controller.getProgress(), 0.001f);
         assertFalse(progressEvents.isEmpty());
         final ProgressEvent mid = progressEvents.get(progressEvents.size() - 1);
@@ -369,13 +494,13 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
         // WRAP mode: 0 -> 1 -> 2 -> 0.
         clock.advanceBy(2_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(1, controller.getCurrentPosition());
         clock.advanceBy(4_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
         clock.advanceBy(4_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(0, controller.getCurrentPosition());
 
         // PING_PONG mode: 0 -> 1 -> 2 -> 1 -> 0 -> 1.
@@ -419,36 +544,36 @@ public final class M3CarouselAutoPlayIndicatorTest {
         controller.onHostScrollStateChanged(carousel, ScrollState.dragging);
         assertFalse(controller.isRunning());
         clock.advanceBy(5_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(0, controller.getCurrentPosition());
 
         controller.onHostScrollStateChanged(carousel, ScrollState.idle);
         clock.advanceBy(1_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertFalse("Should still wait during resume delay", controller.isRunning());
         assertEquals(0, controller.getCurrentPosition());
 
         clock.advanceBy(500L);
-        controller.onResumeDelayElapsed();
+        controller.onScheduledRun();
         assertTrue(controller.isRunning());
         clock.advanceBy(4_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(1, controller.getCurrentPosition());
 
         // 2. Reduced motion pauses auto-play and resumes without skipping when restored.
         setReducedMotion(true);
-        controller.onTick();
+        controller.onScheduledRun();
         assertFalse(controller.isRunning());
         clock.advanceBy(10_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(1, controller.getCurrentPosition());
 
         setReducedMotion(false);
-        controller.onTick();
+        controller.onScheduledRun();
         assertTrue(controller.isRunning());
         assertEquals(1, controller.getCurrentPosition());
         clock.advanceBy(4_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
 
         // 3. TalkBack touch exploration pauses auto-play.
@@ -456,7 +581,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         controller.onTouchExplorationStateChanged();
         assertFalse(controller.isRunning());
         clock.advanceBy(10_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
 
         setTouchExploration(false);
@@ -470,14 +595,14 @@ public final class M3CarouselAutoPlayIndicatorTest {
         assertFalse(controller.isRunning());
         assertEquals(0.25f, controller.getProgress(), 0.01f);
         clock.advanceBy(10_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(2, controller.getCurrentPosition());
 
         controller.setPaused(false);
         assertFalse(controller.isPaused());
         assertTrue(controller.isRunning());
         clock.advanceBy(3_000L);
-        controller.onTick();
+        controller.onScheduledRun();
         assertEquals(3, controller.getCurrentPosition());
 
         controller.detach();
@@ -550,6 +675,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         final CarouselAutoPlayController autoPlay = new CarouselAutoPlayController(clock);
         autoPlay.setIntervalMillis(4_000L);
 
+        mRoot.addView(indicator, new FrameLayout.LayoutParams(200, 20));
         indicator.setCircular(false);
         indicator.setStyle(CarouselIndicatorView.Style.SEGMENTED_BAR);
         indicator.attachTo(carousel);
@@ -560,7 +686,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
         autoPlay.attach(carousel);
 
         clock.advanceBy(2_000L);
-        autoPlay.onTick();
+        autoPlay.onScheduledRun();
         assertEquals(0.5f, indicator.getSegmentProgress(), 0.001f);
         indicator.measure(
                 View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
@@ -588,7 +714,14 @@ public final class M3CarouselAutoPlayIndicatorTest {
 
     private MaskedCarouselView<MaskAwareCards> mountCarousel(
             final MaskAwareCards adapter, final int width, final int height) {
-        final MaskedCarouselView<MaskAwareCards> carousel = new MaskedCarouselView<>(mActivity);
+        return mountCarousel(new MaskedCarouselView<>(mActivity), adapter, width, height);
+    }
+
+    private MaskedCarouselView<MaskAwareCards> mountCarousel(
+            final MaskedCarouselView<MaskAwareCards> carousel,
+            final MaskAwareCards adapter,
+            final int width,
+            final int height) {
         mRoot.addView(carousel, new FrameLayout.LayoutParams(width, height));
         carousel.setAdapter(adapter);
         shadowOf(Looper.getMainLooper()).idle();
@@ -622,7 +755,7 @@ public final class M3CarouselAutoPlayIndicatorTest {
     }
 
     private static void assertSlot(
-            final CarouselGeometry geometry,
+            final CarouselEngine geometry,
             final int position,
             final long scroll,
             final int expectedStart,
@@ -680,6 +813,11 @@ public final class M3CarouselAutoPlayIndicatorTest {
                 mActivity.getContentResolver(),
                 Settings.Global.ANIMATOR_DURATION_SCALE,
                 reduced ? 0f : 1f);
+        mActivity
+                .getContentResolver()
+                .notifyChange(
+                        Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), null);
+        shadowOf(Looper.getMainLooper()).idle();
     }
 
     private void setTouchExploration(final boolean enabled) {

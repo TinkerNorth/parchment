@@ -330,7 +330,7 @@ class R8SmokeActivity : ComponentActivity() {
         }
 
         standalone.isMultiSelectEnabled = true
-        DragRangeSelectController.attach(standalone, checkNotNull(standalone.checkedItems), null).use { lasso ->
+        DragRangeSelectController.attach(standalone, null).use { lasso ->
             if (!lasso.isActive) {
                 score += 1
             }

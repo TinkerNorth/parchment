@@ -12,6 +12,31 @@ import org.junit.Test;
 public final class SystemEnvironmentHubTest {
 
     @Test
+    public void outlinePreferenceSeparatesDeviceMemoryFromDisplayChanges() {
+        final FakeEnvironmentSource source = new FakeEnvironmentSource();
+        source.mHasArrSupport = true;
+        source.mIsTelevision = true;
+        final SystemEnvironmentHub hub = new SystemEnvironmentHub(source);
+        hub.attach();
+        assertThat(hub.prefersOutlineMasks()).isTrue();
+        assertThat(source.mLowRamQueries).isZero();
+        source.mIsTelevision = false;
+        source.mCallback.onDisplaySignalChanged();
+        assertThat(hub.prefersOutlineMasks()).isFalse();
+        hub.onConfigurationChanged();
+        assertThat(hub.prefersOutlineMasks()).isFalse();
+        assertThat(source.mLowRamQueries).isEqualTo(1);
+        hub.detach();
+
+        final FakeEnvironmentSource handheld = new FakeEnvironmentSource();
+        handheld.mLowRam = true;
+        final SystemEnvironmentHub lowRam = new SystemEnvironmentHub(handheld);
+        assertThat(lowRam.prefersOutlineMasks()).isTrue();
+        assertThat(lowRam.prefersOutlineMasks()).isTrue();
+        assertThat(handheld.mLowRamQueries).isEqualTo(1);
+    }
+
+    @Test
     public void hotPathReadsPerformZeroAdditionalQueriesAfterAttachAndInvalidateOnPush() {
         final FakeEnvironmentSource source = new FakeEnvironmentSource();
         source.mProcessLocalAnimator = false;
@@ -139,6 +164,8 @@ public final class SystemEnvironmentHubTest {
         boolean mTalkBack;
         boolean mHasArrSupport;
         boolean mIsTelevision;
+        boolean mLowRam;
+        int mLowRamQueries;
         float mRefreshRateHz = 60f;
         float mDensity = 1f;
 
@@ -169,6 +196,12 @@ public final class SystemEnvironmentHubTest {
         @Override
         public boolean queryHasArrSupport() {
             return mHasArrSupport;
+        }
+
+        @Override
+        public boolean queryLowRamDevice() {
+            mLowRamQueries++;
+            return mLowRam;
         }
 
         @Override

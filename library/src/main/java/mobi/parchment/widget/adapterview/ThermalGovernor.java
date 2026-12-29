@@ -104,6 +104,11 @@ final class ThermalGovernor {
     private static final Tier[] TIERS = new Tier[] {Tier.NOMINAL, Tier.MODERATE, Tier.SEVERE};
     private static final ThermalSignalSource NO_OP_SOURCE = new NoOpThermalSignalSource();
 
+    interface TierListener {
+        void onThermalTierChanged();
+    }
+
+    private TierListener mTierListener;
     private final ThermalSignalSource mSource;
     private final ThermalPolicyMachine mMachine = new ThermalPolicyMachine();
 
@@ -125,9 +130,14 @@ final class ThermalGovernor {
 
     /** Attaches asynchronous thermal status (API 29+) and headroom (API 36+) notifications. */
     void attach() {
+        attach(null);
+    }
+
+    void attach(final TierListener listener) {
         if (mMachine.isAttached()) {
             return;
         }
+        mTierListener = listener;
         final long sessionToken = mMachine.beginAttach();
         final SessionObserver observer = new SessionObserver(this, sessionToken);
         final boolean headroomActive = safeRegisterHeadroomListener(observer);
@@ -137,6 +147,7 @@ final class ThermalGovernor {
 
     /** Detaches any registered asynchronous thermal listeners and resets session state. */
     void detach() {
+        mTierListener = null;
         if (!mMachine.detach()) {
             return;
         }
@@ -174,7 +185,10 @@ final class ThermalGovernor {
         if (mMachine.shouldPollStatus(nowNanos)) {
             mMachine.recordStatusPoll(nowNanos, safeGetCurrentThermalStatus());
         }
-        return toTier(mMachine.evaluateTier());
+        final int previous = mMachine.tier();
+        mMachine.evaluateTier();
+        notifyIfTierChanged(previous);
+        return tier();
     }
 
     /** Returns the most recently evaluated thermal tier without performing IPC. */
@@ -239,21 +253,27 @@ final class ThermalGovernor {
         return mMachine.lastValidHeadroom();
     }
 
-    int lastThermalStatus() {
-        return mMachine.lastThermalStatus();
-    }
-
     long sessionToken() {
         return mMachine.sessionToken();
     }
 
     void onHeadroomPush(
             final long sessionToken, final float headroom, final Map<Integer, Float> thresholds) {
+        final int previous = mMachine.tier();
         mMachine.onHeadroomPush(sessionToken, headroom, thresholds);
+        notifyIfTierChanged(previous);
     }
 
     void onStatusPush(final long sessionToken, final int status) {
+        final int previous = mMachine.tier();
         mMachine.onStatusPush(sessionToken, status);
+        notifyIfTierChanged(previous);
+    }
+
+    private void notifyIfTierChanged(final int previous) {
+        if (previous != mMachine.tier() && mTierListener != null) {
+            mTierListener.onThermalTierChanged();
+        }
     }
 
     static int fromTier(final Tier tier) {

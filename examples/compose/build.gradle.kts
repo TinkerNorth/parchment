@@ -2,6 +2,10 @@ plugins {
     id("parchment.compose-library")
 }
 
+// This internal parity fixture and :library share the carousel engine in the composite build.
+// The included :library inherits its group from the root project name in settings.gradle.kts.
+group = "parchment"
+
 configurations.configureEach {
     if (name == "debugAndroidTestRuntimeClasspath") {
         resolutionStrategy.activateDependencyLocking()

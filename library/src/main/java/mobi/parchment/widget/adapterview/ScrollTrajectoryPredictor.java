@@ -100,10 +100,6 @@ final class ScrollTrajectoryPredictor {
         return mTracker.consumePendingReversal();
     }
 
-    double estimatedPositionPx() {
-        return mTracker.estimatedPositionPx();
-    }
-
     double estimatedVelocityPxPerSec() {
         return mTracker.estimatedVelocityPxPerSec();
     }
@@ -426,10 +422,6 @@ final class ScrollTrajectoryPredictor {
 
     int candidateTier(final int index) {
         return mTracker.candidateTier(index);
-    }
-
-    long candidateEnterNanos(final int index) {
-        return mTracker.candidateEnterNanos(index);
     }
 
     boolean isCandidateWorkerOnly(final int index) {

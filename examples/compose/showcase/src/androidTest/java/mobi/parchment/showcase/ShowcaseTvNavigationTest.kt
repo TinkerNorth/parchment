@@ -324,32 +324,31 @@ class ShowcaseTvNavigationTest {
             ui.openControls()
             ui.awaitStatus("g6:status", "mode=deck")
             ui.closeControls()
-            awaitFocusedTag("stage:controls_toggle")
-            focusTag("spatial_card_6001")
+            focusDeckCardAfterControls("spatial_card_6001")
             injectKey(KeyEvent.KEYCODE_DPAD_RIGHT, InputDevice.SOURCE_DPAD)
             ui.openControls()
             ui.awaitStatus("g6:status", "mode=deck circular=false top=1 dismissed=1 action=dismiss:right")
             ui.closeControls()
 
-            focusTag("spatial_card_6002")
+            focusDeckCardAfterControls("spatial_card_6002")
             injectKey(KeyEvent.KEYCODE_DPAD_LEFT, InputDevice.SOURCE_DPAD)
             ui.openControls()
             ui.awaitStatus("g6:status", "top=2 dismissed=2 action=dismiss:left")
             ui.closeControls()
 
-            focusTag("spatial_card_6003")
+            focusDeckCardAfterControls("spatial_card_6003")
             injectKey(KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD)
             ui.openControls()
             ui.awaitStatus("g6:status", "top=1 dismissed=1")
             ui.closeControls()
 
-            focusTag("spatial_card_6002")
+            focusDeckCardAfterControls("spatial_card_6002")
             injectKey(KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD)
             ui.openControls()
             ui.awaitStatus("g6:status", "top=0 dismissed=0")
             ui.closeControls()
 
-            focusTag("spatial_card_6001")
+            focusDeckCardAfterControls("spatial_card_6001")
             injectKey(KeyEvent.KEYCODE_BUTTON_R1, InputDevice.SOURCE_GAMEPAD)
             awaitFocusedTag("spatial_card_6001")
             ui.openControls()
@@ -359,6 +358,15 @@ class ShowcaseTvNavigationTest {
             injectKey(KeyEvent.KEYCODE_BUTTON_B, InputDevice.SOURCE_GAMEPAD)
             ui.awaitStatus("home:header", "Parchment")
         }
+    }
+
+    private fun focusDeckCardAfterControls(tag: String) {
+        // Closing the drawer restores the rail on the next frame. A directional fallback
+        // on a deck card would dismiss it, so confirm both focus transitions explicitly.
+        awaitFocusedTag("stage:controls_toggle")
+        val card = ui.awaitNode(tag)
+        assertTrue("Cannot focus deck card '$tag'", card.performAction(AccessibilityNodeInfo.ACTION_FOCUS))
+        awaitFocusedTag(tag)
     }
 
     private fun assertG1CardFullyRevealed(

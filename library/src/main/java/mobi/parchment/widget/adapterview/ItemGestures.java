@@ -13,28 +13,24 @@ import android.view.ViewParent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.Adapter;
 import android.widget.ListAdapter;
+import androidx.annotation.NonNull;
 import mobi.parchment.R;
 
-final class ItemGestures implements Runnable {
-    private static final long MAX_FRAME_DELTA_NANOS = 32_000_000L;
-    private static final long DEFAULT_FRAME_DELTA_NANOS = 16_666_667L;
-    private static final float MIN_AUTO_SCROLL_SPEED_PX_PER_SEC = 480f;
-    private static final float AUTO_SCROLL_SPEED_DP_PER_SEC = 960f;
-
-    private enum State {
-        IDLE,
-        TRACKING,
-        DRAGGING,
-        SWIPING
-    }
+final class ItemGestures extends CollectionHostExtension implements EdgeAutoScroller.Host {
+    private static final int STATE_IDLE = 0;
+    private static final int STATE_TRACKING = 1;
+    private static final int STATE_DRAGGING = 2;
+    private static final int STATE_SWIPING = 3;
 
     private final AbstractAdapterView<?, ?> mView;
     private final OnItemGestureListener mListener;
     private final ItemGestureBounds mBounds;
     private final LayoutManager<?> mLayout;
     private final int mSlop;
-    private final float mMaxAutoScrollSpeedPxPerSec;
-    private State mState = State.IDLE;
+    final EdgeAutoScroller mAutoScroller;
+    private final ChildTransformArbiter.Lease mTransformLease = new ChildTransformArbiter.Lease();
+
+    private int mState = STATE_IDLE;
     private View mRow;
     private View mDropTarget;
     private int mDropPosition = LayoutManager.INVALID_POSITION;
@@ -42,29 +38,66 @@ final class ItemGestures implements Runnable {
     private float mStartX, mStartY, mX, mY, mTranslationX, mTranslationY;
     private float mTranslationZ;
     private boolean mOwnsTouch;
-    private int mEdgeDirection;
-    private float mEdgeProximity;
-    private float mAutoScrollRemainder;
-    private long mLastAutoScrollNanos;
-    private boolean mAutoScrollScheduled;
     private boolean mSwipeThresholdCrossed;
     private int mScrolled;
     private boolean mKeyboardReordering;
+    private int mSession;
     private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
 
     ItemGestures(
             final AbstractAdapterView<?, ?> view,
             final OnItemGestureListener listener,
             final LayoutManager<?> layout) {
+        super(
+                CAP_TOUCH
+                        | CAP_MODAL_KEY
+                        | CAP_LONG_CLICK
+                        | CAP_OVERLAY
+                        | CAP_ITEM_A11Y
+                        | CAP_LIFECYCLE,
+                PRIORITY_ITEM_GESTURE);
         mView = view;
         mListener = listener;
         mBounds = new ItemGestureBounds(view);
         mLayout = layout;
         mSlop = ViewConfiguration.get(view.getContext()).getScaledTouchSlop();
-        final float rawDensity = view.getResources().getDisplayMetrics().density;
-        final float density = rawDensity > 0f && Float.isFinite(rawDensity) ? rawDensity : 1f;
-        mMaxAutoScrollSpeedPxPerSec =
-                Math.max(MIN_AUTO_SCROLL_SPEED_PX_PER_SEC, AUTO_SCROLL_SPEED_DP_PER_SEC * density);
+        final float maxSpeed =
+                EdgeAutoScrollMath.computeMaxSpeedPxPerSec(
+                        view.getResources().getDisplayMetrics().density);
+        mAutoScroller = new EdgeAutoScroller(view, this, mSlop, maxSpeed);
+        view.extensions().register(this);
+    }
+
+    void detach() {
+        cancel();
+        unregisterFromHost();
+    }
+
+    @Override
+    boolean onHostTouchEvent(@NonNull final MotionEvent event) {
+        return touch(event);
+    }
+
+    @Override
+    boolean onItemLongClick(@NonNull final View row, final int position) {
+        return pickUp(row);
+    }
+
+    @Override
+    void onHostEvent(final int event) {
+        if (event == HostLifecycleHub.EVENT_MOTION_POLICY_CHANGED
+                || event == HostLifecycleHub.EVENT_WINDOW_FOCUS_LOST
+                || event == HostLifecycleHub.EVENT_DETACHED
+                || event == HostLifecycleHub.EVENT_INTERACTION_CANCELLED
+                || event == HostLifecycleHub.EVENT_GRID_REFLOW
+                || event == HostLifecycleHub.EVENT_STOP_SCROLL) {
+            cancel();
+        }
+    }
+
+    @Override
+    void onItemsUpdated(@NonNull final AdapterUpdate update) {
+        cancel();
     }
 
     boolean touch(final MotionEvent event) {
@@ -73,7 +106,7 @@ final class ItemGestures implements Runnable {
             begin(event);
             return false;
         }
-        if (mState == State.IDLE) return false;
+        if (mState == STATE_IDLE) return false;
         mX = event.getX();
         mY = event.getY();
         if (action == MotionEvent.ACTION_POINTER_DOWN
@@ -83,14 +116,15 @@ final class ItemGestures implements Runnable {
             cancel();
             return consumed;
         }
-        if (action == MotionEvent.ACTION_MOVE && mState == State.TRACKING) classifyMove();
-        if (mState == State.TRACKING || mState == State.IDLE) {
+        if (action == MotionEvent.ACTION_MOVE && mState == STATE_TRACKING) classifyMove();
+        if (mState == STATE_TRACKING || mState == STATE_IDLE) {
             if (action == MotionEvent.ACTION_UP) cancel();
             return false;
         }
         if (!mOwnsTouch) {
             mOwnsTouch = true;
             mView.cancelCollectionTouch(event);
+            if (!mOwnsTouch) return true;
             final ViewParent parent = mView.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
         }
@@ -116,86 +150,132 @@ final class ItemGestures implements Runnable {
             mRow = null;
             return;
         }
-        mTranslationX = mRow.getTranslationX();
-        mTranslationY = mRow.getTranslationY();
-        mState = State.TRACKING;
+        mState = STATE_TRACKING;
+    }
+
+    @Override
+    boolean canSwipeHorizontally(final int direction) {
+        return mState == STATE_TRACKING
+                && mLayout.isVerticalScroll()
+                && permitsSwipe(mPosition, direction);
+    }
+
+    // Permission and handle callbacks can cancel this gesture or install a new one on the same row.
+    private boolean isCurrent(final int session) {
+        return session == mSession;
+    }
+
+    private boolean permitsSwipe(final int position, final int direction) {
+        final int session = mSession;
+        return mListener.canSwipe(position, direction) && isCurrent(session);
     }
 
     private void classifyMove() {
-        final float across = crossDistance();
+        final float across = mLayout.isVerticalScroll() ? mX - mStartX : mY - mStartY;
         final float along = mLayout.isVerticalScroll() ? mY - mStartY : mX - mStartX;
-        if (Math.max(Math.abs(across), Math.abs(along)) <= mSlop) return;
-        if (Math.abs(across) > Math.abs(along)
-                && mListener.canSwipe(mPosition, swipeDirection(across))) {
-            mState = State.SWIPING;
+        final float absAcross = Math.abs(across);
+        final float absAlong = Math.abs(along);
+        if (Math.max(absAcross, absAlong) <= mSlop) return;
+        final int session = mSession;
+        final boolean accepted =
+                absAcross > absAlong && mListener.canSwipe(mPosition, swipeDirection(across));
+        if (!isCurrent(session)) return;
+        if (accepted && claimRowLease()) {
+            mState = STATE_SWIPING;
         } else {
             cancel();
         }
     }
 
-    private boolean tracking(final View row) {
-        return mState == State.TRACKING && row == mRow;
+    private boolean claimRowLease() {
+        final ChildTransformArbiter arbiter = mView.transformArbiter();
+        if (mRow == null || arbiter.activeLeaseOwner(mRow) != ChildTransformArbiter.OWNER_NONE) {
+            return false;
+        }
+        if (mView.mItemTransitions != null) mView.mItemTransitions.releaseTrack(mRow);
+        mTranslationX = mRow.getTranslationX();
+        mTranslationY = mRow.getTranslationY();
+        mTransformLease.claim(
+                arbiter,
+                mRow,
+                ChildTransformArbiter.OWNER_ITEM_GESTURE,
+                ChildTransformArbiter.PROP_TRANSLATION | ChildTransformArbiter.PROP_ELEVATION);
+        return true;
     }
 
     boolean pickUp(final View row) {
-        if (!tracking(row)) return false;
-        final boolean allowed = mListener.canDrag(mPosition);
-        if (!allowed || !tracking(row)) return false;
+        if (mState != STATE_TRACKING || row != mRow) return false;
+        final int session = mSession;
+        if (!mListener.canDrag(mPosition) || !isCurrent(session)) return false;
         final View item = mView.adapterContent(row);
         final View handle = mListener.getDragHandle(item, mPosition);
-        if (!tracking(row) || handle == null || !handle.isEnabled()) return false;
+        if (!isCurrent(session) || handle == null || !handle.isEnabled()) {
+            return false;
+        }
         if (!mBounds.contains(item, handle, mStartX, mStartY)) return false;
+        if (!claimRowLease()) return false;
         beginDragElevation(row, true);
         return true;
     }
 
     boolean pickUpFromKeyboard(final View row) {
-        if (mState != State.IDLE || row == null || !mView.isEnabled()) return false;
+        if (mState != STATE_IDLE || row == null || !mView.isEnabled()) return false;
         final int pos = mView.getPositionForView(row);
-        if (!eligible(pos) || !mListener.canDrag(pos)) return false;
+        final int session = mSession;
+        if (!eligible(pos) || !mListener.canDrag(pos) || !isCurrent(session)) return false;
         final View item = mView.adapterContent(row);
         final View handle = mListener.getDragHandle(item, pos);
-        if (handle == null || !handle.isEnabled()) return false;
+        if (handle == null || !handle.isEnabled() || !isCurrent(session)) return false;
         mRow = row;
+        if (!claimRowLease()) {
+            mRow = null;
+            return false;
+        }
         mPosition = pos;
-        mTranslationX = row.getTranslationX();
-        mTranslationY = row.getTranslationY();
         mKeyboardReordering = true;
         beginDragElevation(row, false);
         return true;
     }
 
     private void beginDragElevation(final View row, final boolean disallowParentIntercept) {
-        mState = State.DRAGGING;
+        mState = STATE_DRAGGING;
+        elevate(row);
+        if (disallowParentIntercept) {
+            final ViewParent parent = mView.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+        }
+        final HapticDetentController haptic = mView.getHapticDetentController();
+        if (haptic != null) haptic.trigger(mView, HapticDetentType.DRAG_START);
+    }
+
+    private void elevate(final View row) {
         mTranslationZ = row.getTranslationZ();
         float front = row.getZ();
         for (int index = 0; index < mView.getChildCount(); index++) {
             front = Math.max(front, mView.getChildAt(index).getZ());
         }
         row.setTranslationZ(front - row.getElevation() + 1f);
-        if (disallowParentIntercept) {
-            final ViewParent parent = mView.getParent();
-            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
-        }
-        triggerHaptic(HapticDetentType.DRAG_START);
     }
 
     boolean moveItem(final int fromPosition, final int toPosition) {
+        final int session = mSession;
         if (fromPosition == toPosition
                 || !eligible(fromPosition)
                 || !eligible(toPosition)
-                || !mListener.canDrag(fromPosition)) {
+                || !mListener.canDrag(fromPosition)
+                || !isCurrent(session)) {
             return false;
         }
         cancel();
-        if (!mListener.onMove(fromPosition, toPosition)) {
-            return false;
-        }
-        triggerHaptic(HapticDetentType.SNAP_TICK);
+        if (!mListener.onMove(fromPosition, toPosition)) return false;
+        final HapticDetentController haptic = mView.getHapticDetentController();
+        if (haptic != null) haptic.trigger(mView, HapticDetentType.SNAP_TICK);
         return true;
     }
 
-    boolean key(final KeyEvent event, final CollectionNavigation navigation) {
+    @Override
+    boolean onHostKeyEvent(
+            @NonNull final KeyEvent event, @NonNull final CollectionNavigation navigation) {
         final int keyCode = event.getKeyCode();
         final int action = event.getAction();
         if (action == KeyEvent.ACTION_UP && mHandledKey == keyCode) {
@@ -205,9 +285,12 @@ final class ItemGestures implements Runnable {
         if (!mKeyboardReordering || action != KeyEvent.ACTION_DOWN || !mView.isEnabled()) {
             return false;
         }
-        if (!event.hasNoModifiers()) {
+        final int session = mSession;
+        if (!eligible(mPosition) || !mListener.canDrag(mPosition)) {
+            if (isCurrent(session)) cancel();
             return false;
         }
+        if (!isCurrent(session) || !event.hasNoModifiers()) return false;
         if (keyCode == KeyEvent.KEYCODE_BACK
                 || keyCode == KeyEvent.KEYCODE_BUTTON_B
                 || keyCode == KeyEvent.KEYCODE_ESCAPE
@@ -226,29 +309,29 @@ final class ItemGestures implements Runnable {
             final int target = navigation.neighborForKey(mPosition, keyCode);
             if (target != LayoutManager.INVALID_POSITION
                     && eligible(target)
-                    && eligible(mPosition)
-                    && mListener.canDrag(mPosition)
                     && mListener.onMove(mPosition, target)) {
+                if (!isCurrent(session)) return true;
                 restoreTranslation();
+                mTransformLease.release();
                 mPosition = target;
                 final int direction = CollectionNavigation.focusDirection(keyCode);
                 final boolean repeating = event.getRepeatCount() > 0;
                 mView.focusItem(target, direction, repeating, false);
+                if (!isCurrent(session)) return true;
                 mRow = mLayout.getViewForPosition(target);
                 if (mRow != null) {
-                    mTranslationX = mRow.getTranslationX();
-                    mTranslationY = mRow.getTranslationY();
-                    mTranslationZ = mRow.getTranslationZ();
-                    float front = mRow.getZ();
-                    for (int index = 0; index < mView.getChildCount(); index++) {
-                        front = Math.max(front, mView.getChildAt(index).getZ());
+                    if (!claimRowLease()) {
+                        mRow = null;
+                        cancel();
+                        return true;
                     }
-                    mRow.setTranslationZ(front - mRow.getElevation() + 1f);
+                    elevate(mRow);
                 }
-                triggerHaptic(HapticDetentType.SNAP_TICK);
+                final HapticDetentController haptic = mView.getHapticDetentController();
+                if (haptic != null) haptic.trigger(mView, HapticDetentType.SNAP_TICK);
                 mView.playNavigationSound(direction, repeating);
             }
-            mHandledKey = keyCode;
+            if (mSession == session) mHandledKey = keyCode;
             return true;
         }
         return false;
@@ -257,160 +340,98 @@ final class ItemGestures implements Runnable {
     private void followPointer() {
         final boolean vertical = mLayout.isVerticalScroll();
         if (mRow != null) {
-            if (mState == State.DRAGGING || vertical)
+            if (mState == STATE_DRAGGING || vertical)
                 mRow.setTranslationX(mTranslationX + mX - mStartX - (vertical ? 0 : mScrolled));
-            if (mState == State.DRAGGING || !vertical)
+            if (mState == STATE_DRAGGING || !vertical)
                 mRow.setTranslationY(mTranslationY + mY - mStartY - (vertical ? mScrolled : 0));
         }
-        if (mState == State.SWIPING) {
+        if (mState == STATE_SWIPING) {
             if (mRow != null) {
-                final float distance = crossDistance();
+                final float distance = vertical ? mX - mStartX : mY - mStartY;
                 final int breadth = vertical ? mRow.getWidth() : mRow.getHeight();
                 final boolean crossed = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
                 if (crossed && !mSwipeThresholdCrossed) {
                     mSwipeThresholdCrossed = true;
-                    triggerHaptic(HapticDetentType.SWIPE_THRESHOLD);
+                    final HapticDetentController haptic = mView.getHapticDetentController();
+                    if (haptic != null) haptic.trigger(mView, HapticDetentType.SWIPE_THRESHOLD);
                 } else if (!crossed && mSwipeThresholdCrossed) {
                     mSwipeThresholdCrossed = false;
                 }
             }
             return;
         }
-        if (mState != State.DRAGGING) return;
-        final int length = vertical ? mView.getHeight() : mView.getWidth();
-        final float coordinate = vertical ? mY : mX;
-        final int zone = Math.min(2 * mSlop, length / 4);
-        final float proximity = computeAutoScrollProximity(coordinate, length, zone);
-        final int direction;
-        if (proximity > 0f && coordinate < zone) direction = 1;
-        else if (proximity > 0f && coordinate > length - zone) direction = -1;
-        else direction = 0;
-
-        if (direction == 0) {
-            stopAutoScroll();
-        } else {
-            if (direction != mEdgeDirection) {
-                mAutoScrollRemainder = 0f;
-                mLastAutoScrollNanos = 0L;
-            }
-            mEdgeDirection = direction;
-            mEdgeProximity = proximity;
-            if (!mAutoScrollScheduled) {
-                mAutoScrollScheduled = true;
-                mView.postOnAnimation(this);
-            }
-        }
+        if (mState != STATE_DRAGGING) return;
+        mAutoScroller.updatePointer(
+                vertical ? mY : mX, vertical ? mView.getHeight() : mView.getWidth());
         updateDropTarget();
     }
 
     static float computeAutoScrollProximity(
             final float coordinate, final int length, final int zone) {
-        if (length <= 0 || zone <= 0) return 0f;
-        final float distFromEdge;
-        if (coordinate < zone) {
-            distFromEdge = Math.max(0f, coordinate);
-        } else if (coordinate > length - zone) {
-            distFromEdge = Math.max(0f, length - coordinate);
-        } else {
-            return 0f;
-        }
-        final float raw = (zone - distFromEdge) / (float) zone;
-        return Math.max(0f, Math.min(1f, raw));
+        return EdgeAutoScrollMath.computeProximity(coordinate, length, zone);
     }
 
     static float computeAutoScrollSpeedPxPerSec(
             final float proximity, final float maxSpeedPxPerSec) {
-        final float clamped = Math.max(0f, Math.min(1f, proximity));
-        return maxSpeedPxPerSec * clamped * clamped;
+        return EdgeAutoScrollMath.computeSpeedPxPerSec(proximity, maxSpeedPxPerSec);
     }
 
     static long computeClampedFrameDeltaNanos(final long lastNanos, final long nowNanos) {
-        if (lastNanos == 0L) {
-            return DEFAULT_FRAME_DELTA_NANOS;
-        }
-        final long delta = nowNanos - lastNanos;
-        if (delta <= 0L) {
-            return 0L;
-        }
-        return Math.min(delta, MAX_FRAME_DELTA_NANOS);
-    }
-
-    private void stopAutoScroll() {
-        mView.removeCallbacks(this);
-        mAutoScrollScheduled = false;
-        mEdgeDirection = 0;
-        mEdgeProximity = 0f;
-        mAutoScrollRemainder = 0f;
-        mLastAutoScrollNanos = 0L;
-    }
-
-    @Override
-    public void run() {
-        mAutoScrollScheduled = false;
-        if (stepAutoScroll(System.nanoTime())) {
-            mAutoScrollScheduled = true;
-            mView.postOnAnimation(this);
-        }
+        return EdgeAutoScrollMath.computeClampedFrameDeltaNanos(lastNanos, nowNanos);
     }
 
     boolean stepAutoScroll(final long nowNanos) {
-        if (mState != State.DRAGGING
-                || mEdgeDirection == 0
-                || mEdgeProximity <= 0f
-                || !mView.canScrollInDirection(-mEdgeDirection)) {
-            mLastAutoScrollNanos = 0L;
-            mAutoScrollRemainder = 0f;
-            return false;
-        }
-        final long dtNanos = computeClampedFrameDeltaNanos(mLastAutoScrollNanos, nowNanos);
-        mLastAutoScrollNanos = nowNanos;
-        final float speedPxPerSec =
-                computeAutoScrollSpeedPxPerSec(mEdgeProximity, mMaxAutoScrollSpeedPxPerSec);
-        mAutoScrollRemainder += mEdgeDirection * speedPxPerSec * (dtNanos * 1e-9f);
-        final int step = (int) mAutoScrollRemainder;
-        mAutoScrollRemainder -= step;
-        if (step == 0) {
-            return true;
-        }
-        final int applied = mView.scrollForInput(step);
-        if (applied == 0 || mState != State.DRAGGING) return false;
+        return mAutoScroller.step(nowNanos);
+    }
+
+    @Override
+    public boolean isAutoScrollActive() {
+        return mState == STATE_DRAGGING;
+    }
+
+    @Override
+    public boolean canScrollInDirection(final int direction) {
+        return mView.canScrollInDirection(direction);
+    }
+
+    @Override
+    public int scrollBy(final int pixels) {
+        return mView.scrollForInput(pixels);
+    }
+
+    @Override
+    public void onAutoScrolled(final int appliedPixels) {
         if (mRow != null) {
-            mScrolled += applied;
+            mScrolled += appliedPixels;
             if (mLayout.isVerticalScroll())
                 mRow.setTranslationY(mTranslationY + mY - mStartY - mScrolled);
             else mRow.setTranslationX(mTranslationX + mX - mStartX - mScrolled);
         }
         updateDropTarget();
-        return mState == State.DRAGGING;
     }
 
     private void updateDropTarget() {
         final View target = hit(mRow);
         final int to =
                 target == null ? LayoutManager.INVALID_POSITION : mView.getPositionForView(target);
-        final boolean accepted = isDestination(to);
-        if (mState != State.DRAGGING) return;
+        final boolean accepted = to != mPosition && eligible(to);
+        if (mState != STATE_DRAGGING) return;
         final boolean targetChanged = accepted && (mDropTarget == null || to != mDropPosition);
         mDropTarget = accepted ? target : null;
         mDropPosition = accepted ? to : LayoutManager.INVALID_POSITION;
         if (targetChanged) {
-            triggerHaptic(HapticDetentType.SNAP_TICK);
+            final HapticDetentController haptic = mView.getHapticDetentController();
+            if (haptic != null) haptic.trigger(mView, HapticDetentType.SNAP_TICK);
         }
         mView.invalidate();
-    }
-
-    private void triggerHaptic(final HapticDetentType type) {
-        final HapticDetentController controller = mView.getHapticDetentController();
-        if (controller != null) {
-            controller.trigger(mView, type);
-        }
     }
 
     boolean hasActiveDropTarget() {
         return mDropTarget != null;
     }
 
-    void drawDropTarget(final Canvas canvas) {
+    @Override
+    void onDrawOverlay(@NonNull final Canvas canvas) {
         final View target = mDropTarget;
         if (target == null || !target.isEnabled() || target != hit(mRow)) return;
         final View content = mView.adapterContent(target);
@@ -424,34 +445,30 @@ final class ItemGestures implements Runnable {
         }
     }
 
-    private boolean isDestination(final int to) {
-        return to != mPosition && eligible(to);
-    }
-
     private void drop() {
         final int from = mPosition;
-        if (mState == State.DRAGGING) {
+        if (mState == STATE_DRAGGING) {
+            final int session = mSession;
             final View target = hit(mRow);
             final int to = target == null ? -1 : mView.getPositionForView(target);
-            final boolean accepted = isDestination(to) && eligible(from) && mListener.canDrag(from);
-            if (mState != State.DRAGGING) return;
+            final boolean accepted =
+                    to != mPosition && eligible(to) && eligible(from) && mListener.canDrag(from);
+            if (!isCurrent(session)) return;
             cancel();
             if (accepted) mListener.onMove(from, to);
             return;
         }
-        final float distance = crossDistance();
+        final float distance = mLayout.isVerticalScroll() ? mX - mStartX : mY - mStartY;
         final int direction = swipeDirection(distance);
         final int breadth = mLayout.isVerticalScroll() ? mRow.getWidth() : mRow.getHeight();
         final boolean complete = Math.abs(distance) >= Math.max(mSlop, breadth / 2f);
         cancel();
-        if (complete && eligible(from) && mListener.canSwipe(from, direction)) {
-            triggerHaptic(HapticDetentType.CONFIRM);
-            mListener.onSwipe(from, direction);
+        if (complete && eligible(from) && permitsSwipe(from, direction)) {
+            final int session = mSession;
+            final HapticDetentController haptic = mView.getHapticDetentController();
+            if (haptic != null) haptic.trigger(mView, HapticDetentType.CONFIRM);
+            if (isCurrent(session)) mListener.onSwipe(from, direction);
         }
-    }
-
-    private float crossDistance() {
-        return mLayout.isVerticalScroll() ? mX - mStartX : mY - mStartY;
     }
 
     private int swipeDirection(final float distance) {
@@ -461,20 +478,15 @@ final class ItemGestures implements Runnable {
 
     private View hit(final View exclude) {
         if (mX < 0 || mY < 0 || mX >= mView.getWidth() || mY >= mView.getHeight()) return null;
-        final int childCount = mView.getChildCount();
-        for (int index = childCount - 1; index >= 0; index--) {
-            final View child = mView.childInDrawingOrder(childCount, index);
-            if (child == null || child == exclude) continue;
-            if (mBounds.contains(child, child, mX, mY)) return child;
-        }
-        return null;
+        return ViewHitTest.findTopBoundsHitChild(mView, mBounds, mX, mY, exclude);
     }
 
     void removed(final View row) {
         if (row == mDropTarget) mDropTarget = null;
         if (row != mRow) return;
-        if (mState == State.DRAGGING) {
+        if (mState == STATE_DRAGGING) {
             restoreTranslation();
+            mTransformLease.release();
             mRow = null;
         } else {
             cancel();
@@ -482,23 +494,25 @@ final class ItemGestures implements Runnable {
     }
 
     private void restoreTranslation() {
-        if (mRow == null || mState == State.TRACKING) return;
+        if (mRow == null || mState == STATE_TRACKING) return;
         mRow.setTranslationX(mTranslationX);
         mRow.setTranslationY(mTranslationY);
-        if (mState == State.DRAGGING) mRow.setTranslationZ(mTranslationZ);
+        if (mState == STATE_DRAGGING) mRow.setTranslationZ(mTranslationZ);
     }
 
     void cancel() {
-        stopAutoScroll();
+        mSession++;
+        mAutoScroller.stop();
         if (mDropTarget != null) mView.invalidate();
         mDropTarget = null;
         mDropPosition = LayoutManager.INVALID_POSITION;
-        if (mState == State.DRAGGING || mOwnsTouch) {
+        if (mState == STATE_DRAGGING || mOwnsTouch) {
             final ViewParent parent = mView.getParent();
             if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
         }
         restoreTranslation();
-        mState = State.IDLE;
+        mTransformLease.release();
+        mState = STATE_IDLE;
         mRow = null;
         mOwnsTouch = false;
         mSwipeThresholdCrossed = false;
@@ -507,13 +521,23 @@ final class ItemGestures implements Runnable {
         mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
     }
 
-    void describe(final int position, final AccessibilityNodeInfo info) {
+    @Override
+    void onPopulateItemAccessibility(
+            final int position, @NonNull final AccessibilityNodeInfo info) {
         if (!eligible(position)) return;
         if (mListener.canDrag(position)) {
-            if (eligible(position - 1))
-                add(info, R.id.parchment_move_earlier, R.string.parchment_move_earlier);
-            if (eligible(position + 1))
-                add(info, R.id.parchment_move_later, R.string.parchment_move_later);
+            if (eligible(position - 1)) {
+                info.addAction(
+                        new AccessibilityNodeInfo.AccessibilityAction(
+                                R.id.parchment_move_earlier,
+                                mView.getResources().getText(R.string.parchment_move_earlier)));
+            }
+            if (eligible(position + 1)) {
+                info.addAction(
+                        new AccessibilityNodeInfo.AccessibilityAction(
+                                R.id.parchment_move_later,
+                                mView.getResources().getText(R.string.parchment_move_later)));
+            }
         }
         final boolean vertical = mLayout.isVerticalScroll();
         addSwipe(
@@ -539,8 +563,12 @@ final class ItemGestures implements Runnable {
         final int direction = swipeDirection(sign);
         if (!mListener.canSwipe(position, direction)) return;
         final CharSequence label = mListener.getSwipeActionLabel(position, direction);
-        if (label == null || label.length() == 0) add(info, id, fallback);
-        else info.addAction(new AccessibilityNodeInfo.AccessibilityAction(id, label));
+        info.addAction(
+                new AccessibilityNodeInfo.AccessibilityAction(
+                        id,
+                        label == null || label.length() == 0
+                                ? mView.getResources().getText(fallback)
+                                : label));
     }
 
     private boolean eligible(final int position) {
@@ -552,21 +580,17 @@ final class ItemGestures implements Runnable {
         return row == null || row.isEnabled();
     }
 
-    private void add(final AccessibilityNodeInfo info, final int id, final int label) {
-        info.addAction(
-                new AccessibilityNodeInfo.AccessibilityAction(
-                        id, mView.getResources().getText(label)));
-    }
-
-    boolean perform(final int position, final int action) {
+    @Override
+    boolean onPerformItemAccessibilityAction(final int position, final int action) {
         if (!eligible(position)) return false;
         if (action == R.id.parchment_move_earlier || action == R.id.parchment_move_later) {
             final int to = position + (action == R.id.parchment_move_earlier ? -1 : 1);
             return moveItem(position, to);
         }
-        if (action != R.id.parchment_swipe_start && action != R.id.parchment_swipe_end)
+        if (action != R.id.parchment_swipe_start && action != R.id.parchment_swipe_end) {
             return false;
+        }
         final int direction = swipeDirection(action == R.id.parchment_swipe_start ? -1 : 1);
-        return mListener.canSwipe(position, direction) && mListener.onSwipe(position, direction);
+        return permitsSwipe(position, direction) && mListener.onSwipe(position, direction);
     }
 }

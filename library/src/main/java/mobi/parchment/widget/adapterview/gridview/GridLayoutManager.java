@@ -14,6 +14,7 @@ import mobi.parchment.engine.GridSpanEngine;
 import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.FoldHingeBounds;
 import mobi.parchment.widget.adapterview.HingeSpanPolicy;
+import mobi.parchment.widget.adapterview.LaneCountAdjustable;
 import mobi.parchment.widget.adapterview.LayoutManager;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
 import mobi.parchment.widget.adapterview.utilities.ViewGroupUtilities;
@@ -115,6 +116,11 @@ public class GridLayoutManager extends LayoutManager<Group> {
         getViewGroup().requestLayout();
     }
 
+    @Override
+    protected LaneCountAdjustable createLaneCountAdjuster() {
+        return new GridLaneAdjuster(this);
+    }
+
     void setFixedLaneCount(final int count) {
         final GridLaneSizing sizing = GridLaneSizing.fixed(count);
         if (!mLaneSizing.isAdaptive() && mLaneSizing.mFixedCount == count) return;
@@ -206,23 +212,17 @@ public class GridLayoutManager extends LayoutManager<Group> {
 
     @Override
     public View getView(final Group group) {
-        final View view = getRepresentative(group);
-        return view;
+        return getRepresentative(group);
     }
 
     private int getMaxMeasureWidth() {
-        final ViewGroup viewGroup = getViewGroup();
-        final int viewGroupWidth = ViewGroupUtilities.getViewGroupMeasuredWidthPadding(viewGroup);
-        if (isVerticalScroll()) return laneBreadth(viewGroupWidth, getWidthMeasureSpec());
-
-        return viewGroupWidth;
+        final int w = ViewGroupUtilities.getViewGroupMeasuredWidthPadding(getViewGroup());
+        return isVerticalScroll() ? laneBreadth(w, getWidthMeasureSpec()) : w;
     }
 
     private int getMaxMeasureHeight() {
-        final ViewGroup viewGroup = getViewGroup();
-        final int viewGroupHeight = ViewGroupUtilities.getViewGroupMeasuredHeightPadding(viewGroup);
-        if (isVerticalScroll()) return viewGroupHeight;
-        return laneBreadth(viewGroupHeight, getHeightMeasureSpec());
+        final int h = ViewGroupUtilities.getViewGroupMeasuredHeightPadding(getViewGroup());
+        return isVerticalScroll() ? h : laneBreadth(h, getHeightMeasureSpec());
     }
 
     private int laneBreadth(final int measuredBreadth, final int breadthSpec) {

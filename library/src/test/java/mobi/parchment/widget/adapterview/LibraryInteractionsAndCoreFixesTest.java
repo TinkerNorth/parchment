@@ -845,12 +845,9 @@ public final class LibraryInteractionsAndCoreFixesTest {
         mRoot.addView(list, new FrameLayout.LayoutParams(200, 500));
         relayout(list, 200, 500);
 
-        final CheckedItems checked = list.getCheckedItems();
-        assertThat(checked).isNotNull();
-        checked.setChecked(0, true); // id = 1000
+        list.setItemChecked(0, true); // id = 1000
 
-        final DragRangeSelectController lasso =
-                DragRangeSelectController.attach(list, checked, null);
+        final DragRangeSelectController lasso = DragRangeSelectController.attach(list, null);
 
         // Disabled anchor is rejected.
         lasso.startSelection(8);
@@ -859,12 +856,12 @@ public final class LibraryInteractionsAndCoreFixesTest {
         // Cancel rolls back to pre-lasso snapshot!
         lasso.startSelection(2);
         lasso.updateSelection(4);
-        assertThat(checked.isChecked(2)).isTrue();
-        assertThat(checked.isChecked(3)).isTrue();
-        assertThat(checked.isChecked(4)).isTrue();
+        assertThat(list.isItemChecked(2)).isTrue();
+        assertThat(list.isItemChecked(3)).isTrue();
+        assertThat(list.isItemChecked(4)).isTrue();
         lasso.cancelSelection();
         assertThat(lasso.isActive()).isFalse();
-        assertThat(checked.getCheckedIds()).containsExactly(1000L);
+        assertThat(list.getCheckedItemIds()).containsExactly(1000L);
 
         // Mid-lasso deletion of pre-checked item 0 (id=1000) NEVER resurrects ghost ID 1000,
         // and anchor (id=1002) tracks its shifted index (2 -> 1)!
@@ -875,11 +872,11 @@ public final class LibraryInteractionsAndCoreFixesTest {
 
         lasso.updateSelection(2); // range is [shifted anchor 1 (id=1002) .. 2 (id=1003)]
         assertThat(lasso.getAnchorPosition()).isEqualTo(1);
-        assertThat(checked.getCheckedIds()).containsExactly(1002L, 1003L);
+        assertThat(list.getCheckedItemIds()).containsExactly(1002L, 1003L);
 
         // Cancelling also filters out deleted id=1000!
         lasso.cancelSelection();
-        assertThat(checked.getCheckedIds()).isEmpty();
+        assertThat(list.getCheckedItemIds()).isEmpty();
 
         // Multi-pointer: secondary ACTION_POINTER_DOWN is ignored without aborting active lasso!
         final long t = SystemClock.uptimeMillis();
@@ -926,11 +923,10 @@ public final class LibraryInteractionsAndCoreFixesTest {
         // ACTION_CANCEL aborts & restores empty pre-lasso snapshot!
         dispatchTouch(list, t + 64, MotionEvent.ACTION_CANCEL, 100f, 250f);
         assertThat(lasso.isActive()).isFalse();
-        assertThat(checked.getCheckedIds()).isEmpty();
+        assertThat(list.getCheckedItemIds()).isEmpty();
 
         // Re-attaching a new controller closes the old one cleanly.
-        final DragRangeSelectController replacement =
-                DragRangeSelectController.attach(list, checked, null);
+        final DragRangeSelectController replacement = DragRangeSelectController.attach(list, null);
         lasso.startSelection(0);
         assertThat(lasso.isActive()).isFalse();
         replacement.close();

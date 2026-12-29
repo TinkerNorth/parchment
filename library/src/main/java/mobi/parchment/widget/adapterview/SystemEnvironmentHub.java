@@ -5,6 +5,7 @@ package mobi.parchment.widget.adapterview;
 
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.animation.ValueAnimator;
+import android.app.ActivityManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -20,7 +21,6 @@ import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
-import androidx.annotation.ChecksSdkIntAtLeast;
 import androidx.annotation.RequiresApi;
 import java.lang.ref.WeakReference;
 import java.util.Arrays;
@@ -64,6 +64,8 @@ final class SystemEnvironmentHub {
         boolean queryHasArrSupport();
 
         boolean queryIsTelevision();
+
+        boolean queryLowRamDevice();
 
         float queryDisplayRefreshRateHz();
 
@@ -126,6 +128,8 @@ final class SystemEnvironmentHub {
     private boolean mDisplayCached;
     private boolean mHasArrSupport;
     private boolean mIsTelevision;
+    private boolean mLowRamCached;
+    private boolean mLowRam;
     private float mDisplayRefreshRateHz;
     private float mDisplayDensity = 1f;
 
@@ -161,6 +165,28 @@ final class SystemEnvironmentHub {
         return mAttached;
     }
 
+    boolean isObserving() {
+        return mObserving;
+    }
+
+    void refreshReducedMotion() {
+        if (mAttached) {
+            handleReducedMotionPush();
+        } else {
+            mReducedMotion = mSource.queryReducedMotion();
+            mReducedMotionCached = false;
+        }
+    }
+
+    void refreshAccessibility() {
+        if (mAttached) {
+            handleAccessibilityPush();
+        } else {
+            mTalkBackActive = mSource.queryTalkBackActive();
+            mTalkBackCached = false;
+        }
+    }
+
     void onConfigurationChanged() {
         if (mAttached) {
             refreshAll(true);
@@ -184,6 +210,11 @@ final class SystemEnvironmentHub {
         if (mSource.usesProcessLocalAnimatorCheck()) {
             return mSource.queryReducedMotion();
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && mSource instanceof AndroidEnvironmentSource
+                && !Api26Animators.areAnimatorsEnabled()) {
+            return true;
+        }
         if (!mReducedMotionCached || !mObserving) {
             mReducedMotion = mSource.queryReducedMotion();
             mReducedMotionCached = mObserving;
@@ -202,6 +233,17 @@ final class SystemEnvironmentHub {
     boolean hasArrSupport() {
         ensureDisplayCached();
         return mHasArrSupport;
+    }
+
+    boolean prefersOutlineMasks() {
+        // A detached host has no display listener. Read only the current resource qualifier.
+        if (mAttached) ensureDisplayCached();
+        if (mAttached ? mIsTelevision : mSource.queryIsTelevision()) return true;
+        if (!mLowRamCached) {
+            mLowRam = mSource.queryLowRamDevice();
+            mLowRamCached = true;
+        }
+        return mLowRam;
     }
 
     boolean isFixedRateTelevision() {
@@ -433,15 +475,15 @@ final class SystemEnvironmentHub {
         }
 
         @Override
-        @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
         public boolean usesProcessLocalAnimatorCheck() {
-            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
+            return false;
         }
 
         @Override
         public boolean queryReducedMotion() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                return !Api26Animators.areAnimatorsEnabled();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && !Api26Animators.areAnimatorsEnabled()) {
+                return true;
             }
             if (mAppResolver != null) {
                 try {
@@ -489,6 +531,18 @@ final class SystemEnvironmentHub {
         }
 
         @Override
+        public boolean queryLowRamDevice() {
+            if (mAppContext == null) return false;
+            try {
+                final Object service = mAppContext.getSystemService(Context.ACTIVITY_SERVICE);
+                return service instanceof ActivityManager
+                        && ((ActivityManager) service).isLowRamDevice();
+            } catch (final RuntimeException ignored) {
+                return false;
+            }
+        }
+
+        @Override
         public boolean queryIsTelevision() {
             final Resources resources = resolveResources();
             if (resources == null) {
@@ -528,9 +582,7 @@ final class SystemEnvironmentHub {
         @Override
         public boolean attach(final SignalCallback callback) {
             mCallback = callback;
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
-                    && !mReducedMotionRegistered
-                    && mAppResolver != null) {
+            if (!mReducedMotionRegistered && mAppResolver != null) {
                 try {
                     final Uri uri =
                             Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE);

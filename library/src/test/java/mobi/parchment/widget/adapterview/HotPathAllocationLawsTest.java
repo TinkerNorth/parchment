@@ -11,6 +11,7 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import mobi.parchment.engine.CarouselEngine;
 import mobi.parchment.engine.ExtentSumEngine;
 import org.junit.BeforeClass;
 import org.junit.Test;
@@ -237,29 +238,29 @@ public final class HotPathAllocationLawsTest {
 
     @Test
     public void carouselGeometrySteadyStateFrameEvaluationAllocatesZeroBytes() {
-        final CarouselGeometry[] geometries =
-                new CarouselGeometry[] {
-                    new CarouselGeometry(
+        final CarouselEngine[] geometries =
+                new CarouselEngine[] {
+                    CarouselGeometry.create(
                             1080, 16, 480, 120, MaskedCarouselView.Preset.HERO, 40, false),
-                    new CarouselGeometry(
+                    CarouselGeometry.create(
                             1080, 16, 480, 120, MaskedCarouselView.Preset.CENTERED_HERO, 40, true),
-                    new CarouselGeometry(
+                    CarouselGeometry.create(
                             1080, 16, 320, 96, MaskedCarouselView.Preset.MULTI_BROWSE, 40, false),
-                    new CarouselGeometry(
+                    CarouselGeometry.create(
                             1080, 16, 360, 0, MaskedCarouselView.Preset.UNCONTAINED, 40, true),
-                    new CarouselGeometry(
+                    CarouselGeometry.create(
                             1080, 0, 1080, 0, MaskedCarouselView.Preset.FULL_SCREEN, 40, true),
                 };
 
         assertZeroBytesAllocated(
-                "CarouselGeometry all-preset frame evaluation",
+                "CarouselEngine all-preset frame evaluation",
                 () -> {
                     long acc = 0L;
                     for (int g = 0; g < geometries.length; g++) {
-                        final CarouselGeometry geo = geometries[g];
+                        final CarouselEngine geo = geometries[g];
                         final long scroll = (long) geo.step() * 7L + 137L;
-                        final long first = geo.firstVirtual(scroll);
-                        final long end = geo.endVirtualExclusive(scroll);
+                        final long first = geo.firstSlot(scroll);
+                        final long end = geo.endExclusiveSlot(scroll);
                         acc += geo.focalPosition(scroll);
                         for (long slot = first; slot < end; slot++) {
                             final int start = geo.startForSlot(slot, scroll);

@@ -19,9 +19,6 @@ import java.util.WeakHashMap;
  * densities, where the default multiplier is {@link #DEFAULT_CAMERA_DISTANCE_MULTIPLIER}.
  */
 public final class MotionTransform3D {
-    /** Baseline Android perspective distance in density-independent pixels ({@code 1280f}). */
-    public static final float BASE_CAMERA_DISTANCE_DP = 1280f;
-
     /** Default perspective camera-distance multiplier ({@code 8f}). */
     public static final float DEFAULT_CAMERA_DISTANCE_MULTIPLIER = 8f;
 

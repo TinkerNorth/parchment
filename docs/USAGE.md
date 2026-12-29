@@ -117,11 +117,11 @@ A native collection can keep a set of checked stable model IDs alongside keyboar
 
 Call `setItemChecked(position, checked)` to update a row, `clearChoices()` to clear the set, and `getCheckedItemIds()` for a snapshot. A listener registered through `setOnCheckedItemsChangedListener` receives membership changes. Reorders keep the checked model IDs, removal drops the missing ID, and a view with an Android view ID restores the checked set during recreation. Plain arrow navigation moves focus while preserving existing checks. Within a focused text editor, Android handles text-selection shortcuts.
 
-For 2D drag-to-range-select lasso gestures over grids and lists, inspect the collection’s `CheckedItems` store via `view.getCheckedItems()` (exposing `isChecked(position)`, `setChecked(position, checked)`, `getCheckedCount()`, `getCheckedIds()`, and `clearChoices()`) and attach a `DragRangeSelectController`:
+For drag-to-select gestures, give the grid or list an adapter with stable IDs. Attaching the controller enables multi-selection on the host. Pass the listener directly, or use `null` if you only need the host’s selection state.
 
 ```java
 final DragRangeSelectController lasso =
-        DragRangeSelectController.attach(grid, grid.getCheckedItems(), rangeListener);
+        DragRangeSelectController.attach(grid, rangeListener);
 ```
 
 Long-pressing an item (or calling `startSelection(anchorPosition)` followed by `updateSelection(currentPosition)` and `endSelection()`) captures a pre-lasso snapshot, applies the inverted anchor state across every enabled item in `[min(anchor, current)..max(anchor, current)]`, restores items outside the active range to their pre-lasso states, and proximity-ramps edge auto-scrolling when the pointer approaches either viewport boundary. Query `isActive()`, `getAnchorPosition()`, and `getCurrentPosition()` during a gesture, and call `lasso.close()` when the screen ends.
@@ -622,7 +622,9 @@ autoPlay.setOnAutoPlayProgressListener(progressBridge);
 autoPlay.attach(carousel);
 ```
 
-**Hardware shader card masking and downsampled blur.** Configure rounded card corners in XML with `parchment_cardCornerRadius` or in Java with `setCardCornerRadius()`. On Android 13 (API 33) and later with hardware acceleration, `MaskedCarouselView` can apply an AGSL `RuntimeShader` analytic rounded-rectangle SDF mask controlled by `setHardwareShaderMaskingEnabled()` and inspectable via `isHardwareShaderMaskingActive()`, falling back cleanly on earlier Android releases and software canvases. Separately, for decorative backdrop blur on Android 12 (API 31) and later, Parchment provides the `RenderEffect`-backed `BlurEffects` / `DownsampledBlur` `0.25×` downsampled blur helper (safe no-op on API 21–30).
+Call `autoPlay.close()` when the host leaves the screen permanently. Closing the controller removes queued work, window observers and host listeners. A progress callback can safely close the controller.
+
+**Hardware shader card masking and downsampled blur.** Configure rounded card corners in XML with `parchment_cardCornerRadius` or in Java with `setCardCornerRadius()`. On Android 13 (API 33) and later with hardware acceleration, `MaskedCarouselView` can apply an AGSL `RuntimeShader` analytic rounded-rectangle SDF mask controlled by `setHardwareShaderMaskingEnabled()` and inspectable via `isHardwareShaderMaskingActive()`, falling back cleanly on earlier Android releases and software canvases. The default policy prefers outlines on televisions, low-memory devices and thermally throttled hosts. An explicit setting overrides that preference. For decorative backdrop blur on Android 12 (API 31) and later, Parchment provides the `RenderEffect`-backed `BlurEffects` / `DownsampledBlur` `0.25×` downsampled blur helper (safe no-op on API 21–30).
 
 ### Spatial 3D motion and card transforms
 
@@ -659,6 +661,8 @@ deck.setOnCardDismissedListener(dismissListener);
 deck.setOnCardUndoListener(undoListener);
 deck.attach(deckList);
 ```
+
+Use `deck.cancelActiveInteraction()` to stop a drag, snap-back or pending dismissal without delivering a dismissal callback. The controller restores the card and releases its transforms. Call `deck.close()` when disposing of the screen.
 
 Tune dismissal feel with `setDismissThresholdFraction` (default `0.38f`), `setMaxTiltDegrees` (default `16f`), `setUnderlyingScaleStep` (default `0.06f`), `setDismissVelocityThresholdPxPerSecond`, `setAllowedDirections(left, right, up, down)`, and `setTapBackgroundToFocusEnabled` (default `true`). Observe live normalized 2D drag progress (`[-1f, 1f]`) with `setOnSwipeProgressListener`, dismissals with `setOnCardDismissedListener`, restores with `setOnCardUndoListener`, and background-card focus changes with `setOnCardFocusListener`. Drive the deck programmatically with `dismiss(SwipeDirection)` (`LEFT`, `RIGHT`, `UP`, `DOWN`), `undoLastDismiss()` (returning a `DismissedCard` record), `bringToFront(position)`, `canUndo()`, `getDismissedCount()`, and `clearUndoHistory()`. The controller exposes directional dismiss and undo accessibility actions (`populateAccessibilityNodeInfo`, `getDismissActionId`, `getUndoActionId`), cuts directly to dismissal under reduced motion, and cleans up all touch and animation state on `detach()`. Try **Spatial 3D gallery** in **Card Deck** mode to swipe, pin, focus background cards, and undo.
 

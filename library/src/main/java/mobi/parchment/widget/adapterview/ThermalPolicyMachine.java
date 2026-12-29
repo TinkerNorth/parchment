@@ -223,10 +223,6 @@ final class ThermalPolicyMachine {
         return mLastValidHeadroom;
     }
 
-    int lastThermalStatus() {
-        return mLastThermalStatus;
-    }
-
     static int clampPrefetchCount(final int tier, final int configured) {
         final int nonNegative = Math.max(0, configured);
         if (tier == TIER_SEVERE) {

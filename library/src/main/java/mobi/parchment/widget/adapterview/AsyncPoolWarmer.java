@@ -264,11 +264,10 @@ public final class AsyncPoolWarmer implements AutoCloseable {
     }
 
     private void onHostDetachedOnMain(final View detachedView, final HostDetachHook hook) {
-        if (detachedView instanceof AbstractAdapterView<?, ?>) {
-            final AbstractAdapterView<?, ?> host = (AbstractAdapterView<?, ?>) detachedView;
-            if (mHostDetachHooks.get(host) == hook) {
-                mHostDetachHooks.remove(host);
-            }
+        final AbstractAdapterView<?, ?> host =
+                AbstractAdapterView.asAdapterViewFromView(detachedView);
+        if (host != null && mHostDetachHooks.get(host) == hook) {
+            mHostDetachHooks.remove(host);
         }
         if (mActiveRequests.isEmpty()) {
             return;

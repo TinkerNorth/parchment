@@ -271,8 +271,8 @@ public final class TvFocusInputAndScrollHardeningTest {
                 .isFalse();
 
         pressKey(list, KeyEvent.KEYCODE_BUTTON_A, 6000L);
-        assertThat(list.getCheckedItems().getCheckedCount()).isEqualTo(1);
-        assertThat(list.getCheckedItems().isChecked(0)).isTrue();
+        assertThat(list.getCheckedItemIds().length).isEqualTo(1);
+        assertThat(list.isItemChecked(0)).isTrue();
 
         final long t = 6100L;
         assertThat(
@@ -289,7 +289,7 @@ public final class TvFocusInputAndScrollHardeningTest {
                                         KeyEvent.KEYCODE_BUTTON_B,
                                         0)))
                 .isTrue();
-        assertThat(list.getCheckedItems().getCheckedCount()).isZero();
+        assertThat(list.getCheckedItemIds().length).isZero();
 
         // Once empty, BUTTON_B is NOT swallowed.
         assertThat(

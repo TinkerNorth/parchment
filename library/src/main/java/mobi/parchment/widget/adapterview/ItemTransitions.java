@@ -82,7 +82,7 @@ final class ItemTransitions extends AnimatorListenerAdapter
         return false;
     }
 
-    private void releaseTrack(final View row) {
+    void releaseTrack(final View row) {
         for (int index = mTracks.size() - 1; index >= 0; index--) {
             final Track track = mTracks.get(index);
             if (track.mRow != row) continue;
@@ -98,6 +98,12 @@ final class ItemTransitions extends AnimatorListenerAdapter
         for (int index = 0; index < mView.getChildCount(); index++) {
             final View row = mView.getChildAt(index);
             final int position = mView.getPositionForView(row);
+            final ChildTransformArbiter arbiter = mView.transformArbiter();
+            if (arbiter.activeLeaseOwner(
+                            row,
+                            ChildTransformArbiter.PROP_TRANSLATION
+                                    | ChildTransformArbiter.PROP_ALPHA)
+                    != ChildTransformArbiter.OWNER_NONE) continue;
             final Origin origin = mOrigins.get(position);
             final int dx = origin == null ? 0 : origin.mLeft - row.getLeft();
             final int dy = origin == null ? 0 : origin.mTop - row.getTop();

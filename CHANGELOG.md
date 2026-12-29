@@ -36,6 +36,9 @@ All notable changes to Parchment, newest first. The format follows
 
 - Native Compose decks, accordion sections and zoomable grids now take immutable `ParchmentCardSwipeDirections`, `ParchmentKeySet` and `ParchmentPinchColumnTiers` values. Apply the new accordion header modifier to its click target. Slot decorations receive a read-only draw scope. See the [source preview migration notes](compose-native/README.md).
 - Auto-play pause handles support overlapping focus owners. Range selection can roll back a preview by key, and deck undo retains up to 64 dismissals across recreation. Spatial motion and playback reuse their per-frame storage. Fling handoff preserves velocity at finite edges.
+- In the Views preview, call `DragRangeSelectController.attach(host, listener)`. The host owns checked items and enables multi-selection automatically for adapters with stable IDs. Use `getCheckedItemIds()` to read the selection.
+- Card deck and carousel auto-play controllers now implement `AutoCloseable`. Call `cancelActiveInteraction()` on a deck to cancel a pending dismissal without losing undo history.
+- Rounded carousel masks now default to outline clipping on TVs, low-memory devices and thermally throttled hosts. An explicit shader preference still takes precedence.
 - Both native Compose `ParchmentParallaxStage` overloads accept foreground `contentPadding`. When passing content lambdas positionally, name the content arguments to keep them after the new optional parameter.
 - Native Compose layouts track the focused key across layout changes, respect both padded viewport edges when the keyboard opens and expose item positions and headings to accessibility services.
 - The Compose Native source preview now uses `ParchmentCarouselPreset`, `ParchmentSection`, and `ParchmentHapticDetentType`. Pass local pixel coordinates to `ParchmentHingeBounds`. Implement `ParchmentItemExtentProvider` without a viewport argument for lists and shelves. Existing Views adapters keep their 3.1.0 contracts.
@@ -44,6 +47,7 @@ All notable changes to Parchment, newest first. The format follows
 
 ### Fixed
 
+- Pinches continue across column changes. Cancelling a deck drag or closing auto-play from a listener releases its pending work. A late scroll completion cannot reset auto-play on a new host. Cancelling range selection restores the original checked items, even when the selection mode changes during a callback. Nested scrolling parents can now claim the initial swipe before a deck or row gesture takes control.
 - Compose restores the saved reading position when data arrives after an empty first frame or the viewport regains space. A subsequent scroll request overrides the saved position. Finite pagers now honor restored positions too.
 - Grid and parallax placements retain 64-bit offsets through reversal and pane positioning. Folded displays release stale clip state, and fixed-rate TVs keep their default frame-rate vote.
 - In a [grid split by a foldable hinge](docs/USAGE.md#foldable-hinges-and-multi-pane-grids), a tile restricted to one pane now moves to the next row when it runs out of space. With very large lane counts, integer overflow could place it in a negative lane or in the wrong pane.
@@ -71,6 +75,7 @@ All notable changes to Parchment, newest first. The format follows
 - When you move between controls with Tab or Shift+Tab, an idle `ListView` scrolls just far enough to show the focused control. A configured focus alignment still controls placement.
 - Tab and Shift+Tab skip fully clipped cards and buttons in a `ListView`. A button with one visible pixel remains a keyboard stop.
 - Shift+Tab can leave a shelf bound to `ShelfStateStore` after you scroll across its cards. Returning with Tab still restores the remembered control.
+- The optional [hardware parallax background](docs/USAGE.md#paired-parallax) now waits for the GPU to finish writing a discarded frame before reusing its buffer. Detaching during a render also releases the buffer when the render finishes.
 - Background `GridView` cards in `ParallaxView` now inherit the grid’s reading direction as they enter the visible area. A row or column that shrinks on attachment reveals its neighbor in the same frame.
 - Foreground `GridView` cards inherit the grid’s reading direction on both axes. Uniform and spanning grids use the tallest or widest card in a group when centering a selection, including after a direction change.
 - `ListView` rows now inherit the list’s reading direction on either scroll axis. Wrapping rows use that direction for jump distances, clipped offsets and placement after recycling. This includes rows entering the background of a paired parallax scene. An explicit row direction still takes precedence.

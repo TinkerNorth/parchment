@@ -189,6 +189,10 @@ Lmobi/parchment/widget/adapterview/MaskedCarouselLayout;
 HSPLmobi/parchment/widget/adapterview/MaskedCarouselLayout;->**(**)**
 Lmobi/parchment/widget/adapterview/CarouselWindow;
 HSPLmobi/parchment/widget/adapterview/CarouselWindow;->**(**)**
+Lmobi/parchment/engine/CarouselEngine;
+HSPLmobi/parchment/engine/CarouselEngine;->**(**)**
+Lmobi/parchment/engine/CarouselSlotKernel;
+HSPLmobi/parchment/engine/CarouselSlotKernel;->**(**)**
 Lmobi/parchment/widget/adapterview/CarouselGeometry;
 HSPLmobi/parchment/widget/adapterview/CarouselGeometry;->**(**)**
 Lmobi/parchment/widget/adapterview/ParallaxStage;

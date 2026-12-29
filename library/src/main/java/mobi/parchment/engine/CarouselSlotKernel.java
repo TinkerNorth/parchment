@@ -35,12 +35,14 @@ final class CarouselSlotKernel {
         mPreset = preset != null ? preset : CarouselEngine.Preset.HERO;
         mEpochCycles = Math.max(0L, circularEpochCycles);
 
-        final int safeSpacing = Math.max(0, spacing);
+        final int safeSpacing = mCount < 2 || mWidth == 0 ? 0 : Math.max(0, spacing);
+        // The signed Views layout caps every preset at the same gap, even in finite mode.
+        final int cappedGap = Math.min(safeSpacing, Math.max(0, mWidth - 2));
         final int safePreferred = Math.max(1, preferred);
         final int safePreview = Math.max(0, preview);
 
         if (mPreset == CarouselEngine.Preset.FULL_SCREEN) {
-            mGap = mCount < 2 || mWidth == 0 ? 0 : safeSpacing;
+            mGap = mEpochCycles == 0L ? cappedGap : safeSpacing;
             mSymmetricPreviews = false;
             mTwoCardCentered = false;
             mLarge = (mCount == 0 || mWidth == 0) ? 0 : 1;
@@ -49,7 +51,7 @@ final class CarouselSlotKernel {
             mMargin = 0;
             mCircularActive = circular && mCount >= 2 && mFullWidth > 0 && step() > 0;
         } else if (mPreset == CarouselEngine.Preset.UNCONTAINED) {
-            mGap = mCount < 2 || mWidth == 0 ? 0 : Math.min(safeSpacing, Math.max(0, mWidth - 2));
+            mGap = cappedGap;
             mSymmetricPreviews = false;
             mTwoCardCentered = false;
             if (mCount == 0 || mWidth == 0) {
@@ -73,13 +75,10 @@ final class CarouselSlotKernel {
                     circular && mCount > 1 && mFullWidth > 0 && st > 0 && enoughForCircular;
         } else if (mPreset == CarouselEngine.Preset.CENTERED_HERO) {
             mTwoCardCentered = mCount == 2 && mWidth > 0;
-            if (mCount < 2 || mWidth == 0) {
-                mGap = 0;
-            } else if (mTwoCardCentered) {
-                mGap = Math.min(safeSpacing, Math.max(0, mWidth - 2));
-            } else {
-                mGap = Math.min(safeSpacing, Math.max(0, mWidth - 3) / 2);
-            }
+            mGap =
+                    mEpochCycles == 0L || mTwoCardCentered
+                            ? cappedGap
+                            : Math.min(safeSpacing, Math.max(0, mWidth - 3) / 2);
             if (mCount == 0 || mWidth == 0) {
                 mLarge = 0;
                 mFullWidth = 0;
@@ -126,7 +125,7 @@ final class CarouselSlotKernel {
         } else {
             mTwoCardCentered = false;
             mSymmetricPreviews = false;
-            mGap = mCount < 2 || mWidth == 0 ? 0 : Math.min(safeSpacing, Math.max(0, mWidth - 2));
+            mGap = cappedGap;
             final boolean multi = mPreset == CarouselEngine.Preset.MULTI_BROWSE;
             final int maxPeek =
                     multi ? Math.min(safePreview, Math.max(0, safePreferred - 1)) : safePreview;

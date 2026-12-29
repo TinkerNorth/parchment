@@ -17,23 +17,20 @@ import androidx.annotation.Nullable;
 import java.util.Objects;
 
 /**
- * 2D drag-to-range-select lasso controller for {@link AbstractAdapterView} collections backed by
- * {@link CheckedItems}.
+ * 2D drag-to-range-select lasso controller for multi-selection {@link AbstractAdapterView}
+ * collections.
  *
  * <p>Captures a pre-lasso snapshot of checked items when selection begins (programmatically via
  * {@link #startSelection(int)} or via long-press touch interception on an item), determines {@code
- * targetCheckedState = !checkedItems.isChecked(anchorPosition)}, sets every enabled item inside
- * {@code [min(anchor, current) .. max(anchor, current)]} to {@code targetCheckedState}, and
- * restores items outside that range back to their pre-lasso checked state. While the pointer rests
- * inside the leading or trailing viewport edge zone, VSync proximity-ramped auto-scroll advances
- * the viewport and extends the selection seamlessly across off-screen cells.
+ * targetCheckedState = !host.isItemChecked(anchorPosition)}, sets every enabled item inside {@code
+ * [min(anchor, current) .. max(anchor, current)]} to {@code targetCheckedState}, and restores items
+ * outside that range back to their pre-lasso checked state. While the pointer rests inside the
+ * leading or trailing viewport edge zone, VSync proximity-ramped auto-scroll advances the viewport
+ * and extends the selection seamlessly across off-screen cells.
  *
  * <p>Call {@link #close()} to detach touch interception and stop any active auto-scroll.
  */
 public final class DragRangeSelectController implements AutoCloseable {
-
-    private static final float MIN_AUTO_SCROLL_SPEED_PX_PER_SEC = 480f;
-    private static final float AUTO_SCROLL_SPEED_DP_PER_SEC = 960f;
 
     /** Receives notifications whenever the active lasso selection range changes. */
     public interface OnRangeSelectListener {
@@ -48,16 +45,14 @@ public final class DragRangeSelectController implements AutoCloseable {
     }
 
     final AbstractAdapterView<?, ?> mHost;
-    private final CheckedItems mCheckedItems;
     private final ItemGestureBounds mBounds;
-    private final int mSlop;
-    private final float mMaxAutoScrollSpeedPxPerSec;
     private final HostCallbacks mCallbacks;
+    private final EdgeAutoScroller mAutoScroller;
 
     @Nullable private OnRangeSelectListener mListener;
-    @Nullable private CheckedItems.LassoSnapshot mPreLassoSnapshot;
+    @Nullable private CheckedItems.LongIntTable mPreLassoSnapshot;
     private boolean mTargetCheckedState;
-    private boolean mActive;
+    private int mSelectionRevision;
     private boolean mOwnsTouch;
     private boolean mClosed;
     private int mAnchorPosition = AdapterView.INVALID_POSITION;
@@ -65,69 +60,61 @@ public final class DragRangeSelectController implements AutoCloseable {
     private int mCurrentPosition = AdapterView.INVALID_POSITION;
     private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
     private int mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
-
     private float mLastX;
     private float mLastY;
-    private int mEdgeDirection;
-    private float mEdgeProximity;
-    private float mAutoScrollRemainder;
-    private long mLastAutoScrollNanos;
-    boolean mAutoScrollScheduled;
 
     private DragRangeSelectController(
             @NonNull final AbstractAdapterView<?, ?> host,
-            @NonNull final CheckedItems checkedItems,
             @Nullable final OnRangeSelectListener listener) {
         mHost = host;
-        mCheckedItems = checkedItems;
         mListener = listener;
         mBounds = new ItemGestureBounds(host);
-        mSlop = ViewConfiguration.get(host.getContext()).getScaledTouchSlop();
-        final float rawDensity = host.getResources().getDisplayMetrics().density;
-        final float density = rawDensity > 0f && Float.isFinite(rawDensity) ? rawDensity : 1f;
-        mMaxAutoScrollSpeedPxPerSec =
-                Math.max(MIN_AUTO_SCROLL_SPEED_PX_PER_SEC, AUTO_SCROLL_SPEED_DP_PER_SEC * density);
+        final int slop = ViewConfiguration.get(host.getContext()).getScaledTouchSlop();
+        final float maxSpeed =
+                EdgeAutoScrollMath.computeMaxSpeedPxPerSec(
+                        host.getResources().getDisplayMetrics().density);
         mCallbacks = new HostCallbacks(this);
+        mAutoScroller = new EdgeAutoScroller(host, mCallbacks, slop, maxSpeed);
+
         final DragRangeSelectController previous = host.getDragRangeSelectController();
-        if (previous != null) {
-            previous.close();
-        }
+        // Publish first. Rolling back the previous selection may attach another controller.
         host.setDragRangeSelectController(this);
-        host.addOnAttachStateChangeListener(mCallbacks);
+        host.extensions().register(mCallbacks);
+        if (previous != null) previous.close();
     }
 
     /**
-     * Attaches a 2D range-select lasso controller to {@code host}.
+     * Attaches a 2D range-select lasso controller to {@code host}, automatically enabling stable-ID
+     * multi-selection on {@code host} if not already enabled.
      *
      * @param host non-null collection view hosting items
-     * @param checkedItems non-null multi-selection store backing {@code host}
      * @param listener optional listener notified whenever the active lasso range changes
      * @return closeable {@link DragRangeSelectController}
-     * @throws NullPointerException if {@code host} or {@code checkedItems} is {@code null}
+     * @throws NullPointerException if {@code host} is {@code null}
+     * @throws IllegalArgumentException if multi-selection cannot be enabled because the host's
+     *     adapter does not report stable IDs
      */
     @MainThread
     @NonNull
     public static DragRangeSelectController attach(
             @NonNull final AbstractAdapterView<?, ?> host,
-            @NonNull final CheckedItems checkedItems,
             @Nullable final OnRangeSelectListener listener) {
         Objects.requireNonNull(host, "host");
-        Objects.requireNonNull(checkedItems, "checkedItems");
-        return new DragRangeSelectController(host, checkedItems, listener);
+        if (host.checkedItems() == null) {
+            host.setMultiSelectEnabled(true);
+        }
+        return new DragRangeSelectController(host, listener);
     }
 
     /**
      * Begins a lasso range selection anchored at {@code anchorPosition}.
      *
-     * <p>Captures the pre-lasso checked snapshot, sets {@code targetCheckedState =
-     * !checkedItems.isChecked(anchorPosition)}, applies it to {@code anchorPosition}, and notifies
-     * the listener.
-     *
      * @param anchorPosition starting adapter position in {@code [0, host.getCount())}
      */
     @MainThread
     public void startSelection(final int anchorPosition) {
-        if (mClosed || !mHost.isEnabled()) {
+        final CheckedItems store = mHost.checkedItems();
+        if (mClosed || !mHost.isEnabled() || store == null) {
             return;
         }
         final int count = mHost.getCount();
@@ -136,9 +123,9 @@ public final class DragRangeSelectController implements AutoCloseable {
                 || !mHost.isItemEnabled(null, anchorPosition)) {
             return;
         }
-        stopAutoScroll();
-        mPreLassoSnapshot = mCheckedItems.captureLassoSnapshot();
-        mTargetCheckedState = !mCheckedItems.isChecked(anchorPosition);
+        mAutoScroller.stop();
+        mPreLassoSnapshot = store.captureLassoSnapshot();
+        mTargetCheckedState = !store.checked(anchorPosition);
         mAnchorPosition = anchorPosition;
         final Adapter adapter = mHost.getAdapter();
         mAnchorStableId =
@@ -146,29 +133,19 @@ public final class DragRangeSelectController implements AutoCloseable {
                         ? adapter.getItemId(anchorPosition)
                         : AdapterView.INVALID_ROW_ID;
         mCurrentPosition = anchorPosition;
-        mActive = true;
-        final int selectedCount =
-                mCheckedItems.applyLassoRange(
-                        mPreLassoSnapshot, anchorPosition, anchorPosition, mTargetCheckedState);
-        triggerHaptic(HapticDetentType.DRAG_START);
-        if (mListener != null) {
-            mListener.onRangeSelectionChanged(mAnchorPosition, mCurrentPosition, selectedCount);
-        }
+        applySelection(store, HapticDetentType.DRAG_START);
     }
 
     /**
      * Extends or contracts an active lasso selection to {@code currentPosition}.
-     *
-     * <p>Every enabled item in {@code [min(anchor, current) .. max(anchor, current)]} receives the
-     * target checked state captured at {@link #startSelection(int)}, while all items outside that
-     * range are restored to their live pre-lasso snapshot state.
      *
      * @param currentPosition adapter position currently under the pointer in {@code [0,
      *     host.getCount())}
      */
     @MainThread
     public void updateSelection(final int currentPosition) {
-        if (mClosed || !mActive || mPreLassoSnapshot == null) {
+        final CheckedItems store = mHost.checkedItems();
+        if (mClosed || !isActive() || store == null) {
             return;
         }
         final int count = mHost.getCount();
@@ -207,11 +184,24 @@ public final class DragRangeSelectController implements AutoCloseable {
             return;
         }
         mCurrentPosition = currentPosition;
+        applySelection(store, HapticDetentType.SNAP_TICK);
+    }
+
+    private void applySelection(final CheckedItems store, final HapticDetentType detent) {
+        // Checked-item listeners can synchronously end, replace or extend this range.
+        final int revision = ++mSelectionRevision;
         final int selectedCount =
-                mCheckedItems.applyLassoRange(
+                store.applyLassoRange(
                         mPreLassoSnapshot, mAnchorPosition, mCurrentPosition, mTargetCheckedState);
-        triggerHaptic(HapticDetentType.SNAP_TICK);
-        if (mListener != null) {
+        if (revision != mSelectionRevision) return;
+        final HapticDetentController haptic = mHost.getHapticDetentController();
+        if (haptic != null) haptic.trigger(mHost, detent);
+        notifyIfCurrent(revision, selectedCount);
+    }
+
+    private void notifyIfCurrent(final int revision, final int selectedCount) {
+        // Haptics can call back into application code and start another selection.
+        if (revision == mSelectionRevision && mListener != null) {
             mListener.onRangeSelectionChanged(mAnchorPosition, mCurrentPosition, selectedCount);
         }
     }
@@ -222,7 +212,7 @@ public final class DragRangeSelectController implements AutoCloseable {
      */
     @MainThread
     public void endSelection() {
-        finishSelection(false);
+        finishSelection(false, KeyEvent.KEYCODE_UNKNOWN);
     }
 
     /**
@@ -231,28 +221,27 @@ public final class DragRangeSelectController implements AutoCloseable {
      */
     @MainThread
     public void cancelSelection() {
-        finishSelection(true);
+        finishSelection(true, KeyEvent.KEYCODE_UNKNOWN);
     }
 
-    private void finishSelection(final boolean restoreSnapshot) {
-        final CheckedItems.LassoSnapshot snapshot =
-                restoreSnapshot && mActive ? mPreLassoSnapshot : null;
-        stopAutoScroll();
-        if (mOwnsTouch) {
-            final ViewParent parent = mHost.getParent();
-            if (parent != null) {
-                parent.requestDisallowInterceptTouchEvent(false);
-            }
-            mOwnsTouch = false;
-        }
-        mActive = false;
+    private void finishSelection(final boolean restoreSnapshot, final int handledKey) {
+        final CheckedItems.LongIntTable snapshot = restoreSnapshot ? mPreLassoSnapshot : null;
+        final int revision = ++mSelectionRevision;
+        mPreLassoSnapshot = null;
+        mAutoScroller.stop();
         mAnchorPosition = AdapterView.INVALID_POSITION;
         mAnchorStableId = AdapterView.INVALID_ROW_ID;
         mCurrentPosition = AdapterView.INVALID_POSITION;
         mActivePointerId = MotionEvent.INVALID_POINTER_ID;
-        mPreLassoSnapshot = null;
-        if (snapshot != null) {
-            mCheckedItems.restoreLassoSnapshot(snapshot);
+        mHandledKey = handledKey;
+        if (mOwnsTouch) {
+            mOwnsTouch = false;
+            final ViewParent parent = mHost.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(false);
+        }
+        final CheckedItems store = mHost.checkedItems();
+        if (revision == mSelectionRevision && snapshot != null && store != null) {
+            store.restoreLassoSnapshot(snapshot);
         }
     }
 
@@ -262,7 +251,7 @@ public final class DragRangeSelectController implements AutoCloseable {
      * @return {@code true} while active
      */
     public boolean isActive() {
-        return mActive;
+        return mPreLassoSnapshot != null;
     }
 
     /**
@@ -289,23 +278,14 @@ public final class DragRangeSelectController implements AutoCloseable {
     @Override
     @MainThread
     public void close() {
-        if (mClosed) {
-            return;
-        }
-        cancelSelection();
+        if (mClosed) return;
         mClosed = true;
-        mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
         mListener = null;
-        mHost.removeOnAttachStateChangeListener(mCallbacks);
+        mCallbacks.unregisterFromHost();
         if (mHost.getDragRangeSelectController() == this) {
             mHost.setDragRangeSelectController(null);
         }
-    }
-
-    void cancelActiveSelection() {
-        if (mActive) {
-            cancelSelection();
-        }
+        cancelSelection();
     }
 
     boolean onItemLongClick(final int position) {
@@ -313,9 +293,7 @@ public final class DragRangeSelectController implements AutoCloseable {
             return false;
         }
         startSelection(position);
-        if (!mActive) {
-            return false;
-        }
+        if (!isActive()) return false;
         if (mHost.isInTouchMode()) {
             mOwnsTouch = true;
             final ViewParent parent = mHost.getParent();
@@ -328,43 +306,36 @@ public final class DragRangeSelectController implements AutoCloseable {
 
     boolean onHostKeyEvent(
             @NonNull final KeyEvent event, @NonNull final CollectionNavigation navigation) {
-        if (mClosed) {
-            return false;
-        }
+        if (mClosed) return false;
         final int keyCode = event.getKeyCode();
         final int action = event.getAction();
         if (action == KeyEvent.ACTION_UP && mHandledKey == keyCode) {
             mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
             return true;
         }
-        if (!mActive || action != KeyEvent.ACTION_DOWN || !mHost.isEnabled()) {
+        if (!isActive() || action != KeyEvent.ACTION_DOWN || !mHost.isEnabled()) {
             return false;
         }
-        if (!event.hasNoModifiers()) {
-            return false;
-        }
-        if (keyCode == KeyEvent.KEYCODE_BACK
-                || keyCode == KeyEvent.KEYCODE_BUTTON_B
-                || keyCode == KeyEvent.KEYCODE_ESCAPE) {
-            if (event.getRepeatCount() == 0) {
-                cancelSelection();
-                mHost.playSoundEffect(SoundEffectConstants.CLICK);
-            }
-            mHandledKey = keyCode;
-            return true;
-        }
-        if (keyCode == KeyEvent.KEYCODE_DPAD_CENTER
+        if (!event.hasNoModifiers()) return false;
+        final boolean cancel =
+                keyCode == KeyEvent.KEYCODE_BACK
+                        || keyCode == KeyEvent.KEYCODE_BUTTON_B
+                        || keyCode == KeyEvent.KEYCODE_ESCAPE;
+        if (cancel
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER
                 || keyCode == KeyEvent.KEYCODE_ENTER
                 || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
                 || keyCode == KeyEvent.KEYCODE_BUTTON_A) {
             if (event.getRepeatCount() == 0) {
-                endSelection();
+                finishSelection(cancel, keyCode);
                 mHost.playSoundEffect(SoundEffectConstants.CLICK);
+            } else {
+                mHandledKey = keyCode;
             }
-            mHandledKey = keyCode;
             return true;
         }
         if (CollectionNavigation.isDirectionalKey(keyCode)) {
+            mHandledKey = keyCode;
             if (mHost.findFocus() == null
                     && mHost.getSelectedItemPosition() == AdapterView.INVALID_POSITION
                     && mCurrentPosition >= 0) {
@@ -380,29 +351,33 @@ public final class DragRangeSelectController implements AutoCloseable {
                     updateSelection(pos);
                 }
             }
-            mHandledKey = keyCode;
             return true;
         }
         return false;
     }
 
     boolean onHostTouchEvent(@NonNull final MotionEvent event) {
-        if (mClosed) {
-            return false;
-        }
+        if (mClosed) return false;
         final int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
             mActivePointerId = event.getPointerId(0);
             mLastX = event.getX(0);
             mLastY = event.getY(0);
         }
-        if (!mActive) {
+        if (!isActive()) {
             if (action == MotionEvent.ACTION_MOVE) {
                 updateTrackedPointerCoords(event);
             } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
                 mActivePointerId = MotionEvent.INVALID_POINTER_ID;
             }
             return false;
+        }
+        // A long press claims the stream after the collection already received DOWN.
+        final CheckedItems.LongIntTable snapshot = mPreLassoSnapshot;
+        final boolean collectionDown = mHost.mTouchCoordinator.isPointerDown();
+        if (collectionDown) {
+            mHost.cancelCollectionTouchWithoutSnap(event);
+            if (snapshot != mPreLassoSnapshot) return true;
         }
         if (action == MotionEvent.ACTION_CANCEL || !mHost.isEnabled()) {
             cancelSelection();
@@ -412,37 +387,29 @@ public final class DragRangeSelectController implements AutoCloseable {
             endSelection();
             return true;
         }
-        if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            return true;
+        if (collectionDown || (!mOwnsTouch && action == MotionEvent.ACTION_MOVE)) {
+            mOwnsTouch = true;
+            final ViewParent parent = mHost.getParent();
+            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
         }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) return true;
         if (action == MotionEvent.ACTION_POINTER_UP) {
-            final int liftedId = event.getPointerId(event.getActionIndex());
-            if (liftedId == mActivePointerId) {
+            if (event.getPointerId(event.getActionIndex()) == mActivePointerId) {
                 endSelection();
             }
             return true;
         }
         if (action == MotionEvent.ACTION_MOVE) {
             updateTrackedPointerCoords(event);
-            if (!mOwnsTouch) {
-                mOwnsTouch = true;
-                mHost.cancelCollectionTouchWithoutSnap(event);
-                final ViewParent parent = mHost.getParent();
-                if (parent != null) {
-                    parent.requestDisallowInterceptTouchEvent(true);
-                }
-            }
             updateHitSelection(mLastX, mLastY);
-            updateEdgeAutoScroll(mLastX, mLastY);
+            if (snapshot == mPreLassoSnapshot) updateEdgeAutoScroll(mLastX, mLastY);
             return true;
         }
         return true;
     }
 
     private void updateTrackedPointerCoords(@NonNull final MotionEvent event) {
-        if (event.getPointerCount() <= 0) {
-            return;
-        }
+        if (event.getPointerCount() <= 0) return;
         int pointerIndex =
                 mActivePointerId != MotionEvent.INVALID_POINTER_ID
                         ? event.findPointerIndex(mActivePointerId)
@@ -455,136 +422,86 @@ public final class DragRangeSelectController implements AutoCloseable {
         mLastY = event.getY(pointerIndex);
     }
 
-    private void updateHitSelection(final float x, final float y) {
-        final int position = hitTestPosition(x, y);
-        if (position != AdapterView.INVALID_POSITION) {
-            updateSelection(position);
-        }
-    }
-
-    private int hitTestPosition(final float x, final float y) {
+    void updateHitSelection(final float x, final float y) {
         final int width = mHost.getWidth();
         final int height = mHost.getHeight();
-        if (width <= 0 || height <= 0) {
-            return AdapterView.INVALID_POSITION;
-        }
+        if (width <= 0 || height <= 0) return;
         final float clampedX = Math.max(0f, Math.min(width - 1f, x));
         final float clampedY = Math.max(0f, Math.min(height - 1f, y));
-        final int childCount = mHost.getChildCount();
-        for (int index = childCount - 1; index >= 0; index--) {
-            final View child = mHost.childInDrawingOrder(childCount, index);
-            if (child == null || child.getVisibility() != View.VISIBLE) {
-                continue;
-            }
-            if (mBounds.contains(child, child, clampedX, clampedY)) {
-                final int pos = mHost.getPositionForView(child);
-                if (pos >= 0 && pos < mHost.getCount()) {
-                    return pos;
-                }
-            }
+        final View hit =
+                ViewHitTest.findTopBoundsHitChild(mHost, mBounds, clampedX, clampedY, null);
+        if (hit == null) return;
+        final int pos = mHost.getPositionForView(hit);
+        if (pos >= 0 && pos < mHost.getCount()) {
+            updateSelection(pos);
         }
-        return AdapterView.INVALID_POSITION;
     }
 
     private void updateEdgeAutoScroll(final float x, final float y) {
         final boolean vertical = mHost.sceneLayout().isVerticalScroll();
-        final int length = vertical ? mHost.getHeight() : mHost.getWidth();
-        final float coordinate = vertical ? y : x;
-        final int zone = Math.min(2 * mSlop, length / 4);
-        final float proximity = ItemGestures.computeAutoScrollProximity(coordinate, length, zone);
-        final int direction;
-        if (proximity > 0f && coordinate < zone) {
-            direction = 1;
-        } else if (proximity > 0f && coordinate > length - zone) {
-            direction = -1;
-        } else {
-            direction = 0;
-        }
-
-        if (direction == 0) {
-            stopAutoScroll();
-            return;
-        }
-        if (direction != mEdgeDirection) {
-            mAutoScrollRemainder = 0f;
-            mLastAutoScrollNanos = 0L;
-        }
-        mEdgeDirection = direction;
-        mEdgeProximity = proximity;
-        if (!mAutoScrollScheduled) {
-            mAutoScrollScheduled = true;
-            mHost.postOnAnimation(mCallbacks);
-        }
+        mAutoScroller.updatePointer(
+                vertical ? y : x, vertical ? mHost.getHeight() : mHost.getWidth());
     }
 
     boolean stepAutoScroll(final long nowNanos) {
-        if (!mActive
-                || mClosed
-                || mEdgeDirection == 0
-                || mEdgeProximity <= 0f
-                || !mHost.canScrollInDirection(-mEdgeDirection)) {
-            mLastAutoScrollNanos = 0L;
-            mAutoScrollRemainder = 0f;
-            return false;
-        }
-        final long dtNanos =
-                ItemGestures.computeClampedFrameDeltaNanos(mLastAutoScrollNanos, nowNanos);
-        mLastAutoScrollNanos = nowNanos;
-        final float speedPxPerSec =
-                ItemGestures.computeAutoScrollSpeedPxPerSec(
-                        mEdgeProximity, mMaxAutoScrollSpeedPxPerSec);
-        mAutoScrollRemainder += mEdgeDirection * speedPxPerSec * (dtNanos * 1e-9f);
-        final int step = (int) mAutoScrollRemainder;
-        mAutoScrollRemainder -= step;
-        if (step == 0) {
-            return true;
-        }
-        final int applied = mHost.scrollForInput(step);
-        if (applied == 0 || !mActive) {
-            return false;
-        }
-        updateHitSelection(mLastX, mLastY);
-        return mActive;
+        return mAutoScroller.step(nowNanos);
     }
 
-    private void stopAutoScroll() {
-        mHost.removeCallbacks(mCallbacks);
-        mAutoScrollScheduled = false;
-        mEdgeDirection = 0;
-        mEdgeProximity = 0f;
-        mAutoScrollRemainder = 0f;
-        mLastAutoScrollNanos = 0L;
-    }
-
-    private void triggerHaptic(@NonNull final HapticDetentType type) {
-        final HapticDetentController controller = mHost.getHapticDetentController();
-        if (controller != null) {
-            controller.trigger(mHost, type);
-        }
-    }
-
-    private static final class HostCallbacks implements Runnable, View.OnAttachStateChangeListener {
+    private static final class HostCallbacks extends CollectionHostExtension
+            implements EdgeAutoScroller.Host {
         private final DragRangeSelectController mController;
 
         HostCallbacks(@NonNull final DragRangeSelectController controller) {
+            super(CAP_TOUCH | CAP_MODAL_KEY | CAP_LONG_CLICK | CAP_LIFECYCLE, PRIORITY_DRAG_SELECT);
             mController = controller;
         }
 
         @Override
-        public void run() {
-            mController.mAutoScrollScheduled = false;
-            if (mController.stepAutoScroll(System.nanoTime())) {
-                mController.mAutoScrollScheduled = true;
-                mController.mHost.postOnAnimation(this);
+        boolean onHostTouchEvent(@NonNull final MotionEvent event) {
+            return mController.onHostTouchEvent(event);
+        }
+
+        @Override
+        boolean onHostKeyEvent(
+                @NonNull final KeyEvent event, @NonNull final CollectionNavigation navigation) {
+            return mController.onHostKeyEvent(event, navigation);
+        }
+
+        @Override
+        boolean onItemLongClick(@NonNull final View row, final int position) {
+            return mController.onItemLongClick(position);
+        }
+
+        @Override
+        void onHostEvent(final int event) {
+            if (event == HostLifecycleHub.EVENT_DETACHED
+                    || event == HostLifecycleHub.EVENT_WINDOW_FOCUS_LOST
+                    || event == HostLifecycleHub.EVENT_INTERACTION_CANCELLED
+                    || event == HostLifecycleHub.EVENT_GRID_REFLOW
+                    || event == HostLifecycleHub.EVENT_STOP_SCROLL) {
+                if (mController.isActive()) mController.cancelSelection();
+                else mController.mHandledKey = KeyEvent.KEYCODE_UNKNOWN;
             }
         }
 
         @Override
-        public void onViewAttachedToWindow(final View v) {}
+        public boolean isAutoScrollActive() {
+            return mController.isActive();
+        }
 
         @Override
-        public void onViewDetachedFromWindow(final View v) {
-            mController.cancelActiveSelection();
+        public boolean canScrollInDirection(final int direction) {
+            return mController.mHost.canScrollInDirection(direction);
+        }
+
+        @Override
+        public int scrollBy(final int pixels) {
+            return mController.mHost.scrollForInput(pixels);
+        }
+
+        @Override
+        public void onAutoScrolled(final int appliedPixels) {
+            mController.updateHitSelection(mController.mLastX, mController.mLastY);
         }
     }
 }
