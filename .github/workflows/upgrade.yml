@@ -23,6 +23,7 @@ on:
       - "lint/**"
       - "gradle/**"
       - "gradle.properties"
+      - "website/versions.json"
       - "gradlew"
       - "build.gradle.kts"
       - "settings.gradle.kts"

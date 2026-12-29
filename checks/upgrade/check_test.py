@@ -1334,7 +1334,7 @@ class DeviceTest(unittest.TestCase):
 
 class ShardedUpgradeTest(unittest.TestCase):
     @staticmethod
-    def _create_staged_dir(root, version="0.0.0-upgrade"):
+    def _create_staged_dir(root, version="3.2.0"):
         staged_dir = root / "staged-out"
         repo = staged_dir / "repo"
         hashes = {}
@@ -1398,6 +1398,17 @@ class ShardedUpgradeTest(unittest.TestCase):
         self.assertIn("--no-configuration-cache", cmd)
         self.assertIn("--offline", cmd)
 
+    def test_upgrade_uses_the_release_candidate_and_checks_the_release_tag(self):
+        self.assertEqual("3.2.0", check.candidate_version("3.2.0-local"))
+        self.assertEqual("3.2.0", check.candidate_version("3.2.0-local", "3.2.0"))
+        for invalid in ("3.2.0", "3x2x0-local", "3.2.0-local-local", "../3.2.0-local",
+                        "3.2.0-local\n", "3.1.0-local", "2.4.0-local", "0.0.0-local", None):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                check.candidate_version(invalid)
+        for tag in ("3.1.0", "3.2.1", "v3.2.0", ""):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                check.candidate_version("3.2.0-local", tag)
+
     def test_stage_only_and_load_staged_round_trip_and_reject_tampering(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -1417,7 +1428,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 check.main(["--stage-only", "--offline", "--output", str(output)])
 
             version, hashes, repo = check.load_staged(output)
-            self.assertEqual(version, "0.0.0-upgrade")
+            self.assertEqual(version, "3.2.0")
             self.assertEqual(repo, (output / "repo").resolve())
             self.assertEqual(set(hashes), set(check.ARTIFACTS))
 
@@ -1429,7 +1440,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 check.load_staged(output)
             compiler.write_bytes(original_jar)
             # Tampering with a staged AAR fails closed on re-hash.
-            target_aar = repo / "mobi/parchment/parchment/0.0.0-upgrade/parchment-0.0.0-upgrade.aar"
+            target_aar = staged_file(repo, "parchment", version)
             original_bytes = target_aar.read_bytes()
             target_aar.write_bytes(b"tampered")
             with self.assertRaisesRegex(ValueError, "Staged AAR digest mismatch"):
@@ -1707,6 +1718,13 @@ class ShardedUpgradeTest(unittest.TestCase):
             with self.subTest(snippet=snippet):
                 self.assertIn(snippet, upgrade_yml)
 
+    def test_load_staged_rejects_validly_hashed_artifacts_for_other_candidates(self):
+        for candidate in ("0.0.0-upgrade", "3.1.0", "3.2.1"):
+            with self.subTest(candidate=candidate), tempfile.TemporaryDirectory() as scratch:
+                stage, _, _, _ = self._create_staged_dir(Path(scratch), candidate)
+                with self.assertRaisesRegex(ValueError, "Unexpected staged candidate"):
+                    check.load_staged(stage)
+
     def test_load_staged_resolves_relative_staged_dir_for_file_uri_usage(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
@@ -1714,12 +1732,12 @@ class ShardedUpgradeTest(unittest.TestCase):
             repo = staged / "repo"
             hashes = {}
             for artifact in check.ARTIFACTS:
-                aar = staged_file(repo, artifact, "0.0.0-upgrade")
+                aar = staged_file(repo, artifact, "3.2.0")
                 aar.parent.mkdir(parents=True, exist_ok=True)
                 aar.write_bytes(f"bytes-{artifact}".encode("utf-8"))
                 hashes[artifact] = check.digest(aar)
             (staged / "staged.json").write_text(
-                json.dumps({"version": "0.0.0-upgrade", "hashes": hashes}),
+                json.dumps({"version": "3.2.0", "hashes": hashes}),
                 encoding="utf-8",
             )
             previous_cwd = Path.cwd()
@@ -1728,7 +1746,7 @@ class ShardedUpgradeTest(unittest.TestCase):
                 version, verified, resolved_repo = check.load_staged(Path("build/upgrade-staged"))
             finally:
                 os.chdir(previous_cwd)
-            self.assertEqual(version, "0.0.0-upgrade")
+            self.assertEqual(version, "3.2.0")
             self.assertEqual(verified, hashes)
             self.assertTrue(resolved_repo.is_absolute())
             self.assertTrue(resolved_repo.as_uri().startswith("file://"))

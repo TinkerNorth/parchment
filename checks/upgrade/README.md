@@ -50,7 +50,9 @@ Keep these baselines fixed when changing a release version. Add a separate basel
 intentionally if the supported upgrade policy changes.
 
 The candidate comes from all four modules' local Maven tasks in an isolated temporary
-repository. It uses a distinct local version and POM resolution. Parchment
+repository. It uses POM resolution and the exact publication candidate from
+`website/versions.json` with the `-local` suffix removed. Tag runs fail if that
+version differs from the release tag. Parchment
 dependencies are restricted to that repository in candidate builds. No release
 credentials, tags or uploads to Maven Central are involved.
 

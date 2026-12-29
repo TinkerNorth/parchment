@@ -216,9 +216,28 @@ def artifact_path(repo, artifact, version):
     return repo / "mobi/parchment" / artifact / version / filename
 
 
+def candidate_version(local, tag=None):
+    """Keep private upgrade coordinates identical to the publication rehearsal."""
+    if not isinstance(local, str) or not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}-local", local):
+        raise ValueError(f"Invalid preview version: {local!r}")
+    version = local.removesuffix("-local")
+    newest = max(tuple(map(int, name.split("."))) for name in BASELINE_BY_VERSION)
+    if tuple(map(int, version.split("."))) <= newest:
+        raise ValueError(f"Upgrade version {version} must follow the published baselines")
+    if tag is not None and tag != version:
+        raise ValueError(f"Upgrade version {version} does not match the release tag {tag!r}")
+    return version
+
+
+def rehearsal_version():
+    versions = json.loads((ROOT / "website/versions.json").read_text(encoding="utf-8"))
+    tag = os.environ["GITHUB_REF_NAME"] if os.environ.get("GITHUB_REF_TYPE") == "tag" else None
+    return candidate_version(versions["next"]["localVersion"], tag)
+
+
 def stage(work, offline, repo=None):
     repo = (work / "staged" if repo is None else Path(repo)).resolve()
-    version = "0.0.0-upgrade"
+    version = rehearsal_version()
     gradle(ROOT, offline, f"-Dmaven.repo.local={repo}", f"-PVERSION_NAME={version}",
            ":library:publishToMavenLocal", ":recyclerview:publishToMavenLocal",
            ":adpf:publishToMavenLocal", ":layout-compiler:publishToMavenLocal")
@@ -254,6 +273,8 @@ def load_staged(staged_dir):
         or ".." in version
     ):
         raise ValueError(f"Invalid staged version in {manifest_path}: {version!r}")
+    if version != rehearsal_version():
+        raise ValueError(f"Unexpected staged candidate in {manifest_path}: {version!r}")
     if not isinstance(hashes, dict) or set(hashes.keys()) != set(ARTIFACTS):
         raise ValueError(f"Unexpected staged artifacts in {manifest_path}: expected {list(ARTIFACTS)}")
     repo = staged_dir / "repo"

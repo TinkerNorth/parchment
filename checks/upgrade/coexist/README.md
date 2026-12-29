@@ -14,7 +14,8 @@ python3 -Bu checks/upgrade/coexist.py --staged-repo build/upgrade-staged --outpu
 
 For a complete local 3.2.0 rehearsal repository, skip staging and run
 `python3 -Bu checks/upgrade/coexist.py --repo <repository> --version 3.2.0 --output build/upgrade-coexist`.
-The normal CI stage uses `0.0.0-upgrade`. Neither route uploads a publication.
+CI stages the same candidate version privately and checks it against the tag on release runs.
+Neither route uploads a publication.
 
 The [runner](../coexist.py) compiles the core client once against the pinned
 3.1.0 artifacts. Two independent Android builds receive the same client AAR,

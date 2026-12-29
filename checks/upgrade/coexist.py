@@ -21,7 +21,7 @@ from parchment_verify.archives import verify_bom_module, verify_bom_pom
 
 
 BASELINE = "3.1.0"
-CANDIDATE = "0.0.0-upgrade"
+CANDIDATE = check.rehearsal_version()
 BOM = "parchment-bom"
 COMPANIONS = ("parchment-compose", "parchment-compose-native", "parchment-coroutines")
 LIBRARIES = ("parchment", *COMPANIONS)
@@ -129,7 +129,7 @@ def check_bundle(output, serial, api):
     report = json.loads(data, object_pairs_hook=unique_fields)
     if not isinstance(report, dict) or set(report) != {"version", "inputs", "apks"}:
         raise ValueError("Malformed coexistence report")
-    if report["version"] not in (CANDIDATE, "3.2.0"):
+    if report["version"] != CANDIDATE:
         raise ValueError("Unexpected candidate version")
     hashes = report["inputs"]
     if (
@@ -182,7 +182,7 @@ def main(argv=None):
     inputs.add_argument("--staged-repo", type=Path, help="Upgrade stage containing staged.json and repo/")
     inputs.add_argument("--repo", type=Path, help="Complete pre-staged Maven repository, including BOM and Kotlin")
     inputs.add_argument("--bundle", type=Path, help="Replay the four verified APKs from a previous --output")
-    parser.add_argument("--version", choices=(CANDIDATE, "3.2.0"), help=f"Version in --repo (default {CANDIDATE})")
+    parser.add_argument("--version", choices=(CANDIDATE,), help=f"Version in --repo (default {CANDIDATE})")
     parser.add_argument("--offline", action="store_true", help="Use cached Gradle artifacts")
     parser.add_argument("--output", type=Path, help="New directory for APKs and input digests")
     parser.add_argument("--serial")

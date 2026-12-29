@@ -12,7 +12,7 @@ import check
 import coexist
 
 
-VERSION = "0.0.0-upgrade"
+VERSION = "3.2.0"
 LIBRARIES = ("parchment", "parchment-compose", "parchment-compose-native", "parchment-coroutines")
 BOM = "parchment-bom"
 
