@@ -14,6 +14,7 @@ import android.view.KeyEvent;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.AdapterView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -117,8 +118,13 @@ public final class PrintSelectionActivity extends Activity
         tvOptions.setOnClickListener(this);
         if (tvMode) {
             tvOptions.setVisibility(View.VISIBLE);
-            TvMode.applyHorizontalOverscanPadding(findViewById(R.id.print_selection_header));
-            TvMode.applyHorizontalOverscanPadding(findViewById(R.id.print_selection_hint_view));
+            final View header = findViewById(R.id.print_selection_header);
+            final View hint = findViewById(R.id.print_selection_hint_view);
+            clearHorizontalMargins(header);
+            clearHorizontalMargins(hint);
+            clearHorizontalMargins(mPrints);
+            TvMode.applyTopAndHorizontalOverscanPadding(header);
+            TvMode.applyHorizontalOverscanPadding(hint);
             TvMode.applyHorizontalOverscanPadding(mPrints);
             TvFocusHelper.disableClippingForFocus(mPrints);
             mAudio.manageSystemSoundSuppression(mPrints);
@@ -133,8 +139,20 @@ public final class PrintSelectionActivity extends Activity
                         .create();
         if (state != null && state.getBoolean(HELP_OPEN)) {
             mHelp.show();
+        } else if (tvMode) {
+            TvFocusHelper.requestInitialContentFocus(mPrints);
         }
         onCheckedItemsChanged(mPrints);
+    }
+
+    private static void clearHorizontalMargins(final View view) {
+        if (view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams lp =
+                    (ViewGroup.MarginLayoutParams) view.getLayoutParams();
+            lp.setMarginStart(0);
+            lp.setMarginEnd(0);
+            view.setLayoutParams(lp);
+        }
     }
 
     @Override

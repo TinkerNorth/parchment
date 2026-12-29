@@ -183,10 +183,11 @@ public final class CoastalCinemaActivity extends Activity {
                 mHintBar = existingBar;
                 if (root instanceof android.view.ViewGroup
                         && ((android.view.ViewGroup) root).getChildCount() > 1) {
-                    TvMode.applyOverscanPadding(((android.view.ViewGroup) root).getChildAt(1));
+                    TvMode.applyTopAndHorizontalOverscanPadding(
+                            ((android.view.ViewGroup) root).getChildAt(1));
                 }
             } else if (root instanceof LinearLayout) {
-                TvMode.applyHorizontalOverscanPadding(root);
+                TvMode.applyTopAndHorizontalOverscanPadding(root);
                 mHintBar =
                         TvControllerHintBar.attachIfTv(
                                 (LinearLayout) root, R.string.tv_hint_cinema, mAudio);
@@ -238,6 +239,9 @@ public final class CoastalCinemaActivity extends Activity {
         mMediaForecast = mList.observeUpcomingMedia(new PrefetchListener(this));
 
         renderAll();
+        if (tvMode && mFeedState == FeedState.READY) {
+            TvFocusHelper.requestInitialContentFocus(mList);
+        }
     }
 
     @Override
@@ -371,7 +375,11 @@ public final class CoastalCinemaActivity extends Activity {
         if (keyCode == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
                 || keyCode == KeyEvent.KEYCODE_BUTTON_R1) {
             if (!repeating) {
-                mSeekCoalescer.requestSeek(SEEK_LONG_MS);
+                final long baseMs =
+                        mSeekCoalescer.hasPendingSeek()
+                                ? mSeekCoalescer.getPendingPositionMs()
+                                : mSeekCoalescer.getAppliedPositionMs();
+                mSeekCoalescer.requestSeek(baseMs + SEEK_LONG_MS);
                 renderPosterAndStatus();
                 if (mAudio != null) {
                     mAudio.playFocusTick();

@@ -552,7 +552,7 @@ public final class SpatialGalleryActivity extends Activity {
 
     private void applyTvChromeCompactLayout() {
         final int overscanH = TvMode.overscanHorizontalPx(this);
-        final int topPad = TvMode.dpPx(this, 10);
+        final int topPad = TvMode.overscanVerticalPx(this);
         final int smallPad = TvMode.dpPx(this, 2);
         mStatusView.setPadding(overscanH, topPad, overscanH, smallPad);
         mModeStrip.setPadding(overscanH, smallPad, overscanH, smallPad);
@@ -726,6 +726,7 @@ public final class SpatialGalleryActivity extends Activity {
                         cardHeight,
                         mTvMode,
                         mPinCallback);
+        adapter.setDeckMode(mode == Mode.CARD_DECK);
         host.setAdapter(adapter);
         host.setItemMotionPolicy(policyForMode(mode));
         if (mode != Mode.CARD_DECK) {
@@ -761,6 +762,9 @@ public final class SpatialGalleryActivity extends Activity {
         }
         if (!initial) {
             host.refreshItemMotion();
+        }
+        if (mTvMode && (initial || !isFocusInChrome())) {
+            TvFocusHelper.requestInitialContentFocus(host);
         }
         updateStatusText();
     }
@@ -949,6 +953,9 @@ public final class SpatialGalleryActivity extends Activity {
         centerDeckTopCard();
         mLastActionText = getString(R.string.spatial_action_reset);
         updateDeckChrome();
+        if (mTvMode) {
+            focusDeckTopCardAfterRelayout();
+        }
         updateStatusText();
     }
 
@@ -970,6 +977,7 @@ public final class SpatialGalleryActivity extends Activity {
         if (target == null) {
             return;
         }
+        final boolean retainDeckFocus = mTvMode && !isFocusInChrome();
         mDeckOrder.remove(target);
         mUndoStack.addLast(new DismissedEntry(target.longValue(), direction));
         if (mActiveAdapter != null) {
@@ -985,6 +993,9 @@ public final class SpatialGalleryActivity extends Activity {
         }
         playDeckDismissEarcon(direction);
         updateDeckChrome();
+        if (retainDeckFocus && !mDeckOrder.isEmpty()) {
+            focusDeckTopCardAfterRelayout();
+        }
         updateStatusText();
     }
 
@@ -1041,6 +1052,12 @@ public final class SpatialGalleryActivity extends Activity {
         if (!mCardsById.containsKey(key)) {
             return;
         }
+        final boolean retainDeckFocus =
+                mTvMode
+                        && (!isFocusInChrome()
+                                || (mUndoButton != null
+                                        && mUndoButton.hasFocus()
+                                        && mUndoStack.isEmpty()));
         mDeckOrder.remove(key);
         mDeckOrder.add(0, key);
         if (mActiveAdapter != null) {
@@ -1055,7 +1072,36 @@ public final class SpatialGalleryActivity extends Activity {
             mAudio.playDeckUndo();
         }
         updateDeckChrome();
+        if (retainDeckFocus) {
+            focusDeckTopCardAfterRelayout();
+        }
         updateStatusText();
+    }
+
+    private void focusDeckTopCardAfterRelayout() {
+        final SpatialHostViews.BaseSpatialHostView host = mActiveHost;
+        if (host == null || mMode != Mode.CARD_DECK || mDeckOrder.isEmpty()) {
+            return;
+        }
+        requestTopDeckCardFocus(host);
+        host.post(new DeckTopFocusRunnable(this, host));
+    }
+
+    void requestTopDeckCardFocus(@NonNull final SpatialHostViews.BaseSpatialHostView host) {
+        if (mActiveHost != host || mMode != Mode.CARD_DECK || mDeckOrder.isEmpty()) {
+            return;
+        }
+        final int count = host.getChildCount();
+        for (int index = 0; index < count; index++) {
+            final View child = host.getChildAt(index);
+            if (host.getPositionForView(child) == 0) {
+                child.requestFocus();
+                return;
+            }
+        }
+        if (count > 0) {
+            host.getChildAt(0).requestFocus();
+        }
     }
 
     private void centerDeckTopCard() {
@@ -1428,6 +1474,23 @@ public final class SpatialGalleryActivity extends Activity {
         @Override
         public void onCardFocused(final int position, final long itemId) {
             mOwner.onDeckCardFocused(itemId);
+        }
+    }
+
+    private static final class DeckTopFocusRunnable implements Runnable {
+        private final SpatialGalleryActivity mOwner;
+        private final SpatialHostViews.BaseSpatialHostView mHost;
+
+        DeckTopFocusRunnable(
+                final SpatialGalleryActivity owner,
+                final SpatialHostViews.BaseSpatialHostView host) {
+            mOwner = owner;
+            mHost = host;
+        }
+
+        @Override
+        public void run() {
+            mOwner.requestTopDeckCardFocus(mHost);
         }
     }
 }

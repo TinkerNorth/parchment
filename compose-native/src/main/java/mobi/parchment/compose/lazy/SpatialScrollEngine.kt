@@ -488,6 +488,7 @@ internal fun ParchmentLazyHost(
     scrollOptions: ScrollSurfaceOptions,
     leadingInsetPx: (() -> Float)? = null,
     extraModifier: Modifier = Modifier,
+    bringIntoViewSpec: BringIntoViewSpec? = null,
 ) {
     BindParchmentResolver(state, controller)
     val baseModifier =
@@ -499,6 +500,7 @@ internal fun ParchmentLazyHost(
                 interactionSource = state.interactionSource,
                 contentPadding = contentPadding,
                 options = scrollOptions,
+                bringIntoViewSpec = bringIntoViewSpec,
                 leadingInsetPx = leadingInsetPx,
             ).parchmentSemantics(controller)
     val surfaceModifier =

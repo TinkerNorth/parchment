@@ -128,6 +128,11 @@ public class NativeTvCarouselDeckAnd3DHardeningTest {
     }
 
     @Test
+    public fun carouselHeroDpadRightExpandsCard1UnderTvPivotBringIntoViewSpec() {
+        verifyCarouselHeroDpadUnderTvPivotSpec()
+    }
+
+    @Test
     public fun autoPlayPausesOnCarouselFocusInteractionAndResetsOnDpadKeys() {
         verifyAutoPlayCarouselHostFocusAndDpadReset()
     }
@@ -244,6 +249,67 @@ private fun verifyCarouselFocusToFocal(
         } else {
             assertEquals(beforeOffset, state.scrollOffsetPixels)
         }
+    }
+}
+
+private fun verifyCarouselHeroDpadUnderTvPivotSpec() {
+    val state = ParchmentState()
+    val reqs = List(6) { FocusRequester() }
+    var focusedIndex = -1
+    withTv6Host(480, 220, content = {
+        CompositionLocalProvider(LocalBringIntoViewSpec provides ParchmentPivotBringIntoViewSpec(0.25f)) {
+            LazyParchmentCarousel(
+                modifier = Modifier.fillMaxSize(),
+                preset = MaskedCarouselView.Preset.HERO,
+                preferredCardWidth = 220.dp,
+                state = state,
+                spacing = 8.dp,
+                options = ParchmentCarouselOptions(focusToFocus = true),
+                overscrollEffect = null,
+            ) {
+                items(6, key = { it.toLong() + 1L }) { idx ->
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .focusRequester(reqs[idx])
+                            .onFocusChanged { if (it.isFocused) focusedIndex = idx }
+                            .focusable(),
+                    )
+                }
+            }
+        }
+    }) { host ->
+        val card0InitialWidth = checkNotNull(state.layoutInfo.findVisibleItem(0)).size.width
+        val card1InitialWidth = checkNotNull(state.layoutInfo.findVisibleItem(1)).size.width
+        assertTrue(
+            "HERO card 1 must start cropped before DPAD_RIGHT (card0=$card0InitialWidth, card1=$card1InitialWidth)",
+            card1InitialWidth < card0InitialWidth,
+        )
+        assertTrue(reqs[0].requestFocus())
+        host.stepFrames(2)
+        assertEquals(0, focusedIndex)
+
+        assertTrue(
+            "DPAD_RIGHT must move focus from Hero card 0 to card 1",
+            host.dispatchKey(KeyEvent.KEYCODE_DPAD_RIGHT),
+        )
+        host.stepFrames(35)
+        assertEquals(1, focusedIndex)
+        val card1Expanded = checkNotNull(state.layoutInfo.findVisibleItem(1))
+        assertEquals(
+            "Card 1 must expand to full Hero focal width under TV ParchmentPivotBringIntoViewSpec",
+            card0InitialWidth,
+            card1Expanded.size.width,
+        )
+        assertTrue("Scroll offset must advance to focal slot 1", state.scrollOffsetPixels > 0L)
+
+        // Returning left must restore card 0 to full Hero width too.
+        assertTrue(host.dispatchKey(KeyEvent.KEYCODE_DPAD_LEFT))
+        host.stepFrames(35)
+        assertEquals(0, focusedIndex)
+        val card0Restored = checkNotNull(state.layoutInfo.findVisibleItem(0))
+        assertEquals(card0InitialWidth, card0Restored.size.width)
+        assertEquals(0L, state.scrollOffsetPixels)
     }
 }
 
