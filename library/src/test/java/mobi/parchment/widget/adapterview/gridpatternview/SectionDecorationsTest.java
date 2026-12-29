@@ -17,6 +17,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.os.Build;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -25,6 +26,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
 @RunWith(RobolectricTestRunner.class)
@@ -485,6 +487,96 @@ public final class SectionDecorationsTest {
         assertEquals(Color.TRANSPARENT, api25Bitmap.getPixel(SAMPLE_X, 15));
         assertEquals(Color.TRANSPARENT, api25Bitmap.getPixel(SAMPLE_X, 29));
         assertEquals(Color.BLUE, api25Bitmap.getPixel(SAMPLE_X, 31));
+    }
+
+    private static final class RecordingClipCanvas extends Canvas {
+        final RectF mLastDiffRect = new RectF();
+        Region.Op mLastDiffOp;
+        int mDiffClipCalls;
+        int mPathClipCalls;
+
+        RecordingClipCanvas(final Bitmap bitmap) {
+            super(bitmap);
+        }
+
+        @Override
+        public boolean clipRect(final Rect rect) {
+            return true;
+        }
+
+        @Override
+        public boolean clipRect(final int left, final int top, final int right, final int bottom) {
+            return true;
+        }
+
+        @SuppressWarnings("deprecation")
+        @Override
+        public boolean clipRect(final RectF rect, final Region.Op op) {
+            mDiffClipCalls++;
+            mLastDiffRect.set(rect);
+            mLastDiffOp = op;
+            return true;
+        }
+
+        @Override
+        public boolean clipPath(final Path path) {
+            mPathClipCalls++;
+            return true;
+        }
+    }
+
+    @Test
+    @Config(sdk = Build.VERSION_CODES.N)
+    public void api24AxisAlignedHeadingUsesHardwareRectDifferenceWithoutAllocatingPath() {
+        final Activity activity = Robolectric.buildActivity(Activity.class).setup().get();
+        final FrameLayout host = createHost(activity);
+        final View heading = createHeading(activity, View.VISIBLE);
+        final RecordingDecoration overlayDec = new RecordingDecoration();
+        final SectionDecorations decorations = new SectionDecorations();
+        decorations.commit(
+                host,
+                decoratedPixels(overlayDec),
+                true,
+                0L,
+                0L,
+                Integer.MIN_VALUE,
+                Integer.MAX_VALUE,
+                false);
+
+        final RecordingClipCanvas identityCanvas = new RecordingClipCanvas(createSurface());
+        decorations.draw(identityCanvas, heading, true, 0f, -15f, -10f);
+        assertNull(
+                "API 21-25 axis-aligned heading must clip via rect DIFFERENCE without allocating"
+                        + " Path",
+                decorations.pinClip());
+        assertEquals(1, identityCanvas.mDiffClipCalls);
+        assertEquals(0, identityCanvas.mPathClipCalls);
+        assertEquals(Region.Op.valueOf("DIFFERENCE"), identityCanvas.mLastDiffOp);
+        assertEquals(0f, identityCanvas.mLastDiffRect.left, 0.01f);
+        assertEquals(-10f, identityCanvas.mLastDiffRect.top, 0.01f);
+        assertEquals(HOST_SIZE, identityCanvas.mLastDiffRect.right, 0.01f);
+        assertEquals(HEADING_HEIGHT - 10f, identityCanvas.mLastDiffRect.bottom, 0.01f);
+
+        // Translated heading (rectStaysRect() == true) also uses hardware rect DIFFERENCE.
+        heading.setTranslationY(25f);
+        final RecordingClipCanvas translatedCanvas = new RecordingClipCanvas(createSurface());
+        decorations.draw(translatedCanvas, heading, true);
+        assertNull(decorations.pinClip());
+        assertEquals(1, translatedCanvas.mDiffClipCalls);
+        assertEquals(0, translatedCanvas.mPathClipCalls);
+        assertEquals(25f, translatedCanvas.mLastDiffRect.top, 0.01f);
+        assertEquals(HEADING_HEIGHT + 25f, translatedCanvas.mLastDiffRect.bottom, 0.01f);
+
+        // Rotated heading (!rectStaysRect) falls back cleanly to the EVEN_ODD Path.
+        heading.setTranslationY(0f);
+        heading.setPivotX(HOST_SIZE / 2f);
+        heading.setPivotY(HEADING_HEIGHT / 2f);
+        heading.setRotation(30f);
+        final RecordingClipCanvas rotatedCanvas = new RecordingClipCanvas(createSurface());
+        decorations.draw(rotatedCanvas, heading, true);
+        assertNotNull(decorations.pinClip());
+        assertEquals(0, rotatedCanvas.mDiffClipCalls);
+        assertEquals(1, rotatedCanvas.mPathClipCalls);
     }
 
     private static FrameLayout createHost(final Activity activity) {

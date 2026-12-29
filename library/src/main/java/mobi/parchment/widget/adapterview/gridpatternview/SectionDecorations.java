@@ -8,9 +8,11 @@ import android.graphics.Matrix;
 import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
+import android.graphics.Region;
 import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
+import java.lang.reflect.Method;
 import java.util.Arrays;
 
 /** Paints the visible section ranges from the last completed layout. */
@@ -22,6 +24,7 @@ final class SectionDecorations {
 
     private final Rect mViewport = new Rect();
     private final RectF mPinRect = new RectF();
+    private Object[] mApi21ClipArgs;
     private PatternChapterIndex.SectionRange[] mSections;
     private SectionDecoration[] mCallbacks;
     private SectionDrawBounds[] mBounds;
@@ -468,9 +471,79 @@ final class SectionDecorations {
                     pinClipPath(heading, width, height, matrix, headingDx, headingDy, false, 0));
             return;
         }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P
+                && (matrix.isIdentity() || matrix.rectStaysRect())) {
+            computePinRect(heading, width, height, matrix, headingDx, headingDy);
+            if (clipOutRectApi21(canvas, mPinRect)) {
+                return;
+            }
+        }
         canvas.clipPath(
                 pinClipPath(
                         heading, width, height, matrix, headingDx, headingDy, true, padViewport));
+    }
+
+    private void computePinRect(
+            final View heading,
+            final int width,
+            final int height,
+            final Matrix matrix,
+            final float headingDx,
+            final float headingDy) {
+        if (matrix.isIdentity()) {
+            mPinRect.set(
+                    heading.getLeft() + headingDx,
+                    heading.getTop() + headingDy,
+                    heading.getRight() + headingDx,
+                    heading.getBottom() + headingDy);
+            return;
+        }
+        mPinRect.set(0f, 0f, width, height);
+        matrix.mapRect(mPinRect);
+        mPinRect.offset(heading.getLeft() + headingDx, heading.getTop() + headingDy);
+    }
+
+    private boolean clipOutRectApi21(final Canvas canvas, final RectF rect) {
+        final Method clipRectDiff = Api21RectClipOut.CLIP_RECT_METHOD;
+        final Region.Op difference = Api21RectClipOut.DIFFERENCE_OP;
+        if (clipRectDiff == null || difference == null) {
+            return false;
+        }
+        if (mApi21ClipArgs == null) {
+            mApi21ClipArgs = new Object[] {rect, difference};
+        } else {
+            mApi21ClipArgs[0] = rect;
+            mApi21ClipArgs[1] = difference;
+        }
+        try {
+            clipRectDiff.invoke(canvas, mApi21ClipArgs);
+            return true;
+        } catch (final ReflectiveOperationException | RuntimeException ignored) {
+            return false;
+        }
+    }
+
+    private static final class Api21RectClipOut {
+        static final Method CLIP_RECT_METHOD = resolveClipRectMethod();
+        static final Region.Op DIFFERENCE_OP = resolveDifferenceOp();
+
+        private Api21RectClipOut() {}
+
+        private static Method resolveClipRectMethod() {
+            try {
+                return Canvas.class.getMethod("clipRect", RectF.class, Region.Op.class);
+            } catch (final NoSuchMethodException ignored) {
+                return null;
+            }
+        }
+
+        private static Region.Op resolveDifferenceOp() {
+            try {
+                return Region.Op.valueOf("DIFFERENCE");
+            } catch (final IllegalArgumentException ignored) {
+                return null;
+            }
+        }
     }
 
     private Path pinClipPath(

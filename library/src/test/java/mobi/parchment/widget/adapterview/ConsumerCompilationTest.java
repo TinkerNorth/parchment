@@ -32,6 +32,7 @@ public final class ConsumerCompilationTest {
     private static final String RESTRICT_TO_ENTRY = "androidx/annotation/RestrictTo.class";
     private static final String REQUIRES_API_ENTRY = "androidx/annotation/RequiresApi.class";
     private static final String LIBRARY_PACKAGE_PREFIX = "mobi.parchment.";
+    private static final String ENGINE_SPI_PACKAGE_PREFIX = "mobi.parchment.engine.";
     private static final String CLASS_SUFFIX = ".class";
     private static final int MIN_PUBLIC_LIBRARY_TYPES = 100;
     private static final int BUFFER_SIZE = 4096;
@@ -47,6 +48,7 @@ public final class ConsumerCompilationTest {
                                     PATTERN_BRIDGE,
                                     "mobi.parchment.widget.adapterview.TileExposureBridge",
                                     "mobi.parchment.widget.adapterview.TileExposureBridge.Source",
+                                    "mobi.parchment.widget.adapterview.VerticalHingeLayout",
                                     "mobi.parchment.widget.adapterview.ViewportObservers",
                                     "mobi.parchment.widget.adapterview.ViewportObservers.Source")));
 
@@ -431,9 +433,25 @@ public final class ConsumerCompilationTest {
             final List<String> allPublicTypes = discoverAllPublicLibraryTypes();
             assertThat(allPublicTypes).containsAll(RESTRICTED_BRIDGE_TYPES);
             final List<String> publicLibraryTypes = new ArrayList<>();
+            final List<String> engineSpiTypes = new ArrayList<>();
             for (final String type : allPublicTypes) {
-                if (!RESTRICTED_BRIDGE_TYPES.contains(type)) publicLibraryTypes.add(type);
+                if (type.startsWith(ENGINE_SPI_PACKAGE_PREFIX)) {
+                    engineSpiTypes.add(type);
+                } else if (!RESTRICTED_BRIDGE_TYPES.contains(type)) {
+                    publicLibraryTypes.add(type);
+                }
             }
+            assertThat(engineSpiTypes).isNotEmpty();
+            final CompileResult engineRestricted =
+                    compile(
+                            javac,
+                            classpath,
+                            workDir,
+                            outDir,
+                            "EngineSpiProbe.java",
+                            buildExhaustiveConsumerSource(engineSpiTypes));
+            assertThat(engineRestricted.mExitCode).isNotZero();
+            assertThat(engineRestricted.mOutput).contains("Scope.LIBRARY_GROUP");
             assertThat(publicLibraryTypes.size()).isGreaterThanOrEqualTo(MIN_PUBLIC_LIBRARY_TYPES);
             assertThat(publicLibraryTypes).contains(CheckedItemsState.class.getCanonicalName());
             final CompileResult exhaustive =

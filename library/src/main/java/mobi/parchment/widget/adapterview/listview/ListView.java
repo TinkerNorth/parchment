@@ -10,6 +10,9 @@ import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.View.OnLongClickListener;
 import android.widget.Adapter;
+import androidx.annotation.NonNull;
+import java.lang.ref.WeakReference;
+import java.util.Objects;
 import mobi.parchment.widget.adapterview.AbstractAdapterView;
 import mobi.parchment.widget.adapterview.AdapterViewHandler;
 import mobi.parchment.widget.adapterview.AdapterViewInitializer;
@@ -17,6 +20,7 @@ import mobi.parchment.widget.adapterview.AdapterViewManager;
 import mobi.parchment.widget.adapterview.Attributes;
 import mobi.parchment.widget.adapterview.LayoutManagerAttributes;
 import mobi.parchment.widget.adapterview.OnSelectedListener;
+import mobi.parchment.widget.adapterview.Orientation;
 import mobi.parchment.widget.adapterview.ScrollCompletion;
 import mobi.parchment.widget.adapterview.SnapAlignment;
 import mobi.parchment.widget.adapterview.SnapPosition;
@@ -29,6 +33,32 @@ import mobi.parchment.widget.adapterview.SnapPosition;
 public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPTER, View>
         implements OnLongClickListener, OnClickListener, OnSelectedListener, AdapterViewHandler {
 
+    private static final class ProgrammaticConfig {
+        final WeakReference<Context> mContext;
+        final Orientation mOrientation;
+        final SnapPosition mSnapPosition;
+
+        ProgrammaticConfig(
+                final Context context,
+                final Orientation orientation,
+                final SnapPosition snapPosition) {
+            mContext = new WeakReference<>(context);
+            mOrientation = orientation;
+            mSnapPosition = snapPosition;
+        }
+    }
+
+    private static final ThreadLocal<ProgrammaticConfig> PENDING_CONFIG = new ThreadLocal<>();
+
+    private static Context pushProgrammaticConfig(
+            final Context context, final Orientation orientation, final SnapPosition snapPosition) {
+        Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(orientation, "orientation");
+        Objects.requireNonNull(snapPosition, "snapPosition");
+        PENDING_CONFIG.set(new ProgrammaticConfig(context, orientation, snapPosition));
+        return context;
+    }
+
     /**
      * Creates a list view.
      *
@@ -36,6 +66,22 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
      */
     public ListView(final Context context) {
         super(context);
+    }
+
+    /**
+     * Creates a list view programmatically with the supplied scroll orientation and snap rule
+     * without XML inflation.
+     *
+     * @param context view context
+     * @param orientation scroll axis orientation
+     * @param snapPosition default cell snap rule
+     */
+    public ListView(
+            @NonNull final Context context,
+            @NonNull final Orientation orientation,
+            @NonNull final SnapPosition snapPosition) {
+        super(pushProgrammaticConfig(context, orientation, snapPosition));
+        PENDING_CONFIG.remove();
     }
 
     /**
@@ -140,15 +186,27 @@ public class ListView<ADAPTER extends Adapter> extends AbstractAdapterView<ADAPT
     @Override
     protected AdapterViewInitializer<View> getAdapterViewInitializer(
             final Context context, final AttributeSet attributeSet) {
+        final ProgrammaticConfig pending = PENDING_CONFIG.get();
+        final ProgrammaticConfig config;
+        if (pending != null) {
+            PENDING_CONFIG.remove();
+            config = attributeSet == null && pending.mContext.get() == context ? pending : null;
+        } else {
+            config = null;
+        }
         final Attributes attributes = new Attributes(context, attributeSet);
 
         final boolean isViewPager = attributes.isViewPager();
-        final boolean isVerticalScroll = attributes.isVertical();
+        final boolean isVerticalScroll =
+                config != null
+                        ? config.mOrientation == Orientation.vertical
+                        : attributes.isVertical();
         final int cellSpacing = (int) attributes.getCellSpacing();
         final boolean isCircularScroll = attributes.isCircularScroll();
         final boolean snapToPosition = attributes.isSnapToPosition();
         final int viewPagerInterval = attributes.getViewPagerInterval();
-        final SnapPosition snapPosition = attributes.getSnapPosition();
+        final SnapPosition snapPosition =
+                config != null ? config.mSnapPosition : attributes.getSnapPosition();
         final boolean scrollWithinContent = attributes.scrollWithinContent();
         final boolean selectOnSnap = attributes.selectOnSnap();
         final boolean selectWhileScrolling = attributes.selectWhileScrolling();
