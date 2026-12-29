@@ -40,10 +40,19 @@ public class ScrollAnimator {
     private static final double NANOS_PER_SECOND = 1_000_000_000.0;
     private static final long CLOCK_SYNC_TOLERANCE_NANOS = 50_000_000L;
     private static final float DEFAULT_DENSITY_DPI = 160f;
-    private static final FrameClock DEFAULT_CLOCK = ScrollAnimator::defaultNowNanos;
+    private static final FrameClock DEFAULT_CLOCK = new DefaultFrameClock();
 
     interface FrameClock {
         long nowNanos();
+    }
+
+    private static final class DefaultFrameClock implements FrameClock {
+        DefaultFrameClock() {}
+
+        @Override
+        public long nowNanos() {
+            return defaultNowNanos();
+        }
     }
 
     private final boolean mIsVertical;

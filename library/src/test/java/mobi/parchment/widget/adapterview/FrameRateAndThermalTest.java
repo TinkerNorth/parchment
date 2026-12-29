@@ -804,6 +804,112 @@ public class FrameRateAndThermalTest {
         }
     }
 
+    @Test
+    @Config(sdk = 35)
+    public void fixedRateTvTargetSuppressesVelocityVotesAndCachesViewConfiguration() {
+        final RecordingArrTarget tvTarget = new RecordingArrTarget();
+        tvTarget.mFixedRateTv = true;
+        final FrameRateController controller = new FrameRateController(tvTarget);
+
+        long nowNanos = 1_000_000_000L;
+        controller.onTouchDown(ThermalGovernor.Tier.NOMINAL);
+        controller.onFrame(ScrollState.dragging, 12, 0f, nowNanos, ThermalGovernor.Tier.NOMINAL);
+        nowNanos += FRAME_120_HZ_NANOS;
+        controller.onFrame(ScrollState.dragging, 12, 0f, nowNanos, ThermalGovernor.Tier.NOMINAL);
+        controller.reportPassiveVelocity(1500f, ThermalGovernor.Tier.NOMINAL);
+        controller.onFrame(
+                ScrollState.settling,
+                12,
+                1440f,
+                nowNanos + FRAME_120_HZ_NANOS,
+                ThermalGovernor.Tier.SEVERE);
+        controller.onIdle();
+
+        assertThat(tvTarget.mVelocities).isEmpty();
+        assertThat(tvTarget.mRequestedFrameRates)
+                .doesNotContain(FrameRateController.FRAME_RATE_CATEGORY_HIGH);
+
+        // ViewArrTarget caches isFixedRateTelevision, hasArrSupport, and displayRefreshRate
+        // with zero per-frame getDisplay()/getResources() lookups across 120 frames, invalidating
+        // cleanly on onDisplayChanged / onConfigurationChanged / onDetached.
+        final android.app.Activity activity =
+                org.robolectric.Robolectric.buildActivity(android.app.Activity.class).setup().get();
+        final CountingDisplayView countingView = new CountingDisplayView(activity);
+        activity.setContentView(countingView);
+        assertThat(countingView.getDisplay()).isNotNull();
+        countingView.mDisplayCalls = 0;
+        countingView.mResourcesCalls = 0;
+        final FrameRateController.ViewArrTarget viewTarget =
+                new FrameRateController.ViewArrTarget(countingView);
+        final FrameRateController viewController = new FrameRateController(viewTarget);
+        long t = 2_000_000_000L;
+        viewController.onTouchDown(ThermalGovernor.Tier.NOMINAL);
+        viewController.onFrame(ScrollState.dragging, 10, 0f, t, ThermalGovernor.Tier.MODERATE);
+        t += FRAME_120_HZ_NANOS;
+        viewController.onFrame(ScrollState.dragging, 10, 0f, t, ThermalGovernor.Tier.MODERATE);
+        final int resourcesAfterWarmup = countingView.mResourcesCalls;
+        final int displayAfterWarmup = countingView.mDisplayCalls;
+        for (int i = 0; i < 120; i++) {
+            t += FRAME_120_HZ_NANOS;
+            viewController.onFrame(ScrollState.dragging, 10, 0f, t, ThermalGovernor.Tier.MODERATE);
+        }
+        assertThat(countingView.mDisplayCalls).isEqualTo(displayAfterWarmup);
+        assertThat(countingView.mResourcesCalls).isEqualTo(resourcesAfterWarmup);
+
+        final int beforeInvalidation = countingView.mDisplayCalls;
+        viewController.onConfigurationChanged();
+        viewTarget.displayRefreshRate();
+        assertThat(countingView.mDisplayCalls).isGreaterThan(beforeInvalidation);
+        viewController.onDetached();
+    }
+
+    private static final class CountingDisplayView extends View {
+        int mDisplayCalls;
+        int mResourcesCalls;
+
+        CountingDisplayView(final Context context) {
+            super(context);
+        }
+
+        @Override
+        public Display getDisplay() {
+            mDisplayCalls++;
+            return super.getDisplay();
+        }
+
+        @Override
+        public android.content.res.Resources getResources() {
+            mResourcesCalls++;
+            return super.getResources();
+        }
+    }
+
+    @Test
+    public void thermalGovernor_ignoresLatePushAfterDetachAndResetsSession() {
+        final FakeThermalSignalSource source = new FakeThermalSignalSource();
+        final ThermalGovernor governor = new ThermalGovernor(source);
+        governor.attach();
+        final ThermalGovernor.HeadroomObserver oldObserver = source.mObserver;
+        assertThat(oldObserver).isNotNull();
+
+        oldObserver.onHeadroomChanged(0.92f, null);
+        assertThat(governor.tier()).isEqualTo(ThermalGovernor.Tier.SEVERE);
+
+        governor.detach();
+        // Polling after detach immediately samples fresh nominal headroom without waiting 10s.
+        source.mHeadroom = 0.40f;
+        assertThat(governor.update(0L)).isEqualTo(ThermalGovernor.Tier.NOMINAL);
+        // Late callback delivered after detach must be dropped.
+        oldObserver.onHeadroomChanged(0.95f, null);
+        assertThat(governor.tier()).isEqualTo(ThermalGovernor.Tier.NOMINAL);
+
+        // Re-attach allocates new session token; old observer still ignored.
+        governor.attach();
+        oldObserver.onHeadroomChanged(0.95f, null);
+        assertThat(governor.tier()).isEqualTo(ThermalGovernor.Tier.NOMINAL);
+        governor.detach();
+    }
+
     private static final class SpyArrView extends View {
         final List<Float> mVelocities = new ArrayList<>();
         final List<Float> mRequestedRates = new ArrayList<>();
@@ -839,6 +945,7 @@ public class FrameRateAndThermalTest {
         final List<Float> mVelocities = new ArrayList<>();
         final List<Float> mRequestedFrameRates = new ArrayList<>();
         boolean mHasArrSupport;
+        boolean mFixedRateTv;
         float mSuggestedNormalHz;
         float mSuggestedHighHz;
         float mDensity = 1f;
@@ -860,6 +967,11 @@ public class FrameRateAndThermalTest {
         @Override
         public boolean hasArrSupport() {
             return mHasArrSupport;
+        }
+
+        @Override
+        public boolean isFixedRateTelevision() {
+            return mFixedRateTv;
         }
 
         @Override

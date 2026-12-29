@@ -15,10 +15,8 @@ import java.util.concurrent.Executor;
 /**
  * Three-tier thermal degradation governor backed by {@link PowerManager} headroom and status APIs.
  *
- * <p>Polls {@code PowerManager.getThermalHeadroom(10)} at most once every 10 seconds to respect
- * AOSP's rate-limit contract, uses {@code PowerManager.getCurrentThermalStatus()} as a low-latency
- * fallback signal, calibrates tier thresholds once on API 35+, and applies de-escalation hysteresis
- * so readings near a threshold do not oscillate between frame-rate ceilings.
+ * <p>Delegates pure rate-limiting, hysteresis, threshold calibration, monotonic session-token
+ * filtering, and detach reset to {@link ThermalPolicyMachine}.
  */
 final class ThermalGovernor {
 
@@ -79,67 +77,35 @@ final class ThermalGovernor {
         default void unregisterStatusListener() {}
     }
 
-    static final long HEADROOM_POLL_INTERVAL_NANOS = 10_000_000_000L;
-    static final long STATUS_POLL_INTERVAL_NANOS = 1_000_000_000L;
-    static final int HEADROOM_FORECAST_SECONDS = 10;
+    static final long HEADROOM_POLL_INTERVAL_NANOS =
+            ThermalPolicyMachine.HEADROOM_POLL_INTERVAL_NANOS;
+    static final long STATUS_POLL_INTERVAL_NANOS = ThermalPolicyMachine.STATUS_POLL_INTERVAL_NANOS;
+    static final int HEADROOM_FORECAST_SECONDS = ThermalPolicyMachine.HEADROOM_FORECAST_SECONDS;
 
-    static final float DEFAULT_MODERATE_THRESHOLD = 0.70f;
-    static final float DEFAULT_SEVERE_THRESHOLD = 0.85f;
-    static final float MIN_MODERATE_THRESHOLD = 0.50f;
-    static final float MAX_MODERATE_THRESHOLD = 0.90f;
-    static final float MIN_THRESHOLD_GAP = 0.05f;
-    static final float MAX_SEVERE_THRESHOLD = 1.00f;
-    static final float HYSTERESIS = 0.04f;
+    static final float DEFAULT_MODERATE_THRESHOLD = ThermalPolicyMachine.DEFAULT_MODERATE_THRESHOLD;
+    static final float DEFAULT_SEVERE_THRESHOLD = ThermalPolicyMachine.DEFAULT_SEVERE_THRESHOLD;
+    static final float MIN_MODERATE_THRESHOLD = ThermalPolicyMachine.MIN_MODERATE_THRESHOLD;
+    static final float MAX_MODERATE_THRESHOLD = ThermalPolicyMachine.MAX_MODERATE_THRESHOLD;
+    static final float MIN_THRESHOLD_GAP = ThermalPolicyMachine.MIN_THRESHOLD_GAP;
+    static final float MAX_SEVERE_THRESHOLD = ThermalPolicyMachine.MAX_SEVERE_THRESHOLD;
+    static final float HYSTERESIS = ThermalPolicyMachine.HYSTERESIS;
 
-    static final float NOMINAL_MAX_FRAME_RATE_HZ = 0f;
-    static final float MODERATE_MAX_FRAME_RATE_HZ = 90f;
-    static final float SEVERE_MAX_FRAME_RATE_HZ = 60f;
+    static final float NOMINAL_MAX_FRAME_RATE_HZ = ThermalPolicyMachine.NOMINAL_MAX_FRAME_RATE_HZ;
+    static final float MODERATE_MAX_FRAME_RATE_HZ = ThermalPolicyMachine.MODERATE_MAX_FRAME_RATE_HZ;
+    static final float SEVERE_MAX_FRAME_RATE_HZ = ThermalPolicyMachine.SEVERE_MAX_FRAME_RATE_HZ;
 
     /** Mirror of {@code PowerManager.THERMAL_STATUS_*} values safe to reference on minSdk 21. */
-    static final int STATUS_NONE = 0;
+    static final int STATUS_NONE = ThermalPolicyMachine.STATUS_NONE;
 
-    static final int STATUS_LIGHT = 1;
-    static final int STATUS_MODERATE = 2;
-    static final int STATUS_SEVERE = 3;
+    static final int STATUS_LIGHT = ThermalPolicyMachine.STATUS_LIGHT;
+    static final int STATUS_MODERATE = ThermalPolicyMachine.STATUS_MODERATE;
+    static final int STATUS_SEVERE = ThermalPolicyMachine.STATUS_SEVERE;
 
-    private static final ThermalSignalSource NO_OP_SOURCE =
-            new ThermalSignalSource() {
-                @Override
-                public float getThermalHeadroom(final int forecastSeconds) {
-                    return Float.NaN;
-                }
-
-                @Override
-                public int getCurrentThermalStatus() {
-                    return STATUS_NONE;
-                }
-
-                @Override
-                public Map<Integer, Float> getThermalHeadroomThresholds() {
-                    return null;
-                }
-            };
+    private static final Tier[] TIERS = new Tier[] {Tier.NOMINAL, Tier.MODERATE, Tier.SEVERE};
+    private static final ThermalSignalSource NO_OP_SOURCE = new NoOpThermalSignalSource();
 
     private final ThermalSignalSource mSource;
-    private final ObserverBridge mObserverBridge = new ObserverBridge(this);
-
-    private Tier mTier = Tier.NOMINAL;
-    private float mModerateThreshold = DEFAULT_MODERATE_THRESHOLD;
-    private float mSevereThreshold = DEFAULT_SEVERE_THRESHOLD;
-    private boolean mThresholdsCalibrated;
-
-    private boolean mHasPolledHeadroom;
-    private long mLastHeadroomPollNanos;
-    private boolean mHasPolledStatus;
-    private long mLastStatusPollNanos;
-
-    private float mLastValidHeadroom = Float.NaN;
-    private int mLastThermalStatus = STATUS_NONE;
-    private boolean mAttached;
-    private boolean mHeadroomListenerActive;
-    private boolean mReceivedHeadroomPush;
-    private boolean mStatusListenerActive;
-    private boolean mReceivedStatusPush;
+    private final ThermalPolicyMachine mMachine = new ThermalPolicyMachine();
 
     static ThermalGovernor create(final Context context) {
         if (context == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -159,26 +125,21 @@ final class ThermalGovernor {
 
     /** Attaches asynchronous thermal status (API 29+) and headroom (API 36+) notifications. */
     void attach() {
-        if (mAttached) {
+        if (mMachine.isAttached()) {
             return;
         }
-        mAttached = true;
-        mReceivedHeadroomPush = false;
-        mReceivedStatusPush = false;
-        mHeadroomListenerActive = safeRegisterHeadroomListener();
-        mStatusListenerActive = safeRegisterStatusListener();
+        final long sessionToken = mMachine.beginAttach();
+        final SessionObserver observer = new SessionObserver(this, sessionToken);
+        final boolean headroomActive = safeRegisterHeadroomListener(observer);
+        final boolean statusActive = safeRegisterStatusListener(observer);
+        mMachine.setListenersActive(headroomActive, statusActive);
     }
 
-    /** Detaches any registered asynchronous thermal listeners. */
+    /** Detaches any registered asynchronous thermal listeners and resets session state. */
     void detach() {
-        if (!mAttached) {
+        if (!mMachine.detach()) {
             return;
         }
-        mAttached = false;
-        mHeadroomListenerActive = false;
-        mReceivedHeadroomPush = false;
-        mStatusListenerActive = false;
-        mReceivedStatusPush = false;
         try {
             mSource.unregisterHeadroomListener();
         } catch (final RuntimeException ignored) {
@@ -207,54 +168,27 @@ final class ThermalGovernor {
      */
     Tier update(final long nowNanos) {
         calibrateThresholdsOnce();
-        final boolean pushActive = mHeadroomListenerActive && mReceivedHeadroomPush;
-        if (!pushActive
-                && (!mHasPolledHeadroom
-                        || nowNanos - mLastHeadroomPollNanos >= HEADROOM_POLL_INTERVAL_NANOS)) {
-            mHasPolledHeadroom = true;
-            mLastHeadroomPollNanos = nowNanos;
-            final float headroom = safeGetThermalHeadroom();
-            if (isValidHeadroom(headroom)) {
-                mLastValidHeadroom = headroom;
-            }
+        if (mMachine.shouldPollHeadroom(nowNanos)) {
+            mMachine.recordHeadroomPoll(nowNanos, safeGetThermalHeadroom());
         }
-        final boolean statusPushActive =
-                mStatusListenerActive && (mReceivedStatusPush || mHasPolledStatus);
-        if (!statusPushActive
-                && (!mHasPolledStatus
-                        || nowNanos - mLastStatusPollNanos >= STATUS_POLL_INTERVAL_NANOS)) {
-            mHasPolledStatus = true;
-            mLastStatusPollNanos = nowNanos;
-            mLastThermalStatus = safeGetCurrentThermalStatus();
+        if (mMachine.shouldPollStatus(nowNanos)) {
+            mMachine.recordStatusPoll(nowNanos, safeGetCurrentThermalStatus());
         }
-        evaluateTier();
-        return mTier;
+        return toTier(mMachine.evaluateTier());
     }
 
     /** Returns the most recently evaluated thermal tier without performing IPC. */
     Tier tier() {
-        return mTier;
+        return toTier(mMachine.tier());
     }
 
     /** Clamps the configured speculative prefetch count according to the active thermal tier. */
     int clampPrefetchCount(final int configured) {
-        return clampPrefetchCount(mTier, configured);
+        return ThermalPolicyMachine.clampPrefetchCount(mMachine.tier(), configured);
     }
 
     static int clampPrefetchCount(final Tier tier, final int configured) {
-        final int nonNegative = Math.max(0, configured);
-        if (tier == null) {
-            return nonNegative;
-        }
-        switch (tier) {
-            case SEVERE:
-                return 0;
-            case MODERATE:
-                return Math.min(nonNegative, 1);
-            case NOMINAL:
-            default:
-                return nonNegative;
-        }
+        return ThermalPolicyMachine.clampPrefetchCount(fromTier(tier), configured);
     }
 
     /**
@@ -264,14 +198,9 @@ final class ThermalGovernor {
      * @return frame rate ceiling in Hz, or {@code 0f} when uncapped
      */
     float maxFrameRateHz(final Display display) {
-        final float cap = maxFrameRateHz(mTier, suggestedNormalFrameRateHz(display));
-        if (cap > 0f && display != null) {
-            final float refreshRate = display.getRefreshRate();
-            if (isFinite(refreshRate) && refreshRate > 0f) {
-                return Math.min(cap, refreshRate);
-            }
-        }
-        return cap;
+        final float refreshRate = display != null ? display.getRefreshRate() : 0f;
+        return ThermalPolicyMachine.maxFrameRateHz(
+                mMachine.tier(), suggestedNormalFrameRateHz(display), refreshRate);
     }
 
     /**
@@ -279,27 +208,11 @@ final class ThermalGovernor {
      * display frame rate.
      */
     float maxFrameRateHz(final float suggestedNormalHz) {
-        return maxFrameRateHz(mTier, suggestedNormalHz);
+        return ThermalPolicyMachine.maxFrameRateHz(mMachine.tier(), suggestedNormalHz);
     }
 
     static float maxFrameRateHz(final Tier tier, final float suggestedNormalHz) {
-        if (tier == null) {
-            return NOMINAL_MAX_FRAME_RATE_HZ;
-        }
-        switch (tier) {
-            case SEVERE:
-                return SEVERE_MAX_FRAME_RATE_HZ;
-            case MODERATE:
-                if (isFinite(suggestedNormalHz)
-                        && suggestedNormalHz > 0f
-                        && suggestedNormalHz <= MODERATE_MAX_FRAME_RATE_HZ) {
-                    return suggestedNormalHz;
-                }
-                return MODERATE_MAX_FRAME_RATE_HZ;
-            case NOMINAL:
-            default:
-                return NOMINAL_MAX_FRAME_RATE_HZ;
-        }
+        return ThermalPolicyMachine.maxFrameRateHz(fromTier(tier), suggestedNormalHz);
     }
 
     /**
@@ -307,95 +220,80 @@ final class ThermalGovernor {
      * reduced-motion snap cuts.
      */
     boolean forceReducedParallaxMotion() {
-        return forceReducedParallaxMotion(mTier);
+        return ThermalPolicyMachine.forceReducedParallaxMotion(mMachine.tier());
     }
 
     static boolean forceReducedParallaxMotion(final Tier tier) {
-        return tier == Tier.SEVERE;
+        return ThermalPolicyMachine.forceReducedParallaxMotion(fromTier(tier));
     }
 
     float moderateThreshold() {
-        return mModerateThreshold;
+        return mMachine.moderateThreshold();
     }
 
     float severeThreshold() {
-        return mSevereThreshold;
+        return mMachine.severeThreshold();
     }
 
     float lastValidHeadroom() {
-        return mLastValidHeadroom;
+        return mMachine.lastValidHeadroom();
     }
 
     int lastThermalStatus() {
-        return mLastThermalStatus;
+        return mMachine.lastThermalStatus();
     }
 
-    void onHeadroomPush(final float headroom, final Map<Integer, Float> thresholds) {
-        if (thresholds != null && !thresholds.isEmpty()) {
-            mThresholdsCalibrated = true;
-            applyThresholds(thresholds);
+    long sessionToken() {
+        return mMachine.sessionToken();
+    }
+
+    void onHeadroomPush(
+            final long sessionToken, final float headroom, final Map<Integer, Float> thresholds) {
+        mMachine.onHeadroomPush(sessionToken, headroom, thresholds);
+    }
+
+    void onStatusPush(final long sessionToken, final int status) {
+        mMachine.onStatusPush(sessionToken, status);
+    }
+
+    static int fromTier(final Tier tier) {
+        if (tier == null) {
+            return ThermalPolicyMachine.TIER_NOMINAL;
         }
-        if (isValidHeadroom(headroom)) {
-            mLastValidHeadroom = headroom;
-            mReceivedHeadroomPush = true;
-        }
-        evaluateTier();
+        return tier.ordinal();
     }
 
-    void onStatusPush(final int status) {
-        mLastThermalStatus = status;
-        mHasPolledStatus = true;
-        mReceivedStatusPush = true;
-        evaluateTier();
+    private static Tier toTier(final int tierOrdinal) {
+        return TIERS[tierOrdinal];
     }
 
-    private boolean safeRegisterHeadroomListener() {
+    private boolean safeRegisterHeadroomListener(final HeadroomObserver observer) {
         try {
-            return mSource.registerHeadroomListener(mObserverBridge);
+            return mSource.registerHeadroomListener(observer);
         } catch (final RuntimeException ignored) {
             return false;
         }
     }
 
-    private boolean safeRegisterStatusListener() {
+    private boolean safeRegisterStatusListener(final StatusObserver observer) {
         try {
-            return mSource.registerStatusListener(mObserverBridge);
+            return mSource.registerStatusListener(observer);
         } catch (final RuntimeException ignored) {
             return false;
         }
     }
 
     private void calibrateThresholdsOnce() {
-        if (mThresholdsCalibrated) {
+        if (!mMachine.needsThresholdCalibration()) {
             return;
         }
-        mThresholdsCalibrated = true;
         final Map<Integer, Float> thresholds;
         try {
             thresholds = mSource.getThermalHeadroomThresholds();
         } catch (final RuntimeException ignored) {
             return;
         }
-        applyThresholds(thresholds);
-    }
-
-    private void applyThresholds(final Map<Integer, Float> thresholds) {
-        float moderate = DEFAULT_MODERATE_THRESHOLD;
-        float severeCandidate = DEFAULT_SEVERE_THRESHOLD;
-        if (thresholds != null) {
-            final Float rawModerate = thresholds.get(STATUS_MODERATE);
-            if (rawModerate != null && isFinite(rawModerate)) {
-                moderate = clamp(rawModerate, MIN_MODERATE_THRESHOLD, MAX_MODERATE_THRESHOLD);
-            }
-            final Float rawSevere = thresholds.get(STATUS_SEVERE);
-            if (rawSevere != null && isFinite(rawSevere)) {
-                severeCandidate = rawSevere;
-            }
-        }
-        final float severe =
-                clamp(severeCandidate, moderate + MIN_THRESHOLD_GAP, MAX_SEVERE_THRESHOLD);
-        mModerateThreshold = moderate;
-        mSevereThreshold = severe;
+        mMachine.applyThresholds(thresholds);
     }
 
     private float safeGetThermalHeadroom() {
@@ -414,69 +312,6 @@ final class ThermalGovernor {
         }
     }
 
-    private void evaluateTier() {
-        final Tier statusTier = tierFromStatus(mLastThermalStatus);
-        final Tier headroomTier = tierFromHeadroom(mLastValidHeadroom, mTier);
-        mTier = statusTier.ordinal() >= headroomTier.ordinal() ? statusTier : headroomTier;
-    }
-
-    private static Tier tierFromStatus(final int status) {
-        if (status >= STATUS_SEVERE) {
-            return Tier.SEVERE;
-        }
-        if (status == STATUS_MODERATE) {
-            return Tier.MODERATE;
-        }
-        return Tier.NOMINAL;
-    }
-
-    private Tier tierFromHeadroom(final float headroom, final Tier currentTier) {
-        if (!isValidHeadroom(headroom)) {
-            return Tier.NOMINAL;
-        }
-        final float moderateExit = mModerateThreshold - HYSTERESIS;
-        final float severeExit = mSevereThreshold - HYSTERESIS;
-        switch (currentTier) {
-            case SEVERE:
-                if (headroom >= severeExit) {
-                    return Tier.SEVERE;
-                }
-                if (headroom >= moderateExit) {
-                    return Tier.MODERATE;
-                }
-                return Tier.NOMINAL;
-            case MODERATE:
-                if (headroom >= mSevereThreshold) {
-                    return Tier.SEVERE;
-                }
-                if (headroom < moderateExit) {
-                    return Tier.NOMINAL;
-                }
-                return Tier.MODERATE;
-            case NOMINAL:
-            default:
-                if (headroom >= mSevereThreshold) {
-                    return Tier.SEVERE;
-                }
-                if (headroom >= mModerateThreshold) {
-                    return Tier.MODERATE;
-                }
-                return Tier.NOMINAL;
-        }
-    }
-
-    private static boolean isValidHeadroom(final float value) {
-        return isFinite(value) && value >= 0f;
-    }
-
-    private static boolean isFinite(final float value) {
-        return !Float.isNaN(value) && !Float.isInfinite(value);
-    }
-
-    private static float clamp(final float value, final float min, final float max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
     private static PowerManager resolvePowerManager(final Context context) {
         try {
             final Object service = context.getSystemService(Context.POWER_SERVICE);
@@ -493,21 +328,42 @@ final class ThermalGovernor {
         return Api36.suggestedNormalFrameRate(display);
     }
 
-    private static final class ObserverBridge implements HeadroomObserver, StatusObserver {
-        private final ThermalGovernor mGovernor;
+    private static final class NoOpThermalSignalSource implements ThermalSignalSource {
+        NoOpThermalSignalSource() {}
 
-        ObserverBridge(final ThermalGovernor governor) {
+        @Override
+        public float getThermalHeadroom(final int forecastSeconds) {
+            return Float.NaN;
+        }
+
+        @Override
+        public int getCurrentThermalStatus() {
+            return STATUS_NONE;
+        }
+
+        @Override
+        public Map<Integer, Float> getThermalHeadroomThresholds() {
+            return null;
+        }
+    }
+
+    private static final class SessionObserver implements HeadroomObserver, StatusObserver {
+        private final ThermalGovernor mGovernor;
+        private final long mSessionToken;
+
+        SessionObserver(final ThermalGovernor governor, final long sessionToken) {
             mGovernor = governor;
+            mSessionToken = sessionToken;
         }
 
         @Override
         public void onHeadroomChanged(final float headroom, final Map<Integer, Float> thresholds) {
-            mGovernor.onHeadroomPush(headroom, thresholds);
+            mGovernor.onHeadroomPush(mSessionToken, headroom, thresholds);
         }
 
         @Override
         public void onThermalStatusChanged(final int status) {
-            mGovernor.onStatusPush(status);
+            mGovernor.onStatusPush(mSessionToken, status);
         }
     }
 
@@ -617,6 +473,21 @@ final class ThermalGovernor {
     }
 
     @RequiresApi(Build.VERSION_CODES.Q)
+    private static final class Api29StatusListener
+            implements PowerManager.OnThermalStatusChangedListener {
+        private final StatusObserver mObserver;
+
+        Api29StatusListener(final StatusObserver observer) {
+            mObserver = observer;
+        }
+
+        @Override
+        public void onThermalStatusChanged(final int status) {
+            mObserver.onThermalStatusChanged(status);
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.Q)
     private static final class Api29StatusListenerRegistration
             implements StatusListenerRegistration {
         private PowerManager.OnThermalStatusChangedListener mListener;
@@ -630,7 +501,7 @@ final class ThermalGovernor {
                 return true;
             }
             final PowerManager.OnThermalStatusChangedListener listener =
-                    observer::onThermalStatusChanged;
+                    new Api29StatusListener(observer);
             try {
                 powerManager.addThermalStatusListener(executor, listener);
                 mListener = listener;
@@ -690,6 +561,29 @@ final class ThermalGovernor {
     }
 
     @RequiresApi(Build.VERSION_CODES.BAKLAVA)
+    private static final class Api36HeadroomListener
+            implements PowerManager.OnThermalHeadroomChangedListener {
+        private final HeadroomObserver mObserver;
+
+        Api36HeadroomListener(final HeadroomObserver observer) {
+            mObserver = observer;
+        }
+
+        @Override
+        public void onThermalHeadroomChanged(
+                final float headroom,
+                final float forecastHeadroom,
+                final int forecastSeconds,
+                final Map<Integer, Float> thresholds) {
+            final float selected =
+                    ThermalPolicyMachine.isValidHeadroom(forecastHeadroom)
+                            ? forecastHeadroom
+                            : headroom;
+            mObserver.onHeadroomChanged(selected, thresholds);
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.BAKLAVA)
     private static final class Api36HeadroomListenerRegistration
             implements HeadroomListenerRegistration {
         private PowerManager.OnThermalHeadroomChangedListener mListener;
@@ -703,11 +597,7 @@ final class ThermalGovernor {
                 return true;
             }
             final PowerManager.OnThermalHeadroomChangedListener listener =
-                    (headroom, forecastHeadroom, forecastSeconds, thresholds) -> {
-                        final float selected =
-                                isValidHeadroom(forecastHeadroom) ? forecastHeadroom : headroom;
-                        observer.onHeadroomChanged(selected, thresholds);
-                    };
+                    new Api36HeadroomListener(observer);
             try {
                 powerManager.addThermalHeadroomListener(executor, listener);
                 mListener = listener;
