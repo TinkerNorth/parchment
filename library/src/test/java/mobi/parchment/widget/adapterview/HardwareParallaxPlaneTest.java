@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
@@ -670,7 +671,7 @@ public final class HardwareParallaxPlaneTest {
                 () -> mRoot.mAnimationMatrix = nonIdentity,
                 () -> mRoot.mAnimationMatrix = null);
 
-        // Scroll, clipChildren=false, always-visible scrollbars, and clipToPadding with padding.
+        // Scroll, clipChildren=false, always-visible scrollbars, and empty clipToPadding rect.
         assertFallbackAndRecover(
                 mounted,
                 backend,
@@ -697,7 +698,7 @@ public final class HardwareParallaxPlaneTest {
                 backend,
                 () -> {
                     mounted.mBackground.setClipToPadding(true);
-                    mounted.mBackground.setPadding(4, 0, 0, 0);
+                    mounted.mBackground.setPadding(VIEWPORT / 2, 0, VIEWPORT / 2, 0);
                 },
                 () -> mounted.mBackground.setPadding(0, 0, 0, 0));
 
@@ -1538,6 +1539,372 @@ public final class HardwareParallaxPlaneTest {
 
         stage.setHardwareBackgroundPlaneEnabled(false);
         mRoot.removeView(stage);
+    }
+
+    @Test
+    public void surfaceRecreationRetiresPresentedSlotAvoidsBlackHoleAndLatchesInFlightRender() {
+        final FakeBackend backend = new FakeBackend();
+        final Mounted mounted = mountStage(backend, 1, 320, 1, 600);
+        activateInitialFrame(mounted, backend);
+        final FakeSurface initialSurface = backend.mCreatedSurfaces.get(0);
+        final FakeSlot slot0 = backend.mCreatedSlots.get(0);
+
+        // Start a dirty render into slot 1 while slot 0 is presented on initialSurface.
+        mounted.mStage.onDescendantInvalidated(mounted.mBackground, new View(mActivity));
+        dispatchPreDraw(mounted.mStage);
+        assertThat(backend.mPendingRenders).hasSize(1);
+        final FakeSlot slot1 = backend.mCreatedSlots.get(1);
+
+        // Surface becomes invalid (surface recreation / display change).
+        initialSurface.mReleased = true;
+        final int drawsBeforeRecreate = backend.mAppliedDraws.size();
+        dispatchPreDraw(mounted.mStage);
+
+        // Must NOT call applyMoveTransaction on bufferless new surface (zero black hole!),
+        // must retire slot 0, and must preserve slot 1's in-flight render!
+        assertThat(backend.mCreatedSurfaces).hasSize(2);
+        assertThat(slot0.mCloseCount).isEqualTo(1);
+        assertThat(slot1.mCloseCount).isZero();
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+        assertThat(mounted.mStage.surfaceHostForTest().isPunchHoleEnabled()).isFalse();
+        assertThat(backend.mAppliedDraws).hasSize(drawsBeforeRecreate);
+
+        // Slot 1 completes and latches cleanly onto the recreated surface with full config!
+        final FakeFence slot1Acquire = new FakeFence(true);
+        backend.completeNextRender(true, slot1Acquire);
+        backend.flushMainThreadQueue();
+        dispatchPreDraw(mounted.mStage);
+
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+        assertThat(mounted.mStage.surfaceHostForTest().isPunchHoleEnabled()).isTrue();
+        assertThat(slot1Acquire.mCloseCount).isEqualTo(1);
+        final FakeDrawCommit reLatch = backend.lastCommit();
+        assertThat(reLatch.mBufferSet).isTrue();
+        assertThat(reLatch.mSlot).isSameAs(slot1);
+        assertThat(reLatch.mOpaqueSet).isTrue();
+        assertThat(reLatch.mOpaque).isTrue();
+        assertThat(reLatch.mDataSpaceSrgbSet).isTrue();
+        assertThat(reLatch.mVisible).isTrue();
+    }
+
+    @Test
+    public void surfaceRecreationWithoutInFlightRenderNeverPunchesBufferlessHole() {
+        final FakeBackend backend = new FakeBackend();
+        final Mounted mounted = mountStage(backend, 1, 320, 1, 600);
+        activateInitialFrame(mounted, backend);
+        final FakeSurface initialSurface = backend.mCreatedSurfaces.get(0);
+        final FakeSlot slot0 = backend.mCreatedSlots.get(0);
+
+        initialSurface.mReleased = true;
+        final int drawsBeforeRecreate = backend.mAppliedDraws.size();
+        dispatchPreDraw(mounted.mStage);
+
+        assertThat(backend.mCreatedSurfaces).hasSize(2);
+        assertThat(slot0.mCloseCount).isEqualTo(1);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+        assertThat(mounted.mStage.surfaceHostForTest().isPunchHoleEnabled()).isFalse();
+        assertThat(backend.mAppliedDraws).hasSize(drawsBeforeRecreate);
+        assertThat(backend.mPendingRenders).hasSize(1);
+        assertThat(backend.mCreatedSlots).hasSize(2);
+        assertThat(backend.mCreatedSlots.get(1)).isNotSameAs(slot0);
+
+        backend.completeNextRender(true, new FakeFence(true));
+        backend.flushMainThreadQueue();
+        dispatchPreDraw(mounted.mStage);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+        assertThat(backend.lastCommit().mBufferSet).isTrue();
+        assertThat(backend.lastCommit().mOpaqueSet).isTrue();
+        assertThat(backend.lastCommit().mDataSpaceSrgbSet).isTrue();
+    }
+
+    @Test
+    public void imeResizeSettleLatchSuppressesBufferThrashForVerticalAndHorizontalParallax() {
+        // 1) Horizontal parallax: height changes every IME frame; without settle latch, every
+        // frame would reallocate a brand-new HardwareBuffer and flicker Canvas <-> HWC.
+        final FakeBackend hBackend = new FakeBackend();
+        final ParallaxView hStage = new ParallaxView(mActivity);
+        mCreatedStages.add(hStage);
+        hStage.setHardwareParallaxBackendForTest(hBackend);
+        final ListView<HorizontalSolidRows> hBg = inflateHorizontalList();
+        final ListView<HorizontalSolidRows> hFg = inflateHorizontalList();
+        hBg.setBackgroundColor(Color.BLACK);
+        hBg.setAdapter(new HorizontalSolidRows(1, 320, Color.BLUE));
+        hFg.setAdapter(new HorizontalSolidRows(1, 600, Color.TRANSPARENT));
+        hStage.addView(hBg);
+        hStage.addView(hFg);
+        mRoot.addView(hStage, new FrameLayout.LayoutParams(VIEWPORT, 300));
+        forceHardwareAccelerated(hStage);
+        layoutStage(hStage, VIEWPORT, 300);
+
+        hStage.setHardwareBackgroundPlaneEnabled(true);
+        signalSurfaceCreated(hStage);
+        dispatchPreDraw(hStage);
+        hBackend.completeNextRender(true, new FakeFence(true));
+        hBackend.flushMainThreadQueue();
+        dispatchPreDraw(hStage);
+        assertThat(hStage.isHardwareBackgroundPlaneActive()).isTrue();
+        assertThat(hBackend.mCreatedSurfaces).hasSize(1);
+        assertThat(hBackend.mCreatedSlots).hasSize(1);
+        assertThat(hBackend.mTotalRenderRequests).isEqualTo(1);
+
+        final HardwareParallaxPlane.ParallaxSurfaceHost hHost = hStage.surfaceHostForTest();
+        final int[] imeHeights = new int[] {280, 260, 240, 240, 220, 200, 180, 160};
+        for (int i = 0; i < imeHeights.length; i++) {
+            final int nextH = imeHeights[i];
+            layoutStage(hStage, VIEWPORT, nextH);
+            hHost.surfaceChanged(hHost.getHolder(), 0, VIEWPORT, nextH);
+            dispatchPreDraw(hStage);
+            assertThat(hStage.isHardwareBackgroundPlaneActive()).isFalse();
+            assertThat(hHost.isPunchHoleEnabled()).isFalse();
+            assertThat(hBackend.mCreatedSurfaces).hasSize(1);
+            assertThat(hBackend.mCreatedSurfaces.get(0).mReleased).isFalse();
+            assertThat(hBackend.mCreatedSlots).hasSize(1);
+            assertThat(hBackend.mTotalRenderRequests).isEqualTo(1);
+        }
+
+        // Hold final height (160) for RESIZE_SETTLE_STABLE_FRAMES consecutive frames -> still
+        // settling with zero allocations.
+        for (int stable = 0; stable < HardwareBufferSession.RESIZE_SETTLE_STABLE_FRAMES; stable++) {
+            dispatchPreDraw(hStage);
+            assertThat(hStage.isHardwareBackgroundPlaneActive()).isFalse();
+            assertThat(hBackend.mTotalRenderRequests).isEqualTo(1);
+        }
+
+        // Next frame after settle -> renders ONCE at final 160px height and re-latches cleanly!
+        dispatchPreDraw(hStage);
+        assertThat(hBackend.mTotalRenderRequests).isEqualTo(2);
+        assertThat(hBackend.mCreatedSlots).hasSize(2);
+        assertThat(hBackend.mCreatedSlots.get(1).mHeight).isEqualTo(160);
+        hBackend.completeNextRender(true, new FakeFence(true));
+        hBackend.flushMainThreadQueue();
+        dispatchPreDraw(hStage);
+        assertThat(hStage.isHardwareBackgroundPlaneActive()).isTrue();
+        assertThat(hBackend.mCreatedSurfaces).hasSize(1);
+        hStage.setHardwareBackgroundPlaneEnabled(false);
+        mRoot.removeView(hStage);
+
+        // 2) Vertical parallax: shrinking height keeps existing 320px captured buffer valid after
+        // settle -> ZERO extra renders and ZERO extra buffer allocations!
+        final FakeBackend vBackend = new FakeBackend();
+        final Mounted vMounted = mountStage(vBackend, 1, 320, 1, 600);
+        activateInitialFrame(vMounted, vBackend);
+        final HardwareParallaxPlane.ParallaxSurfaceHost vHost =
+                vMounted.mStage.surfaceHostForTest();
+        final int[] vHeights = new int[] {190, 180, 170, 160};
+        for (int i = 0; i < vHeights.length; i++) {
+            final int nextH = vHeights[i];
+            layoutStage(vMounted.mStage, VIEWPORT, nextH);
+            vHost.surfaceChanged(vHost.getHolder(), 0, VIEWPORT, nextH);
+            dispatchPreDraw(vMounted.mStage);
+            assertThat(vMounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+            assertThat(vBackend.mTotalRenderRequests).isEqualTo(1);
+            assertThat(vBackend.mCreatedSurfaces).hasSize(1);
+            assertThat(vBackend.mCreatedSurfaces.get(0).mReleased).isFalse();
+        }
+        for (int stable = 0; stable < HardwareBufferSession.RESIZE_SETTLE_STABLE_FRAMES; stable++) {
+            dispatchPreDraw(vMounted.mStage);
+            assertThat(vMounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+        }
+        dispatchPreDraw(vMounted.mStage);
+        assertThat(vMounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+        assertThat(vBackend.mCreatedSurfaces).hasSize(1);
+        // Existing covering buffer re-shows immediately on the settled frame with the new 160px
+        // crop while at most 1 post-settle background refresh runs (vs 4+ mid-resize thrash
+        // renders without the latch).
+        assertThat(vBackend.mTotalRenderRequests).isEqualTo(2);
+        assertThat(vBackend.lastCommit().mBufferSet).isFalse();
+        assertThat(vBackend.lastCommit().mCrop.height()).isEqualTo(160);
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void clipToPaddingAppliesPaddedCropWithoutFallbackAndPaintsPaddingBackdrop() {
+        final FakeBackend backend = new FakeBackend();
+        final Mounted mounted = mountStage(backend, 1, 320, 1, 600);
+        mounted.mBackground.setBackgroundColor(Color.rgb(30, 40, 50));
+        mounted.mBackground.setClipToPadding(true);
+        mounted.mBackground.setPadding(12, 16, 8, 20);
+        layoutStage(mounted.mStage, VIEWPORT, VIEWPORT);
+
+        activateInitialFrame(mounted, backend);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+        final FakeDrawCommit latch = backend.lastCommit();
+        final int expectedTop = mounted.mBackground.getChildAt(0).getTop();
+        final int expectedLeft = mounted.mBackground.getChildAt(0).getLeft();
+        assertThat(latch.mPosX).isEqualTo((float) expectedLeft);
+        assertThat(latch.mPosY).isEqualTo((float) expectedTop);
+        assertThat(latch.mCrop)
+                .isEqualTo(
+                        new Rect(
+                                12 - expectedLeft,
+                                16 - expectedTop,
+                                (VIEWPORT - 8) - expectedLeft,
+                                (VIEWPORT - 20) - expectedTop));
+
+        // Scrolling pans pure-DPU with updated padded crop and zero redraws.
+        ((AbstractAdapterView<?, ?>) mounted.mForeground).scrollForInput(-30);
+        dispatchPreDraw(mounted.mStage);
+        assertThat(backend.mTotalRenderRequests).isEqualTo(1);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+        final FakeDrawCommit moved = backend.lastCommit();
+        final int pannedTop = mounted.mBackground.getChildAt(0).getTop();
+        assertThat(moved.mPosY).isEqualTo((float) pannedTop);
+        assertThat(moved.mCrop)
+                .isEqualTo(
+                        new Rect(
+                                12 - expectedLeft,
+                                16 - pannedTop,
+                                (VIEWPORT - 8) - expectedLeft,
+                                (VIEWPORT - 20) - pannedTop));
+
+        // Padding backdrop helper paints the 4 opaque padding strips and leaves interior open.
+        final Bitmap backdropCheck =
+                Bitmap.createBitmap(VIEWPORT, VIEWPORT, Bitmap.Config.ARGB_8888);
+        try {
+            final Canvas checkCanvas = new Canvas(backdropCheck);
+            mounted.mStage
+                    .hardwareParallaxPlaneForTest()
+                    .drawPaddingBackdropIfNeeded(checkCanvas, mounted.mBackground);
+            final int expectedBackdrop = Color.rgb(30, 40, 50);
+            assertThat(backdropCheck.getPixel(4, 4)).isEqualTo(expectedBackdrop);
+            assertThat(backdropCheck.getPixel(4, VIEWPORT / 2)).isEqualTo(expectedBackdrop);
+            assertThat(backdropCheck.getPixel(VIEWPORT - 4, VIEWPORT / 2))
+                    .isEqualTo(expectedBackdrop);
+            assertThat(backdropCheck.getPixel(VIEWPORT / 2, VIEWPORT - 4))
+                    .isEqualTo(expectedBackdrop);
+            assertThat(backdropCheck.getPixel(VIEWPORT / 2, VIEWPORT / 2))
+                    .isEqualTo(Color.TRANSPARENT);
+        } finally {
+            backdropCheck.recycle();
+        }
+
+        // Padding that collapses clip rect to empty falls back cleanly and recovers when cleared.
+        mounted.mBackground.setPadding(VIEWPORT / 2, 0, VIEWPORT / 2, 0);
+        dispatchPreDraw(mounted.mStage);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+        assertThat(HardwareParallaxPlane.activePlaneCountForTest()).isZero();
+
+        mounted.mBackground.setPadding(12, 16, 8, 20);
+        dispatchPreDraw(mounted.mStage);
+        backend.completeNextRender(true, new FakeFence(true));
+        backend.flushMainThreadQueue();
+        dispatchPreDraw(mounted.mStage);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+    }
+
+    @Test
+    public void workerThreadRenderFailureUpdatesContentGenStrictlyOnMainThread()
+            throws InterruptedException {
+        final FakeBackend backend = new FakeBackend();
+        final Mounted mounted = mountStage(backend, 1, 320, 1, 600);
+        enableAndSignalSurface(mounted, backend);
+        dispatchPreDraw(mounted.mStage);
+
+        final HardwareParallaxPlane plane = mounted.mStage.hardwareParallaxPlaneForTest();
+        final long contentGenBefore =
+                ReflectionHelpers.<Long>getField(plane, "mContentGen").longValue();
+        final FakeFence failedFence = new FakeFence(true);
+        final CountDownLatch delivered = new CountDownLatch(1);
+        final Thread worker =
+                new Thread(new WorkerRenderFailureTrigger(backend, failedFence, delivered));
+        worker.start();
+        assertThat(delivered.await(3, TimeUnit.SECONDS)).isTrue();
+
+        // Off-main-thread callback MUST close fence immediately without mutating mContentGen!
+        assertThat(failedFence.mCloseCount).isEqualTo(1);
+        assertThat(ReflectionHelpers.<Long>getField(plane, "mContentGen").longValue())
+                .isEqualTo(contentGenBefore);
+
+        // Main-thread queue dispatch performs the contentGen bump safely on the main thread.
+        backend.flushMainThreadQueue();
+        assertThat(ReflectionHelpers.<Long>getField(plane, "mContentGen").longValue())
+                .isEqualTo(contentGenBefore + 1L);
+    }
+
+    @Test
+    public void reducedMotionScaleZeroToOneRecoversWhenContentObserverFiresBeforeValueAnimator() {
+        final FakeBackend backend = new FakeBackend();
+        final Mounted mounted = mountStage(backend, 1, 320, 1, 600);
+        activateInitialFrame(mounted, backend);
+        assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+
+        try {
+            // Transition 1 -> 0: both Settings.Global and ValueAnimator disable animations.
+            Settings.Global.putFloat(
+                    mActivity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0f);
+            setAnimatorScale(0f);
+            shadowOf(Looper.getMainLooper()).idle();
+            dispatchPreDraw(mounted.mStage);
+            assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+            assertThat(HardwareParallaxPlane.activePlaneCountForTest()).isZero();
+
+            // Simulate the real Android 0 -> 1 IPC ordering race: SettingsProvider notifies
+            // ParallaxMotionPreference.onChange() BEFORE WindowManagerService propagates
+            // ValueAnimator.setDurationScale(1f) to the app process.
+            // (Reset ValueAnimator to 0f after putFloat in case ShadowSettings eagerly synced it.)
+            Settings.Global.putFloat(
+                    mActivity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            setAnimatorScale(0f);
+            assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isTrue();
+            shadowOf(Looper.getMainLooper()).idle();
+            final ParallaxMotionPreference motion =
+                    ReflectionHelpers.getField(mounted.mStage, "mMotion");
+            assertThat(motion.isEnabled()).isFalse();
+            // While ValueAnimator is still 0, hardware plane must remain inactive.
+            dispatchPreDraw(mounted.mStage);
+            assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isFalse();
+            assertThat(backend.mPendingRenders).isEmpty();
+
+            // Now WindowManagerService updates ValueAnimator.setDurationScale(1f) with NO
+            // second ContentObserver callback. ParallaxMotionPreference.mEnabled is still stale
+            // (false), so ParallaxStage MUST refresh it and recover cleanly!
+            setAnimatorScale(1f);
+            assertThat(ItemMotionPose.isAnimatorGloballyDisabled()).isFalse();
+            assertThat(motion.isEnabled()).isFalse();
+            dispatchPreDraw(mounted.mStage);
+            assertThat(motion.isEnabled()).isTrue();
+            assertThat(backend.mPendingRenders).hasSize(1);
+            backend.completeNextRender(true, new FakeFence(true));
+            backend.flushMainThreadQueue();
+            dispatchPreDraw(mounted.mStage);
+            assertThat(mounted.mStage.isHardwareBackgroundPlaneActive()).isTrue();
+            assertThat(mounted.mStage.surfaceHostForTest().isPunchHoleEnabled()).isTrue();
+            assertThat(HardwareParallaxPlane.activePlaneCountForTest()).isEqualTo(1);
+        } finally {
+            setAnimatorScale(1f);
+            Settings.Global.putFloat(
+                    mActivity.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f);
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    private static void setAnimatorScale(final float scale) {
+        ReflectionHelpers.callStaticMethod(
+                ValueAnimator.class,
+                "setDurationScale",
+                ReflectionHelpers.ClassParameter.from(float.class, scale));
+    }
+
+    private static final class WorkerRenderFailureTrigger implements Runnable {
+        private final FakeBackend mBackend;
+        private final FakeFence mFence;
+        private final CountDownLatch mDone;
+
+        WorkerRenderFailureTrigger(
+                final FakeBackend backend, final FakeFence fence, final CountDownLatch done) {
+            mBackend = backend;
+            mFence = fence;
+            mDone = done;
+        }
+
+        @Override
+        public void run() {
+            try {
+                mBackend.completeNextRender(false, mFence);
+            } finally {
+                mDone.countDown();
+            }
+        }
     }
 
     private ListView<HorizontalSolidRows> inflateHorizontalList() {
