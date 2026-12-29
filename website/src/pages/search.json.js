@@ -55,6 +55,30 @@ const aliases = {
         "LazyParchmentCardDeck",
         "rememberParchmentState",
     ],
+    "next/guides/compose-native-start/": [
+        "compose native quickstart",
+        "compose native tutorial",
+        "jetpack compose native quickstart",
+        "lazyparchment quickstart",
+    ],
+    "next/guides/spatial-3d/": [
+        "spatial 3d tutorial",
+        "3d gallery tutorial",
+        "coverflow 3d tutorial",
+        "build a 3d spatial gallery",
+    ],
+    "next/guides/card-deck/": [
+        "card deck tutorial",
+        "swipeable card deck",
+        "swipe card deck tutorial",
+        "build a swipeable card deck",
+    ],
+    "next/guides/m3-carousel/": [
+        "m3 carousel",
+        "material 3 carousel tutorial",
+        "carousel tutorial",
+        "masked carousel tutorial",
+    ],
     "next/guides/coroutines/": [
         "coroutines",
         "kotlin flow",

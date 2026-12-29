@@ -54,7 +54,25 @@ const labLinks = {
         "Android edge stretch & spring evaluation",
     ],
 };
-const labLink = kind === "guides" && id ? labLinks[id] : null;
+const nextLabLinks = {
+    "spatial-3d-motion-and-card-transforms": ["lab-spatial-3d", "Try the 3D spatial motion lab"],
+    "interactive-card-decks": ["lab-spatial-3d", "Try the interactive card deck lab"],
+    "masked-photo-carousels": ["lab-m3-carousel", "Try the Material 3 carousel lab"],
+    "pinch-to-zoom-grid-columns": ["lab-pinch-zoom", "Try pinch-to-zoom column morphing"],
+    "check-multiple-rows": ["lab-drag-lasso", "Try 2D drag lasso range selection"],
+    "foldable-hinges-and-multi-pane-grids": ["lab-foldable-hinge", "Try the foldable hinge lab"],
+    "zero-jump-prepend-anchoring": ["lab-prepend-anchor", "Try zero-jump prepend anchoring"],
+    "collapsing-headers-and-chrome": ["lab-collapsing-chrome", "Try collapsing hero & chrome lab"],
+    "lists-with-known-variable-row-sizes": ["lab-million-rows", "Try 1M-row O(log K) jump lab"],
+    "crop-parallax-and-depth-backdrops": ["lab-depth-parallax", "Try 3-layer depth parallax lab"],
+    "compose-native": ["twin-showcase-apps", "Explore twin Views & Compose showcases"],
+    "spatial-3d": ["lab-spatial-3d", "Try the 3D spatial motion lab"],
+    "card-deck": ["lab-spatial-3d", "Try the interactive card deck lab"],
+    "m3-carousel": ["lab-m3-carousel", "Try the Material 3 carousel lab"],
+    "compose-native-start": ["twin-showcase-apps", "Explore twin Views & Compose showcases"],
+};
+const labLink =
+    kind === "guides" && id ? (next ? nextLabLinks[id] || labLinks[id] : labLinks[id]) : null;
 const others =
     kind === "guides" && id ? index.slice(index.indexOf(p) + 1, index.indexOf(p) + 2) : [];
 ---

@@ -160,6 +160,29 @@ const cases = {
             example("next_pattern_kotlin", "kotlin"),
             example("next_pattern_java", "java"),
         ],
+        "spatial-3d": [
+            xml("tutorial_spatial_xml"),
+            fragment("tutorial_spatial_views_presets"),
+            fragment("tutorial_spatial_views_custom"),
+            fragment("tutorial_spatial_compose", "kotlin"),
+        ],
+        "card-deck": [
+            xml("tutorial_deck_xml"),
+            fragment("tutorial_deck_views_controller"),
+            fragment("tutorial_deck_views_state"),
+            fragment("tutorial_deck_compose", "kotlin"),
+        ],
+        "m3-carousel": [
+            xml("tutorial_carousel_xml"),
+            fragment("tutorial_carousel_views"),
+            fragment("tutorial_carousel_compose", "kotlin"),
+        ],
+        "compose-native-start": [
+            fragment("tutorial_compose_native_list", "kotlin"),
+            fragment("tutorial_compose_native_grid", "kotlin"),
+            fragment("tutorial_compose_native_spatial", "kotlin"),
+            command("tutorial_compose_native_showcase"),
+        ],
         bridge: [fragment("manager"), fragment("placeholder")],
     },
 };

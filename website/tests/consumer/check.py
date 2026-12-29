@@ -698,6 +698,7 @@ def verify_release_outputs(root, preview):
             native_names = set(classes.namelist())
         for entry in (
             "com/example/coast/lazy/NativePatternSampleKt.class",
+            "com/example/coast/lazy/NativeTutorialSamplesKt.class",
             "mobi/parchment/compose/lazy/LazyParchmentPatternKt.class",
         ):
             if entry not in native_names:

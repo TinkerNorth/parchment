@@ -522,6 +522,42 @@ test("Next Compose motion labs run spatial 3D, card deck pin, M3 carousel canvas
     expect(errors, "Zero console/page errors on /next/demos/").toEqual([]);
 });
 
+test("Next Compose new 3D, card deck, M3 carousel, and quickstart tutorials pass 320px layout, lab links, and axe WCAG 2.1 AA", async ({
+    page,
+}) => {
+    const tutorials = [
+        ["/next/guides/spatial-3d/", "lab-spatial-3d"],
+        ["/next/guides/card-deck/", "lab-spatial-3d"],
+        ["/next/guides/m3-carousel/", "lab-m3-carousel"],
+        ["/next/guides/compose-native-start/", "twin-showcase-apps"],
+    ];
+
+    for (const [route, expectedLab] of tutorials) {
+        await page.setViewportSize({ width: 320, height: 860 });
+        for (const colorScheme of ["light", "dark"]) {
+            await page.emulateMedia({ colorScheme });
+            await page.goto(route);
+            await page.evaluate(() => document.fonts.ready);
+            expect(
+                await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+                `${route} (${colorScheme}) 320px overflow`,
+            ).toBeLessThan(2);
+            const results = await new AxeBuilder({ page })
+                .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+                .analyze();
+            expect(
+                results.violations.map((v) => [v.id, v.nodes.map((x) => x.target)]),
+                `${route} (${colorScheme}) axe violations`,
+            ).toEqual([]);
+        }
+        const labLink = page.locator(`.related a[href="/next/demos/#${expectedLab}"]`);
+        await expect(labLink).toBeVisible();
+        await labLink.click();
+        await expect(page).toHaveURL(new RegExp(`/next/demos/#${expectedLab}$`));
+        await expect(page.locator(`#${expectedLab}`)).toBeVisible();
+    }
+});
+
 test("copy puts only the Gradle block on the clipboard and announces success", async ({
     page,
     context,

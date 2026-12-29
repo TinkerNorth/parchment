@@ -16,7 +16,7 @@ import { classify, guides, meta, viewportFixtures } from "./consumer/guides.mjs"
 
 const dist = fileURLToPath(new URL("../dist/", import.meta.url));
 const checkout = buildGuides(true, "HEAD");
-const nextBlocksWithoutViewport = 85;
+const nextBlocksWithoutViewport = 100;
 const scheduleCommand = {
     language: "sh",
     source: "python3 -B scripts/mosaic_schedule.py --session d01-pilot --squares 1 --hz both plan.jsonl",
@@ -181,7 +181,7 @@ test("inventory classifies stable and Next grid examples, adaptive XML, commands
     assert.match(next.espresso.source, /androidTestImplementation/);
     assert.equal(next.composable.kind, "fragment");
     assert.equal(next.compose_test.kind, "command");
-    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 13);
+    assert.equal(Object.values(next).filter(({ kind }) => kind === "command").length, 14);
     assert.deepEqual(next.mosaic_schedule, {
         path: "next/guides/compose/",
         kind: "command",
@@ -562,6 +562,8 @@ test("Next links the Android carousel host and its checks before the Compose key
     assert.match(text, /rememberShelfStateStore/);
     assert.match(text, /onRowUnbound.*onRowReleased/);
     assert.match(text, /SharedRowPoolProvider/);
+    assert.match(text, /controller\.prefetchConfig.*ParchmentPrefetchConfig/);
+    assert.doesNotMatch(text, /The Compose host has no prefetch setting/);
     assert.match(text, /HERO.*MULTI_BROWSE/);
     assert.match(text, /96 px.*64 px.*32 px.*36 px.*24 px/);
     assert.ok(section.includes(`<code>${carouselHostCommand.source}</code>`));
@@ -828,7 +830,10 @@ test("Next separates sparse mosaic work, recording checks and physical results",
         text,
         /Pixel 8.*RecyclerView.*API 35 emulator.*48 launches scheduled for 60 Hz passed.*34.*return/,
     );
-    assert.match(text, /cannot confirm the display rate.*physical trials.*60 Hz.*120 Hz.*pending/);
+    assert.match(
+        text,
+        /cannot confirm the display rate.*Pixel 8.*96-launch dual-rate 60 Hz and 120 Hz pilot passed.*multi-tier handset and 90 Hz panel confirmation remains open/,
+    );
     assert.doesNotMatch(
         published,
         /check-the-sparse-mosaic-workload|mosaic-trial|mosaic_schedule|check_mosaic_telemetry|telemetry_runs|mosaic_pairs/,
