@@ -128,7 +128,9 @@ On [MaskedCarouselView](/next/api/MaskedCarouselView/), D-pad focus opens croppe
 
 ![1920x1080 Google TV screenshot of the Jetpack Compose Showcase with compact left navigation rail and CoverFlow 3D centered on Card 03 Spruce Reach.](/screens/tv-browse-compose.png)
 
-In `:parchment-compose-native`, pass `clipShape` to `Modifier.parchmentSpatialMotion(...)` and `cardShape` to `LazyParchmentCardDeck(...)` to unlock the `saveLayer`-free clipped `BlendMode.SrcOver` GPU shading fast path (`SpatialMotionFrameCache` evaluates each card once per frame, boosts focused Z-order by `+50f`, and disables focus on back-face culled cards). For carousels, keep `ParchmentCarouselOptions(focusToFocus = true)` enabled and attach `Modifier.parchmentAutoPlayFocusPause(autoPlay)`:
+In `:parchment-compose-native`, pass `clipShape` to `Modifier.parchmentSpatialMotion(...)` and `cardShape` to `LazyParchmentCardDeck(...)` to unlock the `saveLayer`-free clipped `BlendMode.SrcOver` GPU shading fast path (`SpatialMotionFrameCache` evaluates each card once per frame, boosts focused Z-order by `+50f`, and disables focus on back-face culled cards). For carousels, keep `ParchmentCarouselOptions(focusToFocus = true)` enabled and attach `Modifier.parchmentAutoPlayFocusPause(autoPlay)`.
+
+The pinned preview uses `MaskedCarouselView.Preset.HERO`. In a checkout with the native preset API, pass `ParchmentCarouselPreset.HERO` instead.
 
 ```kotlin
 val cardShape = RoundedCornerShape(14.dp)
@@ -174,7 +176,7 @@ Column(modifier = Modifier.fillMaxSize()) {
     }
     LazyParchmentCarousel(
         state = carouselState,
-        preset = ParchmentCarouselPreset.HERO,
+        preset = MaskedCarouselView.Preset.HERO,
         preferredCardWidth = 420.dp,
         spacing = 12.dp,
         cornerRadius = 14.dp,

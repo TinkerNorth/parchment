@@ -8,7 +8,7 @@ If you have not staged the preview artifacts yet, follow [Try the source build](
 
 ## Compare all five Material 3 presets
 
-The two renderers share a geometry engine. Use `MaskedCarouselView.Preset` with [MaskedCarouselView](/next/api/MaskedCarouselView/) and `ParchmentCarouselPreset` with `LazyParchmentCarousel`. If your pinned preview predates `ParchmentCarouselPreset`, use `MaskedCarouselView.Preset` for both. The five values have the same names.
+The pinned preview uses `MaskedCarouselView.Preset` for both [MaskedCarouselView](/next/api/MaskedCarouselView/) and `LazyParchmentCarousel`. In a checkout with the native preset API, pass `ParchmentCarouselPreset.CENTERED_HERO` to the Compose example below. The five values have the same names.
 
 | Preset          | XML value (`parchment_carouselPreset`) | Layout arrangement                                                                              |
 | --------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -106,7 +106,7 @@ val autoPlay = rememberParchmentAutoPlayController(
 Column(modifier = Modifier.fillMaxWidth()) {
     LazyParchmentCarousel(
         state = state,
-        preset = ParchmentCarouselPreset.CENTERED_HERO,
+        preset = MaskedCarouselView.Preset.CENTERED_HERO,
         preferredCardWidth = 180.dp,
         spacing = 8.dp,
         cornerRadius = 16.dp,
